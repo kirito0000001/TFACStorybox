@@ -222,12 +222,12 @@ namespace GalExcleTools
 
             _projectVoicePreviewPlayer.Volume = master * P(mixer.Voice);
 
-            if (MusicPlayerElement is not null)
+            if (MusicPlayerElement?.MediaPlayer is { } musicPlayer)
             {
                 var bgmPercent = _voicePlayingRowId is not null && !mixer.KeepBgmDuringVoice
                     ? mixer.BgmDuringVoice
                     : mixer.Bgm;
-                MusicPlayerElement.MediaPlayer.Volume = master * P(bgmPercent);
+                musicPlayer.Volume = master * P(bgmPercent);
             }
 
             _uiSoundService.Volume = master * P(mixer.SystemSe);

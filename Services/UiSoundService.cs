@@ -16,8 +16,22 @@ internal sealed class UiSoundService : IUiSoundService, IDisposable
 
     public bool IsEnabled { get; set; } = true;
 
+    private double _volume = 1d;
+
     /// <summary>0~1 的全局音量（由「音频合成器」的 主音量 × 系统音效 算出来）。</summary>
-    public double Volume { get; set; } = 1d;
+    public double Volume
+    {
+        get => _volume;
+        set
+        {
+            _volume = Math.Clamp(value, 0d, 1d);
+            // 已经在内存里的播放器也要跟着改，否则拖完滑块还要等下一次 Play 才生效。
+            foreach (var player in _players.Values)
+            {
+                player.Volume = _volume;
+            }
+        }
+    }
 
     public void Play(UiSoundKind kind)
     {
