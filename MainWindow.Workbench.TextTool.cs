@@ -319,14 +319,6 @@ namespace GalExcleTools
                 return;
             }
 
-            // 「清空所有音频处理」是在弹窗里点的，真正执行放到弹窗关掉之后 ——
-            // 弹窗是模态的，在里面跑几十秒的还原用户啥也看不到。
-            if (_voiceResetRequested)
-            {
-                await ResetAllVoiceProcessingAsync();
-                return;
-            }
-
             var count = double.IsNaN(trackCountBox.Value)
                 ? _voiceTrackSettings.TrackCount
                 : (int)Math.Round(trackCountBox.Value);
@@ -344,6 +336,17 @@ namespace GalExcleTools
             _voiceTrackSettings.Normalize();
             _voiceTrackSettingsStore.Write(_currentProject, _voiceTrackSettings);
             RefreshProjectTextToolPage();
+
+            // 「清空所有音频处理」是在弹窗里点的，真正执行放到弹窗关掉之后 ——
+            // 弹窗是模态的，在里面跑几十秒的还原用户啥也看不到。
+            //
+            // ⚠️ 这一段必须在**设置写完之后**：这个按钮和"保存"共用同一个主按钮，
+            // 早先在这里直接 return，用户在弹窗里改的开关就全丢了（2026-11-09 用户报的）。
+            if (_voiceResetRequested)
+            {
+                await ResetAllVoiceProcessingAsync();
+                return;
+            }
 
             ShowFloatingTip(
                 InfoBarSeverity.Success,
