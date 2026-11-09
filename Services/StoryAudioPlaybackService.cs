@@ -17,6 +17,16 @@ internal sealed class StoryAudioPlaybackService : IDisposable
         _player.IsLoopingEnabled = looping;
     }
 
+    /// <summary>
+    /// 0~1 的音量，由「音频合成器」按 主音量 × 通道 算好再塞进来。
+    /// 播放器是这里私有的，所以必须由服务转发，外部拿不到 MediaPlayer。
+    /// </summary>
+    public double Volume
+    {
+        get => _player.Volume;
+        set => _player.Volume = Math.Clamp(value, 0d, 1d);
+    }
+
     public string? CurrentPath { get; private set; }
 
     public async Task<bool> PlayAsync(string path, bool restartCurrent = false)

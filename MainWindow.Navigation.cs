@@ -67,7 +67,6 @@ namespace GalExcleTools
         private void ShowWorkbenchPage()
         {
             _workbenchReturnPage = WorkbenchReturnPage.Root;
-            StopStoryEditorAudio();
             ResetCreateProjectForm();
             _currentAssetLibrary = null;
             WorkbenchPage.Visibility = Visibility.Visible;
@@ -94,7 +93,6 @@ namespace GalExcleTools
 
         private void ShowAssetLibraryPage()
         {
-            StopStoryEditorAudio();
             ResetCreateAssetLibraryForm();
             _currentAssetLibrary = null;
             WorkbenchPage.Visibility = Visibility.Collapsed;
@@ -119,7 +117,6 @@ namespace GalExcleTools
 
         private void ShowAssetLibraryDetailPage(AssetLibraryInfo assetLibrary)
         {
-            StopStoryEditorAudio();
             var cancellationToken = ResetAssetLibraryLoadCancellation();
             _currentAssetLibrary = assetLibrary;
             EnsureAssetLibraryCategoryFolders(assetLibrary.Path);
@@ -199,7 +196,6 @@ namespace GalExcleTools
 
         private void ShowUnrealSyncPage()
         {
-            StopStoryEditorAudio();
             LoadUnrealSyncProjectOptions();
             ApplyUnrealSyncSettingsToUi();
             _currentAssetLibrary = null;
@@ -227,7 +223,6 @@ namespace GalExcleTools
 
         private void ShowSettingsPage()
         {
-            StopStoryEditorAudio();
             _currentAssetLibrary = null;
             WorkbenchPage.Visibility = Visibility.Collapsed;
             ProjectDetailPage.Visibility = Visibility.Collapsed;

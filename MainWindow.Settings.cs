@@ -243,6 +243,13 @@ namespace GalExcleTools
             }
 
             _uiSoundService.Volume = master * P(mixer.SystemSe);
+
+            // 剧情编辑器的四路音频（BGM / 环境音 / 音效 / 语音）各自对到混音器通道，
+            // 这样在编辑器里切分区、播 BGM 就能直接试出音量是否合适。
+            _storyBgmPlayback.Volume = master * P(mixer.Bgm);
+            _storyScenePlayback.Volume = master * P(mixer.BgvNormal);
+            _storySoundEffectPlayback.Volume = master * P(mixer.SceneSe);
+            _storyVoicePlayback.Volume = master * P(mixer.Voice);
         }
 
         /// <summary>

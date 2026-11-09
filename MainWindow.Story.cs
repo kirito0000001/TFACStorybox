@@ -116,6 +116,7 @@ namespace GalExcleTools
 
             WorkbenchPage.Visibility = Visibility.Collapsed;
             ProjectDetailPage.Visibility = Visibility.Collapsed;
+            StopAssetLibraryBgmBeforeStoryEditor();
             StoryEditorPage.Visibility = Visibility.Visible;
             AssetLibraryPage.Visibility = Visibility.Collapsed;
             AssetLibraryDetailPage.Visibility = Visibility.Collapsed;

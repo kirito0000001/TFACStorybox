@@ -42,7 +42,8 @@ namespace GalExcleTools
                 }
                 finally
                 {
-                    StopStoryEditorAudio();
+                    // 这里**故意不停**编辑器音频：切大分区要能继续听着 BGM 调音量
+                    //（2026-11-09 用户要求）。真正关掉编辑器时由 Story.cs 的返回路径收。
                 }
                 return;
             }
@@ -112,6 +113,7 @@ namespace GalExcleTools
 
             WorkbenchPage.Visibility = Visibility.Collapsed;
             ProjectDetailPage.Visibility = Visibility.Collapsed;
+            StopAssetLibraryBgmBeforeStoryEditor();
             StoryEditorPage.Visibility = Visibility.Visible;
             AssetLibraryPage.Visibility = Visibility.Collapsed;
             AssetLibraryDetailPage.Visibility = Visibility.Collapsed;

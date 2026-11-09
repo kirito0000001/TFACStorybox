@@ -62,6 +62,25 @@ namespace GalExcleTools
         }
 
         /// <summary>
+        /// 进入剧情编辑器前，先把素材库这边的 BGM 停掉。
+        ///
+        /// 两套播放器互不知情：素材库详情页的 BgmPlayerElement 和编辑器里的 _storyBgmPlayback
+        /// 各播各的，进编辑器就会听到双份 BGM（2026-11-09 用户报的）。
+        /// 只在"进入编辑器"这一处收，不要在分区切换里收 —— 那样没法在编辑器里试音量。
+        /// </summary>
+        private void StopAssetLibraryBgmBeforeStoryEditor()
+        {
+            try
+            {
+                ReleaseBgmPlayerSource();
+            }
+            catch (Exception error)
+            {
+                ToolboxLog.Warn("进入剧情编辑器前停素材库 BGM 失败", error);
+            }
+        }
+
+        /// <summary>
         /// 打开 BGM 详情层：盖在卡片区上，和角色详情一样共用顶部路径栏、走层级栈回退。
         /// 不再有独立整页播放器（用户 2026-11-09：旧页面删掉，统一按立绘那套布局）。
         /// </summary>
