@@ -273,6 +273,15 @@ namespace GalExcleTools
         /// <summary>当前音效的"声音种类"（BGM/环境音不用）。</summary>
         private SoundEffectCategory _soundEffectCategory = SoundEffectCategory.Normal;
 
+        /// <summary>
+        /// 本次会话里手动选过、但缓存里还没有条目的种类（文件还没"检查"过）。
+        ///
+        /// 缓存写种类需要先有条目，而"先选种类再检查"是正常顺序 ——
+        /// 少了这一层，选完刷新一读缓存又变回普通（2026-11-09 用户报的）。
+        /// </summary>
+        private readonly Dictionary<string, SoundEffectCategory> _soundCategoryOverrides =
+            new(StringComparer.OrdinalIgnoreCase);
+
         private CancellationTokenSource? _bgmDetailCancellation;
 
         /// <summary>把这一条的格式与响度读出来填进右栏。切换曲目时取消上一次读取。</summary>
@@ -283,7 +292,7 @@ namespace GalExcleTools
             _bgmDetailCancellation = cancellation;
 
             var cachedEntry = FindCachedBgmLoudness(path);
-            _soundEffectCategory = SoundEffectCategoryInfo.Parse(cachedEntry?.SoundCategory);
+            _soundEffectCategory = ResolveSoundCategory(path, cachedEntry?.SoundCategory);
             _audioLevelProfile = ProfileFor(_playingAudioKind, _soundEffectCategory);
             UpdateBgmCategoryRow();
             ClearBgmDetail();
@@ -968,6 +977,39 @@ namespace GalExcleTools
             => $"例如：{SoundEffectCategoryInfo.Examples(category)}。\n"
                + SoundEffectCategoryInfo.Hint(category);
 
+        /// <summary>种类优先级：本次手动选过的 &gt; 缓存里存的 &gt; 普通。</summary>
+        private SoundEffectCategory ResolveSoundCategory(string path, string? stored)
+            => _soundCategoryOverrides.TryGetValue(path, out var picked)
+                ? picked
+                : SoundEffectCategoryInfo.Parse(stored);
+
+        /// <summary>
+        /// 换完种类只做**局部刷新**：改口径 → 重算颜色与判定 → 改文案。
+        ///
+        /// 以前这里直接调 LoadBgmDetailAsync 整页重读，会先 ClearBgmDetail 再填，
+        /// 于是按钮组整块闪一下（2026-11-09 用户报的"UI 闪烁"）。
+        /// </summary>
+        private void ApplySoundCategoryToDetail()
+        {
+            _audioLevelProfile = ProfileFor(_playingAudioKind, _soundEffectCategory);
+            UpdateBgmCategoryRow();
+
+            if (_playingMusicPath is null)
+            {
+                return;
+            }
+
+            var cached = FindCachedBgmLoudness(_playingMusicPath);
+            if (cached is not null)
+            {
+                FillBgmLoudness(cached.IntegratedLufs, cached.TruePeakDb, cached.LoudnessRangeLu);
+            }
+
+            BgmNormalizeButton.Value = cached?.NormalizedAt is { } normalizedAt
+                ? $"已规整 {normalizedAt:MM-dd}"
+                : $"目标 {_audioLevelProfile.TargetText}";
+        }
+
         /// <summary>「声音种类」只在特殊音效里出现；BGM 与环境音没有这个维度。</summary>
         private void UpdateBgmCategoryRow()
         {
@@ -993,7 +1035,9 @@ namespace GalExcleTools
             var combo = new ComboBox
             {
                 ItemsSource = names,
-                SelectedIndex = (int)_soundEffectCategory,
+                // 按名字定位，不靠枚举序号 —— 枚举加成员或换顺序时这里不会静默选错。
+                SelectedIndex = Math.Max(0, names.IndexOf(
+                    SoundEffectCategoryInfo.DisplayName(_soundEffectCategory))),
                 HorizontalAlignment = HorizontalAlignment.Stretch
             };
 
@@ -1007,8 +1051,10 @@ namespace GalExcleTools
             };
             combo.SelectionChanged += (_, _) =>
             {
-                var current = (SoundEffectCategory)Math.Max(0, combo.SelectedIndex);
-                hintText.Text = DescribeSoundCategory(current);
+                if (combo.SelectedItem is string name)
+                {
+                    hintText.Text = DescribeSoundCategory(SoundEffectCategoryInfo.Parse(name));
+                }
             };
 
             var applied = await ToolboxDialog.ShowAsync(
@@ -1025,7 +1071,7 @@ namespace GalExcleTools
             }
 
             var previous = _soundEffectCategory;
-            var chosen = (SoundEffectCategory)combo.SelectedIndex;
+            var chosen = SoundEffectCategoryInfo.Parse(combo.SelectedItem as string);
             _soundEffectCategory = chosen;
 
             if (_currentAssetLibrary is not null)
@@ -1038,10 +1084,12 @@ namespace GalExcleTools
                     SoundEffectCategoryInfo.DisplayName(chosen));
             }
 
-            // 换种类只改目标值，不改测量值 —— 重读一次详情即可（不会重新跑 ffmpeg）。
-            _audioLevelProfile = ProfileFor(_playingAudioKind, chosen);
-            UpdateBgmCategoryRow();
-            await LoadBgmDetailAsync(_playingMusicPath);
+            // 缓存里可能还没有条目（还没检查过），先记在会话里，保证立刻生效；
+            // 等"检查"落盘时会连同种类一起写进缓存（SaveBgmLoudnessCache）。
+            _soundCategoryOverrides[_playingMusicPath] = chosen;
+
+            // 只改口径与文案，不整页重载 —— 重载会闪。
+            ApplySoundCategoryToDetail();
             AppendLog(LogKind.Info,
                 $"音效种类：{Path.GetFileName(_playingMusicPath)} "
                 + $"{SoundEffectCategoryInfo.DisplayName(previous)} → {SoundEffectCategoryInfo.DisplayName(chosen)}");
