@@ -383,7 +383,7 @@ namespace GalExcleTools
 
             // 遮罩放在这里而不是更早：检测阶段有两条提前返回（CSV 生成失败 / 无需同步），
             // 早显示就得在每个出口补一次 Hide，漏一个就把界面锁死。
-            VoiceBusyOverlay.Show("正在同步到虚幻…", BusyOverlayStyle.SyncArrows);
+            VoiceBusyOverlay.Show("正在同步到虚幻…", BusyOverlayStyle.ScanRadar);
             try
             {
                 var cancellationToken = GetGlobalProgressCancellationToken();

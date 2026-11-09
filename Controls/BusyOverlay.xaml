@@ -28,6 +28,17 @@
                 RepeatBehavior="Forever"
                 EnableDependentAnimation="True" />
         </Storyboard>
+        <!-- 扫描环：一圈 1.6 秒，比箭头慢，像雷达在扫而不是在转 -->
+        <Storyboard x:Name="ScanSpinStoryboard">
+            <DoubleAnimation
+                Storyboard.TargetName="ScanRotate"
+                Storyboard.TargetProperty="Angle"
+                From="0"
+                To="360"
+                Duration="0:0:1.6"
+                RepeatBehavior="Forever"
+                EnableDependentAnimation="True" />
+        </Storyboard>
     </UserControl.Resources>
 
     <Grid>
@@ -54,6 +65,56 @@
                     Height="30"
                     Orientation="Horizontal"
                     Spacing="6" />
+
+                <Grid
+                    x:Name="ScanVisual"
+                    Width="72"
+                    Height="72"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Visibility="Collapsed">
+                    <!-- 外圈：用虚线描边冒充刻度，比摆十几个小矩形省事也更稳 -->
+                    <Ellipse
+                        Width="64"
+                        Height="64"
+                        Stroke="#66FFFFFF"
+                        StrokeThickness="5"
+                        StrokeDashArray="0.8,2.6"
+                        StrokeDashCap="Flat" />
+                    <Ellipse
+                        Width="64"
+                        Height="64"
+                        Stroke="#33FFFFFF"
+                        StrokeThickness="1" />
+
+                    <!-- 转动的扫描扇：一条长拖尾 + 一条亮的前缘 -->
+                    <Grid x:Name="ScanRotor" RenderTransformOrigin="0.5,0.5">
+                        <Grid.RenderTransform>
+                            <RotateTransform x:Name="ScanRotate" />
+                        </Grid.RenderTransform>
+                        <!-- 拖尾：贴着半径 26 的一段弧，别让它糊到圈外 -->
+                        <Path
+                            Stroke="#3DFFFFFF"
+                            StrokeThickness="10"
+                            StrokeStartLineCap="Round"
+                            StrokeEndLineCap="Round"
+                            Data="M36,10 A26,26 0 0 1 52.7,16.1" />
+                        <!-- 前缘：一条细亮线，从圆心扫到边 -->
+                        <Path
+                            Stroke="#E6FFFFFF"
+                            StrokeThickness="2.5"
+                            StrokeStartLineCap="Round"
+                            StrokeEndLineCap="Round"
+                            Data="M36,36 L36,10" />
+                    </Grid>
+
+                    <Ellipse
+                        Width="6"
+                        Height="6"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Fill="#CCFFFFFF" />
+                </Grid>
 
                 <Grid
                     x:Name="SyncVisual"

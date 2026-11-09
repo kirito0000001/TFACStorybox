@@ -15,12 +15,14 @@ namespace GalExcleTools.Controls;
 /// <summary>
 /// 遮罩中心的动画。语义区分：
 /// <see cref="Waveform"/> = "本机在算"（声波柱）；
-/// <see cref="SyncArrows"/> = "在跟外部交换数据"（双半圆箭头转圈）。
+/// <see cref="SyncArrows"/> = "在跟外部交换数据"（双半圆箭头转圈）；
+/// <see cref="ScanRadar"/> = "在扫描/比对"（雷达扫一圈，带拖尾与前缘）。
 /// </summary>
 public enum BusyOverlayStyle
 {
     Waveform = 0,
-    SyncArrows = 1
+    SyncArrows = 1,
+    ScanRadar = 2
 }
 
 /// <summary>
@@ -114,6 +116,7 @@ public sealed partial class BusyOverlay : UserControl
 
         StopBars();
         SyncSpinStoryboard?.Stop();
+        ScanSpinStoryboard?.Stop();
         Fade(0f, 300);
     }
 
@@ -142,15 +145,24 @@ public sealed partial class BusyOverlay : UserControl
     {
         VisualStyle = style;
 
-        var showSync = style == BusyOverlayStyle.SyncArrows;
+        var showBars = style == BusyOverlayStyle.Waveform;
         if (BarsPanel is not null)
         {
-            BarsPanel.Visibility = showSync ? Visibility.Collapsed : Visibility.Visible;
+            BarsPanel.Visibility = showBars ? Visibility.Visible : Visibility.Collapsed;
         }
 
         if (SyncVisual is not null)
         {
-            SyncVisual.Visibility = showSync ? Visibility.Visible : Visibility.Collapsed;
+            SyncVisual.Visibility = style == BusyOverlayStyle.SyncArrows
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+
+        if (ScanVisual is not null)
+        {
+            ScanVisual.Visibility = style == BusyOverlayStyle.ScanRadar
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         }
 
         if (!IsActive)
@@ -158,15 +170,26 @@ public sealed partial class BusyOverlay : UserControl
             return;
         }
 
-        if (showSync)
+        // 三套动画互斥：只留当前这套在跑，别的都停掉。
+        if (showBars)
         {
-            StopBars();
+            SyncSpinStoryboard?.Stop();
+            ScanSpinStoryboard?.Stop();
+            StartBars();
+            return;
+        }
+
+        StopBars();
+
+        if (style == BusyOverlayStyle.SyncArrows)
+        {
+            ScanSpinStoryboard?.Stop();
             SyncSpinStoryboard?.Begin();
         }
         else
         {
             SyncSpinStoryboard?.Stop();
-            StartBars();
+            ScanSpinStoryboard?.Begin();
         }
     }
 
