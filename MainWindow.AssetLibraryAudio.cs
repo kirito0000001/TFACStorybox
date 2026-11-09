@@ -196,11 +196,14 @@ namespace GalExcleTools
 
             ClearBgmDetail();
             BgmStatusText.Text = "读取文件信息…";
-            SettingRowButton.SetInteractive(BgmCheckButton, false);
-            SettingRowButton.SetInteractive(BgmNormalizeButton, false);
-            SettingRowButton.Update(BgmCheckButton, "检查DB规范", "读取中…");
-            SettingRowButton.Update(BgmNormalizeButton, "规整这一条", "待检查");
-            SettingRowButton.Update(BgmDeleteButton, "删除", "不可撤销");
+            BgmCheckButton.IsReadOnly = true;
+            BgmNormalizeButton.IsReadOnly = true;
+            BgmCheckButton.Label = "检查DB规范";
+                BgmCheckButton.Value = "读取中…";
+            BgmNormalizeButton.Label = "规整这一条";
+                BgmNormalizeButton.Value = "待检查";
+            BgmDeleteButton.Label = "删除";
+                BgmDeleteButton.Value = "不可撤销";
 
             try
             {
@@ -211,11 +214,13 @@ namespace GalExcleTools
                 }
 
                 FillBgmTechnicalInfo(info);
-                SettingRowButton.SetInteractive(BgmCheckButton, true);
-                SettingRowButton.Update(BgmCheckButton, "检查DB规范", "未检查");
+                BgmCheckButton.IsReadOnly = false;
+                BgmCheckButton.Label = "检查DB规范";
+                BgmCheckButton.Value = "未检查";
 
                 var parsed = AudioAssetService.ParseFileName(_playingAudioKind, path);
-                SettingRowButton.Update(BgmRemarkButton, "设置备注", parsed.Remark);
+                BgmRemarkButton.Label = "设置备注";
+                BgmRemarkButton.Value = parsed.Remark;
 
                 // 响度**不自动量**：一条 5.1 的 250 MB 文件要跑十几秒，
                 // 不能让"打开页面"承担这个成本（用户 2026-11-09：点检查才量）。
@@ -223,15 +228,18 @@ namespace GalExcleTools
                 if (cached is not null)
                 {
                     FillBgmLoudness(cached.IntegratedLufs, cached.TruePeakDb, cached.LoudnessRangeLu);
-                    SettingRowButton.Update(BgmCheckButton, "检查DB规范", $"已检查 {cached.CheckedAt:MM-dd HH:mm}");
-                    SettingRowButton.Update(BgmNormalizeButton, "规整这一条", $"目标 {BgmTargetLufs:0} LUFS");
-                    SettingRowButton.SetInteractive(BgmNormalizeButton, true);
+                    BgmCheckButton.Label = "检查DB规范";
+                BgmCheckButton.Value = $"已检查 {cached.CheckedAt:MM-dd HH:mm}";
+                    BgmNormalizeButton.Label = "规整这一条";
+                BgmNormalizeButton.Value = $"目标 {BgmTargetLufs:0} LUFS";
+                    BgmNormalizeButton.IsReadOnly = false;
                     BgmStatusText.Text = string.Empty;
                 }
                 else
                 {
-                    SettingRowButton.Update(BgmNormalizeButton, "规整这一条", "先检查");
-                    SettingRowButton.SetInteractive(BgmNormalizeButton, false);
+                    BgmNormalizeButton.Label = "规整这一条";
+                BgmNormalizeButton.Value = "先检查";
+                    BgmNormalizeButton.IsReadOnly = true;
                     BgmStatusText.Text = string.Empty;
                 }
             }
@@ -248,13 +256,13 @@ namespace GalExcleTools
 
         private void FillBgmTechnicalInfo(BgmAudioInfo info)
         {
-            BgmInfoFormat.Text = info.Codec ?? "—";
-            BgmInfoSampleRate.Text = info.SampleRate > 0 ? $"{info.SampleRate} Hz" : "—";
-            BgmInfoBitDepth.Text = info.BitDepth > 0 ? $"{info.BitDepth} bit" : "—";
-            BgmInfoChannels.Text = DescribeChannels(info.Channels);
-            BgmInfoDuration.Text = info.Duration > TimeSpan.Zero ? FormatDuration(info.Duration) : "—";
-            BgmInfoSize.Text = info.FileSize > 0 ? FormatFileSize(info.FileSize) : "—";
-            BgmInfoBitRate.Text = info.BitRate > 0 ? $"{info.BitRate / 1000d:0} kbps" : "—";
+            BgmInfoFormat.Value = info.Codec ?? "—";
+            BgmInfoSampleRate.Value = info.SampleRate > 0 ? $"{info.SampleRate} Hz" : "—";
+            BgmInfoBitDepth.Value = info.BitDepth > 0 ? $"{info.BitDepth} bit" : "—";
+            BgmInfoChannels.Value = DescribeChannels(info.Channels);
+            BgmInfoDuration.Value = info.Duration > TimeSpan.Zero ? FormatDuration(info.Duration) : "—";
+            BgmInfoSize.Value = info.FileSize > 0 ? FormatFileSize(info.FileSize) : "—";
+            BgmInfoBitRate.Value = info.BitRate > 0 ? $"{info.BitRate / 1000d:0} kbps" : "—";
         }
 
         /// <summary>
@@ -266,9 +274,9 @@ namespace GalExcleTools
         /// </summary>
         private void FillBgmLoudness(double lufs, double peak, double lra)
         {
-            BgmInfoLufs.Text = $"{lufs:0.0} LUFS";
-            BgmInfoPeak.Text = $"{peak:0.0} dBTP";
-            BgmInfoLra.Text = $"{lra:0.0} LU";
+            BgmInfoLufs.Value = $"{lufs:0.0} LUFS";
+            BgmInfoPeak.Value = $"{peak:0.0} dBTP";
+            BgmInfoLra.Value = $"{lra:0.0} LU";
             BgmVerdictText.Text = BuildBgmVerdict(lufs, peak);
 
             var success = Application.Current.Resources["SystemFillColorSuccessBrush"] as Brush;
@@ -277,19 +285,19 @@ namespace GalExcleTools
             var normal = Application.Current.Resources["TextFillColorPrimaryBrush"] as Brush;
 
             var delta = lufs - BgmTargetLufs;
-            BgmInfoLufs.Foreground = Math.Abs(delta) <= BgmToleranceLu
+            BgmInfoLufs.ValueForeground = Math.Abs(delta) <= BgmToleranceLu
                 ? success
                 : delta > 0
                     ? critical
                     : caution;
 
-            BgmInfoPeak.Foreground = peak > BgmPeakCeilingDbtp + VoicePeakTolerance.QuantizationDb
+            BgmInfoPeak.ValueForeground = peak > BgmPeakCeilingDbtp + VoicePeakTolerance.QuantizationDb
                 ? critical
                 : peak > BgmPeakCeilingDbtp - VoicePeakTolerance.QuantizationDb
                     ? caution
                     : normal;
 
-            BgmInfoLra.Foreground = lra > BgmLraMaxLu
+            BgmInfoLra.ValueForeground = lra > BgmLraMaxLu
                 ? critical
                 : lra > BgmLraWarnLu
                     ? caution
@@ -306,19 +314,24 @@ namespace GalExcleTools
 
             var path = _playingMusicPath;
             SetBgmBusy(true, "正在检查响度…");
-            SettingRowButton.SetInteractive(BgmCheckButton, false);
-            SettingRowButton.SetInteractive(BgmNormalizeButton, false);
-            SettingRowButton.Update(BgmCheckButton, "检查DB规范", "检查中…");
+            BgmCheckButton.IsReadOnly = true;
+            BgmNormalizeButton.IsReadOnly = true;
+            BgmCheckButton.Label = "检查DB规范";
+                BgmCheckButton.Value = "检查中…";
 
             try
             {
                 var measurement = await MeasureBgmLoudnessAsync(path, CancellationToken.None);
                 if (measurement is null || !measurement.IsUsable)
                 {
-                    SettingRowButton.Update(BgmCheckButton, "检查DB规范", "测不出");
-                    SettingRowButton.Update(BgmNormalizeButton, "规整这一条", "无法规整");
-                    SettingRowButton.SetInteractive(BgmNormalizeButton, false);
-                    BgmInfoLufs.Text = BgmInfoPeak.Text = BgmInfoLra.Text = "—";
+                    BgmCheckButton.Label = "检查DB规范";
+                BgmCheckButton.Value = "测不出";
+                    BgmNormalizeButton.Label = "规整这一条";
+                BgmNormalizeButton.Value = "无法规整";
+                    BgmNormalizeButton.IsReadOnly = true;
+                    BgmInfoLufs.Value = "—";
+                    BgmInfoPeak.Value = "—";
+                    BgmInfoLra.Value = "—";
                     BgmVerdictText.Text = string.Empty;
                     BgmStatusText.Text = "这条测不出响度（可能是纯静音或文件损坏）。";
                     return;
@@ -328,9 +341,11 @@ namespace GalExcleTools
                 SaveBgmLoudnessCache(path, info, measurement);
 
                 FillBgmLoudness(measurement.IntegratedLufs, measurement.TruePeakDb, measurement.LoudnessRangeLu);
-                SettingRowButton.Update(BgmCheckButton, "检查DB规范", $"已检查 {DateTime.Now:MM-dd HH:mm}");
-                SettingRowButton.Update(BgmNormalizeButton, "规整这一条", $"目标 {BgmTargetLufs:0} LUFS");
-                SettingRowButton.SetInteractive(BgmNormalizeButton, true);
+                BgmCheckButton.Label = "检查DB规范";
+                BgmCheckButton.Value = $"已检查 {DateTime.Now:MM-dd HH:mm}";
+                BgmNormalizeButton.Label = "规整这一条";
+                BgmNormalizeButton.Value = $"目标 {BgmTargetLufs:0} LUFS";
+                BgmNormalizeButton.IsReadOnly = false;
                 BgmStatusText.Text = string.Empty;
                 AppendLog(LogKind.Info,
                     $"检查音频响度：{Path.GetFileName(path)} = {measurement.IntegratedLufs:0.0} LUFS / "
@@ -343,7 +358,7 @@ namespace GalExcleTools
             }
             finally
             {
-                SettingRowButton.SetInteractive(BgmCheckButton, true);
+                BgmCheckButton.IsReadOnly = false;
                 SetBgmBusy(false);
             }
         }
@@ -411,23 +426,23 @@ namespace GalExcleTools
 
         private void ClearBgmDetail()
         {
-            BgmInfoFormat.Text = "—";
-            BgmInfoSampleRate.Text = "—";
-            BgmInfoBitDepth.Text = "—";
-            BgmInfoChannels.Text = "—";
-            BgmInfoDuration.Text = "—";
-            BgmInfoSize.Text = "—";
-            BgmInfoBitRate.Text = "—";
-            BgmInfoLufs.Text = "—";
-            BgmInfoPeak.Text = "—";
-            BgmInfoLra.Text = "—";
+            BgmInfoFormat.Value = "—";
+            BgmInfoSampleRate.Value = "—";
+            BgmInfoBitDepth.Value = "—";
+            BgmInfoChannels.Value = "—";
+            BgmInfoDuration.Value = "—";
+            BgmInfoSize.Value = "—";
+            BgmInfoBitRate.Value = "—";
+            BgmInfoLufs.Value = "—";
+            BgmInfoPeak.Value = "—";
+            BgmInfoLra.Value = "—";
             BgmVerdictText.Text = string.Empty;
 
             // 颜色跟着数值一起复位，否则下一条会沿用上一条的红/绿。
             var normal = Application.Current.Resources["TextFillColorPrimaryBrush"] as Brush;
-            BgmInfoLufs.Foreground = normal;
-            BgmInfoPeak.Foreground = normal;
-            BgmInfoLra.Foreground = normal;
+            BgmInfoLufs.ValueForeground = normal;
+            BgmInfoPeak.ValueForeground = normal;
+            BgmInfoLra.ValueForeground = normal;
         }
 
         private static string DescribeChannels(int channels) => channels switch
@@ -576,9 +591,10 @@ namespace GalExcleTools
 
             var path = _playingMusicPath;
             SetBgmBusy(true, "正在规整…");
-            SettingRowButton.SetInteractive(BgmCheckButton, false);
-            SettingRowButton.SetInteractive(BgmNormalizeButton, false);
-            SettingRowButton.Update(BgmNormalizeButton, "规整这一条", "规整中…");
+            BgmCheckButton.IsReadOnly = true;
+            BgmNormalizeButton.IsReadOnly = true;
+            BgmNormalizeButton.Label = "规整这一条";
+                BgmNormalizeButton.Value = "规整中…";
             BgmStatusText.Text = string.Empty;
 
             try
@@ -635,15 +651,19 @@ namespace GalExcleTools
                     SaveBgmLoudnessCache(path, afterInfo, after);
                     FillBgmLoudness(after.IntegratedLufs, after.TruePeakDb, after.LoudnessRangeLu);
                     FillBgmTechnicalInfo(afterInfo);
-                    SettingRowButton.Update(BgmCheckButton, "检查DB规范", $"已复量 {DateTime.Now:MM-dd HH:mm}");
-                    SettingRowButton.Update(BgmNormalizeButton, "规整这一条", $"目标 {BgmTargetLufs:0} LUFS");
-                    SettingRowButton.SetInteractive(BgmNormalizeButton, true);
+                    BgmCheckButton.Label = "检查DB规范";
+                BgmCheckButton.Value = $"已复量 {DateTime.Now:MM-dd HH:mm}";
+                    BgmNormalizeButton.Label = "规整这一条";
+                BgmNormalizeButton.Value = $"目标 {BgmTargetLufs:0} LUFS";
+                    BgmNormalizeButton.IsReadOnly = false;
                 }
                 else
                 {
-                    SettingRowButton.Update(BgmCheckButton, "检查DB规范", "复量失败，需重查");
-                    SettingRowButton.Update(BgmNormalizeButton, "规整这一条", "先检查");
-                    SettingRowButton.SetInteractive(BgmNormalizeButton, false);
+                    BgmCheckButton.Label = "检查DB规范";
+                BgmCheckButton.Value = "复量失败，需重查";
+                    BgmNormalizeButton.Label = "规整这一条";
+                BgmNormalizeButton.Value = "先检查";
+                    BgmNormalizeButton.IsReadOnly = true;
                 }
 
                 await ReloadBgmPlayerSourceAsync(path);
@@ -656,8 +676,8 @@ namespace GalExcleTools
             }
             finally
             {
-                SettingRowButton.SetInteractive(BgmCheckButton, true);
-                SettingRowButton.SetInteractive(BgmNormalizeButton, true);
+                BgmCheckButton.IsReadOnly = false;
+                BgmNormalizeButton.IsReadOnly = false;
                 SetBgmBusy(false);
             }
         }

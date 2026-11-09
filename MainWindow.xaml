@@ -1273,122 +1273,22 @@
                                     <Border Style="{StaticResource PanelBorderStyle}">
                                         <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="文件" Style="{StaticResource SectionTitleStyle}" />
-                                            <Button
-                                                Style="{StaticResource SettingRowButtonDisabledStyle}">
-                                                <Grid ColumnSpacing="12">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Text="格式" FontSize="12" Opacity="0.72" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="1" x:Name="BgmInfoFormat" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—" />
-                                                </Grid>
-                                            </Button>
-                                            <Button
-                                                Style="{StaticResource SettingRowButtonDisabledStyle}">
-                                                <Grid ColumnSpacing="12">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Text="采样率" FontSize="12" Opacity="0.72" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="1" x:Name="BgmInfoSampleRate" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—" />
-                                                </Grid>
-                                            </Button>
-                                            <Button
-                                                Style="{StaticResource SettingRowButtonDisabledStyle}">
-                                                <Grid ColumnSpacing="12">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Text="位深" FontSize="12" Opacity="0.72" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="1" x:Name="BgmInfoBitDepth" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—" />
-                                                </Grid>
-                                            </Button>
-                                            <Button
-                                                Style="{StaticResource SettingRowButtonDisabledStyle}">
-                                                <Grid ColumnSpacing="12">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Text="声道" FontSize="12" Opacity="0.72" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="1" x:Name="BgmInfoChannels" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—" />
-                                                </Grid>
-                                            </Button>
-                                            <Button
-                                                Style="{StaticResource SettingRowButtonDisabledStyle}">
-                                                <Grid ColumnSpacing="12">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Text="时长" FontSize="12" Opacity="0.72" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="1" x:Name="BgmInfoDuration" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—" />
-                                                </Grid>
-                                            </Button>
-                                            <Button
-                                                Style="{StaticResource SettingRowButtonDisabledStyle}">
-                                                <Grid ColumnSpacing="12">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Text="文件大小" FontSize="12" Opacity="0.72" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="1" x:Name="BgmInfoSize" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—" />
-                                                </Grid>
-                                            </Button>
-                                            <Button
-                                                Style="{StaticResource SettingRowButtonDisabledStyle}">
-                                                <Grid ColumnSpacing="12">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Text="码率" FontSize="12" Opacity="0.72" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="1" x:Name="BgmInfoBitRate" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—" />
-                                                </Grid>
-                                            </Button>
+                                            <controls:SettingRowButton x:Name="BgmInfoFormat" Label="格式" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="BgmInfoSampleRate" Label="采样率" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="BgmInfoBitDepth" Label="位深" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="BgmInfoChannels" Label="声道" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="BgmInfoDuration" Label="时长" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="BgmInfoSize" Label="文件大小" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="BgmInfoBitRate" Label="码率" IsReadOnly="True" />
                                         </StackPanel>
                                     </Border>
 
                                     <Border Style="{StaticResource PanelBorderStyle}">
                                         <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="响度" Style="{StaticResource SectionTitleStyle}" />
-                                            <Button
-                                                Style="{StaticResource SettingRowButtonDisabledStyle}">
-                                                <Grid ColumnSpacing="12">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Text="综合响度" FontSize="12" Opacity="0.72" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="1" x:Name="BgmInfoLufs" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—" />
-                                                </Grid>
-                                            </Button>
-                                            <Button
-                                                Style="{StaticResource SettingRowButtonDisabledStyle}">
-                                                <Grid ColumnSpacing="12">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Text="真峰值" FontSize="12" Opacity="0.72" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="1" x:Name="BgmInfoPeak" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—" />
-                                                </Grid>
-                                            </Button>
-                                            <Button
-                                                Style="{StaticResource SettingRowButtonDisabledStyle}">
-                                                <Grid ColumnSpacing="12">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Text="响度范围" FontSize="12" Opacity="0.72" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="1" x:Name="BgmInfoLra" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—" />
-                                                </Grid>
-                                            </Button>
+                                            <controls:SettingRowButton x:Name="BgmInfoLufs" Label="综合响度" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="BgmInfoPeak" Label="真峰值" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="BgmInfoLra" Label="响度范围" IsReadOnly="True" />
                                             <TextBlock
                                                 x:Name="BgmVerdictText"
                                                 Style="{StaticResource SubtleTextStyle}"
@@ -1403,25 +1303,22 @@
                                     <Border Style="{StaticResource PanelBorderStyle}">
                                         <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
-                                            <Button
+                                            <controls:SettingRowButton
                                                 x:Name="BgmRemarkButton"
                                                 Margin="0,4,0,0"
-                                                Style="{StaticResource CharacterSettingButtonStyle}"
                                                 Click="BgmDetailRemarkButton_Click"
                                                 ToolTipService.ToolTip="点击修改备注：会重命名文件并重新挂上播放。" />
-                                            <Button
+                                            <controls:SettingRowButton
                                                 x:Name="BgmCheckButton"
-                                                Style="{StaticResource CharacterSettingButtonStyle}"
                                                 Click="BgmCheckButton_Click"
                                                 ToolTipService.ToolTip="量这一条的响度（LUFS / 真峰 / LRA），结果写进缓存，下次打开直接读。" />
-                                            <Button
+                                            <controls:SettingRowButton
                                                 x:Name="BgmNormalizeButton"
-                                                Style="{StaticResource SettingRowButtonDisabledStyle}"
+                                                IsReadOnly="True"
                                                 Click="BgmNormalizeButton_Click"
                                                 ToolTipService.ToolTip="按 BGM 口径拉到 -12 LUFS、真峰 ≤ -1 dBTP；先备份原始版再写回，声道不动。要先检查才能点。" />
-                                            <Button
+                                            <controls:SettingRowButton
                                                 x:Name="BgmDeleteButton"
-                                                Style="{StaticResource CharacterSettingButtonStyle}"
                                                 Click="BgmDetailDeleteButton_Click"
                                                 ToolTipService.ToolTip="删除这条音频（不可撤销）。" />
                                         </StackPanel>
@@ -1527,17 +1424,14 @@
                                     <Border Style="{StaticResource PanelBorderStyle}">
                                         <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="基础信息" Style="{StaticResource SectionTitleStyle}" />
-                                            <Button
+                                            <controls:SettingRowButton
                                                 x:Name="CharacterNameButton"
-                                                Style="{StaticResource CharacterSettingButtonStyle}"
                                                 Click="EditCharacterNameButton_Click" />
-                                            <Button
+                                            <controls:SettingRowButton
                                                 x:Name="CharacterCodeButton"
-                                                Style="{StaticResource CharacterSettingButtonStyle}"
                                                 Click="EditCharacterCodeButton_Click" />
-                                            <Button
+                                            <controls:SettingRowButton
                                                 x:Name="CharacterColorButton"
-                                                Style="{StaticResource CharacterSettingButtonStyle}"
                                                 Click="EditCharacterColorButton_Click" />
                                         </StackPanel>
                                     </Border>
@@ -1556,21 +1450,17 @@
                                 <Border Style="{StaticResource PanelBorderStyle}">
                                     <StackPanel Padding="12" Spacing="8">
                                         <TextBlock Text="图层" Style="{StaticResource SectionTitleStyle}" />
-                                        <Button
+                                        <controls:SettingRowButton
                                             x:Name="CharacterClothButton"
-                                            Style="{StaticResource CharacterSettingButtonStyle}"
                                             Click="CharacterClothButton_Click" />
-                                        <Button
+                                        <controls:SettingRowButton
                                             x:Name="CharacterFaceButton"
-                                            Style="{StaticResource CharacterSettingButtonStyle}"
                                             Click="CharacterFaceButton_Click" />
-                                        <Button
+                                        <controls:SettingRowButton
                                             x:Name="CharacterAdornButton"
-                                            Style="{StaticResource CharacterSettingButtonStyle}"
                                             Click="CharacterAdornButton_Click" />
-                                        <Button
+                                        <controls:SettingRowButton
                                             x:Name="CharacterVfxButton"
-                                            Style="{StaticResource CharacterSettingButtonStyle}"
                                             Click="CharacterVfxButton_Click" />
                                     </StackPanel>
                                 </Border>

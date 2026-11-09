@@ -324,16 +324,20 @@ namespace GalExcleTools
             switch (layerKind)
             {
                 case CharacterLayerKind.Cloth:
-                    SettingRowButton.Update(CharacterClothButton, "服装 DN_Cloth", $"{count} 项");
+                    CharacterClothButton.Label = "服装 DN_Cloth";
+                CharacterClothButton.Value = $"{count} 项";
                     break;
                 case CharacterLayerKind.Face:
-                    SettingRowButton.Update(CharacterFaceButton, "表情 FC_Face", $"{count} 项");
+                    CharacterFaceButton.Label = "表情 FC_Face";
+                CharacterFaceButton.Value = $"{count} 项";
                     break;
                 case CharacterLayerKind.Adorn:
-                    SettingRowButton.Update(CharacterAdornButton, "装饰 AD_Adorn", $"{count} 项");
+                    CharacterAdornButton.Label = "装饰 AD_Adorn";
+                CharacterAdornButton.Value = $"{count} 项";
                     break;
                 case CharacterLayerKind.Vfx:
-                    SettingRowButton.Update(CharacterVfxButton, "VFX 滤镜", $"{count} 项");
+                    CharacterVfxButton.Label = "VFX 滤镜";
+                CharacterVfxButton.Value = $"{count} 项";
                     break;
             }
         }
@@ -906,9 +910,12 @@ namespace GalExcleTools
         /// <summary>把三项当前值刷到右侧的只读按钮上。</summary>
         private void RefreshCharacterSettingButtons(string name, string code, string colorHex)
         {
-            SettingRowButton.Update(CharacterNameButton, "名称", name);
-            SettingRowButton.Update(CharacterCodeButton, "英文代号", code);
-            SettingRowButton.Update(CharacterColorButton, "代表色", colorHex);
+            CharacterNameButton.Label = "名称";
+                CharacterNameButton.Value = name;
+            CharacterCodeButton.Label = "英文代号";
+                CharacterCodeButton.Value = code;
+            CharacterColorButton.Label = "代表色";
+                CharacterColorButton.Value = colorHex;
         }
 
         /// <summary>
