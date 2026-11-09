@@ -89,10 +89,10 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center" Spacing="2">
-                            <TextBlock Text="同步" Style="{StaticResource SectionTitleStyle}" />
-                            <TextBlock Text="先看下面这份变更清单，确认无误再点最下面的按钮。" Style="{StaticResource SubtleTextStyle}" />
-                        </StackPanel>
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            Text="同步"
+                            Style="{StaticResource SectionTitleStyle}" />
                         <Button x:Name="CheckUnrealSyncButton" Grid.Column="1" VerticalAlignment="Center" Content="重新检测" Click="CheckUnrealSyncButton_Click" />
                         <Button Grid.Column="2" VerticalAlignment="Center" Content="全部重新同步" Click="RunFullUnrealSyncButton_Click" />
                     </Grid>

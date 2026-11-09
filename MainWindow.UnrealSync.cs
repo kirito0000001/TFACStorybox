@@ -248,7 +248,7 @@ namespace GalExcleTools
                 detectionPlan.Caption(UnrealSyncProgressPlan.StoryCsvExport, "正在从 StoryDocument 生成剧情 CSV..."),
                 false,
                 detectionPlan[UnrealSyncProgressPlan.StoryCsvExport].At(5));
-            SyncPanel.SummaryText = "正在比较工具箱源文件与虚幻项目内的 .uasset 时间戳。";
+            SyncPanel.SummaryText = "正在检测差异…";
             try
             {
                 EnterLogStep(1, "生成剧情 CSV");
@@ -323,9 +323,7 @@ namespace GalExcleTools
                 progressPlan.Caption(UnrealSyncProgressPlan.StoryCsvExport, "正在从 StoryDocument 生成剧情 CSV..."),
                 false,
                 csvExportBand.At(5));
-            SyncPanel.SummaryText = forceFullSync
-                ? "正在准备全量重新同步，将忽略本地同步状态。"
-                : "正在计算工具箱源文件的 SHA-256，并与上次成功同步状态比较；只有内容真正变化时才会进入同步计划。";
+            SyncPanel.SummaryText = forceFullSync ? "正在准备全量重新同步…" : "正在计算变更…";
             UnrealSyncChangePlan changePlan;
             // 崩溃/取消时用来做「部分成功」补偿：拿到计划之后才赋值，
             // 没走到检测就失败的（生成 CSV 失败）为 null，那种情况本来也没有可记的。
@@ -364,7 +362,7 @@ namespace GalExcleTools
             {
                 SetUnrealSyncProgress(false, string.Empty);
                 SetUnrealSyncStatus(InfoBarSeverity.Informational, "无需同步", "没有检测到素材、CSV 或立绘数据资产变动，本次不会启动虚幻同步。");
-                SyncPanel.SummaryText = changePlan.Summary;
+                SyncPanel.SummaryText = string.Empty;
                 EndLogStep("没有检测到变化，本次不启动虚幻同步");
                 SyncPanel.SyncButtonEnabled = true;
                 return;
@@ -590,12 +588,8 @@ namespace GalExcleTools
                                   + (failedVerifications.Count > 6 ? $" 等 {failedVerifications.Count} 项" : string.Empty)
                                 : string.Join(" ", report.Errors.DefaultIfEmpty($"退出码 {result.ExitCode}，部分计划项没有完成。")));
                 // 回退点那一行：以前是 zip 备份路径，现在是本地提交的 HEAD。
-                var commitSummary = commitResult.Committed && !string.IsNullOrWhiteSpace(commitResult.HeadSha)
-                    ? $"同步前本地提交：{commitResult.HeadSha}\n"
-                    : string.Empty;
-                SyncPanel.SummaryText = result.Output.Length == 0
-                    ? $"{commitSummary}{changePlan.Summary}\n已写入导入清单：{result.ManifestPath}"
-                    : $"{commitSummary}{changePlan.Summary}\n已写入导入清单：{result.ManifestPath}\n{TrimLongText(result.Output, 900)}";
+                // 完成后不再往面板里铺清单：结果看上面那条状态，明细看日志。
+                SyncPanel.SummaryText = string.Empty;
 
                 // ⚠️ **错误和警告要一条不落进日志。**
                 //
@@ -966,7 +960,7 @@ namespace GalExcleTools
             if (!changePlan.HasChanges)
             {
                 SyncPanel.AddDiffRow("（无变化）", "当前内容与虚幻项目一致", "不会启动 Unreal，也不会做本地提交。");
-                SyncPanel.SummaryText = changePlan.Summary;
+                SyncPanel.SummaryText = string.Empty;
                 return;
             }
 
@@ -1051,10 +1045,14 @@ namespace GalExcleTools
                 SyncPanel.AddDiffRow(
                     "变量列表",
                     $"写入 {changePlan.VariablePlan.Requests.Count} 组",
-                    string.Join("、", changePlan.VariablePlan.Requests.Select(request => request.VariableName)));
+                    // 同一个变量名可能出现在两个目标蓝图里（UI_Story 与 MusicActor 都有 BGMaps），
+                    // 列名只报"写了哪几个变量"，重复的合并掉，免得看起来像写错了。
+                    string.Join("、", changePlan.VariablePlan.Requests
+                        .Select(request => request.VariableName)
+                        .Distinct(StringComparer.Ordinal)));
             }
 
-            SyncPanel.SummaryText = changePlan.Summary;
+            SyncPanel.SummaryText = string.Empty;
         }
 
         /// <summary>
