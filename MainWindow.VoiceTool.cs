@@ -1425,7 +1425,7 @@ namespace GalExcleTools
 
                 // 还原完 = 工作文件就是最初版，还原点已经没有意义，直接清掉。
                 // 顺手把"够不着"的孤儿也删了（改名/删除留下的残骸，永远不可能被还原）。
-                var purged = archive.PurgeUnreachable(_currentProject, chapter.Code, files.Select(Path.GetFileName).ToList());
+                var purged = archive.PurgeUnreachable(_currentProject, chapter.Code, files.Select(file => Path.GetFileName(file) ?? string.Empty).ToList());
                 if (purged > 0)
                 {
                     AppendLog(LogKind.Info, $"已清理 {purged} 个无主的原始版文件（{chapter.Code}）。");
@@ -2046,7 +2046,7 @@ namespace GalExcleTools
             // 永远不可能被还原，只会在 Tools/VoiceOriginals 里越堆越多。
             var code = _selectedTextToolChapter.Code;
             var purgedOriginals = new VoiceOriginalArchiveService()
-                .PurgeUnreachable(_currentProject, code, allFiles.Select(Path.GetFileName).ToList());
+                .PurgeUnreachable(_currentProject, code, allFiles.Select(file => Path.GetFileName(file) ?? string.Empty).ToList());
             if (purgedOriginals > 0)
             {
                 AppendLog(LogKind.Info, $"清理了 {purgedOriginals} 个无主的语音原始版（{code}）。");

@@ -116,6 +116,23 @@ namespace GalExcleTools
 
         private DispatcherQueueTimer? _mixerSaveTimer;
 
+        /// <summary>
+        /// 取混音设置。老存档里没有这一段（或显式写了 null）时补一个默认值 ——
+        /// CurrentSettings.Mixer 是非空属性，这里集中兜底，调用处就不必各自判空。
+        /// </summary>
+        private VoiceMixerSettings GetOrCreateMixer()
+        {
+            var settings = Settings.CurrentSettings;
+            if (settings.Mixer is null)
+            {
+                settings.Mixer = new VoiceMixerSettings();
+            }
+
+            return settings.Mixer;
+        }
+
+
+
         // ---------------------------------------------------------------------
         // 音频合成器：11 个通道，实际音量 = 主音量 × 通道音量
         // ---------------------------------------------------------------------
@@ -123,7 +140,7 @@ namespace GalExcleTools
         /// <summary>把设置里的值灌进界面（启动、切换项目后都要刷一次）。</summary>
         private void InitializeMixerControls()
         {
-            var mixer = Settings.Mixer ??= new VoiceMixerSettings();
+            var mixer = GetOrCreateMixer();
 
             void Apply(double value, Slider slider, TextBlock label)
             {
@@ -155,7 +172,7 @@ namespace GalExcleTools
             }
 
             var percent = Math.Round(e.NewValue);
-            var mixer = Settings.Mixer ??= new VoiceMixerSettings();
+            var mixer = GetOrCreateMixer();
 
             switch (key)
             {
@@ -180,12 +197,7 @@ namespace GalExcleTools
 
         private void MixerKeepBgmCheckBox_Changed(object sender, RoutedEventArgs e)
         {
-            if (Settings.Mixer is null)
-            {
-                return;
-            }
-
-            Settings.Mixer.KeepBgmDuringVoice = MixerKeepBgmCheckBox.IsChecked == true;
+            GetOrCreateMixer().KeepBgmDuringVoice = MixerKeepBgmCheckBox.IsChecked == true;
             ApplyMixerVolumes();
             ScheduleMixerSettingsSave();
         }
@@ -215,7 +227,7 @@ namespace GalExcleTools
         /// </summary>
         private void ApplyMixerVolumes()
         {
-            var mixer = Settings.Mixer ??= new VoiceMixerSettings();
+            var mixer = GetOrCreateMixer();
             static double P(double percent) => Math.Clamp(percent / 100d, 0d, 1d);
 
             var master = P(mixer.Master);
