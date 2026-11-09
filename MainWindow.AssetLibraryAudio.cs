@@ -347,9 +347,9 @@ namespace GalExcleTools
             }
 
             var path = _playingMusicPath;
-            SetBgmBusy(true, "正在检查响度…");
+            SetBgmBusy(true, "正在检查…");
             ShowGlobalProgress("检查 BGM 响度", Path.GetFileName(path));
-            UpdateGlobalProgress("正在探测文件信息…", 0, Path.GetFileName(path));
+            UpdateGlobalProgress("读取文件信息", 0, Path.GetFileName(path));
             var progressToken = _globalProgressCancellation?.Token ?? CancellationToken.None;
             var completed = false;
             BgmCheckButton.IsReadOnly = true;
@@ -360,13 +360,14 @@ namespace GalExcleTools
             try
             {
                 var info = await ProbeAudioInfoAsync(path, progressToken);
+                UpdateGlobalProgress("分析原始响度", 5, Path.GetFileName(path));
                 var measurement = await MeasureBgmLoudnessAsync(
                     path,
                     progressToken,
                     info.Duration,
                     ratio => UpdateGlobalProgress(
-                        $"正在测量… {ratio * 100:0}%",
-                        Math.Clamp(ratio * 100d, 0d, 100d),
+                        $"分析响度 {ratio * 100:0}%",
+                        5 + Math.Clamp(ratio * 90d, 0d, 90d),
                         Path.GetFileName(path)));
                 if (measurement is null || !measurement.IsUsable)
                 {
@@ -386,6 +387,7 @@ namespace GalExcleTools
                     return;
                 }
 
+                UpdateGlobalProgress("更新记录", 97, Path.GetFileName(path));
                 SaveBgmLoudnessCache(path, info, measurement);
 
                 FillBgmLoudness(measurement.IntegratedLufs, measurement.TruePeakDb, measurement.LoudnessRangeLu);
@@ -672,7 +674,7 @@ namespace GalExcleTools
             var path = _playingMusicPath;
             SetBgmBusy(true, "正在规整…");
             ShowGlobalProgress("规整 BGM", Path.GetFileName(path));
-            UpdateGlobalProgress("正在准备…", 0, Path.GetFileName(path));
+            UpdateGlobalProgress("读取文件信息", 0, Path.GetFileName(path));
             var progressToken = _globalProgressCancellation?.Token ?? CancellationToken.None;
             var completed = false;
             BgmCheckButton.IsReadOnly = true;
@@ -692,8 +694,8 @@ namespace GalExcleTools
                         progressToken,
                         info.Duration,
                         ratio => UpdateGlobalProgress(
-                            $"正在测量… {ratio * 100:0}%",
-                            Math.Clamp(ratio * 20d, 0d, 20d),
+                            $"分析原始响度 {ratio * 100:0}%",
+                            5 + Math.Clamp(ratio * 50d, 0d, 50d),
                             Path.GetFileName(path)));
 
                 if (measurement is null || !measurement.IsUsable)
@@ -702,7 +704,7 @@ namespace GalExcleTools
                     return;
                 }
 
-                UpdateGlobalProgress("正在写入…", 40, Path.GetFileName(path));
+                UpdateGlobalProgress("写入规整结果", 55, Path.GetFileName(path));
                 var gain = BgmTargetLufs - measurement.IntegratedLufs;
                 // 位深跟着源走：16 bit 源不往上补，24/32 位源不降成 16。
                 var codec = info.BitDepth > 16 ? "pcm_s24le" : "pcm_s16le";
@@ -711,13 +713,19 @@ namespace GalExcleTools
                 var ffmpeg = ResolveFfmpegPathOrNull()
                     ?? throw new InvalidOperationException("找不到 ffmpeg.exe。");
 
-                await RunProcessAsync(
+                // 写这一遍也走 -progress：编码同样耗时，不能只给一个静止的 55%。
+                await RunProcessWithProgressAsync(
                     ffmpeg,
-                    ["-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+                    ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1",
                      "-i", path,
                      "-af", "volume=" + gain.ToString("0.00", CultureInfo.InvariantCulture)
                          + "dB,alimiter=limit=0.89:attack=12:release=50:level=false",
                      "-ar", "48000", "-c:a", codec, tempPath],
+                    info.Duration,
+                    ratio => UpdateGlobalProgress(
+                        $"写入规整结果 {ratio * 100:0}%",
+                        55 + Math.Clamp(ratio * 35d, 0d, 35d),
+                        Path.GetFileName(path)),
                     progressToken).ConfigureAwait(true);
 
                 if (!File.Exists(tempPath) || new FileInfo(tempPath).Length <= 44)
@@ -735,7 +743,7 @@ namespace GalExcleTools
                     $"BGM 规整：{Path.GetFileName(path)} "
                     + $"{measurement.IntegratedLufs:0.0} → 目标 {BgmTargetLufs:0} LUFS（增益 {gain:+0.0;-0.0} dB）");
 
-                UpdateGlobalProgress("正在复量…", 80, Path.GetFileName(path));
+                UpdateGlobalProgress("复测规整结果", 90, Path.GetFileName(path));
                 // 写回后必须复量：旧数字对应的已经不是这个文件了，缓存也要跟着刷新。
                 var afterInfo = await ProbeAudioInfoAsync(path, progressToken);
                 var after = await MeasureBgmLoudnessAsync(
@@ -743,11 +751,12 @@ namespace GalExcleTools
                     progressToken,
                     afterInfo.Duration,
                     ratio => UpdateGlobalProgress(
-                        "正在复量…",
-                        80 + Math.Clamp(ratio * 20d, 0d, 20d),
+                        $"复测规整结果 {ratio * 100:0}%",
+                        90 + Math.Clamp(ratio * 9d, 0d, 9d),
                         Path.GetFileName(path)));
                 if (after is { IsUsable: true })
                 {
+                    UpdateGlobalProgress("更新记录", 99, Path.GetFileName(path));
                     SaveBgmLoudnessCache(path, afterInfo, after, normalized: true);
                     FillBgmLoudness(after.IntegratedLufs, after.TruePeakDb, after.LoudnessRangeLu);
                     FillBgmTechnicalInfo(afterInfo);
