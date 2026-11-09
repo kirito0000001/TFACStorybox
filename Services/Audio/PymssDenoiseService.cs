@@ -53,7 +53,6 @@ internal sealed class PymssDenoiseService
     ///
     /// 这是取舍不是优化：混得越多越清晰、底噪也越多，没有两全。
     /// </summary>
-    private const double OriginalBlend = 0.25;
 
     public static string? LocateCli() => CandidateCli.FirstOrDefault(File.Exists);
 
@@ -96,7 +95,7 @@ internal sealed class PymssDenoiseService
             var stagedPath = Path.Combine(stagingIn, stem + ".wav");
 
             // 只转码，不做电平处理：去噪要看的是原始电平与噪声谱，
-            // 预先拉到 -18 等于先把动态压平，还会让后面的混音多一次往返换算
+            // 模型自己会做归一化；预先拉电平只是把动态压平一遍
             //（2026-11-09 用户要求去掉"拉电平"，这一环只留去噪）。
             await RunFfmpegAsync(
                 ffmpegPath,
@@ -129,7 +128,8 @@ internal sealed class PymssDenoiseService
         var succeeded = new List<string>();
         var failed = new List<(string, string)>();
 
-        // 回写也要跑 ffmpeg（混音），占整段最后 8%：92% → 99%。
+        // 回写只是把结果盖回原位（纯文件操作），占最后 8% 纯属收尾的视觉缓冲：
+        // 大文件复制也要几秒，进度条别在 92% 处突然跳到完成。
         var written = 0;
         void ReportWrite()
         {
@@ -153,19 +153,11 @@ internal sealed class PymssDenoiseService
 
             try
             {
+                // 直接落去噪结果，不再与原始混合（2026-11-09 用户要求）。
+                // 之前是 25% 原始 + 75% 去噪，本意是"留一点空间感"，
+                // 但那一来要按实测对齐两边电平，二来去噪结果本身已经够干净 ——
+                // 混合只增加了电平往返与"听起来像回声"的风险。
                 var temp = source + ".denoised.wav";
-
-                if (OriginalBlend > 0.001 &&
-                    await TryBlendWithOriginalAsync(ffmpegPath, clean, source, temp, cancellationToken)
-                        .ConfigureAwait(false))
-                {
-                    File.Move(temp, source, overwrite: true);
-                    succeeded.Add(source);
-                    ReportWrite();
-                    continue;
-                }
-
-                // 混音失败（量不出响度等）就退回纯去噪结果，不因小失大。
                 File.Copy(clean, temp, overwrite: true);
                 File.Move(temp, source, overwrite: true);
                 succeeded.Add(source);
@@ -181,44 +173,6 @@ internal sealed class PymssDenoiseService
         onProgress?.Invoke(1d, $"回写完成：{succeeded.Count} 条成功"
             + (failed.Count > 0 ? $"，{failed.Count} 条失败" : string.Empty));
         return new DenoiseBatchResult(succeeded, failed);
-    }
-
-    /// <summary>
-    /// 把去噪结果和**原始文件**按 <see cref="OriginalBlend"/> 混合。
-    ///
-    /// 去噪结果与原始的电平不一定一致（模型输出会有自己的增益），
-    /// 直接 amix 等于在调音量，所以先按实测把原始拉到与去噪结果同级再混。
-    /// </summary>
-    private static async Task<bool> TryBlendWithOriginalAsync(
-        string ffmpegPath,
-        string cleanPath,
-        string originalPath,
-        string outputPath,
-        CancellationToken cancellationToken)
-    {
-        var cleanLufs = await MeasureLufsAsync(ffmpegPath, cleanPath, cancellationToken).ConfigureAwait(false);
-        var originalLufs = await MeasureLufsAsync(ffmpegPath, originalPath, cancellationToken).ConfigureAwait(false);
-        if (double.IsNaN(cleanLufs) || double.IsNaN(originalLufs))
-        {
-            return false;
-        }
-
-        var gain = Math.Clamp(cleanLufs - originalLufs, -30d, 30d);
-        var wet = 1d - OriginalBlend;
-
-        var filter = $"[1:a]volume={gain.ToString("0.0", CultureInfo.InvariantCulture)}dB[dry];"
-            + $"[0:a][dry]amix=inputs=2:weights='{wet.ToString("0.00", CultureInfo.InvariantCulture)} "
-            + $"{OriginalBlend.ToString("0.00", CultureInfo.InvariantCulture)}':normalize=0";
-
-        await RunFfmpegAsync(
-            ffmpegPath,
-            ["-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-             "-i", cleanPath, "-i", originalPath,
-             "-filter_complex", filter,
-             "-ar", "48000", "-c:a", "pcm_s16le", outputPath],
-            cancellationToken).ConfigureAwait(false);
-
-        return File.Exists(outputPath) && new FileInfo(outputPath).Length > 1024;
     }
 
     private static async Task<int> RunInferAsync(
@@ -334,7 +288,7 @@ internal sealed class PymssDenoiseService
                 var completedFiles = Math.Clamp(startedFiles - 1, 0, Math.Max(batchTotal - 1, 0));
                 var overall = (completedFiles + Math.Clamp(innerPercent, 0d, 100d) / 100d) / batchTotal;
 
-                // 推理占整段 8% ~ 92%：留 8% 给最后的回写（混音要再跑一遍 ffmpeg）。
+                // 推理占整段 8% ~ 92%：留 8% 给回写（复制结果、逐条推进）。
                 var mapped = 0.08 + Math.Clamp(overall, 0d, 1d) * 0.84;
                 if (mapped <= lastOverall)
                 {
@@ -470,56 +424,6 @@ internal sealed class PymssDenoiseService
 
         var match = Regex.Match(line, @"(\d{1,3})%");
         return match.Success && double.TryParse(match.Groups[1].Value, out var value) ? value : null;
-    }
-
-    /// <summary>用 ffmpeg 量一次积分响度（NaN = 量不出来）。</summary>
-    private static async Task<double> MeasureLufsAsync(string ffmpegPath, string path, CancellationToken cancellationToken)
-    {
-        var startInfo = new ProcessStartInfo
-        {
-            FileName = ffmpegPath,
-            RedirectStandardError = true,
-            RedirectStandardOutput = true,
-            UseShellExecute = false,
-            CreateNoWindow = true
-        };
-
-        foreach (var argument in new[]
-        {
-            "-hide_banner", "-nostats", "-nostdin", "-i", path,
-            "-af", "loudnorm=I=-12:TP=-3:print_format=json",
-            "-f", "null", "-"
-        })
-        {
-            startInfo.ArgumentList.Add(argument);
-        }
-
-        using var process = Process.Start(startInfo);
-        if (process is null)
-        {
-            return double.NaN;
-        }
-
-        string error;
-        try
-        {
-            // 加超时：ffmpeg 万一卡住（比如文件被占用），不能把整批拖死。
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(30));
-            error = await process.StandardError.ReadToEndAsync(timeout.Token).ConfigureAwait(false);
-            await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            TryKill(process);
-            throw;
-        }
-
-        var match = Regex.Match(error, @"""input_i""\s*:\s*""(-?[\d.]+)""");
-        return match.Success && double.TryParse(match.Groups[1].Value, NumberStyles.Float,
-            CultureInfo.InvariantCulture, out var value)
-            ? value
-            : double.NaN;
     }
 
     private static async Task RunFfmpegAsync(string ffmpegPath, string[] arguments, CancellationToken cancellationToken)
