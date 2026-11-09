@@ -80,6 +80,44 @@ internal sealed class BgmLoudnessCacheService
         }
     }
 
+    /// <summary>
+    /// 只改一条的"声音种类"，不动已经量好的数值。
+    /// 没有条目就什么也不做 —— 用户还没检查过的条目，改种类也不会凭空造出测量结果。
+    /// </summary>
+    public void SetCategory(string assetLibraryPath, string kindName, string filePath, string category)
+    {
+        try
+        {
+            var path = GetCachePath(assetLibraryPath, kindName);
+            if (!File.Exists(path))
+            {
+                return;
+            }
+
+            var document = JsonSerializer.Deserialize<BgmLoudnessCacheDocument>(File.ReadAllText(path), JsonOptions);
+            if (document is null)
+            {
+                return;
+            }
+
+            var fileName = Path.GetFileName(filePath);
+            var entry = document.Entries.FirstOrDefault(item =>
+                string.Equals(item.FileName, fileName, StringComparison.OrdinalIgnoreCase));
+            if (entry is null)
+            {
+                return;
+            }
+
+            entry.SoundCategory = category;
+            document.UpdatedAt = DateTimeOffset.Now;
+            File.WriteAllText(path, JsonSerializer.Serialize(document, JsonOptions));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            ToolboxLog.Warn($"音效种类写入失败：{filePath}", error);
+        }
+    }
+
     /// <summary>按"文件名 + 大小 + 最后写入时间"取一条新鲜的；文件被替换过就不算数。</summary>
     public BgmLoudnessCacheEntry? FindFresh(
         string assetLibraryPath,
@@ -135,6 +173,9 @@ internal sealed class BgmLoudnessCacheEntry
     public double TruePeakDb { get; set; }
 
     public double LoudnessRangeLu { get; set; }
+
+    /// <summary>音效的声音种类（打击/人群/移动/普通）。BGM 与环境音留空。</summary>
+    public string? SoundCategory { get; set; }
 
     /// <summary>最近一次规整写回的时间；null = 只检查过、没规整。</summary>
     public DateTimeOffset? NormalizedAt { get; set; }

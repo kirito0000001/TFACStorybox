@@ -1311,6 +1311,11 @@
                                                 Click="BgmDetailRemarkButton_Click"
                                                 ToolTipService.ToolTip="点击修改备注：会重命名文件并重新挂上播放。" />
                                             <controls:SettingRowButton
+                                                x:Name="BgmCategoryButton"
+                                                Visibility="Collapsed"
+                                                Click="BgmCategoryButton_Click"
+                                                ToolTipService.ToolTip="这条音效属于哪一类。打击 / 人群 / 移动 / 普通，各有自己的目标峰值（参考作品实测）。" />
+                                            <controls:SettingRowButton
                                                 x:Name="BgmCheckButton"
                                                 Click="BgmCheckButton_Click"
                                                 ToolTipService.ToolTip="量这一条的响度（LUFS / 真峰 / LRA），结果写进缓存，下次打开直接读。" />

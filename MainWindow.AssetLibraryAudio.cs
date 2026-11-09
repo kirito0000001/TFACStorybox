@@ -228,27 +228,24 @@ namespace GalExcleTools
             double LraMaxLu,
             string TargetText)
         {
-            /// <summary>缓存的口径签名：目标一变，旧测量整份作废。</summary>
-            public double Signature => ByLoudness ? TargetLufs : 100d + TargetPeakDbtp;
+            /// <summary>
+            /// 缓存的口径签名：目标一变，旧测量整份作废。
+            /// 按峰值的类型（音效/环境音）只认"按峰值"这一件事 ——
+            /// 换个声音种类不改测量值，不该逼着重测。
+            /// </summary>
+            public double Signature => ByLoudness ? TargetLufs : 100d;
         }
 
-        private static AudioLevelProfile ProfileFor(AudioAssetKind kind) => kind switch
+        private static AudioLevelProfile ProfileFor(
+            AudioAssetKind kind,
+            SoundEffectCategory soundCategory = SoundEffectCategory.Normal) => kind switch
         {
-            // 音效：峰值 ±3 dB 内算达标；超过 0 dBTP 红（参考 P90 就在 0）。
-            AudioAssetKind.SoundEffect => new AudioLevelProfile(
-                ByLoudness: false, TargetLufs: 0, LufsTolerance: 0,
-                TargetPeakDbtp: -4.5, PeakBandDbtp: 3.0,
-                PeakWarnDbtp: -1.5, PeakMaxDbtp: 0.0,
-                LraWarnLu: double.NaN, LraMaxLu: double.NaN,
-                TargetText: "峰值 −4.5 dBTP"),
+            // 音效：按"声音种类"取目标峰值；±3 dB 内绿，超 0 dBTP 红（参考 P90 就在 0）。
+            AudioAssetKind.SoundEffect => BuildPeakProfile(
+                SoundEffectCategoryInfo.TargetPeakDbtp(soundCategory), -0.2),
 
-            // 环境音：比音效低 0.8 dB，其余同口径。
-            AudioAssetKind.Ambient => new AudioLevelProfile(
-                ByLoudness: false, TargetLufs: 0, LufsTolerance: 0,
-                TargetPeakDbtp: -5.3, PeakBandDbtp: 3.0,
-                PeakWarnDbtp: -2.3, PeakMaxDbtp: -0.7,
-                LraWarnLu: double.NaN, LraMaxLu: double.NaN,
-                TargetText: "峰值 −5.3 dBTP"),
+            // 环境音：一整类压到底噪水平，不细分。
+            AudioAssetKind.Ambient => BuildPeakProfile(-5.3, -0.7),
 
             _ => new AudioLevelProfile(
                 ByLoudness: true, TargetLufs: -12, LufsTolerance: 2,
@@ -258,8 +255,19 @@ namespace GalExcleTools
                 TargetText: "−12 LUFS")
         };
 
+        /// <summary>按峰值定标的口径：目标 ±3 dB 内绿，超过 max 红，其余黄。</summary>
+        private static AudioLevelProfile BuildPeakProfile(double targetPeakDbtp, double maxPeakDbtp) => new(
+            ByLoudness: false, TargetLufs: 0, LufsTolerance: 0,
+            TargetPeakDbtp: targetPeakDbtp, PeakBandDbtp: 3.0,
+            PeakWarnDbtp: targetPeakDbtp + 1.5, PeakMaxDbtp: maxPeakDbtp,
+            LraWarnLu: double.NaN, LraMaxLu: double.NaN,
+            TargetText: $"峰值 {targetPeakDbtp:0.0} dBTP");
+
         /// <summary>当前这条音频的口径；换曲目时在 LoadBgmDetailAsync 里跟着 _playingAudioKind 更新。</summary>
         private AudioLevelProfile _audioLevelProfile = ProfileFor(AudioAssetKind.Music);
+
+        /// <summary>当前音效的"声音种类"（BGM/环境音不用）。</summary>
+        private SoundEffectCategory _soundEffectCategory = SoundEffectCategory.Normal;
 
         private CancellationTokenSource? _bgmDetailCancellation;
 
@@ -270,7 +278,10 @@ namespace GalExcleTools
             var cancellation = new CancellationTokenSource();
             _bgmDetailCancellation = cancellation;
 
-            _audioLevelProfile = ProfileFor(_playingAudioKind);
+            var cachedEntry = FindCachedBgmLoudness(path);
+            _soundEffectCategory = SoundEffectCategoryInfo.Parse(cachedEntry?.SoundCategory);
+            _audioLevelProfile = ProfileFor(_playingAudioKind, _soundEffectCategory);
+            UpdateBgmCategoryRow();
             ClearBgmDetail();
             SetBgmText(BgmStatusText, "读取文件信息…");
             BgmCheckButton.IsReadOnly = true;
@@ -302,7 +313,7 @@ namespace GalExcleTools
 
                 // 响度**不自动量**：一条 5.1 的 250 MB 文件要跑十几秒，
                 // 不能让"打开页面"承担这个成本（用户 2026-11-09：点检查才量）。
-                var cached = FindCachedBgmLoudness(path);
+                var cached = cachedEntry;
                 if (cached is not null)
                 {
                     FillBgmLoudness(cached.IntegratedLufs, cached.TruePeakDb, cached.LoudnessRangeLu);
@@ -545,6 +556,10 @@ namespace GalExcleTools
                     IntegratedLufs = measurement.IntegratedLufs,
                     TruePeakDb = measurement.TruePeakDb,
                     LoudnessRangeLu = measurement.LoudnessRangeLu,
+                    // 音效种类跟着测量一起落盘，否则下次检查完会把这个选择冲掉。
+                    SoundCategory = _playingAudioKind == AudioAssetKind.SoundEffect
+                        ? SoundEffectCategoryInfo.DisplayName(_soundEffectCategory)
+                        : null,
                     NormalizedAt = normalized ? DateTimeOffset.Now : previous?.NormalizedAt,
                     CheckedAt = DateTimeOffset.Now
                 });
@@ -792,13 +807,23 @@ namespace GalExcleTools
                 var ffmpeg = ResolveFfmpegPathOrNull()
                     ?? throw new InvalidOperationException("找不到 ffmpeg.exe。");
 
+                // 限幅器的天花板要跟着口径走：
+                //   按响度（BGM）固定 0.89（≈ −1 dBTP，守 Unreal 里的削波余量）；
+                //   按峰值（音效/环境音）取"目标峰值 +0.1 dB" —— 否则打击类目标 −0.5
+                //   会被 0.89 卡在 −1，怎么规整都到不了目标。
+                var limiterLimit = _audioLevelProfile.ByLoudness
+                    ? 0.89
+                    : Math.Clamp(
+                        Math.Pow(10, (_audioLevelProfile.TargetPeakDbtp + 0.1) / 20d), 0.2, 0.999);
+
                 // 写这一遍也走 -progress：编码同样耗时，不能只给一个静止的 55%。
                 await RunProcessWithProgressAsync(
                     ffmpeg,
                     ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1",
                      "-i", path,
                      "-af", "volume=" + gain.ToString("0.00", CultureInfo.InvariantCulture)
-                         + "dB,alimiter=limit=0.89:attack=12:release=50:level=false",
+                         + "dB,alimiter=limit=" + limiterLimit.ToString("0.000", CultureInfo.InvariantCulture)
+                         + ":attack=12:release=50:level=false",
                      "-ar", "48000", "-c:a", codec, tempPath],
                     info.Duration,
                     ratio => UpdateGlobalProgress(
@@ -933,6 +958,69 @@ namespace GalExcleTools
         /// <summary>检查行的标签：BGM 说「DB 规范」是因为它按响度判；音效按峰值，说「检查峰值」。</summary>
         private string BgmCheckRowLabel()
             => _audioLevelProfile.ByLoudness ? "检查DB规范" : "检查峰值";
+
+        /// <summary>「声音种类」只在特殊音效里出现；BGM 与环境音没有这个维度。</summary>
+        private void UpdateBgmCategoryRow()
+        {
+            var isSoundEffect = _playingAudioKind == AudioAssetKind.SoundEffect;
+            BgmCategoryButton.Visibility = isSoundEffect ? Visibility.Visible : Visibility.Collapsed;
+            if (!isSoundEffect)
+            {
+                return;
+            }
+
+            SettingRowButton.Update(
+                BgmCategoryButton, "声音种类", SoundEffectCategoryInfo.DisplayName(_soundEffectCategory));
+        }
+
+        private async void BgmCategoryButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_playingAudioKind != AudioAssetKind.SoundEffect || _playingMusicPath is null)
+            {
+                return;
+            }
+
+            var names = SoundEffectCategoryInfo.All.Select(SoundEffectCategoryInfo.DisplayName).ToList();
+            var combo = new ComboBox
+            {
+                ItemsSource = names,
+                SelectedIndex = (int)_soundEffectCategory,
+                HorizontalAlignment = HorizontalAlignment.Stretch
+            };
+
+            var applied = await ToolboxDialog.ShowAsync(
+                RootGrid.XamlRoot,
+                "声音种类",
+                ToolboxDialog.BuildField("这一条属于哪类", combo, SoundEffectCategoryInfo.Hint(_soundEffectCategory)),
+                "应用",
+                "取消");
+            if (!applied || combo.SelectedIndex < 0)
+            {
+                return;
+            }
+
+            var previous = _soundEffectCategory;
+            var chosen = (SoundEffectCategory)combo.SelectedIndex;
+            _soundEffectCategory = chosen;
+
+            if (_currentAssetLibrary is not null)
+            {
+                var kindName = AudioAssetService.GetDisplayName(_playingAudioKind);
+                new BgmLoudnessCacheService().SetCategory(
+                    _currentAssetLibrary.Path,
+                    kindName,
+                    _playingMusicPath,
+                    SoundEffectCategoryInfo.DisplayName(chosen));
+            }
+
+            // 换种类只改目标值，不改测量值 —— 重读一次详情即可（不会重新跑 ffmpeg）。
+            _audioLevelProfile = ProfileFor(_playingAudioKind, chosen);
+            UpdateBgmCategoryRow();
+            await LoadBgmDetailAsync(_playingMusicPath);
+            AppendLog(LogKind.Info,
+                $"音效种类：{Path.GetFileName(_playingMusicPath)} "
+                + $"{SoundEffectCategoryInfo.DisplayName(previous)} → {SoundEffectCategoryInfo.DisplayName(chosen)}");
+        }
 
         /// <summary>刷新「还原初始文件」这一行的可用状态与文案。</summary>
         private void RefreshBgmRestoreRow(string path)
