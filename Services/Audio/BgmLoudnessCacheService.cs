@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace GalExcleTools.Services;
 
@@ -19,7 +20,11 @@ internal sealed class BgmLoudnessCacheService
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
-        WriteIndented = true
+        WriteIndented = true,
+
+        // 短音效的积分响度/ LRA 量不出来，存的是 NaN —— 默认序列化会直接抛异常，
+        // 这里允许把它写成字符串 "NaN"，读回来仍是 NaN。
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
     };
 
     public string GetCachePath(string assetLibraryPath, string kindName)

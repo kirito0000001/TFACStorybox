@@ -114,6 +114,12 @@ internal sealed record VoiceLoudnessMeasurement(
 
     /// <summary>量不出来（NaN）不算「通过」，调用方据此判 Off。</summary>
     public bool IsUsable => !double.IsNaN(IntegratedLufs) && !double.IsNaN(TruePeakDb);
+
+    /// <summary>
+    /// 只要求峰值有效。短音效（0.2~0.5 秒的按键、解锁声）的积分响度会被门控吃掉，
+    /// 但真峰值总是量得出来 —— 音效按峰值判定，用这条而不是 <see cref="IsUsable"/>。
+    /// </summary>
+    public bool HasPeak => !double.IsNaN(TruePeakDb);
 }
 
 /// <summary>

@@ -378,9 +378,10 @@ namespace GalExcleTools
         /// </summary>
         private void FillBgmLoudness(double lufs, double peak, double lra)
         {
-            BgmInfoLufs.Value = $"{lufs:0.0} LUFS";
-            BgmInfoPeak.Value = $"{peak:0.0} dBTP";
-            BgmInfoLra.Value = $"{lra:0.0} LU";
+            // 短音效的积分响度与 LRA 会被门控吃掉（NaN）—— 显示 "—"，不当成错误。
+            BgmInfoLufs.Value = double.IsNaN(lufs) ? "—" : $"{lufs:0.0} LUFS";
+            BgmInfoPeak.Value = double.IsNaN(peak) ? "—" : $"{peak:0.0} dBTP";
+            BgmInfoLra.Value = double.IsNaN(lra) ? "—" : $"{lra:0.0} LU";
             SetBgmText(BgmVerdictText, BuildBgmVerdict(lufs, peak));
 
             var success = Application.Current.Resources["SystemFillColorSuccessBrush"] as Brush;
@@ -456,7 +457,7 @@ namespace GalExcleTools
                         $"分析响度 {ratio * 100:0}%",
                         5 + Math.Clamp(ratio * 90d, 0d, 90d),
                         Path.GetFileName(path)));
-                if (measurement is null || !measurement.IsUsable)
+                if (!IsMeasurementUsable(measurement))
                 {
                     BgmCheckButton.Label = BgmCheckRowLabel();
                     BgmCheckButton.Value = "测不出";
@@ -765,7 +766,52 @@ namespace GalExcleTools
                     .ConfigureAwait(true)
                 : await RunProcessAsync(ffmpeg, arguments, cancellationToken).ConfigureAwait(true);
 
-            return AudioLoudnormJson.Parse(output);
+            var parsed = AudioLoudnormJson.Parse(output);
+            if (parsed is not null && parsed.HasPeak)
+            {
+                return parsed;
+            }
+
+            // 短音效（0.2~0.5 秒的按键、解锁声）在这条路上量不出东西：
+            // loudnorm 的积分响度被门控吃掉，真峰有时也读不到。
+            // 退回 ebur128 单独量真峰 —— 音效本来就只看峰值。
+            var peak = await MeasureTruePeakAsync(ffmpeg, path, cancellationToken).ConfigureAwait(true);
+            if (double.IsNaN(peak))
+            {
+                return parsed;   // 连峰值都没有：真的静音或损坏，交给调用方判"测不出"
+            }
+
+            return new VoiceLoudnessMeasurement(double.NaN, peak, double.NaN)
+            {
+                Duration = parsed?.Duration
+            };
+        }
+
+        /// <summary>只用 ebur128 量真峰（dBFS）。量不到返回 NaN。</summary>
+        private static async Task<double> MeasureTruePeakAsync(
+            string ffmpegPath,
+            string path,
+            CancellationToken cancellationToken)
+        {
+            var output = await RunProcessAsync(
+                ffmpegPath,
+                ["-hide_banner", "-nostats", "-i", path,
+                 "-af", "ebur128=peak=true", "-f", "null", "-"],
+                cancellationToken).ConfigureAwait(true);
+
+            // ebur128 的摘要行是 "True peak:  -0.8 dBFS"；
+            // 老版本没有真峰时退回采样峰 "Peak:"。
+            var match = Regex.Match(output, @"True peak:\s*(-?[\d.]+)", RegexOptions.IgnoreCase);
+            if (!match.Success)
+            {
+                match = Regex.Match(output, @"Peak:\s*(-?[\d.]+)", RegexOptions.IgnoreCase);
+            }
+
+            return match.Success
+                && double.TryParse(match.Groups[1].Value, NumberStyles.Float,
+                    CultureInfo.InvariantCulture, out var value)
+                ? value
+                : double.NaN;
         }
 
         private async void BgmNormalizeButton_Click(object sender, RoutedEventArgs e)
@@ -802,7 +848,7 @@ namespace GalExcleTools
                             5 + Math.Clamp(ratio * 50d, 0d, 50d),
                             Path.GetFileName(path)));
 
-                if (measurement is null || !measurement.IsUsable)
+                if (!IsMeasurementUsable(measurement))
                 {
                     SetBgmText(BgmStatusText, "测不出电平，已跳过（文件未改动）。");
                     return;
@@ -872,7 +918,7 @@ namespace GalExcleTools
                         $"复测规整结果 {ratio * 100:0}%",
                         90 + Math.Clamp(ratio * 9d, 0d, 9d),
                         Path.GetFileName(path)));
-                if (after is { IsUsable: true })
+                if (IsMeasurementUsable(after))
                 {
                     UpdateGlobalProgress("更新记录", 99, Path.GetFileName(path));
                     SaveBgmLoudnessCache(path, afterInfo, after, normalized: true);
@@ -1009,6 +1055,14 @@ namespace GalExcleTools
                 ? $"已规整 {normalizedAt:MM-dd}"
                 : $"目标 {_audioLevelProfile.TargetText}";
         }
+
+        /// <summary>
+        /// 这次测量够不够用：按响度的类型要求 LUFS 有效，按峰值的类型只要求峰值有效。
+        /// 短音效的积分响度天然量不出来（门控），不能因此判成"测不出"。
+        /// </summary>
+        private bool IsMeasurementUsable(VoiceLoudnessMeasurement? measurement)
+            => measurement is not null
+               && (_audioLevelProfile.ByLoudness ? measurement.IsUsable : measurement.HasPeak);
 
         /// <summary>「声音种类」只在特殊音效里出现；BGM 与环境音没有这个维度。</summary>
         private void UpdateBgmCategoryRow()
