@@ -244,7 +244,11 @@ namespace GalExcleTools
             AudioAssetKind.SoundEffect => BuildPeakProfile(
                 SoundEffectCategoryInfo.TargetPeakDbtp(soundCategory), -0.2),
 
-            // 环境音：一整类压到底噪水平，不细分。
+            // 环境音：按参考作品「>3 秒的长循环」那一档反推（人群底噪、雨、环境循环，118 条中位 −5.3）。
+            //
+            // ⚠️ 别把它"简化"成普通音效的 −6.0：长时循环是持续叠能量的，
+            // 同样峰值听起来更响，所以留了 0.7 dB 的差。这 0.7 dB 也是将来
+            // "底噪再轻一点"唯一能动的旋钮（2026-11-09 用户确认保留这个区分）。
             AudioAssetKind.Ambient => BuildPeakProfile(-5.3, -0.7),
 
             _ => new AudioLevelProfile(
