@@ -1273,92 +1273,132 @@
                                     <Border Style="{StaticResource PanelBorderStyle}">
                                         <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="文件" Style="{StaticResource SectionTitleStyle}" />
-                                            <Grid ColumnSpacing="8">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="格式" Style="{StaticResource SubtleTextStyle}" />
-                                                <TextBlock Grid.Column="1" x:Name="BgmInfoFormat" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
-                                            </Grid>
-                                            <Grid ColumnSpacing="8">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="采样率" Style="{StaticResource SubtleTextStyle}" />
-                                                <TextBlock Grid.Column="1" x:Name="BgmInfoSampleRate" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
-                                            </Grid>
-                                            <Grid ColumnSpacing="8">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="位深" Style="{StaticResource SubtleTextStyle}" />
-                                                <TextBlock Grid.Column="1" x:Name="BgmInfoBitDepth" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
-                                            </Grid>
-                                            <Grid ColumnSpacing="8">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="声道" Style="{StaticResource SubtleTextStyle}" />
-                                                <TextBlock Grid.Column="1" x:Name="BgmInfoChannels" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
-                                            </Grid>
-                                            <Grid ColumnSpacing="8">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="时长" Style="{StaticResource SubtleTextStyle}" />
-                                                <TextBlock Grid.Column="1" x:Name="BgmInfoDuration" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
-                                            </Grid>
-                                            <Grid ColumnSpacing="8">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="文件大小" Style="{StaticResource SubtleTextStyle}" />
-                                                <TextBlock Grid.Column="1" x:Name="BgmInfoSize" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
-                                            </Grid>
-                                            <Grid ColumnSpacing="8">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="码率" Style="{StaticResource SubtleTextStyle}" />
-                                                <TextBlock Grid.Column="1" x:Name="BgmInfoBitRate" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
-                                            </Grid>
+                                            <Button
+                                                Style="{StaticResource CharacterSettingButtonStyle}"
+                                                IsHitTestVisible="False">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="格式" FontSize="12" Opacity="0.72" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1" x:Name="BgmInfoFormat" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—" />
+                                                </Grid>
+                                            </Button>
+                                            <Button
+                                                Style="{StaticResource CharacterSettingButtonStyle}"
+                                                IsHitTestVisible="False">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="采样率" FontSize="12" Opacity="0.72" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1" x:Name="BgmInfoSampleRate" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—" />
+                                                </Grid>
+                                            </Button>
+                                            <Button
+                                                Style="{StaticResource CharacterSettingButtonStyle}"
+                                                IsHitTestVisible="False">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="位深" FontSize="12" Opacity="0.72" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1" x:Name="BgmInfoBitDepth" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—" />
+                                                </Grid>
+                                            </Button>
+                                            <Button
+                                                Style="{StaticResource CharacterSettingButtonStyle}"
+                                                IsHitTestVisible="False">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="声道" FontSize="12" Opacity="0.72" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1" x:Name="BgmInfoChannels" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—" />
+                                                </Grid>
+                                            </Button>
+                                            <Button
+                                                Style="{StaticResource CharacterSettingButtonStyle}"
+                                                IsHitTestVisible="False">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="时长" FontSize="12" Opacity="0.72" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1" x:Name="BgmInfoDuration" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—" />
+                                                </Grid>
+                                            </Button>
+                                            <Button
+                                                Style="{StaticResource CharacterSettingButtonStyle}"
+                                                IsHitTestVisible="False">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="文件大小" FontSize="12" Opacity="0.72" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1" x:Name="BgmInfoSize" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—" />
+                                                </Grid>
+                                            </Button>
+                                            <Button
+                                                Style="{StaticResource CharacterSettingButtonStyle}"
+                                                IsHitTestVisible="False">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="码率" FontSize="12" Opacity="0.72" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1" x:Name="BgmInfoBitRate" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—" />
+                                                </Grid>
+                                            </Button>
                                         </StackPanel>
                                     </Border>
 
                                     <Border Style="{StaticResource PanelBorderStyle}">
                                         <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="响度" Style="{StaticResource SectionTitleStyle}" />
-                                            <Grid ColumnSpacing="8">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="综合响度" Style="{StaticResource SubtleTextStyle}" />
-                                                <TextBlock Grid.Column="1" x:Name="BgmInfoLufs" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
-                                            </Grid>
-                                            <Grid ColumnSpacing="8">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="真峰值" Style="{StaticResource SubtleTextStyle}" />
-                                                <TextBlock Grid.Column="1" x:Name="BgmInfoPeak" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
-                                            </Grid>
-                                            <Grid ColumnSpacing="8">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="响度范围" Style="{StaticResource SubtleTextStyle}" />
-                                                <TextBlock Grid.Column="1" x:Name="BgmInfoLra" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
-                                            </Grid>
+                                            <Button
+                                                Style="{StaticResource CharacterSettingButtonStyle}"
+                                                IsHitTestVisible="False">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="综合响度" FontSize="12" Opacity="0.72" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1" x:Name="BgmInfoLufs" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—" />
+                                                </Grid>
+                                            </Button>
+                                            <Button
+                                                Style="{StaticResource CharacterSettingButtonStyle}"
+                                                IsHitTestVisible="False">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="真峰值" FontSize="12" Opacity="0.72" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1" x:Name="BgmInfoPeak" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—" />
+                                                </Grid>
+                                            </Button>
+                                            <Button
+                                                Style="{StaticResource CharacterSettingButtonStyle}"
+                                                IsHitTestVisible="False">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="响度范围" FontSize="12" Opacity="0.72" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1" x:Name="BgmInfoLra" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Text="—" />
+                                                </Grid>
+                                            </Button>
                                             <TextBlock
                                                 x:Name="BgmVerdictText"
                                                 Style="{StaticResource SubtleTextStyle}"
