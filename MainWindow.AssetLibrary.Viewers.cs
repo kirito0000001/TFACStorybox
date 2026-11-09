@@ -642,22 +642,6 @@ namespace GalExcleTools
             }
         }
 
-        /// <summary>文件被改写后重新挂上，保证还能继续试听。</summary>
-        private async Task ReloadMusicPlayerSourceAsync(string path)
-        {
-            try
-            {
-                var file = await StorageFile.GetFileFromPathAsync(path);
-                MusicPlayerElement.Source = MediaSource.CreateFromStorageFile(file);
-                MusicPlayerElement.MediaPlayer.Pause();
-                MusicPlayPauseButton.Content = "播放";
-            }
-            catch (Exception error)
-            {
-                ToolboxLog.Warn($"重新挂载音乐失败：{path}", error);
-            }
-        }
-
         private void CloseMusicPlayerButton_Click(object sender, RoutedEventArgs e)
         {
             PlayNegativeSound();
