@@ -694,6 +694,14 @@ public sealed partial class MainWindow
         _suppressAssetLayerPush = true;
         try
         {
+            // 先把"上一层可能盖着的东西"收掉，再由目标层自己决定显示什么。
+            // 2026-11-09 用户报的退出 BUG 就在这里：从角色详情退回分类/立绘列表时，
+            // 目标层只把卡片打开，**没有人把详情面板收起来**，于是它继续盖在最上面。
+            if (entry.Kind != AssetLibraryLayerKind.CharacterDetail)
+            {
+                CharacterDetailPage.Visibility = Visibility.Collapsed;
+            }
+
             switch (entry.Kind)
             {
                 case AssetLibraryLayerKind.Categories:
