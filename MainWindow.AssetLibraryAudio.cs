@@ -974,8 +974,8 @@ namespace GalExcleTools
                 return;
             }
 
-            SettingRowButton.Update(
-                BgmCategoryButton, "声音种类", SoundEffectCategoryInfo.DisplayName(_soundEffectCategory));
+            BgmCategoryButton.Label = "声音种类";
+            BgmCategoryButton.Value = SoundEffectCategoryInfo.DisplayName(_soundEffectCategory);
         }
 
         private async void BgmCategoryButton_Click(object sender, RoutedEventArgs e)
