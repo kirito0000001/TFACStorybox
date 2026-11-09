@@ -1565,22 +1565,32 @@
                                     原来的 Expander 先折叠保留 —— 里面的 GridView 还被加载逻辑引用着，
                                     等浏览层的拖入导入补齐后再整段删除（2026-11-06）。
                                 -->
-                                <Button
-                                    x:Name="CharacterClothButton"
-                                    Style="{StaticResource CharacterSettingButtonStyle}"
-                                    Click="CharacterClothButton_Click" />
-                                <Button
-                                    x:Name="CharacterFaceButton"
-                                    Style="{StaticResource CharacterSettingButtonStyle}"
-                                    Click="CharacterFaceButton_Click" />
-                                <Button
-                                    x:Name="CharacterAdornButton"
-                                    Style="{StaticResource CharacterSettingButtonStyle}"
-                                    Click="CharacterAdornButton_Click" />
-                                <Button
-                                    x:Name="CharacterVfxButton"
-                                    Style="{StaticResource CharacterSettingButtonStyle}"
-                                    Click="CharacterVfxButton_Click" />
+                                <!--
+                                    四个图层按钮原来散在 Expander 上面、各占一行，没有卡片托底，
+                                    和上面"名称/代号/代表色"那一组不在一个视觉层级里
+                                    （2026-11-09 用户：后面加的按钮都没进框）。
+                                    现在收进同一个 PanelBorderStyle 卡片，间距与上一组一致。
+                                -->
+                                <Border Style="{StaticResource PanelBorderStyle}">
+                                    <StackPanel Padding="12" Spacing="8">
+                                        <Button
+                                            x:Name="CharacterClothButton"
+                                            Style="{StaticResource CharacterSettingButtonStyle}"
+                                            Click="CharacterClothButton_Click" />
+                                        <Button
+                                            x:Name="CharacterFaceButton"
+                                            Style="{StaticResource CharacterSettingButtonStyle}"
+                                            Click="CharacterFaceButton_Click" />
+                                        <Button
+                                            x:Name="CharacterAdornButton"
+                                            Style="{StaticResource CharacterSettingButtonStyle}"
+                                            Click="CharacterAdornButton_Click" />
+                                        <Button
+                                            x:Name="CharacterVfxButton"
+                                            Style="{StaticResource CharacterSettingButtonStyle}"
+                                            Click="CharacterVfxButton_Click" />
+                                    </StackPanel>
+                                </Border>
 
                                 <Expander x:Name="CharacterClothExpander" Visibility="Collapsed" Header="服装 DN_Cloth">
                                     <StackPanel
