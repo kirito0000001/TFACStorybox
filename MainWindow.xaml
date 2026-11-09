@@ -1314,7 +1314,7 @@
                                                 x:Name="BgmCategoryButton"
                                                 Visibility="Collapsed"
                                                 Click="BgmCategoryButton_Click"
-                                                ToolTipService.ToolTip="这条音效属于哪一类。打击 / 人群 / 移动 / 普通，各有自己的目标峰值（参考作品实测）。" />
+                                                ToolTipService.ToolTip="按用途分四类：打击（拳头/摔碎/爆炸）、人群（嘈杂/欢呼/掌声）、移动（脚步/开关门/翻书）、普通（UI 提示音/闹钟/雨声/吉他短句）。每类有自己的目标峰值，点开选。" />
                                             <controls:SettingRowButton
                                                 x:Name="BgmCheckButton"
                                                 Click="BgmCheckButton_Click"

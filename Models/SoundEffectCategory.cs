@@ -21,7 +21,10 @@ internal enum SoundEffectCategory
     /// <summary>脚步、开门、衣物摩擦 —— 频繁重复，压低一点避免烦。</summary>
     Movement = 2,
 
-    /// <summary>UI、纸张、雨声、短乐句等。</summary>
+    /// <summary>
+    /// 其余：UI 点击、手机提示音、闹钟、雨声、吉他/贝斯短句。
+    /// 参考作品里这些**都放在同一个音效池**，没有单独归类 —— 它们的峰值中位也确实一致（−5.8 ~ −5.9）。
+    /// </summary>
     Normal = 3
 }
 
@@ -52,12 +55,21 @@ internal static class SoundEffectCategoryInfo
         _ => -6.0
     };
 
+    /// <summary>给用户看的例子 —— 选种类时最需要的不是数值，是"这条算哪类"。</summary>
+    public static string Examples(SoundEffectCategory category) => category switch
+    {
+        SoundEffectCategory.Impact => "拳头、摔倒、玻璃碎、摔门、爆炸、重物落地",
+        SoundEffectCategory.Crowd => "教室嘈杂、街道人声、欢呼、掌声、餐厅背景",
+        SoundEffectCategory.Movement => "脚步、开门关门、衣物摩擦、翻书、拉椅子",
+        _ => "UI 点击、手机提示音、闹钟、雨声、吉他/贝斯短句"
+    };
+
     public static string Hint(SoundEffectCategory category) => category switch
     {
-        SoundEffectCategory.Impact => "打击/碰撞/倒地：参考中位 −0.3，目标留 0.5 dB 余量",
-        SoundEffectCategory.Crowd => "人群/欢呼/掌声：参考中位 −4.0",
-        SoundEffectCategory.Movement => "脚步/开门/摩擦：参考中位 −5.0",
-        _ => "UI/纸张/雨声/短乐句：参考中位 −5.8，目标取整 −6.0"
+        SoundEffectCategory.Impact => "最响的一类：参考中位 −0.3 dBTP，目标留 0.5 dB 余量取 −0.5",
+        SoundEffectCategory.Crowd => "底噪型，铺在场景下面：参考中位 −4.0 dBTP",
+        SoundEffectCategory.Movement => "出现频繁，压低一点免得烦：参考中位 −5.0 dBTP",
+        _ => "其余都归这里：参考中位 −5.8 dBTP，目标取整 −6.0"
     };
 
     public static SoundEffectCategory Parse(string? name)

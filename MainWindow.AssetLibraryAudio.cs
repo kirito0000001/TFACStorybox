@@ -959,6 +959,11 @@ namespace GalExcleTools
         private string BgmCheckRowLabel()
             => _audioLevelProfile.ByLoudness ? "检查DB规范" : "检查峰值";
 
+        /// <summary>选中某一类时给的一句话：先给例子（怎么归类），再给数值（为什么是这个目标）。</summary>
+        private static string DescribeSoundCategory(SoundEffectCategory category)
+            => $"例如：{SoundEffectCategoryInfo.Examples(category)}。\n"
+               + SoundEffectCategoryInfo.Hint(category);
+
         /// <summary>「声音种类」只在特殊音效里出现；BGM 与环境音没有这个维度。</summary>
         private void UpdateBgmCategoryRow()
         {
@@ -988,10 +993,26 @@ namespace GalExcleTools
                 HorizontalAlignment = HorizontalAlignment.Stretch
             };
 
+            // 说明跟着选择变：选到哪一类就看哪一类的例子，不用记。
+            var hintText = new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 12,
+                Opacity = 0.72,
+                Text = DescribeSoundCategory(_soundEffectCategory)
+            };
+            combo.SelectionChanged += (_, _) =>
+            {
+                var current = (SoundEffectCategory)Math.Max(0, combo.SelectedIndex);
+                hintText.Text = DescribeSoundCategory(current);
+            };
+
             var applied = await ToolboxDialog.ShowAsync(
                 RootGrid.XamlRoot,
                 "声音种类",
-                ToolboxDialog.BuildField("这一条属于哪类", combo, SoundEffectCategoryInfo.Hint(_soundEffectCategory)),
+                ToolboxDialog.BuildForm(
+                    ToolboxDialog.BuildField("这一条属于哪类", combo),
+                    hintText),
                 "应用",
                 "取消");
             if (!applied || combo.SelectedIndex < 0)
