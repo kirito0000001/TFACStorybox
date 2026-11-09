@@ -105,34 +105,7 @@ namespace GalExcleTools
 
         private void BgmNextButton_Click(object sender, RoutedEventArgs e) => ShowAdjacentMusic(1);
 
-        private async void BgmDetailRemarkButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_playingMusicPath is null)
-            {
-                return;
-            }
-
-            ReleaseBgmPlayerSource();
-            var updatedPath = await SetAudioRemarkAsync(_playingAudioKind, _playingMusicPath);
-            if (string.IsNullOrWhiteSpace(updatedPath) || !File.Exists(updatedPath))
-            {
-                await ReloadBgmPlayerSourceAsync(_playingMusicPath);
-                return;
-            }
-
-            // 备注会改名：重开详情，但不再压一层栈（否则返回要按两次）。
-            _suppressAssetLayerPush = true;
-            try
-            {
-                await ShowBgmDetailPageAsync(updatedPath, _playingAudioKind);
-            }
-            finally
-            {
-                _suppressAssetLayerPush = false;
-            }
-        }
-
-        private async void BgmDetailDeleteButton_Click(object sender, RoutedEventArgs e)
+                private async void BgmDetailDeleteButton_Click(object sender, RoutedEventArgs e)
         {
             if (_playingMusicPath is null)
             {

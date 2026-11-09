@@ -1408,11 +1408,7 @@
                                                 Style="{StaticResource SubtleTextStyle}"
                                                 TextWrapping="Wrap"
                                                 Text="未检查。先点「检查DB规范」量一次，量完才能规整。" />
-                                            <Grid Margin="0,4,0,0" ColumnSpacing="8">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,4,0,0" Spacing="8">
                                                 <Button
                                                     x:Name="BgmCheckButton"
                                                     HorizontalAlignment="Stretch"
@@ -1421,14 +1417,12 @@
                                                     ToolTipService.ToolTip="量这一条的响度（LUFS / 真峰 / LRA），结果写进缓存，下次打开直接读。" />
                                                 <Button
                                                     x:Name="BgmNormalizeButton"
-                                                    Grid.Column="1"
                                                     HorizontalAlignment="Stretch"
                                                     Click="BgmNormalizeButton_Click"
                                                     Content="规整这一条"
                                                     IsEnabled="False"
-                                                    Style="{StaticResource AccentButtonStyle}"
                                                     ToolTipService.ToolTip="按 BGM 口径拉到 -12 LUFS、真峰 ≤ -1 dBTP；先备份原始版再写回，声道不动。" />
-                                            </Grid>
+                                            </StackPanel>
                                             <TextBlock
                                                 x:Name="BgmStatusText"
                                                 Style="{StaticResource SubtleTextStyle}"
@@ -1439,9 +1433,11 @@
                                     <Border Style="{StaticResource PanelBorderStyle}">
                                         <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
-                                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                                <Button Content="设置备注" Click="BgmDetailRemarkButton_Click" />
-                                                <Button Content="删除" Click="BgmDetailDeleteButton_Click" />
+                                            <StackPanel Margin="0,4,0,0" Spacing="8">
+                                                <Button
+                                                    HorizontalAlignment="Stretch"
+                                                    Content="删除"
+                                                    Click="BgmDetailDeleteButton_Click" />
                                             </StackPanel>
                                         </StackPanel>
                                     </Border>
