@@ -327,7 +327,7 @@ namespace GalExcleTools
             var path = _playingMusicPath;
             SetBgmBusy(true, "正在检查响度…");
             ShowGlobalProgress("检查 BGM 响度", Path.GetFileName(path));
-            UpdateGlobalProgress("正在测量…（5.1 / 大文件可能要十几秒）", 0, isIndeterminate: true);
+            UpdateGlobalProgress("正在探测文件信息…", 0, Path.GetFileName(path));
             var progressToken = _globalProgressCancellation?.Token ?? CancellationToken.None;
             var completed = false;
             BgmCheckButton.IsReadOnly = true;
@@ -337,7 +337,15 @@ namespace GalExcleTools
 
             try
             {
-                var measurement = await MeasureBgmLoudnessAsync(path, progressToken);
+                var info = await ProbeAudioInfoAsync(path, progressToken);
+                var measurement = await MeasureBgmLoudnessAsync(
+                    path,
+                    progressToken,
+                    info.Duration,
+                    ratio => UpdateGlobalProgress(
+                        $"正在测量… {ratio * 100:0}%",
+                        Math.Clamp(ratio * 100d, 0d, 100d),
+                        Path.GetFileName(path)));
                 if (measurement is null || !measurement.IsUsable)
                 {
                     BgmCheckButton.Label = "检查DB规范";
@@ -356,7 +364,6 @@ namespace GalExcleTools
                     return;
                 }
 
-                var info = await ProbeAudioInfoAsync(path, progressToken);
                 SaveBgmLoudnessCache(path, info, measurement);
 
                 FillBgmLoudness(measurement.IntegratedLufs, measurement.TruePeakDb, measurement.LoudnessRangeLu);
@@ -585,7 +592,15 @@ namespace GalExcleTools
         }
 
         /// <summary>用 loudnorm 量一次（和语音那边同一把尺子：ITU-R BS.1770-3）。</summary>
-        private async Task<VoiceLoudnessMeasurement?> MeasureBgmLoudnessAsync(string path, CancellationToken cancellationToken)
+        /// <summary>
+        /// 量一条的响度。<paramref name="duration"/> 给了就走带进度的分支
+        /// （回调 0~1 的比例），否则退回一次性跑完。
+        /// </summary>
+        private async Task<VoiceLoudnessMeasurement?> MeasureBgmLoudnessAsync(
+            string path,
+            CancellationToken cancellationToken,
+            TimeSpan duration = default,
+            Action<double>? onProgress = null)
         {
             var ffmpeg = ResolveFfmpegPathOrNull();
             if (ffmpeg is null)
@@ -593,13 +608,24 @@ namespace GalExcleTools
                 throw new InvalidOperationException("找不到 ffmpeg.exe。");
             }
 
-            var output = await RunProcessAsync(
-                ffmpeg,
-                ["-hide_banner", "-nostats",
-                 "-i", path,
-                 "-af", "loudnorm=I=-12:TP=-1:print_format=json",
-                 "-f", "null", "-"],
-                cancellationToken).ConfigureAwait(true);
+            var arguments = new List<string>
+            {
+                "-hide_banner", "-nostats"
+            };
+            if (onProgress is not null && duration > TimeSpan.Zero)
+            {
+                arguments.Add("-progress");
+                arguments.Add("pipe:1");
+            }
+
+            arguments.AddRange(["-i", path,
+                "-af", "loudnorm=I=-12:TP=-1:print_format=json",
+                "-f", "null", "-"]);
+
+            var output = onProgress is not null && duration > TimeSpan.Zero
+                ? await RunProcessWithProgressAsync(ffmpeg, arguments, duration, onProgress, cancellationToken)
+                    .ConfigureAwait(true)
+                : await RunProcessAsync(ffmpeg, arguments, cancellationToken).ConfigureAwait(true);
 
             return AudioLoudnormJson.Parse(output);
         }
@@ -614,7 +640,7 @@ namespace GalExcleTools
             var path = _playingMusicPath;
             SetBgmBusy(true, "正在规整…");
             ShowGlobalProgress("规整 BGM", Path.GetFileName(path));
-            UpdateGlobalProgress("正在准备…", 5, isIndeterminate: true);
+            UpdateGlobalProgress("正在准备…", 0, Path.GetFileName(path));
             var progressToken = _globalProgressCancellation?.Token ?? CancellationToken.None;
             var completed = false;
             BgmCheckButton.IsReadOnly = true;
@@ -626,9 +652,17 @@ namespace GalExcleTools
             try
             {
                 // 规整前必须有一条可信的测量：缓存里有就用缓存，没有就现量一次。
+                var info = await ProbeAudioInfoAsync(path, progressToken);
                 var measurement = FindCachedBgmLoudness(path) is { } cached
                     ? new VoiceLoudnessMeasurement(cached.IntegratedLufs, cached.TruePeakDb, cached.LoudnessRangeLu)
-                    : await MeasureBgmLoudnessAsync(path, progressToken);
+                    : await MeasureBgmLoudnessAsync(
+                        path,
+                        progressToken,
+                        info.Duration,
+                        ratio => UpdateGlobalProgress(
+                            $"正在测量… {ratio * 100:0}%",
+                            Math.Clamp(ratio * 20d, 0d, 20d),
+                            Path.GetFileName(path)));
 
                 if (measurement is null || !measurement.IsUsable)
                 {
@@ -638,7 +672,6 @@ namespace GalExcleTools
 
                 UpdateGlobalProgress("正在写入…", 40, Path.GetFileName(path));
                 var gain = BgmTargetLufs - measurement.IntegratedLufs;
-                var info = await ProbeAudioInfoAsync(path, progressToken);
                 // 位深跟着源走：16 bit 源不往上补，24/32 位源不降成 16。
                 var codec = info.BitDepth > 16 ? "pcm_s24le" : "pcm_s16le";
 
@@ -672,8 +705,15 @@ namespace GalExcleTools
 
                 UpdateGlobalProgress("正在复量…", 80, Path.GetFileName(path));
                 // 写回后必须复量：旧数字对应的已经不是这个文件了，缓存也要跟着刷新。
-                var after = await MeasureBgmLoudnessAsync(path, progressToken);
                 var afterInfo = await ProbeAudioInfoAsync(path, progressToken);
+                var after = await MeasureBgmLoudnessAsync(
+                    path,
+                    progressToken,
+                    afterInfo.Duration,
+                    ratio => UpdateGlobalProgress(
+                        "正在复量…",
+                        80 + Math.Clamp(ratio * 20d, 0d, 20d),
+                        Path.GetFileName(path)));
                 if (after is { IsUsable: true })
                 {
                     SaveBgmLoudnessCache(path, afterInfo, after);
@@ -776,6 +816,72 @@ namespace GalExcleTools
                 FfmpegLocator.BundledFolderRelativePath.Replace('\\', Path.DirectorySeparatorChar),
                 "ffprobe.exe");
             return File.Exists(bundled) ? bundled : null;
+        }
+
+        /// <summary>
+        /// 跑 ffmpeg 并按处理时间回报进度（需要调用方加 <c>-progress pipe:1</c>）。
+        ///
+        /// ffmpeg 默认只在结束时给结果，长文件（5.1/250 MB）会让人盯着 0% 三十多秒。
+        /// `-progress pipe:1` 会周期性往 stdout 打 key=value，其中 out_time 是已处理时长，
+        /// 除以总时长就是真实百分比。注意 out_time_ms 这个字段名有历史坑：
+        /// 它其实是**微秒**，所以统一优先用 out_time=HH:MM:SS.us 解析。
+        /// </summary>
+        private static async Task<string> RunProcessWithProgressAsync(
+            string executablePath,
+            IReadOnlyList<string> arguments,
+            TimeSpan totalDuration,
+            Action<double>? onProgress,
+            CancellationToken cancellationToken)
+        {
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = executablePath,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+
+            foreach (var argument in arguments)
+            {
+                startInfo.ArgumentList.Add(argument);
+            }
+
+            using var process = new Process { StartInfo = startInfo };
+            process.Start();
+
+            // stderr 要整段留着：loudnorm 的 JSON 是在结束时打到 stderr 的。
+            var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
+
+            var totalSeconds = totalDuration.TotalSeconds;
+            while (await process.StandardOutput.ReadLineAsync(cancellationToken).ConfigureAwait(true) is { } line)
+            {
+                if (onProgress is null || totalSeconds <= 0)
+                {
+                    continue;
+                }
+
+                double seconds = -1;
+                if (line.StartsWith("out_time=", StringComparison.Ordinal) &&
+                    TimeSpan.TryParse(line["out_time=".Length..], out var parsed))
+                {
+                    seconds = parsed.TotalSeconds;
+                }
+                else if (line.StartsWith("out_time_us=", StringComparison.Ordinal) &&
+                         double.TryParse(line["out_time_us=".Length..], NumberStyles.Float,
+                             CultureInfo.InvariantCulture, out var micro))
+                {
+                    seconds = micro / 1_000_000d;
+                }
+
+                if (seconds >= 0)
+                {
+                    onProgress(Math.Clamp(seconds / totalSeconds, 0d, 1d));
+                }
+            }
+
+            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(true);
+            return await stderrTask.ConfigureAwait(true);
         }
 
         /// <summary>跑一次外部进程，返回 stdout + stderr（ffprobe/ffmpeg 的提示都在 stderr）。</summary>
