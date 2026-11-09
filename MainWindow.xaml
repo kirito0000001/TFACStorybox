@@ -1394,26 +1394,6 @@
                                                 Style="{StaticResource SubtleTextStyle}"
                                                 TextWrapping="Wrap" />
                                             <TextBlock
-                                                x:Name="BgmCheckHintText"
-                                                Style="{StaticResource SubtleTextStyle}"
-                                                TextWrapping="Wrap"
-                                                Text="未检查。先点「检查DB规范」量一次，量完才能规整。" />
-                                            <StackPanel Margin="0,4,0,0" Spacing="8">
-                                                <Button
-                                                    x:Name="BgmCheckButton"
-                                                    HorizontalAlignment="Stretch"
-                                                    Click="BgmCheckButton_Click"
-                                                    Content="检查DB规范"
-                                                    ToolTipService.ToolTip="量这一条的响度（LUFS / 真峰 / LRA），结果写进缓存，下次打开直接读。" />
-                                                <Button
-                                                    x:Name="BgmNormalizeButton"
-                                                    HorizontalAlignment="Stretch"
-                                                    Click="BgmNormalizeButton_Click"
-                                                    Content="规整这一条"
-                                                    IsEnabled="False"
-                                                    ToolTipService.ToolTip="按 BGM 口径拉到 -12 LUFS、真峰 ≤ -1 dBTP；先备份原始版再写回，声道不动。" />
-                                            </StackPanel>
-                                            <TextBlock
                                                 x:Name="BgmStatusText"
                                                 Style="{StaticResource SubtleTextStyle}"
                                                 TextWrapping="Wrap" />
@@ -1430,9 +1410,18 @@
                                                 Click="BgmDetailRemarkButton_Click"
                                                 ToolTipService.ToolTip="点击修改备注：会重命名文件并重新挂上播放。" />
                                             <Button
-                                                Margin="0,8,0,0"
-                                                HorizontalAlignment="Stretch"
-                                                Content="删除"
+                                                x:Name="BgmCheckButton"
+                                                Style="{StaticResource CharacterSettingButtonStyle}"
+                                                Click="BgmCheckButton_Click"
+                                                ToolTipService.ToolTip="量这一条的响度（LUFS / 真峰 / LRA），结果写进缓存，下次打开直接读。" />
+                                            <Button
+                                                x:Name="BgmNormalizeButton"
+                                                Style="{StaticResource SettingRowButtonDisabledStyle}"
+                                                Click="BgmNormalizeButton_Click"
+                                                ToolTipService.ToolTip="按 BGM 口径拉到 -12 LUFS、真峰 ≤ -1 dBTP；先备份原始版再写回，声道不动。要先检查才能点。" />
+                                            <Button
+                                                x:Name="BgmDeleteButton"
+                                                Style="{StaticResource CharacterSettingButtonStyle}"
                                                 Click="BgmDetailDeleteButton_Click"
                                                 ToolTipService.ToolTip="删除这条音频（不可撤销）。" />
                                         </StackPanel>
