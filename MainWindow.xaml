@@ -1274,8 +1274,7 @@
                                         <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="文件" Style="{StaticResource SectionTitleStyle}" />
                                             <Button
-                                                Style="{StaticResource CharacterSettingButtonStyle}"
-                                                IsHitTestVisible="False">
+                                                Style="{StaticResource SettingRowButtonDisabledStyle}">
                                                 <Grid ColumnSpacing="12">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="Auto" />
@@ -1286,8 +1285,7 @@
                                                 </Grid>
                                             </Button>
                                             <Button
-                                                Style="{StaticResource CharacterSettingButtonStyle}"
-                                                IsHitTestVisible="False">
+                                                Style="{StaticResource SettingRowButtonDisabledStyle}">
                                                 <Grid ColumnSpacing="12">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="Auto" />
@@ -1298,8 +1296,7 @@
                                                 </Grid>
                                             </Button>
                                             <Button
-                                                Style="{StaticResource CharacterSettingButtonStyle}"
-                                                IsHitTestVisible="False">
+                                                Style="{StaticResource SettingRowButtonDisabledStyle}">
                                                 <Grid ColumnSpacing="12">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="Auto" />
@@ -1310,8 +1307,7 @@
                                                 </Grid>
                                             </Button>
                                             <Button
-                                                Style="{StaticResource CharacterSettingButtonStyle}"
-                                                IsHitTestVisible="False">
+                                                Style="{StaticResource SettingRowButtonDisabledStyle}">
                                                 <Grid ColumnSpacing="12">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="Auto" />
@@ -1322,8 +1318,7 @@
                                                 </Grid>
                                             </Button>
                                             <Button
-                                                Style="{StaticResource CharacterSettingButtonStyle}"
-                                                IsHitTestVisible="False">
+                                                Style="{StaticResource SettingRowButtonDisabledStyle}">
                                                 <Grid ColumnSpacing="12">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="Auto" />
@@ -1334,8 +1329,7 @@
                                                 </Grid>
                                             </Button>
                                             <Button
-                                                Style="{StaticResource CharacterSettingButtonStyle}"
-                                                IsHitTestVisible="False">
+                                                Style="{StaticResource SettingRowButtonDisabledStyle}">
                                                 <Grid ColumnSpacing="12">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="Auto" />
@@ -1346,8 +1340,7 @@
                                                 </Grid>
                                             </Button>
                                             <Button
-                                                Style="{StaticResource CharacterSettingButtonStyle}"
-                                                IsHitTestVisible="False">
+                                                Style="{StaticResource SettingRowButtonDisabledStyle}">
                                                 <Grid ColumnSpacing="12">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="Auto" />
@@ -1364,8 +1357,7 @@
                                         <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="响度" Style="{StaticResource SectionTitleStyle}" />
                                             <Button
-                                                Style="{StaticResource CharacterSettingButtonStyle}"
-                                                IsHitTestVisible="False">
+                                                Style="{StaticResource SettingRowButtonDisabledStyle}">
                                                 <Grid ColumnSpacing="12">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="Auto" />
@@ -1376,8 +1368,7 @@
                                                 </Grid>
                                             </Button>
                                             <Button
-                                                Style="{StaticResource CharacterSettingButtonStyle}"
-                                                IsHitTestVisible="False">
+                                                Style="{StaticResource SettingRowButtonDisabledStyle}">
                                                 <Grid ColumnSpacing="12">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="Auto" />
@@ -1388,8 +1379,7 @@
                                                 </Grid>
                                             </Button>
                                             <Button
-                                                Style="{StaticResource CharacterSettingButtonStyle}"
-                                                IsHitTestVisible="False">
+                                                Style="{StaticResource SettingRowButtonDisabledStyle}">
                                                 <Grid ColumnSpacing="12">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="Auto" />
@@ -1433,12 +1423,18 @@
                                     <Border Style="{StaticResource PanelBorderStyle}">
                                         <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
-                                            <StackPanel Margin="0,4,0,0" Spacing="8">
-                                                <Button
-                                                    HorizontalAlignment="Stretch"
-                                                    Content="删除"
-                                                    Click="BgmDetailDeleteButton_Click" />
-                                            </StackPanel>
+                                            <Button
+                                                x:Name="BgmRemarkButton"
+                                                Margin="0,4,0,0"
+                                                Style="{StaticResource CharacterSettingButtonStyle}"
+                                                Click="BgmDetailRemarkButton_Click"
+                                                ToolTipService.ToolTip="点击修改备注：会重命名文件并重新挂上播放。" />
+                                            <Button
+                                                Margin="0,8,0,0"
+                                                HorizontalAlignment="Stretch"
+                                                Content="删除"
+                                                Click="BgmDetailDeleteButton_Click"
+                                                ToolTipService.ToolTip="删除这条音频（不可撤销）。" />
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>

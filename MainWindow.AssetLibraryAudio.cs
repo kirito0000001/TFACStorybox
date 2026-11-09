@@ -105,7 +105,39 @@ namespace GalExcleTools
 
         private void BgmNextButton_Click(object sender, RoutedEventArgs e) => ShowAdjacentMusic(1);
 
-                private async void BgmDetailDeleteButton_Click(object sender, RoutedEventArgs e)
+                /// <summary>
+        /// 设置备注：走抽出来的文本输入弹窗（_dialogService.PromptTextAsync），
+        /// 改完会重命名文件 —— 所以和语音那边一样，重开一次详情但不再压栈。
+        /// </summary>
+        private async void BgmDetailRemarkButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_playingMusicPath is null)
+            {
+                return;
+            }
+
+            var kind = _playingAudioKind;
+            ReleaseBgmPlayerSource();
+            var updatedPath = await SetAudioRemarkAsync(kind, _playingMusicPath);
+            if (string.IsNullOrWhiteSpace(updatedPath) || !File.Exists(updatedPath))
+            {
+                // 取消或没改名：把播放器还回去，页面保持原样。
+                await ReloadBgmPlayerSourceAsync(_playingMusicPath);
+                return;
+            }
+
+            _suppressAssetLayerPush = true;
+            try
+            {
+                await ShowBgmDetailPageAsync(updatedPath, kind);
+            }
+            finally
+            {
+                _suppressAssetLayerPush = false;
+            }
+        }
+
+        private async void BgmDetailDeleteButton_Click(object sender, RoutedEventArgs e)
         {
             if (_playingMusicPath is null)
             {
@@ -176,6 +208,9 @@ namespace GalExcleTools
 
                 FillBgmTechnicalInfo(info);
                 BgmCheckButton.IsEnabled = true;
+
+                var parsed = AudioAssetService.ParseFileName(_playingAudioKind, path);
+                SetCharacterSettingButton(BgmRemarkButton, "设置备注", parsed.Remark);
 
                 // 响度**不自动量**：一条 5.1 的 250 MB 文件要跑十几秒，
                 // 不能让"打开页面"承担这个成本（用户 2026-11-09：点检查才量）。

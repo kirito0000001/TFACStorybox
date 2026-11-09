@@ -108,6 +108,20 @@
                     <Setter Property="BorderThickness" Value="1" />
                     <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
                 </Style>
+                <!--
+                    整行按钮的"不可点击"状态：只读信息行用它。
+                    用 Opacity 压暗而不是 IsEnabled=false —— 行内文字是代码里建的 TextBlock，
+                    自带 Foreground/Opacity，系统禁用态不会把它们一起压灰。
+                    同时关掉命中测试：不做"能悬停却没反应"的假交互。
+                -->
+                <Style
+                    x:Key="SettingRowButtonDisabledStyle"
+                    BasedOn="{StaticResource CharacterSettingButtonStyle}"
+                    TargetType="Button">
+                    <Setter Property="IsHitTestVisible" Value="False" />
+                    <Setter Property="Opacity" Value="0.6" />
+                </Style>
+
                 <Style x:Key="PageTitleStyle" TargetType="TextBlock">
                     <Setter Property="FontSize" Value="28" />
                     <Setter Property="FontWeight" Value="SemiBold" />
