@@ -252,6 +252,7 @@ namespace GalExcleTools
                 var parsed = AudioAssetService.ParseFileName(_playingAudioKind, path);
                 BgmRemarkButton.Label = "设置备注";
                 BgmRemarkButton.Value = parsed.Remark;
+                RefreshBgmRestoreRow(path);
 
                 // 响度**不自动量**：一条 5.1 的 250 MB 文件要跑十几秒，
                 // 不能让"打开页面"承担这个成本（用户 2026-11-09：点检查才量）。
@@ -755,6 +756,7 @@ namespace GalExcleTools
                     BgmNormalizeButton.Label = "规整这一条";
                     BgmNormalizeButton.Value = $"已规整 {DateTime.Now:MM-dd}";
                     BgmNormalizeButton.IsReadOnly = false;
+                    RefreshBgmRestoreRow(path);
                 }
                 else
                 {
@@ -801,17 +803,15 @@ namespace GalExcleTools
         /// </summary>
         private void BackupBgmOriginal(string path)
         {
-            if (_currentAssetLibrary is null)
+            var target = GetBgmOriginalPath(path);
+            if (target is null)
             {
                 return;
             }
 
             try
             {
-                var kindName = AudioAssetService.GetDisplayName(_playingAudioKind);
-                var root = Path.GetFullPath(Path.Combine(_currentAssetLibrary.Path, "..", "Tools", "BgmOriginals", kindName));
-                Directory.CreateDirectory(root);
-                var target = Path.Combine(root, Path.GetFileName(path));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
                 if (!File.Exists(target))
                 {
                     File.Copy(path, target);
@@ -820,6 +820,81 @@ namespace GalExcleTools
             catch (Exception error)
             {
                 ToolboxLog.Warn($"备份 BGM 原始版失败：{path}", error);
+            }
+        }
+
+        /// <summary>原始版的落点；素材库没打开时返回 null。</summary>
+        private string? GetBgmOriginalPath(string path)
+        {
+            if (_currentAssetLibrary is null)
+            {
+                return null;
+            }
+
+            var kindName = AudioAssetService.GetDisplayName(_playingAudioKind);
+            var root = Path.GetFullPath(
+                Path.Combine(_currentAssetLibrary.Path, "..", "Tools", "BgmOriginals", kindName));
+            return Path.Combine(root, Path.GetFileName(path));
+        }
+
+        /// <summary>有没有原始版 —— 有就等于"这条被规整过"（规整前才写备份）。</summary>
+        private bool HasBgmOriginal(string path)
+            => GetBgmOriginalPath(path) is { } original && File.Exists(original);
+
+        /// <summary>刷新「还原初始文件」这一行的可用状态与文案。</summary>
+        private void RefreshBgmRestoreRow(string path)
+        {
+            var hasOriginal = HasBgmOriginal(path);
+            BgmRestoreButton.Label = "还原初始文件";
+            BgmRestoreButton.Value = hasOriginal ? "可还原" : "无初始文件";
+            BgmRestoreButton.IsReadOnly = !hasOriginal;
+        }
+
+        /// <summary>
+        /// 用原始版覆盖当前文件。覆盖成功后把备份删掉：
+        /// 工作文件已经等于最初版，留着只会让「亮 = 规整过」这个信号失真。
+        /// </summary>
+        private async void BgmRestoreButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_playingMusicPath is null)
+            {
+                return;
+            }
+
+            var path = _playingMusicPath;
+            var original = GetBgmOriginalPath(path);
+            if (original is null || !File.Exists(original))
+            {
+                return;
+            }
+
+            var confirmed = await ToolboxDialog.ConfirmAsync(
+                RootGrid.XamlRoot,
+                "还原初始文件",
+                $"将用规整前的原始版覆盖「{Path.GetFileName(path)}」，当前规整结果会丢失。",
+                "还原",
+                "取消");
+            if (!confirmed)
+            {
+                return;
+            }
+
+            try
+            {
+                ReleaseBgmPlayerSource();
+                File.Copy(original, path, overwrite: true);
+                File.Delete(original);
+                AppendLog(LogKind.Info, $"已还原 BGM 初始文件：{Path.GetFileName(path)}");
+
+                // 内容变了：响度结论作废（缓存按大小/时间自然失效），整页重新读一遍。
+                await LoadBgmDetailAsync(path);
+                await ReloadBgmPlayerSourceAsync(path);
+                ShowFloatingTip(InfoBarSeverity.Success, "已还原初始文件", Path.GetFileName(path));
+            }
+            catch (Exception error)
+            {
+                SetBgmText(BgmStatusText, $"还原失败：{error.Message}");
+                AppendLog(LogKind.Warning, $"还原 BGM 初始文件失败：{Path.GetFileName(path)}", error);
             }
         }
 

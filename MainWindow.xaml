@@ -1320,6 +1320,11 @@
                                                 Click="BgmNormalizeButton_Click"
                                                 ToolTipService.ToolTip="按 BGM 口径拉到 -12 LUFS、真峰 ≤ -1 dBTP；先备份原始版再写回，声道不动。要先检查才能点。" />
                                             <controls:SettingRowButton
+                                                x:Name="BgmRestoreButton"
+                                                IsReadOnly="True"
+                                                Click="BgmRestoreButton_Click"
+                                                ToolTipService.ToolTip="用规整前的原始版覆盖当前文件。只有存在原始版时才可点 —— 亮着就说明这条规整过。" />
+                                            <controls:SettingRowButton
                                                 x:Name="BgmDeleteButton"
                                                 Click="BgmDetailDeleteButton_Click"
                                                 ToolTipService.ToolTip="删除这条音频（不可撤销）。" />
