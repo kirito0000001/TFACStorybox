@@ -604,6 +604,7 @@ namespace GalExcleTools
             _playingAudioKind = kind;
             MusicPlayerTabTitleText.Text = Path.GetFileNameWithoutExtension(musicPath);
             MusicPlayerTrackTitleText.Text = Path.GetFileNameWithoutExtension(musicPath);
+            MusicPlayerTrackPathText.Text = musicPath;
 
             var file = await StorageFile.GetFileFromPathAsync(musicPath);
             MusicPlayerElement.Source = MediaSource.CreateFromStorageFile(file);
@@ -623,6 +624,38 @@ namespace GalExcleTools
             SettingsPage.Visibility = Visibility.Collapsed;
             MusicPlayerCloseButton.Focus(FocusState.Programmatic);
             AppendLog(LogKind.User, $"打开{AudioAssetService.GetDisplayName(kind)}播放：{Path.GetFileName(musicPath)}");
+            await LoadBgmDetailAsync(musicPath);
+        }
+
+        /// <summary>松开播放器对当前文件的占用（规整前必须做，否则写回会被 Windows 拒绝）。</summary>
+        private void ReleaseMusicPlayerSource()
+        {
+            try
+            {
+                MusicPlayerElement.MediaPlayer.Pause();
+                MusicPlayerElement.Source = null;
+                MusicPlayPauseButton.Content = "播放";
+            }
+            catch (Exception error)
+            {
+                ToolboxLog.Warn("释放音乐播放器失败", error);
+            }
+        }
+
+        /// <summary>文件被改写后重新挂上，保证还能继续试听。</summary>
+        private async Task ReloadMusicPlayerSourceAsync(string path)
+        {
+            try
+            {
+                var file = await StorageFile.GetFileFromPathAsync(path);
+                MusicPlayerElement.Source = MediaSource.CreateFromStorageFile(file);
+                MusicPlayerElement.MediaPlayer.Pause();
+                MusicPlayPauseButton.Content = "播放";
+            }
+            catch (Exception error)
+            {
+                ToolboxLog.Warn($"重新挂载音乐失败：{path}", error);
+            }
         }
 
         private void CloseMusicPlayerButton_Click(object sender, RoutedEventArgs e)

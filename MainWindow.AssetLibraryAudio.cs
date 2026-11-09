@@ -48,6 +48,407 @@ namespace GalExcleTools
         // IsAudioExpanderExpanded 已删：它读的是已删除的三个音频 Expander（旧网格的折叠状态），
         // 留着会编译失败。新骨架按分类卡分发，不需要判断旧 Expander 是否展开。
 
+        // ---------------------------------------------------------------------
+        // BGM 详情：格式 / 采样率 / 位深 / 声道 / 时长 / 大小 + 响度三件套
+        // 口径对齐解包实测（DoC: Docs/GAL音频规范-素材电平与混音.md）：
+        //   BGM 素材 −12 LUFS，真峰 ≤ −1 dBTP；**不改声道数**（用户 2026-11-09 定）。
+        // ---------------------------------------------------------------------
+
+        private const double BgmTargetLufs = -12d;
+        private const double BgmPeakCeilingDbtp = -1d;
+
+        private CancellationTokenSource? _bgmDetailCancellation;
+
+        /// <summary>把这一条的格式与响度读出来填进右栏。切换曲目时取消上一次读取。</summary>
+        private async Task LoadBgmDetailAsync(string path)
+        {
+            _bgmDetailCancellation?.Cancel();
+            var cancellation = new CancellationTokenSource();
+            _bgmDetailCancellation = cancellation;
+
+            ClearBgmDetail();
+            BgmStatusText.Text = "读取中…";
+            BgmNormalizeButton.IsEnabled = false;
+
+            try
+            {
+                var info = await ProbeAudioInfoAsync(path, cancellation.Token);
+                if (cancellation.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                BgmInfoFormat.Text = info.Codec ?? "—";
+                BgmInfoSampleRate.Text = info.SampleRate > 0 ? $"{info.SampleRate} Hz" : "—";
+                BgmInfoBitDepth.Text = info.BitDepth > 0 ? $"{info.BitDepth} bit" : "—";
+                BgmInfoChannels.Text = DescribeChannels(info.Channels);
+                BgmInfoDuration.Text = info.Duration > TimeSpan.Zero ? FormatDuration(info.Duration) : "—";
+                BgmInfoSize.Text = info.FileSize > 0 ? FormatFileSize(info.FileSize) : "—";
+                BgmInfoBitRate.Text = info.BitRate > 0 ? $"{info.BitRate / 1000d:0} kbps" : "—";
+
+                var measurement = await MeasureBgmLoudnessAsync(path, cancellation.Token);
+                if (cancellation.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                if (measurement is null || !measurement.IsUsable)
+                {
+                    BgmInfoLufs.Text = "—";
+                    BgmInfoPeak.Text = "—";
+                    BgmInfoLra.Text = "—";
+                    BgmVerdictText.Text = "这条测不出响度（可能是纯静音或文件损坏）。";
+                    BgmStatusText.Text = string.Empty;
+                    return;
+                }
+
+                BgmInfoLufs.Text = $"{measurement.IntegratedLufs:0.0} LUFS";
+                BgmInfoPeak.Text = $"{measurement.TruePeakDb:0.0} dBTP";
+                BgmInfoLra.Text = $"{measurement.LoudnessRangeLu:0.0} LU";
+                BgmVerdictText.Text = BuildBgmVerdict(measurement);
+                BgmStatusText.Text = string.Empty;
+                BgmNormalizeButton.IsEnabled = true;
+            }
+            catch (OperationCanceledException)
+            {
+                // 切走了，什么都不用做。
+            }
+            catch (Exception error)
+            {
+                BgmStatusText.Text = $"读取失败：{error.Message}";
+                AppendLog(LogKind.Warning, $"读取音频详情失败：{Path.GetFileName(path)}", error);
+            }
+        }
+
+        private void ClearBgmDetail()
+        {
+            BgmInfoFormat.Text = "—";
+            BgmInfoSampleRate.Text = "—";
+            BgmInfoBitDepth.Text = "—";
+            BgmInfoChannels.Text = "—";
+            BgmInfoDuration.Text = "—";
+            BgmInfoSize.Text = "—";
+            BgmInfoBitRate.Text = "—";
+            BgmInfoLufs.Text = "—";
+            BgmInfoPeak.Text = "—";
+            BgmInfoLra.Text = "—";
+            BgmVerdictText.Text = string.Empty;
+        }
+
+        private static string DescribeChannels(int channels) => channels switch
+        {
+            <= 0 => "—",
+            1 => "1（单声道）",
+            2 => "2（立体声）",
+            6 => "6（5.1 环绕）",
+            8 => "8（7.1 环绕）",
+            _ => channels.ToString(),
+        };
+
+        private string BuildBgmVerdict(VoiceLoudnessMeasurement measurement)
+        {
+            var verdicts = new List<string>();
+            var delta = measurement.IntegratedLufs - BgmTargetLufs;
+            verdicts.Add(Math.Abs(delta) <= 1d
+                ? $"响度达标（目标 {BgmTargetLufs:0} LUFS）"
+                : delta > 0
+                    ? $"偏响 {delta:0.0} dB，建议规整"
+                    : $"偏轻 {-delta:0.0} dB，建议规整");
+
+            if (measurement.TruePeakDb > BgmPeakCeilingDbtp)
+            {
+                verdicts.Add($"真峰 {measurement.TruePeakDb:0.0} dBTP 超过 {BgmPeakCeilingDbtp:0} dBTP");
+            }
+
+            return string.Join("；", verdicts);
+        }
+
+        private async Task<BgmAudioInfo> ProbeAudioInfoAsync(string path, CancellationToken cancellationToken)
+        {
+            var ffprobe = ResolveFfprobePath();
+            if (ffprobe is null)
+            {
+                throw new InvalidOperationException("找不到 ffprobe.exe（应和 ffmpeg 放在一起）。");
+            }
+
+            var output = await RunProcessAsync(
+                ffprobe,
+                ["-v", "error",
+                 "-select_streams", "a:0",
+                 "-show_entries", "stream=codec_name,sample_rate,channels,bits_per_sample,bits_per_raw_sample,duration",
+                 "-show_entries", "format=duration,size,bit_rate",
+                 "-of", "default=noprint_wrappers=1",
+                 path],
+                cancellationToken).ConfigureAwait(true);
+
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var index = line.IndexOf('=');
+                if (index > 0)
+                {
+                    map[line[..index].Trim()] = line[(index + 1)..].Trim();
+                }
+            }
+
+            static int ParseInt(Dictionary<string, string> source, params string[] keys)
+            {
+                foreach (var key in keys)
+                {
+                    if (source.TryGetValue(key, out var raw) &&
+                        int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+                    {
+                        return value;
+                    }
+                }
+
+                return 0;
+            }
+
+            static long ParseLong(Dictionary<string, string> source, params string[] keys)
+            {
+                foreach (var key in keys)
+                {
+                    if (source.TryGetValue(key, out var raw) &&
+                        long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value))
+                    {
+                        return value;
+                    }
+                }
+
+                return 0;
+            }
+
+            static double ParseDouble(Dictionary<string, string> source, params string[] keys)
+            {
+                foreach (var key in keys)
+                {
+                    if (source.TryGetValue(key, out var raw) &&
+                        double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+                    {
+                        return value;
+                    }
+                }
+
+                return 0d;
+            }
+
+            map.TryGetValue("codec_name", out var codec);
+            var durationSeconds = ParseDouble(map, "duration");
+            // 少数容器的 stream 段没有 duration，只有 format 段有。
+            if (durationSeconds <= 0)
+            {
+                durationSeconds = ParseDouble(map, "DURATION");
+            }
+
+            return new BgmAudioInfo(
+                codec,
+                ParseInt(map, "sample_rate"),
+                // bits_per_sample 对 float 容器常给 0，退回 bits_per_raw_sample。
+                ParseInt(map, "bits_per_sample", "bits_per_raw_sample"),
+                ParseInt(map, "channels"),
+                TimeSpan.FromSeconds(Math.Max(0, durationSeconds)),
+                ParseLong(map, "size"),
+                ParseLong(map, "bit_rate"));
+        }
+
+        /// <summary>用 loudnorm 量一次（和语音那边同一把尺子：ITU-R BS.1770-3）。</summary>
+        private async Task<VoiceLoudnessMeasurement?> MeasureBgmLoudnessAsync(string path, CancellationToken cancellationToken)
+        {
+            var ffmpeg = ResolveFfmpegPathOrNull();
+            if (ffmpeg is null)
+            {
+                throw new InvalidOperationException("找不到 ffmpeg.exe。");
+            }
+
+            var output = await RunProcessAsync(
+                ffmpeg,
+                ["-hide_banner", "-nostats",
+                 "-i", path,
+                 "-af", "loudnorm=I=-12:TP=-1:print_format=json",
+                 "-f", "null", "-"],
+                cancellationToken).ConfigureAwait(true);
+
+            return AudioLoudnormJson.Parse(output);
+        }
+
+        private async void BgmNormalizeButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_playingMusicPath is null || !File.Exists(_playingMusicPath))
+            {
+                return;
+            }
+
+            var path = _playingMusicPath;
+            BgmNormalizeButton.IsEnabled = false;
+            BgmStatusText.Text = "正在规整…";
+
+            try
+            {
+                var measurement = await MeasureBgmLoudnessAsync(path, CancellationToken.None);
+                if (measurement is null || !measurement.IsUsable)
+                {
+                    BgmStatusText.Text = "测不出响度，已跳过（文件未改动）。";
+                    BgmNormalizeButton.IsEnabled = true;
+                    return;
+                }
+
+                var gain = BgmTargetLufs - measurement.IntegratedLufs;
+                var info = await ProbeAudioInfoAsync(path, CancellationToken.None);
+                // 位深跟着源走：16 bit 源不往上补，24/32 位源不降成 16。
+                var codec = info.BitDepth > 16 ? "pcm_s24le" : "pcm_s16le";
+
+                var tempPath = path + ".bgnorm-tmp.wav";
+                var ffmpeg = ResolveFfmpegPathOrNull()
+                    ?? throw new InvalidOperationException("找不到 ffmpeg.exe。");
+
+                await RunProcessAsync(
+                    ffmpeg,
+                    ["-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+                     "-i", path,
+                     "-af", "volume=" + gain.ToString("0.00", CultureInfo.InvariantCulture)
+                         + "dB,alimiter=limit=0.89:attack=12:release=50:level=false",
+                     "-ar", "48000", "-c:a", codec, tempPath],
+                    CancellationToken.None).ConfigureAwait(true);
+
+                if (!File.Exists(tempPath) || new FileInfo(tempPath).Length <= 44)
+                {
+                    TryDeleteFile(tempPath);
+                    BgmStatusText.Text = "规整失败：没有产出有效文件（原文件未改动）。";
+                    BgmNormalizeButton.IsEnabled = true;
+                    return;
+                }
+
+                // 播放器可能正拿着这个文件（Windows 会拒绝覆盖），先松手再写。
+                ReleaseMusicPlayerSource();
+                BackupBgmOriginal(path);
+                File.Move(tempPath, path, overwrite: true);
+                AppendLog(LogKind.Info,
+                    $"BGM 规整：{Path.GetFileName(path)} "
+                    + $"{measurement.IntegratedLufs:0.0} → 目标 {BgmTargetLufs:0} LUFS（增益 {gain:+0.0;-0.0} dB）");
+
+                await ReloadMusicPlayerSourceAsync(path);
+                await LoadBgmDetailAsync(path);
+                ShowFloatingTip(InfoBarSeverity.Success, "已规整这一条", Path.GetFileName(path));
+            }
+            catch (Exception error)
+            {
+                BgmStatusText.Text = $"规整失败：{error.Message}";
+                AppendLog(LogKind.Warning, $"BGM 规整失败：{Path.GetFileName(path)}", error);
+            }
+            finally
+            {
+                BgmNormalizeButton.IsEnabled = true;
+            }
+        }
+
+        /// <summary>
+        /// 原始版备份：放在素材库上一级的 Tools/BgmOriginals/{类别}/，和语音的 Tools/VoiceOriginals 同一个思路 ——
+        /// **不能**放进素材库目录里，那里会被素材枚举和同步当成一条素材。
+        /// 已有备份不覆盖：第一次规整前的状态才是"最初版"。
+        /// </summary>
+        private void BackupBgmOriginal(string path)
+        {
+            if (_currentAssetLibrary is null)
+            {
+                return;
+            }
+
+            try
+            {
+                var kindName = AudioAssetService.GetDisplayName(_playingAudioKind);
+                var root = Path.GetFullPath(Path.Combine(_currentAssetLibrary.Path, "..", "Tools", "BgmOriginals", kindName));
+                Directory.CreateDirectory(root);
+                var target = Path.Combine(root, Path.GetFileName(path));
+                if (!File.Exists(target))
+                {
+                    File.Copy(path, target);
+                }
+            }
+            catch (Exception error)
+            {
+                ToolboxLog.Warn($"备份 BGM 原始版失败：{path}", error);
+            }
+        }
+
+        private string? ResolveFfmpegPathOrNull()
+        {
+            var resolution = new FfmpegLocator(() => Settings.CurrentSettings.FFmpegPath).Resolve();
+            return resolution.IsFound ? resolution.ExecutablePath : null;
+        }
+
+        /// <summary>ffprobe 不与 ffmpeg 同目录时退回随包路径；都没有就返回 null。</summary>
+        private string? ResolveFfprobePath()
+        {
+            var ffmpeg = ResolveFfmpegPathOrNull();
+            if (ffmpeg is not null)
+            {
+                var candidate = Path.Combine(Path.GetDirectoryName(ffmpeg)!, "ffprobe.exe");
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+
+            var bundled = Path.Combine(
+                AppContext.BaseDirectory,
+                FfmpegLocator.BundledFolderRelativePath.Replace('\\', Path.DirectorySeparatorChar),
+                "ffprobe.exe");
+            return File.Exists(bundled) ? bundled : null;
+        }
+
+        /// <summary>跑一次外部进程，返回 stdout + stderr（ffprobe/ffmpeg 的提示都在 stderr）。</summary>
+        private static async Task<string> RunProcessAsync(
+            string executablePath,
+            IReadOnlyList<string> arguments,
+            CancellationToken cancellationToken)
+        {
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = executablePath,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+
+            foreach (var argument in arguments)
+            {
+                startInfo.ArgumentList.Add(argument);
+            }
+
+            using var process = new Process { StartInfo = startInfo };
+            process.Start();
+            var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+            var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
+            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(true);
+            var stdout = await stdoutTask.ConfigureAwait(true);
+            var stderr = await stderrTask.ConfigureAwait(true);
+            return string.IsNullOrEmpty(stderr) ? stdout : stderr;
+        }
+
+        private static string FormatDuration(TimeSpan duration) =>
+            duration.TotalHours >= 1
+                ? $"{(int)duration.TotalHours}:{duration.Minutes:00}:{duration.Seconds:00}"
+                : $"{duration.Minutes}:{duration.Seconds:00}";
+
+        private static string FormatFileSize(long bytes) =>
+            bytes >= 1024L * 1024 * 1024
+                ? $"{bytes / (1024d * 1024 * 1024):0.00} GB"
+                : bytes >= 1024L * 1024
+                    ? $"{bytes / (1024d * 1024):0.0} MB"
+                    : $"{bytes / 1024d:0} KB";
+
+        /// <summary>ffprobe 读出来的一行信息。位深对 float 容器可能是 0，交给调用方显示「—」。</summary>
+        private sealed record BgmAudioInfo(
+            string? Codec,
+            int SampleRate,
+            int BitDepth,
+            int Channels,
+            TimeSpan Duration,
+            long FileSize,
+            long BitRate);
+
         private bool IsAudioNormalizing(AudioAssetKind kind)
         {
             return kind switch
