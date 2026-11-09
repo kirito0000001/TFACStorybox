@@ -324,16 +324,16 @@ namespace GalExcleTools
             switch (layerKind)
             {
                 case CharacterLayerKind.Cloth:
-                    SetCharacterSettingButton(CharacterClothButton, "服装 DN_Cloth", $"{count} 项");
+                    SettingRowButton.Update(CharacterClothButton, "服装 DN_Cloth", $"{count} 项");
                     break;
                 case CharacterLayerKind.Face:
-                    SetCharacterSettingButton(CharacterFaceButton, "表情 FC_Face", $"{count} 项");
+                    SettingRowButton.Update(CharacterFaceButton, "表情 FC_Face", $"{count} 项");
                     break;
                 case CharacterLayerKind.Adorn:
-                    SetCharacterSettingButton(CharacterAdornButton, "装饰 AD_Adorn", $"{count} 项");
+                    SettingRowButton.Update(CharacterAdornButton, "装饰 AD_Adorn", $"{count} 项");
                     break;
                 case CharacterLayerKind.Vfx:
-                    SetCharacterSettingButton(CharacterVfxButton, "VFX 滤镜", $"{count} 项");
+                    SettingRowButton.Update(CharacterVfxButton, "VFX 滤镜", $"{count} 项");
                     break;
             }
         }
@@ -906,51 +906,16 @@ namespace GalExcleTools
         /// <summary>把三项当前值刷到右侧的只读按钮上。</summary>
         private void RefreshCharacterSettingButtons(string name, string code, string colorHex)
         {
-            SetCharacterSettingButton(CharacterNameButton, "名称", name);
-            SetCharacterSettingButton(CharacterCodeButton, "英文代号", code);
-            SetCharacterSettingButton(CharacterColorButton, "代表色", colorHex);
+            SettingRowButton.Update(CharacterNameButton, "名称", name);
+            SettingRowButton.Update(CharacterCodeButton, "英文代号", code);
+            SettingRowButton.Update(CharacterColorButton, "代表色", colorHex);
         }
 
         /// <summary>
         /// 一行"标签 + 值"的只读按钮内容：标签常驻左侧（次要色），值靠右。
         /// 不用 TextBox —— 编辑要走弹窗，避免误触改坏和"改了忘保存"。
         /// </summary>
-        private static void SetCharacterSettingButton(Button button, string label, string value)
-        {
-            if (button is null)
-            {
-                return;
-            }
-
-            var grid = new Grid { ColumnSpacing = 12 };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            var labelText = new TextBlock
-            {
-                Text = label,
-                FontSize = 12,
-                Opacity = 0.72,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-
-            var valueText = new TextBlock
-            {
-                Text = string.IsNullOrWhiteSpace(value) ? "（未设置）" : value,
-                FontSize = 15,
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            Grid.SetColumn(valueText, 1);
-
-            grid.Children.Add(labelText);
-            grid.Children.Add(valueText);
-            button.Content = grid;
-        }
-
-        private async void EditCharacterNameButton_Click(object sender, RoutedEventArgs e)
+                private async void EditCharacterNameButton_Click(object sender, RoutedEventArgs e)
         {
             await EditCharacterFieldAsync("修改名称", "名称", _currentCharacter?.Name, value => (value, null, null));
         }
