@@ -199,11 +199,11 @@ namespace GalExcleTools
             BgmCheckButton.IsReadOnly = true;
             BgmNormalizeButton.IsReadOnly = true;
             BgmCheckButton.Label = "检查DB规范";
-                BgmCheckButton.Value = "读取中…";
+            BgmCheckButton.Value = "读取中…";
             BgmNormalizeButton.Label = "规整这一条";
-                BgmNormalizeButton.Value = "待检查";
+            BgmNormalizeButton.Value = "待检查";
             BgmDeleteButton.Label = "删除";
-                BgmDeleteButton.Value = "不可撤销";
+            BgmDeleteButton.Value = "不可撤销";
 
             try
             {
@@ -229,16 +229,16 @@ namespace GalExcleTools
                 {
                     FillBgmLoudness(cached.IntegratedLufs, cached.TruePeakDb, cached.LoudnessRangeLu);
                     BgmCheckButton.Label = "检查DB规范";
-                BgmCheckButton.Value = $"已检查 {cached.CheckedAt:MM-dd HH:mm}";
+                    BgmCheckButton.Value = $"已检查 {cached.CheckedAt:MM-dd HH:mm}";
                     BgmNormalizeButton.Label = "规整这一条";
-                BgmNormalizeButton.Value = $"目标 {BgmTargetLufs:0} LUFS";
+                    BgmNormalizeButton.Value = $"目标 {BgmTargetLufs:0} LUFS";
                     BgmNormalizeButton.IsReadOnly = false;
                     BgmStatusText.Text = string.Empty;
                 }
                 else
                 {
                     BgmNormalizeButton.Label = "规整这一条";
-                BgmNormalizeButton.Value = "先检查";
+                    BgmNormalizeButton.Value = "先检查";
                     BgmNormalizeButton.IsReadOnly = true;
                     BgmStatusText.Text = string.Empty;
                 }
@@ -314,30 +314,37 @@ namespace GalExcleTools
 
             var path = _playingMusicPath;
             SetBgmBusy(true, "正在检查响度…");
+            ShowGlobalProgress("检查 BGM 响度", Path.GetFileName(path));
+            UpdateGlobalProgress("正在测量…（5.1 / 大文件可能要十几秒）", 0, isIndeterminate: true);
+            var progressToken = _globalProgressCancellation?.Token ?? CancellationToken.None;
+            var completed = false;
             BgmCheckButton.IsReadOnly = true;
             BgmNormalizeButton.IsReadOnly = true;
             BgmCheckButton.Label = "检查DB规范";
-                BgmCheckButton.Value = "检查中…";
+            BgmCheckButton.Value = "检查中…";
 
             try
             {
-                var measurement = await MeasureBgmLoudnessAsync(path, CancellationToken.None);
+                var measurement = await MeasureBgmLoudnessAsync(path, progressToken);
                 if (measurement is null || !measurement.IsUsable)
                 {
                     BgmCheckButton.Label = "检查DB规范";
-                BgmCheckButton.Value = "测不出";
+                    BgmCheckButton.Value = "测不出";
                     BgmNormalizeButton.Label = "规整这一条";
-                BgmNormalizeButton.Value = "无法规整";
+                    BgmNormalizeButton.Value = "无法规整";
                     BgmNormalizeButton.IsReadOnly = true;
                     BgmInfoLufs.Value = "—";
                     BgmInfoPeak.Value = "—";
                     BgmInfoLra.Value = "—";
                     BgmVerdictText.Text = string.Empty;
                     BgmStatusText.Text = "这条测不出响度（可能是纯静音或文件损坏）。";
+                    CompleteGlobalProgress("测不出响度", Path.GetFileName(path));
+                    completed = true;
+                    await HideGlobalProgressAfterDelayAsync();
                     return;
                 }
 
-                var info = await ProbeAudioInfoAsync(path, CancellationToken.None);
+                var info = await ProbeAudioInfoAsync(path, progressToken);
                 SaveBgmLoudnessCache(path, info, measurement);
 
                 FillBgmLoudness(measurement.IntegratedLufs, measurement.TruePeakDb, measurement.LoudnessRangeLu);
@@ -347,9 +354,18 @@ namespace GalExcleTools
                 BgmNormalizeButton.Value = $"目标 {BgmTargetLufs:0} LUFS";
                 BgmNormalizeButton.IsReadOnly = false;
                 BgmStatusText.Text = string.Empty;
+                CompleteGlobalProgress(
+                    "检查完成",
+                    $"{measurement.IntegratedLufs:0.0} LUFS / {measurement.TruePeakDb:0.0} dBTP");
+                completed = true;
+                await HideGlobalProgressAfterDelayAsync();
                 AppendLog(LogKind.Info,
                     $"检查音频响度：{Path.GetFileName(path)} = {measurement.IntegratedLufs:0.0} LUFS / "
                     + $"{measurement.TruePeakDb:0.0} dBTP");
+            }
+            catch (OperationCanceledException)
+            {
+                BgmStatusText.Text = "已取消检查（文件未改动）。";
             }
             catch (Exception error)
             {
@@ -360,26 +376,20 @@ namespace GalExcleTools
             {
                 BgmCheckButton.IsReadOnly = false;
                 SetBgmBusy(false);
+                if (!completed)
+                {
+                    HideGlobalProgress();
+                }
             }
         }
 
-        /// <summary>忙碌遮罩：检查与规整共用，盖住整页防止连点。</summary>
+        /// <summary>
+        /// 忙碌遮罩：**复用语音那一份**（根 Grid 上的 VoiceBusyOverlay），
+        /// 不在详情页里再放一个 —— 页面内的遮罩只盖得住内容区，
+        /// 顶部路径栏和底部状态栏还是亮的，看起来像"半截遮挡"（2026-11-09 用户报的）。
+        /// </summary>
         private void SetBgmBusy(bool busy, string message = "正在处理…")
-        {
-            if (BgmBusyOverlay is null)
-            {
-                return;
-            }
-
-            if (busy)
-            {
-                BgmBusyOverlay.Show(message);
-            }
-            else
-            {
-                BgmBusyOverlay.Hide();
-            }
-        }
+            => SetVoiceBusyOverlay(busy, message);
 
         private BgmLoudnessCacheEntry? FindCachedBgmLoudness(string path)
         {
@@ -591,10 +601,14 @@ namespace GalExcleTools
 
             var path = _playingMusicPath;
             SetBgmBusy(true, "正在规整…");
+            ShowGlobalProgress("规整 BGM", Path.GetFileName(path));
+            UpdateGlobalProgress("正在准备…", 5, isIndeterminate: true);
+            var progressToken = _globalProgressCancellation?.Token ?? CancellationToken.None;
+            var completed = false;
             BgmCheckButton.IsReadOnly = true;
             BgmNormalizeButton.IsReadOnly = true;
             BgmNormalizeButton.Label = "规整这一条";
-                BgmNormalizeButton.Value = "规整中…";
+            BgmNormalizeButton.Value = "规整中…";
             BgmStatusText.Text = string.Empty;
 
             try
@@ -602,7 +616,7 @@ namespace GalExcleTools
                 // 规整前必须有一条可信的测量：缓存里有就用缓存，没有就现量一次。
                 var measurement = FindCachedBgmLoudness(path) is { } cached
                     ? new VoiceLoudnessMeasurement(cached.IntegratedLufs, cached.TruePeakDb, cached.LoudnessRangeLu)
-                    : await MeasureBgmLoudnessAsync(path, CancellationToken.None);
+                    : await MeasureBgmLoudnessAsync(path, progressToken);
 
                 if (measurement is null || !measurement.IsUsable)
                 {
@@ -610,8 +624,9 @@ namespace GalExcleTools
                     return;
                 }
 
+                UpdateGlobalProgress("正在写入…", 40, Path.GetFileName(path));
                 var gain = BgmTargetLufs - measurement.IntegratedLufs;
-                var info = await ProbeAudioInfoAsync(path, CancellationToken.None);
+                var info = await ProbeAudioInfoAsync(path, progressToken);
                 // 位深跟着源走：16 bit 源不往上补，24/32 位源不降成 16。
                 var codec = info.BitDepth > 16 ? "pcm_s24le" : "pcm_s16le";
 
@@ -626,7 +641,7 @@ namespace GalExcleTools
                      "-af", "volume=" + gain.ToString("0.00", CultureInfo.InvariantCulture)
                          + "dB,alimiter=limit=0.89:attack=12:release=50:level=false",
                      "-ar", "48000", "-c:a", codec, tempPath],
-                    CancellationToken.None).ConfigureAwait(true);
+                    progressToken).ConfigureAwait(true);
 
                 if (!File.Exists(tempPath) || new FileInfo(tempPath).Length <= 44)
                 {
@@ -643,31 +658,41 @@ namespace GalExcleTools
                     $"BGM 规整：{Path.GetFileName(path)} "
                     + $"{measurement.IntegratedLufs:0.0} → 目标 {BgmTargetLufs:0} LUFS（增益 {gain:+0.0;-0.0} dB）");
 
+                UpdateGlobalProgress("正在复量…", 80, Path.GetFileName(path));
                 // 写回后必须复量：旧数字对应的已经不是这个文件了，缓存也要跟着刷新。
-                var after = await MeasureBgmLoudnessAsync(path, CancellationToken.None);
-                var afterInfo = await ProbeAudioInfoAsync(path, CancellationToken.None);
+                var after = await MeasureBgmLoudnessAsync(path, progressToken);
+                var afterInfo = await ProbeAudioInfoAsync(path, progressToken);
                 if (after is { IsUsable: true })
                 {
                     SaveBgmLoudnessCache(path, afterInfo, after);
                     FillBgmLoudness(after.IntegratedLufs, after.TruePeakDb, after.LoudnessRangeLu);
                     FillBgmTechnicalInfo(afterInfo);
                     BgmCheckButton.Label = "检查DB规范";
-                BgmCheckButton.Value = $"已复量 {DateTime.Now:MM-dd HH:mm}";
+                    BgmCheckButton.Value = $"已复量 {DateTime.Now:MM-dd HH:mm}";
                     BgmNormalizeButton.Label = "规整这一条";
-                BgmNormalizeButton.Value = $"目标 {BgmTargetLufs:0} LUFS";
+                    BgmNormalizeButton.Value = $"目标 {BgmTargetLufs:0} LUFS";
                     BgmNormalizeButton.IsReadOnly = false;
                 }
                 else
                 {
                     BgmCheckButton.Label = "检查DB规范";
-                BgmCheckButton.Value = "复量失败，需重查";
+                    BgmCheckButton.Value = "复量失败，需重查";
                     BgmNormalizeButton.Label = "规整这一条";
-                BgmNormalizeButton.Value = "先检查";
+                    BgmNormalizeButton.Value = "先检查";
                     BgmNormalizeButton.IsReadOnly = true;
                 }
 
+                CompleteGlobalProgress(
+                    "规整完成",
+                    after is { IsUsable: true } ? $"{after.IntegratedLufs:0.0} LUFS / {after.TruePeakDb:0.0} dBTP" : null);
+                completed = true;
+                await HideGlobalProgressAfterDelayAsync();
                 await ReloadBgmPlayerSourceAsync(path);
                 ShowFloatingTip(InfoBarSeverity.Success, "已规整这一条", Path.GetFileName(path));
+            }
+            catch (OperationCanceledException)
+            {
+                BgmStatusText.Text = "已取消规整（原文件未改动）。";
             }
             catch (Exception error)
             {
@@ -679,6 +704,10 @@ namespace GalExcleTools
                 BgmCheckButton.IsReadOnly = false;
                 BgmNormalizeButton.IsReadOnly = false;
                 SetBgmBusy(false);
+                if (!completed)
+                {
+                    HideGlobalProgress();
+                }
             }
         }
 

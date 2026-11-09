@@ -1327,11 +1327,6 @@
                             </ScrollViewer>
                         </Grid>
 
-                        <!-- 检查/规整时盖住整页：和语音那边的忙碌遮罩同一个控件 -->
-                        <controls:BusyOverlay
-                            x:Name="BgmBusyOverlay"
-                            Grid.RowSpan="2"
-                            Canvas.ZIndex="90" />
                     </Grid>
 
                     <Grid
