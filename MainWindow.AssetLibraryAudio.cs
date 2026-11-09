@@ -212,9 +212,19 @@ namespace GalExcleTools
         /// <summary>容差对齐语音口径（游戏语音 ±2 LU）：判定与染色都用它。</summary>
         private const double BgmToleranceLu = 2d;
 
-        /// <summary>LRA 的上限与预警线，和语音 DB 列同一套。</summary>
-        private const double BgmLraMaxLu = 10d;
-        private const double BgmLraWarnLu = 8d;
+        /// <summary>
+        /// BGM 的响度范围（LRA）红/黄线 —— **按参考作品实测分位数定，不沿用语音那套**。
+        ///
+        /// 实测：《ライムライト・レモネード・ジャム》57 条 BGM（>10 秒）
+        ///   P10 2.3 ｜P25 3.0 ｜P50 5.4 ｜P75 7.4 ｜P90 13.3 ｜P95 14.0 ｜MAX 23.3
+        ///
+        /// 取 P75 作黄线、P95 作红线：
+        ///   · 黄 > 7.5  —— 动态比参考作品 75% 的曲子大，只是提示；
+        ///   · 红 > 14   —— 超过参考作品 95% 的水平，属于异常。
+        /// 语音那套 8/10 是给单句对白定的，搬到整首 BGM 上会把常见动态判成异常。
+        /// </summary>
+        private const double BgmLraMaxLu = 14d;
+        private const double BgmLraWarnLu = 7.5d;
 
         private CancellationTokenSource? _bgmDetailCancellation;
 
