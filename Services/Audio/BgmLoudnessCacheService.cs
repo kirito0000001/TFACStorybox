@@ -136,6 +136,9 @@ internal sealed class BgmLoudnessCacheEntry
 
     public double LoudnessRangeLu { get; set; }
 
+    /// <summary>最近一次规整写回的时间；null = 只检查过、没规整。</summary>
+    public DateTimeOffset? NormalizedAt { get; set; }
+
     public DateTimeOffset CheckedAt { get; set; }
 }
 

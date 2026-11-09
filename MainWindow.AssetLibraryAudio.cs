@@ -262,7 +262,9 @@ namespace GalExcleTools
                     BgmCheckButton.Label = "检查DB规范";
                     BgmCheckButton.Value = $"已检查 {cached.CheckedAt:MM-dd}";
                     BgmNormalizeButton.Label = "规整这一条";
-                    BgmNormalizeButton.Value = $"目标 {BgmTargetLufs:0} LUFS";
+                    BgmNormalizeButton.Value = cached.NormalizedAt is { } normalizedAt
+                        ? $"已规整 {normalizedAt:MM-dd}"
+                        : $"目标 {BgmTargetLufs:0} LUFS";
                     BgmNormalizeButton.IsReadOnly = false;
                     SetBgmText(BgmStatusText, string.Empty);
                 }
@@ -389,7 +391,9 @@ namespace GalExcleTools
                 BgmCheckButton.Label = "检查DB规范";
                 BgmCheckButton.Value = $"已检查 {DateTime.Now:MM-dd}";
                 BgmNormalizeButton.Label = "规整这一条";
-                BgmNormalizeButton.Value = $"目标 {BgmTargetLufs:0} LUFS";
+                BgmNormalizeButton.Value = FindCachedBgmLoudness(path)?.NormalizedAt is { } lastNormalized
+                    ? $"已规整 {lastNormalized:MM-dd}"
+                    : $"目标 {BgmTargetLufs:0} LUFS";
                 BgmNormalizeButton.IsReadOnly = false;
                 SetBgmText(BgmStatusText, string.Empty);
                 CompleteGlobalProgress(
@@ -441,7 +445,11 @@ namespace GalExcleTools
                 _currentAssetLibrary.Path, kindName, BgmTargetLufs, path);
         }
 
-        private void SaveBgmLoudnessCache(string path, BgmAudioInfo info, VoiceLoudnessMeasurement measurement)
+        private void SaveBgmLoudnessCache(
+            string path,
+            BgmAudioInfo info,
+            VoiceLoudnessMeasurement measurement,
+            bool normalized = false)
         {
             if (_currentAssetLibrary is null || !File.Exists(path))
             {
@@ -449,6 +457,9 @@ namespace GalExcleTools
             }
 
             var file = new FileInfo(path);
+            // 只做"检查"时不要把已有的规整时间抹掉：同一条文件再检查一次，
+            // 它"已经规整过"这件事仍然成立；文件被换过则 FindCachedBgmLoudness 返回 null。
+            var previous = FindCachedBgmLoudness(path);
             var kindName = AudioAssetService.GetDisplayName(_playingAudioKind);
             new BgmLoudnessCacheService().Upsert(
                 _currentAssetLibrary.Path,
@@ -468,6 +479,7 @@ namespace GalExcleTools
                     IntegratedLufs = measurement.IntegratedLufs,
                     TruePeakDb = measurement.TruePeakDb,
                     LoudnessRangeLu = measurement.LoudnessRangeLu,
+                    NormalizedAt = normalized ? DateTimeOffset.Now : previous?.NormalizedAt,
                     CheckedAt = DateTimeOffset.Now
                 });
         }
@@ -735,7 +747,7 @@ namespace GalExcleTools
                         Path.GetFileName(path)));
                 if (after is { IsUsable: true })
                 {
-                    SaveBgmLoudnessCache(path, afterInfo, after);
+                    SaveBgmLoudnessCache(path, afterInfo, after, normalized: true);
                     FillBgmLoudness(after.IntegratedLufs, after.TruePeakDb, after.LoudnessRangeLu);
                     FillBgmTechnicalInfo(afterInfo);
                     BgmCheckButton.Label = "检查DB规范";
