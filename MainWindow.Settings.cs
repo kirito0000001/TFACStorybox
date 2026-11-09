@@ -234,7 +234,7 @@ namespace GalExcleTools
 
             _projectVoicePreviewPlayer.Volume = master * P(mixer.Voice);
 
-            if (MusicPlayerElement?.MediaPlayer is { } musicPlayer)
+            if (BgmPlayerElement?.MediaPlayer is { } musicPlayer)
             {
                 var bgmPercent = _voicePlayingRowId is not null && !mixer.KeepBgmDuringVoice
                     ? mixer.BgmDuringVoice

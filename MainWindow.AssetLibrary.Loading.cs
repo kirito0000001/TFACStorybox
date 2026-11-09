@@ -808,7 +808,7 @@ namespace GalExcleTools
                 (_, _) =>
                 {
                     PlaySelectionSound();
-                    ShowMusicPlayerPage(musicPath, kind);
+                    _ = ShowBgmDetailPageAsync(musicPath, kind);
                 },
                 GridViewItemFactory.CreateMenu(
                     GridViewItemFactory.CreateMenuItem("设置备注", async (_, _) => await SetAudioRemarkAsync(kind, musicPath)),

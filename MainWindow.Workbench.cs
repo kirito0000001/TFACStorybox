@@ -589,7 +589,7 @@ namespace GalExcleTools
             AssetLibraryDetailPage.Visibility = Visibility.Collapsed;
             CharacterDetailPage.Visibility = Visibility.Collapsed;
             BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
-            MusicPlayerPage.Visibility = Visibility.Collapsed;
+            BgmDetailPage.Visibility = Visibility.Collapsed;
             ProjectTextToolPage.Visibility = Visibility.Collapsed;
             CreateProjectPage.Visibility = Visibility.Collapsed;
             CreateAssetLibraryPage.Visibility = Visibility.Collapsed;

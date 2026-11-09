@@ -531,7 +531,7 @@ public sealed partial class MainWindow
                 }
 
                 PlaySelectionSound();
-                ShowMusicPlayerPage(path, kind);
+                await ShowBgmDetailPageAsync(path, kind);
             };
             card.PointerMoved += Card_PointerMoved;
             card.ContextRequested += Card_ContextRequested;
@@ -633,14 +633,19 @@ public sealed partial class MainWindow
         Categories,
         CategoryItems,
         CharacterDetail,
-        LayerBrowse
+        LayerBrowse,
+
+        /// <summary>BGM 详情：和角色详情同级的"层"，盖在卡片区上。</summary>
+        AudioDetail
     }
 
     private sealed record AssetLibraryLayerEntry(
         AssetLibraryLayerKind Kind,
         string? CategoryKey = null,
         CharacterInfo? Character = null,
-        CharacterLayerKind? LayerKind = null);
+        CharacterLayerKind? LayerKind = null,
+        string? AudioPath = null,
+        AudioAssetKind? AudioKind = null);
 
     private readonly List<AssetLibraryLayerEntry> _assetLayerStack = [];
 
@@ -702,6 +707,11 @@ public sealed partial class MainWindow
                 CharacterDetailPage.Visibility = Visibility.Collapsed;
             }
 
+            if (entry.Kind != AssetLibraryLayerKind.AudioDetail)
+            {
+                BgmDetailPage.Visibility = Visibility.Collapsed;
+            }
+
             switch (entry.Kind)
             {
                 case AssetLibraryLayerKind.Categories:
@@ -716,6 +726,10 @@ public sealed partial class MainWindow
                     ShowCharacterDetailPage(character);
                     break;
 
+                case AssetLibraryLayerKind.AudioDetail when entry.AudioPath is { } audioPath:
+                    await ShowBgmDetailPageAsync(audioPath, entry.AudioKind ?? AudioAssetKind.Music);
+                    break;
+
                 case AssetLibraryLayerKind.LayerBrowse when entry.LayerKind is { } layer:
                     OpenCharacterLayerBrowse(layer);
                     break;
@@ -728,7 +742,12 @@ public sealed partial class MainWindow
 
         // 回来是"向左滑入"，方向和前进相反。
         PlayLayerSlide(
-            entry.Kind == AssetLibraryLayerKind.CharacterDetail ? CharacterDetailPage : AssetBrowserHost,
+            entry.Kind switch
+            {
+                AssetLibraryLayerKind.CharacterDetail => CharacterDetailPage,
+                AssetLibraryLayerKind.AudioDetail => BgmDetailPage,
+                _ => (FrameworkElement)AssetBrowserHost,
+            },
             forward: false);
     }
 

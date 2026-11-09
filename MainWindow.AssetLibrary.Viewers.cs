@@ -99,7 +99,7 @@ namespace GalExcleTools
             AssetLibraryDetailPage.Visibility = Visibility.Collapsed;
             CharacterDetailPage.Visibility = Visibility.Collapsed;
             BackgroundImageViewerPage.Visibility = Visibility.Visible;
-            MusicPlayerPage.Visibility = Visibility.Collapsed;
+            BgmDetailPage.Visibility = Visibility.Collapsed;
             ProjectTextToolPage.Visibility = Visibility.Collapsed;
             CreateProjectPage.Visibility = Visibility.Collapsed;
             CreateAssetLibraryPage.Visibility = Visibility.Collapsed;
@@ -137,7 +137,7 @@ namespace GalExcleTools
             AssetLibraryDetailPage.Visibility = Visibility.Collapsed;
             CharacterDetailPage.Visibility = Visibility.Collapsed;
             BackgroundImageViewerPage.Visibility = Visibility.Visible;
-            MusicPlayerPage.Visibility = Visibility.Collapsed;
+            BgmDetailPage.Visibility = Visibility.Collapsed;
             ProjectTextToolPage.Visibility = Visibility.Collapsed;
             CreateProjectPage.Visibility = Visibility.Collapsed;
             CreateAssetLibraryPage.Visibility = Visibility.Collapsed;
@@ -588,98 +588,8 @@ namespace GalExcleTools
             }
         }
 
-        private void ShowMusicPlayerPage(string musicPath)
-        {
-            ShowMusicPlayerPage(musicPath, AudioAssetKind.Music);
-        }
-
-        private async void ShowMusicPlayerPage(string musicPath, AudioAssetKind kind)
-        {
-            if (_currentAssetLibrary is null || !File.Exists(musicPath))
-            {
-                return;
-            }
-
-            _playingMusicPath = musicPath;
-            _playingAudioKind = kind;
-            MusicPlayerTabTitleText.Text = Path.GetFileNameWithoutExtension(musicPath);
-            MusicPlayerTrackTitleText.Text = Path.GetFileNameWithoutExtension(musicPath);
-            MusicPlayerTrackPathText.Text = musicPath;
-
-            var file = await StorageFile.GetFileFromPathAsync(musicPath);
-            MusicPlayerElement.Source = MediaSource.CreateFromStorageFile(file);
-            MusicPlayerElement.MediaPlayer.Pause();
-            MusicPlayPauseButton.Content = "播放";
-
-            WorkbenchPage.Visibility = Visibility.Collapsed;
-            ProjectDetailPage.Visibility = Visibility.Collapsed;
-            AssetLibraryPage.Visibility = Visibility.Collapsed;
-            AssetLibraryDetailPage.Visibility = Visibility.Collapsed;
-            CharacterDetailPage.Visibility = Visibility.Collapsed;
-            BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
-            MusicPlayerPage.Visibility = Visibility.Visible;
-            CreateProjectPage.Visibility = Visibility.Collapsed;
-            CreateAssetLibraryPage.Visibility = Visibility.Collapsed;
-            SyncPanel.Visibility = Visibility.Collapsed;
-            SettingsPage.Visibility = Visibility.Collapsed;
-            MusicPlayerCloseButton.Focus(FocusState.Programmatic);
-            AppendLog(LogKind.User, $"打开{AudioAssetService.GetDisplayName(kind)}播放：{Path.GetFileName(musicPath)}");
-            await LoadBgmDetailAsync(musicPath);
-        }
-
-        /// <summary>松开播放器对当前文件的占用（规整前必须做，否则写回会被 Windows 拒绝）。</summary>
-        private void ReleaseMusicPlayerSource()
-        {
-            try
-            {
-                MusicPlayerElement.MediaPlayer.Pause();
-                MusicPlayerElement.Source = null;
-                MusicPlayPauseButton.Content = "播放";
-            }
-            catch (Exception error)
-            {
-                ToolboxLog.Warn("释放音乐播放器失败", error);
-            }
-        }
-
-        private void CloseMusicPlayerButton_Click(object sender, RoutedEventArgs e)
-        {
-            PlayNegativeSound();
-            CloseMusicPlayer();
-        }
-
-        private void CloseMusicPlayer()
-        {
-            MusicPlayerElement.MediaPlayer.Pause();
-            MusicPlayerElement.Source = null;
-            _playingMusicPath = null;
-
-            if (_currentAssetLibrary is not null)
-            {
-                ShowAssetLibraryDetailPage(_currentAssetLibrary);
-            }
-        }
-
-        private void MusicPlayerPage_KeyDown(object sender, KeyRoutedEventArgs e)
-        {
-            if (e.Key == Windows.System.VirtualKey.Escape)
-            {
-                CloseMusicPlayer();
-                e.Handled = true;
-            }
-        }
-
-        private void PreviousMusicButton_Click(object sender, RoutedEventArgs e)
-        {
-            ShowAdjacentMusic(-1);
-        }
-
-        private void NextMusicButton_Click(object sender, RoutedEventArgs e)
-        {
-            ShowAdjacentMusic(1);
-        }
-
-        private void ShowAdjacentMusic(int direction)
+                        /// <summary>松开播放器对当前文件的占用（规整前必须做，否则写回会被 Windows 拒绝）。</summary>
+                                                        private void ShowAdjacentMusic(int direction)
         {
             if (_currentAssetLibrary is null || _playingMusicPath is null)
             {
@@ -700,66 +610,8 @@ namespace GalExcleTools
             }
 
             PlaySelectionSound();
-            ShowMusicPlayerPage(orderedPaths[nextIndex], _playingAudioKind);
+            _ = ShowBgmDetailPageAsync(orderedPaths[nextIndex], _playingAudioKind);
         }
 
-        private void MusicPlayPauseButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (MusicPlayerElement.MediaPlayer.PlaybackSession.PlaybackState == Windows.Media.Playback.MediaPlaybackState.Playing)
-            {
-                MusicPlayerElement.MediaPlayer.Pause();
-                MusicPlayPauseButton.Content = "播放";
-            }
-            else
-            {
-                MusicPlayerElement.MediaPlayer.Play();
-                MusicPlayPauseButton.Content = "暂停";
-            }
-
-            PlaySelectionSound();
-        }
-
-        private async void MusicPlayerRemarkButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_playingMusicPath is null)
-            {
-                return;
-            }
-
-            MusicPlayerElement.MediaPlayer.Pause();
-            MusicPlayerElement.Source = null;
-            var updatedPath = await SetAudioRemarkAsync(_playingAudioKind, _playingMusicPath);
-            if (string.IsNullOrWhiteSpace(updatedPath) || !File.Exists(updatedPath))
-            {
-                await ReloadMusicPlayerSourceAsync(_playingMusicPath);
-                return;
-            }
-
-            _playingMusicPath = updatedPath;
-            MusicPlayerTabTitleText.Text = Path.GetFileNameWithoutExtension(updatedPath);
-            MusicPlayerTrackTitleText.Text = Path.GetFileNameWithoutExtension(updatedPath);
-            await ReloadMusicPlayerSourceAsync(updatedPath);
-        }
-
-        private async void MusicPlayerDeleteButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_playingMusicPath is null)
-            {
-                return;
-            }
-
-            MusicPlayerElement.MediaPlayer.Pause();
-            MusicPlayerElement.Source = null;
-            var deleted = await DeleteAudioAsync(_playingAudioKind, _playingMusicPath);
-            if (deleted)
-            {
-                CloseMusicPlayer();
-            }
-            else
-            {
-                await ReloadMusicPlayerSourceAsync(_playingMusicPath);
-            }
-        }
-
-    }
+                            }
 }

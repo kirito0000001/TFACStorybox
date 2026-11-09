@@ -48,6 +48,121 @@ namespace GalExcleTools
         // IsAudioExpanderExpanded 已删：它读的是已删除的三个音频 Expander（旧网格的折叠状态），
         // 留着会编译失败。新骨架按分类卡分发，不需要判断旧 Expander 是否展开。
 
+        /// <summary>
+        /// 打开 BGM 详情层：盖在卡片区上，和角色详情一样共用顶部路径栏、走层级栈回退。
+        /// 不再有独立整页播放器（用户 2026-11-09：旧页面删掉，统一按立绘那套布局）。
+        /// </summary>
+        private async Task ShowBgmDetailPageAsync(string path, AudioAssetKind kind)
+        {
+            if (_currentAssetLibrary is null || !File.Exists(path))
+            {
+                return;
+            }
+
+            _playingMusicPath = path;
+            _playingAudioKind = kind;
+            BgmDetailTitleText.Text = Path.GetFileNameWithoutExtension(path);
+            BgmDetailPathText.Text = path;
+
+            await ReloadBgmPlayerSourceAsync(path);
+
+            var folderPath = GetAudioFolderPath(_currentAssetLibrary, kind);
+            AssetBrowserHost?.SetCardsVisible(false);
+            SetAssetLibraryPath(System.IO.Path.Combine(folderPath, Path.GetFileNameWithoutExtension(path)));
+            PushAssetLayerEntry(new AssetLibraryLayerEntry(
+                AssetLibraryLayerKind.AudioDetail,
+                AudioPath: path,
+                AudioKind: kind));
+
+            BgmDetailPage.Visibility = Visibility.Visible;
+            if (!_suppressAssetLayerPush)
+            {
+                PlayLayerSlide(BgmDetailPage, forward: true);
+            }
+
+            await LoadBgmDetailAsync(path);
+            AppendLog(LogKind.User, $"打开{AudioAssetService.GetDisplayName(kind)}详情：{Path.GetFileName(path)}");
+        }
+
+        private void BgmPlayPauseButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (BgmPlayerElement.MediaPlayer.PlaybackSession.PlaybackState
+                == Windows.Media.Playback.MediaPlaybackState.Playing)
+            {
+                BgmPlayerElement.MediaPlayer.Pause();
+                BgmPlayPauseButton.Content = "播放";
+            }
+            else
+            {
+                BgmPlayerElement.MediaPlayer.Play();
+                BgmPlayPauseButton.Content = "暂停";
+            }
+
+            PlaySelectionSound();
+        }
+
+        private void BgmPreviousButton_Click(object sender, RoutedEventArgs e) => ShowAdjacentMusic(-1);
+
+        private void BgmNextButton_Click(object sender, RoutedEventArgs e) => ShowAdjacentMusic(1);
+
+        private async void BgmDetailRemarkButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_playingMusicPath is null)
+            {
+                return;
+            }
+
+            ReleaseBgmPlayerSource();
+            var updatedPath = await SetAudioRemarkAsync(_playingAudioKind, _playingMusicPath);
+            if (string.IsNullOrWhiteSpace(updatedPath) || !File.Exists(updatedPath))
+            {
+                await ReloadBgmPlayerSourceAsync(_playingMusicPath);
+                return;
+            }
+
+            // 备注会改名：重开详情，但不再压一层栈（否则返回要按两次）。
+            _suppressAssetLayerPush = true;
+            try
+            {
+                await ShowBgmDetailPageAsync(updatedPath, _playingAudioKind);
+            }
+            finally
+            {
+                _suppressAssetLayerPush = false;
+            }
+        }
+
+        private async void BgmDetailDeleteButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_playingMusicPath is null)
+            {
+                return;
+            }
+
+            var path = _playingMusicPath;
+            var kind = _playingAudioKind;
+            ReleaseBgmPlayerSource();
+            await DeleteAudioAsync(kind, path);
+            _playingMusicPath = null;
+            // 删完回到上一层（卡片列表由回放那一步重铺）。
+            await GoBackOneAssetLayerAsync();
+        }
+
+        /// <summary>松开详情页播放器对文件的占用（规整写回前必须做）。</summary>
+        private void ReleaseBgmPlayerSource()
+        {
+            try
+            {
+                BgmPlayerElement.MediaPlayer.Pause();
+                BgmPlayerElement.Source = null;
+                BgmPlayPauseButton.Content = "播放";
+            }
+            catch (Exception error)
+            {
+                ToolboxLog.Warn("释放 BGM 播放器失败", error);
+            }
+        }
+
         // ---------------------------------------------------------------------
         // BGM 详情：格式 / 采样率 / 位深 / 声道 / 时长 / 大小 + 响度三件套
         // 口径对齐解包实测（DoC: Docs/GAL音频规范-素材电平与混音.md）：
@@ -320,14 +435,14 @@ namespace GalExcleTools
                 }
 
                 // 播放器可能正拿着这个文件（Windows 会拒绝覆盖），先松手再写。
-                ReleaseMusicPlayerSource();
+                ReleaseBgmPlayerSource();
                 BackupBgmOriginal(path);
                 File.Move(tempPath, path, overwrite: true);
                 AppendLog(LogKind.Info,
                     $"BGM 规整：{Path.GetFileName(path)} "
                     + $"{measurement.IntegratedLufs:0.0} → 目标 {BgmTargetLufs:0} LUFS（增益 {gain:+0.0;-0.0} dB）");
 
-                await ReloadMusicPlayerSourceAsync(path);
+                await ReloadBgmPlayerSourceAsync(path);
                 await LoadBgmDetailAsync(path);
                 ShowFloatingTip(InfoBarSeverity.Success, "已规整这一条", Path.GetFileName(path));
             }

@@ -1199,6 +1199,198 @@
                     <Grid Grid.Row="1">
                         <controls:AssetBrowser x:Name="AssetBrowserHost" />
 
+                    <!--
+                        BGM 详情：和角色详情同一种「层」——盖在卡片区上，共用顶部路径栏，
+                        不另开整页（用户 2026-11-09：按立绘那边的规范来）。
+                        左：大图标 + 曲名 + 走带；右：420 宽的详情栏。
+                    -->
+                    <Grid
+                        x:Name="BgmDetailPage"
+                        Visibility="Collapsed"
+                        RowSpacing="14">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <InfoBar
+                            x:Name="BgmDetailInfoBar"
+                            IsOpen="False"
+                            IsClosable="True" />
+
+                        <Grid Grid.Row="1" ColumnSpacing="14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="420" />
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0" Style="{StaticResource PanelBorderStyle}">
+                                <Grid Padding="24">
+                                    <StackPanel
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Spacing="16">
+                                        <FontIcon
+                                            FontSize="96"
+                                            Glyph="&#xE8D6;"
+                                            HorizontalAlignment="Center"
+                                            Opacity="0.85" />
+                                        <TextBlock
+                                            x:Name="BgmDetailTitleText"
+                                            FontSize="22"
+                                            FontWeight="SemiBold"
+                                            TextAlignment="Center"
+                                            TextWrapping="Wrap" />
+                                        <TextBlock
+                                            x:Name="BgmDetailPathText"
+                                            HorizontalAlignment="Center"
+                                            MaxWidth="560"
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            TextAlignment="Center"
+                                            TextTrimming="CharacterEllipsis" />
+                                        <StackPanel
+                                            HorizontalAlignment="Center"
+                                            Orientation="Horizontal"
+                                            Spacing="10">
+                                            <Button Content="上一曲" Click="BgmPreviousButton_Click" />
+                                            <Button x:Name="BgmPlayPauseButton" Content="播放" Click="BgmPlayPauseButton_Click" />
+                                            <Button Content="下一曲" Click="BgmNextButton_Click" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <MediaPlayerElement
+                                        x:Name="BgmPlayerElement"
+                                        Width="0"
+                                        Height="0"
+                                        AutoPlay="False"
+                                        AreTransportControlsEnabled="False" />
+                                </Grid>
+                            </Border>
+
+                            <ScrollViewer
+                                Grid.Column="1"
+                                VerticalScrollBarVisibility="Auto">
+                                <StackPanel Spacing="10">
+                                    <Border Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="文件" Style="{StaticResource SectionTitleStyle}" />
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="格式" Style="{StaticResource SubtleTextStyle}" />
+                                                <TextBlock Grid.Column="1" x:Name="BgmInfoFormat" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
+                                            </Grid>
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="采样率" Style="{StaticResource SubtleTextStyle}" />
+                                                <TextBlock Grid.Column="1" x:Name="BgmInfoSampleRate" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
+                                            </Grid>
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="位深" Style="{StaticResource SubtleTextStyle}" />
+                                                <TextBlock Grid.Column="1" x:Name="BgmInfoBitDepth" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
+                                            </Grid>
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="声道" Style="{StaticResource SubtleTextStyle}" />
+                                                <TextBlock Grid.Column="1" x:Name="BgmInfoChannels" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
+                                            </Grid>
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="时长" Style="{StaticResource SubtleTextStyle}" />
+                                                <TextBlock Grid.Column="1" x:Name="BgmInfoDuration" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
+                                            </Grid>
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="文件大小" Style="{StaticResource SubtleTextStyle}" />
+                                                <TextBlock Grid.Column="1" x:Name="BgmInfoSize" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
+                                            </Grid>
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="码率" Style="{StaticResource SubtleTextStyle}" />
+                                                <TextBlock Grid.Column="1" x:Name="BgmInfoBitRate" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="响度" Style="{StaticResource SectionTitleStyle}" />
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="综合响度" Style="{StaticResource SubtleTextStyle}" />
+                                                <TextBlock Grid.Column="1" x:Name="BgmInfoLufs" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
+                                            </Grid>
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="真峰值" Style="{StaticResource SubtleTextStyle}" />
+                                                <TextBlock Grid.Column="1" x:Name="BgmInfoPeak" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
+                                            </Grid>
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="响度范围" Style="{StaticResource SubtleTextStyle}" />
+                                                <TextBlock Grid.Column="1" x:Name="BgmInfoLra" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
+                                            </Grid>
+                                            <TextBlock
+                                                x:Name="BgmVerdictText"
+                                                Style="{StaticResource SubtleTextStyle}"
+                                                TextWrapping="Wrap" />
+                                            <Button
+                                                x:Name="BgmNormalizeButton"
+                                                Margin="0,4,0,0"
+                                                HorizontalAlignment="Stretch"
+                                                Click="BgmNormalizeButton_Click"
+                                                Content="规整这一条（-12 LUFS）"
+                                                ToolTipService.ToolTip="按 BGM 口径把这一条拉到 -12 LUFS、真峰 ≤ -1 dBTP；先备份原始版再写回，声道不动。" />
+                                            <TextBlock
+                                                x:Name="BgmStatusText"
+                                                Style="{StaticResource SubtleTextStyle}"
+                                                TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <Button Content="设置备注" Click="BgmDetailRemarkButton_Click" />
+                                                <Button Content="删除" Click="BgmDetailDeleteButton_Click" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
+                    </Grid>
+
                     <Grid
                         x:Name="CharacterDetailPage"
                         Visibility="Collapsed"
@@ -1546,216 +1738,6 @@
                             </StackPanel>
                         </ScrollViewer>
                     </Border>
-                </Grid>
-
-                <Grid
-                    x:Name="MusicPlayerPage"
-                    Visibility="Collapsed"
-                    RowSpacing="14"
-                    KeyDown="MusicPlayerPage_KeyDown">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-
-                    <Grid ColumnSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Button
-                            x:Name="MusicPlayerCloseButton"
-                            Width="36"
-                            Height="36"
-                            Padding="0"
-                            Click="CloseMusicPlayerButton_Click"
-                            ToolTipService.ToolTip="退出音乐查看">
-                            <SymbolIcon Symbol="Back" />
-                        </Button>
-                        <ScrollViewer
-                            Grid.Column="1"
-                            HorizontalScrollBarVisibility="Auto"
-                            HorizontalScrollMode="Auto"
-                            VerticalScrollBarVisibility="Disabled"
-                            VerticalScrollMode="Disabled">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Border
-                                    Padding="14,8"
-                                    CornerRadius="6"
-                                    BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
-                                    BorderThickness="1"
-                                    Background="{ThemeResource AccentFillColorSecondaryBrush}">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <TextBlock Text="音乐详情" />
-                                        <TextBlock x:Name="MusicPlayerTabTitleText" />
-                                    </StackPanel>
-                                </Border>
-                            </StackPanel>
-                        </ScrollViewer>
-                    </Grid>
-
-                    <!-- 左：播放区（图标 + 曲名 + 走带）；右：详情与操作，布局对齐立绘详情页。 -->
-                    <Grid Grid.Row="1" ColumnSpacing="14">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="360" />
-                        </Grid.ColumnDefinitions>
-
-                        <Border Style="{StaticResource PanelBorderStyle}">
-                            <Grid Padding="24">
-                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="14">
-                                    <FontIcon
-                                        FontSize="72"
-                                        Glyph="&#xE8D6;"
-                                        HorizontalAlignment="Center"
-                                        Opacity="0.85" />
-                                    <TextBlock
-                                        x:Name="MusicPlayerTrackTitleText"
-                                        FontSize="22"
-                                        FontWeight="SemiBold"
-                                        TextAlignment="Center"
-                                        TextWrapping="Wrap" />
-                                    <TextBlock
-                                        x:Name="MusicPlayerTrackPathText"
-                                        HorizontalAlignment="Center"
-                                        Style="{StaticResource SubtleTextStyle}"
-                                        TextAlignment="Center"
-                                        TextWrapping="Wrap" />
-                                    <StackPanel
-                                        HorizontalAlignment="Center"
-                                        Orientation="Horizontal"
-                                        Spacing="10">
-                                        <Button Content="上一曲" Click="PreviousMusicButton_Click" />
-                                        <Button x:Name="MusicPlayPauseButton" Content="播放" Click="MusicPlayPauseButton_Click" />
-                                        <Button Content="下一曲" Click="NextMusicButton_Click" />
-                                    </StackPanel>
-                                </StackPanel>
-                                <MediaPlayerElement
-                                    x:Name="MusicPlayerElement"
-                                    Width="0"
-                                    Height="0"
-                                    AutoPlay="False"
-                                    AreTransportControlsEnabled="False" />
-                            </Grid>
-                        </Border>
-
-                        <Border Grid.Column="1" Style="{StaticResource PanelBorderStyle}">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                <StackPanel Padding="16" Spacing="10">
-                                    <TextBlock Text="详情" Style="{StaticResource SectionTitleStyle}" />
-                                    <Grid ColumnSpacing="8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="格式" Style="{StaticResource SubtleTextStyle}" />
-                                        <TextBlock Grid.Column="1" x:Name="BgmInfoFormat" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
-                                    </Grid>
-                                    <Grid ColumnSpacing="8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="采样率" Style="{StaticResource SubtleTextStyle}" />
-                                        <TextBlock Grid.Column="1" x:Name="BgmInfoSampleRate" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
-                                    </Grid>
-                                    <Grid ColumnSpacing="8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="位深" Style="{StaticResource SubtleTextStyle}" />
-                                        <TextBlock Grid.Column="1" x:Name="BgmInfoBitDepth" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
-                                    </Grid>
-                                    <Grid ColumnSpacing="8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="声道" Style="{StaticResource SubtleTextStyle}" />
-                                        <TextBlock Grid.Column="1" x:Name="BgmInfoChannels" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
-                                    </Grid>
-                                    <Grid ColumnSpacing="8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="时长" Style="{StaticResource SubtleTextStyle}" />
-                                        <TextBlock Grid.Column="1" x:Name="BgmInfoDuration" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
-                                    </Grid>
-                                    <Grid ColumnSpacing="8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="文件大小" Style="{StaticResource SubtleTextStyle}" />
-                                        <TextBlock Grid.Column="1" x:Name="BgmInfoSize" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
-                                    </Grid>
-                                    <Grid ColumnSpacing="8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="码率" Style="{StaticResource SubtleTextStyle}" />
-                                        <TextBlock Grid.Column="1" x:Name="BgmInfoBitRate" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
-                                    </Grid>
-                                    <TextBlock
-                                        Margin="0,6,0,0"
-                                        Text="响度"
-                                        Style="{StaticResource SectionTitleStyle}" />
-                                    <Grid ColumnSpacing="8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="综合响度" Style="{StaticResource SubtleTextStyle}" />
-                                        <TextBlock Grid.Column="1" x:Name="BgmInfoLufs" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
-                                    </Grid>
-                                    <Grid ColumnSpacing="8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="真峰值" Style="{StaticResource SubtleTextStyle}" />
-                                        <TextBlock Grid.Column="1" x:Name="BgmInfoPeak" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
-                                    </Grid>
-                                    <Grid ColumnSpacing="8">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="响度范围" Style="{StaticResource SubtleTextStyle}" />
-                                        <TextBlock Grid.Column="1" x:Name="BgmInfoLra" HorizontalAlignment="Right" TextAlignment="Right" TextWrapping="Wrap" Text="—" />
-                                    </Grid>
-                                    <TextBlock
-                                        x:Name="BgmVerdictText"
-                                        Style="{StaticResource SubtleTextStyle}"
-                                        TextWrapping="Wrap" />
-
-                                    <Button
-                                        x:Name="BgmNormalizeButton"
-                                        Margin="0,6,0,0"
-                                        HorizontalAlignment="Stretch"
-                                        Click="BgmNormalizeButton_Click"
-                                        Content="规整这一条（-12 LUFS）"
-                                        ToolTipService.ToolTip="按 BGM 口径把这一条拉到 -12 LUFS / 真峰 ≤ -1 dBTP，先备份原始版再写回。" />
-
-                                    <TextBlock
-                                        x:Name="BgmStatusText"
-                                        Style="{StaticResource SubtleTextStyle}"
-                                        TextWrapping="Wrap" />
-
-                                    <StackPanel
-                                        Margin="0,6,0,0"
-                                        Orientation="Horizontal"
-                                        Spacing="8">
-                                        <Button Content="设置备注" Click="MusicPlayerRemarkButton_Click" />
-                                        <Button Content="删除" Click="MusicPlayerDeleteButton_Click" />
-                                    </StackPanel>
-                                </StackPanel>
-                            </ScrollViewer>
-                        </Border>
-                    </Grid>
                 </Grid>
 
                 <Grid x:Name="CreateAssetLibraryPage" Visibility="Collapsed" RowSpacing="18">

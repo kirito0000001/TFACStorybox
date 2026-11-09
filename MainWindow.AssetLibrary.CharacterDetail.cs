@@ -1047,7 +1047,7 @@ namespace GalExcleTools
             await RenameCharacterAsync(_currentCharacter, input);
         }
 
-        private async Task ReloadMusicPlayerSourceAsync(string musicPath)
+        private async Task ReloadBgmPlayerSourceAsync(string musicPath)
         {
             if (!File.Exists(musicPath))
             {
@@ -1055,8 +1055,8 @@ namespace GalExcleTools
             }
 
             var file = await StorageFile.GetFileFromPathAsync(musicPath);
-            MusicPlayerElement.Source = MediaSource.CreateFromStorageFile(file);
-            MusicPlayPauseButton.Content = "播放";
+            BgmPlayerElement.Source = MediaSource.CreateFromStorageFile(file);
+            BgmPlayPauseButton.Content = "播放";
         }
 
 

@@ -896,10 +896,10 @@ namespace GalExcleTools
                 RequestDelayedRefresh();
                 if (_playingMusicPath is not null && PathsEqual(_playingMusicPath, musicPath))
                 {
-                    MusicPlayerElement.MediaPlayer.Pause();
+                    BgmPlayerElement.MediaPlayer.Pause();
                     var file = await StorageFile.GetFileFromPathAsync(musicPath);
-                    MusicPlayerElement.Source = MediaSource.CreateFromStorageFile(file);
-                    MusicPlayPauseButton.Content = "播放";
+                    BgmPlayerElement.Source = MediaSource.CreateFromStorageFile(file);
+                    BgmPlayPauseButton.Content = "播放";
                 }
 
                 var logMessage = $"已替换{displayName}素材：{Path.GetFileName(musicPath)} <- {Path.GetFileName(sourcePath)}";
