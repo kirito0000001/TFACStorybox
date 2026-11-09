@@ -1545,6 +1545,7 @@
                                     -->
                                     <Border Style="{StaticResource PanelBorderStyle}">
                                         <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="基础信息" Style="{StaticResource SectionTitleStyle}" />
                                             <Button
                                                 x:Name="CharacterNameButton"
                                                 Style="{StaticResource CharacterSettingButtonStyle}"
@@ -1573,6 +1574,7 @@
                                 -->
                                 <Border Style="{StaticResource PanelBorderStyle}">
                                     <StackPanel Padding="12" Spacing="8">
+                                        <TextBlock Text="图层" Style="{StaticResource SectionTitleStyle}" />
                                         <Button
                                             x:Name="CharacterClothButton"
                                             Style="{StaticResource CharacterSettingButtonStyle}"
