@@ -172,6 +172,13 @@ namespace GalExcleTools
         private const double BgmTargetLufs = -12d;
         private const double BgmPeakCeilingDbtp = -1d;
 
+        /// <summary>容差对齐语音口径（游戏语音 ±2 LU）：判定与染色都用它。</summary>
+        private const double BgmToleranceLu = 2d;
+
+        /// <summary>LRA 的上限与预警线，和语音 DB 列同一套。</summary>
+        private const double BgmLraMaxLu = 10d;
+        private const double BgmLraWarnLu = 8d;
+
         private CancellationTokenSource? _bgmDetailCancellation;
 
         /// <summary>把这一条的格式与响度读出来填进右栏。切换曲目时取消上一次读取。</summary>
@@ -235,12 +242,43 @@ namespace GalExcleTools
             BgmInfoBitRate.Text = info.BitRate > 0 ? $"{info.BitRate / 1000d:0} kbps" : "—";
         }
 
+        /// <summary>
+        /// 填响度三件套并按语音 DB 列的规矩染色：
+        /// · 综合响度：在容差内＝绿；比目标响＝红（会盖住别人）；比目标轻＝黄（听不见但好救）；
+        /// · 真峰值：超过天花板＝红；余量只剩量化带＝黄；其余不染色；
+        /// · 响度范围：> 10 LU＝红；> 8 LU＝黄。
+        /// 只有响度这一列会整列变绿，另两列刻意不染绿（和语音那边一致的取舍）。
+        /// </summary>
         private void FillBgmLoudness(double lufs, double peak, double lra)
         {
             BgmInfoLufs.Text = $"{lufs:0.0} LUFS";
             BgmInfoPeak.Text = $"{peak:0.0} dBTP";
             BgmInfoLra.Text = $"{lra:0.0} LU";
             BgmVerdictText.Text = BuildBgmVerdict(lufs, peak);
+
+            var success = Application.Current.Resources["SystemFillColorSuccessBrush"] as Brush;
+            var critical = Application.Current.Resources["SystemFillColorCriticalBrush"] as Brush;
+            var caution = Application.Current.Resources["SystemFillColorCautionBrush"] as Brush;
+            var normal = Application.Current.Resources["TextFillColorPrimaryBrush"] as Brush;
+
+            var delta = lufs - BgmTargetLufs;
+            BgmInfoLufs.Foreground = Math.Abs(delta) <= BgmToleranceLu
+                ? success
+                : delta > 0
+                    ? critical
+                    : caution;
+
+            BgmInfoPeak.Foreground = peak > BgmPeakCeilingDbtp + VoicePeakTolerance.QuantizationDb
+                ? critical
+                : peak > BgmPeakCeilingDbtp - VoicePeakTolerance.QuantizationDb
+                    ? caution
+                    : normal;
+
+            BgmInfoLra.Foreground = lra > BgmLraMaxLu
+                ? critical
+                : lra > BgmLraWarnLu
+                    ? caution
+                    : normal;
         }
 
         /// <summary>「检查DB规范」：点一次才量一次，结果直接落缓存。</summary>
@@ -365,6 +403,12 @@ namespace GalExcleTools
             BgmInfoPeak.Text = "—";
             BgmInfoLra.Text = "—";
             BgmVerdictText.Text = string.Empty;
+
+            // 颜色跟着数值一起复位，否则下一条会沿用上一条的红/绿。
+            var normal = Application.Current.Resources["TextFillColorPrimaryBrush"] as Brush;
+            BgmInfoLufs.Foreground = normal;
+            BgmInfoPeak.Foreground = normal;
+            BgmInfoLra.Foreground = normal;
         }
 
         private static string DescribeChannels(int channels) => channels switch
