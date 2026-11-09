@@ -260,7 +260,7 @@ namespace GalExcleTools
                 {
                     FillBgmLoudness(cached.IntegratedLufs, cached.TruePeakDb, cached.LoudnessRangeLu);
                     BgmCheckButton.Label = "检查DB规范";
-                    BgmCheckButton.Value = $"已检查 {cached.CheckedAt:MM-dd HH:mm}";
+                    BgmCheckButton.Value = $"已检查 {cached.CheckedAt:MM-dd}";
                     BgmNormalizeButton.Label = "规整这一条";
                     BgmNormalizeButton.Value = $"目标 {BgmTargetLufs:0} LUFS";
                     BgmNormalizeButton.IsReadOnly = false;
@@ -387,7 +387,7 @@ namespace GalExcleTools
 
                 FillBgmLoudness(measurement.IntegratedLufs, measurement.TruePeakDb, measurement.LoudnessRangeLu);
                 BgmCheckButton.Label = "检查DB规范";
-                BgmCheckButton.Value = $"已检查 {DateTime.Now:MM-dd HH:mm}";
+                BgmCheckButton.Value = $"已检查 {DateTime.Now:MM-dd}";
                 BgmNormalizeButton.Label = "规整这一条";
                 BgmNormalizeButton.Value = $"目标 {BgmTargetLufs:0} LUFS";
                 BgmNormalizeButton.IsReadOnly = false;
@@ -739,9 +739,9 @@ namespace GalExcleTools
                     FillBgmLoudness(after.IntegratedLufs, after.TruePeakDb, after.LoudnessRangeLu);
                     FillBgmTechnicalInfo(afterInfo);
                     BgmCheckButton.Label = "检查DB规范";
-                    BgmCheckButton.Value = $"已复量 {DateTime.Now:MM-dd HH:mm}";
+                    BgmCheckButton.Value = $"已检查 {DateTime.Now:MM-dd}";
                     BgmNormalizeButton.Label = "规整这一条";
-                    BgmNormalizeButton.Value = $"目标 {BgmTargetLufs:0} LUFS";
+                    BgmNormalizeButton.Value = $"已规整 {DateTime.Now:MM-dd}";
                     BgmNormalizeButton.IsReadOnly = false;
                 }
                 else
