@@ -10,6 +10,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using GalExcleTools.Controls;
 using GalExcleTools.Services;
 using GalExcleTools.ViewModels;
 using GalExcleTools.Views;
@@ -379,6 +380,10 @@ namespace GalExcleTools
             // 真连不上，RunWithOfflineFallbackAsync 会自己退回离线并在日志里留痕。
             // 所以那段连同 CloseRunningUnrealEditors 一起删了（2026-10-12）。
             SetUnrealSyncStatus(InfoBarSeverity.Informational, "正在同步", "正在生成导入清单并调用 Unreal Editor，请等待引擎完成资源导入。");
+
+            // 遮罩放在这里而不是更早：检测阶段有两条提前返回（CSV 生成失败 / 无需同步），
+            // 早显示就得在每个出口补一次 Hide，漏一个就把界面锁死。
+            VoiceBusyOverlay.Show("正在同步到虚幻…", BusyOverlayStyle.SyncArrows);
             try
             {
                 var cancellationToken = GetGlobalProgressCancellationToken();
@@ -681,6 +686,7 @@ namespace GalExcleTools
             finally
             {
                 await HideGlobalProgressAfterDelayAsync();
+                VoiceBusyOverlay.Hide();
                 SyncPanel.SyncButtonEnabled = true;
                 RefreshWorkbenchUnrealSyncTip();
             }

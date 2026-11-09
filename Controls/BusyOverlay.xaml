@@ -16,6 +16,20 @@
         动画和极光都建不出来 —— 这就是"第一次要预热、第二次才正常"的根因。
         这里自己管可见性（透明 + IsHitTestVisible），调用方不用关心。
     -->
+    <UserControl.Resources>
+        <!-- 旋转一圈 1.1 秒：比系统 ProgressRing 慢一点，看起来"在推进"而不是"在转" -->
+        <Storyboard x:Name="SyncSpinStoryboard">
+            <DoubleAnimation
+                Storyboard.TargetName="SyncRotate"
+                Storyboard.TargetProperty="Angle"
+                From="0"
+                To="360"
+                Duration="0:0:1.1"
+                RepeatBehavior="Forever"
+                EnableDependentAnimation="True" />
+        </Storyboard>
+    </UserControl.Resources>
+
     <Grid>
         <Rectangle Fill="#7A4B2A85" />
 
@@ -26,12 +40,43 @@
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
             Spacing="18">
-            <StackPanel
-                x:Name="BarsPanel"
-                Height="30"
-                HorizontalAlignment="Center"
-                Orientation="Horizontal"
-                Spacing="6" />
+            <!--
+                两种视觉，同一时刻只显示一种：
+                · 声波柱（默认，代表"在算东西"）
+                · 双半圆箭头（同步/刷新语义，代表"在跟外部交换数据"）
+                外面套一层固定高度的 Grid，切换时中心文案不跳动。
+            -->
+            <Grid Height="72" HorizontalAlignment="Center">
+                <StackPanel
+                    x:Name="BarsPanel"
+                    VerticalAlignment="Center"
+                    HorizontalAlignment="Center"
+                    Height="30"
+                    Orientation="Horizontal"
+                    Spacing="6" />
+
+                <Grid
+                    x:Name="SyncVisual"
+                    Width="64"
+                    Height="64"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Visibility="Collapsed">
+                    <Path
+                        Width="56"
+                        Height="56"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Stretch="Uniform"
+                        Fill="White"
+                        Data="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"
+                        RenderTransformOrigin="0.5,0.5">
+                        <Path.RenderTransform>
+                            <RotateTransform x:Name="SyncRotate" />
+                        </Path.RenderTransform>
+                    </Path>
+                </Grid>
+            </Grid>
 
             <TextBlock
                 x:Name="MessageText"

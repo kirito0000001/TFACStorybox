@@ -13,6 +13,17 @@ using Windows.UI;
 namespace GalExcleTools.Controls;
 
 /// <summary>
+/// 遮罩中心的动画。语义区分：
+/// <see cref="Waveform"/> = "本机在算"（声波柱）；
+/// <see cref="SyncArrows"/> = "在跟外部交换数据"（双半圆箭头转圈）。
+/// </summary>
+public enum BusyOverlayStyle
+{
+    Waveform = 0,
+    SyncArrows = 1
+}
+
+/// <summary>
 /// 全屏忙碌遮罩（可复用控件）。
 ///
 /// 视觉三层：深紫底 → 三团极光（径向渐变缓慢漂移）→ 中心声波柱。
@@ -66,13 +77,20 @@ public sealed partial class BusyOverlay : UserControl
     /// <summary>当前是否处于"忙碌"状态。</summary>
     public bool IsActive { get; private set; }
 
-    /// <summary>显示遮罩并换文案。重复调用只更新文案，不会重播动画。</summary>
-    public void Show(string message)
+    /// <summary>当前这套动画代表什么。切换时只换视觉，不重播淡入。</summary>
+    public BusyOverlayStyle VisualStyle { get; private set; } = BusyOverlayStyle.Waveform;
+
+    /// <summary>
+    /// 显示遮罩并换文案。重复调用只更新文案，不会重播动画；
+    /// 传了不同的 <paramref name="style"/> 则切到那套视觉。
+    /// </summary>
+    public void Show(string message, BusyOverlayStyle style = BusyOverlayStyle.Waveform)
     {
         UpdateMessage(message);
 
         if (IsActive)
         {
+            ApplyStyle(style);
             return;
         }
 
@@ -80,7 +98,7 @@ public sealed partial class BusyOverlay : UserControl
         IsHitTestVisible = true;
 
         EnsureAurora();
-        StartBars();
+        ApplyStyle(style);
         Fade(1f, 450);
     }
 
@@ -95,6 +113,7 @@ public sealed partial class BusyOverlay : UserControl
         IsHitTestVisible = false;
 
         StopBars();
+        SyncSpinStoryboard?.Stop();
         Fade(0f, 300);
     }
 
@@ -116,6 +135,39 @@ public sealed partial class BusyOverlay : UserControl
 
         HintText.Text = hint ?? string.Empty;
         HintText.Visibility = string.IsNullOrEmpty(hint) ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>切换视觉：声波柱 ↔ 双半圆箭头。两个动画不并存，省得看起来像卡住。</summary>
+    private void ApplyStyle(BusyOverlayStyle style)
+    {
+        VisualStyle = style;
+
+        var showSync = style == BusyOverlayStyle.SyncArrows;
+        if (BarsPanel is not null)
+        {
+            BarsPanel.Visibility = showSync ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        if (SyncVisual is not null)
+        {
+            SyncVisual.Visibility = showSync ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        if (!IsActive)
+        {
+            return;
+        }
+
+        if (showSync)
+        {
+            StopBars();
+            SyncSpinStoryboard?.Begin();
+        }
+        else
+        {
+            SyncSpinStoryboard?.Stop();
+            StartBars();
+        }
     }
 
     // ---------- 声波柱 ----------
