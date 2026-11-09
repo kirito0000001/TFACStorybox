@@ -1291,10 +1291,12 @@
                                             <controls:SettingRowButton x:Name="BgmInfoLra" Label="响度范围" IsReadOnly="True" />
                                             <TextBlock
                                                 x:Name="BgmVerdictText"
+                                                Visibility="Collapsed"
                                                 Style="{StaticResource SubtleTextStyle}"
                                                 TextWrapping="Wrap" />
                                             <TextBlock
                                                 x:Name="BgmStatusText"
+                                                Visibility="Collapsed"
                                                 Style="{StaticResource SubtleTextStyle}"
                                                 TextWrapping="Wrap" />
                                         </StackPanel>

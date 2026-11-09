@@ -50,6 +50,18 @@ namespace GalExcleTools
         // 留着会编译失败。新骨架按分类卡分发，不需要判断旧 Expander 是否展开。
 
         /// <summary>
+        /// 给"补充说明"类文本赋值：**空串就收起**，否则会留一行空白 ——
+        /// 响度卡底部那块莫名的空隙就是这么来的（2026-11-09 用户截图）。
+        /// </summary>
+        private static void SetBgmText(TextBlock target, string? text)
+        {
+            target.Text = text ?? string.Empty;
+            target.Visibility = string.IsNullOrWhiteSpace(text)
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+        }
+
+        /// <summary>
         /// 打开 BGM 详情层：盖在卡片区上，和角色详情一样共用顶部路径栏、走层级栈回退。
         /// 不再有独立整页播放器（用户 2026-11-09：旧页面删掉，统一按立绘那套布局）。
         /// </summary>
@@ -195,7 +207,7 @@ namespace GalExcleTools
             _bgmDetailCancellation = cancellation;
 
             ClearBgmDetail();
-            BgmStatusText.Text = "读取文件信息…";
+            SetBgmText(BgmStatusText, "读取文件信息…");
             BgmCheckButton.IsReadOnly = true;
             BgmNormalizeButton.IsReadOnly = true;
             BgmCheckButton.Label = "检查DB规范";
@@ -233,14 +245,14 @@ namespace GalExcleTools
                     BgmNormalizeButton.Label = "规整这一条";
                     BgmNormalizeButton.Value = $"目标 {BgmTargetLufs:0} LUFS";
                     BgmNormalizeButton.IsReadOnly = false;
-                    BgmStatusText.Text = string.Empty;
+                    SetBgmText(BgmStatusText, string.Empty);
                 }
                 else
                 {
                     BgmNormalizeButton.Label = "规整这一条";
                     BgmNormalizeButton.Value = "先检查";
                     BgmNormalizeButton.IsReadOnly = true;
-                    BgmStatusText.Text = string.Empty;
+                    SetBgmText(BgmStatusText, string.Empty);
                 }
             }
             catch (OperationCanceledException)
@@ -249,7 +261,7 @@ namespace GalExcleTools
             }
             catch (Exception error)
             {
-                BgmStatusText.Text = $"读取失败：{error.Message}";
+                SetBgmText(BgmStatusText, $"读取失败：{error.Message}");
                 AppendLog(LogKind.Warning, $"读取音频详情失败：{Path.GetFileName(path)}", error);
             }
         }
@@ -277,7 +289,7 @@ namespace GalExcleTools
             BgmInfoLufs.Value = $"{lufs:0.0} LUFS";
             BgmInfoPeak.Value = $"{peak:0.0} dBTP";
             BgmInfoLra.Value = $"{lra:0.0} LU";
-            BgmVerdictText.Text = BuildBgmVerdict(lufs, peak);
+            SetBgmText(BgmVerdictText, BuildBgmVerdict(lufs, peak));
 
             var success = Application.Current.Resources["SystemFillColorSuccessBrush"] as Brush;
             var critical = Application.Current.Resources["SystemFillColorCriticalBrush"] as Brush;
@@ -336,8 +348,8 @@ namespace GalExcleTools
                     BgmInfoLufs.Value = "—";
                     BgmInfoPeak.Value = "—";
                     BgmInfoLra.Value = "—";
-                    BgmVerdictText.Text = string.Empty;
-                    BgmStatusText.Text = "这条测不出响度（可能是纯静音或文件损坏）。";
+                    SetBgmText(BgmVerdictText, string.Empty);
+                    SetBgmText(BgmStatusText, "这条测不出响度（可能是纯静音或文件损坏）。");
                     CompleteGlobalProgress("测不出响度", Path.GetFileName(path));
                     completed = true;
                     await HideGlobalProgressAfterDelayAsync();
@@ -353,7 +365,7 @@ namespace GalExcleTools
                 BgmNormalizeButton.Label = "规整这一条";
                 BgmNormalizeButton.Value = $"目标 {BgmTargetLufs:0} LUFS";
                 BgmNormalizeButton.IsReadOnly = false;
-                BgmStatusText.Text = string.Empty;
+                SetBgmText(BgmStatusText, string.Empty);
                 CompleteGlobalProgress(
                     "检查完成",
                     $"{measurement.IntegratedLufs:0.0} LUFS / {measurement.TruePeakDb:0.0} dBTP");
@@ -365,11 +377,11 @@ namespace GalExcleTools
             }
             catch (OperationCanceledException)
             {
-                BgmStatusText.Text = "已取消检查（文件未改动）。";
+                SetBgmText(BgmStatusText, "已取消检查（文件未改动）。");
             }
             catch (Exception error)
             {
-                BgmStatusText.Text = $"检查失败：{error.Message}";
+                SetBgmText(BgmStatusText, $"检查失败：{error.Message}");
                 AppendLog(LogKind.Warning, $"检查音频响度失败：{Path.GetFileName(path)}", error);
             }
             finally
@@ -446,7 +458,7 @@ namespace GalExcleTools
             BgmInfoLufs.Value = "—";
             BgmInfoPeak.Value = "—";
             BgmInfoLra.Value = "—";
-            BgmVerdictText.Text = string.Empty;
+            SetBgmText(BgmVerdictText, string.Empty);
 
             // 颜色跟着数值一起复位，否则下一条会沿用上一条的红/绿。
             var normal = Application.Current.Resources["TextFillColorPrimaryBrush"] as Brush;
@@ -609,7 +621,7 @@ namespace GalExcleTools
             BgmNormalizeButton.IsReadOnly = true;
             BgmNormalizeButton.Label = "规整这一条";
             BgmNormalizeButton.Value = "规整中…";
-            BgmStatusText.Text = string.Empty;
+            SetBgmText(BgmStatusText, string.Empty);
 
             try
             {
@@ -620,7 +632,7 @@ namespace GalExcleTools
 
                 if (measurement is null || !measurement.IsUsable)
                 {
-                    BgmStatusText.Text = "测不出响度，已跳过（文件未改动）。";
+                    SetBgmText(BgmStatusText, "测不出响度，已跳过（文件未改动）。");
                     return;
                 }
 
@@ -646,7 +658,7 @@ namespace GalExcleTools
                 if (!File.Exists(tempPath) || new FileInfo(tempPath).Length <= 44)
                 {
                     TryDeleteFile(tempPath);
-                    BgmStatusText.Text = "规整失败：没有产出有效文件（原文件未改动）。";
+                    SetBgmText(BgmStatusText, "规整失败：没有产出有效文件（原文件未改动）。");
                     return;
                 }
 
@@ -692,11 +704,11 @@ namespace GalExcleTools
             }
             catch (OperationCanceledException)
             {
-                BgmStatusText.Text = "已取消规整（原文件未改动）。";
+                SetBgmText(BgmStatusText, "已取消规整（原文件未改动）。");
             }
             catch (Exception error)
             {
-                BgmStatusText.Text = $"规整失败：{error.Message}";
+                SetBgmText(BgmStatusText, $"规整失败：{error.Message}");
                 AppendLog(LogKind.Warning, $"BGM 规整失败：{Path.GetFileName(path)}", error);
             }
             finally
