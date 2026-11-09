@@ -1822,7 +1822,7 @@ namespace GalExcleTools
 
             // 整批跑一次：pymss 每次启动都要重新加载模型（十几秒），
             // 一条一进程的话 40 条光加载就白烧 10 分钟。
-            var phaseText = "正在准备（拉电平）";
+            var phaseText = "正在准备（转码）";
             var batchProgress = 0d;
             var batchDetail = $"{pending.Count} 条待处理";
 

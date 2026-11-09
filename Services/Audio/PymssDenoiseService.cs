@@ -15,10 +15,12 @@ namespace GalExcleTools.Services;
 ///
 /// 【为什么整批跑一次】每次 <c>pymss infer</c> 都是新进程，都要重新加载模型
 /// （十几秒）。一条一进程的话，40 条光加载就白烧 10 分钟。
-/// 所以先把整批做增益、放进暂存目录，再一次调用处理整个目录。
+/// 所以先把整批转码进暂存目录，再一次调用处理整个目录。
 ///
-/// 【为什么先做增益】这批素材只有 -20 ~ -25 LUFS，模型按正常电平训练，
-/// 直接喂判断阈值会偏。拉到 -18 只是工位电平，最终响度由后面的规整统一。
+/// 【这一步只去噪，不动电平】早先会在送模型前把整批拉到 -18 LUFS，理由是
+/// "模型按正常电平训练"。实际用下来这个前置增益是多余的：模型自己会做归一化，
+/// 而预先压平动态反而让后面"与原始混合"多一次电平往返（2026-11-09 用户要求去掉）。
+/// 现在暂存只做 pcm_s16le 转码，电平原样送入；最终响度仍由后面的规整统一。
 /// </summary>
 internal sealed class PymssDenoiseService
 {
@@ -41,7 +43,6 @@ internal sealed class PymssDenoiseService
     /// <summary>VR 模型给两条轨：干净的是 "No Noise"，另一条是被抽走的噪声。</summary>
     private const string CleanStemSuffix = "_No Noise.wav";
 
-    private const double WorkingLufs = -18.0;
 
     /// <summary>
     /// 混回原始的比例（0 = 纯去噪，1 = 纯原始）。
@@ -84,7 +85,7 @@ internal sealed class PymssDenoiseService
 
         // 文件名加序号前缀：同名文件不会互相覆盖，回写时也能一一对应。
         var staged = new List<(string Source, string Stem)>();
-        onPhase?.Invoke("正在准备（拉电平）");
+        onPhase?.Invoke("正在准备（转码）");
 
         for (var index = 0; index < files.Count; index++)
         {
@@ -94,13 +95,12 @@ internal sealed class PymssDenoiseService
             var stem = $"{index + 1:000}_{Path.GetFileNameWithoutExtension(source)}";
             var stagedPath = Path.Combine(stagingIn, stem + ".wav");
 
-            var lufs = await MeasureLufsAsync(ffmpegPath, source, cancellationToken).ConfigureAwait(false);
-            var gain = double.IsNaN(lufs) ? 0d : Math.Clamp(WorkingLufs - lufs, -24d, 24d);
-
+            // 只转码，不做电平处理：去噪要看的是原始电平与噪声谱，
+            // 预先拉到 -18 等于先把动态压平，还会让后面的混音多一次往返换算
+            //（2026-11-09 用户要求去掉"拉电平"，这一环只留去噪）。
             await RunFfmpegAsync(
                 ffmpegPath,
                 ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", source,
-                 "-af", $"volume={gain.ToString("0.0", CultureInfo.InvariantCulture)}dB",
                  "-c:a", "pcm_s16le", stagedPath],
                 cancellationToken).ConfigureAwait(false);
 
@@ -112,8 +112,7 @@ internal sealed class PymssDenoiseService
             // 准备只占一小截：这一步每条 0.2 秒，推理才是大头。
             onProgress?.Invoke(
                 (index + 1) / (double)files.Count * 0.08,
-                $"第 {index + 1} / {files.Count} 条 · {Path.GetFileName(source)} · "
-                + (double.IsNaN(lufs) ? "量不出响度，按原样送入" : $"{lufs:0.0} → -18.0 LUFS（{gain:+0.0;-0.0} dB）"));
+                $"第 {index + 1} / {files.Count} 条 · {Path.GetFileName(source)} · 转码中");
         }
 
         if (staged.Count == 0)
@@ -187,8 +186,8 @@ internal sealed class PymssDenoiseService
     /// <summary>
     /// 把去噪结果和**原始文件**按 <see cref="OriginalBlend"/> 混合。
     ///
-    /// 两边响度差得很远（去噪结果来自 -18 LUFS 的临时副本，原始是自然电平），
-    /// 直接 amix 等于在调音量，所以先把原始拉到与去噪结果同级再混。
+    /// 去噪结果与原始的电平不一定一致（模型输出会有自己的增益），
+    /// 直接 amix 等于在调音量，所以先按实测把原始拉到与去噪结果同级再混。
     /// </summary>
     private static async Task<bool> TryBlendWithOriginalAsync(
         string ffmpegPath,
