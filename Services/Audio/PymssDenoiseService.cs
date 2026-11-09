@@ -129,6 +129,17 @@ internal sealed class PymssDenoiseService
 
         var succeeded = new List<string>();
         var failed = new List<(string, string)>();
+
+        // 回写也要跑 ffmpeg（混音），占整段最后 8%：92% → 99%。
+        var written = 0;
+        void ReportWrite()
+        {
+            written++;
+            onProgress?.Invoke(
+                0.92 + Math.Min(written, staged.Count) / (double)staged.Count * 0.07,
+                $"回写 {Math.Min(written, staged.Count)} / {staged.Count} 条");
+        }
+
         foreach (var (source, stem) in staged)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -137,6 +148,7 @@ internal sealed class PymssDenoiseService
             if (!File.Exists(clean))
             {
                 failed.Add((source, exitCode == 0 ? "没有产出干净轨" : $"pymss 退出码 {exitCode}"));
+                ReportWrite();
                 continue;
             }
 
@@ -150,6 +162,7 @@ internal sealed class PymssDenoiseService
                 {
                     File.Move(temp, source, overwrite: true);
                     succeeded.Add(source);
+                    ReportWrite();
                     continue;
                 }
 
@@ -162,6 +175,8 @@ internal sealed class PymssDenoiseService
             {
                 failed.Add((source, error.Message));
             }
+
+            ReportWrite();
         }
 
         onProgress?.Invoke(1d, $"回写完成：{succeeded.Count} 条成功"
@@ -246,9 +261,10 @@ internal sealed class PymssDenoiseService
 
         var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var lastPercent = -1d;
+        var lastOverall = -1d;
         var firstLine = true;
         var innerPercent = 0d;
-        var doneFiles = 0;
+        var startedFiles = 0;   // tqdm 外层报的是"正在处理第几条"，从 1 开始
         var totalFiles = 0;
 
         try
@@ -274,7 +290,7 @@ internal sealed class PymssDenoiseService
                     var (done, total) = ParseFileCounter(line);
                     if (total > 0)
                     {
-                        doneFiles = done;
+                        startedFiles = done;
                         totalFiles = total;
                     }
                 }
@@ -304,15 +320,35 @@ internal sealed class PymssDenoiseService
 
                 lastPercent = innerPercent;
 
-                // 正在处理第一条时 tqdm 报的是 0/N，显示成"第 1 / N 条"更符合直觉。
-                var counter = totalFiles > 0
-                    ? $" · 第 {Math.Max(doneFiles, 1)} / {totalFiles} 条"
-                    : string.Empty;
+                // 还没读到外层的 "Total progress" 之前先不动：
+                // 拿 1 当总数会算出 90% 的假进度，之后又被单调保护卡在那里下不来。
+                if (totalFiles <= 0)
+                {
+                    continue;
+                }
+
+                // 整批进度 =（已完成的条数 + 本条百分比）/ 总条数。
+                // 原来直接拿本条百分比映射整条进度，每换一条就跌回 8%
+                //（三条文件时 8→100→8→100→8→100，2026-11-09 用户报的）。
+                // tqdm 外层报的 "1/3" 是"正在处理第 1 条"，所以已完成 = started - 1。
+                var batchTotal = totalFiles;
+                var completedFiles = Math.Clamp(startedFiles - 1, 0, Math.Max(batchTotal - 1, 0));
+                var overall = (completedFiles + Math.Clamp(innerPercent, 0d, 100d) / 100d) / batchTotal;
+
+                // 推理占整段 8% ~ 92%：留 8% 给最后的回写（混音要再跑一遍 ffmpeg）。
+                var mapped = 0.08 + Math.Clamp(overall, 0d, 1d) * 0.84;
+                if (mapped <= lastOverall)
+                {
+                    continue;
+                }
+
+                lastOverall = mapped;
+
+                var counter = $" · 第 {Math.Clamp(Math.Max(startedFiles, 1), 1, batchTotal)} / {batchTotal} 条";
                 var vram = ReadVramText();
 
-                // 推理占整段 8% ~ 100%：准备只要零点几秒，推理才是大头。
                 onProgress?.Invoke(
-                    0.08 + Math.Clamp(innerPercent, 0d, 100d) / 100d * 0.92,
+                    mapped,
                     $"本条 {innerPercent:0}%{counter}"
                     + (vram.Length > 0 ? " · " + vram : string.Empty));
             }
