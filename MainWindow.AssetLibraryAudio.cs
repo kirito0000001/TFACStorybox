@@ -182,7 +182,8 @@ namespace GalExcleTools
             _bgmDetailCancellation = cancellation;
 
             ClearBgmDetail();
-            BgmStatusText.Text = "读取中…";
+            BgmStatusText.Text = "读取文件信息…";
+            BgmCheckButton.IsEnabled = false;
             BgmNormalizeButton.IsEnabled = false;
 
             try
@@ -193,36 +194,24 @@ namespace GalExcleTools
                     return;
                 }
 
-                BgmInfoFormat.Text = info.Codec ?? "—";
-                BgmInfoSampleRate.Text = info.SampleRate > 0 ? $"{info.SampleRate} Hz" : "—";
-                BgmInfoBitDepth.Text = info.BitDepth > 0 ? $"{info.BitDepth} bit" : "—";
-                BgmInfoChannels.Text = DescribeChannels(info.Channels);
-                BgmInfoDuration.Text = info.Duration > TimeSpan.Zero ? FormatDuration(info.Duration) : "—";
-                BgmInfoSize.Text = info.FileSize > 0 ? FormatFileSize(info.FileSize) : "—";
-                BgmInfoBitRate.Text = info.BitRate > 0 ? $"{info.BitRate / 1000d:0} kbps" : "—";
+                FillBgmTechnicalInfo(info);
+                BgmCheckButton.IsEnabled = true;
 
-                var measurement = await MeasureBgmLoudnessAsync(path, cancellation.Token);
-                if (cancellation.IsCancellationRequested)
+                // 响度**不自动量**：一条 5.1 的 250 MB 文件要跑十几秒，
+                // 不能让"打开页面"承担这个成本（用户 2026-11-09：点检查才量）。
+                var cached = FindCachedBgmLoudness(path);
+                if (cached is not null)
                 {
-                    return;
-                }
-
-                if (measurement is null || !measurement.IsUsable)
-                {
-                    BgmInfoLufs.Text = "—";
-                    BgmInfoPeak.Text = "—";
-                    BgmInfoLra.Text = "—";
-                    BgmVerdictText.Text = "这条测不出响度（可能是纯静音或文件损坏）。";
+                    FillBgmLoudness(cached.IntegratedLufs, cached.TruePeakDb, cached.LoudnessRangeLu);
+                    BgmCheckHintText.Text = $"已检查（缓存，{cached.CheckedAt:MM-dd HH:mm}）。可以直接规整。";
+                    BgmNormalizeButton.IsEnabled = true;
                     BgmStatusText.Text = string.Empty;
-                    return;
                 }
-
-                BgmInfoLufs.Text = $"{measurement.IntegratedLufs:0.0} LUFS";
-                BgmInfoPeak.Text = $"{measurement.TruePeakDb:0.0} dBTP";
-                BgmInfoLra.Text = $"{measurement.LoudnessRangeLu:0.0} LU";
-                BgmVerdictText.Text = BuildBgmVerdict(measurement);
-                BgmStatusText.Text = string.Empty;
-                BgmNormalizeButton.IsEnabled = true;
+                else
+                {
+                    BgmCheckHintText.Text = "未检查。先点「检查DB规范」量一次，量完才能规整。";
+                    BgmStatusText.Text = string.Empty;
+                }
             }
             catch (OperationCanceledException)
             {
@@ -233,6 +222,134 @@ namespace GalExcleTools
                 BgmStatusText.Text = $"读取失败：{error.Message}";
                 AppendLog(LogKind.Warning, $"读取音频详情失败：{Path.GetFileName(path)}", error);
             }
+        }
+
+        private void FillBgmTechnicalInfo(BgmAudioInfo info)
+        {
+            BgmInfoFormat.Text = info.Codec ?? "—";
+            BgmInfoSampleRate.Text = info.SampleRate > 0 ? $"{info.SampleRate} Hz" : "—";
+            BgmInfoBitDepth.Text = info.BitDepth > 0 ? $"{info.BitDepth} bit" : "—";
+            BgmInfoChannels.Text = DescribeChannels(info.Channels);
+            BgmInfoDuration.Text = info.Duration > TimeSpan.Zero ? FormatDuration(info.Duration) : "—";
+            BgmInfoSize.Text = info.FileSize > 0 ? FormatFileSize(info.FileSize) : "—";
+            BgmInfoBitRate.Text = info.BitRate > 0 ? $"{info.BitRate / 1000d:0} kbps" : "—";
+        }
+
+        private void FillBgmLoudness(double lufs, double peak, double lra)
+        {
+            BgmInfoLufs.Text = $"{lufs:0.0} LUFS";
+            BgmInfoPeak.Text = $"{peak:0.0} dBTP";
+            BgmInfoLra.Text = $"{lra:0.0} LU";
+            BgmVerdictText.Text = BuildBgmVerdict(lufs, peak);
+        }
+
+        /// <summary>「检查DB规范」：点一次才量一次，结果直接落缓存。</summary>
+        private async void BgmCheckButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_playingMusicPath is null || !File.Exists(_playingMusicPath))
+            {
+                return;
+            }
+
+            var path = _playingMusicPath;
+            SetBgmBusy(true, "正在检查响度…");
+            BgmCheckButton.IsEnabled = false;
+            BgmNormalizeButton.IsEnabled = false;
+
+            try
+            {
+                var measurement = await MeasureBgmLoudnessAsync(path, CancellationToken.None);
+                if (measurement is null || !measurement.IsUsable)
+                {
+                    BgmCheckHintText.Text = "这条测不出响度（可能是纯静音或文件损坏）。";
+                    BgmInfoLufs.Text = BgmInfoPeak.Text = BgmInfoLra.Text = "—";
+                    BgmVerdictText.Text = string.Empty;
+                    BgmStatusText.Text = string.Empty;
+                    return;
+                }
+
+                var info = await ProbeAudioInfoAsync(path, CancellationToken.None);
+                SaveBgmLoudnessCache(path, info, measurement);
+
+                FillBgmLoudness(measurement.IntegratedLufs, measurement.TruePeakDb, measurement.LoudnessRangeLu);
+                BgmCheckHintText.Text = $"已检查（{DateTime.Now:MM-dd HH:mm}）。可以直接规整。";
+                BgmStatusText.Text = string.Empty;
+                BgmNormalizeButton.IsEnabled = true;
+                AppendLog(LogKind.Info,
+                    $"检查音频响度：{Path.GetFileName(path)} = {measurement.IntegratedLufs:0.0} LUFS / "
+                    + $"{measurement.TruePeakDb:0.0} dBTP");
+            }
+            catch (Exception error)
+            {
+                BgmStatusText.Text = $"检查失败：{error.Message}";
+                AppendLog(LogKind.Warning, $"检查音频响度失败：{Path.GetFileName(path)}", error);
+            }
+            finally
+            {
+                BgmCheckButton.IsEnabled = true;
+                SetBgmBusy(false);
+            }
+        }
+
+        /// <summary>忙碌遮罩：检查与规整共用，盖住整页防止连点。</summary>
+        private void SetBgmBusy(bool busy, string message = "正在处理…")
+        {
+            if (BgmBusyOverlay is null)
+            {
+                return;
+            }
+
+            if (busy)
+            {
+                BgmBusyOverlay.Show(message);
+            }
+            else
+            {
+                BgmBusyOverlay.Hide();
+            }
+        }
+
+        private BgmLoudnessCacheEntry? FindCachedBgmLoudness(string path)
+        {
+            if (_currentAssetLibrary is null)
+            {
+                return null;
+            }
+
+            var kindName = AudioAssetService.GetDisplayName(_playingAudioKind);
+            return new BgmLoudnessCacheService().FindFresh(
+                _currentAssetLibrary.Path, kindName, BgmTargetLufs, path);
+        }
+
+        private void SaveBgmLoudnessCache(string path, BgmAudioInfo info, VoiceLoudnessMeasurement measurement)
+        {
+            if (_currentAssetLibrary is null || !File.Exists(path))
+            {
+                return;
+            }
+
+            var file = new FileInfo(path);
+            var kindName = AudioAssetService.GetDisplayName(_playingAudioKind);
+            new BgmLoudnessCacheService().Upsert(
+                _currentAssetLibrary.Path,
+                kindName,
+                BgmTargetLufs,
+                new BgmLoudnessCacheEntry
+                {
+                    FileName = Path.GetFileName(path),
+                    Length = file.Length,
+                    LastWriteUtcTicks = file.LastWriteTimeUtc.Ticks,
+                    Codec = info.Codec,
+                    SampleRate = info.SampleRate,
+                    BitDepth = info.BitDepth,
+                    Channels = info.Channels,
+                    DurationSeconds = info.Duration.TotalSeconds,
+                    BitRate = info.BitRate,
+                    IntegratedLufs = measurement.IntegratedLufs,
+                    TruePeakDb = measurement.TruePeakDb,
+                    LoudnessRangeLu = measurement.LoudnessRangeLu,
+                    CheckedAt = DateTimeOffset.Now
+                });
         }
 
         private void ClearBgmDetail()
@@ -260,19 +377,19 @@ namespace GalExcleTools
             _ => channels.ToString(),
         };
 
-        private string BuildBgmVerdict(VoiceLoudnessMeasurement measurement)
+        private string BuildBgmVerdict(double lufs, double peak)
         {
             var verdicts = new List<string>();
-            var delta = measurement.IntegratedLufs - BgmTargetLufs;
+            var delta = lufs - BgmTargetLufs;
             verdicts.Add(Math.Abs(delta) <= 1d
                 ? $"响度达标（目标 {BgmTargetLufs:0} LUFS）"
                 : delta > 0
                     ? $"偏响 {delta:0.0} dB，建议规整"
                     : $"偏轻 {-delta:0.0} dB，建议规整");
 
-            if (measurement.TruePeakDb > BgmPeakCeilingDbtp)
+            if (peak > BgmPeakCeilingDbtp)
             {
-                verdicts.Add($"真峰 {measurement.TruePeakDb:0.0} dBTP 超过 {BgmPeakCeilingDbtp:0} dBTP");
+                verdicts.Add($"真峰 {peak:0.0} dBTP 超过 {BgmPeakCeilingDbtp:0} dBTP");
             }
 
             return string.Join("；", verdicts);
@@ -395,16 +512,21 @@ namespace GalExcleTools
             }
 
             var path = _playingMusicPath;
+            SetBgmBusy(true, "正在规整…");
+            BgmCheckButton.IsEnabled = false;
             BgmNormalizeButton.IsEnabled = false;
-            BgmStatusText.Text = "正在规整…";
+            BgmStatusText.Text = string.Empty;
 
             try
             {
-                var measurement = await MeasureBgmLoudnessAsync(path, CancellationToken.None);
+                // 规整前必须有一条可信的测量：缓存里有就用缓存，没有就现量一次。
+                var measurement = FindCachedBgmLoudness(path) is { } cached
+                    ? new VoiceLoudnessMeasurement(cached.IntegratedLufs, cached.TruePeakDb, cached.LoudnessRangeLu)
+                    : await MeasureBgmLoudnessAsync(path, CancellationToken.None);
+
                 if (measurement is null || !measurement.IsUsable)
                 {
                     BgmStatusText.Text = "测不出响度，已跳过（文件未改动）。";
-                    BgmNormalizeButton.IsEnabled = true;
                     return;
                 }
 
@@ -430,7 +552,6 @@ namespace GalExcleTools
                 {
                     TryDeleteFile(tempPath);
                     BgmStatusText.Text = "规整失败：没有产出有效文件（原文件未改动）。";
-                    BgmNormalizeButton.IsEnabled = true;
                     return;
                 }
 
@@ -442,8 +563,23 @@ namespace GalExcleTools
                     $"BGM 规整：{Path.GetFileName(path)} "
                     + $"{measurement.IntegratedLufs:0.0} → 目标 {BgmTargetLufs:0} LUFS（增益 {gain:+0.0;-0.0} dB）");
 
+                // 写回后必须复量：旧数字对应的已经不是这个文件了，缓存也要跟着刷新。
+                var after = await MeasureBgmLoudnessAsync(path, CancellationToken.None);
+                var afterInfo = await ProbeAudioInfoAsync(path, CancellationToken.None);
+                if (after is { IsUsable: true })
+                {
+                    SaveBgmLoudnessCache(path, afterInfo, after);
+                    FillBgmLoudness(after.IntegratedLufs, after.TruePeakDb, after.LoudnessRangeLu);
+                    FillBgmTechnicalInfo(afterInfo);
+                    BgmCheckHintText.Text = $"已规整并复量（{DateTime.Now:MM-dd HH:mm}）。";
+                    BgmNormalizeButton.IsEnabled = true;
+                }
+                else
+                {
+                    BgmCheckHintText.Text = "已规整，但复量失败；请再点一次「检查DB规范」。";
+                }
+
                 await ReloadBgmPlayerSourceAsync(path);
-                await LoadBgmDetailAsync(path);
                 ShowFloatingTip(InfoBarSeverity.Success, "已规整这一条", Path.GetFileName(path));
             }
             catch (Exception error)
@@ -453,7 +589,9 @@ namespace GalExcleTools
             }
             finally
             {
+                BgmCheckButton.IsEnabled = true;
                 BgmNormalizeButton.IsEnabled = true;
+                SetBgmBusy(false);
             }
         }
 

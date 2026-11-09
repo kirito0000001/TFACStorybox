@@ -1363,13 +1363,32 @@
                                                 x:Name="BgmVerdictText"
                                                 Style="{StaticResource SubtleTextStyle}"
                                                 TextWrapping="Wrap" />
-                                            <Button
-                                                x:Name="BgmNormalizeButton"
-                                                Margin="0,4,0,0"
-                                                HorizontalAlignment="Stretch"
-                                                Click="BgmNormalizeButton_Click"
-                                                Content="规整这一条（-12 LUFS）"
-                                                ToolTipService.ToolTip="按 BGM 口径把这一条拉到 -12 LUFS、真峰 ≤ -1 dBTP；先备份原始版再写回，声道不动。" />
+                                            <TextBlock
+                                                x:Name="BgmCheckHintText"
+                                                Style="{StaticResource SubtleTextStyle}"
+                                                TextWrapping="Wrap"
+                                                Text="未检查。先点「检查DB规范」量一次，量完才能规整。" />
+                                            <Grid Margin="0,4,0,0" ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Button
+                                                    x:Name="BgmCheckButton"
+                                                    HorizontalAlignment="Stretch"
+                                                    Click="BgmCheckButton_Click"
+                                                    Content="检查DB规范"
+                                                    ToolTipService.ToolTip="量这一条的响度（LUFS / 真峰 / LRA），结果写进缓存，下次打开直接读。" />
+                                                <Button
+                                                    x:Name="BgmNormalizeButton"
+                                                    Grid.Column="1"
+                                                    HorizontalAlignment="Stretch"
+                                                    Click="BgmNormalizeButton_Click"
+                                                    Content="规整这一条"
+                                                    IsEnabled="False"
+                                                    Style="{StaticResource AccentButtonStyle}"
+                                                    ToolTipService.ToolTip="按 BGM 口径拉到 -12 LUFS、真峰 ≤ -1 dBTP；先备份原始版再写回，声道不动。" />
+                                            </Grid>
                                             <TextBlock
                                                 x:Name="BgmStatusText"
                                                 Style="{StaticResource SubtleTextStyle}"
@@ -1389,6 +1408,12 @@
                                 </StackPanel>
                             </ScrollViewer>
                         </Grid>
+
+                        <!-- 检查/规整时盖住整页：和语音那边的忙碌遮罩同一个控件 -->
+                        <controls:BusyOverlay
+                            x:Name="BgmBusyOverlay"
+                            Grid.RowSpan="2"
+                            Canvas.ZIndex="90" />
                     </Grid>
 
                     <Grid

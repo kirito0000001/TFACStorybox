@@ -1,0 +1,159 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using GalExcleTools.Models;
+
+namespace GalExcleTools.Services;
+
+/// <summary>
+/// BGM / 环境音 / 音效的响度缓存。
+///
+/// 为什么不像语音那样按"章节"分：音频素材是**素材库级**的，一个库一类音频一份文件；
+/// 而语音是项目里按章节走的。所以路径落在 <c>{素材库}\..\Tools\BgmLoudness\{类别}.json</c>，
+/// 和 <c>Tools/BgmOriginals</c> 放在一起 —— 都不在素材库目录内，不会被枚举成素材。
+///
+/// 口味（目标）变了就整份作废：数字还在但判定会变，留着只会显示错的红绿。
+/// </summary>
+internal sealed class BgmLoudnessCacheService
+{
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true
+    };
+
+    public string GetCachePath(string assetLibraryPath, string kindName)
+    {
+        var tools = Path.GetFullPath(Path.Combine(assetLibraryPath, "..", "Tools", "BgmLoudness"));
+        return Path.Combine(tools, kindName + ".json");
+    }
+
+    public BgmLoudnessCacheDocument? Read(string assetLibraryPath, string kindName, double targetLufs)
+    {
+        var path = GetCachePath(assetLibraryPath, kindName);
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            var document = JsonSerializer.Deserialize<BgmLoudnessCacheDocument>(File.ReadAllText(path), JsonOptions);
+            return document is null || !document.IsUsableFor(targetLufs) ? null : document;
+        }
+        catch (Exception error) when (error is IOException or JsonException or NotSupportedException)
+        {
+            ToolboxLog.Warn($"音频响度缓存读取失败，本次重新检查：{path}", error);
+            return null;
+        }
+    }
+
+    /// <summary>插入或覆盖一条（按文件名）。写失败只记日志，不影响已经显示的结果。</summary>
+    public void Upsert(
+        string assetLibraryPath,
+        string kindName,
+        double targetLufs,
+        BgmLoudnessCacheEntry entry)
+    {
+        try
+        {
+            var path = GetCachePath(assetLibraryPath, kindName);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+
+            var document = Read(assetLibraryPath, kindName, targetLufs) ?? new BgmLoudnessCacheDocument
+            {
+                Kind = kindName,
+                TargetLufs = targetLufs
+            };
+
+            document.Entries.RemoveAll(item =>
+                string.Equals(item.FileName, entry.FileName, StringComparison.OrdinalIgnoreCase));
+            document.Entries.Add(entry);
+            document.Entries = document.Entries.OrderBy(item => item.FileName, StringComparer.OrdinalIgnoreCase).ToList();
+            document.UpdatedAt = DateTimeOffset.Now;
+
+            File.WriteAllText(path, JsonSerializer.Serialize(document, JsonOptions));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            ToolboxLog.Warn($"音频响度缓存写入失败：{entry.FileName}", error);
+        }
+    }
+
+    /// <summary>按"文件名 + 大小 + 最后写入时间"取一条新鲜的；文件被替换过就不算数。</summary>
+    public BgmLoudnessCacheEntry? FindFresh(
+        string assetLibraryPath,
+        string kindName,
+        double targetLufs,
+        string filePath)
+    {
+        var document = Read(assetLibraryPath, kindName, targetLufs);
+        if (document is null || !File.Exists(filePath))
+        {
+            return null;
+        }
+
+        var info = new FileInfo(filePath);
+        var fileName = Path.GetFileName(filePath);
+        var entry = document.Entries.FirstOrDefault(item =>
+            string.Equals(item.FileName, fileName, StringComparison.OrdinalIgnoreCase));
+
+        if (entry is null ||
+            entry.Length != info.Length ||
+            entry.LastWriteUtcTicks != info.LastWriteTimeUtc.Ticks)
+        {
+            return null;
+        }
+
+        return entry;
+    }
+}
+
+/// <summary>一条音频的"技术参数 + 响度"。技术参数也存，是为了列表以后能直接读缓存不用再起进程。</summary>
+internal sealed class BgmLoudnessCacheEntry
+{
+    public string FileName { get; set; } = string.Empty;
+
+    public long Length { get; set; }
+
+    public long LastWriteUtcTicks { get; set; }
+
+    public string? Codec { get; set; }
+
+    public int SampleRate { get; set; }
+
+    public int BitDepth { get; set; }
+
+    public int Channels { get; set; }
+
+    public double DurationSeconds { get; set; }
+
+    public long BitRate { get; set; }
+
+    public double IntegratedLufs { get; set; }
+
+    public double TruePeakDb { get; set; }
+
+    public double LoudnessRangeLu { get; set; }
+
+    public DateTimeOffset CheckedAt { get; set; }
+}
+
+internal sealed class BgmLoudnessCacheDocument
+{
+    public const int CurrentVersion = 1;
+
+    public int Version { get; set; } = CurrentVersion;
+
+    public string? Kind { get; set; }
+
+    public double TargetLufs { get; set; }
+
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    public List<BgmLoudnessCacheEntry> Entries { get; set; } = [];
+
+    public bool IsUsableFor(double targetLufs) =>
+        Version == CurrentVersion && Math.Abs(TargetLufs - targetLufs) < 0.001d;
+}
