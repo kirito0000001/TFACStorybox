@@ -1,8 +1,8 @@
-﻿# TFAC剧情箱-轮椅版 —— 热更新覆盖器（客户端交付物，设计 §9）
+﻿# 工具箱热更新覆盖器（客户端交付物，设计 §9）—— 四个工具箱共用同一份，身份由参数传进来
 #
 # 谁在什么时候跑它：
 #   工具箱下载并校验完更新包之后，把本脚本**从安装目录复制到**
-#   %LOCALAPPDATA%\GalExcleTools\UpdateRunners\ 再从那里启动 ——
+#   %LOCALAPPDATA%\{toolboxStableKey}\UpdateRunners\ 再从那里启动 ——
 #   运行期间不持有安装目录里的任何句柄（§9.3 的实测结论：只要有一个进程的 CWD
 #   停在安装目录里，整个目录就没法改名）。启动后工具箱**不主动退出**，
 #   而是等本脚本写出 READY 信号（预检全过）才退 —— 这是 §9.9 的握手。
@@ -25,7 +25,7 @@ param(
     [Parameter(Mandatory = $true)][string]$ExpectedSha256,
     [Parameter(Mandatory = $true)][string]$TargetVersion,
     [Parameter(Mandatory = $true)][string]$ReadySignalPath,
-    [string]$ToolboxStableKey = 'GalExcleTools',
+    [Parameter(Mandatory = $true)][string]$ToolboxStableKey,
 
     # 源实现有这个开关，本工程按 O3 已定案「不做整目录备份」（§9.5）——
     # 保留参数只为兼容调用方，传了也只记一行日志。
@@ -839,7 +839,7 @@ function Invoke-ZdRollback {
 $installRoot = [System.IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
 $packageFull = [System.IO.Path]::GetFullPath($PackagePath)
 if ([string]::IsNullOrWhiteSpace($WorkingRoot)) {
-    $WorkingRoot = Join-Path $env:LOCALAPPDATA 'GalExcleTools'
+    $WorkingRoot = Join-Path $env:LOCALAPPDATA $ToolboxStableKey
 }
 
 $stagingRoot = Join-Path $WorkingRoot 'UpdateStaging'

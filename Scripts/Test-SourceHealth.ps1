@@ -1,4 +1,4 @@
-param(
+﻿param(
     [switch]$Build
 )
 
@@ -11,7 +11,7 @@ $utf8Strict = [System.Text.UTF8Encoding]::new($false, $true)
 $filesToCheck = @(
     "MainWindow.xaml",
     "MainWindow.xaml.cs",
-    "Services/AppVersionService.cs",
+    "UpdateKit/Core/AppVersionService.cs",
     "README.md",
     "Docs/CodexInternalNotes.md"
 )
@@ -206,8 +206,8 @@ Require-SourcePattern "Services/UnrealSync/UnrealSyncGitCommitService.cs" 'Commi
 Require-SourcePattern "MainWindow.xaml" 'x:Name="AppTitleVersionText"' "The title bar version must be populated from the shared version service."
 Require-SourcePattern "MainWindow.xaml" 'x:Name="SettingsAppVersionText"' "The settings version must be populated from the shared version service."
 Require-SourcePattern "MainWindow.xaml.cs" 'AppVersionService\.GetDisplayVersion\(\)[\s\S]*?AppTitleVersionText\.Text[\s\S]*?SettingsAppVersionText\.Text' "The title bar and settings page must use the same resolved app version."
-Require-SourcePattern "Services/AppVersionService.cs" 'OverrideFileName\s*=\s*"ax-app-version\.json"' "The shared version service must expose the Ax-managed override file."
-Require-SourcePattern "Services/AppVersionService.cs" 'Assembly\.GetEntryAssembly[\s\S]*?AssemblyInformationalVersionAttribute' "The shared version service must fall back to the built assembly version."
+Require-SourcePattern "UpdateKit/Core/AppVersionService.cs" 'OverrideFileName[\s\S]*?VersionOverrideFileNameOrDefault' "The shared version service must expose the Ax-managed override file (file name now comes from the profile)."
+Require-SourcePattern "UpdateKit/Core/AppVersionService.cs" 'Assembly\.GetEntryAssembly[\s\S]*?AssemblyInformationalVersionAttribute' "The shared version service must fall back to the built assembly version."
 Require-SourcePattern "GalExcleTools.csproj" 'ax-app-version\.json[\s\S]*?CopyToOutputDirectory[\s\S]*?CopyToPublishDirectory' "The Ax-managed version file must be copied to build and publish output."
 Require-SourcePattern "Scripts/Package-App.ps1" 'Get-AppVersion[\s\S]*?ProjectPath[\s\S]*?<Version>' "Packaging must resolve its default version from the project instead of XAML display text."
 Require-SourcePattern "Models/UnrealSyncModels.cs" 'UnrealVoiceMapSyncEntry[\s\S]*?TableAsset[\s\S]*?List<string\?> Waves[\s\S]*?AssignedCount' "Unreal sync must model sparse voice arrays per story table."
@@ -280,26 +280,29 @@ Require-MethodPattern "MainWindow.Story.Interaction.cs" "StoryEditorPage_KeyDown
 Require-MethodPattern "MainWindow.Story.Interaction.cs" "StoryCharacterSlot_PointerMoved" 'EnsureStoryEditorFocus\(\)' "Hovering a portrait slot must re-assert editor focus on every move, not only when the hovered slot changes."
 Require-MethodPattern "MainWindow.Story.Interaction.cs" "StoryCharacterSlot_PointerMoved" '_hoveredStoryCharacterSlotIndex != slotIndex' "Hovering must not gate the editor focus grab on the hovered slot index changing." -NotMatch
 # ── 热更新（2026-10-16 重新对锚）─────────────────────────────────────────────
-# 这块被**整体重做过**：`Services/UpdateService.cs` 拆成了 `Services/Update/` 一整套
+# 这套实现已经**不属于本工程**：它被抽进 AxTools\Tools\UpdateKit，再以共享源码的副本住在本仓库的 UpdateKit\ 下，四个 WinUI 工具箱共用同一份（同步与漂移核对见 AxTools\Scripts\UpdateKit\Sync-UpdateKit.ps1）。2026-11-11 之前的旧说明：`Services/UpdateService.cs` 拆成了 `Services/Update/` 一整套
 # （Gitee 客户端 / 通道选择 / 下载器 / 校验器 / 覆盖计划 / 启动交接 / 白名单），
-# 设置页也从 MainWindow.xaml 挪进了 Controls/UpdateSettingsPanel.xaml。
+# 设置页也从 MainWindow.xaml 挪进了 UpdateKit/Controls/UpdateSettingsPanel.xaml。
 # 老的那几条钉的是"Gitee + GitHub 双源 + 一个 UpdateService 类"那套，按设计已经作废：
 # **现在只有 Gitee 一个更新源**（模型里的原话：设置里存 URL 只会留下"settings 里还是旧地址"的坑），
 # GitHub 那半不存在了 —— 所以这里不再要求"先 Gitee 后 GitHub"。
-Require-SourcePattern "Models/UpdateModels.cs" 'GiteeRepository[\s\S]*?ApiRoot[\s\S]*?ReleasesApiUrl[\s\S]*?ToolboxUpdateManifestDto[\s\S]*?Sha256[\s\S]*?ToolboxPackageManifestDto[\s\S]*?ToolboxStableKey[\s\S]*?EntryExe' "The toolbox update models must describe the Gitee repository, the remote manifest with its SHA-256, and the in-package identity."
-Require-SourcePattern "Models/UpdateModels.cs" 'new\("xiaojie578", "TFACStorybox"\)[\s\S]*?gitee\.com/api/v5/repos/\{Owner\}/\{Name\}' "The update repository coordinates must stay the TFACStorybox Gitee repo (the only source)."
-Require-SourcePattern "Services/Update/GiteeReleaseClient.cs" 'ReleasesApiUrl\}\?per_page=100' "The release list must be fetched with per_page=100, otherwise the second page is unreachable."
-Require-SourcePattern "Services/Update/UpdateService.cs" 'CheckForUpdateAsync[\s\S]*?UpdateChannelSelector\.SelectRelease\(releases, request\.Channel\)' "Release selection must go through the channel selector so stable never picks a prerelease."
-Require-SourcePattern "Services/Update/UpdateDownloader.cs" 'NormalizeSha256\(payload\.Sha256\)[\s\S]*?StringComparison\.Ordinal' "Every downloaded payload must be compared against the manifest SHA-256 exactly."
-Require-SourcePattern "Services/Update/UpdatePackageValidator.cs" 'ToolboxStableKey[\s\S]*?UpdateVersion\.CompareSemantic\(manifest\.Version, expectedVersion\)[\s\S]*?expectedRuntime' "The package validator must verify identity, version and runtime before anything is applied."
-Require-SourcePattern "Services/Update/UpdateLaunchService.cs" 'Environment\.ProcessId[\s\S]*?"-InstallDir", install[\s\S]*?"-ExpectedSha256", plan\.Sha256' "Installing must hand off to the external updater with our process id and the expected hash."
-Require-SourcePattern "Services/Update/UpdateLaunchService.cs" 'ScriptFileName = "热更新覆盖\.ps1"' "The updater handoff must run the 热更新覆盖 script."
+Require-SourcePattern "UpdateKit/Models/UpdateModels.cs" 'GiteeRepository[\s\S]*?ApiRoot[\s\S]*?ReleasesApiUrl[\s\S]*?ToolboxUpdateManifestDto[\s\S]*?Sha256[\s\S]*?ToolboxPackageManifestDto[\s\S]*?ToolboxStableKey[\s\S]*?EntryExe' "The toolbox update models must describe the Gitee repository, the remote manifest with its SHA-256, and the in-package identity."
+# 仓库坐标从组件里搬进了 profile（组件四工具共用，不能写死某一个仓库）：
+# 坐标在 App.xaml.cs 的 InitializeUpdateKitProfile 里，组件的模型只负责按 Owner/Name 拼 API 根。
+Require-SourcePattern "App.xaml.cs" 'GiteeOwner = "xiaojie578"[\s\S]*?GiteeRepository = "TFACStorybox"' "The update repository coordinates must stay the TFACStorybox Gitee repo (the only source), declared in the profile."
+Require-SourcePattern "UpdateKit/Models/UpdateModels.cs" 'gitee\.com/api/v5/repos/\{Owner\}/\{Name\}' "The shared update models must build the API root from Owner/Name instead of hard-coding a repo."
+Require-SourcePattern "UpdateKit/Core/GiteeReleaseClient.cs" 'ReleasesApiUrl\}\?per_page=100' "The release list must be fetched with per_page=100, otherwise the second page is unreachable."
+Require-SourcePattern "UpdateKit/Core/UpdateService.cs" 'CheckForUpdateAsync[\s\S]*?UpdateChannelSelector\.SelectRelease\(releases, request\.Channel\)' "Release selection must go through the channel selector so stable never picks a prerelease."
+Require-SourcePattern "UpdateKit/Core/UpdateDownloader.cs" 'NormalizeSha256\(payload\.Sha256\)[\s\S]*?StringComparison\.Ordinal' "Every downloaded payload must be compared against the manifest SHA-256 exactly."
+Require-SourcePattern "UpdateKit/Core/UpdatePackageValidator.cs" 'ToolboxStableKey[\s\S]*?UpdateVersion\.CompareSemantic\(manifest\.Version, expectedVersion\)[\s\S]*?expectedRuntime' "The package validator must verify identity, version and runtime before anything is applied."
+Require-SourcePattern "UpdateKit/Core/UpdateLaunchService.cs" 'Environment\.ProcessId[\s\S]*?"-InstallDir", install[\s\S]*?"-ExpectedSha256", plan\.Sha256' "Installing must hand off to the external updater with our process id and the expected hash."
+Require-SourcePattern "UpdateKit/Core/UpdateLaunchService.cs" 'ScriptFileName = "热更新覆盖\.ps1"' "The updater handoff must run the 热更新覆盖 script."
 # 「不许乱覆盖」这条换了个判据：老的锚点是"Debug 版绝不覆盖开发产物"，
 # 而新实现里 Debug 只挡**启动时的自动检查**（手动点「下载并更新」不受影响，代码注释明写）。
 # 现在真正的护栏是**白名单**：覆盖计划只处理 update-whitelist.json 允许镜像的路径。
-Require-SourcePattern "Services/Update/UpdateApplyPlan.cs" 'IsMirrored\(path\)' "The apply plan must decide what to touch from the whitelist, never from the package alone."
+Require-SourcePattern "UpdateKit/Core/UpdateApplyPlan.cs" 'IsMirrored\(path\)' "The apply plan must decide what to touch from the whitelist, never from the package alone."
 Require-SourcePattern "MainWindow.Update.cs" '#if DEBUG[\s\S]*?await Task\.CompletedTask;[\s\S]*?#else[\s\S]*?CheckOnStartupAsync\(\)' "Debug builds must skip the automatic startup update (a Release package would be laid over bin\)."
-Require-SourcePattern "Controls/UpdateSettingsPanel.xaml" 'Text="更新通道"[\s\S]*?Content="检查更新"[\s\S]*?Content="下载并更新"[\s\S]*?Content="测试 Gitee 连接"' "The settings page must expose the update channel and the check/download/test actions."
+Require-SourcePattern "UpdateKit/Controls/UpdateSettingsPanel.xaml" 'Text="更新通道"[\s\S]*?Content="检查更新"[\s\S]*?Content="下载并更新"[\s\S]*?Content="测试 Gitee 连接"' "The settings page must expose the update channel and the check/download/test actions."
 Require-SourcePattern "Scripts/Package-App.ps1" 'update-package\.json' "Packaging must embed an update-package identity manifest."
 Require-SourcePattern "Scripts/Package-App.ps1" 'toolbox-update\.json' "Packaging must generate the remote update manifest."
 Require-SourcePattern "Scripts/Package-App.ps1" 'Get-FileHash[\s\S]*?SHA256' "Packaging must generate a SHA-256 for the update ZIP."
