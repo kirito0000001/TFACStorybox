@@ -162,11 +162,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 右栏按选中对象分三种形态：选项 / 选项组 / 分支小节。
-    /// 之前是一套模板硬套三种，于是选了小节还会看到被禁用的"选项文字"输入框。
-    /// </summary>
-    /// <summary>
     /// 右栏三套视图：选项 / 选项组 / 分支小节。
+    /// 之前是一套模板硬套三种，于是选了小节还会看到被禁用的"选项文字"输入框。
     /// 共同点：都要给出"这段在说什么"的上文，否则只看选项文字根本判断不了它在选什么。
     /// </summary>
     private void RefreshChapterChoiceManagerDetail()
@@ -206,7 +203,12 @@ public sealed partial class MainWindow
     private void ShowChapterChoiceManagerOptionDetail(ChapterChoiceManagerRow row, StoryBranchFlowOption option)
     {
         ChapterChoiceManagerDetailTitle.Text = $"选项 {option.OptionKey}";
-        ChapterChoiceManagerSummaryLine.Text = $"在 「{row.Title}」 里";
+        // 这里要的是小节名。row.Title 在选项行上存的是**选项文字**，
+        // 直接拼会变成「在『同意』里」（2026-11-10 修）。
+        var sectionName = _chapterChoiceManagerSession is { } session
+            ? StoryChoiceManagerService.GetSectionDisplayName(session.Flow, row.Section)
+            : StorySectionDisplay.FormatName(row.Section.Section);
+        ChapterChoiceManagerSummaryLine.Text = $"在 「{sectionName}」 里";
 
         ChapterChoiceManagerCodeButton.Visibility = Visibility.Visible;
         ChapterChoiceManagerCodeButton.Label = "代号";
@@ -230,7 +232,10 @@ public sealed partial class MainWindow
         ChapterChoiceManagerOptionEditor.Visibility = Visibility.Visible;
         ChapterChoiceManagerOptionTextBox.Text = option.Text;
         SelectChapterChoiceManagerTarget(option.ExplicitTargetSection);
-        ChapterChoiceManagerLocateButton.IsEnabled = option.ExplicitTargetSection is not null;
+        // 显式去向和「按分支推断的实际去向」都应该能定位；
+        // 只认 ExplicitTargetSection 会让右栏明明写着"实际会进入"却点不动。
+        ChapterChoiceManagerLocateButton.IsEnabled =
+            option.ExplicitTargetSection is not null || option.EffectiveTargetSection is not null;
         UpdateChapterChoiceManagerOptionRouteTexts(row.Section, option);
 
         UpdateChapterChoiceManagerLocateInEditorButton(row);
@@ -363,7 +368,9 @@ public sealed partial class MainWindow
 
         var tail = GetChapterChoiceManagerTailLines(section.Value);
         var blocks = new List<ChapterChoiceManagerContextBlock>();
-        if (!tail.Contains(lines[0]))
+        // 只有真的省掉了中间内容才补「开头」。用行数判断而不是 Contains：
+        // 首句和末句文字相同（比如两个「……」）时，Contains 会误以为已经包含。
+        if (lines.Count > 2)
         {
             blocks.Add(new ChapterChoiceManagerContextBlock(firstLabel, lines[0]));
         }
@@ -628,7 +635,10 @@ public sealed partial class MainWindow
             return;
         }
 
-        var targetSection = row.Option?.ExplicitTargetSection ?? row.Section.DefaultTargetSection;
+        // 选项优先用它自己的显式/推断去向；小节行才退回小节的默认去向。
+        var targetSection = row.Option is { } option
+            ? option.ExplicitTargetSection ?? option.EffectiveTargetSection
+            : row.Section.DefaultTargetSection;
         if (targetSection is null)
         {
             return;
