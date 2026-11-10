@@ -3436,7 +3436,11 @@ internal sealed class UnrealSyncService
             .ThenBy(item => item.Path, StringComparer.OrdinalIgnoreCase)
             .Select(item => new StoryTableCsvEntry(
                 item.Path,
-                hasMultipleSections ? StoryCsvService.BuildSectionCsvFileBaseName(chapter.Code, item.Section) : StoryCsvService.BuildSectionCsvBaseName(chapter.Code),
+                // 表名**一律**带「-{小节:00}」。以前单小节章节会省成 `WHK-M7`，
+                // 多小节却是 `WHK-M2-00`；Unreal 侧按 `WHK-M7-00` 取表，少一个后缀就是
+                // “找不到表”（2026-11-10 用户报的）。目录是否分章节子文件夹仍由
+                // hasMultipleSections 决定，这里只统一表名。
+                StoryCsvService.BuildSectionCsvFileBaseName(chapter.Code, item.Section),
                 hasMultipleSections))
             .ToList();
     }
