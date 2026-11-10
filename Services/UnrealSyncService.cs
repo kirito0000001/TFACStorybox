@@ -387,6 +387,9 @@ internal sealed class UnrealSyncService
             verification = []
             # 改名成功的那些（旧包路径 / 新包路径），收尾时逐条复扫。
             renamed_packages = []
+            # 这次保存过的资产。清理前要用它刷新资产注册表的依赖图 ——
+            # 不然刚改写过的 AllRoad / MusicPlayer 还挂着旧依赖，旧表会被误判成"仍被引用"。
+            saved_asset_paths = set()
             imported_count = 0
             deleted_count = 0
             story_table_count = 0
@@ -439,6 +442,7 @@ internal sealed class UnrealSyncService
                 for attempt in range(4):
                     try:
                         if unreal.EditorAssetLibrary.save_loaded_asset(asset, only_if_is_dirty=False):
+                            saved_asset_paths.add(str(asset_path).split(".", 1)[0])
                             return True
                         last_error = "save_loaded_asset returned false"
                     except Exception as exc:
@@ -1508,6 +1512,27 @@ internal sealed class UnrealSyncService
             # 会被某个脏包保存时又写回来（那不是"复活机制"，就是"保存会写文件"）。
             #
             # 删除方式见 purge_extra_asset 的注释：不走 delete_asset（会全库扫描并崩编辑器）。
+            #
+            # 先把这次保存过的引用方资产在资产注册表里刷新一遍。
+            # `purge_extra_asset` 判“还被谁引用”用的是注册表的依赖图，而不是重新序列化资产；
+            # AllRoad / MusicPlayer 刚被改写并保存，注册表里可能还留着上一版的依赖（旧表）——
+            # 于是旧表明明已经没人用了，还会被当成“被引用着”跳过删除
+            # （2026-11-10 用户报的：同步后 WHK-M1 / WHK-M7 还在）。
+            refresh_files = []
+            for saved_asset_path in saved_asset_paths:
+                disk_file = asset_path_to_disk_file(saved_asset_path)
+                if disk_file and os.path.exists(disk_file):
+                    refresh_files.append(disk_file)
+            if pending_deletes and refresh_files:
+                try:
+                    registry = unreal.AssetRegistryHelpers.get_asset_registry()
+                    registry.scan_files_synchronous(refresh_files, True)
+                    registry.wait_for_completion()
+                    unreal.log("GalExcleTools refreshed asset registry for {} saved asset(s) before cleanup".format(
+                        len(refresh_files)))
+                except Exception as exc:
+                    add_warning("GalExcleTools 刷新资产注册表失败（旧引用可能还在，清理会跳过）：{}".format(exc))
+
             write_progress("DeleteAssets", "正在清理虚幻中的多余素材", 97, 0, len(pending_deletes))
             still_present = []
             skipped_purges = []
