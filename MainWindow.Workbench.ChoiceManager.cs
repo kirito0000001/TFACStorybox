@@ -261,13 +261,19 @@ public sealed partial class MainWindow
             ChapterChoiceManagerGroupButton.Visibility = Visibility.Collapsed;
         }
 
-        ChapterChoiceManagerContextTitle.Text = "上文";
-        // 选项组：选项是在**自己这一节**的最后两句之后弹出的，所以"开头"也取本节。
-        // 之前取"上一节"，于是显示的是完全不相干的另一段剧情（2026-11-10 用户报的）。
-        RenderChapterChoiceManagerContext(flow.Options.Count > 0
-            ? BuildChapterChoiceManagerSectionContextBlocks(flow.Section, "本节开头")
-            : BuildChapterChoiceManagerSectionContextBlocks(
-                ResolveChapterChoiceManagerPreviousSection(flow.Section), "上一小节开头"));
+        if (flow.Options.Count > 0)
+        {
+            // 选项组：选项是在**自己这一节**的最后两句之后弹出的，所以"开头"也取本节。
+            // （之前取"上一节"，显示的是完全不相干的另一段，2026-11-10 用户报的。）
+            ChapterChoiceManagerContextTitle.Text = "上文";
+            RenderChapterChoiceManagerContext(BuildChapterChoiceManagerSectionContextBlocks(flow.Section, "本节开头"));
+        }
+        else
+        {
+            // 分支：上文在左侧树里就能看到（行上写着本节首句），这里只报"接下来去哪"。
+            ChapterChoiceManagerContextTitle.Text = "下文";
+            RenderChapterChoiceManagerContext(BuildChapterChoiceManagerNextSectionBlocks(flow));
+        }
 
         ChapterChoiceManagerOptionEditor.Visibility = Visibility.Collapsed;
         UpdateChapterChoiceManagerLocateInEditorButton(row);
@@ -313,21 +319,27 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>这一节是从哪来的：优先"谁跳过来"，没有就退到序号前一节。</summary>
-    private int? ResolveChapterChoiceManagerPreviousSection(int section)
+    /// <summary>分支的"下文"：去哪个小节，以及那个小节的第一句台词。</summary>
+    private ChapterChoiceManagerContextBlock[] BuildChapterChoiceManagerNextSectionBlocks(StoryBranchSectionFlow flow)
     {
-        if (_chapterChoiceManagerSession is null)
+        var target = flow.DefaultTargetSection;
+        if (target is null)
         {
-            return null;
+            return [new ChapterChoiceManagerContextBlock(
+                null,
+                flow.Kind == StoryBranchSectionKind.Custom ? "保留 Unreal 手工设置" : "本章结束，没有下文")];
         }
 
-        if (_chapterChoiceManagerIncoming.TryGetValue(section, out var incoming) && incoming.Count > 0)
-        {
-            return incoming[0].SourceSection;
-        }
+        var targetFlow = _chapterChoiceManagerSession?.Flow.Sections
+            .FirstOrDefault(item => item.Section == target.Value);
+        var targetName = targetFlow is null || _chapterChoiceManagerSession is null
+            ? StorySectionDisplay.FormatName(target.Value)
+            : StoryChoiceManagerService.GetSectionDisplayName(_chapterChoiceManagerSession.Flow, targetFlow);
 
-        return _chapterChoiceManagerSession.Flow.Sections
-            .FirstOrDefault(item => item.Section == section - 1)?.Section;
+        var firstLine = GetChapterChoiceManagerDialogueLines(target.Value).FirstOrDefault();
+        return [new ChapterChoiceManagerContextBlock(
+            targetName,
+            string.IsNullOrWhiteSpace(firstLine) ? "（这一段没有台词）" : firstLine)];
     }
 
     /// <summary>
