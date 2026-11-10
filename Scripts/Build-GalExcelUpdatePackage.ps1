@@ -27,7 +27,10 @@ param(
     # 增量包：默认自动找产物根下"比本版低、且有 file-index.json 或程序目录"的最高版本做基准。
     # 显式给 -DeltaBaseVersion <x.y.z> 可指定基准；-NoDelta 则本版只发整包。
     [string]$DeltaBaseVersion = '',
-    [switch]$NoDelta
+    [switch]$NoDelta,
+    # 跳过出包末尾的产物校验（Test-GalExcelPackage.ps1）。
+    # 不建议用：那是上传前唯一的本地对账，跳过等于把"包是否自洽"交给发布脚本的运气。
+    [switch]$SkipSelfCheck
 )
 # ★ `[CmdletBinding()]` 的脚本/函数，参数绑定发生在 `$PSScriptRoot` 赋值**之前**，
 #    所以在 param 默认值里读 `$PSScriptRoot` 只会拿到空串（Join-Path 直接抛错）。
@@ -99,7 +102,8 @@ function Get-ZdNewestSourceWriteTime {
     }
     $skipFiles = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($name in @('GalExcelPublish.ps1', 'Build-GalExcelUpdatePackage.ps1', 'Publish-GalExcelGiteeRelease.ps1',
-            'Publish-GalExcelGithubRelease.ps1', 'Publish-GalExcelRelease.ps1', 'Set-GalExcelVersion.ps1')) {
+            'Publish-GalExcelGithubRelease.ps1', 'Publish-GalExcelRelease.ps1', 'Set-GalExcelVersion.ps1',
+            'Test-GalExcelPackage.ps1')) {
         [void]$skipFiles.Add($name)
     }
     $newest = [DateTime]::MinValue
@@ -876,6 +880,33 @@ function Write-ZdPackageManifest {
     Write-Host "包内体检单：$FileName（entryExe=$($entry.Name)，$([Math]::Round($entry.Length / 1MB, 2)) MB）"
     return $entry
 }
+function Invoke-ZdPackageSelfCheck {
+    <#
+        出包的最后一道本地闸门：把产物交给只读校验脚本逐项对账
+        （清单 ↔ zip ↔ sha256.txt ↔ 分卷 ↔ 增量包 ↔ 文件索引 ↔ 台账 ↔ 包内结构）。
+
+        两个出口都必须调：全量出包，以及「台账有效就复用」那条路。
+        复用路径尤其需要 —— 它会重新生成清单与增量段，一次重发就可能把三件产物弄成不自洽
+        的状态，而哪种问题都不会在出包日志里显形，只会在客户端装的时候炸。
+
+        校验脚本失败时是 throw：外面那层 catch 会把这一步记成出错包失败，绝不带着可疑产物往下走。
+    #>
+    param(
+        [Parameter(Mandatory)][string]$StagingDirectory,
+        [Parameter(Mandatory)][string]$TargetVersion,
+        [switch]$SkipSelfCheck
+    )
+    if ($SkipSelfCheck) {
+        Write-Host '按 -SkipSelfCheck 跳过产物校验（不建议：上传前就这一道本地对账）。' -ForegroundColor Yellow
+        return
+    }
+    $tester = Join-Path $PSScriptRoot 'Test-GalExcelPackage.ps1'
+    if (!(Test-Path -LiteralPath $tester -PathType Leaf)) {
+        throw "找不到产物校验脚本：$tester（出包的最后一道闸门不能缺）"
+    }
+    & $tester -ReleaseAssetRoot $StagingDirectory -ExpectedVersion $TargetVersion
+    Write-Host '产物校验通过（清单 / zip / sha256 / 分卷 / 增量 / 索引 / 台账 / 包内结构）。' -ForegroundColor Green
+}
 function Assert-ZdUpdaterContract {
     <#
         覆盖器是不是「客户端真正会跑的那份」，静态能判的部分全在这里。
@@ -1057,6 +1088,9 @@ try {
                     -NoDelta:$NoDelta `
                     -KeepDebugArtifacts $IncludeDebugArtifacts.IsPresent `
                     -ExcludeAiRuntime $ExcludeAiRuntime.IsPresent)
+            # ★ 复用路径同样要过闸门：清单与增量段是刚重生成的，三件产物必须自己咬得住。
+            Invoke-ZdPackageSelfCheck -StagingDirectory $staging -TargetVersion $targetVersion `
+                -SkipSelfCheck:$SkipSelfCheck
             Write-Host '想强制重建请加 -ForceRebuild。' -ForegroundColor DarkGray
             $newestSource = Get-ZdNewestSourceWriteTime -Root $root
             $zipWrittenAt = (Get-Item -LiteralPath $zipPath).LastWriteTime
@@ -1298,6 +1332,9 @@ try {
         createdAt        = (Get-Date).ToString('yyyy-MM-ddTHH:mm:sszzz')
     }
     Write-ZdJsonFile -Path $recordPath -Data $record
+    # ★ 最后一道本地闸门：产物全部落盘之后再逐项对账，不通过就整步失败。
+    Invoke-ZdPackageSelfCheck -StagingDirectory $staging -TargetVersion $targetVersion `
+        -SkipSelfCheck:$SkipSelfCheck
     Write-ZdProgress -Stage 'completed' -Percent 95 -Message "出包完成：$zipFileName（$([Math]::Round($zipBytes / 1MB, 2)) MB）"
     Write-Host ''
     Write-Host '出包完成，发布物：' -ForegroundColor Green
