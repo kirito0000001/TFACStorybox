@@ -13,7 +13,7 @@ namespace AxTools.UpdateKit;
 /// 更新通道（设计 §7.1）。两条线共用同一套检查流程，差别只在「挑哪一条 Release」：
 /// 正式版只认 <c>prerelease == false</c>，测试版认全部（平手时正式版优先）。
 /// </summary>
-internal enum UpdateChannel
+public enum UpdateChannel
 {
     Stable,
     Beta

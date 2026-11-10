@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "kitVersion": "1.0.0",
   "origin": "AxTools\\Tools\\UpdateKit",
-  "syncedAt": "2026-11-11T00:06:26+08:00",
-  "fileCount": 29,
+  "syncedAt": "2026-11-11T00:21:14+08:00",
+  "fileCount": 32,
   "assetTargets": [
     "Scripts\\热更新覆盖.ps1",
     "Scripts\\update-whitelist.json"
@@ -35,8 +35,11 @@
     "Core\\UpdateVersion.cs": "a8921bac55a9aac9bedf591a340fc7ddb474d04e82f35861d022396c03523d1f",
     "Core\\UpdateWhitelist.cs": "90a8a892c58c072bfd0b479aab09c8593cd2629e96916eb1bdd096667d7edec1",
     "Core\\UpdateWhitelistLoader.cs": "3bacde35213b759acff5afc4d91c9f19664dc3fdf681ab91f08335c9ddf54578",
+    "Host\\AsyncRelayCommand.cs": "28b1a46c844104e386ed05893843dbade80fa1a5e0a5ec72784b11626f9338ff",
+    "Host\\ObservableObject.cs": "fe8331c1bac179873d8509f98b63ab7dd4dc1f75f07fad855ee1ee01dbbfc9a1",
+    "Host\\RelayCommand.cs": "44f32d3b00acccd7ec662e357a6620ec17da7d52cff3c0e7f1ccf8a3429e86ab",
     "Host\\UpdateHost.cs": "83962098da9c990b6bbb9b0d93817019e4b9736498b714fae543b88a29b63a4a",
-    "Host\\UpdateViewModel.cs": "3d5c48d49c63ff02fff86642f8dbd6b1acde7ca43c8b42f9446024b25139686f",
-    "Models\\UpdateModels.cs": "137249e6ccfa53e2812d82015b46933a60167c73c442f42b1a34104c508c7593"
+    "Host\\UpdateViewModel.cs": "0d12ac6d5cf404d563292514de657c2941fcf78dcd8302dbe2425f9ba99026f3",
+    "Models\\UpdateModels.cs": "0e4f6ee0efc57f0b6764fa2d675295a676521c62724808f7c7f8e84442923d7e"
   }
 }

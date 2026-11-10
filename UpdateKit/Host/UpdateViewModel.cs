@@ -28,7 +28,7 @@ public sealed class UpdateViewModel : ObservableObject
     private bool _autoCheckAttempted;
     private bool _isDownloading;
 
-    public UpdateViewModel(
+    internal UpdateViewModel(
         IUpdateSettings settings,
         UpdateService? service = null,
         IUpdateHost? host = null,
@@ -59,7 +59,7 @@ public sealed class UpdateViewModel : ObservableObject
     }
 
     /// <summary>检查/下载的编排器（M3 起下载也走它）。</summary>
-    public UpdateService Service { get; }
+    internal UpdateService Service { get; }
 
     /// <summary>本机版本（读程序集，四级回退；见设计 §11.4）。</summary>
     public string CurrentVersionText { get; }
@@ -67,7 +67,7 @@ public sealed class UpdateViewModel : ObservableObject
     /// <summary>关于区显示的版本号。</summary>
     public string AboutVersionText => $"版本 {CurrentVersionText}";
 
-    public UpdatePhase Phase
+    internal UpdatePhase Phase
     {
         get => _phase;
         private set
