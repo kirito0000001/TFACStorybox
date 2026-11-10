@@ -77,7 +77,11 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel Spacing="2">
                         <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Text="{Binding SecondaryText}" Style="{StaticResource SubtleTextStyle}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock
+                            Text="{Binding SecondaryText}"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                     <TextBlock
                         Grid.Column="1"
