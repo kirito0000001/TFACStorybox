@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "kitVersion": "1.0.0",
+  "origin": "AxTools\\Tools\\UpdateKit",
+  "syncedAt": "2026-11-10T23:55:46+08:00",
+  "fileCount": 29,
+  "assetTargets": [
+    "Scripts\\热更新覆盖.ps1",
+    "Scripts\\update-whitelist.json"
+  ],
+  "files": {
+    "AtomicFileWriter.cs": "3b8878bbfe422c6e3323863e46d15b12eca5a68b67599088fa440058e21f8e88",
+    "IUpdateSettings.cs": "ca5b11c6ddff5b9289121097a3aa6192589404e30bc480b0ced5a4316c0ac845",
+    "KitInfo.cs": "c51b881cca356259f828c209a4e64ba0580f7cf46ae15f82f5f8919599be1cf3",
+    "README.md": "affa52a51bce15fca5b9d00908562a8a9b92417940f944c86074aa37b87bb008",
+    "ToolboxUpdateProfile.cs": "a8218ca3a3e4b3f685709796249444e154ce57f55635443d006d632ac84aa932",
+    "UpdateKitLog.cs": "332af1e4223303a9e9d9dc9adad7816c83f7e4c81b182d3d58ae7ccb1bf3072d",
+    "Assets\\热更新覆盖.ps1": "48b41aeba219318268f70f656a54e9736262e88a97b75bf1c9a733fe95dec984",
+    "Assets\\update-whitelist.json": "73cb467bfedba9c7dd6d018188d2759dc1cafd6f8d8f20a46b26a7c95e1667ab",
+    "Controls\\UpdateSettingsPanel.xaml": "628a3f2841af28a87cfe1d5273945c08dbc880d2203e6c47c63b7574b674ef57",
+    "Controls\\UpdateSettingsPanel.xaml.cs": "992b6654fb642bba245759427632f7156afed00e6679e7fd1948688cd53b011c",
+    "Core\\AppVersionService.cs": "52e8725c9f794bc04c074937d20aac74b599ca08e5ad59a32dfa3ca666c8319d",
+    "Core\\GiteeReleaseClient.cs": "b3f8a256175c6e400570247e640c6d12be4c4afa8e1137ea565cedaa7bedf79b",
+    "Core\\UpdateApplyPlan.cs": "dc4ed9b2d251e4f3e097a45fb49d61bafcba0d6ee692128638fe23ebec6ca88a",
+    "Core\\UpdateCacheStore.cs": "c83dd3550e84dd0a7cf269700d854f2883742a1eb9ece8e19ccf2afeea6b34da",
+    "Core\\UpdateChannelSelector.cs": "e7027668e45edcb48796f5b5a5625cd5e29dd3f3e10c2bc222dac6c517a7fee7",
+    "Core\\UpdateCleanup.cs": "aee6f84d4e697e95410371f616184dcd98645c8930845b77d326a8682e8a48b1",
+    "Core\\UpdateDownloader.cs": "aa37764ea0d6a96e17527f46ef50e93c8dfae89b20d53b94d1f9b1f8640856e3",
+    "Core\\UpdateJsonContext.cs": "ac95e06c20a288804825dfdbc164f909e5a33c39af42ffaf369defe4c10aca45",
+    "Core\\UpdateLaunchService.cs": "191a36799bfbc4cebf6af08ed850878592849fe07ca29a97236d7df1819c7765",
+    "Core\\UpdatePackageValidator.cs": "9d6c23897e7ba83f50fed729dd3e4967d75cd4dc02deb8e052138cb77999c0e4",
+    "Core\\UpdateRequestBudget.cs": "876e8bfe6eebb16a30f4142e004505cccbe266ecd346c792b0c5917f0a0ffe2e",
+    "Core\\UpdaterLaunch.cs": "f869403bdd6a9b37d233cce56db105f7c1fd54010e4e3fe7844ae18a01cf4df3",
+    "Core\\UpdateService.cs": "3257fb1d9097da7e38ee110637a6713de39b1b000a5d33a7c14762a8b7bc1d3d",
+    "Core\\UpdateVersion.cs": "a8921bac55a9aac9bedf591a340fc7ddb474d04e82f35861d022396c03523d1f",
+    "Core\\UpdateWhitelist.cs": "90a8a892c58c072bfd0b479aab09c8593cd2629e96916eb1bdd096667d7edec1",
+    "Core\\UpdateWhitelistLoader.cs": "3bacde35213b759acff5afc4d91c9f19664dc3fdf681ab91f08335c9ddf54578",
+    "Host\\UpdateHost.cs": "83962098da9c990b6bbb9b0d93817019e4b9736498b714fae543b88a29b63a4a",
+    "Host\\UpdateViewModel.cs": "3d5c48d49c63ff02fff86642f8dbd6b1acde7ca43c8b42f9446024b25139686f",
+    "Models\\UpdateModels.cs": "137249e6ccfa53e2812d82015b46933a60167c73c442f42b1a34104c508c7593"
+  }
+}
