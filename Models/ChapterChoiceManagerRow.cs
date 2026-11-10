@@ -1,3 +1,4 @@
+using System;
 using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
@@ -15,23 +16,45 @@ namespace GalExcleTools;
 /// 不能重建整个列表 —— 重建会让 ListView 重设选中项、输入框失焦，打字打到一半光标就跳了。
 /// </summary>
 /// <summary>
-/// 分支配色：选项 A/B/C… 各一个颜色，它跳过去的小节沿用同一色。
-/// 这样一眼能对上"这个选项去哪一段"，不用读名字。
+/// 分支配色。
+///
+/// 两条规矩（2026-11-10 用户确认）：
+/// ① **颜色不重复** —— 每个选项各占一个色相，A 和 B 不会撞色，第三章的 A 也不会和第二章的 A 同色；
+/// ② **只有真有关系的才同色** —— 选项和它跳过去的那个小节用同一个颜色，别的都不共用。
+///
+/// 做法照说话人配色那套：HSL 生成，但**不用名字哈希**（会撞），
+/// 改用黄金角步进：hue = n × 137.508°，相邻两项差 137°，任意两项都不重合。
 /// </summary>
 internal static class ChapterChoiceManagerPalette
 {
-    private static readonly Color[] Colors =
-    [
-        Color.FromArgb(0xFF, 0x37, 0x8A, 0xDD),
-        Color.FromArgb(0xFF, 0x1D, 0x9E, 0x75),
-        Color.FromArgb(0xFF, 0xD4, 0x53, 0x7E),
-        Color.FromArgb(0xFF, 0xBA, 0x75, 0x17),
-        Color.FromArgb(0xFF, 0x7F, 0x77, 0xDD),
-        Color.FromArgb(0xFF, 0xD8, 0x5A, 0x30)
-    ];
+    private const double GoldenAngle = 137.508d;
+    private const double Saturation = 0.62d;
+    private const double Lightness = 0.58d;
 
     public static SolidColorBrush Brush(int index)
-        => new(Colors[((index % Colors.Length) + Colors.Length) % Colors.Length]);
+        => new(FromHsl((205d + index * GoldenAngle) % 360d));
+
+    private static Windows.UI.Color FromHsl(double hueDegrees)
+    {
+        var chroma = (1 - Math.Abs(2 * Lightness - 1)) * Saturation;
+        var hue = hueDegrees / 60d;
+        var x = chroma * (1 - Math.Abs(hue % 2 - 1));
+        var (r1, g1, b1) = hue switch
+        {
+            < 1 => (chroma, x, 0d),
+            < 2 => (x, chroma, 0d),
+            < 3 => (0d, chroma, x),
+            < 4 => (0d, x, chroma),
+            < 5 => (x, 0d, chroma),
+            _ => (chroma, 0d, x)
+        };
+        var m = Lightness - chroma / 2;
+        return Windows.UI.Color.FromArgb(
+            0xFF,
+            (byte)Math.Round((r1 + m) * 255),
+            (byte)Math.Round((g1 + m) * 255),
+            (byte)Math.Round((b1 + m) * 255));
+    }
 }
 
 internal sealed class ChapterChoiceManagerRow : INotifyPropertyChanged

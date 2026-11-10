@@ -61,16 +61,22 @@ public sealed partial class MainWindow
         var keep = _chapterChoiceManagerSelection;
         _chapterChoiceManagerRows.Clear();
 
-        // 谁跳到这个小节，就用那个选项的颜色 —— 一眼对上"这段是哪条分支去的"。
+        // 配色：**每个选项一个唯一色号**（不是按 A/B/C 轮流用，那样第二章的 A 会和第三章的 A 撞）。
+        // 只有"选项 → 它跳过去的小节"这一层关系共用颜色，其余都不共用。
         var accentBySection = new Dictionary<int, int>();
+        var accentByOption = new Dictionary<string, int>(StringComparer.Ordinal);
+        var nextAccent = 0;
         foreach (var flow in _chapterChoiceManagerSession.Flow.Sections)
         {
             foreach (var option in flow.Options)
             {
+                var accent = nextAccent++;
+                accentByOption[$"{option.ChoiceFunction}#{option.OptionIndex}"] = accent;
+
                 var target = option.ExplicitTargetSection ?? option.EffectiveTargetSection;
                 if (target is not null)
                 {
-                    accentBySection.TryAdd(target.Value, option.OptionIndex);
+                    accentBySection.TryAdd(target.Value, accent);
                 }
             }
         }
@@ -118,7 +124,10 @@ public sealed partial class MainWindow
                     Key = option.OptionKey,
                     Title = string.IsNullOrWhiteSpace(option.Text) ? "（没写文字）" : option.Text,
                     Subtitle = $"→ {StoryChoiceManagerService.GetOptionTargetDisplayName(_chapterChoiceManagerSession.Flow, option)}",
-                    AccentBrush = ChapterChoiceManagerPalette.Brush(option.OptionIndex),
+                    AccentBrush = ChapterChoiceManagerPalette.Brush(
+                        accentByOption.TryGetValue($"{option.ChoiceFunction}#{option.OptionIndex}", out var accentIndex)
+                            ? accentIndex
+                            : 0),
                     AccentVisibility = Visibility.Visible
                 });
             }
