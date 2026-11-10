@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace GalExcleTools.Services;
 
@@ -9,15 +10,23 @@ namespace GalExcleTools.Services;
 /// <param name="RowIndex">0 起的行号（界面显示 +1）。</param>
 /// <param name="Kinds">问题种类（可能一条里同时有几种）。</param>
 /// <param name="Original">原文。</param>
-/// <param name="Fixed">修正后的文本。</param>
+/// <param name="Fixed">修正后的文本；没有确定修法时与 <paramref name="Original"/> 相同。</param>
 internal sealed record StoryPunctuationIssue(
     int RowIndex,
     IReadOnlyList<string> Kinds,
     string Original,
     string Fixed)
 {
+    /// <summary>
+    /// 能不能自动修正。数量不配对这类问题没有唯一修法，
+    /// 只报出来让人自己看 —— 否则「一键修正」会假装修好。
+    /// </summary>
+    public bool CanFix => !string.Equals(Fixed, Original, StringComparison.Ordinal);
+
     public string DisplayText =>
-        $"第 {RowIndex + 1} 行 · {string.Join("、", Kinds)} · {Shorten(Original)}";
+        $"第 {RowIndex + 1} 行 · {string.Join("、", Kinds)}"
+        + (CanFix ? string.Empty : "（需手动）")
+        + $" · {Shorten(Original)}";
 
     private static string Shorten(string text)
         => text.Length <= 28 ? text : text[..28] + "…";
@@ -33,16 +42,22 @@ internal sealed record StoryPunctuationIssue(
 /// 所以这里做**字符级检查**，不依赖字体：字体只能让它更容易看见，改不了它错。
 ///
 /// 目前查五类：
-/// ① 引号方向反了 —— 句首先是右引号，或句尾是左引号；
-/// ② 引号数量不配对 —— 开/闭数量不等；
-/// ③ 英文引号 —— 中文台词里出现 ASCII 的 " 或 '；
+/// ① 引号方向反了 —— 同类引号按出现顺序应为「开、闭、开、闭…」，位置不对就是反了。
+///    不是只看首尾，所以 <c>他说：“你好“。</c> 这种句内的反引号也能查出来；
+/// ② 引号数量不配对 —— 开/闭数量是奇数。没有唯一修法，只报告，不自动改；
+/// ③ 英文引号 —— 中文台词里出现 ASCII 的 " 或 '（单词里的撇号除外，见 FixAsciiQuotes）；
 /// ④ 单个破折号 —— 用了 — 而不是 ——；
 /// ⑤ 半角省略号 —— 用了 ... 而不是 ……。
 /// </summary>
 internal static class StoryPunctuationCheckService
 {
-    private const string OpeningQuotes = "“‘「『";
-    private const string ClosingQuotes = "”’」』";
+    private static readonly (char Open, char Close)[] QuotePairs = new[]
+    {
+        ('“', '”'),
+        ('‘', '’'),
+        ('「', '」'),
+        ('『', '』')
+    };
 
     public static List<StoryPunctuationIssue> Scan(IReadOnlyList<string> texts)
     {
@@ -56,12 +71,16 @@ internal static class StoryPunctuationCheckService
             }
 
             var kinds = new List<string>();
-            var fixedText = FixQuotes(original, kinds);
-            fixedText = FixAsciiQuotes(fixedText, kinds);
+            // 先把 ASCII 引号换成中文引号，再统一检查方向/配对 ——
+            // 否则新换出来的引号不在检查范围内。
+            var fixedText = FixAsciiQuotes(original, kinds);
+            fixedText = FixQuotes(fixedText, kinds);
             fixedText = FixDashes(fixedText, kinds);
             fixedText = FixEllipsis(fixedText, kinds);
 
-            if (kinds.Count > 0 && !string.Equals(fixedText, original, StringComparison.Ordinal))
+            // 注意：不改文本的「不配对」也要收进来（Fixed == Original，CanFix=false），
+            // 不能再用「fixedText != original」把它们过滤掉。
+            if (kinds.Count > 0)
             {
                 issues.Add(new StoryPunctuationIssue(index, kinds, original, fixedText));
             }
@@ -79,39 +98,47 @@ internal static class StoryPunctuationCheckService
         }
     }
 
-    /// <summary>方向与配对。</summary>
+    /// <summary>
+    /// 方向与配对。
+    ///
+    /// 同类引号按出现顺序应当「开、闭、开、闭……」；不看首尾，
+    /// 所以句内的反引号也能查出来。数量为奇数时不动 ——
+    /// 可能是漏了一个，硬翻只会更乱，交给人工。
+    /// </summary>
     private static string FixQuotes(string text, List<string> kinds)
     {
         var builder = new StringBuilder(text);
-
-        // ① 方向：首字符是"右引号"就换成对应的"左引号"；末字符同理反过来。
-        if (builder.Length > 0)
+        foreach (var (open, close) in QuotePairs)
         {
-            var first = builder[0];
-            var firstIndex = ClosingQuotes.IndexOf(first);
-            if (firstIndex >= 0)
+            var positions = new List<int>();
+            for (var index = 0; index < builder.Length; index++)
             {
-                builder[0] = OpeningQuotes[firstIndex];
-                AddKind(kinds, "引号方向反了");
+                if (builder[index] == open || builder[index] == close)
+                {
+                    positions.Add(index);
+                }
             }
 
-            var last = builder[^1];
-            var lastIndex = OpeningQuotes.IndexOf(last);
-            if (lastIndex >= 0)
+            if (positions.Count == 0)
             {
-                builder[^1] = ClosingQuotes[lastIndex];
-                AddKind(kinds, "引号方向反了");
+                continue;
             }
-        }
 
-        // ② 配对：分别数双引号和单引号。
-        foreach (var (open, close) in new[] { ('“', '”'), ('‘', '’'), ('「', '」'), ('『', '』') })
-        {
-            var openCount = builder.ToString().Count(c => c == open);
-            var closeCount = builder.ToString().Count(c => c == close);
-            if (openCount != closeCount)
+            if (positions.Count % 2 != 0)
             {
                 AddKind(kinds, "引号数量不配对");
+                continue;
+            }
+
+            for (var index = 0; index < positions.Count; index++)
+            {
+                var expected = index % 2 == 0 ? open : close;
+                var position = positions[index];
+                if (builder[position] != expected)
+                {
+                    builder[position] = expected;
+                    AddKind(kinds, "引号方向反了");
+                }
             }
         }
 
@@ -129,30 +156,49 @@ internal static class StoryPunctuationCheckService
         var builder = new StringBuilder(text.Length);
         var doubleOpen = true;
         var singleOpen = true;
-        foreach (var ch in text)
+        var changed = false;
+        for (var index = 0; index < text.Length; index++)
         {
+            var ch = text[index];
             if (ch == '"')
             {
                 builder.Append(doubleOpen ? '“' : '”');
                 doubleOpen = !doubleOpen;
+                changed = true;
                 continue;
             }
 
             if (ch == '\'')
             {
+                // don't / O'Brien 里的撇号不是引号，别改成中文单引号。
+                if (index > 0 && index + 1 < text.Length &&
+                    IsAsciiLetter(text[index - 1]) && IsAsciiLetter(text[index + 1]))
+                {
+                    builder.Append(ch);
+                    continue;
+                }
+
                 builder.Append(singleOpen ? '‘' : '’');
                 singleOpen = !singleOpen;
+                changed = true;
                 continue;
             }
 
             builder.Append(ch);
         }
 
-        kinds.Add("用了英文引号");
+        if (changed)
+        {
+            AddKind(kinds, "用了英文引号");
+        }
+
         return builder.ToString();
     }
 
-    /// <summary>单个 — → ——（连着两个的不动）。</summary>
+    private static bool IsAsciiLetter(char ch)
+        => (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+
+    /// <summary>单个 — → ——（已经是成对的、或三个以上的都不动，避免越修越长）。</summary>
     private static string FixDashes(string text, List<string> kinds)
     {
         if (!text.Contains('—'))
@@ -170,41 +216,49 @@ internal static class StoryPunctuationCheckService
                 continue;
             }
 
-            // 已经在成对里的：原样搬两个，跳过。
-            if (index + 1 < text.Length && text[index + 1] == '—')
+            var runLength = 1;
+            while (index + runLength < text.Length && text[index + runLength] == '—')
             {
-                builder.Append("——");
-                index++;
-                continue;
+                runLength++;
             }
 
-            builder.Append("——");
-            changed = true;
+            if (runLength == 1)
+            {
+                builder.Append("——");
+                changed = true;
+            }
+            else
+            {
+                builder.Append('—', runLength);
+            }
+
+            index += runLength - 1;
         }
 
         if (changed)
         {
-            kinds.Add("破折号只有一个");
+            AddKind(kinds, "破折号只有一个");
         }
 
         return builder.ToString();
     }
 
-    /// <summary>... → ……</summary>
+    /// <summary>... / .. → ……（连续三个以上的中文句号也一并收掉）。</summary>
     private static string FixEllipsis(string text, List<string> kinds)
     {
-        if (!text.Contains(".."))
+        if (!text.Contains("..") && !text.Contains("。。。"))
         {
             return text;
         }
 
-        var replaced = text.Replace("...", "……").Replace("。。。", "……");
+        var replaced = Regex.Replace(text, @"\.{2,}", "……");
+        replaced = Regex.Replace(replaced, @"。{3,}", "……");
         if (string.Equals(replaced, text, StringComparison.Ordinal))
         {
             return text;
         }
 
-        kinds.Add("省略号用了半角");
+        AddKind(kinds, "省略号用了半角");
         return replaced;
     }
 }
