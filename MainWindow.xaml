@@ -2551,45 +2551,79 @@
                                     Click="ChapterChoiceManagerGroupButton_Click"
                                     ToolTipService.ToolTip="这个选项所属的选择组（几个选项共用同一个）。点一下复制。" />
 
-                                <StackPanel Spacing="4">
-                                    <TextBlock Text="在哪出现" Style="{StaticResource SectionTitleStyle}" />
-                                    <TextBlock x:Name="ChapterChoiceManagerSectionInfo" TextWrapping="Wrap" />
-                                    <TextBlock x:Name="ChapterChoiceManagerSourcePreview" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" />
+                                <TextBlock
+                                    x:Name="ChapterChoiceManagerSummaryLine"
+                                    Style="{StaticResource SubtleTextStyle}"
+                                    TextWrapping="Wrap" />
+
+                                <StackPanel x:Name="ChapterChoiceManagerIncomingPanel" Spacing="4">
+                                    <TextBlock Text="从哪来" Style="{StaticResource SectionTitleStyle}" />
+                                    <TextBlock x:Name="ChapterChoiceManagerIncomingText" TextWrapping="Wrap" />
                                 </StackPanel>
 
-                                <TextBox
-                                    x:Name="ChapterChoiceManagerOptionTextBox"
-                                    Header="选项文字"
-                                    PlaceholderText="玩家会看到这句话"
-                                    TextChanged="ChapterChoiceManagerOptionTextBox_TextChanged" />
+                                <StackPanel x:Name="ChapterChoiceManagerOptionEditor" Spacing="14">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Text="选项文字" Style="{StaticResource SectionTitleStyle}" />
+                                        <TextBox
+                                            x:Name="ChapterChoiceManagerOptionTextBox"
+                                            PlaceholderText="玩家会看到这句话"
+                                            TextChanged="ChapterChoiceManagerOptionTextBox_TextChanged" />
+                                    </StackPanel>
 
-                                <StackPanel Spacing="8">
-                                    <TextBlock Text="选了之后去" Style="{StaticResource SectionTitleStyle}" />
+                                    <StackPanel Spacing="8">
+                                        <TextBlock Text="选了之后去" Style="{StaticResource SectionTitleStyle}" />
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox
+                                                x:Name="ChapterChoiceManagerTargetComboBox"
+                                                DisplayMemberPath="DisplayName"
+                                                HorizontalAlignment="Stretch"
+                                                SelectionChanged="ChapterChoiceManagerTargetComboBox_SelectionChanged" />
+                                            <HyperlinkButton
+                                                x:Name="ChapterChoiceManagerLocateButton"
+                                                Grid.Column="1"
+                                                Content="在树里定位"
+                                                Click="ChapterChoiceManagerLocateButton_Click" />
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <TextBlock
+                                        x:Name="ChapterChoiceManagerEffectiveHint"
+                                        Style="{StaticResource SubtleTextStyle}"
+                                        TextWrapping="Wrap"
+                                        Visibility="Collapsed" />
+
+                                    <TextBlock
+                                        x:Name="ChapterChoiceManagerTargetPreview"
+                                        Style="{StaticResource SubtleTextStyle}"
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+
+                                <StackPanel x:Name="ChapterChoiceManagerSectionRoutePanel" Spacing="8" Visibility="Collapsed">
+                                    <TextBlock Text="接着走" Style="{StaticResource SectionTitleStyle}" />
                                     <Grid ColumnSpacing="12">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <ComboBox
-                                            x:Name="ChapterChoiceManagerTargetComboBox"
-                                            DisplayMemberPath="DisplayName"
-                                            HorizontalAlignment="Stretch"
-                                            SelectionChanged="ChapterChoiceManagerTargetComboBox_SelectionChanged" />
+                                        <TextBlock
+                                            x:Name="ChapterChoiceManagerSectionRouteText"
+                                            TextWrapping="Wrap"
+                                            VerticalAlignment="Center" />
                                         <HyperlinkButton
-                                            x:Name="ChapterChoiceManagerLocateButton"
+                                            x:Name="ChapterChoiceManagerSectionLocateButton"
                                             Grid.Column="1"
                                             Content="在树里定位"
-                                            Click="ChapterChoiceManagerLocateButton_Click" />
+                                            Click="ChapterChoiceManagerSectionLocateButton_Click" />
                                     </Grid>
+                                    <TextBlock
+                                        x:Name="ChapterChoiceManagerSectionPreviewText"
+                                        Style="{StaticResource SubtleTextStyle}"
+                                        TextWrapping="Wrap" />
                                 </StackPanel>
-
-                                <TextBlock
-                                    x:Name="ChapterChoiceManagerEffectiveHint"
-                                    Style="{StaticResource SubtleTextStyle}"
-                                    TextWrapping="Wrap"
-                                    Visibility="Collapsed" />
-
-                                <TextBlock x:Name="ChapterChoiceManagerTargetPreview" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" />
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>
