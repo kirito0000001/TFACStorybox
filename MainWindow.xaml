@@ -673,6 +673,47 @@
                                                 <Button Content="清空当前行数据" Height="36" HorizontalAlignment="Stretch" Command="{Binding ClearCurrentRowCommand}" />
                                             </StackPanel>
                                         </Expander>
+                                        <Expander Header="文本体检" FontSize="13" Style="{StaticResource StoryInspectorExpanderStyle}">
+                                            <StackPanel Spacing="10">
+                                                <Grid ColumnSpacing="8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Button
+                                                        Content="检查本章"
+                                                        Height="36"
+                                                        HorizontalAlignment="Stretch"
+                                                        Click="StoryPunctuationCheckButton_Click"
+                                                        ToolTipService.ToolTip="查引号方向、配对、英文引号、破折号、省略号。" />
+                                                    <Button
+                                                        x:Name="StoryPunctuationFixButton"
+                                                        Grid.Column="1"
+                                                        Content="一键修正"
+                                                        Height="36"
+                                                        HorizontalAlignment="Stretch"
+                                                        IsEnabled="False"
+                                                        Click="StoryPunctuationFixButton_Click" />
+                                                </Grid>
+                                                <TextBlock
+                                                    x:Name="StoryPunctuationSummary"
+                                                    Style="{StaticResource StoryInspectorValueStyle}"
+                                                    TextWrapping="Wrap"
+                                                    Text="还没检查。" />
+                                                <ListView
+                                                    x:Name="StoryPunctuationList"
+                                                    MaxHeight="190"
+                                                    SelectionMode="Single"
+                                                    IsItemClickEnabled="True"
+                                                    ItemClick="StoryPunctuationListItem_Click">
+                                                    <ListView.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <TextBlock Text="{Binding DisplayText}" FontSize="12" TextWrapping="Wrap" />
+                                                        </DataTemplate>
+                                                    </ListView.ItemTemplate>
+                                                </ListView>
+                                            </StackPanel>
+                                        </Expander>
                                         <!--
                                             TODO 备注：给当前这一句写个备注，列表里点一下能跳回去。
 
@@ -897,6 +938,7 @@
                                 AcceptsReturn="True"
                                 TextWrapping="Wrap"
                                 FontSize="20"
+                                FontFamily="Yu Gothic UI"
                                 MinHeight="118"
                                 Background="#66FFFFFF"
                                 BorderBrush="#50000000"
