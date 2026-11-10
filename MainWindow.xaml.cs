@@ -785,6 +785,8 @@ namespace GalExcleTools
             if (StoryTextTextBox is not null)
             {
                 StoryTextTextBox.FontSize = Math.Clamp(Settings.StoryTextFontSize, 16, 32);
+                // 字体也在这里给：和字号同一个入口，切主题/改设置都走一遍。
+                ApplyStoryTextFontFamily(StoryTextTextBox);
             }
         }
 

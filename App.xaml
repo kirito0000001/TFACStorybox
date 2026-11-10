@@ -65,33 +65,6 @@
                     <SolidColorBrush x:Key="StoryPreviewSlotBorderBrush" Color="#4DFFFFFF" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
-            <!--
-                说话人弹窗里的候选行。原来这套视觉写在 AutoSuggestBox 的 ItemTemplate 里，
-                改成弹窗后挪到这里，代码里按 key 取。
-            -->
-            <DataTemplate x:Key="StorySpeakerSuggestionTemplate">
-                <Grid Padding="8,5" ColumnSpacing="16">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Spacing="2">
-                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                        <TextBlock
-                            Text="{Binding SecondaryText}"
-                            FontSize="12"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
-                    <TextBlock
-                        Grid.Column="1"
-                        Text="{Binding UsageCount}"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        HorizontalAlignment="Right"
-                        VerticalAlignment="Center" />
-                </Grid>
-            </DataTemplate>
-
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
                 <!-- Other merged dictionaries here -->
@@ -235,6 +208,33 @@
                     <Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
                     <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                 </Style>
+            <!--
+                说话人弹窗里的候选行。原来这套视觉写在 AutoSuggestBox 的 ItemTemplate 里，
+                改成弹窗后挪到这里，代码里按 key 取。
+            -->
+            <DataTemplate x:Key="StorySpeakerSuggestionTemplate">
+                <Grid Padding="8,5" ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock
+                            Text="{Binding SecondaryText}"
+                            FontSize="12"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <TextBlock
+                        Grid.Column="1"
+                        Text="{Binding UsageCount}"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center" />
+                </Grid>
+            </DataTemplate>
+
         
             <!-- Other app resources here -->
         </ResourceDictionary>

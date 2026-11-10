@@ -906,7 +906,6 @@
                                 AcceptsReturn="True"
                                 TextWrapping="Wrap"
                                 FontSize="20"
-                                FontFamily="ms-appx:///Assets/Fonts/SarasaGothicSC-Semibold.ttf#Sarasa Gothic SC Semibold"
                                 MinHeight="118"
                                 Foreground="{ThemeResource StoryFieldTextBrush}"
                                 Background="{ThemeResource StoryFieldBackgroundBrush}"

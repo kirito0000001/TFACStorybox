@@ -11,6 +11,25 @@ public sealed partial class MainWindow
 {
     private List<StoryPunctuationIssue> _storyPunctuationIssues = [];
 
+    /// <summary>
+    /// 正文用随包的更纱黑体（Assets/Fonts 里的 ttf）。
+    ///
+    /// 为什么写在代码里而不是 XAML 的 FontFamily 属性：
+    /// XAML 里写 ms-appx 字体 URI 会让 **XamlCompiler 在编译期**去解析它，
+    /// 那条路径一旦失败只报 MSB3073、不给行号，排查成本极高（2026-11-10 撞了一次）。
+    /// 运行时设置等价，且坏字体顶多退回默认字体，不会让整个工程编译不过。
+    /// </summary>
+    internal static void ApplyStoryTextFontFamily(TextBox textBox)
+    {
+        if (textBox is null)
+        {
+            return;
+        }
+
+        textBox.FontFamily = new Microsoft.UI.Xaml.Media.FontFamily(
+            "ms-appx:///Assets/Fonts/SarasaGothicSC-Semibold.ttf#Sarasa Gothic SC Semibold");
+    }
+
     /// <summary>扫一遍本章台词，只报问题、不改内容。</summary>
     private void StoryPunctuationCheckButton_Click(object sender, RoutedEventArgs e)
     {
