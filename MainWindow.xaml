@@ -2556,12 +2556,9 @@
                                     Style="{StaticResource SubtleTextStyle}"
                                     TextWrapping="Wrap" />
 
-                                <StackPanel x:Name="ChapterChoiceManagerContextPanel" Spacing="4">
+                                <StackPanel x:Name="ChapterChoiceManagerContextPanel" Spacing="6">
                                     <TextBlock x:Name="ChapterChoiceManagerContextTitle" Text="上文" Style="{StaticResource SectionTitleStyle}" />
-                                    <TextBlock
-                                        x:Name="ChapterChoiceManagerContextText"
-                                        TextWrapping="Wrap"
-                                        LineHeight="24" />
+                                    <StackPanel x:Name="ChapterChoiceManagerContextBody" Spacing="4" />
                                 </StackPanel>
 
                                 <StackPanel x:Name="ChapterChoiceManagerOptionEditor" Spacing="14">
@@ -2605,13 +2602,11 @@
                                         TextWrapping="Wrap" />
                                 </StackPanel>
 
-                                <Button
-                                    x:Name="ChapterChoiceManagerOpenEditorButton"
-                                    HorizontalAlignment="Stretch"
-                                    Height="40"
-                                    Content="在编辑器里打开这一节"
-                                    Click="ChapterChoiceManagerOpenEditorButton_Click"
-                                    ToolTipService.ToolTip="关掉这个面板，直接跳到剧情编辑器对应的那一行。" />
+                                <controls:SettingRowButton
+                                    x:Name="ChapterChoiceManagerLocateInEditorButton"
+                                    IsReadOnly="True"
+                                    Click="ChapterChoiceManagerLocateInEditorButton_Click"
+                                    ToolTipService.ToolTip="关掉面板，跳到剧情编辑器里这一句。" />
 
                             </StackPanel>
                         </ScrollViewer>
