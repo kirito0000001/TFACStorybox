@@ -123,7 +123,7 @@ internal sealed class GiteeReleaseClient
     {
         var url = $"{Repository.ReleasesApiUrl}?per_page=100";
         var json = await GetStringAsync(url, timeoutSeconds, cancellationToken);
-        var releases = Deserialize(json, UpdateJsonContext.Default.ListGiteeReleaseDto, url);
+        var releases = Deserialize(json, UpdateKitJsonContext.Default.ListGiteeReleaseDto, url);
         return releases ?? [];
     }
 
@@ -132,7 +132,7 @@ internal sealed class GiteeReleaseClient
     {
         var url = $"{Repository.ReleasesApiUrl}/{releaseId.ToString(CultureInfo.InvariantCulture)}/attach_files?per_page=100";
         var json = await GetStringAsync(url, timeoutSeconds, cancellationToken);
-        var attachments = Deserialize(json, UpdateJsonContext.Default.ListGiteeAttachmentDto, url);
+        var attachments = Deserialize(json, UpdateKitJsonContext.Default.ListGiteeAttachmentDto, url);
         return attachments ?? [];
     }
 

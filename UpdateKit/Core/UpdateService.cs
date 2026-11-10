@@ -437,7 +437,7 @@ internal sealed class UpdateService
     {
         try
         {
-            var manifest = JsonSerializer.Deserialize(manifestJson, UpdateJsonContext.Default.ToolboxUpdateManifestDto);
+            var manifest = JsonSerializer.Deserialize(manifestJson, UpdateKitJsonContext.Default.ToolboxUpdateManifestDto);
             if (manifest is not null)
             {
                 failure = null;

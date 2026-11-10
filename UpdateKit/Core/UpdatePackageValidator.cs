@@ -157,7 +157,7 @@ internal static class UpdatePackageValidator
         ToolboxPackageManifestDto? manifest;
         try
         {
-            manifest = JsonSerializer.Deserialize(json, UpdateJsonContext.Default.ToolboxPackageManifestDto);
+            manifest = JsonSerializer.Deserialize(json, UpdateKitJsonContext.Default.ToolboxPackageManifestDto);
         }
         catch (JsonException error)
         {

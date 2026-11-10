@@ -1,4 +1,4 @@
-// <updatekit file="Core/UpdateJsonContext.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
+// <updatekit file="Core/UpdateKitJsonContext.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
@@ -25,6 +25,6 @@ namespace AxTools.UpdateKit;
 [JsonSerializable(typeof(ToolboxUpdatePartDto))]
 [JsonSerializable(typeof(List<ToolboxUpdatePartDto>))]
 [JsonSerializable(typeof(ToolboxPackageManifestDto))]
-internal sealed partial class UpdateJsonContext : JsonSerializerContext
+internal sealed partial class UpdateKitJsonContext : JsonSerializerContext
 {
 }
