@@ -37,6 +37,32 @@
             <TextBlock Style="{StaticResource UpdateKitSectionTitle}" Text="热更新" />
         </Expander.Header>
         <StackPanel Padding="18,16,18,18" Spacing="14">
+            <Grid
+                MinHeight="40"
+                ColumnSpacing="12"
+                Visibility="{Binding Settings.CanChooseSource, ElementName=UpdateSettingsPanelRoot}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="更新源" />
+                    <TextBlock
+                        Style="{StaticResource UpdateKitSubtleText}"
+                        Text="Gitee 被限流时切到 GitHub；两条源发的是同一个包。"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+                <ComboBox
+                    x:Name="UpdateSourceComboBox"
+                    Grid.Column="1"
+                    MinWidth="160"
+                    VerticalAlignment="Center"
+                    SelectedIndex="{Binding Settings.UpdateSourceIndex, ElementName=UpdateSettingsPanelRoot, Mode=OneWay}"
+                    SelectionChanged="UpdateSourceComboBox_SelectionChanged">
+                    <ComboBoxItem Content="Gitee" />
+                    <ComboBoxItem Content="GitHub" />
+                </ComboBox>
+            </Grid>
             <!--
                 2026-10-06：按用户要求精简 —— 说明只留"通道"这一句，其余行只留标题；
                 "回滚保障"（内部机制）与"上次检查"（没人看的历史）整块删掉。
@@ -134,7 +160,7 @@
                 <Button
                     x:Name="UpdateTestConnectionButton"
                     Command="{Binding Update.TestConnectionCommand, ElementName=UpdateSettingsPanelRoot}"
-                    Content="测试 Gitee 连接" />
+                    Content="测试连接" />
                 <Button
                     x:Name="UpdateOpenReleasePageButton"
                     Command="{Binding Update.OpenReleasePageCommand, ElementName=UpdateSettingsPanelRoot}"

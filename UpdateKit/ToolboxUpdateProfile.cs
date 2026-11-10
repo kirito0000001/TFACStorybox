@@ -27,6 +27,12 @@ public sealed record ToolboxUpdateProfile
     /// <summary>Gitee 仓库名。</summary>
     public required string GiteeRepository { get; init; }
 
+    /// <summary>GitHub 仓库 owner（留空 = 这个工具只有一个更新源）。</summary>
+    public string? GithubOwner { get; init; }
+
+    /// <summary>GitHub 仓库名。</summary>
+    public string? GithubName { get; init; }
+
     /// <summary>HTTP User-Agent。带上工具标识，省得发布日志里分不清是谁在拉包。</summary>
     public required string UserAgent { get; init; }
 
@@ -44,6 +50,10 @@ public sealed record ToolboxUpdateProfile
 
     /// <summary>版本覆盖文件名：同一份源码编成不同版本号的产物时靠它，读版本时优先级高于程序集元数据。</summary>
     public string VersionOverrideFileName { get; init; } = "ax-app-version.json";
+
+    /// <summary>是否支持在 Gitee / GitHub 之间切换更新源（两个坐标都配了才算）。</summary>
+    public bool SupportsGithubSource =>
+        !string.IsNullOrWhiteSpace(GithubOwner) && !string.IsNullOrWhiteSpace(GithubName);
 
     /// <summary>Gitee 仓库的 API 根。</summary>
     public string GiteeApiRoot => $"https://gitee.com/api/v5/repos/{GiteeOwner}/{GiteeRepository}";

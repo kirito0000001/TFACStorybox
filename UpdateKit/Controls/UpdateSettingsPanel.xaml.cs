@@ -62,4 +62,14 @@ public sealed partial class UpdateSettingsPanel : UserControl
 
         Settings?.SetUpdateChannelIndex(combo.SelectedIndex);
     }
+    /// <summary>切更新源：值写回宿主设置层，界面只负责显示。</summary>
+    private void UpdateSourceComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (sender is not ComboBox combo || combo.SelectedIndex < 0)
+        {
+            return;
+        }
+
+        Settings?.SetUpdateSourceIndex(combo.SelectedIndex);
+    }
 }

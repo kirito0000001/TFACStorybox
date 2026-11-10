@@ -114,13 +114,31 @@ internal static class UpdateRuntime
 /// Gitee 仓库坐标。只有一个源（用户 m00001 的要求：只留 Gitee 更新渠道），
 /// 所以这里是常量而不是设置项——设置里存 URL 只会留下「settings 里还是旧地址」的坑。
 /// </summary>
+/// <summary>更新源。两台服务器上的 Release 结构一样（tag_name / prerelease / assets），只有 API 根不同。</summary>
+public enum UpdateSource
+{
+    Gitee,
+    GitHub
+}
+
 internal sealed record GiteeRepository(string Owner, string Name)
 {
     /// <summary>本工具的更新仓库：取 profile 里配的 Gitee owner / repo。</summary>
     public static GiteeRepository Default =>
         new(UpdateKitProfile.Current.GiteeOwner, UpdateKitProfile.Current.GiteeRepository);
 
+    /// <summary>GitHub 仓库坐标（档案没配时是空串，调用方会退回 Gitee）。</summary>
+    public static GiteeRepository Github =>
+        new(UpdateKitProfile.Current.GithubOwner ?? string.Empty, UpdateKitProfile.Current.GithubName ?? string.Empty);
+
     public string ApiRoot => $"https://gitee.com/api/v5/repos/{Owner}/{Name}";
+
+    /// <summary>GitHub 的 API 根（同一个 Release JSON 形状，只有前缀不同）。</summary>
+    public string GithubApiRoot => $"https://api.github.com/repos/{Owner}/{Name}";
+
+    /// <summary>按源取 API 根。</summary>
+    public string ApiRootFor(UpdateSource source) =>
+        source == UpdateSource.GitHub ? GithubApiRoot : ApiRoot;
 
     /// <summary>Release 列表。<c>?per_page=100</c> 由调用方拼（必须带，见设计 §4.3）。</summary>
     public string ReleasesApiUrl => $"{ApiRoot}/releases";

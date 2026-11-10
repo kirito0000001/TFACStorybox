@@ -1,6 +1,7 @@
 // <updatekit file="Core/GiteeReleaseClient.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Globalization;
 using System.IO;
 using System.Net.Http;
@@ -103,14 +104,24 @@ internal sealed class GiteeReleaseClient
     public GiteeReleaseClient(
         GiteeRepository? repository = null,
         string? accessToken = null,
-        HttpMessageHandler? handler = null)
+        HttpMessageHandler? handler = null,
+        UpdateSource source = UpdateSource.Gitee)
     {
-        Repository = repository ?? GiteeRepository.Default;
+        Source = source;
+        Repository = repository ?? (source == UpdateSource.GitHub ? GiteeRepository.Github : GiteeRepository.Default);
         _accessToken = string.IsNullOrWhiteSpace(accessToken) ? null : accessToken;
         _httpClient = handler is null ? SharedHttpClient : CreateHttpClient(handler);
     }
 
     public GiteeRepository Repository { get; }
+
+    /// <summary>这一份客户端打的是哪个源。</summary>
+    public UpdateSource Source { get; }
+
+    /// <summary>按源算的 Release 列表地址。</summary>
+    public string ReleasesUrl => $"{Repository.ApiRootFor(Source)}/releases";
+
+    private IReadOnlyList<GiteeReleaseDto> _lastReleases = [];
 
     /// <summary>
     /// 上一次响应里的剩余配额。Gitee 在限流响应里**不带**这个头，所以它可能是 null——
@@ -121,16 +132,24 @@ internal sealed class GiteeReleaseClient
     /// <summary>Release 列表（设计 §7.1 第一步）。<c>per_page=100</c> 必须带，否则拿不到第二页。</summary>
     public async Task<IReadOnlyList<GiteeReleaseDto>> ListReleasesAsync(int timeoutSeconds, CancellationToken cancellationToken)
     {
-        var url = $"{Repository.ReleasesApiUrl}?per_page=100";
+        var url = $"{ReleasesUrl}?per_page=100";
         var json = await GetStringAsync(url, timeoutSeconds, cancellationToken);
         var releases = Deserialize(json, UpdateKitJsonContext.Default.ListGiteeReleaseDto, url);
-        return releases ?? [];
+        _lastReleases = releases ?? [];
+        return _lastReleases;
     }
 
     /// <summary>Release 附件列表（设计 §7.1：更新包一律走 attach_files，不用 <c>assets</c> 里的源码归档）。</summary>
     public async Task<IReadOnlyList<GiteeAttachmentDto>> ListAttachmentsAsync(long releaseId, int timeoutSeconds, CancellationToken cancellationToken)
     {
-        var url = $"{Repository.ReleasesApiUrl}/{releaseId.ToString(CultureInfo.InvariantCulture)}/attach_files?per_page=100";
+        if (Source == UpdateSource.GitHub)
+        {
+            // GitHub 的附件（assets）就在 Release 对象里，不用再发一次请求。
+            var cached = _lastReleases.FirstOrDefault(item => item.Id == releaseId);
+            return cached?.Assets is { } assets ? assets : [];
+        }
+
+        var url = $"{ReleasesUrl}/{releaseId.ToString(CultureInfo.InvariantCulture)}/attach_files?per_page=100";
         var json = await GetStringAsync(url, timeoutSeconds, cancellationToken);
         var attachments = Deserialize(json, UpdateKitJsonContext.Default.ListGiteeAttachmentDto, url);
         return attachments ?? [];

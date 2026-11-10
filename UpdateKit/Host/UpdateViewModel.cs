@@ -19,6 +19,9 @@ public sealed class UpdateViewModel : ObservableObject
     private IUpdateHost? _host;
     private readonly Func<DateTimeOffset> _clock;
     private readonly UpdateLaunchService? _launchService;
+    private readonly UpdateService? _serviceOverride;
+    private UpdateService? _service;
+    private UpdateSource _serviceSource = UpdateSource.Gitee;
 
     private UpdatePhase _phase = UpdatePhase.Idle;
     private string _statusText = string.Empty;
@@ -36,7 +39,7 @@ public sealed class UpdateViewModel : ObservableObject
         UpdateLaunchService? launchService = null)
     {
         _settings = settings;
-        Service = service ?? new UpdateService();
+        _serviceOverride = service;
         _host = host;
         _clock = clock ?? (() => DateTimeOffset.Now);
         _launchService = launchService;
@@ -59,7 +62,27 @@ public sealed class UpdateViewModel : ObservableObject
     }
 
     /// <summary>检查/下载的编排器（M3 起下载也走它）。</summary>
-    internal UpdateService Service { get; }
+    /// <summary>
+    /// 编排器。**按当前更新源惰性重建**：切了 Gitee / GitHub 之后必须换一个客户端，
+    /// 否则会拿着旧源的 API 根去查新源（表现是 404，很难看出是这里的问题）。
+    /// 测试注入的实例优先，且不参与重建。
+    /// </summary>
+    private static string SourceName(UpdateSource source) => source == UpdateSource.GitHub ? "GitHub" : "Gitee";
+
+    internal UpdateService Service
+    {
+        get
+        {
+            if (_serviceOverride is not null) { return _serviceOverride; }
+            var source = _settings.UpdateSource;
+            if (_service is null || _serviceSource != source)
+            {
+                _serviceSource = source;
+                _service = new UpdateService(source: source);
+            }
+            return _service;
+        }
+    }
 
     /// <summary>本机版本（读程序集，四级回退；见设计 §11.4）。</summary>
     public string CurrentVersionText { get; }
@@ -182,10 +205,10 @@ public sealed class UpdateViewModel : ObservableObject
 
         Phase = UpdatePhase.Checking;
         StatusText = "正在测试 Gitee 连接…";
-        DetailText = $"仓库 {Service.Repository}，超时 {timeoutSeconds} 秒。";
+        DetailText = $"仓库 {Service.Repository}（{SourceName(Service.Source)}），超时 {timeoutSeconds} 秒。";
 
         // ★ 同 RunCheckAsync：先开进度框（它会新建取消令牌源）再取令牌。
-        host?.ShowGlobalProgress("测试 Gitee 连接", $"正在访问 {Service.Repository}…");
+        host?.ShowGlobalProgress("测试连接", $"正在访问 {Service.Repository}…");
 
         using var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(
             commandToken,
@@ -257,7 +280,7 @@ public sealed class UpdateViewModel : ObservableObject
         // ★ 顺序不能反：`ShowGlobalProgress` 会**新建**取消令牌源，所以必须先开进度框、再取令牌。
         //   先取的话拿到的是「上一次已经结束的操作」留下的令牌（没有就是 None），
         //   进度条上的 ✕ 点了等于没点 —— 检查和下载都会cancel不掉（2026-10-06 修）。
-        host?.ShowGlobalProgress("检查更新", $"正在查询 Gitee（{channel} 通道）…");
+        host?.ShowGlobalProgress("检查更新", $"正在查询 {SourceName(Service.Source)}（{channel} 通道）…");
 
         using var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(
             commandToken,

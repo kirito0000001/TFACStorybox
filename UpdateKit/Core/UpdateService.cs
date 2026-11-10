@@ -39,15 +39,19 @@ internal sealed class UpdateService
     public UpdateService(
         GiteeReleaseClient? client = null,
         string? toolboxStableKey = null,
-        UpdateCacheStore? cacheStore = null)
+        UpdateCacheStore? cacheStore = null,
+        UpdateSource source = UpdateSource.Gitee)
     {
-        _client = client ?? new GiteeReleaseClient();
+        _client = client ?? new GiteeReleaseClient(source: source);
         _toolboxStableKey = string.IsNullOrWhiteSpace(toolboxStableKey) ? ToolboxStableKey : toolboxStableKey;
         _cacheStore = cacheStore ?? new UpdateCacheStore();
         _downloader = new UpdateDownloader(_client, _cacheStore);
     }
 
     public GiteeRepository Repository => _client.Repository;
+
+    /// <summary>这一份服务打的是哪个更新源。</summary>
+    public UpdateSource Source => _client.Source;
 
     /// <summary>
     /// 本次实际使用的清单标识（默认就是 <see cref="ToolboxStableKey"/>，联调/测试可能被覆盖）。

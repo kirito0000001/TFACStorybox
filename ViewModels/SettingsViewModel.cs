@@ -306,6 +306,22 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     /// 按界面下标切换通道（<see cref="IUpdateSettings"/> 要的）。ComboBox 只负责显示，
     /// 真正的值仍写进 <see cref="UpdateChannel"/> → 落盘，跟别的设置一条路。
     /// </summary>
+    // ── UpdateKit.IUpdateSettings：更新源 ────────────────────────────────
+    // 档案里没配 GitHub 坐标时 CanChooseSource 为 false，界面上那一行不显示。
+    private UpdateSource _updateSource = UpdateSource.Gitee;
+
+    UpdateSource IUpdateSettings.UpdateSource
+    {
+        get => _updateSource;
+        set => _updateSource = value;
+    }
+
+    public int UpdateSourceIndex => _updateSource == UpdateSource.GitHub ? 1 : 0;
+
+    public bool CanChooseSource => UpdateKitProfile.Current.SupportsGithubSource;
+
+    public void SetUpdateSourceIndex(int index) =>
+        _updateSource = index == 1 ? UpdateSource.GitHub : UpdateSource.Gitee;
     public void SetUpdateChannelIndex(int index) =>
         UpdateChannel = index == 1 ? UpdateChannel.Beta : UpdateChannel.Stable;
 

@@ -1,4 +1,4 @@
-// <updatekit file="IUpdateSettings.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
+// <updatekit file="IUpdateSettings.cs" kit="1.1.0" origin="AxTools\Tools\UpdateKit" />
 using System;
 
 namespace AxTools.UpdateKit;
@@ -10,11 +10,27 @@ namespace AxTools.UpdateKit;
 /// 各工具的设置页照旧用自己的 SettingsViewModel，只要 <c>class SettingsViewModel : ..., IUpdateSettings</c>
 /// 并且这些属性的读写语义与原来一致，组件就完全不用知道它是谁。
 ///
-/// 成员是照着剧情工具箱原来的 <c>SettingsViewModel</c> 精确对齐的（六个读、两个写）：
-/// 多一个都没有，所以接一个新工具也就是让它实现这八个成员。
+/// 成员是照着剧情工具箱原来的 <c>SettingsViewModel</c> 精确对齐的，后来加了四个与"更新源"有关的：
+/// Gitee 被限流时切到 GitHub 这条回退通道原先只有 AX 与幻杀卡牌自己有，现在收进组件。
+/// 接一个新工具 = 让它实现这些成员。
 /// </summary>
 public interface IUpdateSettings
 {
+    /// <summary>
+    /// 更新源（Gitee / GitHub）。只有档案里两个坐标都配了才允许切换；
+    /// 否则界面那一行不显示，值恒为 <see cref="UpdateSource.Gitee"/>。
+    /// </summary>
+    UpdateSource UpdateSource { get; set; }
+
+    /// <summary>更新源在界面上的下标：0 = Gitee，1 = GitHub。</summary>
+    int UpdateSourceIndex { get; }
+
+    /// <summary>这个工具是否允许切源（档案里配了 GitHub 坐标才为 true）。</summary>
+    bool CanChooseSource { get; }
+
+    /// <summary>按界面下标切换更新源。</summary>
+    void SetUpdateSourceIndex(int index);
+
     /// <summary>更新通道（正式版 / 测试版）。</summary>
     UpdateChannel UpdateChannel { get; set; }
 
