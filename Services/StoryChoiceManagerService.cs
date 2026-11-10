@@ -144,6 +144,14 @@ internal sealed class StoryChoiceManagerService
             : GetSectionDisplayName(flow, target);
     }
 
+    /// <summary>
+    /// 选项自己的函数名：<c>{组}_Result{N}</c>（N 从 1 起）。
+    /// 与 Unreal 里 UI_Story 的 Choice Spawn 节点一致 —— 例如
+    /// <c>M2-04-Choice2</c> 的两个按钮分别挂 <c>M2-04-Choice2_Result1</c> / <c>_Result2</c>。
+    /// </summary>
+    public static string GetOptionFunctionName(string choiceFunction, int optionIndex)
+        => $"{choiceFunction}_Result{optionIndex + 1}";
+
     private static int GetChoiceNumber(string choiceFunction)
     {
         var match = Regex.Match(choiceFunction, @"-Choice(?<index>\d+)$", RegexOptions.IgnoreCase);

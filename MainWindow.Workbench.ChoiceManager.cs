@@ -152,6 +152,7 @@ public sealed partial class MainWindow
                 ChapterChoiceManagerCodeButton.Label = "代号";
                 ChapterChoiceManagerCodeButton.Value = "—";
                 ChapterChoiceManagerCodeButton.IsReadOnly = true;
+                ChapterChoiceManagerGroupButton.Visibility = Visibility.Collapsed;
                 ChapterChoiceManagerSectionInfo.Text = string.Empty;
                 ChapterChoiceManagerSourcePreview.Text = string.Empty;
                 ChapterChoiceManagerOptionTextBox.IsEnabled = false;
@@ -169,8 +170,13 @@ public sealed partial class MainWindow
             {
                 ChapterChoiceManagerDetailTitle.Text = $"选项 {option.OptionKey}";
                 ChapterChoiceManagerCodeButton.Label = "代号";
-                ChapterChoiceManagerCodeButton.Value = option.ChoiceFunction;
+                ChapterChoiceManagerCodeButton.Value =
+                    StoryChoiceManagerService.GetOptionFunctionName(option.ChoiceFunction, option.OptionIndex);
                 ChapterChoiceManagerCodeButton.IsReadOnly = false;
+                ChapterChoiceManagerGroupButton.Label = "选择组";
+                ChapterChoiceManagerGroupButton.Value = option.ChoiceFunction;
+                ChapterChoiceManagerGroupButton.IsReadOnly = false;
+                ChapterChoiceManagerGroupButton.Visibility = Visibility.Visible;
                 ChapterChoiceManagerOptionTextBox.IsEnabled = true;
                 ChapterChoiceManagerTargetComboBox.IsEnabled = true;
                 ChapterChoiceManagerLocateButton.IsEnabled = option.ExplicitTargetSection is not null;
@@ -182,6 +188,7 @@ public sealed partial class MainWindow
 
             var flow = row.Section;
             ChapterChoiceManagerDetailTitle.Text = row.Title;
+            ChapterChoiceManagerGroupButton.Visibility = Visibility.Collapsed;
             ChapterChoiceManagerCodeButton.Label = "结构";
             ChapterChoiceManagerCodeButton.Value = GetChapterChoiceManagerStructureSummary(flow);
             ChapterChoiceManagerCodeButton.IsReadOnly = true;
@@ -297,8 +304,21 @@ public sealed partial class MainWindow
             return;
         }
 
+        var code = StoryChoiceManagerService.GetOptionFunctionName(option.ChoiceFunction, option.OptionIndex);
+        CopyTextToClipboard(code, flush: true);
+        ShowFloatingTip(InfoBarSeverity.Success, "代号已复制", code);
+    }
+
+    /// <summary>复制"选择组"代号：改跳转规则或排查同步时要拿它去对。</summary>
+    private void ChapterChoiceManagerGroupButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (ChapterChoiceManagerTree.SelectedItem is not ChapterChoiceManagerRow { Option: { } option })
+        {
+            return;
+        }
+
         CopyTextToClipboard(option.ChoiceFunction, flush: true);
-        ShowFloatingTip(InfoBarSeverity.Success, "代号已复制", option.ChoiceFunction);
+        ShowFloatingTip(InfoBarSeverity.Success, "选择组已复制", option.ChoiceFunction);
     }
 
     /// <summary>把树滚到"这一节会走到的那个小节"，省得在一长串名字里找。</summary>

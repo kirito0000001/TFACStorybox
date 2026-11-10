@@ -2543,7 +2543,13 @@
                                     x:Name="ChapterChoiceManagerCodeButton"
                                     IsReadOnly="True"
                                     Click="ChapterChoiceManagerCodeButton_Click"
-                                    ToolTipService.ToolTip="点一下复制代号，贴到剧情函数或别的章节里用。" />
+                                    ToolTipService.ToolTip="选项自己在 Unreal 里挂的函数名（…_Result1）。点一下复制。" />
+                                <controls:SettingRowButton
+                                    x:Name="ChapterChoiceManagerGroupButton"
+                                    Visibility="Collapsed"
+                                    IsReadOnly="True"
+                                    Click="ChapterChoiceManagerGroupButton_Click"
+                                    ToolTipService.ToolTip="这个选项所属的选择组（几个选项共用同一个）。点一下复制。" />
 
                                 <StackPanel Spacing="4">
                                     <TextBlock Text="在哪出现" Style="{StaticResource SectionTitleStyle}" />
