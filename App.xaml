@@ -21,6 +21,22 @@
                     <SolidColorBrush x:Key="LogErrorForegroundBrush" Color="#FFA61B1B" />
                     <SolidColorBrush x:Key="LogErrorBackgroundBrush" Color="#FFFDE2E2" />
                     <SolidColorBrush x:Key="LogErrorBorderBrush" Color="#FFB42318" />
+
+                    <!--
+                        剧情编辑器的底部条：压在立绘/背景图上，所以是半透明的。
+                        夜间模式用另一套深色值 —— 之前这里全是写死的白色，
+                        切到深色主题后底下的输入框还是白的、字还是黑的，直接糊成一片。
+                    -->
+                    <SolidColorBrush x:Key="StoryBarBackgroundBrush" Color="#99FFFFFF" />
+                    <SolidColorBrush x:Key="StoryBarBorderBrush" Color="#40FFFFFF" />
+                    <SolidColorBrush x:Key="StoryFieldBackgroundBrush" Color="#66FFFFFF" />
+                    <SolidColorBrush x:Key="StoryFieldBorderBrush" Color="#50000000" />
+                    <SolidColorBrush x:Key="StoryFieldTextBrush" Color="#FF202020" />
+                    <SolidColorBrush x:Key="StoryButtonBackgroundBrush" Color="#B8FFFFFF" />
+                    <SolidColorBrush x:Key="StoryButtonBorderBrush" Color="#55FFFFFF" />
+                    <SolidColorBrush x:Key="StoryPlaceholderTextBrush" Color="#555555" />
+                    <SolidColorBrush x:Key="StoryPreviewSlotBackgroundBrush" Color="#22FFFFFF" />
+                    <SolidColorBrush x:Key="StoryPreviewSlotBorderBrush" Color="#66FFFFFF" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="LogDefaultForegroundBrush" Color="#FFE1E1E1" />
@@ -35,6 +51,18 @@
                     <SolidColorBrush x:Key="LogErrorForegroundBrush" Color="#FFFF4500" />
                     <SolidColorBrush x:Key="LogErrorBackgroundBrush" Color="#34821818" />
                     <SolidColorBrush x:Key="LogErrorBorderBrush" Color="#96E65046" />
+
+                    <!-- 深色主题：同样透明，但换成深底 + 浅字 -->
+                    <SolidColorBrush x:Key="StoryBarBackgroundBrush" Color="#CC1C1C1C" />
+                    <SolidColorBrush x:Key="StoryBarBorderBrush" Color="#33FFFFFF" />
+                    <SolidColorBrush x:Key="StoryFieldBackgroundBrush" Color="#33FFFFFF" />
+                    <SolidColorBrush x:Key="StoryFieldBorderBrush" Color="#59FFFFFF" />
+                    <SolidColorBrush x:Key="StoryFieldTextBrush" Color="#FFF2F2F2" />
+                    <SolidColorBrush x:Key="StoryButtonBackgroundBrush" Color="#3DFFFFFF" />
+                    <SolidColorBrush x:Key="StoryButtonBorderBrush" Color="#4DFFFFFF" />
+                    <SolidColorBrush x:Key="StoryPlaceholderTextBrush" Color="#AAAAAA" />
+                    <SolidColorBrush x:Key="StoryPreviewSlotBackgroundBrush" Color="#26FFFFFF" />
+                    <SolidColorBrush x:Key="StoryPreviewSlotBorderBrush" Color="#4DFFFFFF" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
             <ResourceDictionary.MergedDictionaries>
@@ -140,8 +168,9 @@
                     <Setter Property="MinWidth" Value="0" />
                     <Setter Property="Padding" Value="8,4" />
                     <Setter Property="FontSize" Value="13" />
-                    <Setter Property="Background" Value="#B8FFFFFF" />
-                    <Setter Property="BorderBrush" Value="#55FFFFFF" />
+                    <Setter Property="Background" Value="{ThemeResource StoryButtonBackgroundBrush}" />
+                    <Setter Property="BorderBrush" Value="{ThemeResource StoryButtonBorderBrush}" />
+                    <Setter Property="Foreground" Value="{ThemeResource StoryFieldTextBrush}" />
                     <Setter Property="CornerRadius" Value="6" />
                     <Setter Property="HorizontalAlignment" Value="Stretch" />
                 </Style>

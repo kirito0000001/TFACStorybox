@@ -868,8 +868,8 @@
                     <Border
                         Grid.Row="1"
                         Height="220"
-                        Background="#99FFFFFF"
-                        BorderBrush="#40FFFFFF"
+                        Background="{ThemeResource StoryBarBackgroundBrush}"
+                        BorderBrush="{ThemeResource StoryBarBorderBrush}"
                         BorderThickness="0,1,0,0">
                         <Grid Padding="18" ColumnSpacing="16">
                             <Grid.ColumnDefinitions>
@@ -884,8 +884,9 @@
                                      HorizontalAlignment="Center"
                                      PlaceholderText="输入或选择说话人"
                                      TextMemberPath="Value"
-                                     Background="#66FFFFFF"
-                                     BorderBrush="#50000000"
+                                     Foreground="{ThemeResource StoryFieldTextBrush}"
+                                     Background="{ThemeResource StoryFieldBackgroundBrush}"
+                                     BorderBrush="{ThemeResource StoryFieldBorderBrush}"
                                      Text="{Binding SpeakerText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                      TextChanged="StorySpeakerTextBox_TextChanged"
                                      SuggestionChosen="StorySpeakerTextBox_SuggestionChosen"
@@ -920,13 +921,13 @@
                                     x:Name="StorySpeakerPreviewSlot"
                                     Width="190"
                                     Height="124"
-                                    Background="#22FFFFFF"
-                                    BorderBrush="#66FFFFFF"
+                                    Background="{ThemeResource StoryPreviewSlotBackgroundBrush}"
+                                    BorderBrush="{ThemeResource StoryPreviewSlotBorderBrush}"
                                     BorderThickness="1"
                                     CornerRadius="6">
                                     <TextBlock
                                         Text="说话人立绘"
-                                        Foreground="#555555"
+                                        Foreground="{ThemeResource StoryPlaceholderTextBrush}"
                                         HorizontalAlignment="Center"
                                         VerticalAlignment="Center" />
                                 </Border>
@@ -940,8 +941,9 @@
                                 FontSize="20"
                                 FontFamily="ms-appx:///Assets/Fonts/SarasaGothicSC-Semibold.ttf#Sarasa Gothic SC Semibold"
                                 MinHeight="118"
-                                Background="#66FFFFFF"
-                                BorderBrush="#50000000"
+                                Foreground="{ThemeResource StoryFieldTextBrush}"
+                                Background="{ThemeResource StoryFieldBackgroundBrush}"
+                                BorderBrush="{ThemeResource StoryFieldBorderBrush}"
                                 Text="{Binding StoryText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                 TextChanged="StoryTextTextBox_TextChanged"
                                 BeforeTextChanging="StoryTextEditor_BeforeTextChanging"
@@ -949,14 +951,15 @@
                                 LostFocus="StoryTextEditor_LostFocus" />
                             <StackPanel Grid.Column="2" Spacing="10" VerticalAlignment="Bottom">
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6">
-                                    <TextBlock Text="第" Foreground="#202020" FontSize="16" VerticalAlignment="Center" />
+                                    <TextBlock Text="第" Foreground="{ThemeResource StoryFieldTextBrush}" FontSize="16" VerticalAlignment="Center" />
                                     <TextBox
                                         x:Name="StoryRowIndexTextBox"
                                         Width="64"
                                         MinHeight="34"
                                         FontSize="16"
-                                        Background="#B8FFFFFF"
-                                        BorderBrush="#55FFFFFF"
+                                        Foreground="{ThemeResource StoryFieldTextBrush}"
+                                        Background="{ThemeResource StoryButtonBackgroundBrush}"
+                                        BorderBrush="{ThemeResource StoryButtonBorderBrush}"
                                         TextAlignment="Center"
                                         Text="{Binding RowIndexText, Mode=OneWay}"
                                         InputScope="Number"
@@ -965,7 +968,7 @@
                                     <TextBlock
                                         x:Name="StoryRowTotalText"
                                         Text="{Binding RowTotalText, Mode=OneWay}"
-                                        Foreground="#202020"
+                                        Foreground="{ThemeResource StoryFieldTextBrush}"
                                         FontSize="16"
                                         VerticalAlignment="Center" />
                                 </StackPanel>
@@ -974,13 +977,14 @@
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="小节" VerticalAlignment="Center" />
+                                    <TextBlock Text="小节" Foreground="{ThemeResource StoryFieldTextBrush}" VerticalAlignment="Center" />
                                     <ComboBox
                                         x:Name="StorySectionComboBox"
                                         Grid.Column="1"
                                         MinWidth="120"
-                                        Background="#B8FFFFFF"
-                                        BorderBrush="#55FFFFFF"
+                                        Foreground="{ThemeResource StoryFieldTextBrush}"
+                                        Background="{ThemeResource StoryButtonBackgroundBrush}"
+                                        BorderBrush="{ThemeResource StoryButtonBorderBrush}"
                                         SelectionChanged="StorySectionComboBox_SelectionChanged" />
                                 </Grid>
                                 <StackPanel Spacing="8">
