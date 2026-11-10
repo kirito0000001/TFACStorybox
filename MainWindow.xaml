@@ -2556,9 +2556,12 @@
                                     Style="{StaticResource SubtleTextStyle}"
                                     TextWrapping="Wrap" />
 
-                                <StackPanel x:Name="ChapterChoiceManagerIncomingPanel" Spacing="4">
-                                    <TextBlock Text="从哪来" Style="{StaticResource SectionTitleStyle}" />
-                                    <TextBlock x:Name="ChapterChoiceManagerIncomingText" TextWrapping="Wrap" />
+                                <StackPanel x:Name="ChapterChoiceManagerContextPanel" Spacing="4">
+                                    <TextBlock x:Name="ChapterChoiceManagerContextTitle" Text="上文" Style="{StaticResource SectionTitleStyle}" />
+                                    <TextBlock
+                                        x:Name="ChapterChoiceManagerContextText"
+                                        TextWrapping="Wrap"
+                                        LineHeight="24" />
                                 </StackPanel>
 
                                 <StackPanel x:Name="ChapterChoiceManagerOptionEditor" Spacing="14">
@@ -2602,28 +2605,14 @@
                                         TextWrapping="Wrap" />
                                 </StackPanel>
 
-                                <StackPanel x:Name="ChapterChoiceManagerSectionRoutePanel" Spacing="8" Visibility="Collapsed">
-                                    <TextBlock Text="接着走" Style="{StaticResource SectionTitleStyle}" />
-                                    <Grid ColumnSpacing="12">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock
-                                            x:Name="ChapterChoiceManagerSectionRouteText"
-                                            TextWrapping="Wrap"
-                                            VerticalAlignment="Center" />
-                                        <HyperlinkButton
-                                            x:Name="ChapterChoiceManagerSectionLocateButton"
-                                            Grid.Column="1"
-                                            Content="在树里定位"
-                                            Click="ChapterChoiceManagerSectionLocateButton_Click" />
-                                    </Grid>
-                                    <TextBlock
-                                        x:Name="ChapterChoiceManagerSectionPreviewText"
-                                        Style="{StaticResource SubtleTextStyle}"
-                                        TextWrapping="Wrap" />
-                                </StackPanel>
+                                <Button
+                                    x:Name="ChapterChoiceManagerOpenEditorButton"
+                                    HorizontalAlignment="Stretch"
+                                    Height="40"
+                                    Content="在编辑器里打开这一节"
+                                    Click="ChapterChoiceManagerOpenEditorButton_Click"
+                                    ToolTipService.ToolTip="关掉这个面板，直接跳到剧情编辑器对应的那一行。" />
+
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>

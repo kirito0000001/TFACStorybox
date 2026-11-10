@@ -165,6 +165,10 @@ public sealed partial class MainWindow
     /// 右栏按选中对象分三种形态：选项 / 选项组 / 分支小节。
     /// 之前是一套模板硬套三种，于是选了小节还会看到被禁用的"选项文字"输入框。
     /// </summary>
+    /// <summary>
+    /// 右栏三套视图：选项 / 选项组 / 分支小节。
+    /// 共同点：都要给出"这段在说什么"的上文，否则只看选项文字根本判断不了它在选什么。
+    /// </summary>
     private void RefreshChapterChoiceManagerDetail()
     {
         _isUpdatingChapterChoiceManager = true;
@@ -174,16 +178,16 @@ public sealed partial class MainWindow
             {
                 ChapterChoiceManagerDetailTitle.Text = "未选择";
                 ChapterChoiceManagerSummaryLine.Text = string.Empty;
-                ChapterChoiceManagerIncomingText.Text = string.Empty;
-                ChapterChoiceManagerIncomingPanel.Visibility = Visibility.Collapsed;
+                ChapterChoiceManagerContextTitle.Text = "上文";
+                ChapterChoiceManagerContextText.Text = string.Empty;
                 ChapterChoiceManagerCodeButton.Visibility = Visibility.Collapsed;
                 ChapterChoiceManagerGroupButton.Visibility = Visibility.Collapsed;
                 ChapterChoiceManagerOptionEditor.Visibility = Visibility.Collapsed;
-                ChapterChoiceManagerSectionRoutePanel.Visibility = Visibility.Collapsed;
+                ChapterChoiceManagerOpenEditorButton.IsEnabled = false;
                 return;
             }
 
-            ChapterChoiceManagerIncomingText.Text = BuildChapterChoiceManagerIncomingText(row.Section.Section);
+            ChapterChoiceManagerOpenEditorButton.IsEnabled = true;
 
             if (row.Option is { } option)
             {
@@ -203,8 +207,6 @@ public sealed partial class MainWindow
     {
         ChapterChoiceManagerDetailTitle.Text = $"选项 {option.OptionKey}";
         ChapterChoiceManagerSummaryLine.Text = $"在 「{row.Title}」 里";
-        // 选项是"起点"，没有"从哪来"；它属于哪一组上面已经写了。
-        ChapterChoiceManagerIncomingPanel.Visibility = Visibility.Collapsed;
 
         ChapterChoiceManagerCodeButton.Visibility = Visibility.Visible;
         ChapterChoiceManagerCodeButton.Label = "代号";
@@ -217,9 +219,11 @@ public sealed partial class MainWindow
         ChapterChoiceManagerGroupButton.Value = option.ChoiceFunction;
         ChapterChoiceManagerGroupButton.IsReadOnly = false;
 
-        ChapterChoiceManagerOptionEditor.Visibility = Visibility.Visible;
-        ChapterChoiceManagerSectionRoutePanel.Visibility = Visibility.Collapsed;
+        // 选项是在"本节的最后两句"之后弹出来的 —— 这两句决定玩家此刻在选什么。
+        ChapterChoiceManagerContextTitle.Text = "选项出现在这两句之后";
+        ChapterChoiceManagerContextText.Text = BuildChapterChoiceManagerTailLines(row.Section.Section);
 
+        ChapterChoiceManagerOptionEditor.Visibility = Visibility.Visible;
         ChapterChoiceManagerOptionTextBox.Text = option.Text;
         SelectChapterChoiceManagerTarget(option.ExplicitTargetSection);
         ChapterChoiceManagerLocateButton.IsEnabled = option.ExplicitTargetSection is not null;
@@ -229,62 +233,98 @@ public sealed partial class MainWindow
     private void ShowChapterChoiceManagerSectionDetail(ChapterChoiceManagerRow row)
     {
         var flow = row.Section;
+        var dialogueCount = GetChapterChoiceManagerDialogueLines(flow.Section).Count;
+
         ChapterChoiceManagerDetailTitle.Text = row.Title;
-        ChapterChoiceManagerIncomingPanel.Visibility = Visibility.Visible;
         ChapterChoiceManagerSummaryLine.Text = flow.Options.Count > 0
-            ? $"{flow.Options.Count} 个选项 · 本节 {CountChapterChoiceManagerDialogueRows(flow.Section)} 行台词"
-            : $"本节 {CountChapterChoiceManagerDialogueRows(flow.Section)} 行台词";
+            ? $"{flow.Options.Count} 个选项 · 本节 {dialogueCount} 行台词"
+            : $"本节 {dialogueCount} 行台词";
 
-        // 小节没有"自己的代号"，那两行只在选项上看得到。
+        // 选项组有"选择组"代号可复制（几个选项共用）；分支小节没有自己的代号。
+        var choiceFunction = flow.Options.FirstOrDefault()?.ChoiceFunction;
         ChapterChoiceManagerCodeButton.Visibility = Visibility.Collapsed;
-        ChapterChoiceManagerGroupButton.Visibility = Visibility.Collapsed;
-
-        ChapterChoiceManagerOptionEditor.Visibility = Visibility.Collapsed;
-        ChapterChoiceManagerSectionRoutePanel.Visibility = Visibility.Visible;
-
-        var target = flow.DefaultTargetSection;
-        ChapterChoiceManagerSectionRouteText.Text = target is null
-            ? flow.Kind == StoryBranchSectionKind.Custom ? "保留 Unreal 手工设置" : "本章结束"
-            : GetChapterChoiceManagerStructureWithSection(target.Value);
-        ChapterChoiceManagerSectionLocateButton.IsEnabled = target is not null;
-
-        var preview = GetChapterChoiceManagerTargetPreview(target);
-        ChapterChoiceManagerSectionPreviewText.Text = string.IsNullOrWhiteSpace(preview)
-            ? string.Empty
-            : $"落地第一句：{preview}";
-    }
-
-    /// <summary>"从哪来"：谁跳到这一节。没人的话说清楚是章节开头还是孤立。</summary>
-    private string BuildChapterChoiceManagerIncomingText(int section)
-    {
-        if (!_chapterChoiceManagerIncoming.TryGetValue(section, out var list) || list.Count == 0)
+        if (!string.IsNullOrWhiteSpace(choiceFunction))
         {
-            var isFirst = _chapterChoiceManagerSession?.Flow.Sections.FirstOrDefault()?.Section == section;
-            return isFirst ? "章节开头" : "没有选项跳到这里";
+            ChapterChoiceManagerGroupButton.Visibility = Visibility.Visible;
+            ChapterChoiceManagerGroupButton.Label = "选择组";
+            ChapterChoiceManagerGroupButton.Value = choiceFunction;
+            ChapterChoiceManagerGroupButton.IsReadOnly = false;
+        }
+        else
+        {
+            ChapterChoiceManagerGroupButton.Visibility = Visibility.Collapsed;
         }
 
-        var parts = list.Select(item =>
-        {
-            var source = _chapterChoiceManagerSession?.Flow.Sections
-                .FirstOrDefault(section => section.Section == item.SourceSection);
-            var sourceName = source is not null && _chapterChoiceManagerSession is not null
-                ? StoryChoiceManagerService.GetSectionDisplayName(_chapterChoiceManagerSession.Flow, source)
-                : StorySectionDisplay.FormatName(item.SourceSection);
-            return $"选项 {item.Option.OptionKey}（{sourceName}）";
-        });
+        ChapterChoiceManagerContextTitle.Text = "上文";
+        ChapterChoiceManagerContextText.Text = BuildChapterChoiceManagerPreviousSectionContext(flow.Section);
 
-        return string.Join("、", parts);
+        ChapterChoiceManagerOptionEditor.Visibility = Visibility.Collapsed;
     }
 
-    /// <summary>这一节有多少行**台词**（`Tesxt` 非空的行）。</summary>
-    private int CountChapterChoiceManagerDialogueRows(int section)
+    /// <summary>本节最后两句台词（选项弹出来之前玩家看到的话）。</summary>
+    private string BuildChapterChoiceManagerTailLines(int section)
+    {
+        var lines = GetChapterChoiceManagerDialogueLines(section);
+        if (lines.Count == 0)
+        {
+            return "（这一节没有台词）";
+        }
+
+        var tail = lines.Skip(Math.Max(0, lines.Count - 2)).ToList();
+        return string.Join(Environment.NewLine, tail.Select(line => $"「{line}」"));
+    }
+
+    /// <summary>
+    /// 上一节的三句定位：**第一句 + 最后两句**。
+    /// 只有这三句能说清"这一段是从哪种情境接过来的"，光给小节名字没用。
+    /// </summary>
+    private string BuildChapterChoiceManagerPreviousSectionContext(int section)
     {
         if (_chapterChoiceManagerSession is null)
         {
-            return 0;
+            return string.Empty;
         }
 
-        var count = 0;
+        var previous = _chapterChoiceManagerIncoming.TryGetValue(section, out var incoming) && incoming.Count > 0
+            ? incoming[0].SourceSection
+            : _chapterChoiceManagerSession.Flow.Sections
+                .FirstOrDefault(item => item.Section == section - 1)?.Section;
+
+        if (previous is null)
+        {
+            return "章节开头，没有上一节";
+        }
+
+        var lines = GetChapterChoiceManagerDialogueLines(previous.Value);
+        if (lines.Count == 0)
+        {
+            return "（上一节没有台词）";
+        }
+
+        var tail = lines.Skip(Math.Max(0, lines.Count - 2)).ToList();
+        var output = new List<string>();
+        if (!tail.Contains(lines[0]))
+        {
+            output.Add($"「{lines[0]}」");
+            if (lines.Count > tail.Count + 1)
+            {
+                output.Add("……");
+            }
+        }
+
+        output.AddRange(tail.Select(line => $"「{line}」"));
+        return string.Join(Environment.NewLine, output);
+    }
+
+    /// <summary>某一节里所有非空台词，按行序。</summary>
+    private List<string> GetChapterChoiceManagerDialogueLines(int section)
+    {
+        var lines = new List<string>();
+        if (_chapterChoiceManagerSession is null)
+        {
+            return lines;
+        }
+
         foreach (var row in _chapterChoiceManagerSession.Draft.Rows)
         {
             var name = row.Get("Name");
@@ -295,37 +335,35 @@ public sealed partial class MainWindow
                 continue;
             }
 
-            if (!string.IsNullOrWhiteSpace(row.Get("Tesxt")))
+            var text = row.Get("Tesxt");
+            if (!string.IsNullOrWhiteSpace(text))
             {
-                count++;
+                lines.Add(text.Trim());
             }
         }
 
-        return count;
+        return lines;
     }
 
-    private void ChapterChoiceManagerSectionLocateButton_Click(object sender, RoutedEventArgs e)
+    /// <summary>关掉面板，跳到编辑器里这一节的第一行。</summary>
+    private async void ChapterChoiceManagerOpenEditorButton_Click(object sender, RoutedEventArgs e)
     {
-        if (ChapterChoiceManagerTree.SelectedItem is not ChapterChoiceManagerRow { Option: null } row)
+        if (_chapterChoiceManagerSession is null ||
+            ChapterChoiceManagerTree.SelectedItem is not ChapterChoiceManagerRow row)
         {
             return;
         }
 
-        var targetSection = row.Section.DefaultTargetSection;
-        if (targetSection is null)
-        {
-            return;
-        }
+        var chapter = _chapterChoiceManagerSession.Chapter;
+        var firstRowId = row.Section.FirstRowId;
+        var index = _chapterChoiceManagerSession.Draft.Rows.FindIndex(item =>
+            string.Equals(item.Get("Name"), firstRowId, StringComparison.OrdinalIgnoreCase));
 
-        var target = _chapterChoiceManagerRows.FirstOrDefault(item =>
-            item.Option is null && item.Section.Section == targetSection.Value);
-        if (target is null)
-        {
-            return;
-        }
-
-        ChapterChoiceManagerTree.SelectedItem = target;
-        ChapterChoiceManagerTree.ScrollIntoView(target);
+        HideChapterChoiceManager();
+        await ShowStoryEditorPageAsync(chapter);
+        _currentStoryRowIndex = Math.Clamp(index < 0 ? 0 : index, 0, Math.Max(0, _storyRows.Count - 1));
+        RebuildStoryPersistentFunctionState(_currentStoryRowIndex);
+        LoadStoryRowIntoUi();
     }
 
     private void PopulateChapterChoiceManagerTargets()
