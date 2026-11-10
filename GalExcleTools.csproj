@@ -36,6 +36,14 @@
     <Content Include="Assets\AppIcon.ico" />
     <Content Include="Assets\AppIcon.png" />
     <!--
+      剧情正文用的字体（更纱黑体 SC Semibold，随作者给的 ttf 一起带进工具箱）。
+      必须是 Content + CopyToOutputDirectory，XAML 里才能用 ms-appx:/// 引到它。
+    -->
+    <Content Include="Assets\Fonts\SarasaGothicSC-Semibold.ttf">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <!--
       Unreal 侧的 Python 脚本（在线执行用的那两个）。必须是 Content 才会随程序复制到
       BaseDirectory —— 代码按 AppContext.BaseDirectory\Tools\UnrealBridge\ 找它们
       （见 UnrealPythonTaskExecutionService.RemoteRunnerRelativePath）。

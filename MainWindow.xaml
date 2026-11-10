@@ -938,7 +938,7 @@
                                 AcceptsReturn="True"
                                 TextWrapping="Wrap"
                                 FontSize="20"
-                                FontFamily="Yu Gothic UI"
+                                FontFamily="ms-appx:///Assets/Fonts/SarasaGothicSC-Semibold.ttf#Sarasa Gothic SC Semibold"
                                 MinHeight="118"
                                 Background="#66FFFFFF"
                                 BorderBrush="#50000000"
