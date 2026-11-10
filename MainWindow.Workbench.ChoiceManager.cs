@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -6,6 +7,7 @@ using GalExcleTools.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.System;
 
 namespace GalExcleTools;
@@ -59,6 +61,20 @@ public sealed partial class MainWindow
         var keep = _chapterChoiceManagerSelection;
         _chapterChoiceManagerRows.Clear();
 
+        // 谁跳到这个小节，就用那个选项的颜色 —— 一眼对上"这段是哪条分支去的"。
+        var accentBySection = new Dictionary<int, int>();
+        foreach (var flow in _chapterChoiceManagerSession.Flow.Sections)
+        {
+            foreach (var option in flow.Options)
+            {
+                var target = option.ExplicitTargetSection ?? option.EffectiveTargetSection;
+                if (target is not null)
+                {
+                    accentBySection.TryAdd(target.Value, option.OptionIndex);
+                }
+            }
+        }
+
         foreach (var flow in _chapterChoiceManagerSession.Flow.Sections)
         {
             var sectionName = StoryChoiceManagerService.GetSectionDisplayName(_chapterChoiceManagerSession.Flow, flow);
@@ -79,13 +95,18 @@ public sealed partial class MainWindow
                 continue;
             }
 
+            var hasAccent = accentBySection.TryGetValue(flow.Section, out var sectionAccent);
             _chapterChoiceManagerRows.Add(new ChapterChoiceManagerRow
             {
                 Section = flow,
                 Title = sectionName,
                 Subtitle = string.IsNullOrWhiteSpace(flow.FirstSentencePreview)
                     ? GetChapterChoiceManagerStructureSummary(flow)
-                    : flow.FirstSentencePreview
+                    : flow.FirstSentencePreview,
+                AccentBrush = hasAccent
+                    ? ChapterChoiceManagerPalette.Brush(sectionAccent)
+                    : new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)),
+                AccentVisibility = hasAccent ? Visibility.Visible : Visibility.Collapsed
             });
 
             foreach (var option in options)
@@ -96,7 +117,9 @@ public sealed partial class MainWindow
                     Option = option,
                     Key = option.OptionKey,
                     Title = string.IsNullOrWhiteSpace(option.Text) ? "（没写文字）" : option.Text,
-                    Subtitle = $"→ {StoryChoiceManagerService.GetOptionTargetDisplayName(_chapterChoiceManagerSession.Flow, option)}"
+                    Subtitle = $"→ {StoryChoiceManagerService.GetOptionTargetDisplayName(_chapterChoiceManagerSession.Flow, option)}",
+                    AccentBrush = ChapterChoiceManagerPalette.Brush(option.OptionIndex),
+                    AccentVisibility = Visibility.Visible
                 });
             }
         }
@@ -126,7 +149,9 @@ public sealed partial class MainWindow
             if (ChapterChoiceManagerTree.SelectedItem is not ChapterChoiceManagerRow row)
             {
                 ChapterChoiceManagerDetailTitle.Text = "未选择";
-                ChapterChoiceManagerFunctionCode.Text = string.Empty;
+                ChapterChoiceManagerCodeButton.Label = "代号";
+                ChapterChoiceManagerCodeButton.Value = "—";
+                ChapterChoiceManagerCodeButton.IsReadOnly = true;
                 ChapterChoiceManagerSectionInfo.Text = string.Empty;
                 ChapterChoiceManagerSourcePreview.Text = string.Empty;
                 ChapterChoiceManagerOptionTextBox.IsEnabled = false;
@@ -143,7 +168,9 @@ public sealed partial class MainWindow
             if (row.Option is { } option)
             {
                 ChapterChoiceManagerDetailTitle.Text = $"选项 {option.OptionKey}";
-                ChapterChoiceManagerFunctionCode.Text = $"来自 {option.ChoiceFunction}";
+                ChapterChoiceManagerCodeButton.Label = "代号";
+                ChapterChoiceManagerCodeButton.Value = option.ChoiceFunction;
+                ChapterChoiceManagerCodeButton.IsReadOnly = false;
                 ChapterChoiceManagerOptionTextBox.IsEnabled = true;
                 ChapterChoiceManagerTargetComboBox.IsEnabled = true;
                 ChapterChoiceManagerLocateButton.IsEnabled = option.ExplicitTargetSection is not null;
@@ -155,18 +182,14 @@ public sealed partial class MainWindow
 
             var flow = row.Section;
             ChapterChoiceManagerDetailTitle.Text = row.Title;
-            ChapterChoiceManagerFunctionCode.Text = GetChapterChoiceManagerStructureSummary(flow);
+            ChapterChoiceManagerCodeButton.Label = "结构";
+            ChapterChoiceManagerCodeButton.Value = GetChapterChoiceManagerStructureSummary(flow);
+            ChapterChoiceManagerCodeButton.IsReadOnly = true;
+            ChapterChoiceManagerEffectiveHint.Visibility = Visibility.Collapsed;
             ChapterChoiceManagerOptionTextBox.Text = string.Empty;
             ChapterChoiceManagerOptionTextBox.IsEnabled = false;
             ChapterChoiceManagerTargetComboBox.IsEnabled = false;
             ChapterChoiceManagerLocateButton.IsEnabled = flow.DefaultTargetSection is not null;
-            ChapterChoiceManagerExplicitRoute.Text = flow.Options.Count == 0
-                ? "这一节没有选项"
-                : "选中下面的某个选项来改文字";
-            ChapterChoiceManagerEffectiveRoute.Text = flow.DefaultTargetSection is null
-                ? flow.Kind == StoryBranchSectionKind.Custom ? "接着走：保留 Unreal 手工设置" : "接着走：本章结束"
-                : $"接着走：{GetChapterChoiceManagerStructureWithSection(flow.DefaultTargetSection.Value)}";
-            ChapterChoiceManagerContinuationText.Text = string.Empty;
             var preview = GetChapterChoiceManagerTargetPreview(flow.DefaultTargetSection);
             ChapterChoiceManagerTargetPreview.Text = string.IsNullOrWhiteSpace(preview)
                 ? string.Empty
@@ -266,6 +289,18 @@ public sealed partial class MainWindow
 
     private void ChapterChoiceManagerTargetComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => ApplyChapterChoiceManagerOptionEdit();
 
+    /// <summary>点代号复制。代号要贴到剧情函数里用，手抄容易错。</summary>
+    private void ChapterChoiceManagerCodeButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (ChapterChoiceManagerTree.SelectedItem is not ChapterChoiceManagerRow { Option: { } option })
+        {
+            return;
+        }
+
+        CopyTextToClipboard(option.ChoiceFunction, flush: true);
+        ShowFloatingTip(InfoBarSeverity.Success, "代号已复制", option.ChoiceFunction);
+    }
+
     /// <summary>把树滚到"这一节会走到的那个小节"，省得在一长串名字里找。</summary>
     private void ChapterChoiceManagerLocateButton_Click(object sender, RoutedEventArgs e)
     {
@@ -345,26 +380,27 @@ public sealed partial class MainWindow
         ? string.Empty
         : _chapterChoiceManagerSession.Flow.Sections.FirstOrDefault(item => item.Section == section)?.FirstSentencePreview ?? string.Empty;
 
+    /// <summary>
+    /// 只补一条上面看不到的信息：**实际**会进入的地方与所选去向不同时（比如按分支推断进了共通线）。
+    /// 其余（去向、落地首句）在检查器上面已经有了，不再重复一遍。
+    /// </summary>
     private void UpdateChapterChoiceManagerOptionRouteTexts(
         StoryBranchSectionFlow source,
         StoryBranchFlowOption option)
     {
-        ChapterChoiceManagerExplicitRoute.Text = $"这条分支：玩家选了 {option.OptionKey}";
-        ChapterChoiceManagerEffectiveRoute.Text = option.EffectiveTargetSection is null
-            ? "实际会进入：本章结束"
-            : $"实际会进入：{GetChapterChoiceManagerStructureWithSection(option.EffectiveTargetSection.Value)}";
-        var target = option.EffectiveTargetSection is null || _chapterChoiceManagerSession is null
-            ? null
-            : _chapterChoiceManagerSession.Flow.Sections.FirstOrDefault(section => section.Section == option.EffectiveTargetSection.Value);
-        ChapterChoiceManagerContinuationText.Text = target?.DefaultTargetSection is not null
-            ? $"这一段之后：{GetChapterChoiceManagerStructureWithSection(target.DefaultTargetSection.Value)}"
-            : option.UsesInferredCommon
-                ? "这一段之后：直接进共通线"
-                : target?.Kind == StoryBranchSectionKind.Terminal
-                    ? "这一段之后：本章结束"
-                    : string.Empty;
-        var preview = GetChapterChoiceManagerTargetPreview(option.EffectiveTargetSection);
-        ChapterChoiceManagerTargetPreview.Text = string.IsNullOrWhiteSpace(preview) ? string.Empty : $"落地第一句：{preview}";
+        var effective = option.EffectiveTargetSection;
+        var explicitTarget = option.ExplicitTargetSection;
+        var differs = effective is not null && effective != explicitTarget;
+
+        ChapterChoiceManagerEffectiveHint.Text = differs
+            ? $"实际会进入：{GetChapterChoiceManagerStructureWithSection(effective!.Value)}（按分支推断）"
+            : string.Empty;
+        ChapterChoiceManagerEffectiveHint.Visibility = differs ? Visibility.Visible : Visibility.Collapsed;
+
+        var preview = GetChapterChoiceManagerTargetPreview(effective);
+        ChapterChoiceManagerTargetPreview.Text = string.IsNullOrWhiteSpace(preview)
+            ? string.Empty
+            : $"落地第一句：{preview}";
     }
 
     private string GetChapterChoiceManagerStructureWithSection(int section)

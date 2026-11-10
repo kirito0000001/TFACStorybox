@@ -2473,35 +2473,59 @@
                                 <ListView.ItemTemplate>
                                     <DataTemplate>
                                         <Grid MinHeight="52" Padding="4,6">
-                                            <StackPanel Visibility="{Binding SectionVisibility}" Spacing="3">
-                                                <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" />
-                                                <TextBlock
-                                                    Text="{Binding Subtitle}"
-                                                    FontSize="12"
-                                                    Opacity="0.6"
-                                                    TextTrimming="CharacterEllipsis"
-                                                    TextWrapping="NoWrap" />
-                                            </StackPanel>
+                                            <Grid Visibility="{Binding SectionVisibility}" ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="3" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Rectangle
+                                                    Width="3"
+                                                    Height="26"
+                                                    VerticalAlignment="Center"
+                                                    RadiusX="1.5"
+                                                    RadiusY="1.5"
+                                                    Fill="{Binding AccentBrush}"
+                                                    Visibility="{Binding AccentVisibility}" />
+                                                <StackPanel Grid.Column="1" Spacing="3">
+                                                    <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" />
+                                                    <TextBlock
+                                                        Text="{Binding Subtitle}"
+                                                        FontSize="12"
+                                                        Opacity="0.6"
+                                                        TextTrimming="CharacterEllipsis"
+                                                        TextWrapping="NoWrap" />
+                                                </StackPanel>
+                                            </Grid>
                                             <Grid
                                                 Visibility="{Binding OptionVisibility}"
                                                 Margin="{Binding OptionIndent}"
-                                                ColumnSpacing="10">
+                                                ColumnSpacing="8">
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="20" />
+                                                    <ColumnDefinition Width="3" />
+                                                    <ColumnDefinition Width="18" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
+                                                <Rectangle
+                                                    Width="3"
+                                                    Height="26"
+                                                    VerticalAlignment="Center"
+                                                    RadiusX="1.5"
+                                                    RadiusY="1.5"
+                                                    Fill="{Binding AccentBrush}" />
                                                 <TextBlock
+                                                    Grid.Column="1"
                                                     Text="{Binding Key}"
                                                     FontSize="15"
                                                     FontWeight="SemiBold"
-                                                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                                    Foreground="{Binding AccentBrush}"
                                                     VerticalAlignment="Center" />
-                                                <StackPanel Grid.Column="1" Spacing="2">
+                                                <StackPanel Grid.Column="2" Spacing="2">
                                                     <TextBlock Text="{Binding Title}" FontSize="14" TextWrapping="Wrap" />
                                                     <TextBlock
                                                         Text="{Binding Subtitle}"
                                                         FontSize="12"
-                                                        Opacity="0.62"
+                                                        Opacity="0.85"
+                                                        Foreground="{Binding AccentBrush}"
                                                         TextTrimming="CharacterEllipsis"
                                                         TextWrapping="NoWrap" />
                                                 </StackPanel>
@@ -2515,7 +2539,11 @@
                         <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                             <StackPanel Padding="28,18" Spacing="14">
                                 <TextBlock x:Name="ChapterChoiceManagerDetailTitle" Text="未选择" FontSize="22" FontWeight="SemiBold" />
-                                <TextBlock x:Name="ChapterChoiceManagerFunctionCode" Style="{StaticResource SubtleTextStyle}" />
+                                <controls:SettingRowButton
+                                    x:Name="ChapterChoiceManagerCodeButton"
+                                    IsReadOnly="True"
+                                    Click="ChapterChoiceManagerCodeButton_Click"
+                                    ToolTipService.ToolTip="点一下复制代号，贴到剧情函数或别的章节里用。" />
 
                                 <StackPanel Spacing="4">
                                     <TextBlock Text="在哪出现" Style="{StaticResource SectionTitleStyle}" />
@@ -2549,15 +2577,13 @@
                                     </Grid>
                                 </StackPanel>
 
-                                <TextBlock x:Name="ChapterChoiceManagerTargetPreview" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" />
+                                <TextBlock
+                                    x:Name="ChapterChoiceManagerEffectiveHint"
+                                    Style="{StaticResource SubtleTextStyle}"
+                                    TextWrapping="Wrap"
+                                    Visibility="Collapsed" />
 
-                                <Expander Header="结构详情" IsExpanded="False" HorizontalAlignment="Stretch">
-                                    <StackPanel Padding="0,4,0,0" Spacing="6">
-                                        <TextBlock x:Name="ChapterChoiceManagerExplicitRoute" TextWrapping="Wrap" />
-                                        <TextBlock x:Name="ChapterChoiceManagerEffectiveRoute" TextWrapping="Wrap" />
-                                        <TextBlock x:Name="ChapterChoiceManagerContinuationText" TextWrapping="Wrap" />
-                                    </StackPanel>
-                                </Expander>
+                                <TextBlock x:Name="ChapterChoiceManagerTargetPreview" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" />
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>
