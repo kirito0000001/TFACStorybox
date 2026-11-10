@@ -89,7 +89,7 @@ internal sealed class StoryChoiceManagerService
     {
         if (section.Options.Count > 0)
         {
-            return $"选项{GetChoiceNumber(section.Options[0].ChoiceFunction)}";
+            return $"选项组{GetChoiceNumber(section.Options[0].ChoiceFunction)}";
         }
 
         var explicitBranch = flow.Sections
@@ -97,7 +97,7 @@ internal sealed class StoryChoiceManagerService
             .FirstOrDefault(option => option.ExplicitTargetSection == section.Section);
         if (explicitBranch is not null)
         {
-            return $"选项{GetChoiceNumber(explicitBranch.ChoiceFunction)}-分支{explicitBranch.OptionIndex + 1}";
+            return $"选项组{GetChoiceNumber(explicitBranch.ChoiceFunction)}-分支{explicitBranch.OptionIndex + 1}";
         }
 
         var common = flow.Sections
@@ -105,7 +105,7 @@ internal sealed class StoryChoiceManagerService
             .FirstOrDefault(option => option.UsesInferredCommon && option.EffectiveTargetSection == section.Section);
         if (common is not null)
         {
-            return $"选项{GetChoiceNumber(common.ChoiceFunction)}-共通线";
+            return $"选项组{GetChoiceNumber(common.ChoiceFunction)}-共通线";
         }
 
         var convergingBranch = flow.Sections.FirstOrDefault(item =>
@@ -118,7 +118,7 @@ internal sealed class StoryChoiceManagerService
                 .FirstOrDefault(option => option.ExplicitTargetSection == convergingBranch.Section);
             if (parentChoice is not null)
             {
-                return $"选项{GetChoiceNumber(parentChoice.ChoiceFunction)}-共通线";
+                return $"选项组{GetChoiceNumber(parentChoice.ChoiceFunction)}-共通线";
             }
         }
 

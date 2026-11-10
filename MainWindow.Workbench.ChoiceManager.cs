@@ -222,8 +222,9 @@ public sealed partial class MainWindow
         // 选项是在"本节的最后两句"之后弹出来的 —— 这两句决定玩家此刻在选什么。
         ChapterChoiceManagerContextTitle.Text = "选项出现在这两句之后";
         var tail = GetChapterChoiceManagerTailLines(row.Section.Section);
+        // 标题已经说了"这两句"，正文再加一个标签是重复。
         RenderChapterChoiceManagerContext(
-            new ChapterChoiceManagerContextBlock("选项前台词",
+            new ChapterChoiceManagerContextBlock(null,
                 tail.Count == 0 ? "（这一节没有台词）" : string.Join(Environment.NewLine, tail)));
 
         ChapterChoiceManagerOptionEditor.Visibility = Visibility.Visible;
@@ -261,7 +262,12 @@ public sealed partial class MainWindow
         }
 
         ChapterChoiceManagerContextTitle.Text = "上文";
-        RenderChapterChoiceManagerContext(BuildChapterChoiceManagerPreviousSectionBlocks(flow.Section));
+        // 选项组：选项是在**自己这一节**的最后两句之后弹出的，所以"开头"也取本节。
+        // 之前取"上一节"，于是显示的是完全不相干的另一段剧情（2026-11-10 用户报的）。
+        RenderChapterChoiceManagerContext(flow.Options.Count > 0
+            ? BuildChapterChoiceManagerSectionContextBlocks(flow.Section, "本节开头")
+            : BuildChapterChoiceManagerSectionContextBlocks(
+                ResolveChapterChoiceManagerPreviousSection(flow.Section), "上一小节开头"));
 
         ChapterChoiceManagerOptionEditor.Visibility = Visibility.Collapsed;
         UpdateChapterChoiceManagerLocateInEditorButton(row);
@@ -307,35 +313,47 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>上一节的三句定位：第一句 + 最后两句（中间用「……」表示省略）。</summary>
-    private ChapterChoiceManagerContextBlock[] BuildChapterChoiceManagerPreviousSectionBlocks(int section)
+    /// <summary>这一节是从哪来的：优先"谁跳过来"，没有就退到序号前一节。</summary>
+    private int? ResolveChapterChoiceManagerPreviousSection(int section)
     {
         if (_chapterChoiceManagerSession is null)
         {
-            return [];
+            return null;
         }
 
-        var previous = _chapterChoiceManagerIncoming.TryGetValue(section, out var incoming) && incoming.Count > 0
-            ? incoming[0].SourceSection
-            : _chapterChoiceManagerSession.Flow.Sections
-                .FirstOrDefault(item => item.Section == section - 1)?.Section;
+        if (_chapterChoiceManagerIncoming.TryGetValue(section, out var incoming) && incoming.Count > 0)
+        {
+            return incoming[0].SourceSection;
+        }
 
-        if (previous is null)
+        return _chapterChoiceManagerSession.Flow.Sections
+            .FirstOrDefault(item => item.Section == section - 1)?.Section;
+    }
+
+    /// <summary>
+    /// 一组上文：开头一句 + 最后两句（中间用「……」表示省略）。
+    /// <paramref name="firstLabel"/> 区分"本节开头"与"上一小节开头"。
+    /// </summary>
+    private ChapterChoiceManagerContextBlock[] BuildChapterChoiceManagerSectionContextBlocks(
+        int? section,
+        string firstLabel)
+    {
+        if (section is null)
         {
             return [new ChapterChoiceManagerContextBlock(null, "章节开头，没有上一节")];
         }
 
-        var lines = GetChapterChoiceManagerDialogueLines(previous.Value);
+        var lines = GetChapterChoiceManagerDialogueLines(section.Value);
         if (lines.Count == 0)
         {
-            return [new ChapterChoiceManagerContextBlock(null, "（上一节没有台词）")];
+            return [new ChapterChoiceManagerContextBlock(null, "（这一节没有台词）")];
         }
 
-        var tail = GetChapterChoiceManagerTailLines(previous.Value);
+        var tail = GetChapterChoiceManagerTailLines(section.Value);
         var blocks = new List<ChapterChoiceManagerContextBlock>();
-        if (!tail.Contains(lines[0]) || lines.Count <= 2)
+        if (!tail.Contains(lines[0]))
         {
-            blocks.Add(new ChapterChoiceManagerContextBlock("上一小节开头", lines[0]));
+            blocks.Add(new ChapterChoiceManagerContextBlock(firstLabel, lines[0]));
         }
 
         blocks.Add(new ChapterChoiceManagerContextBlock(
