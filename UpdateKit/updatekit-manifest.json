@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "kitVersion": "1.0.0",
   "origin": "AxTools\\Tools\\UpdateKit",
-  "syncedAt": "2026-11-11T00:27:40+08:00",
+  "syncedAt": "2026-11-11T00:35:41+08:00",
   "fileCount": 32,
   "assetTargets": [
     "Scripts\\热更新覆盖.ps1",

@@ -30,3 +30,6 @@ Desktop.ini
 #   · 它是可再生的 —— 用 BtbN 的 ffmpeg-n9.0-latest-win64-lgpl-shared-9.0.zip 解压即得。
 # 复现：把 zip 里的 bin/*.exe 与 bin/*.dll 摊平到 Tools/Audio/ffmpeg/。
 Tools/Audio/ffmpeg/
+
+# 出包产物（v<版本> 目录、zip、分卷、程序目录）：只在本地，绝不入库
+artifacts/
