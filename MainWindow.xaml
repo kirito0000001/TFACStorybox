@@ -2430,7 +2430,7 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="88" />
                         <RowDefinition Height="*" />
-                        <RowDefinition Height="72" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <Grid Padding="28,20" ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
@@ -2447,94 +2447,151 @@
                     </Grid>
                     <Grid Grid.Row="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1" ColumnSpacing="0">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="310" />
-                            <ColumnDefinition Width="350" />
+                            <ColumnDefinition Width="400" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
-                        <Grid Padding="22,18" RowSpacing="12" Background="{ThemeResource LayerFillColorAltBrush}">
+
+                        <Grid Padding="20,16" RowSpacing="10" Background="{ThemeResource LayerFillColorAltBrush}">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
-                            <TextBlock Text="剧情结构" Style="{StaticResource SectionTitleStyle}" />
-                            <AutoSuggestBox x:Name="ChapterChoiceManagerSearchBox" Grid.Row="1" PlaceholderText="搜索选项、分支或文本" TextChanged="ChapterChoiceManagerSearchBox_TextChanged">
+                            <TextBlock Text="结构与选项" Style="{StaticResource SectionTitleStyle}" />
+                            <AutoSuggestBox
+                                x:Name="ChapterChoiceManagerSearchBox"
+                                Grid.Row="1"
+                                PlaceholderText="搜选项文字或小节名"
+                                TextChanged="ChapterChoiceManagerSearchBox_TextChanged">
                                 <AutoSuggestBox.QueryIcon><SymbolIcon Symbol="Find" /></AutoSuggestBox.QueryIcon>
                             </AutoSuggestBox>
-                            <ListView x:Name="ChapterChoiceManagerSectionList" Grid.Row="2" SelectionMode="Single" SelectionChanged="ChapterChoiceManagerSectionList_SelectionChanged">
+                            <ListView
+                                x:Name="ChapterChoiceManagerTree"
+                                Grid.Row="2"
+                                SelectionMode="Single"
+                                SelectionChanged="ChapterChoiceManagerTree_SelectionChanged">
                                 <ListView.ItemTemplate>
                                     <DataTemplate>
-                                        <Grid MinHeight="70" Padding="8,7" ColumnSpacing="10">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                            <StackPanel Spacing="3">
+                                        <Grid MinHeight="52" Padding="4,6">
+                                            <StackPanel Visibility="{Binding SectionVisibility}" Spacing="3">
                                                 <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" />
-                                                <TextBlock Text="{Binding FirstSentence}" FontSize="12" Opacity="0.65" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                                                <TextBlock
+                                                    Text="{Binding Subtitle}"
+                                                    FontSize="12"
+                                                    Opacity="0.6"
+                                                    TextTrimming="CharacterEllipsis"
+                                                    TextWrapping="NoWrap" />
                                             </StackPanel>
-                                            <TextBlock Grid.Column="1" Text="{Binding Status}" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                            <Grid
+                                                Visibility="{Binding OptionVisibility}"
+                                                Margin="{Binding OptionIndent}"
+                                                ColumnSpacing="10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="20" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock
+                                                    Text="{Binding Key}"
+                                                    FontSize="15"
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                                    VerticalAlignment="Center" />
+                                                <StackPanel Grid.Column="1" Spacing="2">
+                                                    <TextBlock Text="{Binding Title}" FontSize="14" TextWrapping="Wrap" />
+                                                    <TextBlock
+                                                        Text="{Binding Subtitle}"
+                                                        FontSize="12"
+                                                        Opacity="0.62"
+                                                        TextTrimming="CharacterEllipsis"
+                                                        TextWrapping="NoWrap" />
+                                                </StackPanel>
+                                            </Grid>
                                         </Grid>
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
                             </ListView>
                         </Grid>
-                        <Grid Grid.Column="1" Padding="22,18" RowSpacing="12" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1,0">
-                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                            <TextBlock Text="选项" Style="{StaticResource SectionTitleStyle}" />
-                            <ListView x:Name="ChapterChoiceManagerOptionList" Grid.Row="1" SelectionMode="Single" SelectionChanged="ChapterChoiceManagerOptionList_SelectionChanged">
-                                <ListView.ItemTemplate>
-                                    <DataTemplate>
-                                        <Grid MinHeight="82" Padding="8,7" ColumnSpacing="12">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="34" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                            <TextBlock Text="{Binding OptionKey}" FontSize="18" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" VerticalAlignment="Center" />
-                                            <StackPanel Grid.Column="1" Spacing="3">
-                                                <TextBlock Text="{Binding Text}" FontSize="15" TextWrapping="Wrap" />
-                                                <TextBlock Text="{Binding ChoiceFunction}" FontSize="12" Opacity="0.55" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{Binding TargetSummary}" FontSize="12" Opacity="0.72" />
-                                            </StackPanel>
-                                        </Grid>
-                                    </DataTemplate>
-                                </ListView.ItemTemplate>
-                            </ListView>
-                        </Grid>
-                        <ScrollViewer Grid.Column="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                             <StackPanel x:Name="ChapterChoiceManagerDetailPanel" Padding="28,18" Spacing="16">
-                                 <TextBlock x:Name="ChapterChoiceManagerDetailTitle" Text="未选择小节" FontSize="22" FontWeight="SemiBold" />
-                                 <TextBlock x:Name="ChapterChoiceManagerFunctionCode" Style="{StaticResource SubtleTextStyle}" />
-                                 <TextBlock Text="选项位置" Style="{StaticResource SectionTitleStyle}" />
-                                 <StackPanel Spacing="6">
-                                     <TextBlock x:Name="ChapterChoiceManagerSectionInfo" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                     <TextBlock x:Name="ChapterChoiceManagerSourcePreview" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" />
-                                 </StackPanel>
-                                 <TextBox x:Name="ChapterChoiceManagerOptionTextBox" Header="玩家看到的选项" PlaceholderText="输入选项文本" TextChanged="ChapterChoiceManagerOptionTextBox_TextChanged" />
-                                 <StackPanel Spacing="8">
-                                     <TextBlock Text="选择后进入" Style="{StaticResource SectionTitleStyle}" />
-                                     <ComboBox x:Name="ChapterChoiceManagerTargetComboBox" DisplayMemberPath="DisplayName" HorizontalAlignment="Stretch" SelectionChanged="ChapterChoiceManagerTargetComboBox_SelectionChanged" />
-                                 </StackPanel>
-                                 <!--
-                                     这里原来还有一个「同步方式」开关（工具箱管理 ↔ Unreal 手工管理，2026-10-15 删掉）。
-                                     它是「自定义跳转逻辑」那个标记的另一个入口 —— 同一个标记、同一段没修的
-                                     同步行为（AllRoad 整表重建会把被标 Custom 的条目清掉）。
-                                     功能暂时封存，标记本身与它的读法都还在（下面「同步结果」里会照旧显示
-                                     "保留 Unreal 手工设置"），详见 Docs/2026-10-15-小节自定义跳转逻辑-封存说明.md。
-                                 -->
-                                 <Rectangle Height="1" Fill="{ThemeResource CardStrokeColorDefaultBrush}" />
-                                 <TextBlock Text="同步结果" Style="{StaticResource SectionTitleStyle}" />
-                                 <StackPanel Spacing="8">
-                                     <TextBlock x:Name="ChapterChoiceManagerExplicitRoute" TextWrapping="Wrap" />
-                                     <TextBlock x:Name="ChapterChoiceManagerEffectiveRoute" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                     <TextBlock x:Name="ChapterChoiceManagerContinuationText" TextWrapping="Wrap" />
-                                     <TextBlock x:Name="ChapterChoiceManagerTargetPreview" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" />
-                                 </StackPanel>
+
+                        <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                            <StackPanel Padding="28,18" Spacing="14">
+                                <TextBlock x:Name="ChapterChoiceManagerDetailTitle" Text="未选择" FontSize="22" FontWeight="SemiBold" />
+                                <TextBlock x:Name="ChapterChoiceManagerFunctionCode" Style="{StaticResource SubtleTextStyle}" />
+
+                                <StackPanel Spacing="4">
+                                    <TextBlock Text="在哪出现" Style="{StaticResource SectionTitleStyle}" />
+                                    <TextBlock x:Name="ChapterChoiceManagerSectionInfo" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="ChapterChoiceManagerSourcePreview" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" />
+                                </StackPanel>
+
+                                <TextBox
+                                    x:Name="ChapterChoiceManagerOptionTextBox"
+                                    Header="选项文字"
+                                    PlaceholderText="玩家会看到这句话"
+                                    TextChanged="ChapterChoiceManagerOptionTextBox_TextChanged" />
+
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="选了之后去" Style="{StaticResource SectionTitleStyle}" />
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <ComboBox
+                                            x:Name="ChapterChoiceManagerTargetComboBox"
+                                            DisplayMemberPath="DisplayName"
+                                            HorizontalAlignment="Stretch"
+                                            SelectionChanged="ChapterChoiceManagerTargetComboBox_SelectionChanged" />
+                                        <HyperlinkButton
+                                            x:Name="ChapterChoiceManagerLocateButton"
+                                            Grid.Column="1"
+                                            Content="在树里定位"
+                                            Click="ChapterChoiceManagerLocateButton_Click" />
+                                    </Grid>
+                                </StackPanel>
+
+                                <TextBlock x:Name="ChapterChoiceManagerTargetPreview" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" />
+
+                                <Expander Header="结构详情" IsExpanded="False" HorizontalAlignment="Stretch">
+                                    <StackPanel Padding="0,4,0,0" Spacing="6">
+                                        <TextBlock x:Name="ChapterChoiceManagerExplicitRoute" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="ChapterChoiceManagerEffectiveRoute" TextWrapping="Wrap" />
+                                        <TextBlock x:Name="ChapterChoiceManagerContinuationText" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Expander>
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>
-                    <Grid Grid.Row="2" Padding="24,14" ColumnSpacing="16">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+
+                    <Grid Grid.Row="2" Padding="24,12" ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
                         <StackPanel VerticalAlignment="Center" Spacing="2">
                             <TextBlock x:Name="ChapterChoiceManagerSummary" FontWeight="SemiBold" />
-                            <TextBlock x:Name="ChapterChoiceManagerIssueText" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock
+                                x:Name="ChapterChoiceManagerIssueText"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                TextWrapping="Wrap"
+                                Visibility="Collapsed" />
                         </StackPanel>
-                        <Button x:Name="ChapterChoiceManagerSaveButton" Grid.Column="1" MinWidth="170" Height="44" Content="保存整章" Style="{StaticResource AccentButtonStyle}" Click="ChapterChoiceManagerSaveButton_Click" />
-                        <Button x:Name="ChapterChoiceManagerCancelButton" Grid.Column="2" MinWidth="140" Height="44" Content="取消" Click="ChapterChoiceManagerCancelButton_Click" />
+                        <Button
+                            x:Name="ChapterChoiceManagerSaveButton"
+                            Grid.Column="1"
+                            MinWidth="170"
+                            Height="44"
+                            Content="保存整章"
+                            Style="{StaticResource AccentButtonStyle}"
+                            Click="ChapterChoiceManagerSaveButton_Click" />
+                        <Button
+                            x:Name="ChapterChoiceManagerCancelButton"
+                            Grid.Column="2"
+                            MinWidth="140"
+                            Height="44"
+                            Content="取消"
+                            Click="ChapterChoiceManagerCancelButton_Click" />
                     </Grid>
                 </Grid>
             </Border>
