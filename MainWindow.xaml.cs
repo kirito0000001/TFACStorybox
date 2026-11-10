@@ -446,9 +446,6 @@ namespace GalExcleTools
             // 而构造期抛异常 = 启动即退出。改成"给它让出路径栏的高度"，见
             // ShowCharacterDetailPage 里的 ApplyCharacterDetailInset。
 
-            StorySpeakerTextBox.RegisterPropertyChangedCallback(
-                AutoSuggestBox.IsSuggestionListOpenProperty,
-                StorySpeakerTextBox_SuggestionListOpenChanged);
             var displayVersion = AppVersionService.GetDisplayVersion();
             AppTitleVersionText.Text = displayVersion;
             SettingsAppVersionText.Text = $"版本 {displayVersion}";

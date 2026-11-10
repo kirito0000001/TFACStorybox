@@ -162,9 +162,9 @@ namespace GalExcleTools
 
         private void UpdateStoryDebugModeUi()
         {
-            if (StorySpeakerTextBox is not null)
+            if (StorySpeakerButton is not null)
             {
-                StorySpeakerTextBox.IsEnabled = !_isStoryDebugModeEnabled;
+                StorySpeakerButton.IsReadOnly = _isStoryDebugModeEnabled;
             }
 
             if (StoryTextTextBox is not null)
@@ -328,6 +328,7 @@ namespace GalExcleTools
             {
                 var row = _storyRows[_currentStoryRowIndex];
                 _storyEditorViewModel.SpeakerText = GetStorySpeakerDisplayName(row.Get("TalkChar"));
+                UpdateStorySpeakerButton();
                 _storyEditorViewModel.StoryText = row.Get("Tesxt");
                 // 备注和剧情文本**同一层**：就在 StoryText 旁边一起刷。
                 //

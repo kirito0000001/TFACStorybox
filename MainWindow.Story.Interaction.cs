@@ -742,6 +742,7 @@ namespace GalExcleTools
             try
             {
                 _storyEditorViewModel.SpeakerText = value;
+                UpdateStorySpeakerButton();
             }
             finally
             {

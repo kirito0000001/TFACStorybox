@@ -11,8 +11,8 @@ namespace GalExcleTools;
 
 public sealed partial class MainWindow
 {
+    /// <summary>上一次弹窗里用过的候选（只用于给弹窗做默认列表，不参与焦点逻辑）。</summary>
     private List<StorySpeakerNameSuggestion> _storySpeakerNameSuggestions = [];
-    private int _storySpeakerSuggestionOpenGeneration;
 
     private bool SaveCurrentStoryRow()
     {
@@ -91,66 +91,6 @@ public sealed partial class MainWindow
         SaveStoryTodosIfDirty();
     }
 
-    private void StorySpeakerTextBox_TextChanged(
-        AutoSuggestBox sender,
-        AutoSuggestBoxTextChangedEventArgs args)
-    {
-        if (_isLoadingStoryRow)
-        {
-            return;
-        }
-
-        if (args.Reason != AutoSuggestionBoxTextChangeReason.ProgrammaticChange &&
-            !_storyTextEditUndoCaptured)
-        {
-            CaptureStoryRowUndoState("编辑当前说话人");
-            _storyTextEditUndoCaptured = true;
-        }
-        if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput)
-        {
-            RefreshStorySpeakerNameSuggestions(sender);
-        }
-
-        ScheduleStoryRowSave();
-    }
-
-    private void StorySpeakerTextBox_GotFocus(object sender, RoutedEventArgs e)
-    {
-        StoryTextEditor_GotFocus(sender, e);
-        if (sender is not AutoSuggestBox box)
-        {
-            return;
-        }
-
-        _storySpeakerNameSuggestions = BuildStorySpeakerNameSuggestions();
-        RefreshStorySpeakerNameSuggestions(box);
-        // ⚠️ 这里**刻意不再展开下拉**（原来是无条件 IsSuggestionListOpen = true）。
-        //
-        // 原因：GotFocus 在**程序性聚焦**时也会触发 —— 快速连点「下一句」时，
-        // 只要有东西把焦点挪到这儿，候选列表就自己蹦出来。用户的原话是
-        // 「说话人的那个框还是蹦出来了，**然后导致的卡顿**」——
-        // 那个下拉一弹就是几十个候选行的测量+布局，连点时它本身就是卡顿的来源。
-        //
-        // 展开挪到 PointerPressed（用户真的按在输入框上才展开）。
-        // 和这次修悬停是同一个道理：**要区分"用户操作"和"程序动作"，
-        // 就不能用那种两者都会触发的事件（GotFocus / PointerEntered）**。
-    }
-
-    /// <summary>
-    /// 用户**真的点了**输入框 —— 这时候才展开候选列表。
-    /// 点它照旧弹候选（原来的体验不变），但任何程序性聚焦都不会再弹。
-    /// </summary>
-    private void StorySpeakerTextBox_PointerPressed(object sender, PointerRoutedEventArgs e)
-    {
-        if (sender is not AutoSuggestBox box)
-        {
-            return;
-        }
-
-        // 排到下一拍再展开：点击本身会先把焦点给它，等焦点稳定再开更稳。
-        DispatcherQueue.TryEnqueue(() => box.IsSuggestionListOpen = true);
-    }
-
     private List<StorySpeakerNameSuggestion> BuildStorySpeakerNameSuggestions()
     {
         return _storyRows
@@ -190,194 +130,91 @@ public sealed partial class MainWindow
             .ToList();
     }
 
-    private void RefreshStorySpeakerNameSuggestions(AutoSuggestBox box)
+    /// <summary>把当前说话人刷到按钮上（留空 = 旁白）。</summary>
+    private void UpdateStorySpeakerButton()
     {
-        var query = box.Text.Trim();
-        var filteredSuggestions = _storySpeakerNameSuggestions
-            .Where(item => string.IsNullOrWhiteSpace(query) ||
-                           item.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                           item.Value.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                           item.SecondaryText.Contains(query, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        if (!string.IsNullOrWhiteSpace(query))
-        {
-            var knownValues = new HashSet<string>(
-                _storySpeakerNameSuggestions.Select(item => item.Value),
-                StringComparer.OrdinalIgnoreCase);
-            foreach (var character in GetStoryCharacters()
-                         .Where(character =>
-                             character.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                             character.Code.Contains(query, StringComparison.OrdinalIgnoreCase)))
-            {
-                if (!knownValues.Add(character.Code))
-                {
-                    continue;
-                }
-
-                filteredSuggestions.Add(new StorySpeakerNameSuggestion(
-                    character.Code,
-                    character.Name,
-                    character.Code,
-                    UsageCount: 0,
-                    IsClearAction: false,
-                    IsCreateAction: false));
-            }
-        }
-
-        var suggestions = new List<StorySpeakerNameSuggestion>
-        {
-            new(
-                string.Empty,
-                "清空",
-                "移除当前说话人",
-                UsageCount: null,
-                IsClearAction: true,
-                IsCreateAction: false)
-        };
-        suggestions.AddRange(filteredSuggestions
-            .OrderByDescending(item => item.UsageCount ?? 0)
-            .ThenBy(item => item.DisplayName, StringComparer.OrdinalIgnoreCase));
-        suggestions.Add(new StorySpeakerNameSuggestion(
-            query,
-            "创建说话人",
-            string.IsNullOrWhiteSpace(query) ? "直接采用输入" : $"使用“{query}”",
-            UsageCount: null,
-            IsClearAction: false,
-            IsCreateAction: true));
-        box.ItemsSource = suggestions;
-        box.IsSuggestionListOpen = true;
-    }
-
-    private void StorySpeakerTextBox_SuggestionListOpenChanged(
-        DependencyObject sender,
-        DependencyProperty property)
-    {
-        var generation = ++_storySpeakerSuggestionOpenGeneration;
-        if (sender is not AutoSuggestBox { IsSuggestionListOpen: true } box)
+        if (StorySpeakerButton is null)
         {
             return;
         }
 
-        QueueStorySpeakerSuggestionListReset(box, generation, attempt: 0);
+        var name = _storyEditorViewModel.SpeakerText?.Trim() ?? string.Empty;
+        StorySpeakerButton.Label = "说话人";
+        StorySpeakerButton.Value = string.IsNullOrEmpty(name) ? "（旁白）" : name;
+        StorySpeakerButton.IsReadOnly = _isStoryDebugModeEnabled;
     }
 
-    private void QueueStorySpeakerSuggestionListReset(
-        AutoSuggestBox box,
-        int generation,
-        int attempt)
+    /// <summary>
+    /// 点开说话人弹窗：上面输入、下面候选，点候选填进输入框。
+    ///
+    /// 换掉原来的 AutoSuggestBox 是因为它在"程序性聚焦"时会把下拉弹出来 ——
+    /// 连点「下一句」时候选列表自己蹦出来，还会卡一下（见旧代码里的长注释）。
+    /// 弹窗只有用户真的点了才出现，这类问题从根上消失。
+    /// </summary>
+    private async void StorySpeakerButton_Click(object sender, RoutedEventArgs e)
     {
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        if (_isStoryDebugModeEnabled)
         {
-            if (generation != _storySpeakerSuggestionOpenGeneration || !box.IsSuggestionListOpen)
-            {
-                return;
-            }
+            return;
+        }
 
-            var suggestionsList = VisualTreeHelper.GetOpenPopupsForXamlRoot(box.XamlRoot)
-                .Select(popup => popup.Child)
-                .Where(child => child is not null)
-                .SelectMany(child => FindStorySpeakerSuggestionLists(child!))
-                .FirstOrDefault(list => string.Equals(list.Name, "SuggestionsList", StringComparison.Ordinal));
-            if (suggestionsList is null)
-            {
-                if (attempt < 4)
-                {
-                    QueueStorySpeakerSuggestionListReset(box, generation, attempt + 1);
-                }
-                return;
-            }
+        _storySpeakerNameSuggestions = BuildStorySpeakerNameSuggestions();
 
-            AlignStorySpeakerSuggestionListAfterLayout(box, suggestionsList, generation);
-        });
-    }
-
-    private void AlignStorySpeakerSuggestionListAfterLayout(
-        AutoSuggestBox box,
-        ListView suggestionsList,
-        int generation)
-    {
-        var timer = DispatcherQueue.CreateTimer();
-        timer.Interval = TimeSpan.FromMilliseconds(32);
-        timer.IsRepeating = false;
-        EventHandler<object>? layoutUpdated = null;
-        layoutUpdated = (_, _) =>
+        var input = new TextBox
         {
-            timer.Stop();
-            timer.Start();
+            PlaceholderText = "输入说话人名字（留空 = 旁白）",
+            Text = _storyEditorViewModel.SpeakerText ?? string.Empty
         };
-        timer.Tick += (_, _) =>
+
+        var list = new ListView
         {
-            timer.Stop();
-            suggestionsList.LayoutUpdated -= layoutUpdated;
-            if (generation == _storySpeakerSuggestionOpenGeneration &&
-                box.IsSuggestionListOpen &&
-                suggestionsList.Items.Count > 0)
+            MaxHeight = 260,
+            SelectionMode = ListViewSelectionMode.Single,
+            ItemsSource = _storySpeakerNameSuggestions,
+            ItemTemplate = Application.Current.Resources["StorySpeakerSuggestionTemplate"] as DataTemplate
+        };
+
+        void ApplyFilter()
+        {
+            var query = input.Text.Trim();
+            list.ItemsSource = string.IsNullOrWhiteSpace(query)
+                ? _storySpeakerNameSuggestions
+                : _storySpeakerNameSuggestions
+                    .Where(item => item.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)
+                                   || item.Value.Contains(query, StringComparison.OrdinalIgnoreCase)
+                                   || item.SecondaryText.Contains(query, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+        }
+
+        // 只做"输入即筛选"：不再有下拉展开时机的问题 —— 列表始终在弹窗里。
+        input.TextChanged += (_, _) => ApplyFilter();
+        list.SelectionChanged += (_, _) =>
+        {
+            if (list.SelectedItem is StorySpeakerNameSuggestion suggestion)
             {
-                suggestionsList.ScrollIntoView(
-                    suggestionsList.Items[suggestionsList.Items.Count - 1],
-                    ScrollIntoViewAlignment.Default);
-                suggestionsList.UpdateLayout();
-                var scrollViewer = FindStorySpeakerSuggestionScrollViewers(suggestionsList)
-                    .OrderByDescending(viewer => viewer.ScrollableHeight)
-                    .FirstOrDefault();
-                if (scrollViewer is not null)
-                {
-                    scrollViewer.ChangeView(
-                        null,
-                        scrollViewer.ScrollableHeight,
-                        null,
-                        disableAnimation: true);
-                }
+                input.Text = suggestion.DisplayName;
             }
         };
-        suggestionsList.LayoutUpdated += layoutUpdated;
-        timer.Start();
-    }
 
-    private static IEnumerable<ListView> FindStorySpeakerSuggestionLists(DependencyObject root)
-    {
-        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
+        var content = new StackPanel { Spacing = 10 };
+        content.Children.Add(input);
+        content.Children.Add(list);
+
+        if (!await ToolboxDialog.ShowAsync(RootGrid.XamlRoot, "选择说话人", content, "应用", "取消"))
         {
-            var child = VisualTreeHelper.GetChild(root, index);
-            if (child is ListView listView)
-            {
-                yield return listView;
-            }
-
-            foreach (var descendant in FindStorySpeakerSuggestionLists(child))
-            {
-                yield return descendant;
-            }
+            return;
         }
-    }
 
-    private static IEnumerable<ScrollViewer> FindStorySpeakerSuggestionScrollViewers(DependencyObject root)
-    {
-        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
+        var chosen = input.Text.Trim();
+        if (string.Equals(chosen, _storyEditorViewModel.SpeakerText?.Trim(), StringComparison.Ordinal))
         {
-            var child = VisualTreeHelper.GetChild(root, index);
-            if (child is ScrollViewer scrollViewer)
-            {
-                yield return scrollViewer;
-            }
-
-            foreach (var descendant in FindStorySpeakerSuggestionScrollViewers(child))
-            {
-                yield return descendant;
-            }
+            return;
         }
-    }
 
-    private void StorySpeakerTextBox_SuggestionChosen(
-        AutoSuggestBox sender,
-        AutoSuggestBoxSuggestionChosenEventArgs args)
-    {
-        if (args.SelectedItem is StorySpeakerNameSuggestion suggestion)
-        {
-            sender.Text = suggestion.IsClearAction
-                ? string.Empty
-                : suggestion.IsCreateAction ? suggestion.Value : suggestion.DisplayName;
-        }
+        CaptureStoryRowUndoState("编辑当前说话人");
+        _storyEditorViewModel.SpeakerText = chosen;
+        ScheduleStoryRowSave();
+        UpdateStorySpeakerButton();
     }
 
     private string GetStorySpeakerDisplayName(string characterValue)
