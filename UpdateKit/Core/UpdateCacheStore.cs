@@ -1,16 +1,17 @@
+// <updatekit file="Core/UpdateCacheStore.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
-namespace GalExcleTools.Services.Update;
+namespace AxTools.UpdateKit;
 
 /// <summary>
 /// 更新包缓存目录（设计 §8.1 的 ① 与 ⑩）。它**只管磁盘**：路径怎么算、上次失败的临时文件怎么清、
 /// 旧包怎么淘汰。「这个包能不能用」是 <see cref="UpdatePackageValidator"/> 的事，
 /// 「怎么把它下下来」是 <see cref="UpdateDownloader"/> 的事。
 ///
-/// 目录固定为 <c>%LOCALAPPDATA%\GalExcleTools\Updates</c>（设计 §8.1）：放进
+/// 目录固定为 <c>%LOCALAPPDATA%\{LocalAppDataFolder}\Updates</c>（设计 §8.1）：放进
 /// <c>LOCALAPPDATA</c> 而不是安装目录，是因为安装目录可能在 Program Files 下（写不进去），
 /// 而且 updater 覆盖安装目录时也不希望被这一百兆的包碍事。
 /// </summary>
@@ -30,11 +31,9 @@ internal sealed class UpdateCacheStore
         RootDirectory = string.IsNullOrWhiteSpace(rootDirectory) ? DefaultRootDirectory : rootDirectory;
     }
 
-    /// <summary>设计 §8.1 指定的默认目录。</summary>
-    public static string DefaultRootDirectory { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "GalExcleTools",
-        UpdatesFolderName);
+    /// <summary>默认目录：<c>%LOCALAPPDATA%\{profile.LocalAppDataFolder}\Updates</c>（设计 §8.1）。</summary>
+    public static string DefaultRootDirectory =>
+        Path.Combine(UpdateKitProfile.Current.LocalWorkRoot, UpdatesFolderName);
 
     public string RootDirectory { get; }
 
@@ -83,7 +82,7 @@ internal sealed class UpdateCacheStore
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
         {
             // 建不出来不算致命：后面的写入会失败并给出更具体的错误。这里只留痕。
-            ToolboxLog.Warn($"创建更新包缓存目录失败：{RootDirectory}", error);
+            UpdateKitLog.Warn($"创建更新包缓存目录失败：{RootDirectory}", error);
         }
     }
 
@@ -120,7 +119,7 @@ internal sealed class UpdateCacheStore
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
         {
-            ToolboxLog.Warn($"读取更新包缓存目录失败，跳过淘汰：{RootDirectory}", error);
+            UpdateKitLog.Warn($"读取更新包缓存目录失败，跳过淘汰：{RootDirectory}", error);
             return 0;
         }
 
@@ -157,7 +156,7 @@ internal sealed class UpdateCacheStore
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             // 被占用或没有权限：留着不动，下次启动还会再清一遍（设计 §9.5 的延迟清理同一个思路）。
-            ToolboxLog.Warn($"删除文件失败，已跳过：{path}", error);
+            UpdateKitLog.Warn($"删除文件失败，已跳过：{path}", error);
             return false;
         }
     }
@@ -177,7 +176,7 @@ internal sealed class UpdateCacheStore
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            ToolboxLog.Warn($"读取文件大小失败：{path}", error);
+            UpdateKitLog.Warn($"读取文件大小失败：{path}", error);
             return null;
         }
     }
@@ -190,7 +189,7 @@ internal sealed class UpdateCacheStore
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
         {
-            ToolboxLog.Warn($"枚举更新包缓存目录失败：{RootDirectory}", error);
+            UpdateKitLog.Warn($"枚举更新包缓存目录失败：{RootDirectory}", error);
             return [];
         }
     }

@@ -1,14 +1,20 @@
+// <updatekit file="Core/AppVersionService.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System;
 using System.IO;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace GalExcleTools.Services;
+namespace AxTools.UpdateKit;
 
 internal static partial class AppVersionService
 {
-    internal const string OverrideFileName = "ax-app-version.json";
+    /// <summary>
+    /// 版本覆盖文件名：由 profile 决定（默认 <c>ax-app-version.json</c>）。
+    /// 用带兜底的读取而不是直接取 <see cref="UpdateKitProfile.Current"/>：这个服务在启动早期就会被
+    /// 主窗口调用（显示版本号），万一 profile 还没初始化，宁可退回默认文件名也不该让程序起不来。
+    /// </summary>
+    internal static string OverrideFileName => UpdateKitProfile.VersionOverrideFileNameOrDefault;
     private const string DefaultVersion = "0.0.0";
 
     public static string GetDisplayVersion()

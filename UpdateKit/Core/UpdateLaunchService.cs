@@ -1,3 +1,4 @@
+// <updatekit file="Core/UpdateLaunchService.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -7,7 +8,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace GalExcleTools.Services.Update;
+namespace AxTools.UpdateKit;
 
 /// <summary>
 /// 一次热更新交接的结果。<see cref="Ready"/> 为真表示 updater 已经写出预检信号，
@@ -24,7 +25,7 @@ internal sealed record UpdateLaunchOutcome(
 /// <summary>
 /// 把「下载校验完成的更新包」交给覆盖器（设计 §9.3 / §9.7 / §9.9）：
 /// <list type="number">
-///   <item>把覆盖脚本与生效中的白名单放进 <c>%LOCALAPPDATA%\GalExcleTools\UpdateRunners\</c>；</item>
+///   <item>把覆盖脚本与生效中的白名单放进 <c>%LOCALAPPDATA%\{LocalAppDataFolder}\UpdateRunners\</c>；</item>
 ///   <item>用参数列表（**不经过 cmd.exe**）起 powershell 跑那个脚本，工作目录也设在 UpdateRunners；</item>
 ///   <item>轮询等待 READY 信号 —— 拿到了才轮到主程序退出。</item>
 /// </list>
@@ -33,7 +34,7 @@ internal sealed record UpdateLaunchOutcome(
 /// </summary>
 internal sealed class UpdateLaunchService
 {
-    /// <summary>覆盖器的工作目录名（在 <c>%LOCALAPPDATA%\GalExcleTools\</c> 下）。</summary>
+    /// <summary>覆盖器的工作目录名（在 <c>%LOCALAPPDATA%\{LocalAppDataFolder}\</c> 下）。</summary>
     public const string RunnerDirectoryName = "UpdateRunners";
 
     /// <summary>覆盖脚本的文件名。它随包发布，也住在安装目录的 <c>Scripts\</c> 里。</summary>
@@ -76,8 +77,7 @@ internal sealed class UpdateLaunchService
 
     /// <summary>UpdateRunners 目录（不存在时由调用方在使用前建）。</summary>
     public static string ResolveRunnerDirectory() => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "GalExcleTools",
+        UpdateKitProfile.Current.LocalWorkRoot,
         RunnerDirectoryName);
 
     /// <summary>安装目录 = 当前 exe 所在目录（绿色版，原地替换，路径永不变）。</summary>

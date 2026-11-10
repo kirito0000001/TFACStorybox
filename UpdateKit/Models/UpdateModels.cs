@@ -1,3 +1,4 @@
+// <updatekit file="Models/UpdateModels.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -6,7 +7,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace GalExcleTools;
+namespace AxTools.UpdateKit;
 
 /// <summary>
 /// 更新通道（设计 §7.1）。两条线共用同一套检查流程，差别只在「挑哪一条 Release」：
@@ -115,8 +116,9 @@ internal static class UpdateRuntime
 /// </summary>
 internal sealed record GiteeRepository(string Owner, string Name)
 {
-    /// <summary>本工具的更新仓库。</summary>
-    public static GiteeRepository Default { get; } = new("xiaojie578", "TFACStorybox");
+    /// <summary>本工具的更新仓库：取 profile 里配的 Gitee owner / repo。</summary>
+    public static GiteeRepository Default =>
+        new(UpdateKitProfile.Current.GiteeOwner, UpdateKitProfile.Current.GiteeRepository);
 
     public string ApiRoot => $"https://gitee.com/api/v5/repos/{Owner}/{Name}";
 
@@ -201,7 +203,7 @@ internal sealed class ToolboxUpdateManifestDto
 {
     public int SchemaVersion { get; set; }
 
-    /// <summary>固定 <c>"GalExcleTools"</c>（ASCII）：用于路径与一致性校验。</summary>
+    /// <summary>固定 <c>profile.StableKey</c>（ASCII）：用于路径与一致性校验。</summary>
     public string? ToolboxStableKey { get; set; }
 
     /// <summary>「TFAC剧情箱-轮椅版」——只用于界面显示，全角冒号在这里没问题。</summary>
@@ -444,7 +446,7 @@ internal sealed class ToolboxPackageManifestDto
 {
     public int SchemaVersion { get; set; }
 
-    /// <summary>固定 <c>"GalExcleTools"</c>（ASCII）：路径与一致性校验都用它。</summary>
+    /// <summary>固定 <c>profile.StableKey</c>（ASCII）：路径与一致性校验都用它。</summary>
     public string? ToolboxStableKey { get; set; }
 
     public string? Version { get; set; }
@@ -524,7 +526,7 @@ internal sealed record UpdateDownloadProgress(string Stage, long BytesReceived, 
 /// <summary>一次「下载并校验」的结果（设计 §8.1）。<see cref="Reused"/> 为真表示走的是缓存复用分支。</summary>
 internal sealed record UpdateDownloadResult(bool Ok, bool Reused, string Message)
 {
-    /// <summary>校验通过的包路径（<c>%LOCALAPPDATA%\GalExcleTools\Updates\{fileName}</c>）。</summary>
+    /// <summary>校验通过的包路径（<c>%LOCALAPPDATA%\{LocalAppDataFolder}\Updates\{fileName}</c>）。</summary>
     public string? PackagePath { get; init; }
 
     /// <summary>给日志看的细节，不直接显示给用户。</summary>

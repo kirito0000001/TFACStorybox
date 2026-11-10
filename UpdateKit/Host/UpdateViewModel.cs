@@ -1,10 +1,8 @@
+// <updatekit file="Host/UpdateViewModel.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System;
 using System.Threading;
 using System.Threading.Tasks;
-using GalExcleTools.Services;
-using GalExcleTools.Services.Update;
-
-namespace GalExcleTools.ViewModels;
+namespace AxTools.UpdateKit;
 
 /// <summary>
 /// 热更新面板的状态与命令（设计 §11）。
@@ -15,9 +13,9 @@ namespace GalExcleTools.ViewModels;
 /// ★ 状态机是 fail-closed 的（设计 §11.6）：只有 <see cref="UpdatePhase.UpdateAvailable"/>
 /// 允许进入下载与覆盖；失败**绝不**退化成「已是最新版本」。
 /// </summary>
-internal sealed class UpdateViewModel : ObservableObject
+public sealed class UpdateViewModel : ObservableObject
 {
-    private readonly SettingsViewModel _settings;
+    private readonly IUpdateSettings _settings;
     private IUpdateHost? _host;
     private readonly Func<DateTimeOffset> _clock;
     private readonly UpdateLaunchService? _launchService;
@@ -31,7 +29,7 @@ internal sealed class UpdateViewModel : ObservableObject
     private bool _isDownloading;
 
     public UpdateViewModel(
-        SettingsViewModel settings,
+        IUpdateSettings settings,
         UpdateService? service = null,
         IUpdateHost? host = null,
         Func<DateTimeOffset>? clock = null,
@@ -316,7 +314,7 @@ internal sealed class UpdateViewModel : ObservableObject
         if (host is null)
         {
             // 没有壳（测试里）就不下载：确认对话框是这条路线唯一的入口，不能绕过。
-            ToolboxLog.Info("没有界面壳，已跳过下载更新包。");
+            UpdateKitLog.Info("没有界面壳，已跳过下载更新包。");
             return;
         }
 
@@ -550,6 +548,6 @@ internal sealed class UpdateViewModel : ObservableObject
         }
 
         // 没有壳（测试里）时只记一行，不做任何进程或浏览器动作。
-        ToolboxLog.Info($"Release 页面：{url}");
+        UpdateKitLog.Info($"Release 页面：{url}");
     }
 }

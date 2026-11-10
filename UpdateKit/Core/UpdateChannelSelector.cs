@@ -1,9 +1,10 @@
+// <updatekit file="Core/UpdateChannelSelector.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 
-namespace GalExcleTools.Services.Update;
+namespace AxTools.UpdateKit;
 
 /// <summary>
 /// 从 Release 列表里挑出这一次要用的那一条（设计 §7.1）。

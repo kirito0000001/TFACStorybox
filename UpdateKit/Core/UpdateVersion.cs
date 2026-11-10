@@ -1,3 +1,4 @@
+// <updatekit file="Core/UpdateVersion.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -5,9 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Text.Json;
-using GalExcleTools.Services;
-
-namespace GalExcleTools.Services.Update;
+namespace AxTools.UpdateKit;
 
 /// <summary>
 /// 版本号的解析与比较（<b>纯逻辑</b>：不发网络、不写文件、不读设置，输入输出全是参数与返回值）。
@@ -279,11 +278,11 @@ internal static class ApplicationVersionReader
                 return versionElement.GetString();
             }
 
-            ToolboxLog.Warn($"版本覆盖文件里没有 Version 字段：{path}");
+            UpdateKitLog.Warn($"版本覆盖文件里没有 Version 字段：{path}");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
-            ToolboxLog.Warn($"版本覆盖文件读不出来，改用程序集版本号：{path}", error);
+            UpdateKitLog.Warn($"版本覆盖文件读不出来，改用程序集版本号：{path}", error);
         }
 
         return null;
@@ -305,7 +304,7 @@ internal static class ApplicationVersionReader
         catch (Exception error)
         {
             // 读不到文件版本信息不该让「关于」区变成空白：还有兜底值，但必须留痕。
-            ToolboxLog.Warn($"读取程序集文件版本信息失败：{location}", error);
+            UpdateKitLog.Warn($"读取程序集文件版本信息失败：{location}", error);
             return null;
         }
     }

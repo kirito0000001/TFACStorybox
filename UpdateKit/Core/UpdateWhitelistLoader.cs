@@ -1,10 +1,11 @@
+// <updatekit file="Core/UpdateWhitelistLoader.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Text.Json;
 
-namespace GalExcleTools.Services.Update;
+namespace AxTools.UpdateKit;
 
 /// <summary>
 /// 白名单的 IO 层（设计 §9.6）：负责把 <c>Scripts\update-whitelist.json</c> 读成
@@ -34,7 +35,7 @@ internal static class UpdateWhitelistLoader
         var path = Path.Combine(baseDirectory, UpdateWhitelist.RelativePath);
         if (!File.Exists(path))
         {
-            ToolboxLog.Warn($"更新白名单 {path} 不在，本次用内置规则（脚本会拿到同一份内容，更新不受影响）。");
+            UpdateKitLog.Warn($"更新白名单 {path} 不在，本次用内置规则（脚本会拿到同一份内容，更新不受影响）。");
             return (UpdateWhitelist.Default, "内置规则（文件不在）");
         }
 
@@ -45,7 +46,7 @@ internal static class UpdateWhitelistLoader
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
-            ToolboxLog.Warn($"更新白名单 {path} 读不出来，本次用内置规则。", error);
+            UpdateKitLog.Warn($"更新白名单 {path} 读不出来，本次用内置规则。", error);
             return (UpdateWhitelist.Default, "内置规则（文件读不出来）");
         }
     }

@@ -1,9 +1,10 @@
+// <updatekit file="Core/UpdateWhitelist.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 
-namespace GalExcleTools.Services.Update;
+namespace AxTools.UpdateKit;
 
 /// <summary>
 /// 热更新的**镜像白名单**（设计 §9.6）：哪些文件属于「程序文件、可删可换」，

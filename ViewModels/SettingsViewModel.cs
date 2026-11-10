@@ -4,10 +4,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using GalExcleTools.Services;
 using Microsoft.UI.Xaml.Controls;
+using AxTools.UpdateKit;
 
 namespace GalExcleTools.ViewModels;
 
-internal sealed class SettingsViewModel : ObservableObject
+internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
 {
     private readonly AppSettingsService _settingsService;
     private readonly ProjectRootMigrationService _migrationService;
@@ -300,6 +301,13 @@ internal sealed class SettingsViewModel : ObservableObject
 
     /// <summary>通道下拉框的选中下标（0 = 正式版 / 1 = 测试版），热更新面板直接绑它。</summary>
     public int UpdateChannelIndex => UpdateChannel == UpdateChannel.Beta ? 1 : 0;
+
+    /// <summary>
+    /// 按界面下标切换通道（<see cref="IUpdateSettings"/> 要的）。ComboBox 只负责显示，
+    /// 真正的值仍写进 <see cref="UpdateChannel"/> → 落盘，跟别的设置一条路。
+    /// </summary>
+    public void SetUpdateChannelIndex(int index) =>
+        UpdateChannel = index == 1 ? UpdateChannel.Beta : UpdateChannel.Stable;
 
     public string UpdateChannelText => UpdateChannel == UpdateChannel.Beta
         ? "测试版 / Beta"

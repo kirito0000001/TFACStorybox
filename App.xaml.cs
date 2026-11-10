@@ -16,6 +16,7 @@ using Windows.ApplicationModel;
 using Windows.ApplicationModel.Activation;
 using Windows.Foundation;
 using Windows.Foundation.Collections;
+using AxTools.UpdateKit;
 
 // To learn more about WinUI, the WinUI project structure,
 // and more about our project templates, see: http://aka.ms/winui-project-info.
@@ -35,10 +36,34 @@ namespace GalExcleTools
         /// </summary>
         public App()
         {
+            InitializeUpdateKitProfile();
             ApplySavedThemeBeforeFirstWindow();
 
             InitializeComponent();
             UnhandledException += App_UnhandledException;
+        }
+
+        /// <summary>
+        /// 初始化热更新组件（<c>UpdateKit\</c>）的 profile。
+        ///
+        /// 这七条是四个工具箱之间**唯一**不同的东西；组件其余部分完全相同。放在构造函数最前面是因为
+        /// 主窗口一建起来就会读版本号（<c>AppVersionService</c>）并接更新宿主，晚于此就可能读到默认值。
+        ///
+        /// 换一个工具接入时，改的就是这一段 —— 外加设置层实现 <see cref="IUpdateSettings"/>、
+        /// 设置页那一行面板。
+        /// </summary>
+        private static void InitializeUpdateKitProfile()
+        {
+            UpdateKitProfile.Initialize(new ToolboxUpdateProfile
+            {
+                StableKey = "GalExcleTools",
+                DisplayName = "TFAC剧情箱-轮椅版",
+                EntryExe = "TFAC剧情箱-轮椅版.exe",
+                GiteeOwner = "xiaojie578",
+                GiteeRepository = "TFACStorybox",
+                UserAgent = "GalExcleTools-Updater/1.0",
+                LocalAppDataFolder = "GalExcleTools",
+            });
         }
 
         /// <summary>

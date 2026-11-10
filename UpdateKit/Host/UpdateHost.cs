@@ -1,7 +1,8 @@
+// <updatekit file="Host/UpdateHost.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace GalExcleTools.ViewModels;
+namespace AxTools.UpdateKit;
 
 /// <summary>
 /// 「发现新版本」确认对话框要显示的东西（设计 §11.3）。<see cref="PackageSize"/> 是原始字节数，

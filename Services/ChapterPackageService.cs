@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using static GalExcleTools.Services.FileSystemUtility;
+using AxTools.UpdateKit;
 
 namespace GalExcleTools.Services;
 

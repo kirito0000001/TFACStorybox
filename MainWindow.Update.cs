@@ -3,11 +3,11 @@ using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using GalExcleTools.Services;
-using GalExcleTools.Services.Update;
 using GalExcleTools.ViewModels;
 using GalExcleTools.Views;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using AxTools.UpdateKit;
 
 namespace GalExcleTools;
 
@@ -17,9 +17,10 @@ namespace GalExcleTools;
 ///
 /// 为什么起进程 / 开网页这类动作必须走壳：<c>Services</c> 层只允许「准备与等待」
 /// （<see cref="UpdateLaunchService"/> 就是那条线），真正 <c>Process.Start</c> 只出现在窗口里。
-/// 顺带把这个类实现成 <see cref="IToolboxLogSink"/>，让更新链路的日志落进底部输出框。
+/// 顺带把这个类实现成 <see cref="IToolboxLogSink"/> 与 <see cref="IUpdateKitLogSink"/>：
+/// 工具自己的日志与更新组件的日志都落进底部输出框。
 /// </summary>
-public sealed partial class MainWindow : IUpdateHost, IUpdaterProcessLauncher, IToolboxLogSink
+public sealed partial class MainWindow : IUpdateHost, IUpdaterProcessLauncher, IToolboxLogSink, IUpdateKitLogSink
 {
     /// <summary>启动后延时多久做那一次自动检查（每次启动只做一次，没有定时器）。</summary>
     private static readonly TimeSpan UpdateStartupCheckDelay = TimeSpan.FromSeconds(5);
@@ -34,6 +35,20 @@ public sealed partial class MainWindow : IUpdateHost, IUpdaterProcessLauncher, I
     {
         Update.AttachHost(this);
         ToolboxLog.SetSink(this);
+        // 组件那一侧也有自己的日志出口（它不依赖任何宿主的日志类），这里把它接到同一个输出框。
+        UpdateKitLog.SetSink(this);
+    }
+
+    /// <summary>更新组件的日志出口：与 <see cref="IToolboxLogSink"/> 走同一条 AppendLog 路。</summary>
+    void IUpdateKitLogSink.Write(UpdateKitLogLevel level, string message, Exception? error)
+    {
+        var kind = level switch
+        {
+            UpdateKitLogLevel.Warn => LogKind.Warning,
+            UpdateKitLogLevel.Error => LogKind.Error,
+            _ => LogKind.Info,
+        };
+        AppendLog(kind, message, error);
     }
 
     void IUpdateHost.ShowGlobalProgress(string title, string detail) => ShowGlobalProgress(title, detail);

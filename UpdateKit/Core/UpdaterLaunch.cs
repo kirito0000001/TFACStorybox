@@ -1,7 +1,8 @@
+// <updatekit file="Core/UpdaterLaunch.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System;
 using System.Collections.Generic;
 
-namespace GalExcleTools.Services.Update;
+namespace AxTools.UpdateKit;
 
 /// <summary>
 /// 启动热更新覆盖器需要的一切（设计 §9.3）。

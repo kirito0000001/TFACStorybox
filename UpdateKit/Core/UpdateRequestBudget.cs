@@ -1,6 +1,7 @@
+// <updatekit file="Core/UpdateRequestBudget.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System;
 
-namespace GalExcleTools.Services.Update;
+namespace AxTools.UpdateKit;
 
 /// <summary>一次检查该不该真的发请求。</summary>
 internal enum UpdateBudgetDecision

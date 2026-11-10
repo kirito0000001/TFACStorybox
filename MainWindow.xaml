@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Window
     x:Class="GalExcleTools.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -6,6 +6,7 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:controls="using:GalExcleTools.Controls"
+    xmlns:updatekit="using:AxTools.UpdateKit.Controls"
     Title="TFAC剧情箱-轮椅版"
     mc:Ignorable="d">
 
@@ -2219,11 +2220,11 @@
                     </Expander>
 
                     <!--
-                        热更新面板。显示与绑定都住在 Controls/UpdateSettingsPanel.xaml 里，
-                        流程状态在 ViewModels/UpdateViewModel，网络与文件在 Services/Update。
-                        这一行是它唯一的宿主。
+                        热更新面板。显示与绑定住在 UpdateKit\Controls\UpdateSettingsPanel.xaml 里，
+                        流程状态在 UpdateKit\Host\UpdateViewModel，网络与文件在 UpdateKit\Core。
+                        这一行是它唯一的宿主：两个依赖属性把本窗口的两个 VM 交给它。
                     -->
-                    <controls:UpdateSettingsPanel />
+                    <updatekit:UpdateSettingsPanel Update="{Binding Update}" Settings="{Binding Settings}" />
 
                     <Expander>
                         <Expander.Header>

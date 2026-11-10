@@ -1,3 +1,4 @@
+// <updatekit file="Core/GiteeReleaseClient.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -8,7 +9,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace GalExcleTools.Services.Update;
+namespace AxTools.UpdateKit;
 
 /// <summary>
 /// Gitee 请求失败。<see cref="Kind"/> 是**唯一**有语义的字段——给用户哪句话由它决定（设计 §7.2），
@@ -85,8 +86,8 @@ internal static class GiteeFailureClassifier
 /// </summary>
 internal sealed class GiteeReleaseClient
 {
-    /// <summary>设计 §7.4 指定的 UA。</summary>
-    public const string UserAgentText = "GalExcleTools-Updater/1.0";
+    /// <summary>UA 跟着工具走（<see cref="ToolboxUpdateProfile.UserAgent"/>），省得发布日志里分不清谁在拉包。</summary>
+    public static string UserAgentText => UpdateKitProfile.Current.UserAgent;
 
     private const string RateLimitRemainingHeader = "X-RateLimit-Remaining";
     private const int BodySnippetLength = 200;
@@ -157,7 +158,7 @@ internal sealed class GiteeReleaseClient
             {
                 var statusCode = (int)response.StatusCode;
                 var kind = GiteeFailureClassifier.Classify(statusCode, null);
-                ToolboxLog.Warn($"更新包 HEAD 预检失败：HTTP {statusCode}（{kind}）；URL {url}");
+                UpdateKitLog.Warn($"更新包 HEAD 预检失败：HTTP {statusCode}（{kind}）；URL {url}");
                 throw new GiteeRequestException(kind, $"更新包 HEAD 预检失败：HTTP {statusCode}（{kind}）。", statusCode);
             }
 
@@ -165,12 +166,12 @@ internal sealed class GiteeReleaseClient
         }
         catch (OperationCanceledException) when (timeoutSource.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            ToolboxLog.Warn($"更新包 HEAD 预检超时（{timeoutSeconds} 秒）：{url}");
+            UpdateKitLog.Warn($"更新包 HEAD 预检超时（{timeoutSeconds} 秒）：{url}");
             throw new GiteeRequestException(GiteeFailureKind.Timeout, $"更新包 HEAD 预检超时（{timeoutSeconds} 秒）。");
         }
         catch (HttpRequestException error)
         {
-            ToolboxLog.Warn($"更新包 HEAD 预检发不出去：{url}", error);
+            UpdateKitLog.Warn($"更新包 HEAD 预检发不出去：{url}", error);
             throw new GiteeRequestException(GiteeFailureKind.Network, $"无法连接更新包地址：{url}", innerException: error);
         }
     }
@@ -201,17 +202,17 @@ internal sealed class GiteeReleaseClient
             catch (Exception error) when (error is IOException or HttpRequestException or InvalidOperationException)
             {
                 // 错误页读不出来不影响判断：状态码已经够定位了，这里只是想多留一点线索（§13）。
-                ToolboxLog.Warn("读取下载失败的响应体时出错，忽略。", error);
+                UpdateKitLog.Warn("读取下载失败的响应体时出错，忽略。", error);
             }
 
             response.Dispose();
             var kind = GiteeFailureClassifier.Classify(statusCode, snippet);
-            ToolboxLog.Warn($"下载更新包失败：HTTP {statusCode}（{kind}）；URL {url}；响应片段：{snippet ?? "(无)"}");
+            UpdateKitLog.Warn($"下载更新包失败：HTTP {statusCode}（{kind}）；URL {url}；响应片段：{snippet ?? "(无)"}");
             throw new GiteeRequestException(kind, $"下载更新包失败：HTTP {statusCode}（{kind}）。", statusCode, snippet);
         }
         catch (HttpRequestException error)
         {
-            ToolboxLog.Warn($"下载更新包时连接中断：{url}", error);
+            UpdateKitLog.Warn($"下载更新包时连接中断：{url}", error);
             throw new GiteeRequestException(GiteeFailureKind.Network, $"下载更新包时连接中断：{url}", innerException: error);
         }
     }
@@ -249,7 +250,7 @@ internal sealed class GiteeReleaseClient
                 var snippet = BuildBodySnippet(body);
 
                 // §13：失败必须留痕，403 的限流原文要原样记下来（不然下次还是分不清两种 403）。
-                ToolboxLog.Warn($"Gitee 请求失败：HTTP {statusCode} {response.StatusCode}；分类 {kind}；URL {url}；响应片段：{snippet}");
+                UpdateKitLog.Warn($"Gitee 请求失败：HTTP {statusCode} {response.StatusCode}；分类 {kind}；URL {url}；响应片段：{snippet}");
                 throw new GiteeRequestException(
                     kind,
                     $"Gitee 请求失败：HTTP {statusCode}（{kind}）。",
@@ -261,12 +262,12 @@ internal sealed class GiteeReleaseClient
         }
         catch (OperationCanceledException) when (timeoutSource.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            ToolboxLog.Warn($"Gitee 请求超时（{timeoutSeconds} 秒）：{url}");
+            UpdateKitLog.Warn($"Gitee 请求超时（{timeoutSeconds} 秒）：{url}");
             throw new GiteeRequestException(GiteeFailureKind.Timeout, $"Gitee 请求超时（{timeoutSeconds} 秒）：{url}");
         }
         catch (HttpRequestException error)
         {
-            ToolboxLog.Warn($"Gitee 请求发不出去：{url}", error);
+            UpdateKitLog.Warn($"Gitee 请求发不出去：{url}", error);
             throw new GiteeRequestException(GiteeFailureKind.Network, $"无法连接 Gitee：{url}", innerException: error);
         }
         catch (OperationCanceledException)
@@ -301,7 +302,7 @@ internal sealed class GiteeReleaseClient
         }
         catch (JsonException error)
         {
-            ToolboxLog.Warn($"Gitee 返回的内容不是预期的 JSON：{url}", error);
+            UpdateKitLog.Warn($"Gitee 返回的内容不是预期的 JSON：{url}", error);
             throw new GiteeRequestException(
                 GiteeFailureKind.BadPayload,
                 $"Gitee 返回的内容读不出来：{url}",

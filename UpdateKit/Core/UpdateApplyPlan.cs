@@ -1,7 +1,8 @@
+// <updatekit file="Core/UpdateApplyPlan.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System;
 using System.Collections.Generic;
 
-namespace GalExcleTools.Services.Update;
+namespace AxTools.UpdateKit;
 
 /// <summary>
 /// 覆盖动作集合的**纯逻辑**实现（设计 §9.6）：给「安装目录现在的文件清单」和「包里的文件清单」，

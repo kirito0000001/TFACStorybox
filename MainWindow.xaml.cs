@@ -38,6 +38,7 @@ using Windows.Storage;
 using Windows.Storage.Pickers;
 using Windows.Storage.Streams;
 using WinRT.Interop;
+using AxTools.UpdateKit;
 
 namespace GalExcleTools
 {

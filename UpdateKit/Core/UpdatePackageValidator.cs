@@ -1,3 +1,4 @@
+// <updatekit file="Core/UpdatePackageValidator.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -6,7 +7,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 
-namespace GalExcleTools.Services.Update;
+namespace AxTools.UpdateKit;
 
 /// <summary>
 /// zip 里一条条目的最小快照。<see cref="EntryName"/> 已经过 <see cref="UpdatePackageValidator.NormalizeEntryName"/>
@@ -101,7 +102,7 @@ internal static class UpdatePackageValidator
                 var name = NormalizeEntryName(entry.FullName);
                 if (IsUnsafeEntryName(name))
                 {
-                    ToolboxLog.Warn($"更新包里有不安全的路径条目，已拒绝：{name}");
+                    UpdateKitLog.Warn($"更新包里有不安全的路径条目，已拒绝：{name}");
                     return UpdatePackageValidationResult.Fail($"更新包里包含不安全的路径条目：{name}", entries.Count);
                 }
 
@@ -112,12 +113,12 @@ internal static class UpdatePackageValidator
         }
         catch (InvalidDataException error)
         {
-            ToolboxLog.Warn($"更新包不是有效的 zip：{packagePath}", error);
+            UpdateKitLog.Warn($"更新包不是有效的 zip：{packagePath}", error);
             return UpdatePackageValidationResult.Fail("更新包不是有效的 zip 文件。");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            ToolboxLog.Warn($"更新包打不开：{packagePath}", error);
+            UpdateKitLog.Warn($"更新包打不开：{packagePath}", error);
             return UpdatePackageValidationResult.Fail("更新包打不开（文件可能被占用）。");
         }
     }
@@ -160,7 +161,7 @@ internal static class UpdatePackageValidator
         }
         catch (JsonException error)
         {
-            ToolboxLog.Warn("包内 update-package.json 反序列化失败。", error);
+            UpdateKitLog.Warn("包内 update-package.json 反序列化失败。", error);
             return UpdatePackageValidationResult.Fail("update-package.json 无法读取。", count);
         }
 
@@ -273,7 +274,7 @@ internal static class UpdatePackageValidator
         }
         catch (Exception error) when (error is IOException or InvalidDataException)
         {
-            ToolboxLog.Warn($"读取包内文件失败：{normalizedEntryName}", error);
+            UpdateKitLog.Warn($"读取包内文件失败：{normalizedEntryName}", error);
             return null;
         }
     }

@@ -1,3 +1,4 @@
+// <updatekit file="Core/UpdateService.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -6,7 +7,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace GalExcleTools.Services.Update;
+namespace AxTools.UpdateKit;
 
 /// <summary>失败映射的中间产物：一次失败该给用户哪句话、属于哪一类。</summary>
 internal sealed record UpdateFailureOutcome(
@@ -23,8 +24,8 @@ internal sealed class UpdateService
     /// <summary>清单固定叫这个名字（设计 §6.1），匹配时必须 OrdinalIgnoreCase。</summary>
     public const string ManifestFileName = "toolbox-update.json";
 
-    /// <summary>固定 ASCII 标识，用于校验清单确实属于本工具（设计 §6.1）。</summary>
-    public const string ToolboxStableKey = "GalExcleTools";
+    /// <summary>固定 ASCII 标识，用于校验清单确实属于本工具（设计 §6.1）。值取自 profile。</summary>
+    public static string ToolboxStableKey => UpdateKitProfile.Current.StableKey;
 
     private readonly GiteeReleaseClient _client;
     private readonly string _toolboxStableKey;
@@ -63,7 +64,7 @@ internal sealed class UpdateService
     /// </summary>
     public async Task<UpdateCheckResult> CheckForUpdateAsync(UpdateCheckRequest request, CancellationToken cancellationToken)
     {
-        ToolboxLog.Info(
+        UpdateKitLog.Info(
             $"开始检查更新：通道 {request.Channel}，当前版本 {request.CurrentVersion}，runtime {request.Runtime}，仓库 {Repository}。");
 
         if (!UpdateVersion.TryParse(request.CurrentVersion, out _))
@@ -84,13 +85,13 @@ internal sealed class UpdateService
         catch (OperationCanceledException)
         {
             // 取消不是失败（设计 §7.2），原样交给上层显示「检查已取消」。
-            ToolboxLog.Info("检查更新被取消。");
+            UpdateKitLog.Info("检查更新被取消。");
             throw;
         }
         catch (GiteeRequestException error)
         {
             var outcome = MapFailure(error, request.TimeoutSeconds);
-            ToolboxLog.Warn($"检查更新失败：{outcome.Message}（{outcome.Detail}）");
+            UpdateKitLog.Warn($"检查更新失败：{outcome.Message}（{outcome.Detail}）");
             return new UpdateCheckResult(outcome.Status, outcome.Message)
             {
                 RateLimitRemaining = _client.LastRemainingQuota,
@@ -100,7 +101,7 @@ internal sealed class UpdateService
         catch (Exception error)
         {
             // 兜底：宁可报「失败」，也不能把异常漏给界面当成「已是最新」。
-            ToolboxLog.Error($"检查更新时发生未预期的错误：{error.Message}", error);
+            UpdateKitLog.Error($"检查更新时发生未预期的错误：{error.Message}", error);
             return new UpdateCheckResult(UpdateCheckStatus.Failed, "检查更新失败，请稍后重试或到 Gitee 手动下载。")
             {
                 Detail = error.Message
@@ -117,7 +118,7 @@ internal sealed class UpdateService
             var remaining = _client.LastRemainingQuota;
             var quotaText = remaining is { } quota ? $"，剩余配额 {quota} 次" : string.Empty;
             var message = $"Gitee 连接正常：仓库 {Repository} 里有 {releases.Count} 个 Release{quotaText}。";
-            ToolboxLog.Info(message);
+            UpdateKitLog.Info(message);
             return new UpdateConnectionTestResult(true, message) { RemainingQuota = remaining };
         }
         catch (OperationCanceledException)
@@ -127,7 +128,7 @@ internal sealed class UpdateService
         catch (GiteeRequestException error)
         {
             var outcome = MapFailure(error, timeoutSeconds);
-            ToolboxLog.Warn($"测试 Gitee 连接失败：{outcome.Message}（{outcome.Detail}）");
+            UpdateKitLog.Warn($"测试 Gitee 连接失败：{outcome.Message}（{outcome.Detail}）");
             return new UpdateConnectionTestResult(false, outcome.Message)
             {
                 RemainingQuota = _client.LastRemainingQuota
@@ -135,7 +136,7 @@ internal sealed class UpdateService
         }
         catch (Exception error)
         {
-            ToolboxLog.Error($"测试 Gitee 连接时发生未预期的错误：{error.Message}", error);
+            UpdateKitLog.Error($"测试 Gitee 连接时发生未预期的错误：{error.Message}", error);
             return new UpdateConnectionTestResult(false, "测试连接失败，请稍后重试。");
         }
     }
@@ -160,7 +161,7 @@ internal sealed class UpdateService
         var removed = _cacheStore.TrimPackages();
         if (removed > 0)
         {
-            ToolboxLog.Info($"清理更新包缓存，删掉 {removed} 个旧包。");
+            UpdateKitLog.Info($"清理更新包缓存，删掉 {removed} 个旧包。");
         }
     }
 
@@ -168,7 +169,7 @@ internal sealed class UpdateService
     {
         var releases = await _client.ListReleasesAsync(request.TimeoutSeconds, cancellationToken);
         var remaining = _client.LastRemainingQuota;
-        ToolboxLog.Info($"Gitee Release 列表拿到 {releases.Count} 条，剩余配额 {(remaining is { } r ? r.ToString(CultureInfo.InvariantCulture) : "未知")}。");
+        UpdateKitLog.Info($"Gitee Release 列表拿到 {releases.Count} 条，剩余配额 {(remaining is { } r ? r.ToString(CultureInfo.InvariantCulture) : "未知")}。");
 
 
         var release = UpdateChannelSelector.SelectRelease(releases, request.Channel);
@@ -293,7 +294,7 @@ internal sealed class UpdateService
         }
         else if (delta is not null)
         {
-            ToolboxLog.Info($"清单里有增量包（基准 v{delta.BaseVersion}），但本机 v{request.CurrentVersion} 不适用或增量更大，改走整包。");
+            UpdateKitLog.Info($"清单里有增量包（基准 v{delta.BaseVersion}），但本机 v{request.CurrentVersion} 不适用或增量更大，改走整包。");
         }
 
         var fileName = useDelta ? delta!.FileName!.Trim() : asset.FileName?.Trim();
@@ -445,7 +446,7 @@ internal sealed class UpdateService
         }
         catch (JsonException error)
         {
-            ToolboxLog.Warn($"更新清单解析失败（{releaseTag}）：{error.Message}", error);
+            UpdateKitLog.Warn($"更新清单解析失败（{releaseTag}）：{error.Message}", error);
         }
 
         failure = new UpdateCheckResult(

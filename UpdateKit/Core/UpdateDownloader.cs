@@ -1,3 +1,4 @@
+// <updatekit file="Core/UpdateDownloader.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -6,7 +7,7 @@ using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace GalExcleTools.Services.Update;
+namespace AxTools.UpdateKit;
 
 /// <summary>
 /// 把更新包下下来并验明正身（设计 §8.1 的 ①–⑩）。这里只做**网络 + 磁盘**，业务判断在
@@ -80,7 +81,7 @@ internal sealed class UpdateDownloader
             return UpdateDownloadResult.Failure($"更新包的包名不合法（{plan.FileName}），已停止更新。", "fileName 不是纯文件名。");
         }
 
-        ToolboxLog.Info($"开始准备更新包：{plan.FileName}（{plan.SizeBytes} 字节，SHA-256 {ShortSha(plan.Sha256)}）。");
+        UpdateKitLog.Info($"开始准备更新包：{plan.FileName}（{plan.SizeBytes} 字节，SHA-256 {ShortSha(plan.Sha256)}）。");
 
         try
         {
@@ -156,7 +157,7 @@ internal sealed class UpdateDownloader
                 }
 
                 completed = downloaded.TotalBytes;
-                ToolboxLog.Info(payloads.Count > 1
+                UpdateKitLog.Info(payloads.Count > 1
                     ? $"第 {index + 1}/{payloads.Count} 卷已下载并校验：{payload.FileName}（{partBytes} 字节，SHA-256 {ShortSha(downloaded.Sha256)}）。"
                     : $"更新包已下载并校验：{payload.FileName}（{partBytes} 字节，SHA-256 {ShortSha(downloaded.Sha256)}）。");
             }
@@ -194,7 +195,7 @@ internal sealed class UpdateDownloader
             if (!validation.Ok)
             {
                 _store.DeleteDownloadLeftovers();
-                ToolboxLog.Warn($"更新包结构校验失败：{validation.Error}（条目 {validation.EntryCount} 个）");
+                UpdateKitLog.Warn($"更新包结构校验失败：{validation.Error}（条目 {validation.EntryCount} 个）");
                 return UpdateDownloadResult.Failure(validation.Error ?? "更新包结构校验失败。", $"条目数 {validation.EntryCount}。");
             }
 
@@ -206,20 +207,20 @@ internal sealed class UpdateDownloader
             _store.DeleteDownloadLeftovers();
             _store.TrimPackages();
 
-            ToolboxLog.Info($"更新包已就绪：{packagePath}（SHA-256 {ShortSha(actualSha)}，条目 {validation.EntryCount} 个）。");
+            UpdateKitLog.Info($"更新包已就绪：{packagePath}（SHA-256 {ShortSha(actualSha)}，条目 {validation.EntryCount} 个）。");
             return UpdateDownloadResult.Success("更新包已准备就绪。", packagePath, reused: false);
         }
         catch (OperationCanceledException)
         {
             // §11.5：取消不是失败，但半截包必须删掉 —— 否则下次会看到一个「看起来完整」的坏包。
             _store.DeleteDownloadLeftovers();
-            ToolboxLog.Info("下载更新包被取消，已清理临时文件。");
+            UpdateKitLog.Info("下载更新包被取消，已清理临时文件。");
             throw;
         }
         catch (Exception error)
         {
             _store.DeleteDownloadLeftovers();
-            ToolboxLog.Error($"下载更新包失败：{error.Message}", error);
+            UpdateKitLog.Error($"下载更新包失败：{error.Message}", error);
             return UpdateDownloadResult.Failure("下载更新包失败，请稍后重试或到 Gitee 手动下载。", error.Message);
         }
     }
@@ -241,7 +242,7 @@ internal sealed class UpdateDownloader
         {
             if (size.Value != plan.SizeBytes)
             {
-                ToolboxLog.Info($"缓存包大小不符（{size} / {plan.SizeBytes}），删掉重下。");
+                UpdateKitLog.Info($"缓存包大小不符（{size} / {plan.SizeBytes}），删掉重下。");
                 UpdateCacheStore.DeleteQuietly(packagePath);
                 return null;
             }
@@ -249,7 +250,7 @@ internal sealed class UpdateDownloader
             var actualSha = ComputeSha256(packagePath);
             if (!string.Equals(actualSha, UpdatePackagePlan.NormalizeSha256(plan.Sha256), StringComparison.Ordinal))
             {
-                ToolboxLog.Info($"缓存包 SHA-256 不符（{ShortSha(actualSha)}），删掉重下。");
+                UpdateKitLog.Info($"缓存包 SHA-256 不符（{ShortSha(actualSha)}），删掉重下。");
                 UpdateCacheStore.DeleteQuietly(packagePath);
                 return null;
             }
@@ -257,18 +258,18 @@ internal sealed class UpdateDownloader
             var validation = UpdatePackageValidator.ValidatePackage(packagePath, expectedStableKey, plan.Version, plan.Runtime);
             if (!validation.Ok)
             {
-                ToolboxLog.Info($"缓存包结构不符（{validation.Error}），删掉重下。");
+                UpdateKitLog.Info($"缓存包结构不符（{validation.Error}），删掉重下。");
                 UpdateCacheStore.DeleteQuietly(packagePath);
                 return null;
             }
 
             Report(progress, "已复用缓存更新包。", plan.SizeBytes, plan.SizeBytes, DonePercent);
-            ToolboxLog.Info($"已复用缓存更新包：{packagePath}");
+            UpdateKitLog.Info($"已复用缓存更新包：{packagePath}");
             return UpdateDownloadResult.Success("已复用缓存更新包。", packagePath, reused: true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            ToolboxLog.Warn($"复用缓存包时读文件失败，改为重新下载：{packagePath}", error);
+            UpdateKitLog.Warn($"复用缓存包时读文件失败，改为重新下载：{packagePath}", error);
             UpdateCacheStore.DeleteQuietly(packagePath);
             return null;
         }
@@ -296,7 +297,7 @@ internal sealed class UpdateDownloader
             {
                 var delay = RetryDelayUnit * (attempt - 1);
                 Report(progress, $"连接中断，正在重试 {attempt - 1} / {MaxAttempts}...", startOffset, plan.SizeBytes, DownloadStartPercent);
-                ToolboxLog.Warn($"下载更新包{label}失败，{delay.TotalMilliseconds:F0}ms 后重试（第 {attempt} 次）：{lastError?.Message}");
+                UpdateKitLog.Warn($"下载更新包{label}失败，{delay.TotalMilliseconds:F0}ms 后重试（第 {attempt} 次）：{lastError?.Message}");
                 await Task.Delay(delay, cancellationToken);
             }
 
@@ -313,7 +314,7 @@ internal sealed class UpdateDownloader
             catch (InvalidDataException error)
             {
                 // 远端声明的大小就和清单不符：这是发布侧的问题，重试没有意义。
-                ToolboxLog.Warn($"更新包{label}大小与清单不一致：{error.Message}");
+                UpdateKitLog.Warn($"更新包{label}大小与清单不一致：{error.Message}");
                 return (0, string.Empty, UpdateDownloadResult.Failure(error.Message, "远端 Content-Length 与清单 sizeBytes 不符。"));
             }
             catch (GiteeRequestException error) when (error.Kind is GiteeFailureKind.Network or GiteeFailureKind.Timeout or GiteeFailureKind.ServerError)
@@ -324,7 +325,7 @@ internal sealed class UpdateDownloader
             catch (GiteeRequestException error)
             {
                 // 404 / 403 / 限流：再试也是同一个结果。
-                ToolboxLog.Warn($"下载更新包被 Gitee 拒绝：{error.Message}");
+                UpdateKitLog.Warn($"下载更新包被 Gitee 拒绝：{error.Message}");
                 return (0, string.Empty, UpdateDownloadResult.Failure(DescribeDownloadFailure(error), error.Message));
             }
             catch (Exception error) when (error is IOException or HttpRequestException or TimeoutException)
@@ -334,7 +335,7 @@ internal sealed class UpdateDownloader
         }
 
         var detail = lastError?.Message ?? "未知原因";
-        ToolboxLog.Warn($"下载更新包{label}连续失败 {MaxAttempts} 次：{detail}");
+        UpdateKitLog.Warn($"下载更新包{label}连续失败 {MaxAttempts} 次：{detail}");
         return (0, string.Empty, UpdateDownloadResult.Failure($"下载更新包失败（已重试 {MaxAttempts} 次），请稍后重试或到 Gitee 手动下载。", detail));
     }
 
@@ -485,7 +486,7 @@ internal sealed class UpdateDownloader
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            ToolboxLog.Warn($"读取更新包头失败：{path}", error);
+            UpdateKitLog.Warn($"读取更新包头失败：{path}", error);
             return false;
         }
     }

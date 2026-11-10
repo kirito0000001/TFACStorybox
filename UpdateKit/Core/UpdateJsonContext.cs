@@ -1,7 +1,8 @@
+// <updatekit file="Core/UpdateJsonContext.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
-namespace GalExcleTools.Services.Update;
+namespace AxTools.UpdateKit;
 
 /// <summary>
 /// 热更新那条线专用的序列化上下文：Gitee 的 JSON 是 snake_case、更新清单是 camelCase，

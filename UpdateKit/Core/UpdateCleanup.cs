@@ -1,10 +1,11 @@
+// <updatekit file="Core/UpdateCleanup.cs" kit="1.0.0" origin="AxTools\Tools\UpdateKit" />
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Text.Json;
 
-namespace GalExcleTools.Services.Update;
+namespace AxTools.UpdateKit;
 
 /// <summary>
 /// 一次启动清理的结果。全部是「发生了什么」，没有「该不该继续」——清理永远不阻断启动。
@@ -26,7 +27,7 @@ internal sealed record UpdateCleanupOutcome(
 ///
 /// 什么时候才算「新版真的能用」？<b>它自己启动过一次</b>。所以：
 /// <list type="number">
-///   <item>每次启动都在 <c>%LOCALAPPDATA%\GalExcleTools\update-startup.json</c> 写一份
+///   <item>每次启动都在 <c>%LOCALAPPDATA%\{LocalAppDataFolder}\update-startup.json</c> 写一份
 ///         「我以版本 X 启动过」的标记；</item>
 ///   <item>下次启动读这份标记：标记里的版本 == 当前版本 ⇒ 上一轮那个版本确实跑起来过 ⇒
 ///         这时才删 <c>*.old-*</c>、处理待清理清单、淘汰过期包；</item>
@@ -54,7 +55,7 @@ internal sealed class UpdateCleanup
     private readonly UpdateCacheStore _cacheStore;
 
     /// <param name="installDirectory">程序目录；默认 <c>AppContext.BaseDirectory</c>。</param>
-    /// <param name="workRootDirectory">工作根（标记与待清理清单住这儿）；默认 <c>%LOCALAPPDATA%\GalExcleTools</c>。</param>
+    /// <param name="workRootDirectory">工作根（标记与待清理清单住这儿）；默认 <c>%LOCALAPPDATA%\{LocalAppDataFolder}</c>。</param>
     public UpdateCleanup(
         string? installDirectory = null,
         string? workRootDirectory = null,
@@ -71,10 +72,8 @@ internal sealed class UpdateCleanup
         _cacheStore = cacheStore ?? new UpdateCacheStore(Path.Combine(WorkRootDirectory, UpdateCacheStore.UpdatesFolderName));
     }
 
-    /// <summary>设计 §9.5 指定的工作根：<c>%LOCALAPPDATA%\GalExcleTools</c>。</summary>
-    public static string DefaultWorkRootDirectory { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "GalExcleTools");
+    /// <summary>设计 §9.5 指定的工作根：<c>%LOCALAPPDATA%\{profile.LocalAppDataFolder}</c>。</summary>
+    public static string DefaultWorkRootDirectory => UpdateKitProfile.Current.LocalWorkRoot;
 
     public string InstallDirectory { get; }
 
@@ -156,7 +155,7 @@ internal sealed class UpdateCleanup
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {
-            ToolboxLog.Warn($"读启动标记失败，这一轮不清理回滚文件：{markPath}", error);
+            UpdateKitLog.Warn($"读启动标记失败，这一轮不清理回滚文件：{markPath}", error);
             return null;
         }
     }
@@ -191,7 +190,7 @@ internal sealed class UpdateCleanup
 
         if (proven && (deletedAged > 0 || deletedPending > 0 || trimmed > 0))
         {
-            ToolboxLog.Info(message);
+            UpdateKitLog.Info(message);
         }
 
         return new UpdateCleanupOutcome(proven, deletedAged, deletedPending, trimmed, message);
@@ -223,7 +222,7 @@ internal sealed class UpdateCleanup
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                ToolboxLog.Warn($"删不掉更新修复脚本：{path}", error);
+                UpdateKitLog.Warn($"删不掉更新修复脚本：{path}", error);
             }
         }
 
@@ -240,7 +239,7 @@ internal sealed class UpdateCleanup
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
         {
-            ToolboxLog.Warn($"枚举程序目录失败，跳过回滚文件清理：{InstallDirectory}", error);
+            UpdateKitLog.Warn($"枚举程序目录失败，跳过回滚文件清理：{InstallDirectory}", error);
             return 0;
         }
 
@@ -253,7 +252,7 @@ internal sealed class UpdateCleanup
             }
             catch (Exception error) when (error is ArgumentException or NotSupportedException)
             {
-                ToolboxLog.Warn($"算不出相对路径，跳过：{path}", error);
+                UpdateKitLog.Warn($"算不出相对路径，跳过：{path}", error);
                 continue;
             }
 
@@ -290,7 +289,7 @@ internal sealed class UpdateCleanup
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            ToolboxLog.Warn($"读待清理清单失败，跳过：{PendingCleanupPath}", error);
+            UpdateKitLog.Warn($"读待清理清单失败，跳过：{PendingCleanupPath}", error);
             return 0;
         }
 
@@ -306,7 +305,7 @@ internal sealed class UpdateCleanup
 
             if (!IsInsideInstallDirectory(line))
             {
-                ToolboxLog.Warn($"待清理清单里有一条不指程序目录的路径，已忽略：{line}");
+                UpdateKitLog.Warn($"待清理清单里有一条不指程序目录的路径，已忽略：{line}");
                 continue;
             }
 
@@ -342,7 +341,7 @@ internal sealed class UpdateCleanup
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
         {
-            ToolboxLog.Warn($"回写待清理清单失败（不影响这次启动）：{PendingCleanupPath}", error);
+            UpdateKitLog.Warn($"回写待清理清单失败（不影响这次启动）：{PendingCleanupPath}", error);
         }
 
         return deleted;
@@ -367,7 +366,7 @@ internal sealed class UpdateCleanup
         }
         catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
         {
-            ToolboxLog.Warn($"待清理清单里的路径不合法，已忽略：{path}", error);
+            UpdateKitLog.Warn($"待清理清单里的路径不合法，已忽略：{path}", error);
             return false;
         }
     }
@@ -393,7 +392,7 @@ internal sealed class UpdateCleanup
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
         {
             // 写不进去的后果很轻：下一轮不清理而已（回滚文件多留一轮，方向是安全的）。
-            ToolboxLog.Warn($"写启动标记失败，下一轮不会清理回滚文件：{StartupMarkPath}", error);
+            UpdateKitLog.Warn($"写启动标记失败，下一轮不会清理回滚文件：{StartupMarkPath}", error);
         }
     }
 
