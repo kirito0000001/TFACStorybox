@@ -18,6 +18,9 @@ param(
     [switch]$IncludeDebugArtifacts,
     [switch]$ExcludeAiRuntime,
     [string]$UpdaterScriptPath = '',
+    # 已废弃：早先用来放行「占位更新器」（含 AXTOOLS-STUB 的临时文件）。
+    # 客户端覆盖器早就是真实现了，这道闸已改成契约校验（Assert-ZdUpdaterContract），
+    # 这个开关只为不打断调用方而保留（AxTools 的适配器还在传它）。
     [switch]$AllowStubUpdater,
     [string]$PackageManifestFileName = 'update-package.json',
 
@@ -873,6 +876,53 @@ function Write-ZdPackageManifest {
     Write-Host "包内体检单：$FileName（entryExe=$($entry.Name)，$([Math]::Round($entry.Length / 1MB, 2)) MB）"
     return $entry
 }
+function Assert-ZdUpdaterContract {
+    <#
+        覆盖器是不是「客户端真正会跑的那份」，静态能判的部分全在这里。
+
+        为什么不再按字符串判占位：原先的闸是「全文含 AXTOOLS-STUB 就拒绝出包」，
+        那是客户端还没交付覆盖器时的临时办法。可覆盖器早就换成真实现了（Scripts\热更新覆盖.ps1，
+        54 KB，含增量 / 白名单 / 运行时闸门 / READY 握手），这个串再也不会出现 ——
+        闸永远放行，等于没有闸（2026-11-10 全文核实：一处都没有）。
+
+        现在的口径是**契约**：
+          · 必须是按命名参数调用的脚本（[CmdletBinding()]）；
+          · 必须声明客户端会传的那六个入口参数（C# 侧按名字拼命令行，少一个就起不来）；
+          · 必须有 READY 握手（§9.9：预检通过并写出 READY 之后，主程序才允许退出）。
+        占位文件不会长这个样子，所以这道闸比按内容指纹判更准。
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$RelativePath
+    )
+    $content = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8)
+    if ($content.Contains('AXTOOLS-STUB')) {
+        throw ("更新器脚本还是占位文件（含 AXTOOLS-STUB 标记），不能出包：$Path`n" +
+            "  §3.3 要求包内的 $RelativePath 是客户端真正的覆盖器。")
+    }
+    if ($content.IndexOf('[CmdletBinding()]', [StringComparison]::Ordinal) -lt 0) {
+        throw ("更新器脚本没有 [CmdletBinding()]：$Path`n" +
+            "  客户端是按命名参数调用它的（-InstallDir / -ReadySignalPath 之类），普通脚本接不住。")
+    }
+    $required = @(
+        '$AppProcessId',
+        '$InstallDir',
+        '$PackagePath',
+        '$ExpectedSha256',
+        '$TargetVersion',
+        '$ReadySignalPath'
+    )
+    $missing = @($required | Where-Object { $content.IndexOf($_, [StringComparison]::Ordinal) -lt 0 })
+    if ($missing.Count -gt 0) {
+        throw ("更新器脚本缺少客户端会传的入口参数：$($missing -join '、')`n" +
+            "  文件：$Path`n" +
+            "  这不是真覆盖器的形状（占位文件也长这样），出包会被拒绝。")
+    }
+    if ($content.IndexOf('READY', [StringComparison]::Ordinal) -lt 0) {
+        throw ("更新器脚本里没有 READY 握手信号：$Path`n" +
+            "  §9.9 要求它预检通过先写 READY、再让主程序退出；反过来的话，预检一失败用户只剩一个关掉的窗口。")
+    }
+}
 function Assert-ZdPackageStructure {
     # 压包**之前**把客户端真正依赖的项点一遍（需求 §3.3 红线）：
     param(
@@ -943,16 +993,10 @@ try {
     if (!(Test-ZdUtf8Bom -Path $updaterSource)) {
         throw "更新器脚本必须 UTF-8 with BOM（需求 §3.3 实测项）：$updaterSource"
     }
-    if (!$AllowStubUpdater) {
-        $updaterHead = [IO.File]::ReadAllText($updaterSource, [Text.Encoding]::UTF8)
-        if ($updaterHead.Contains('AXTOOLS-STUB')) {
-            throw ("更新器脚本还是占位文件（AXTOOLS-STUB），不能出包：$updaterSource`n" +
-                "  §3.3 要求 zip 内的 $updaterRelative 是客户端真正的覆盖器。" +
-                "确实只想联调链路时，加 -AllowStubUpdater 显式放行（该包不可发给用户）。")
-        }
-    }
-    else {
-        Write-Host '警告：-AllowStubUpdater 生效中，包内可能是占位更新器（只能联调，不可发布）。' -ForegroundColor Yellow
+    Assert-ZdUpdaterContract -Path $updaterSource -RelativePath $updaterRelative
+    if ($AllowStubUpdater) {
+        Write-Host ('-AllowStubUpdater 已废弃：不再有「放行占位更新器」这条路，' +
+            '本次照常做契约校验。') -ForegroundColor DarkGray
     }
     Set-ZdCancellationMode -Mode 'stop' -Message '出包阶段可停止；停止后已完成的构建产物会保留。'
     if ($PartSizeBytes -gt 0 -and !$ForceRebuild) {
