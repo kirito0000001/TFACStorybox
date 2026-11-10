@@ -595,7 +595,34 @@ internal sealed class UnrealSyncService
                                 "；".join(str(item) for item in referencers[:3])))
                         return "skipped"
 
-                    os.remove(disk_file)
+                    try:
+                        os.remove(disk_file)
+                    except OSError as remove_error:
+                        # WinError 32：文件被占用。旧 DataTable 还开着页签时，
+                        # 包在内存里，文件句柄就没释放 —— 先卸载再删。
+                        if getattr(remove_error, "winerror", None) != 32:
+                            raise
+                        unloaded = False
+                        try:
+                            loaded_asset = unreal.EditorAssetLibrary.load_asset(asset_path)
+                            if loaded_asset:
+                                unloaded = bool(unreal.EditorAssetLibrary.unload_asset(loaded_asset))
+                                if unloaded:
+                                    unreal.SystemLibrary.collect_garbage()
+                                    time.sleep(0.2)
+                        except Exception as unload_error:
+                            add_warning("GalExcleTools 卸载旧资产失败 {}：{}".format(asset_path, unload_error))
+                        if not unloaded:
+                            add_error(
+                                "GalExcleTools 旧资产仍被编辑器占用，先关掉它的 DataTable 页签再同步：{}".format(asset_path))
+                            return "failed"
+                        try:
+                            os.remove(disk_file)
+                        except OSError as retry_error:
+                            add_error(
+                                "GalExcleTools 旧资产卸载后仍删不掉（可能还被编辑器占用）：{}：{}".format(
+                                    asset_path, retry_error))
+                            return "failed"
                     unreal.log("GalExcleTools purged extra asset file: {}".format(disk_file))
                     return "deleted"
                 except Exception as exc:
