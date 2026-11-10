@@ -595,16 +595,29 @@ public sealed partial class MainWindow
         ShowFloatingTip(InfoBarSeverity.Success, "代号已复制", code);
     }
 
-    /// <summary>复制"选择组"代号：改跳转规则或排查同步时要拿它去对。</summary>
+    /// <summary>
+    /// 复制"选择组"代号：改跳转规则或排查同步时要拿它去对。
+    ///
+    /// 两种选中形态都要能复制：选中选项时取它自己的组；
+    /// 选中**选项组**（小节行）时取该组第一个选项的组名 ——
+    /// 之前这里只认选项行，于是选项组上点了没反应（2026-11-10 用户报的）。
+    /// </summary>
     private void ChapterChoiceManagerGroupButton_Click(object sender, RoutedEventArgs e)
     {
-        if (ChapterChoiceManagerTree.SelectedItem is not ChapterChoiceManagerRow { Option: { } option })
+        var code = ChapterChoiceManagerTree.SelectedItem switch
+        {
+            ChapterChoiceManagerRow { Option: { } option } => option.ChoiceFunction,
+            ChapterChoiceManagerRow { Section.Options.Count: > 0 } row => row.Section.Options[0].ChoiceFunction,
+            _ => null
+        };
+
+        if (string.IsNullOrWhiteSpace(code))
         {
             return;
         }
 
-        CopyTextToClipboard(option.ChoiceFunction, flush: true);
-        ShowFloatingTip(InfoBarSeverity.Success, "选择组已复制", option.ChoiceFunction);
+        CopyTextToClipboard(code, flush: true);
+        ShowFloatingTip(InfoBarSeverity.Success, "选择组已复制", code);
     }
 
     /// <summary>把树滚到"这一节会走到的那个小节"，省得在一长串名字里找。</summary>
