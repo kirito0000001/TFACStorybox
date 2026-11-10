@@ -595,6 +595,24 @@ internal sealed class UnrealSyncService
                                 "；".join(str(item) for item in referencers[:3])))
                         return "skipped"
 
+                    def try_editor_delete_for_locked_story_table():
+                        # 最后再试 Unreal 自己的删除 API。它能处理还 loaded 的包（页签会被关掉），
+                        # 但走 ForceDeleteObjects，会做一次全库对象扫描 —— 工程里如果有坏
+                        # UFunction，可能把编辑器带崩。只对 ExcelTexts 下的旧剧情表开这个口子；
+                        # 其它素材仍然保持"有引用就跳过"的保守策略。
+                        if not str(asset_path).startswith(str(target_root) + "/ExcelTexts/"):
+                            return False
+                        try:
+                            if (unreal.EditorAssetLibrary.delete_asset(asset_path) and
+                                    not asset_file_exists(asset_path)):
+                                unreal.log(
+                                    "GalExcleTools deleted locked story table via editor API: {}".format(asset_path))
+                                return True
+                        except Exception as delete_error:
+                            add_warning("GalExcleTools 用编辑器删除 API 删旧表失败 {}：{}".format(
+                                asset_path, delete_error))
+                        return False
+
                     try:
                         os.remove(disk_file)
                     except OSError as remove_error:
@@ -613,12 +631,16 @@ internal sealed class UnrealSyncService
                         except Exception as unload_error:
                             add_warning("GalExcleTools 卸载旧资产失败 {}：{}".format(asset_path, unload_error))
                         if not unloaded:
+                            if try_editor_delete_for_locked_story_table():
+                                return "deleted"
                             add_error(
                                 "GalExcleTools 旧资产仍被编辑器占用，先关掉它的 DataTable 页签再同步：{}".format(asset_path))
                             return "failed"
                         try:
                             os.remove(disk_file)
                         except OSError as retry_error:
+                            if try_editor_delete_for_locked_story_table():
+                                return "deleted"
                             add_error(
                                 "GalExcleTools 旧资产卸载后仍删不掉（可能还被编辑器占用）：{}：{}".format(
                                     asset_path, retry_error))
