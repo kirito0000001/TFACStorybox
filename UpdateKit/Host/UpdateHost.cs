@@ -8,7 +8,7 @@ namespace AxTools.UpdateKit;
 /// 「发现新版本」确认对话框要显示的东西（设计 §11.3）。<see cref="PackageSize"/> 是原始字节数，
 /// 由壳负责格式化。
 /// </summary>
-internal sealed record UpdatePromptInfo(
+public sealed record UpdatePromptInfo(
     string CurrentVersion,
     string NewVersion,
     string ChannelText,
@@ -23,7 +23,7 @@ internal sealed record UpdatePromptInfo(
 /// <c>IUnrealSyncPublishHost</c>）。这样 VM 里不会出现 <c>Process.Start</c>，<c>Services</c> 层也不会
 /// ——那里有护栏盯着（<c>ProcessOrchestrationIsNotDuplicated</c>）。
 /// </summary>
-internal interface IUpdateHost
+public interface IUpdateHost
 {
     /// <summary>打开全局进度条（手动检查 / 下载时用；启动时的静默检查<b>不</b>打开）。</summary>
     void ShowGlobalProgress(string title, string detail);

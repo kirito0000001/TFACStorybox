@@ -56,7 +56,7 @@ public sealed class UpdateViewModel : ObservableObject
     /// 跟 <c>AtlasTools.AttachHost</c> / <c>SequenceFrames.AttachCommandHost</c> 一个路子：
     /// 壳里先建 VM 再把自己交出去，测试里不接也能跑（没壳就只记日志）。
     /// </summary>
-    internal void AttachHost(IUpdateHost host)
+    public void AttachHost(IUpdateHost host)
     {
         _host = host;
     }

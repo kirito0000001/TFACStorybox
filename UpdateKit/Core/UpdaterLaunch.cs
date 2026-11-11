@@ -11,7 +11,7 @@ namespace AxTools.UpdateKit;
 /// 用例要能逐字断言，壳里也只是转发，多一层结构没有好处。
 /// </para>
 /// </summary>
-internal sealed record UpdaterLaunchRequest(
+public sealed record UpdaterLaunchRequest(
     string ExecutablePath,
     IReadOnlyList<string> Arguments,
     string WorkingDirectory,
@@ -24,7 +24,7 @@ internal sealed record UpdaterLaunchRequest(
 /// <c>Services/**</c> 里出现起进程的调用（整个仓库里只有界面壳允许起进程；连注释里写出那个调用名
 /// 都会被守卫当字面量抓到），所以这里只留一个接口，由 <c>MainWindow.*.cs</c> 实现。
 /// </summary>
-internal interface IUpdaterProcessLauncher
+public interface IUpdaterProcessLauncher
 {
     /// <summary>起进程。失败时 <paramref name="error"/> 给出人能看懂的原因，不要抛。</summary>
     bool TryStart(UpdaterLaunchRequest request, out int processId, out string error);
