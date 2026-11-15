@@ -261,6 +261,14 @@ internal sealed class GiteeReleaseClient
 
             RecordRemainingQuota(response);
             var body = await response.Content.ReadAsStringAsync(linkedSource.Token);
+            // ★ 旧版发布脚本写出来的 JSON 带 UTF-8 BOM（实测幻杀卡牌线上那份就是：
+            //   "Unexpected character ''"，System.Text.Json 不接受字符串开头的 BOM）。
+            //   表现是整条"检查更新"直接失败，而原因看着像网络问题。两个源、所有清单都走这条路，
+            //   在这里统一把 BOM 去掉最省事。
+            if (body.Length > 0 && body[0] == '\uFEFF')
+            {
+                body = body[1..];
+            }
 
             if (!response.IsSuccessStatusCode)
             {

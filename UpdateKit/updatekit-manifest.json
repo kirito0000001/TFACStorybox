@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "kitVersion": "1.0.0",
   "origin": "AxTools\\Tools\\UpdateKit",
-  "syncedAt": "2026-11-11T11:06:36+08:00",
+  "syncedAt": "2026-11-15T20:17:44+08:00",
   "fileCount": 32,
   "assetTargets": [
     "Scripts\\热更新覆盖.ps1",
@@ -20,7 +20,7 @@
     "Controls\\UpdateSettingsPanel.xaml": "f2dbeac3c58eceb4982e843fbbba778fae5313b0a32129118ede3f586d9ef02a",
     "Controls\\UpdateSettingsPanel.xaml.cs": "e8fec5907339678ebe0b30580b165ab1c56a100b55603139b52d34588ea2ed6d",
     "Core\\AppVersionService.cs": "52e8725c9f794bc04c074937d20aac74b599ca08e5ad59a32dfa3ca666c8319d",
-    "Core\\GiteeReleaseClient.cs": "67a89b6ff586c52754e1bf508c0ab0cfa3f4f0639e25a5b3b075de430efa576e",
+    "Core\\GiteeReleaseClient.cs": "c0206319eb36e47327bec1c5410f49617420cff6dc9f4796ea629839cbefdf38",
     "Core\\UpdateApplyPlan.cs": "dc4ed9b2d251e4f3e097a45fb49d61bafcba0d6ee692128638fe23ebec6ca88a",
     "Core\\UpdateCacheStore.cs": "c83dd3550e84dd0a7cf269700d854f2883742a1eb9ece8e19ccf2afeea6b34da",
     "Core\\UpdateChannelSelector.cs": "e7027668e45edcb48796f5b5a5625cd5e29dd3f3e10c2bc222dac6c517a7fee7",
