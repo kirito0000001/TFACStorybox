@@ -202,8 +202,8 @@ public sealed partial class MainWindow : IUpdateHost, IUpdaterProcessLauncher, I
                 FileName = request.ExecutablePath,
                 WorkingDirectory = request.WorkingDirectory,
                 UseShellExecute = false,
-                CreateNoWindow = true,
-                WindowStyle = ProcessWindowStyle.Hidden,
+                // 覆盖器是控制台程序，那个窗口就是它唯一的进度界面：别藏（藏了更新期间屏幕上什么都没有）。
+                CreateNoWindow = false,
             };
             foreach (var argument in request.Arguments)
             {

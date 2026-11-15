@@ -1088,8 +1088,11 @@ finally {
         try { Stop-Transcript | Out-Null } catch { }
     }
 
-    if (-not $NoPause) {
-        Write-Host '按回车键关闭此窗口...'
+    # ★ 只在**失败**时停住窗口：成功还要人按回车，更新完就多出一个不知道在等什么的黑框；
+    #   失败则必须留着，否则出错信息一闪而过（日志里有全量，但没人会去翻）。
+    if (-not $NoPause -and $script:ExitCode -ne 0) {
+        Write-Host ''
+        Write-Host ('更新未成功（退出码 ' + $script:ExitCode + '）。上面的红字是原因；按回车键关闭此窗口...') -ForegroundColor Red
         [void][System.Console]::ReadLine()
     }
 }

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "kitVersion": "1.0.0",
   "origin": "AxTools\\Tools\\UpdateKit",
-  "syncedAt": "2026-11-15T20:17:44+08:00",
+  "syncedAt": "2026-11-15T20:42:40+08:00",
   "fileCount": 32,
   "assetTargets": [
     "Scripts\\热更新覆盖.ps1",
@@ -15,7 +15,7 @@
     "README.md": "affa52a51bce15fca5b9d00908562a8a9b92417940f944c86074aa37b87bb008",
     "ToolboxUpdateProfile.cs": "e982048531ee629cfbfc39aecab9326a9970e04eaff9abd20949d4e0a9fd40a9",
     "UpdateKitLog.cs": "332af1e4223303a9e9d9dc9adad7816c83f7e4c81b182d3d58ae7ccb1bf3072d",
-    "Assets\\热更新覆盖.ps1": "4e33f8995da3c2cc142312acd9a04f94b2501ce378c806dcaae325a1dcb6e47e",
+    "Assets\\热更新覆盖.ps1": "b4d8ea321ea2b31bf5ac792dfe2048c7496425e0ea7f71fec7e01518f93b58da",
     "Assets\\update-whitelist.json": "86087fc37c6d775ea44d143a9686d160481b243e2ac8ab6a9ebafd1c9bd0e395",
     "Controls\\UpdateSettingsPanel.xaml": "f2dbeac3c58eceb4982e843fbbba778fae5313b0a32129118ede3f586d9ef02a",
     "Controls\\UpdateSettingsPanel.xaml.cs": "e8fec5907339678ebe0b30580b165ab1c56a100b55603139b52d34588ea2ed6d",
