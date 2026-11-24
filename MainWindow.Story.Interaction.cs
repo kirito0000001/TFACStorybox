@@ -742,32 +742,22 @@ namespace GalExcleTools
             }
         }
 
+        /// <summary>
+        /// 清掉这一行里"角色已经不在"的立绘分层（保存当前句、粘贴立绘时都会顺手跑一遍）。
+        ///
+        /// 规则在 <see cref="StoryRowNormalizationService.NormalizeDetachedCharacterLayers"/>：
+        /// 空角色 / 中文残留 / 有素材库但查不到这个名字 → 视为掉队；
+        /// **没有素材库时不猜**（认不出来不等于不存在，删了就是丢数据）。
+        /// </summary>
         private bool NormalizeStoryDetachedCharacterLayers(StoryRow row)
         {
-            var changed = false;
-            for (var slotIndex = 0; slotIndex <= 5; slotIndex++)
+            Func<string, CharacterInfo?>? resolveCharacter = null;
+            if (_currentStoryAssetLibrary is not null)
             {
-                var characterValue = row.Get(StoryCharacterSlotService.GetCharacterColumn(slotIndex));
-                if (!ShouldClearDetachedStoryCharacterLayers(characterValue))
-                {
-                    continue;
-                }
-
-                changed |= StoryCharacterSlotService.ResetLayerColumnsIfNeeded(row, slotIndex);
+                resolveCharacter = ResolveStoryCharacter;
             }
 
-            return changed;
-        }
-
-        private bool ShouldClearDetachedStoryCharacterLayers(string characterValue)
-        {
-            var trimmed = characterValue.Trim();
-            if (string.IsNullOrWhiteSpace(trimmed) || StoryCharacterSlotService.ContainsCjk(trimmed))
-            {
-                return true;
-            }
-
-            return _currentStoryAssetLibrary is not null && ResolveStoryCharacter(trimmed) is null;
+            return StoryRowNormalizationService.NormalizeDetachedCharacterLayers(row, resolveCharacter);
         }
 
         private void ShowStoryLayerChangedStatus(int slotIndex, string title, int index, string displayName)

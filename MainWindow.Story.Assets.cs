@@ -429,39 +429,20 @@ namespace GalExcleTools
             return character?.Code ?? trimmed;
         }
 
+        /// <summary>
+        /// 打开章节时把角色列归一成英文代号 —— 规则在
+        /// <see cref="StoryRowNormalizationService.NormalizeCharacterCodes"/>，这里只把"怎么认角色"递进去。
+        /// </summary>
         private bool NormalizeStoryCharacterCodes()
         {
-            if (_currentStoryAssetLibrary is null)
+            // 显式声明成可空委托：没有素材库 = 认不出角色（null），Service 那边据此直接不改。
+            Func<string, CharacterInfo?>? resolveCharacter = null;
+            if (_currentStoryAssetLibrary is not null)
             {
-                return false;
+                resolveCharacter = ResolveStoryCharacter;
             }
 
-            var changed = false;
-            foreach (var row in _storyRows)
-            {
-                var talkCharacter = ResolveStoryCharacter(row.Get("TalkChar"));
-                if (talkCharacter is not null &&
-                    !string.Equals(row.Get("TalkChar"), talkCharacter.Code, StringComparison.OrdinalIgnoreCase))
-                {
-                    row.Set("TalkChar", talkCharacter.Code);
-                    changed = true;
-                }
-
-                for (var slotIndex = 1; slotIndex <= 5; slotIndex++)
-                {
-                    var column = $"Chara{slotIndex}";
-                    var value = row.Get(column);
-                    var character = ResolveStoryCharacter(value);
-                    if (character is not null &&
-                        !string.Equals(value, character.Code, StringComparison.OrdinalIgnoreCase))
-                    {
-                        row.Set(column, character.Code);
-                        changed = true;
-                    }
-                }
-            }
-
-            return changed;
+            return StoryRowNormalizationService.NormalizeCharacterCodes(_storyRows, resolveCharacter);
         }
 
         private CharacterInfo? ResolveStoryCharacter(string characterName)
