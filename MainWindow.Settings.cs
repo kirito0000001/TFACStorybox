@@ -265,6 +265,14 @@ namespace GalExcleTools
         /// </summary>
         private void SetStoryPreviewAudioDucking(bool ducking)
         {
+            // MediaPlayer 的事件不一定在 UI 线程上回调；这里要改 MediaPlayer 音量、
+            // 会连带碰 UI 相关服务，所以统一排回 UI 线程（幂等，重复进来会被状态拦掉）。
+            if (!DispatcherQueue.HasThreadAccess)
+            {
+                DispatcherQueue.TryEnqueue(() => SetStoryPreviewAudioDucking(ducking));
+                return;
+            }
+
             if (_isStoryPreviewAudioDucking == ducking)
             {
                 return;

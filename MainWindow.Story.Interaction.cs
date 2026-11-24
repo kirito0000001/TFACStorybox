@@ -584,7 +584,8 @@ namespace GalExcleTools
                 await PlayCurrentStorySceneFromUiAsync();
             }
 
-            await RefreshStoryPreviewAsync();
+            // 预览即发即忘：它要解码图片，await 会把这条粘贴拖住不返回。
+            _ = RefreshStoryPreviewAsync();
         }
 
         /// <summary>

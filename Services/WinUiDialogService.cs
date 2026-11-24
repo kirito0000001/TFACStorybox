@@ -144,11 +144,19 @@ internal sealed class WinUiDialogService : IDialogService
         {
             if (!string.IsNullOrWhiteSpace(item.HoverAudioPath))
             {
-                audioPreview = new AudioPreviewPlayer();
-                // 试听期间让编辑器把 BGM 压低，停了自动恢复（直接转发播放器的事件）。
-                if (_previewAudioDuckingChanged is not null)
+                try
                 {
-                    audioPreview.PlaybackStateChanged += _previewAudioDuckingChanged;
+                    audioPreview = new AudioPreviewPlayer();
+                    // 试听期间让编辑器把 BGM 压低，停了自动恢复（直接转发播放器的事件）。
+                    if (_previewAudioDuckingChanged is not null)
+                    {
+                        audioPreview.PlaybackStateChanged += _previewAudioDuckingChanged;
+                    }
+                }
+                catch
+                {
+                    // 播放器建不起来（没有音频设备 / 媒体栈异常）也不该让"选素材"打不开。
+                    audioPreview = null;
                 }
 
                 break;

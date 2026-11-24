@@ -580,15 +580,6 @@ namespace GalExcleTools
                 // 用户自己挑的素材 → 身份指纹重记成现状（指纹只跟"用户的意思"走）。
                 plan => CaptureStoryAssetIdentities(plan.StartIndex, plan.EndIndex));
             UpdateStoryToolbarCurrentInfo();
-            await RefreshStoryPreviewAsync();
-            if (fieldName == "BGM")
-            {
-                await ApplyCurrentStoryRowMediaAndFunctionAsync();
-            }
-            else if (fieldName == "Scene")
-            {
-                await PlayCurrentStorySceneFromUiAsync();
-            }
 
             // 文案跟着实际范围走：选「只换一张」时范围已经被压成 1 句，
             // 再报"已连续更换"就名不副实了。
@@ -598,6 +589,19 @@ namespace GalExcleTools
                 changedCount > 1
                     ? $"共修改 {changedCount} 句（第 {confirmedPlan.StartIndex + 1}-{confirmedPlan.EndIndex + 1} 句）。"
                     : $"第 {confirmedPlan.StartIndex + 1} 句。");
+
+            // ⚠️ 预览**不 await**：它要解码图片，动辄几百毫秒；一 await 整条命令就挂在那儿，
+            // 这段时间按钮是"不可用"的，连点第二下会被静默丢掉 —— 表现就是"点更换BGM没反应"
+            //（用户 2026-11-24 报的）。预览本身是即发即忘的刷新，不需要命令等它。
+            _ = RefreshStoryPreviewAsync();
+            if (fieldName == "BGM")
+            {
+                await ApplyCurrentStoryRowMediaAndFunctionAsync();
+            }
+            else if (fieldName == "Scene")
+            {
+                await PlayCurrentStorySceneFromUiAsync();
+            }
         }
 
         private static string FormatStoryAssetChoiceValue(
