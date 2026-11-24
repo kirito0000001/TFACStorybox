@@ -9,7 +9,18 @@ namespace GalExcleTools.Services;
 
 internal sealed class AudioAssetService
 {
+    /// <summary>素材库里实际存放的格式：一律 PCM WAV。</summary>
     public static readonly string[] Extensions = [".wav"];
+
+    /// <summary>
+    /// 导入时**接受**的格式：一切 ffmpeg 能解码的常见音频/视频音轨。
+    /// 导入流程会统一转成 PCM WAV 再落进素材库，所以这里只决定"选什么/拖什么"。
+    /// </summary>
+    public static readonly string[] ImportExtensions =
+    [
+        ".wav", ".mp3", ".flac", ".ogg", ".opus", ".m4a", ".aac", ".wma",
+        ".aiff", ".aif", ".ape", ".wv", ".mp4", ".mkv", ".mov", ".webm"
+    ];
 
     public static string GetDisplayName(AudioAssetKind kind)
     {
@@ -211,6 +222,14 @@ internal sealed class AudioAssetService
         return !string.IsNullOrWhiteSpace(path) &&
             File.Exists(path) &&
             IsSupportedExtension(path);
+    }
+
+    /// <summary>导入源可以是多种格式（转换在 MainWindow 那边走 ffmpeg）。</summary>
+    public static bool IsValidImportPath(string path)
+    {
+        return !string.IsNullOrWhiteSpace(path) &&
+            File.Exists(path) &&
+            ImportExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
     }
 
     private static bool IsSupportedExtension(string path)

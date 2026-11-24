@@ -447,7 +447,7 @@ namespace GalExcleTools
             {
                 SuggestedStartLocation = PickerLocationId.MusicLibrary
             };
-            foreach (var extension in AudioAssetService.Extensions)
+            foreach (var extension in AudioAssetService.ImportExtensions)
             {
                 picker.FileTypeFilter.Add(extension);
             }
@@ -462,7 +462,7 @@ namespace GalExcleTools
             var displayName = AudioAssetService.GetDisplayName(kind);
             try
             {
-                var importedCount = ImportAudioFiles(kind, selectedFiles.Select(file => file.Path));
+                var importedCount = await ImportAudioFilesAsync(kind, selectedFiles.Select(file => file.Path));
                 ShowFloatingTip(
                     importedCount > 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
                     importedCount > 0 ? $"{displayName}已导入" : $"没有导入{displayName}",
@@ -480,34 +480,133 @@ namespace GalExcleTools
             }
         }
 
-        private int ImportAudioFiles(AudioAssetKind kind, IEnumerable<string> sourcePaths)
+        /// <summary>
+        /// 导入音频：接受 ffmpeg 能解码的多种格式（含视频音轨），统一转成 PCM WAV 再落库。
+        /// 已经是 PCM WAV 的直接复制，不重新编码；转换在系统临时目录完成，不污染素材目录。
+        /// </summary>
+        private async Task<int> ImportAudioFilesAsync(AudioAssetKind kind, IEnumerable<string> sourcePaths)
         {
             if (_currentAssetLibrary is null)
             {
                 return 0;
             }
 
-            var musicFolderPath = GetAudioFolderPath(_currentAssetLibrary, kind);
-            SetAudioNormalizing(kind, true);
-            var importedCount = 0;
-            try
-            {
-                importedCount = _audioAssetService.ImportFiles(kind, musicFolderPath, sourcePaths);
-            }
-            finally
-            {
-                SetAudioNormalizing(kind, false);
-            }
-
-            if (importedCount == 0)
+            var validSourcePaths = sourcePaths
+                .Where(AudioAssetService.IsValidImportPath)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (validSourcePaths.Count == 0)
             {
                 return 0;
             }
 
-            TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
-            RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
-            RequestDelayedRefresh();
-            return importedCount;
+            var displayName = AudioAssetService.GetDisplayName(kind);
+            var tempFolder = Path.Combine(Path.GetTempPath(), "GalExcleTools", "AudioImport", Guid.NewGuid().ToString("N"));
+            var convertedPaths = new List<string>();
+            SetVoiceBusyOverlay(true, $"正在导入{displayName}…");
+            try
+            {
+                Directory.CreateDirectory(tempFolder);
+                for (var index = 0; index < validSourcePaths.Count; index++)
+                {
+                    var sourcePath = validSourcePaths[index];
+                    SetVoiceBusyOverlay(true, $"正在转换 {index + 1}/{validSourcePaths.Count}：{Path.GetFileName(sourcePath)}");
+                    try
+                    {
+                        var targetPath = Path.Combine(tempFolder, $"{Guid.NewGuid():N}.wav");
+                        if (await TryConvertAudioToWavAsync(sourcePath, targetPath))
+                        {
+                            convertedPaths.Add(targetPath);
+                        }
+                        else
+                        {
+                            AppendLog(LogKind.Warning, $"导入{displayName}：跳过无法转换的文件 {Path.GetFileName(sourcePath)}");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        AppendLog(LogKind.Warning, $"导入{displayName}：转换失败 {Path.GetFileName(sourcePath)}", ex);
+                    }
+                }
+
+                if (convertedPaths.Count == 0)
+                {
+                    return 0;
+                }
+
+                var folderPath = GetAudioFolderPath(_currentAssetLibrary, kind);
+                SetAudioNormalizing(kind, true);
+                int importedCount;
+                try
+                {
+                    importedCount = _audioAssetService.ImportFiles(kind, folderPath, convertedPaths);
+                }
+                finally
+                {
+                    SetAudioNormalizing(kind, false);
+                }
+
+                if (importedCount == 0)
+                {
+                    return 0;
+                }
+
+                TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
+                RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
+                RequestDelayedRefresh();
+                return importedCount;
+            }
+            finally
+            {
+                SetVoiceBusyOverlay(false);
+                try
+                {
+                    if (Directory.Exists(tempFolder))
+                    {
+                        Directory.Delete(tempFolder, recursive: true);
+                    }
+                }
+                catch (Exception cleanupError)
+                {
+                    ToolboxLog.Warn($"清理音频导入临时目录失败：{tempFolder}", cleanupError);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 把一个导入源转成 PCM WAV。已是 PCM WAV 直接复制；视频容器只取第一条音轨。
+        /// 采样率与声道保持源样，位深 ≤16 用 s16le、其余（含浮点）用 s24le。
+        /// </summary>
+        private async Task<bool> TryConvertAudioToWavAsync(string sourcePath, string targetPath)
+        {
+            var info = await ProbeAudioInfoAsync(sourcePath, CancellationToken.None);
+            var isPcmWav =
+                string.Equals(Path.GetExtension(sourcePath), ".wav", StringComparison.OrdinalIgnoreCase) &&
+                info.Codec is { } sourceCodec &&
+                sourceCodec.StartsWith("pcm_", StringComparison.OrdinalIgnoreCase);
+            if (isPcmWav)
+            {
+                File.Copy(sourcePath, targetPath, overwrite: true);
+                return true;
+            }
+
+            var ffmpeg = ResolveFfmpegPathOrNull()
+                ?? throw new InvalidOperationException("找不到 ffmpeg.exe，无法转换音频格式。");
+            var targetCodec =
+                info.BitDepth > 16 ||
+                (info.Codec?.Contains("flt", StringComparison.OrdinalIgnoreCase) ?? false)
+                    ? "pcm_s24le"
+                    : "pcm_s16le";
+
+            await RunProcessAsync(
+                ffmpeg,
+                ["-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+                 "-i", sourcePath,
+                 "-map", "0:a:0", "-vn",
+                 "-c:a", targetCodec,
+                 targetPath],
+                CancellationToken.None);
+            return File.Exists(targetPath) && new FileInfo(targetPath).Length > 44;
         }
 
         private async void AddCharacterClothesButton_Click(object sender, RoutedEventArgs e)

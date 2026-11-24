@@ -638,7 +638,7 @@ public sealed partial class MainWindow
                 }
                 else
                 {
-                    ShowDragImportResultTip(AudioAssetService.GetDisplayName(kind), ImportAudioFiles(kind, filePaths));
+                    ShowDragImportResultTip(AudioAssetService.GetDisplayName(kind), await ImportAudioFilesAsync(kind, filePaths));
                 }
 
                 break;

@@ -909,15 +909,16 @@ namespace GalExcleTools
             }
 
             var displayName = AudioAssetService.GetDisplayName(kind);
+            var tempFolder = Path.Combine(Path.GetTempPath(), "GalExcleTools", "AudioReplace", Guid.NewGuid().ToString("N"));
             try
             {
-                var sourcePath = await PickReplacementFileAsync(AudioAssetService.Extensions, PickerLocationId.MusicLibrary);
+                var sourcePath = await PickReplacementFileAsync(AudioAssetService.ImportExtensions, PickerLocationId.MusicLibrary);
                 if (sourcePath is null)
                 {
                     return false;
                 }
 
-                if (!AudioAssetService.IsValidAudioPath(sourcePath))
+                if (!AudioAssetService.IsValidImportPath(sourcePath))
                 {
                     ShowFloatingTip(
                         InfoBarSeverity.Warning,
@@ -927,11 +928,31 @@ namespace GalExcleTools
                     return false;
                 }
 
+                Directory.CreateDirectory(tempFolder);
+                var tempWavPath = Path.Combine(tempFolder, "replacement.wav");
+                SetVoiceBusyOverlay(true, $"正在转换{displayName}…");
+                if (!await TryConvertAudioToWavAsync(sourcePath, tempWavPath))
+                {
+                    ShowFloatingTip(
+                        InfoBarSeverity.Warning,
+                        $"{displayName}未替换",
+                        "转换失败，或文件里没有可用的音频轨。",
+                        logMessage: $"替换{displayName}失败：转换失败 {Path.GetFileName(sourcePath)}");
+                    return false;
+                }
+
+                if (_playingMusicPath is not null && PathsEqual(_playingMusicPath, musicPath))
+                {
+                    ReleaseBgmPlayerSource();
+                }
+
                 SetAudioNormalizing(kind, true);
                 try
                 {
-                    File.Copy(sourcePath, musicPath, overwrite: true);
+                    File.Copy(tempWavPath, musicPath, overwrite: true);
                     AudioAssetService.DeleteIgnoredSidecarFiles(kind, GetAudioFolderPath(_currentAssetLibrary, kind));
+                    // 内容换了：上一版留下的"初始文件"已经没意义，留着会让还原覆盖掉新内容。
+                    DeleteBgmOriginal(kind, musicPath);
                 }
                 finally
                 {
@@ -943,10 +964,7 @@ namespace GalExcleTools
                 RequestDelayedRefresh();
                 if (_playingMusicPath is not null && PathsEqual(_playingMusicPath, musicPath))
                 {
-                    BgmPlayerElement.MediaPlayer.Pause();
-                    var file = await StorageFile.GetFileFromPathAsync(musicPath);
-                    BgmPlayerElement.Source = MediaSource.CreateFromStorageFile(file);
-                    BgmPlayPauseButton.Content = "播放";
+                    await ReloadBgmPlayerSourceAsync(musicPath);
                 }
 
                 var logMessage = $"已替换{displayName}素材：{Path.GetFileName(musicPath)} <- {Path.GetFileName(sourcePath)}";
@@ -962,6 +980,21 @@ namespace GalExcleTools
                     ex,
                     $"替换{displayName}失败：{Path.GetFileName(musicPath)}");
                 return false;
+            }
+            finally
+            {
+                SetVoiceBusyOverlay(false);
+                try
+                {
+                    if (Directory.Exists(tempFolder))
+                    {
+                        Directory.Delete(tempFolder, recursive: true);
+                    }
+                }
+                catch (Exception cleanupError)
+                {
+                    ToolboxLog.Warn($"清理替换临时目录失败：{tempFolder}", cleanupError);
+                }
             }
         }
 

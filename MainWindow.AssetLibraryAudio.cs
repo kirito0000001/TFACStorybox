@@ -998,16 +998,39 @@ namespace GalExcleTools
 
         /// <summary>原始版的落点；素材库没打开时返回 null。</summary>
         private string? GetBgmOriginalPath(string path)
+            => GetBgmOriginalPath(_playingAudioKind, path);
+
+        /// <summary>按**指定分类**回溯原始版路径（网格上的操作不一定发生在当前详情分类里）。</summary>
+        private string? GetBgmOriginalPath(AudioAssetKind kind, string path)
         {
             if (_currentAssetLibrary is null)
             {
                 return null;
             }
 
-            var kindName = AudioAssetService.GetDisplayName(_playingAudioKind);
+            var kindName = AudioAssetService.GetDisplayName(kind);
             var root = Path.GetFullPath(
                 Path.Combine(_currentAssetLibrary.Path, "..", "Tools", "BgmOriginals", kindName));
             return Path.Combine(root, Path.GetFileName(path));
+        }
+
+        /// <summary>删掉某条音频的原始版（替换/删除素材时调用，避免"还原"还原到上一版）。</summary>
+        private void DeleteBgmOriginal(AudioAssetKind kind, string path)
+        {
+            var original = GetBgmOriginalPath(kind, path);
+            if (original is null || !File.Exists(original))
+            {
+                return;
+            }
+
+            try
+            {
+                File.Delete(original);
+            }
+            catch (Exception error)
+            {
+                ToolboxLog.Warn($"删除 BGM 原始版失败：{original}", error);
+            }
         }
 
         /// <summary>有没有原始版 —— 有就等于"这条被规整过"（规整前才写备份）。</summary>
