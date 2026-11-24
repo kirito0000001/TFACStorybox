@@ -21,6 +21,41 @@ namespace GalExcleTools.Controls;
 /// 代码里改内容：<c>NameRow.Value = "神秘少女";</c>
 /// 只读状态：<c>NameRow.IsReadOnly = true;</c>
 /// </summary>
+/// <remarks>
+/// <para><b>Value 的写法规矩</b>（加新行前先看这一段，别再把「（未设置）」甩到动作行上）：</para>
+/// <list type="bullet">
+/// <item>
+/// <b>动作行的值写「状态 / 后果 / 下一步」，不能留空。</b>
+/// 空值会被控件显示成「（未设置）」—— 那是**数据行**缺值时的兜底，不是动作行的文案。
+/// </item>
+/// <item>
+/// <b>有状态的动作：</b>没做写「未检查 / 未规整 / 无初始文件」；做了写「已检查 11-09 / 已规整 11-09」；
+/// 还没做但能预告目标时写「目标 −12 LUFS」。日期用 <c>MM-dd</c>，和 BGM 那边统一。
+/// </item>
+/// <item><b>危险动作写后果</b>：删除统一写「不可撤销」。</item>
+/// <item><b>选文件类写下一步</b>：替换素材统一写「选择新文件…」。</item>
+/// <item>
+/// <b>重命名行写当前显示名</b>：有备注写备注，没备注退到代号（如 <c>MV00</c>），
+/// **不要**写「未设置」。
+/// </item>
+/// <item>
+/// <b>数据行的值写「当前值 + 单位」</b>：<c>1920 × 1080</c>、<c>31.0 MB</c>、<c>第 3 / 18 张</c>；
+/// 只有真正缺数据时才用「—」或「（无备注）」。
+/// </item>
+/// <item>
+/// <b>实现细节放 ToolTip，不放 Value</b>：抽音轨、转码、备份到哪这类说明写进
+/// <c>ToolTipService.ToolTip</c>。值右对齐、单行省略，超过十来个汉字就会被截。
+/// </item>
+/// <item>
+/// <b>跨分类用同一套词</b>：检查、规整、还原、不可撤销、选择新文件…。
+/// </item>
+/// </list>
+/// <para>
+/// 示例（BGM 详情）：重命名 → 当前曲名；检查 → <c>已检查 11-09</c>；
+/// 规整 → <c>目标 −12 LUFS</c> / <c>已规整 11-09</c>；
+/// 还原 → <c>无初始文件</c> / <c>可还原</c>；删除 → <c>不可撤销</c>。
+/// </para>
+/// </remarks>
 public sealed class SettingRowButton : Button
 {
     public static readonly DependencyProperty LabelProperty = DependencyProperty.Register(
@@ -132,6 +167,7 @@ public sealed class SettingRowButton : Button
         }
 
         button._labelText.Text = button.Label ?? string.Empty;
+        // 空值 → 「（未设置）」是数据行的缺值兜底；动作行请务必赋值（规则见类注释的 remarks）。
         button._valueText.Text = string.IsNullOrWhiteSpace(button.Value) ? "（未设置）" : button.Value;
     }
 
