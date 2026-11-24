@@ -778,17 +778,8 @@ internal sealed class UnrealSyncService
                     # 写盘统一挪到全部导入之后，只做一次。
                     write_progress("ImportAssets", "正在导入并保存素材", 65 + 15.0 * (task_index + 1) / len(tasks), task_index + 1, len(tasks))
 
-                # 视频：把已经不在素材库里的裸文件从 Content/Movies 清掉（只认 MV 前缀）。
-                if video_source_names and os.path.isdir(movies_dir):
-                    for movie_name in os.listdir(movies_dir):
-                        if (movie_name.lower().endswith(video_extensions)
-                                and movie_name.startswith("MV")
-                                and movie_name not in video_source_names):
-                            try:
-                                os.remove(os.path.join(movies_dir, movie_name))
-                                unreal.log("GalExcleTools removed stale movie file: {}".format(movie_name))
-                            except Exception as movie_remove_exc:
-                                add_warning("GalExcleTools 删除旧视频文件失败 {}：{}".format(movie_name, movie_remove_exc))
+                # 视频裸文件不做自动清理：增量同步时 manifest 只带"这次要导的"文件，
+                # 按它清理会把没变的 MV 文件误删。旧文件留着不影响播放，等全量同步/手工处理。
 
                 # ── 一次性保存 ────────────────────────────────────────────────
                 # 「先全部写入，最后再触发保存」：导入阶段只往内存里放，
@@ -2912,6 +2903,12 @@ internal sealed class UnrealSyncService
         // 它们的落点都是工具箱独占的子目录，所以直接清空"不在期望集合里的"。
         foreach (var imageSet in imageSets)
         {
+            // /Game/Movies 可能还放着工程自己的视频资产：不能按"工具箱期望集合"整目录清理。
+            if (string.Equals(imageSet.DestinationFolder, UnrealSyncPathPolicy.MoviesFolder, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             AddDeleteGroup(
                 groups,
                 context,
