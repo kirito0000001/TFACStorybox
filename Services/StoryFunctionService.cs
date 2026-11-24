@@ -553,11 +553,19 @@ internal static class StoryFunctionService
         var folderPath = GetFunctionFolderPath(assetLibrary);
         Directory.CreateDirectory(folderPath);
         var indexPath = GetFunctionIndexPath(assetLibrary);
+
+        // 命中的话直接回一份**副本**（下面拿到的是可改的 List，调用方会往里 Add）。
+        if (TryReadFunctionCache(indexPath) is { } cached)
+        {
+            return cached;
+        }
+
         var index = ReadFunctionIndex(indexPath, jsonOptions);
         if (index?.Entries is not { Count: > 0 })
         {
             var defaults = CreateDefaultFunctions();
             WriteFunctions(assetLibrary, defaults, jsonOptions);
+            StoreFunctionCache(indexPath, defaults);
             return defaults;
         }
 
@@ -627,6 +635,7 @@ internal static class StoryFunctionService
             WriteFunctions(assetLibrary, normalized, jsonOptions);
         }
 
+        StoreFunctionCache(indexPath, normalized);
         return normalized;
     }
 
@@ -643,6 +652,9 @@ internal static class StoryFunctionService
             Entries = functions.ToList()
         };
         File.WriteAllText(GetFunctionIndexPath(assetLibrary), JsonSerializer.Serialize(index, jsonOptions));
+        // 自己写过的文件，缓存立刻作废 —— 下一次 ReadFunctions 重新读一遍再存回去。
+        // （不在这里直接塞进缓存：调用方手里的那份可能只是一段临时列表。）
+        InvalidateFunctionCache();
     }
 
     private static bool RemoveLegacyBgmFunctionTemplates(List<FunctionEntry> functions)
@@ -820,6 +832,63 @@ internal static class StoryFunctionService
         foreach (var part in parts)
         {
             yield return NormalizeFunctionKey(part);
+        }
+    }
+
+    // ── 函数目录缓存 ────────────────────────────────────────────────
+    // 【为什么要缓存】剧情编辑器的热路径上，读函数目录是**按切句 / 按改字**发生的：
+    //   UpdateStoryToolbarCurrentInfo → GetStoryFunctions → ReadFunctions，
+    // 而 ReadFunctions 原来每次都：CreateDirectory + File.ReadAllText + 反序列化
+    // + **两次** CreateDefaultFunctions()（一次兜底、一次取默认描述）+ 全量归一化
+    // + EnsureBuiltInFunctionTemplates（4 次查找，必要时整表重写）。
+    // 改一个字 debounce 一次就白付一遍，切一句还要付两遍。
+    //
+    // 【失效口径】两条都要：
+    //   · 文件 mtime 变了（外部改 functions.json 能发现）；
+    //   · 本进程 WriteFunctions 写过 → 直接作废 —— 同一次 tick 里 mtime 可能不变，只靠 mtime 会读到旧表。
+    // 交给调用方的永远是**副本**：拿回去的 List 会被 Add / Where 改，缓存本体不能被带坏。
+    private static readonly object FunctionCacheSync = new();
+    private static string? _cachedFunctionIndexPath;
+    private static DateTime _cachedFunctionIndexWriteTimeUtc;
+    private static List<FunctionEntry>? _cachedFunctions;
+
+    private static List<FunctionEntry>? TryReadFunctionCache(string indexPath)
+    {
+        var writeTimeUtc = File.Exists(indexPath)
+            ? File.GetLastWriteTimeUtc(indexPath)
+            : DateTime.MinValue;
+        lock (FunctionCacheSync)
+        {
+            if (_cachedFunctions is null ||
+                _cachedFunctionIndexWriteTimeUtc != writeTimeUtc ||
+                !string.Equals(_cachedFunctionIndexPath, indexPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            return new List<FunctionEntry>(_cachedFunctions);
+        }
+    }
+
+    private static void StoreFunctionCache(string indexPath, IReadOnlyList<FunctionEntry> functions)
+    {
+        var writeTimeUtc = File.Exists(indexPath)
+            ? File.GetLastWriteTimeUtc(indexPath)
+            : DateTime.MinValue;
+        lock (FunctionCacheSync)
+        {
+            _cachedFunctionIndexPath = indexPath;
+            _cachedFunctionIndexWriteTimeUtc = writeTimeUtc;
+            _cachedFunctions = new List<FunctionEntry>(functions);
+        }
+    }
+
+    private static void InvalidateFunctionCache()
+    {
+        lock (FunctionCacheSync)
+        {
+            _cachedFunctionIndexPath = null;
+            _cachedFunctions = null;
         }
     }
 
