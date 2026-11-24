@@ -143,12 +143,15 @@ internal sealed class WinUiDialogService : IDialogService
                 var hoverTimer = listItem.DispatcherQueue?.CreateTimer();
                 if (hoverTimer is not null)
                 {
+                    // ⚠️ WinUI 3 的 UIElement **没有** IsPointerOver（WPF/UWP 才有），
+                    // 所以自己用进出事件记一个——计时器到点时拿它判断"指针还在不在这一项上"。
+                    var isPointerOver = false;
                     hoverTimer.Interval = TimeSpan.FromMilliseconds(SelectionToolTipHoverDelayMs);
                     hoverTimer.IsRepeating = false;
                     hoverTimer.Tick += (_, _) =>
                     {
                         hoverTimer.Stop();
-                        if (!listItem.IsPointerOver)
+                        if (!isPointerOver)
                         {
                             return;
                         }
@@ -160,11 +163,13 @@ internal sealed class WinUiDialogService : IDialogService
                     };
                     listItem.PointerEntered += (_, _) =>
                     {
+                        isPointerOver = true;
                         hoverTimer.Stop();
                         hoverTimer.Start();
                     };
                     listItem.PointerExited += (_, _) =>
                     {
+                        isPointerOver = false;
                         hoverTimer.Stop();
                         toolTip.IsOpen = false;
                     };
