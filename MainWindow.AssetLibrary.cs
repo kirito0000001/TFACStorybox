@@ -261,7 +261,14 @@ namespace GalExcleTools
             ShowAssetLibraryPage();
         }
 
-        private async void AddBackgroundImagesButton_Click(object sender, RoutedEventArgs e)
+        private async void AddBackgroundImagesButton_Click(object sender, RoutedEventArgs e) => await ImportBackgroundImagesFromPickerAsync();
+
+        /// <summary>
+        /// 「导入背景图」：路径栏的导入按钮与拖入都走这里。
+        /// 原来挂在旧 Expander 的 AddBackgroundImagesButton_Click 上，Expander 退休后没有入口
+        ///（2026-10-17 记录、2026-11-24 接回）。
+        /// </summary>
+        private async Task ImportBackgroundImagesFromPickerAsync()
         {
             if (_currentAssetLibrary is null)
             {
@@ -312,7 +319,10 @@ namespace GalExcleTools
         /// 文件夹换成本地素材库的「道具图片」，文件名前缀换成 <see cref="ImageSetPrefix.Prop"/>。
         /// 所以 png 转换那一步（<c>ImportBackgroundImageAsPngAsync</c>）直接复用。
         /// </summary>
-        private async void AddPropImagesButton_Click(object sender, RoutedEventArgs e)
+        private async void AddPropImagesButton_Click(object sender, RoutedEventArgs e) => await ImportPropImagesFromPickerAsync();
+
+        /// <summary>「导入道具图片」：路径栏的导入按钮与拖入都走这里（和背景图同一套流程）。</summary>
+        private async Task ImportPropImagesFromPickerAsync()
         {
             if (_currentAssetLibrary is null)
             {
@@ -423,65 +433,6 @@ namespace GalExcleTools
             RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
             RequestDelayedRefresh();
             return importedCount;
-        }
-
-        private async void AddMusicButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_currentAssetLibrary is null)
-            {
-                return;
-            }
-
-            PlayPositiveSound();
-            var picker = new FileOpenPicker
-            {
-                SuggestedStartLocation = PickerLocationId.MusicLibrary
-            };
-            foreach (var extension in AudioAssetService.Extensions)
-            {
-                picker.FileTypeFilter.Add(extension);
-            }
-
-            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-            var selectedFiles = await picker.PickMultipleFilesAsync();
-            if (selectedFiles.Count == 0)
-            {
-                return;
-            }
-
-            try
-            {
-                var importedCount = ImportMusicFiles(selectedFiles.Select(file => file.Path));
-                ShowFloatingTip(
-                    importedCount > 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
-                    importedCount > 0 ? "音乐已导入" : "没有导入音乐",
-                    importedCount > 0 ? $"已导入 {importedCount} 个文件。" : "选择的文件没有可导入内容。",
-                    logMessage: $"导入音乐：{importedCount} 个文件。");
-            }
-            catch (Exception ex)
-            {
-                ShowFloatingTip(
-                    InfoBarSeverity.Error,
-                    "音乐导入失败",
-                    "错误详情已复制到剪贴板，并写入 Log。",
-                    ex,
-                    "导入音乐失败。");
-            }
-        }
-
-        private int ImportMusicFiles(IEnumerable<string> sourcePaths)
-        {
-            return ImportAudioFiles(AudioAssetKind.Music, sourcePaths);
-        }
-
-        private async void AddAmbientSoundButton_Click(object sender, RoutedEventArgs e)
-        {
-            await AddAudioFilesAsync(AudioAssetKind.Ambient);
-        }
-
-        private async void AddSoundEffectButton_Click(object sender, RoutedEventArgs e)
-        {
-            await AddAudioFilesAsync(AudioAssetKind.SoundEffect);
         }
 
         private async Task AddAudioFilesAsync(AudioAssetKind kind)

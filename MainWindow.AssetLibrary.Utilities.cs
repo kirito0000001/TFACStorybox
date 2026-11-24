@@ -259,5 +259,66 @@ namespace GalExcleTools
             return Task.CompletedTask;
         }
 
+        // ---------------- 拖入导入 ----------------
+
+        /// <summary>
+        /// 拖文件到卡片区：只在支持导入的分类里接受（背景图 / 道具图片 / 音频三类）。
+        /// 分类层、函数、滤镜、立绘一律不接受 —— 免得松手后什么都没发生还以为是程序卡了。
+        /// </summary>
+        private void AssetBrowserCardsHost_DragOver(object sender, DragEventArgs e)
+        {
+            if (_currentAssetLibrary is null ||
+                _isAssetCategoryLayerOpen ||
+                !IsAssetCategoryImportSupported(_currentAssetCategoryKey) ||
+                !e.DataView.Contains(StandardDataFormats.StorageItems))
+            {
+                e.AcceptedOperation = DataPackageOperation.None;
+                return;
+            }
+
+            e.AcceptedOperation = DataPackageOperation.Copy;
+            e.DragUIOverride.Caption = "导入到当前分类";
+            e.DragUIOverride.IsCaptionVisible = true;
+            e.DragUIOverride.IsGlyphVisible = true;
+        }
+
+        private async void AssetBrowserCardsHost_Drop(object sender, DragEventArgs e)
+        {
+            if (!e.DataView.Contains(StandardDataFormats.StorageItems))
+            {
+                return;
+            }
+
+            var deferral = e.GetDeferral();
+            try
+            {
+                var storageItems = await e.DataView.GetStorageItemsAsync();
+                var paths = storageItems
+                    .OfType<StorageFile>()
+                    .Select(file => file.Path)
+                    .Where(File.Exists)
+                    .ToList();
+                if (paths.Count == 0)
+                {
+                    return;
+                }
+
+                await ImportFilesIntoCurrentAssetCategoryAsync(paths);
+            }
+            catch (Exception ex)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    "导入失败",
+                    "错误详情已复制到剪贴板，并写入 Log。",
+                    ex,
+                    "拖入素材导入失败");
+            }
+            finally
+            {
+                deferral.Complete();
+            }
+        }
+
     }
 }

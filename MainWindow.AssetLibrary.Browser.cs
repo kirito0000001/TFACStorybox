@@ -141,6 +141,7 @@ public sealed partial class MainWindow
                 ShowAssetBrowserLayer();
                 await FillAssetBrowserWithBackgroundsAsync(AssetBrowserHost, _currentAssetLibrary);
                 break;
+
             case "music" when AssetBrowserHost is not null:
                 ShowAssetBrowserLayer();
                 FillAssetBrowserWithAudio(AssetBrowserHost, AudioAssetKind.Music, _currentAssetLibrary);
@@ -173,6 +174,9 @@ public sealed partial class MainWindow
                 AssetLibraryStatusText.Text = "这个分类还没迁移到新骨架。";
                 break;
         }
+
+        // 进入分类后决定路径栏的「导入」要不要露出来（分类层与函数/滤镜/立绘都没有）。
+        UpdateAssetLibraryImportAvailability();
 
         // 前进一层：整片内容从右侧滑入。放在 switch 之后 ——
         // 在填充之前播的话，动画跑的是空卡片。
@@ -573,7 +577,101 @@ public sealed partial class MainWindow
         AssetBrowserHost.SetCards(BuildAssetCategoryCards(assetLibrary));
         // 回到分类层：只翻层标志，**不清 key**（清了会让功能路径的重铺变成 no-op）。
         _isAssetCategoryLayerOpen = true;
+        UpdateAssetLibraryImportAvailability();
         EnsureAssetBrowserHandlers();
+    }
+
+    /// <summary>当前分类是否支持"导入素材"（路径栏按钮 + 拖入）。</summary>
+    private static bool IsAssetCategoryImportSupported(string? key)
+    {
+        return key is "backgrounds" or "props" or "music" or "ambient" or "soundeffects";
+    }
+
+    /// <summary>路径栏「导入」只在支持导入的分类里出现；分类层一律藏掉。</summary>
+    private void UpdateAssetLibraryImportAvailability()
+    {
+        var visible = !_isAssetCategoryLayerOpen && IsAssetCategoryImportSupported(_currentAssetCategoryKey);
+        AssetLibraryPathBar?.SetImportVisible(visible);
+    }
+
+    private async void AssetLibraryPathBar_ImportRequested(object? sender, EventArgs e)
+    {
+        await ImportFilesIntoCurrentAssetCategoryAsync(filePaths: null);
+    }
+
+    /// <summary>
+    /// 把文件导入当前分类。路径为 null = 弹文件选择器；非 null = 从资源管理器拖入的路径。
+    /// 两个入口共用一个落点，省得出现"按钮能导、拖入不能导"的分叉。
+    /// </summary>
+    private async Task ImportFilesIntoCurrentAssetCategoryAsync(IReadOnlyList<string>? filePaths)
+    {
+        if (_currentAssetLibrary is null || _currentAssetCategoryKey is null)
+        {
+            return;
+        }
+
+        switch (_currentAssetCategoryKey)
+        {
+            case "backgrounds":
+                if (filePaths is null)
+                {
+                    await ImportBackgroundImagesFromPickerAsync();
+                }
+                else
+                {
+                    ShowDragImportResultTip("背景图", await ImportBackgroundImagesAsync(filePaths));
+                }
+
+                break;
+
+            case "props":
+                if (filePaths is null)
+                {
+                    await ImportPropImagesFromPickerAsync();
+                }
+                else
+                {
+                    ShowDragImportResultTip("道具图片", await ImportPropImagesAsync(filePaths));
+                }
+
+                break;
+
+            case "music":
+            case "ambient":
+            case "soundeffects":
+                var kind = _currentAssetCategoryKey switch
+                {
+                    "music" => AudioAssetKind.Music,
+                    "ambient" => AudioAssetKind.Ambient,
+                    _ => AudioAssetKind.SoundEffect
+                };
+                if (filePaths is null)
+                {
+                    await AddAudioFilesAsync(kind);
+                }
+                else
+                {
+                    ShowDragImportResultTip(AudioAssetService.GetDisplayName(kind), ImportAudioFiles(kind, filePaths));
+                }
+
+                break;
+
+            default:
+                ShowFloatingTip(
+                    InfoBarSeverity.Informational,
+                    "这个分类没有导入入口",
+                    "函数、角色滤镜、立绘在各自的卡片里新增/导入。");
+                break;
+        }
+    }
+
+    private void ShowDragImportResultTip(string label, int importedCount)
+    {
+        ShowFloatingTip(
+            importedCount > 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
+            importedCount > 0 ? $"{label}已导入" : $"没有导入{label}",
+            importedCount > 0 ? $"已导入 {importedCount} 个文件。" : "拖入的文件没有可导入内容。",
+            logMessage: $"拖入导入{label}：{importedCount} 个文件。");
     }
 
     /// <summary>进到某个分类里：只把事件处理器挂好（卡片内容由各分类自己的填充方法负责）。</summary>
@@ -800,6 +898,16 @@ public sealed partial class MainWindow
         AssetLibraryPathBar.UpRequested += AssetBrowser_UpRequested;
         AssetLibraryPathBar.OpenFolderRequested -= AssetBrowser_OpenFolderRequested;
         AssetLibraryPathBar.OpenFolderRequested += AssetBrowser_OpenFolderRequested;
+        AssetLibraryPathBar.ImportRequested -= AssetLibraryPathBar_ImportRequested;
+        AssetLibraryPathBar.ImportRequested += AssetLibraryPathBar_ImportRequested;
+
+        // 拖入导入：接在卡片网格上（GridView 的 DragOver/Drop 会从子项冒泡上来）。
+        var cardsHost = AssetBrowserHost.CardsHost;
+        cardsHost.AllowDrop = true;
+        cardsHost.DragOver -= AssetBrowserCardsHost_DragOver;
+        cardsHost.DragOver += AssetBrowserCardsHost_DragOver;
+        cardsHost.Drop -= AssetBrowserCardsHost_Drop;
+        cardsHost.Drop += AssetBrowserCardsHost_Drop;
     }
 
     /// <summary>路径栏文字（页面级 PathBar）。</summary>

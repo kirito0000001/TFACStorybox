@@ -46,6 +46,9 @@ public sealed partial class PathBar : UserControl
 
     public event EventHandler? OpenFolderRequested;
 
+    /// <summary>路径栏的「导入」：只在支持导入的分类里显示，按当前分类分发。</summary>
+    public event EventHandler? ImportRequested;
+
     /// <summary>路径栏上那行字。</summary>
     public void SetPath(string path)
     {
@@ -98,6 +101,15 @@ public sealed partial class PathBar : UserControl
         }
     }
 
+    /// <summary>「导入」只在支持拖入的分类里出现（分类层、函数/滤镜/立绘都藏掉）。</summary>
+    public void SetImportVisible(bool visible)
+    {
+        if (ImportButton is not null)
+        {
+            ImportButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
     private void BackButton_Click(object sender, RoutedEventArgs e)
         => BackRequested?.Invoke(this, EventArgs.Empty);
 
@@ -106,4 +118,7 @@ public sealed partial class PathBar : UserControl
 
     private void OpenFolderButton_Click(object sender, RoutedEventArgs e)
         => OpenFolderRequested?.Invoke(this, EventArgs.Empty);
+
+    private void ImportButton_Click(object sender, RoutedEventArgs e)
+        => ImportRequested?.Invoke(this, EventArgs.Empty);
 }

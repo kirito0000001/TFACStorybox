@@ -16,6 +16,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <Button
@@ -58,8 +59,21 @@
             </Border>
 
             <Button
-                x:Name="OpenFolderButton"
+                x:Name="ImportButton"
                 Grid.Column="3"
+                Width="40"
+                Height="40"
+                Padding="0"
+                CornerRadius="6"
+                Click="ImportButton_Click"
+                Visibility="Collapsed"
+                ToolTipService.ToolTip="导入素材到当前分类">
+                <FontIcon FontSize="16" Glyph="&#xE8B5;" />
+            </Button>
+
+            <Button
+                x:Name="OpenFolderButton"
+                Grid.Column="4"
                 Width="40"
                 Height="40"
                 Padding="0"
