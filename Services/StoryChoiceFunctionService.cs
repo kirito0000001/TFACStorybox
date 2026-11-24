@@ -142,4 +142,64 @@ internal static class StoryChoiceFunctionService
             ? Math.Max(1, section)
             : 1;
     }
+
+    /// <summary>这一句触发的那几个 Choice 函数值（按当前小节的函数名前缀认）。</summary>
+    public static List<string> GetChoiceFunctionValues(string functionValue, string choicePrefix)
+    {
+        return StoryFunctionService.SplitFunctionValues(functionValue)
+            .Where(function => StoryFunctionService.TryParseChoiceFunctionIndex(function, choicePrefix) > 0)
+            .ToList();
+    }
+
+    /// <summary>
+    /// 剪掉"已经没有句子再用"的选项备注，顺带摘掉它们的 AllRoad 路线。
+    ///
+    /// 【它是什么时候用的】删掉一句、清空某句的函数、移除某个函数之后 ——
+    /// 那几个 Choice 函数值可能整章再没人引用，备注和路线留着只会变成噪音
+    ///（选项管理器里出现永远点不到的分支）。
+    ///
+    /// 【口径】只处理"像 Choice 函数"的那几个（拿 <paramref name="choicePrefix"/> 认），
+    /// 且**整章扫描**确认没人再用才删 —— 别的行还引用的，一个字都不能动。
+    /// </summary>
+    /// <returns>需要整体替换的选项备注；<c>null</c> = 没有要删的。</returns>
+    public static StoryChoiceNoteState? RemoveUnusedChoiceNotes(
+        StoryDocument document,
+        IEnumerable<string> removedFunctions,
+        string choicePrefix)
+    {
+        var removedChoices = removedFunctions
+            .Where(function => StoryFunctionService.TryParseChoiceFunctionIndex(function, choicePrefix) > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (removedChoices.Count == 0)
+        {
+            return null;
+        }
+
+        var state = document.ChoiceNotes.Clone();
+        var changed = false;
+        foreach (var choice in removedChoices.Where(choice => !ChoiceExistsInRows(document.Rows, choice)))
+        {
+            changed |= state.Choices.Remove(choice);
+            StoryBranchService.RemoveRoutesForChoices(document, [choice]);
+        }
+
+        return changed ? state : null;
+    }
+
+    private static bool ChoiceExistsInRows(IReadOnlyList<StoryRow> rows, string choice)
+    {
+        foreach (var row in rows)
+        {
+            foreach (var function in StoryFunctionService.SplitFunctionValues(row.Get("Custom")))
+            {
+                if (string.Equals(function, choice, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
 }

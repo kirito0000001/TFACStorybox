@@ -436,6 +436,90 @@ internal sealed class StoryEditorService
         ApplySectionsInRowOrder(rows.ToList(), rowSections, sections);
         return new StoryRowsEditResult(nextIndex, true, removedChoiceValues);
     }
+
+    /// <summary>
+    /// 删除当前句，并把四件连带的事一次做完 —— **每一步的顺序都是硬约束**：
+    ///   ① 小节锚点顺延（选项目标 / 「自定义跳转逻辑」标记存的都是行 StableId，行没了引用就悬空）；
+    ///   ② 剪掉被删句子上再没人用的选项备注（要赶在 ④ 之前：迁移认的是**迁移前**那套函数名）；
+    ///   ③ 补小节号空洞（删掉"只有一句的小节"会留下 1,2,4 这种号）；
+    ///   ④ 小节号真变了就迁移嵌在 Choice 函数名里的号（<c>WHK-M6-06-Choice3</c>）。
+    ///
+    /// 这一串原来整段写在窗口分部里，挪一个顺序就会留下悬空锚点或错位的选项名，
+    /// 而症状离原因很远（要到下次同步、或者点选项编辑器时才看得出来）。
+    /// 收进 Service 之后调用方只有一条路。
+    /// </summary>
+    public StoryRowDeleteResult DeleteCurrentRowWithRepair(
+        StoryDocument document,
+        int currentRowIndex,
+        string? chapterCode,
+        string? projectCode)
+    {
+        var currentSection = GetSectionAtRowIndex(document, currentRowIndex);
+        var choicePrefix = string.IsNullOrWhiteSpace(chapterCode)
+            ? null
+            : StoryFunctionService.BuildChapterSectionChoicePrefix(chapterCode, currentSection, projectCode);
+        List<string> removedChoices = [];
+        if (choicePrefix is not null && document.Rows.Count > 0)
+        {
+            removedChoices = StoryChoiceFunctionService.GetChoiceFunctionValues(
+                document.Rows[Math.Clamp(currentRowIndex, 0, document.Rows.Count - 1)].Get("Custom"),
+                choicePrefix);
+        }
+
+        // 这一句可能是某个小节的锚点（小节第一句）。删之前先把身份记下来 ——
+        // 删完就查不到它属于哪一节了，而「接替行是不是还在同一节里」正是接手规则要用到的判断。
+        var deletedRowId = document.Rows.Count == 0
+            ? string.Empty
+            : document.Rows[Math.Clamp(currentRowIndex, 0, document.Rows.Count - 1)].StableId;
+
+        var editResult = DeleteCurrent(document.Rows, document.RowSections, currentRowIndex, removedChoices);
+        var replacementRowId = document.Rows.Count == 0
+            ? null
+            : document.Rows[Math.Clamp(editResult.RowIndex, 0, document.Rows.Count - 1)].StableId;
+
+        // ① 小节锚点顺延。
+        var anchorsRepointed = StoryBranchService.RepointSectionAnchorsAfterRowDelete(
+            document,
+            deletedRowId,
+            currentSection,
+            replacementRowId);
+
+        // ② 剪掉再没人用的选项备注。
+        StoryChoiceNoteState? prunedNotes = null;
+        if (choicePrefix is not null)
+        {
+            prunedNotes = StoryChoiceFunctionService.RemoveUnusedChoiceNotes(
+                document,
+                editResult.RemovedChoiceValues,
+                choicePrefix);
+        }
+
+        if (prunedNotes is not null)
+        {
+            // 先落进文档：前缀迁移是从**文档当前状态**克隆的，不先落这一步，
+            // 刚剪掉的备注会在迁移结果里复活（迁移产物后面会整个覆盖 ChoiceNotes）。
+            document.ChoiceNotes = prunedNotes.Clone();
+        }
+
+        // ③ 补小节号空洞。
+        var sectionsRenumbered = NormalizeContiguousSections(document.Rows, document.RowSections);
+
+        // ④ 号真变了就迁移 Choice 函数名。
+        StoryChoiceNoteState? migratedNotes = null;
+        if (sectionsRenumbered)
+        {
+            migratedNotes = StoryChoiceFunctionService.NormalizeChoiceFunctionPrefixes(
+                document,
+                chapterCode,
+                projectCode).MigratedChoiceNotes;
+        }
+
+        return new StoryRowDeleteResult(
+            editResult.RowIndex,
+            anchorsRepointed,
+            sectionsRenumbered,
+            migratedNotes);
+    }
 }
 
 /// <summary>拆分小节的结果：<paramref name="Section"/> 是当前句现在所在的新小节号。</summary>
@@ -453,3 +537,13 @@ internal sealed record StorySectionMergeResult(
     int KeptSection,
     StoryChoiceNoteState? MigratedChoiceNotes,
     bool CustomBranchPreserved);
+
+/// <summary>
+/// 删除当前句的结果：<paramref name="RowIndex"/> 是删除后停在哪一句；
+/// 后三项只用来决定"要不要给一句提示"，业务动作都已经在 Service 里做完了。
+/// </summary>
+internal sealed record StoryRowDeleteResult(
+    int RowIndex,
+    bool SectionAnchorsRepointed,
+    bool SectionsRenumbered,
+    StoryChoiceNoteState? MigratedChoiceNotes);

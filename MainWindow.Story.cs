@@ -639,6 +639,15 @@ namespace GalExcleTools
             }
         }
 
+        /// <summary>
+        /// 删除当前句。
+        ///
+        /// 窗口这边只做"界面该做的事"：问一句能不能改、进撤销栈、把 Service 算好的结果
+        /// 落进保存队列并刷新界面。那一串连带规则
+        ///（小节锚点顺延 → 选项备注剪枝 → 补小节号空洞 → Choice 名迁移）在
+        /// <see cref="StoryEditorService.DeleteCurrentRowWithRepair"/> —— 顺序是硬约束，
+        /// **别在这里重排**（改错顺序会留下悬空锚点或错位的选项名，症状要到同步时才露出来）。
+        /// </summary>
         private void DeleteCurrentStoryRow()
         {
             if (!CanEditStoryData() || _storyRows.Count == 0 || _currentStoryDocumentPath is null)
@@ -646,60 +655,26 @@ namespace GalExcleTools
                 return;
             }
 
-            var removedChoices = GetCurrentStoryChoiceValues();
-            // 这一句可能是某个小节的锚点（小节第一句）。删之前先把身份记下来 ——
-            // 删完就查不到它属于哪一节了，而「接替行是不是还在同一节里」正是接手规则要用到的判断。
-            var deletedRowId = _storyRows[_currentStoryRowIndex].StableId;
-            var deletedRowSection = GetStorySectionAtRowIndex(_currentStoryRowIndex);
             CaptureStoryUndoState("删除当前句");
-            var result = _storyEditorService.DeleteCurrent(_storyRows, _storyRowSections, _currentStoryRowIndex, removedChoices);
-            _currentStoryRowIndex = result.RowIndex;
-            // 接替行 = 落在被删行位置上的那一句（删的是最后一句时，就是新的最后一句）。
-            var replacementRowId = _storyRows.Count == 0
-                ? null
-                : _storyRows[Math.Clamp(_currentStoryRowIndex, 0, _storyRows.Count - 1)].StableId;
-            // ① 小节锚点顺延。**必须排在补编号空洞之前** —— 那一步会重排小节号，
-            //    而「接替行还在不在被删行那一节里」要拿删除前这套号来比。
-            // 选项目标和「自定义跳转逻辑」标记存的是小节第一行的 StableId，行没了引用就悬空。
-            var sectionAnchorsRepointed = StoryBranchService.RepointSectionAnchorsAfterRowDelete(
+            var result = _storyEditorService.DeleteCurrentRowWithRepair(
                 _storyEditorViewModel.Document,
-                deletedRowId,
-                deletedRowSection,
-                replacementRowId);
-            // ② 剪掉被删句子上那些再没人用的选项备注（顺带摘掉它们的 AllRoad 路线）。
-            //    要赶在前缀迁移之前：它认的是**迁移前**那套函数名。
-            var prunedChoiceNotes = RemoveUnusedStoryChoiceNotes(result.RemovedChoiceValues);
-            if (prunedChoiceNotes is not null)
-            {
-                // 先落进文档。前缀迁移是从**文档当前状态**克隆的 —— 不先落这一步，
-                // 刚剪掉的备注会在迁移结果里复活（迁移的产物后面会整个覆盖 ChoiceNotes）。
-                _storyEditorViewModel.Document.ChoiceNotes = prunedChoiceNotes.Clone();
-            }
-
-            // ③ 删掉「只有一句的小节」会在小节号里留下空洞（1,2,4,5）：小节下拉框会多出一个
-            //    点不动的空小节，「跳转小节」的函数候选里也会多一节根本不存在的小节。
-            //    补法和打开章节时同一套：重排连续号 → 号真变了就迁移嵌着小节号的 Choice 函数名
-            //    （函数名长这样：WHK-M6-06-Choice3，不迁移就全指到别的小节去了）。
-            StoryChoiceNoteState? migratedChoiceNotes = null;
-            var sectionsRenumbered = SynchronizeStorySectionState();
-            if (sectionsRenumbered)
-            {
-                NormalizeStoryChoiceFunctionPrefixes(out migratedChoiceNotes);
-            }
-
-            QueueCurrentStoryDocumentSave(choiceNotes: migratedChoiceNotes);
+                _currentStoryRowIndex,
+                _currentStoryChapter?.Code,
+                _currentProject?.Code);
+            _currentStoryRowIndex = result.RowIndex;
+            QueueCurrentStoryDocumentSave(choiceNotes: result.MigratedChoiceNotes);
             SaveCurrentChapterProgress();
             RebuildStoryPersistentFunctionState(_currentStoryRowIndex);
             _storyEditorViewModel.RefreshCommandStates();
             LoadStoryRowIntoUi();
-            if (sectionAnchorsRepointed)
+            if (result.SectionAnchorsRepointed)
             {
                 ShowStoryStatus(
                     InfoBarSeverity.Informational,
                     "小节锚点已顺延",
                     "选项跳转 / 自定义跳转原来指向这一句，已改指向接替的那一句。");
             }
-            else if (sectionsRenumbered)
+            else if (result.SectionsRenumbered)
             {
                 ShowStoryStatus(
                     InfoBarSeverity.Informational,
