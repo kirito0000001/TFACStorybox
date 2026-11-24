@@ -119,6 +119,13 @@ namespace GalExcleTools
         private const double AssetBrowserGridHorizontalPadding = 18;
 
         /// <summary>
+        /// 换行余量：垂直滚动条占位、取整误差、GridViewItem 自身边距都会偷偷吃掉几个像素。
+        /// 不扣这一截时，"刚好整除"会让第 5 张被挤到下一行（2026-11-24 用户截图就是这个：
+        /// 算出来 272、5×(272+12)=1420 正好等于可用宽度，结果仍排 4 列）。
+        /// </summary>
+        private const double AssetBrowserGridWrapSlack = 32;
+
+        /// <summary>
         /// 缩略图解码宽度。用户 2026-11-24 定的口径是 854×480：
         /// 卡再大也不糊，又不用按原图（1920 宽）解码 —— 实测全尺寸解码每张 50~95 ms，
         /// 几十张就是几秒，缩到 854 明显轻。
@@ -144,8 +151,9 @@ namespace GalExcleTools
                 available = 1120;
             }
 
-            // 每张卡自带 12 的右边距，换行是按"卡宽 + 边距"算的 —— 先扣掉 5 份边距再平均。
-            var usable = available - AssetBrowserGridHorizontalPadding;
+            // 每张卡自带 12 的右边距，换行是按"卡宽 + 边距"算的 —— 先扣掉内边距和换行余量，
+            // 再按 5 列平均。余量不能省：刚好整除时第 5 张会落到下一行。
+            var usable = available - AssetBrowserGridHorizontalPadding - AssetBrowserGridWrapSlack;
             var width = Math.Floor(usable / BackgroundCardColumns) - CardShell.CardGap;
             return Math.Clamp(width, BackgroundCardMinWidth, BackgroundCardMaxWidth);
         }
