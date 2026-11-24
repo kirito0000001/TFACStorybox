@@ -800,7 +800,11 @@ internal static class StoryFunctionService
         return changed;
     }
 
-    private static string RemoveProjectCodePrefix(string chapterCode, string? projectCode)
+    /// <summary>
+    /// 去掉章节码前面的项目码前缀（<c>WHK-WHK-M6-01</c> → <c>WHK-M6-01</c> 那种）。
+    /// 公开是因为 Choice 前缀迁移（<see cref="StoryChoiceFunctionService"/>）要认同一份"章节基础码"。
+    /// </summary>
+    public static string RemoveProjectCodePrefix(string chapterCode, string? projectCode)
     {
         if (string.IsNullOrWhiteSpace(projectCode))
         {

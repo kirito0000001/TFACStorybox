@@ -42,100 +42,21 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
+        /// <summary>
+        /// Choice 函数名里的「章节-小节」前缀迁移 —— **逻辑已下沉**到
+        /// <see cref="StoryChoiceFunctionService.NormalizeChoiceFunctionPrefixes"/>，
+        /// 这里只剩"把当前章节状态喂进去、把结果带回给调用点"这一层。
+        ///
+        /// 调用点有四处，全都在小节结构变化之后：打开章节、拆分小节、合并小节、删除当前句。
+        /// </summary>
         private bool NormalizeStoryChoiceFunctionPrefixes(out StoryChoiceNoteState? migratedChoiceNotes)
         {
-            migratedChoiceNotes = null;
-            if (_currentStoryChapter is null || _storyRows.Count == 0)
-            {
-                return false;
-            }
-
-            var chapterBaseCode = RemoveProjectCodePrefix(StoryCsvService.RemoveChapterSectionSuffix(_currentStoryChapter.Code), _currentProject?.Code);
-            if (string.IsNullOrWhiteSpace(chapterBaseCode))
-            {
-                return false;
-            }
-
-            var changed = false;
-            var nextChoiceIndex = 1;
-            var choiceRemap = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-            for (var rowIndex = 0; rowIndex < _storyRows.Count; rowIndex++)
-            {
-                var row = _storyRows[rowIndex];
-                var functions = StoryFunctionService.SplitFunctionValues(row.Get("Custom")).ToList();
-                var rowChanged = false;
-                var targetPrefix = StoryFunctionService.BuildChapterSectionChoicePrefix(
-                    _currentStoryChapter.Code,
-                    GetStorySectionAtRowIndex(rowIndex),
-                    _currentProject?.Code);
-                for (var functionIndex = 0; functionIndex < functions.Count; functionIndex++)
-                {
-                    var match = Regex.Match(
-                        functions[functionIndex],
-                        $"^{Regex.Escape(chapterBaseCode)}-(?<section>\\d{{2}})-Choice(?<index>\\d+)$",
-                        RegexOptions.IgnoreCase);
-                    if (!match.Success)
-                    {
-                        continue;
-                    }
-
-                    var normalized = $"{targetPrefix}{nextChoiceIndex.ToString(CultureInfo.InvariantCulture)}";
-                    nextChoiceIndex++;
-                    if (string.Equals(functions[functionIndex], normalized, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    var oldChoice = functions[functionIndex];
-                    if (!choiceRemap.TryGetValue(oldChoice, out var targets))
-                    {
-                        targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                        choiceRemap[oldChoice] = targets;
-                    }
-
-                    targets.Add(normalized);
-                    functions[functionIndex] = normalized;
-                    StoryBranchService.RemapChoiceFunction(
-                        _storyEditorViewModel.Document,
-                        oldChoice,
-                        normalized);
-                    rowChanged = true;
-                }
-
-                if (rowChanged)
-                {
-                    row.Set("Custom", string.Join("/", functions));
-                    changed = true;
-                }
-            }
-
-            if (!changed || _currentStoryChapter is null)
-            {
-                return changed;
-            }
-
-            var noteState = _storyEditorViewModel.Document.ChoiceNotes.Clone();
-            var notesChanged = false;
-            foreach (var pair in choiceRemap)
-            {
-                if (!noteState.Choices.TryGetValue(pair.Key, out var notes))
-                {
-                    continue;
-                }
-
-                foreach (var newChoice in pair.Value)
-                {
-                    if (!noteState.Choices.ContainsKey(newChoice))
-                    {
-                        noteState.Choices[newChoice] = notes.ToList();
-                    }
-                }
-
-                notesChanged |= noteState.Choices.Remove(pair.Key);
-            }
-
-            migratedChoiceNotes = notesChanged ? noteState : null;
-            return true;
+            var migration = StoryChoiceFunctionService.NormalizeChoiceFunctionPrefixes(
+                _storyEditorViewModel.Document,
+                _currentStoryChapter?.Code,
+                _currentProject?.Code);
+            migratedChoiceNotes = migration.MigratedChoiceNotes;
+            return migration.Changed;
         }
 
         private void UpdateStoryEditorHeader()
