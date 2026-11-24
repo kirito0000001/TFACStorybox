@@ -257,6 +257,7 @@ namespace GalExcleTools
             _storyScenePlayback.Volume = master * P(mixer.BgvNormal);
             _storySoundEffectPlayback.Volume = master * P(mixer.SceneSe);
             _storyVoicePlayback.Volume = master * P(mixer.Voice);
+            _videoAudioPlayer.Volume = master * P(mixer.Movie);
         }
 
         /// <summary>

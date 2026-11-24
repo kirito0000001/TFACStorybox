@@ -12,7 +12,9 @@ using static GalExcleTools.Services.WorkspacePathUtility;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Dispatching;
 using Windows.Media.Core;
+using Windows.Media.Playback;
 using Windows.Storage;
 
 namespace GalExcleTools;
@@ -29,6 +31,9 @@ public sealed partial class MainWindow
 
     private string? _playingVideoPath;
     private int _videoDetailRequest;
+    private readonly MediaPlayer _videoAudioPlayer = new();
+    private bool _videoMediaHandlersAttached;
+    private DispatcherQueueTimer? _videoAudioSyncTimer;
     private double _videoAudioLufs = double.NaN;
     private double _videoAudioPeak = double.NaN;
     private double _videoAudioLra = double.NaN;
@@ -48,6 +53,9 @@ public sealed partial class MainWindow
 
         var file = await StorageFile.GetFileFromPathAsync(videoPath);
         VideoPlayerElement.Source = MediaSource.CreateFromStorageFile(file);
+        // MediaPlayerElement.MediaPlayer 要等 Source 设好才一定存在，事件挂晚了会漏掉第一次播放。
+        AttachVideoMediaHandlers();
+        await ConfigureVideoAudioPlaybackAsync(videoPath);
 
         var folderPath = GetVideoFolderPath(_currentAssetLibrary);
         AssetBrowserHost?.SetCardsVisible(false);
@@ -204,7 +212,133 @@ public sealed partial class MainWindow
             ToolboxLog.Warn("停止视频播放失败", error);
         }
 
+        StopVideoAudioPlayback();
         _playingVideoPath = null;
+    }
+
+    /// <summary>视频画面走 MediaPlayerElement，声音走独立 MediaPlayer；两边按播放/暂停/拖动对齐。</summary>
+    private void AttachVideoMediaHandlers()
+    {
+        if (_videoMediaHandlersAttached || VideoPlayerElement.MediaPlayer is not { } player)
+        {
+            return;
+        }
+
+        _videoMediaHandlersAttached = true;
+        player.PlaybackSession.PlaybackStateChanged += (_, _) => OnVideoPlaybackStateChanged();
+        player.SeekCompleted += (_, _) => SyncVideoAudioPosition();
+        player.MediaEnded += (_, _) =>
+        {
+            _videoAudioPlayer.Pause();
+            _videoAudioSyncTimer?.Stop();
+        };
+
+        _videoAudioSyncTimer = DispatcherQueue.CreateTimer();
+        _videoAudioSyncTimer.Interval = TimeSpan.FromMilliseconds(500);
+        _videoAudioSyncTimer.Tick += (_, _) => SyncVideoAudioPosition();
+    }
+
+    private async Task ConfigureVideoAudioPlaybackAsync(string videoPath)
+    {
+        StopVideoAudioPlayback();
+        if (_currentAssetLibrary is null)
+        {
+            return;
+        }
+
+        var audioPath = VideoAssetService.GetAudioPath(GetVideoFolderPath(_currentAssetLibrary), videoPath);
+        if (!File.Exists(audioPath))
+        {
+            return;
+        }
+
+        // 视频还没规整（自己还带声音）时不要叠一条 WAV，否则会双声。
+        if (await HasVideoAudioStreamAsync(videoPath))
+        {
+            return;
+        }
+
+        var file = await StorageFile.GetFileFromPathAsync(audioPath);
+        _videoAudioPlayer.Source = MediaSource.CreateFromStorageFile(file);
+        ApplyMixerVolumes();
+    }
+
+    private void OnVideoPlaybackStateChanged()
+    {
+        if (VideoPlayerElement.MediaPlayer is not { } player)
+        {
+            return;
+        }
+
+        var state = player.PlaybackSession.PlaybackState;
+        if (state == MediaPlaybackState.Playing)
+        {
+            SyncVideoAudioPosition();
+            if (_videoAudioPlayer.Source is not null)
+            {
+                try
+                {
+                    _videoAudioPlayer.Play();
+                    _videoAudioSyncTimer?.Start();
+                }
+                catch (Exception error)
+                {
+                    ToolboxLog.Warn("同步播放视频音轨失败", error);
+                }
+            }
+        }
+        else if (state is MediaPlaybackState.Paused or MediaPlaybackState.None)
+        {
+            try
+            {
+                _videoAudioPlayer.Pause();
+            }
+            catch (Exception error)
+            {
+                ToolboxLog.Warn("暂停视频音轨失败", error);
+            }
+
+            _videoAudioSyncTimer?.Stop();
+        }
+    }
+
+    private void SyncVideoAudioPosition()
+    {
+        if (_videoAudioPlayer.Source is null)
+        {
+            return;
+        }
+
+        var videoPosition = VideoPlayerElement.MediaPlayer?.PlaybackSession.Position ?? TimeSpan.Zero;
+        var audioPosition = _videoAudioPlayer.PlaybackSession.Position;
+        if (Math.Abs((audioPosition - videoPosition).TotalMilliseconds) <= 80)
+        {
+            return;
+        }
+
+        try
+        {
+            _videoAudioPlayer.PlaybackSession.Position = videoPosition;
+        }
+        catch (Exception error)
+        {
+            ToolboxLog.Warn("对齐视频音轨进度失败", error);
+        }
+    }
+
+    private void StopVideoAudioPlayback()
+    {
+        try
+        {
+            _videoAudioPlayer.Pause();
+            _videoAudioPlayer.Source = null;
+        }
+        catch (Exception error)
+        {
+            ToolboxLog.Warn("停止视频音轨失败", error);
+        }
+
+        _videoAudioSyncTimer?.Stop();
     }
 
     private void RegisterVideoPlaybackLeaveHandlers()
@@ -1364,17 +1498,6 @@ public sealed partial class MainWindow
     private async Task<string?> NormalizeVideoFormatAsync(string videoPath)
     {
         if (_currentAssetLibrary is null || !File.Exists(videoPath))
-        {
-            return null;
-        }
-
-        var confirmed = await Controls.ToolboxDialog.ConfirmAsync(
-            RootGrid.XamlRoot,
-            "规整视频格式",
-            "将抽出音轨到「视频/音轨」、把视频转成 H.264/AAC 的 MP4、并去掉视频里的声音；原文件先备份到 Tools/VideoOriginals。",
-            "开始规整",
-            "取消");
-        if (!confirmed)
         {
             return null;
         }
