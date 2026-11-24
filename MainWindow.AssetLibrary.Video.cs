@@ -929,20 +929,22 @@ public sealed partial class MainWindow
         var hasAudio = audioPath is not null && File.Exists(audioPath);
         VideoAudioCheckButton.IsReadOnly = !hasAudio;
         VideoAudioNormalizeButton.IsReadOnly = true;
-        if (!hasAudioStream)
+        // 合规操作看的是**抽出来的 WAV**，不是视频里还有没有音轨：
+        // 规整之后视频本来就是静音的，但 WAV 还在，这时检查/规整必须可用。
+        if (hasAudio)
+        {
+            VideoAudioCheckButton.Value = "未检查";
+            VideoAudioNormalizeButton.Value = "待检查";
+        }
+        else if (!hasAudioStream)
         {
             VideoAudioCheckButton.Value = "没有音轨";
             VideoAudioNormalizeButton.Value = "没有音轨";
         }
-        else if (!hasAudio)
+        else
         {
             VideoAudioCheckButton.Value = "未抽取";
             VideoAudioNormalizeButton.Value = "未抽取";
-        }
-        else
-        {
-            VideoAudioCheckButton.Value = "未检查";
-            VideoAudioNormalizeButton.Value = "待检查";
         }
 
         RefreshVideoAudioRestoreRow(audioPath);
