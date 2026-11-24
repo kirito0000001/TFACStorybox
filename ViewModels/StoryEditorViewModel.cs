@@ -51,6 +51,8 @@ internal sealed class StoryEditorViewModel : ObservableObject
     private bool _bgmPlaybackSuppressed;
     private int? _hoveredCharacterSlotIndex;
     private string? _hoveredAssetFieldName;
+    private string _findQuery = string.Empty;
+    private bool _findSectionOnly;
 
     public StoryEditorViewModel()
     {
@@ -447,6 +449,24 @@ internal sealed class StoryEditorViewModel : ObservableObject
     {
         get => _hasCurrentBranch;
         set => SetProperty(ref _hasCurrentBranch, value);
+    }
+
+    /// <summary>
+    /// 上一次「本章文本查找」的关键字 / 「只搜当前小节」勾选。
+    ///
+    /// 放在 ViewModel 里是因为它是**编辑状态**，不是窗口字段：同一个编辑器打开后又关掉、
+    /// 或者以后把查找搬到别处（按钮 / 弹窗），状态都该跟着编辑器走。
+    /// </summary>
+    public string FindQuery
+    {
+        get => _findQuery;
+        set => SetProperty(ref _findQuery, value);
+    }
+
+    public bool FindSectionOnly
+    {
+        get => _findSectionOnly;
+        set => SetProperty(ref _findSectionOnly, value);
     }
 
     public void SetCurrentFunctionItems(IReadOnlyList<string> values)

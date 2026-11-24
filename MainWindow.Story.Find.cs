@@ -21,11 +21,6 @@ namespace GalExcleTools;
 /// </summary>
 public sealed partial class MainWindow
 {
-    /// <summary>上次的查找关键字 / 「只搜当前小节」开关：再次 Ctrl+F 时保留，省得重敲。</summary>
-    private string _lastStoryFindQuery = string.Empty;
-
-    private bool _lastStoryFindSectionOnly;
-
     private async Task ShowStoryFindDialogAsync()
     {
         if (_currentStoryDocumentPath is null || _storyRows.Count == 0)
@@ -36,12 +31,12 @@ public sealed partial class MainWindow
         var searchBox = new TextBox
         {
             PlaceholderText = "输入要查找的文字（不区分大小写，回车刷新结果）",
-            Text = _lastStoryFindQuery
+            Text = _storyEditorViewModel.FindQuery
         };
         var sectionCheckBox = new CheckBox
         {
             Content = $"只搜当前小节（{StorySectionDisplay.FormatName(GetCurrentStorySection())}）",
-            IsChecked = _lastStoryFindSectionOnly
+            IsChecked = _storyEditorViewModel.FindSectionOnly
         };
         var summaryText = new TextBlock
         {
@@ -132,8 +127,8 @@ public sealed partial class MainWindow
             panel,
             "跳过去",
             "关闭");
-        _lastStoryFindQuery = searchBox.Text.Trim();
-        _lastStoryFindSectionOnly = sectionCheckBox.IsChecked == true;
+        _storyEditorViewModel.FindQuery = searchBox.Text.Trim();
+        _storyEditorViewModel.FindSectionOnly = sectionCheckBox.IsChecked == true;
         if (!accepted || resultsList.SelectedItem is not ListViewItem { Tag: StoryTextSearchHit hit })
         {
             return;

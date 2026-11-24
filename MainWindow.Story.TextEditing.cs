@@ -137,9 +137,7 @@ public sealed partial class MainWindow
                 item.Item.Value,
                 item.Item.DisplayName,
                 item.Item.SecondaryText,
-                item.UsageCount,
-                IsClearAction: false,
-                IsCreateAction: false))
+                item.UsageCount))
             .ToList();
     }
 
@@ -237,13 +235,15 @@ public sealed partial class MainWindow
         return string.IsNullOrWhiteSpace(character?.Name) ? trimmed : character.Name;
     }
 
+    /// <summary>
+    /// 说话人弹窗里的一条候选：值是写进 TalkChar 的代号，显示名优先用角色的中文名。
+    /// <c>UsageCount</c> 是本章用了几次（列表按它排序：常用的排前面）。
+    /// </summary>
     private sealed record StorySpeakerNameSuggestion(
         string Value,
         string DisplayName,
         string SecondaryText,
-        int? UsageCount,
-        bool IsClearAction,
-        bool IsCreateAction);
+        int? UsageCount);
 
     private void StoryTextTextBox_TextChanged(object sender, TextChangedEventArgs e)
     {

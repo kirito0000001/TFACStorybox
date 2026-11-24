@@ -79,7 +79,6 @@ namespace GalExcleTools
             _lastStoryVoiceRowId = null;
             _storyCharacterPreviewKeys.Clear();
             _storyPreviewRefreshCancellation?.Cancel();
-            _lastStoryVoiceRowId = null;
             _storyPreviewRefreshCancellation?.Dispose();
             _storyPreviewRefreshCancellation = null;
             _storyPreviewImageCache.Clear();
