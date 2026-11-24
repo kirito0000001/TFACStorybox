@@ -123,63 +123,6 @@ internal sealed class StoryAssetIndexSyncService
             });
     }
 
-    public int UpdateGlobalAssetIndexes(AssetLibraryInfo assetLibrary, string columnName, IReadOnlyDictionary<int, int> indexRemap)
-    {
-        return indexRemap.Count == 0
-            ? 0
-            : UpdateStoryRowsForAssetLibrary(assetLibrary, row => RemapStoryIndex(row, columnName, indexRemap));
-    }
-
-    public int UpdateCharacterLayerIndexes(
-        AssetLibraryInfo assetLibrary,
-        CharacterInfo character,
-        CharacterLayerKind layerKind,
-        IReadOnlyDictionary<int, int> indexRemap)
-    {
-        if (indexRemap.Count == 0)
-        {
-            return 0;
-        }
-
-        return UpdateStoryRowsForAssetLibrary(assetLibrary, row =>
-        {
-            var changed = false;
-            if (StoryCharacterMatches(row.Get("TalkChar"), character))
-            {
-                changed |= RemapStoryLayerIndex(row, GetStoryLayerColumn(0, GetStoryLayerFieldPrefix(layerKind)), layerKind, indexRemap);
-            }
-
-            for (var slotIndex = 1; slotIndex <= 5; slotIndex++)
-            {
-                if (StoryCharacterMatches(row.Get(GetStoryCharacterColumn(slotIndex)), character))
-                {
-                    changed |= RemapStoryLayerIndex(row, GetStoryLayerColumn(slotIndex, GetStoryLayerFieldPrefix(layerKind)), layerKind, indexRemap);
-                }
-            }
-
-            return changed;
-        });
-    }
-
-    public int UpdateCharacterFilterIndexes(AssetLibraryInfo assetLibrary, IReadOnlyDictionary<int, int> indexRemap)
-    {
-        if (indexRemap.Count == 0)
-        {
-            return 0;
-        }
-
-        return UpdateStoryRowsForAssetLibrary(assetLibrary, row =>
-        {
-            var changed = RemapStoryIndex(row, "TalkVfx", indexRemap);
-            for (var slotIndex = 1; slotIndex <= 5; slotIndex++)
-            {
-                changed |= RemapStoryIndex(row, $"Vfx{slotIndex}", indexRemap);
-            }
-
-            return changed;
-        });
-    }
-
     public static (Dictionary<int, string> OldLabels, Dictionary<int, string> NewLabels) BuildLabelMaps(
         IReadOnlyList<string> orderedPaths,
         Func<string, int?> getOldIndex)
@@ -585,45 +528,6 @@ internal sealed class StoryAssetIndexSyncService
     private static string FormatAssetIndexLabel(int index, string label)
     {
         return string.IsNullOrWhiteSpace(label) ? index.ToString() : $"{index} / {label}";
-    }
-
-    private static bool RemapStoryIndex(StoryRow row, string columnName, IReadOnlyDictionary<int, int> indexRemap)
-    {
-        var oldIndex = ParseInt(row.Get(columnName));
-        if (!indexRemap.TryGetValue(oldIndex, out var newIndex) || oldIndex == newIndex)
-        {
-            return false;
-        }
-
-        row.Set(columnName, newIndex.ToString());
-        return true;
-    }
-
-    private static bool RemapStoryLayerIndex(
-        StoryRow row,
-        string columnName,
-        CharacterLayerKind layerKind,
-        IReadOnlyDictionary<int, int> indexRemap)
-    {
-        if (layerKind != CharacterLayerKind.Adorn)
-        {
-            return RemapStoryIndex(row, columnName, indexRemap);
-        }
-
-        var storyIndex = ParseInt(row.Get(columnName));
-        if (storyIndex <= 0)
-        {
-            return false;
-        }
-
-        var oldAssetIndex = storyIndex - 1;
-        if (!indexRemap.TryGetValue(oldAssetIndex, out var newAssetIndex) || oldAssetIndex == newAssetIndex)
-        {
-            return false;
-        }
-
-        row.Set(columnName, (newAssetIndex + 1).ToString());
-        return true;
     }
 
     private static bool StoryCharacterMatches(string value, CharacterInfo character)
