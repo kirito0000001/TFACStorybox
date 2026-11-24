@@ -206,6 +206,8 @@ namespace GalExcleTools
             // 不设大标题：零境那页只有路径栏（页名/库名在外层已经有了，再来一遍是重复）。
             SetAssetLibraryPath(folderPath);
             SetAssetLibraryUpEnabled(true);
+            // 和其余分类的填充方法保持一致：从查看器返回时卡片区可能还是隐藏的。
+            browser.SetCardsVisible(true);
 
             var cardWidth = ComputeBackgroundCardWidth(browser);
             var cardHeight = Math.Round(cardWidth * 9 / 16);

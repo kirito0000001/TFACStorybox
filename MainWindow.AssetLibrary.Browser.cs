@@ -674,9 +674,12 @@ public sealed partial class MainWindow
             logMessage: $"拖入导入{label}：{importedCount} 个文件。");
     }
 
-    /// <summary>进到某个分类里：只把事件处理器挂好（卡片内容由各分类自己的填充方法负责）。</summary>
+    /// <summary>进到某个分类里：把卡片区恢复可见，并挂好事件（卡片内容由各分类自己的填充方法负责）。</summary>
     private void ShowAssetBrowserLayer()
     {
+        // 从查看器/详情返回时卡片区可能被藏起来了。这里不恢复的话，「返回上一页」会只剩
+        // 一条路径栏、下面一片空白（2026-11-24 用户反馈）。每个分类进入时都走这里，最稳。
+        AssetBrowserHost?.SetCardsVisible(true);
         EnsureAssetBrowserHandlers();
     }
 
@@ -965,6 +968,14 @@ public sealed partial class MainWindow
 
     private async void AssetBrowser_UpRequested(object? sender, EventArgs e)
     {
+        // 查看器开着时，「上一层」= 关查看器并回刚才那个网格（带滚动定位）。
+        // 不能直接走通用弹栈：查看器关闭要清状态、还要滚回那张卡，走两套会打架。
+        if (BackgroundImageViewerPage.Visibility == Visibility.Visible)
+        {
+            CloseBackgroundImageViewer();
+            return;
+        }
+
         await GoBackOneAssetLayerAsync();
     }
 }
