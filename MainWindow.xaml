@@ -502,99 +502,15 @@
                                         HorizontalScrollBarVisibility="Disabled"
                                         VerticalScrollBarVisibility="Auto">
                                         <StackPanel Spacing="14">
-                                        <TextBlock Text="本句检查器" Style="{StaticResource StoryInspectorTitleStyle}" />
-                                        <StackPanel
-                                            Spacing="7"
-                                            Visibility="{Binding HasCurrentBranch, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                            <TextBlock Text="当前分支" Style="{StaticResource StoryInspectorSectionTitleStyle}" Margin="0,4,0,0" />
-                                            <ItemsControl ItemsSource="{Binding CurrentBranchItems}">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <Border
-                                                            Padding="10,7"
-                                                            Margin="0,0,0,6"
-                                                            BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
-                                                            BorderThickness="3,0,0,0">
-                                                            <StackPanel Spacing="3">
-                                                                <TextBlock Text="{Binding OptionLabel}" FontSize="15" FontWeight="SemiBold" />
-                                                                <TextBlock Text="{Binding Content}" FontSize="14" TextWrapping="Wrap" />
-                                                                <TextBlock Text="{Binding SourceText}" Style="{StaticResource StoryInspectorLabelStyle}" />
-                                                            </StackPanel>
-                                                        </Border>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </StackPanel>
-                                        <StackPanel
-                                            Spacing="6"
-                                            Visibility="{Binding HasCurrentTransitionFunction, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                            <TextBlock Text="转场" Style="{StaticResource StoryInspectorSectionTitleStyle}" Margin="0,4,0,0" />
-                                            <Border
-                                                Padding="10,7"
-                                                BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
-                                                BorderThickness="3,0,0,0">
-                                                <TextBlock
-                                                    Text="{Binding CurrentTransitionText, Mode=OneWay}"
-                                                    FontSize="15"
-                                                    FontWeight="SemiBold"
-                                                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                                                    TextWrapping="Wrap" />
-                                            </Border>
-                                        </StackPanel>
-                                        <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,2" />
-                                        <TextBlock Text="素材状态" Style="{StaticResource StoryInspectorSectionTitleStyle}" />
-                                        <StackPanel Spacing="4">
-                                            <Grid MinHeight="28" ColumnSpacing="10">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="48" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="背景" Style="{StaticResource StoryInspectorLabelStyle}" />
-                                                <TextBlock x:Name="StoryCurrentBackgroundText" Grid.Column="1" Tag="BGindex" Text="{Binding CurrentBackgroundValue, Mode=OneWay}" Style="{StaticResource StoryInspectorValueStyle}" ToolTipService.ToolTip="{Binding CurrentBackgroundText, Mode=OneWay}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" />
-                                            </Grid>
-                                            <Grid MinHeight="28" ColumnSpacing="10">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="48" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="BGM" Style="{StaticResource StoryInspectorLabelStyle}" />
-                                                <TextBlock x:Name="StoryCurrentBgmText" Grid.Column="1" Tag="BGM" Text="{Binding CurrentBgmValue, Mode=OneWay}" Style="{StaticResource StoryInspectorValueStyle}" ToolTipService.ToolTip="{Binding CurrentBgmText, Mode=OneWay}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" />
-                                            </Grid>
-                                            <Grid MinHeight="28" ColumnSpacing="10">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="48" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="环境音" Style="{StaticResource StoryInspectorLabelStyle}" />
-                                                <TextBlock x:Name="StoryCurrentSceneText" Grid.Column="1" Tag="Scene" Text="{Binding CurrentSceneValue, Mode=OneWay}" Style="{StaticResource StoryInspectorValueStyle}" ToolTipService.ToolTip="{Binding CurrentSceneText, Mode=OneWay}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" />
-                                            </Grid>
-                                            <!-- 持续状态：号指向谁是一回事，"到这一句为止到底响不响"是另一回事 -->
-                                            <Grid MinHeight="28" ColumnSpacing="10">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="48" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="状态" Style="{StaticResource StoryInspectorLabelStyle}" ToolTipService.ToolTip="BGM 到这一句为止的实际状态" />
-                                                <TextBlock Grid.Column="1" Text="{Binding CurrentBgmStatusText, Mode=OneWay}" Style="{StaticResource StoryInspectorValueStyle}" ToolTipService.ToolTip="{Binding CurrentBgmStatusTip, Mode=OneWay}" />
-                                            </Grid>
-                                            <Grid MinHeight="28" ColumnSpacing="10">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="48" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="转场" Style="{StaticResource StoryInspectorLabelStyle}" ToolTipService.ToolTip="本句先应用 / 沿用哪种背景转场" />
-                                                <TextBlock Grid.Column="1" Text="{Binding CurrentTransitionText, Mode=OneWay}" Style="{StaticResource StoryInspectorValueStyle}" TextWrapping="Wrap" />
-                                            </Grid>
-                                            <Grid MinHeight="28" ColumnSpacing="10">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="48" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Text="语音" Style="{StaticResource StoryInspectorLabelStyle}" ToolTipService.ToolTip="这一句在项目语音映射里有没有 wav" />
-                                                <TextBlock Grid.Column="1" Text="{Binding CurrentVoiceStatusText, Mode=OneWay}" Style="{StaticResource StoryInspectorValueStyle}" />
-                                            </Grid>
+                                        <!-- 和素材库立绘那边同一套整行按钮：左标签、右值，整行可点 -->
+                                        <StackPanel Spacing="8">
+                                            <controls:SettingRowButton Label="背景" Tag="BGindex" Value="{Binding CurrentBackgroundValue, Mode=OneWay}" Command="{Binding ChangeBackgroundCommand}" ToolTipService.ToolTip="{Binding CurrentBackgroundText, Mode=OneWay}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" />
+                                            <controls:SettingRowButton Label="BGM" Tag="BGM" Value="{Binding CurrentBgmRowValue, Mode=OneWay}" Command="{Binding ChangeBgmCommand}" ToolTipService.ToolTip="{Binding CurrentBgmText, Mode=OneWay}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" />
+                                            <controls:SettingRowButton Label="环境音" Tag="Scene" Value="{Binding CurrentSceneRowValue, Mode=OneWay}" Command="{Binding ChangeSceneCommand}" ToolTipService.ToolTip="{Binding CurrentSceneText, Mode=OneWay}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" />
+                                            <controls:SettingRowButton Label="转场" Value="{Binding CurrentTransitionText, Mode=OneWay}" IsReadOnly="True" />
+                                            <controls:SettingRowButton Label="语音" Value="{Binding CurrentVoiceStatusText, Mode=OneWay}" IsReadOnly="True" />
                                             <TextBlock
-                                                Margin="0,2,0,0"
+                                                Margin="2,0,0,0"
                                                 FontSize="12"
                                                 TextWrapping="Wrap"
                                                 Foreground="{ThemeResource SystemFillColorCautionBrush}"

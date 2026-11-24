@@ -34,6 +34,8 @@ internal sealed class StoryEditorViewModel : ObservableObject
     private string _currentBackgroundValue = "无";
     private string _currentBgmValue = "无";
     private string _currentSceneValue = "无";
+    private string _currentBgmRowValue = "无";
+    private string _currentSceneRowValue = "无";
     private string _currentBgmStatusText = "播放中";
     private string _currentBgmStatusTip = string.Empty;
     private string _currentVoiceStatusText = "无";
@@ -360,6 +362,20 @@ internal sealed class StoryEditorViewModel : ObservableObject
     }
 
     /// <summary>这一句的语音映射状态：已映射 / 已映射（文件缺失）/ 无。</summary>
+    /// <summary>环境音行的显示值：SoundAir 表示"没有环境音"，显示成「无音效」。</summary>
+    public string CurrentSceneRowValue
+    {
+        get => _currentSceneRowValue;
+        set => SetProperty(ref _currentSceneRowValue, value);
+    }
+
+    /// <summary>BGM 行的显示值：暂停中就直接显示「暂停中」，不显示曲名。</summary>
+    public string CurrentBgmRowValue
+    {
+        get => _currentBgmRowValue;
+        set => SetProperty(ref _currentBgmRowValue, value);
+    }
+
     public string CurrentVoiceStatusText
     {
         get => _currentVoiceStatusText;

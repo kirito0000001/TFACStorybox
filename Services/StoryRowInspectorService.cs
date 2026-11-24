@@ -34,6 +34,10 @@ internal sealed record StoryRowInspectorSnapshot(
     /// <summary>BGM 的**持续状态**：播放中 / 暂停中（前面有 BGM_Stop，还没遇到 BGM_Start）。</summary>
     string BgmStatusText,
     string BgmStatusTip,
+    /// <summary>BGM 行显示的值：暂停中就直接写「暂停中」，否则是"号: 曲子名"。</summary>
+    string BgmRowValue,
+    /// <summary>环境音行显示的值：SoundAir 是"无音效"的固定占位素材，显示成「无音效」。</summary>
+    string SceneRowValue,
     /// <summary>这一句的素材号有问题时的提示（越界 / 素材库为空）；没问题就是空串。</summary>
     string AssetWarningText);
 
@@ -162,9 +166,28 @@ internal static class StoryRowInspectorService
             bgmSuppressed
                 ? "前面的句子里有 BGM_Stop，直到遇到 BGM_Start 才恢复"
                 : "当前句的 BGM 正常播放（没有被 BGM_Stop 关掉）",
+            bgmSuppressed ? "暂停中" : FormatAssetValue(bgmIndex, bgmChoices),
+            IsSilentAmbient(sceneIndex, sceneChoices) ? "无音效" : FormatAssetValue(sceneIndex, sceneChoices),
             BuildAssetWarning(backgroundIndex, backgroundChoices.Count, "背景图", "张",
                 bgmIndex, bgmChoices.Count, "BGM", "首",
                 sceneIndex, sceneChoices.Count, "环境音", "个"));
+    }
+
+    /// <summary>
+    /// 这句环境音是不是"静音占位"。
+    ///
+    /// 【SoundAir 是什么】素材库里约定用一个静音素材 <c>Sc00_SoundAir</c> 表示"没有环境音"——
+    /// 播放它等于什么都不放，但号仍然落在合法范围内（0 号），同步到引擎那边也一致。
+    /// 所以检查器把它显示成「无音效」，比显示 "0: SoundAir" 直观。
+    /// </summary>
+    private static bool IsSilentAmbient(int rawIndex, IReadOnlyList<StoryAssetChoice> sceneChoices)
+    {
+        if (ResolveAssetIndex(rawIndex, sceneChoices.Count) is not int index)
+        {
+            return false;
+        }
+
+        return sceneChoices[index].Name.Contains("SoundAir", System.StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

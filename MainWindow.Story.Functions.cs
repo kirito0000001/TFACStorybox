@@ -105,6 +105,8 @@ namespace GalExcleTools
             _storyEditorViewModel.CurrentBackgroundValue = snapshot.BackgroundValue;
             _storyEditorViewModel.CurrentBgmValue = snapshot.BgmValue;
             _storyEditorViewModel.CurrentSceneValue = snapshot.SceneValue;
+            _storyEditorViewModel.CurrentBgmRowValue = snapshot.BgmRowValue;
+            _storyEditorViewModel.CurrentSceneRowValue = snapshot.SceneRowValue;
             _storyEditorViewModel.CurrentBgmStatusText = snapshot.BgmStatusText;
             _storyEditorViewModel.CurrentBgmStatusTip = snapshot.BgmStatusTip;
             _storyEditorViewModel.CurrentAssetWarningText = snapshot.AssetWarningText;
