@@ -391,13 +391,13 @@ public sealed partial class MainWindow
     {
         var folderPath = GetFunctionFolderPath(assetLibrary);
         SetAssetLibraryPath(folderPath);
-        SetAssetLibraryUpEnabled(true);
+        // 不要在分类页把「上一层」硬置 true：栈只剩分类层时按钮会亮但点了没反应。
+        SetAssetLibraryUpEnabled(CanPopAssetLayer);
         browser.SetCardsVisible(true);
 
-        // 函数的来源是**素材库自己的函数目录**（StoryFunctionService.ReadFunctions），
-        // 不是剧情侧那份。**不要在这里同步扫描章节**：进入/退出分类会各扫一遍全部 CSV，
-        // 章节多时直接把 UI 卡住（2026-11-24 用户反馈）。收录改成后台一次任务，
-        // 见 QueueFunctionCollectionIfNeeded。
+        // 函数的来源是**素材库自己的函数目录**（StoryFunctionService.ReadFunctions）。
+        // 函数只管自己的 JSON：**不扫剧情章节、不自动收录** —— 进入/退出分类不应该有任何
+        // 跨章节 IO（2026-11-24 用户反馈卡顿；需要收录就单独做显式动作）。
         var functions = StoryFunctionService.ReadFunctions(assetLibrary, _jsonOptions);
         ConfigureMoveAsset(
             () => StoryFunctionService.ReadFunctions(assetLibrary, _jsonOptions)
@@ -414,94 +414,8 @@ public sealed partial class MainWindow
 
         cards.Add(CreateAddFunctionCard());
         browser.SetCards(cards);
-        QueueFunctionCollectionIfNeeded(assetLibrary);
 
         AppendLog(LogKind.Info, $"已加载函数卡：{functions.Count} 个。");
-    }
-
-    private readonly HashSet<string> _functionCollectionInFlight = new(StringComparer.OrdinalIgnoreCase);
-    private readonly object _functionCollectionSync = new();
-
-    /// <summary>
-    /// 从剧情 Custom 收录函数是一次性的数据初始化，**不能放在进入/退出分类的同步路径上**。
-    /// 用目录里的 <c>function-collection.meta.json</c> 记指纹（章节码 + 最后编辑时间）；
-    /// 指纹没变直接跳过，变了才在后台扫一遍，扫完刷新函数列表。
-    /// </summary>
-    private void QueueFunctionCollectionIfNeeded(AssetLibraryInfo assetLibrary)
-    {
-        lock (_functionCollectionSync)
-        {
-            if (_functionCollectionInFlight.Contains(assetLibrary.Path))
-            {
-                return;
-            }
-
-            _functionCollectionInFlight.Add(assetLibrary.Path);
-        }
-
-        _ = Task.Run(() =>
-        {
-            var needsRefresh = false;
-            try
-            {
-                var linkedChapters = _projectWorkspaceService.GetProjects(_projectRootPath)
-                    .Where(project =>
-                        string.Equals(project.AssetLibraryFolderName, assetLibrary.FolderName, StringComparison.OrdinalIgnoreCase) ||
-                        string.Equals(project.AssetLibraryName, assetLibrary.Name, StringComparison.OrdinalIgnoreCase))
-                    .SelectMany(_projectWorkspaceService.GetChapters)
-                    .ToList();
-                var signature = string.Join("|", linkedChapters
-                    .Select(chapter => $"{chapter.Code}:{chapter.LastEditedAt.Ticks}")
-                    .OrderBy(value => value, StringComparer.Ordinal));
-                var metaPath = Path.Combine(GetFunctionFolderPath(assetLibrary), "function-collection.meta.json");
-                if (File.Exists(metaPath) &&
-                    string.Equals(File.ReadAllText(metaPath).Trim(), signature, StringComparison.Ordinal))
-                {
-                    return;
-                }
-
-                var collected = StoryFunctionService.CollectFunctionsFromChapters(
-                    assetLibrary,
-                    linkedChapters,
-                    _storyDocumentRepository,
-                    _jsonOptions);
-                Directory.CreateDirectory(Path.GetDirectoryName(metaPath)!);
-                File.WriteAllText(metaPath, signature);
-                needsRefresh = true;
-                if (collected > 0)
-                {
-                    DispatcherQueue.TryEnqueue(() =>
-                    {
-                        AppendLog(LogKind.Info, $"已从关联项目收录函数：新增 {collected} 个。");
-                    });
-                }
-            }
-            catch (Exception error)
-            {
-                ToolboxLog.Warn($"函数收录失败：{assetLibrary.Path}", error);
-            }
-            finally
-            {
-                lock (_functionCollectionSync)
-                {
-                    _functionCollectionInFlight.Remove(assetLibrary.Path);
-                }
-
-                // 只有真的扫过并写了指纹才刷新；否则 刷新→队列→再刷新 会死循环。
-                if (needsRefresh)
-                {
-                    DispatcherQueue.TryEnqueue(() =>
-                    {
-                        if (_currentAssetLibrary is not null &&
-                            PathsEqual(_currentAssetLibrary.Path, assetLibrary.Path) &&
-                            string.Equals(_currentAssetCategoryKey, "functions", StringComparison.Ordinal))
-                        {
-                            FillAssetBrowserWithFunctions(AssetBrowserHost, assetLibrary);
-                        }
-                    });
-                }
-            }
-        });
     }
 
     /// <summary>
