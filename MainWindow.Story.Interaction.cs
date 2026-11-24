@@ -625,7 +625,7 @@ namespace GalExcleTools
                     return;
                 }
 
-                CaptureStoryUndoState($"快捷切换{StoryCharacterSlotService.GetSlotDisplayName(slotIndex)}{layerSpec.DisplayName}");
+                CaptureStoryRowUndoState($"快捷切换{StoryCharacterSlotService.GetSlotDisplayName(slotIndex)}{layerSpec.DisplayName}");
                 row.Set(filterColumn, nextIndex.ToString());
                 QueueCurrentStoryDocumentSave();
                 ShowStoryLayerChangedStatus(slotIndex, layerSpec.DisplayName, nextIndex, CharacterFilterService.GetDisplayName(filters[nextIndex], nextIndex));
@@ -652,7 +652,7 @@ namespace GalExcleTools
                 return;
             }
 
-            CaptureStoryUndoState($"快捷切换{StoryCharacterSlotService.GetSlotDisplayName(slotIndex)}{layerSpec.DisplayName}");
+            CaptureStoryRowUndoState($"快捷切换{StoryCharacterSlotService.GetSlotDisplayName(slotIndex)}{layerSpec.DisplayName}");
             row.Set(layerColumn, layerNextIndex.ToString());
             if (layerSpec.Kind == CharacterLayerKind.Cloth)
             {
@@ -697,7 +697,7 @@ namespace GalExcleTools
                 return;
             }
 
-            CaptureStoryUndoState($"快捷切换{StoryCharacterSlotService.GetSlotDisplayName(slotIndex)}角色");
+            CaptureStoryRowUndoState($"快捷切换{StoryCharacterSlotService.GetSlotDisplayName(slotIndex)}角色");
             row.Set(characterColumn, characters[nextIndex].Code);
             StoryCharacterSlotService.ResetLayerColumns(row, slotIndex);
             SyncStorySpeakerTextIfNeeded(slotIndex, characters[nextIndex].Code);
@@ -723,7 +723,7 @@ namespace GalExcleTools
                 return;
             }
 
-            CaptureStoryUndoState($"清空{StoryCharacterSlotService.GetSlotDisplayName(slotIndex)}立绘位");
+            CaptureStoryRowUndoState($"清空{StoryCharacterSlotService.GetSlotDisplayName(slotIndex)}立绘位");
             row.Set(StoryCharacterSlotService.GetCharacterColumn(slotIndex), string.Empty);
             StoryCharacterSlotService.ResetLayerColumns(row, slotIndex);
             SyncStorySpeakerTextIfNeeded(slotIndex, string.Empty);

@@ -196,6 +196,16 @@ namespace GalExcleTools
             return false;
         }
 
+        /// <summary>
+        /// 整份文档的撤销快照（克隆**每一行** + 小节表 + 选项备注 + 分支路线）。
+        ///
+        /// ⚠️ **只在一次操作会改到"不止一行"时用它**：插入 / 删除行、小节拆分合并、
+        /// 连续更换 / 连续粘贴、一键修正标点、素材引用修复、编辑选项。
+        ///
+        /// 单行编辑别用这个 —— 一次就是 500 行 × 35 列 ≈ 1.7 万个字典项，
+        /// 而快捷切换图层那种操作是**连按**的（A/D/Z/C/Q/E），白付的钱要乘上按键次数。
+        /// 单行操作用 <see cref="CaptureStoryRowUndoState"/>。
+        /// </summary>
         private void CaptureStoryUndoState(string description)
         {
             if (_currentStoryDocumentPath is null || _storyRows.Count == 0)
@@ -209,6 +219,12 @@ namespace GalExcleTools
                 description);
         }
 
+        /// <summary>
+        /// 只记当前这一行的撤销快照（<see cref="Services.StoryUndoService.BeginRowEdit"/>）。
+        ///
+        /// 用在**只动当前句**的地方：正文 / 说话人、快捷切换角色或图层、清空立绘位、重置分层。
+        /// 撤销表现和整份快照完全一样（别的行根本没动），但代价是 O(1) 行。
+        /// </summary>
         private void CaptureStoryRowUndoState(string description)
         {
             if (_currentStoryDocumentPath is null || _storyRows.Count == 0)

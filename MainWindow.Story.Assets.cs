@@ -208,7 +208,7 @@ namespace GalExcleTools
                     return;
                 }
 
-                CaptureStoryUndoState($"重置{displayName}分层");
+                CaptureStoryRowUndoState($"重置{displayName}分层");
                 StoryCharacterSlotService.ResetLayerColumns(row, slotIndex);
                 QueueCurrentStoryDocumentSave();
                 await RefreshStoryPreviewAsync();
