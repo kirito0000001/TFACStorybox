@@ -61,7 +61,7 @@ namespace GalExcleTools
             //（改完名后 BG{i} 正好排在位置 i，两者是同一个坐标系）。
             var beforeOrderedPaths = ImageSetService.GetFilePaths(GetBackgroundFolderPath(_currentAssetLibrary));
             var indexRemap = BuildPositionalAssetIndexRemap(beforeOrderedPaths, orderedPaths);
-            var assetLabels = BuildPositionalLabelMaps(beforeOrderedPaths, orderedPaths);
+            var oldLabels = BuildPositionalLabelMaps(beforeOrderedPaths, orderedPaths).OldLabels;
             LogAssetIndexRemapEvidence("背景图", beforeOrderedPaths, orderedPaths);
             _isNormalizingBackgroundImages = true;
             try
@@ -73,14 +73,22 @@ namespace GalExcleTools
                 _isNormalizingBackgroundImages = false;
             }
 
+            // ⚠️ 身份指纹要记**重命名之后**的名字：上面传进来的 orderedPaths 还是旧名字，
+            // 拿它写指纹，下次打开章节会报"记录里那张素材已不在列表里"，而且按记录也修不回来
+            //（2026-11-24 发现）。重命名按位置落成 BG{新位置}，所以最终列表的下标就是新位置。
+            var finalOrderedPaths = ImageSetService.GetFilePaths(GetBackgroundFolderPath(_currentAssetLibrary));
+            var newLabels = finalOrderedPaths
+                .Select((path, index) => (index, Name: Path.GetFileNameWithoutExtension(path)))
+                .ToDictionary(item => item.index, item => item.Name);
+
             var syncResult = await SyncStoryGlobalAssetIndexesWithProgressAsync(
                 _currentAssetLibrary,
                 "背景图",
                 "BGindex",
                 indexRemap,
-                assetLabels.OldLabels,
-                assetLabels.NewLabels,
-                orderedPaths.Count);
+                oldLabels,
+                newLabels,
+                finalOrderedPaths.Count);
             TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
             // 只重铺新骨架那一份：旧网格（BackgroundImagesGridView）正在按文档第二节退休。
             if (AssetBrowserHost is not null)

@@ -154,14 +154,61 @@ namespace GalExcleTools
                 return false;
             }
 
+            var folderPath = GetImageSetFolderOf(imagePath);
+            var isBackground = string.Equals(
+                folderPath,
+                GetBackgroundFolderPath(_currentAssetLibrary),
+                StringComparison.OrdinalIgnoreCase);
+
+            // 删除会把后面的文件整体左移重命名 —— 剧情里的 BGindex 是**位置**，
+            // 不跟着改就是静默错位（2026-11-24）。照「移动素材」同一条链：
+            // 先按旧路径算映射 → 删 → 重命名 → 用**最终文件名**同步索引与身份指纹。
+            // 道具图片不进剧情，不需要这一段。
+            var indexRemap = new Dictionary<int, int>();
+            var oldLabels = new Dictionary<int, string>();
+            // 校验用的是**删除前**的张数：同步方法会拿它判"旧索引越界"，
+            // 传删除后的张数会把旧列表末尾那张（旧索引 = 新张数）误判成越界、跳过迁移。
+            var sourceAssetCount = 0;
+            if (isBackground)
+            {
+                var beforeOrderedPaths = ImageSetService.GetFilePaths(folderPath);
+                sourceAssetCount = beforeOrderedPaths.Count;
+                var remainingPaths = beforeOrderedPaths
+                    .Where(path => !PathsEqual(path, imagePath))
+                    .ToList();
+                indexRemap = BuildPositionalAssetIndexRemap(beforeOrderedPaths, remainingPaths);
+                oldLabels = BuildPositionalLabelMaps(beforeOrderedPaths, remainingPaths).OldLabels;
+                LogAssetIndexRemapEvidence("背景图（删除）", beforeOrderedPaths, remainingPaths);
+            }
+
             _isNormalizingBackgroundImages = true;
             try
             {
-                _imageSetService.DeleteAndNormalize(GetImageSetFolderOf(imagePath), imagePath);
+                _imageSetService.DeleteAndNormalize(folderPath, imagePath);
             }
             finally
             {
                 _isNormalizingBackgroundImages = false;
+            }
+
+            if (isBackground && indexRemap.Count > 0)
+            {
+                var finalOrderedPaths = ImageSetService.GetFilePaths(folderPath);
+                var newLabels = finalOrderedPaths
+                    .Select((path, index) => (index, Name: Path.GetFileNameWithoutExtension(path)))
+                    .ToDictionary(item => item.index, item => item.Name);
+                var syncResult = await SyncStoryGlobalAssetIndexesWithProgressAsync(
+                    _currentAssetLibrary,
+                    "背景图",
+                    "BGindex",
+                    indexRemap,
+                    oldLabels,
+                    newLabels,
+                    sourceAssetCount);
+                if (syncResult.ChangedCsvCount > 0)
+                {
+                    AppendLog(LogKind.Info, $"背景图删除后已同步 {syncResult.ChangedCsvCount} 个章节的 BGindex。");
+                }
             }
 
             TouchAssetLibraryLastEditedAt(_currentAssetLibrary);

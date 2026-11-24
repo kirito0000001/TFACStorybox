@@ -149,6 +149,11 @@ namespace GalExcleTools
             // 打开素材库时不再刷新旧滤镜网格（浏览器由分类卡点击时填充）。
             ApplyAssetLibraryMetadataToUi(assetLibrary);
             UpdateAssetLibraryDiskUsage(assetLibrary);
+            // 打开素材库时跑一次规范化 + 位置索引同步（背景图 + 音频三类）。
+            // 2026-11-24 接回：2026-10-17 迁移时这条链被搬进 RefreshAssetLibraryDetailSections，
+            // 但它唯一的调用点在延迟刷新计时器里，而那个开关全项目没人打开过 —— 等于规范化断了。
+            // 只在真的需要重排时才会弹索引同步进度框（映射为空不弹），稳定目录上是一次空跑。
+            RefreshAssetLibraryDetailSections(assetLibrary);
             PlayPageEntrance(AssetLibraryDetailPage);
         }
 

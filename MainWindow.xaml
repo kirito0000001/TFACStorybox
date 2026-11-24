@@ -1653,6 +1653,7 @@
                             x:Name="BackgroundImageViewerCanvas"
                             Background="Transparent"
                             DoubleTapped="BackgroundImageViewerCanvas_DoubleTapped"
+                            RightTapped="BackgroundImageViewerPage_RightTapped"
                             PointerWheelChanged="BackgroundImageViewerCanvas_PointerWheelChanged"
                             PointerPressed="BackgroundImageViewerCanvas_PointerPressed"
                             PointerMoved="BackgroundImageViewerCanvas_PointerMoved"
