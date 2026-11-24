@@ -337,7 +337,6 @@ namespace GalExcleTools
         private async Task SetStoryCharacterSlotAsync(Border slot, int slotIndex, string characterName, int bodyIndex, int faceIndex, int adornIndex, int vfxIndex, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var grid = new Grid();
             slot.Tag = slotIndex;
             // 下面这三样每次预览刷新都会走到，但**内容从不改变**：画笔是常量、
             // 右键菜单只跟 slotIndex 有关。以前每刷一次就给 6 个位重新 new 一遍
@@ -358,69 +357,20 @@ namespace GalExcleTools
             slot.PointerMoved += StoryCharacterSlot_PointerMoved;
             slot.PointerExited += StoryCharacterSlot_PointerExited;
             ClipPreviewBorderToBounds(slot);
-            var useUnifiedPreview = true;
-            if (useUnifiedPreview)
-            {
-                await SetStoryCharacterPreviewAsync(
-                    slot,
-                    characterName,
-                    bodyIndex,
-                    faceIndex,
-                    adornIndex,
-                    vfxIndex,
-                    $"{slotIndex}号位",
-                    false,
-                    cancellationToken);
-                return;
-            }
-            slot.Child = grid;
-
-            var label = new TextBlock
-            {
-                Text = $"{slotIndex}号位",
-                Foreground = new SolidColorBrush(Microsoft.UI.Colors.White),
-                TextAlignment = TextAlignment.Center,
-                TextWrapping = TextWrapping.Wrap,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(0, 0, 0, 12)
-            };
-
-            if (_currentStoryAssetLibrary is null || string.IsNullOrWhiteSpace(characterName))
-            {
-                grid.Children.Add(label);
-                return;
-            }
-
-            var character = ResolveStoryCharacter(characterName);
-            if (character is null)
-            {
-                grid.Children.Add(label);
-                return;
-            }
-
-            var imagePaths = new[]
-            {
-                CharacterLayerAssetService.GetStoryLayerPath(character, CharacterLayerKind.Cloth, bodyIndex),
-                CharacterLayerAssetService.GetStoryLayerPath(character, CharacterLayerKind.Face, faceIndex),
-                CharacterLayerAssetService.GetStoryLayerPath(character, CharacterLayerKind.Adorn, adornIndex),
-                CharacterLayerAssetService.GetStoryLayerPath(character, CharacterLayerKind.Vfx, vfxIndex)
-            };
-
-            foreach (var imagePath in imagePaths.Where(path => !string.IsNullOrWhiteSpace(path)))
-            {
-                var image = new Image
-                {
-                    Stretch = ShowFullCharacterArtCheckBox?.IsChecked == true ? Stretch.Uniform : Stretch.UniformToFill,
-                    VerticalAlignment = ShowFullCharacterArtCheckBox?.IsChecked == true ? VerticalAlignment.Bottom : VerticalAlignment.Top,
-                    HorizontalAlignment = HorizontalAlignment.Stretch
-                };
-                image.Height = ShowFullCharacterArtCheckBox?.IsChecked == true ? double.NaN : 760;
-                grid.Children.Add(image);
-                await ThumbnailFactory.LoadThumbnailFromFileAsync(image, imagePath!);
-            }
-
-            grid.Children.Add(label);
+            // 立绘位统一走"合成预览"这条路（SetStoryCharacterPreviewAsync 自己带 previewKey 去重）。
+            // 这里原来还留着一套旧的"一位一个 Grid、逐层加 Image"的实现，被
+            // `var useUnifiedPreview = true;` 挡住永远走不到 —— 顺手删掉：它每次刷新
+            // 都会先白建一个 Grid，还占着一版容易改错的口径（分层兼容性只在前者里做）。
+            await SetStoryCharacterPreviewAsync(
+                slot,
+                characterName,
+                bodyIndex,
+                faceIndex,
+                adornIndex,
+                vfxIndex,
+                $"{slotIndex}号位",
+                false,
+                cancellationToken);
         }
 
         private async Task SetStorySpeakerPreviewAsync(string characterName, int bodyIndex, int faceIndex, int adornIndex, int vfxIndex, CancellationToken cancellationToken)

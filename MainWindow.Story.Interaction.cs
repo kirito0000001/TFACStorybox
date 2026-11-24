@@ -42,14 +42,6 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
-        private void StorySidePanel_PointerMoved(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
-        {
-        }
-
-        private void StorySidePanel_PointerExited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
-        {
-        }
-
         private void StoryInspectorTabButton_Click(object sender, RoutedEventArgs e)
         {
             var showState = ReferenceEquals(sender, StoryInspectorStateTabButton);
