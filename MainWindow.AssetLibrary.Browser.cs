@@ -56,7 +56,8 @@ public sealed partial class MainWindow
                 $"{AudioAssetService.GetFilePaths(GetSoundEffectFolderPath(assetLibrary)).Count} 个"),
             new("videos", "视频",
                 $"{VideoAssetService.GetFilePaths(GetVideoFolderPath(assetLibrary)).Count} 个"),
-            new("functions", "函数", "待迁移"),
+            new("functions", "函数",
+                $"{StoryFunctionService.ReadFunctions(assetLibrary, _jsonOptions).Count} 个"),
             new("filters", "角色滤镜", "待迁移")
         };
 
@@ -409,6 +410,12 @@ public sealed partial class MainWindow
             _storyDocumentRepository,
             _jsonOptions);
         var functions = StoryFunctionService.ReadFunctions(assetLibrary, _jsonOptions);
+        ConfigureMoveAsset(
+            () => StoryFunctionService.ReadFunctions(assetLibrary, _jsonOptions)
+                .Select(function => (object)new FunctionMoveItem(function.Id, function.Name))
+                .ToList(),
+            items => ApplyFunctionOrderAsync(
+                items.Cast<FunctionMoveItem>().Select(item => item.Id).ToList()));
 
         var cards = new List<object>();
         for (var index = 0; index < functions.Count; index++)
@@ -768,7 +775,10 @@ public sealed partial class MainWindow
         BackgroundDetail,
 
         /// <summary>视频详情：库内播放层（2026-11-24）。</summary>
-        VideoDetail
+        VideoDetail,
+
+        /// <summary>函数详情：左行编辑、右信息（2026-11-24）。</summary>
+        FunctionDetail
     }
 
     private sealed record AssetLibraryLayerEntry(
@@ -779,7 +789,9 @@ public sealed partial class MainWindow
         string? AudioPath = null,
         AudioAssetKind? AudioKind = null,
         string? ImagePath = null,
-        string? VideoPath = null);
+        string? VideoPath = null,
+        string? FunctionId = null,
+        bool IsNewFunction = false);
 
     private readonly List<AssetLibraryLayerEntry> _assetLayerStack = [];
 
@@ -868,6 +880,11 @@ public sealed partial class MainWindow
                 StopVideoPlayback();
             }
 
+            if (entry.Kind != AssetLibraryLayerKind.FunctionDetail)
+            {
+                FunctionDetailPage.Visibility = Visibility.Collapsed;
+            }
+
             switch (entry.Kind)
             {
                 case AssetLibraryLayerKind.Categories:
@@ -897,6 +914,10 @@ public sealed partial class MainWindow
                 case AssetLibraryLayerKind.VideoDetail when entry.VideoPath is { } videoPath:
                     await ShowVideoDetailPageAsync(videoPath);
                     break;
+
+                case AssetLibraryLayerKind.FunctionDetail:
+                    await ShowFunctionDetailPageAsync(entry.FunctionId, entry.IsNewFunction);
+                    break;
             }
         }
         finally
@@ -912,6 +933,7 @@ public sealed partial class MainWindow
                 AssetLibraryLayerKind.AudioDetail => BgmDetailPage,
                 AssetLibraryLayerKind.BackgroundDetail => (FrameworkElement)BackgroundImageViewerPage,
                 AssetLibraryLayerKind.VideoDetail => (FrameworkElement)VideoDetailPage,
+                AssetLibraryLayerKind.FunctionDetail => (FrameworkElement)FunctionDetailPage,
                 _ => (FrameworkElement)AssetBrowserHost,
             },
             forward: false);

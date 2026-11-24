@@ -1409,6 +1409,70 @@
                         </Grid>
                     </Grid>
 
+                    <!-- 函数详情：和 BGM/视频同一种「层」，没有媒体，左编辑区、右信息/删除。 -->
+                    <Grid
+                        x:Name="FunctionDetailPage"
+                        Visibility="Collapsed"
+                        RowSpacing="14">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <InfoBar
+                            x:Name="FunctionDetailInfoBar"
+                            IsOpen="False"
+                            IsClosable="True" />
+
+                        <Grid Grid.Row="1" ColumnSpacing="14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="420" />
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0" Style="{StaticResource PanelBorderStyle}">
+                                <ScrollViewer Padding="24" VerticalScrollBarVisibility="Auto">
+                                    <StackPanel Spacing="12">
+                                        <TextBlock
+                                            x:Name="FunctionDetailTitleText"
+                                            FontSize="22"
+                                            FontWeight="SemiBold"
+                                            TextWrapping="Wrap" />
+                                        <StackPanel
+                                            x:Name="FunctionEditorHost"
+                                            Spacing="8" />
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </Border>
+
+                            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                                <StackPanel Spacing="10">
+                                    <Border Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="函数" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:SettingRowButton x:Name="FunctionInfoType" Label="种类" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="FunctionInfoOrder" Label="顺序" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="FunctionInfoBranches" Label="分支数" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="FunctionInfoId" Label="编号" IsReadOnly="True" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:SettingRowButton
+                                                x:Name="FunctionDeleteButton"
+                                                Label="删除"
+                                                Value="不可撤销"
+                                                Click="FunctionDeleteButton_Click"
+                                                ToolTipService.ToolTip="删除这个函数；已经填进剧情 Custom 字段的取值不会自动清空。" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
+                    </Grid>
+
                     <Grid
                         x:Name="CharacterDetailPage"
                         Visibility="Collapsed"

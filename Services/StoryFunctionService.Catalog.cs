@@ -143,10 +143,19 @@ internal static partial class StoryFunctionService
 
         foreach (var file in EnumerateFunctionFiles(folderPath))
         {
-            if (!keepFiles.Contains(file))
+            if (keepFiles.Contains(file))
             {
-                TryDeleteFile(file);
+                continue;
             }
+
+            // 读不动的文件不删：可能是手工改坏的 JSON，留给用户自己修；只清理能解析、
+            // 但确实已经不在函数表里的旧条目。
+            if (ReadFunctionFile(file, jsonOptions) is null)
+            {
+                continue;
+            }
+
+            TryDeleteFile(file);
         }
 
         InvalidateFunctionCache();
@@ -318,9 +327,7 @@ internal static partial class StoryFunctionService
             var function = functions[index];
             var type = FunctionTypeIds.Resolve(function);
             var order = function.Order > 0 ? function.Order : nextOrder++;
-            var kind = function.Kind == FunctionKind.Auto
-                ? ResolveKind(function with { Type = type })
-                : function.Kind;
+            var kind = ResolveKind(function with { Type = type, Kind = FunctionKind.Auto });
             if (!string.Equals(function.Type, type, StringComparison.Ordinal) ||
                 function.Order != order ||
                 function.Kind != kind)

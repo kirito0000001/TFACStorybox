@@ -713,9 +713,19 @@ namespace GalExcleTools
             toolTipLines.AddRange(choiceNotes.Select((note, index) => $"{index + 1}. {note}"));
             ToolTipService.SetToolTip(card, string.Join(Environment.NewLine, toolTipLines));
 
-            card.Click += async (_, _) => await EditFunctionAsync(function);
+            card.Click += async (_, _) =>
+            {
+                if (await TryCompleteMoveBackgroundImageAsync(new FunctionMoveItem(function.Id, function.Name)))
+                {
+                    return;
+                }
+
+                await ShowFunctionDetailPageAsync(function.Id);
+            };
             card.ContextFlyout = GridViewItemFactory.CreateMenu(
-                GridViewItemFactory.CreateMenuItem("修改函数", async (_, _) => await EditFunctionAsync(function)),
+                GridViewItemFactory.CreateMenuItem("打开详情", async (_, _) => await ShowFunctionDetailPageAsync(function.Id)),
+                GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(
+                    new FunctionMoveItem(function.Id, function.Name), card)),
                 GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteFunctionAsync(function)));
             return card;
         }
@@ -736,7 +746,7 @@ namespace GalExcleTools
             var card = CardShell.CreateFlatCard(null, content);
             card.HorizontalContentAlignment = HorizontalAlignment.Center;
             ToolTipService.SetToolTip(card, "新建函数");
-            card.Click += async (_, _) => await AddFunctionAsync();
+            card.Click += async (_, _) => await ShowFunctionDetailPageAsync(null, isNew: true);
             return card;
         }
 

@@ -136,6 +136,7 @@ namespace GalExcleTools
             AssetLibraryDetailPage.Visibility = Visibility.Visible;
             CharacterDetailPage.Visibility = Visibility.Collapsed;
             VideoDetailPage.Visibility = Visibility.Collapsed;
+            FunctionDetailPage.Visibility = Visibility.Collapsed;
             BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
             BgmDetailPage.Visibility = Visibility.Collapsed;
             ProjectTextToolPage.Visibility = Visibility.Collapsed;
