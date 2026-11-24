@@ -49,7 +49,10 @@ internal sealed class StoryDialogService
                             choice.PreviewPath,
                             640,
                             360,
-                            960)))
+                            960),
+                    // 音频类（BGM / 环境音）悬停试听：音乐从 1/3 处，环境音从头。
+                    HoverAudioPath: choice.AudioPath,
+                    HoverAudioStartFraction: choice.AudioStartFraction))
                 .ToList(),
             "确定",
             "取消",

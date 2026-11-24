@@ -4,13 +4,26 @@ using System.Linq;
 
 namespace GalExcleTools;
 
-internal sealed record StoryAssetChoice(int Index, string Name, string? PreviewPath = null);
+/// <summary>
+/// 一个"素材索引"候选：号、显示名、（可选）预览图路径、（可选）试听音频。
+/// 试听的口径：<c>AudioStartFraction</c> 0 = 从头播；音乐传 1/3，环境音/音效传 0。
+/// </summary>
+internal sealed record StoryAssetChoice(
+    int Index,
+    string Name,
+    string? PreviewPath = null,
+    string? AudioPath = null,
+    double AudioStartFraction = 0);
 
 internal sealed record StoryObjectChoice(
     string Key,
     string DisplayName,
     object Value,
-    IReadOnlyList<string>? PreviewPaths = null);
+    IReadOnlyList<string>? PreviewPaths = null,
+    /// <summary>悬停试听的音频路径（特殊音效那种"选一个值"的弹窗用）。</summary>
+    string? AudioPath = null,
+    /// <summary>试听起点占全曲的比例：0 = 从头播。</summary>
+    double AudioStartFraction = 0);
 
 internal sealed record StoryCharacterSlotClipboard(
     string Character,

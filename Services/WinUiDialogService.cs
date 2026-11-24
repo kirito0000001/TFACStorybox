@@ -127,6 +127,18 @@ internal sealed class WinUiDialogService : IDialogService
             Width = request.Width
         };
 
+        // 音频类（BGM / 环境音 / 特殊音效）的**悬停试听**：独立播放器，
+        // 不抢剧情编辑器正在放的那首 BGM。没有任何音频项就不建。
+        AudioPreviewPlayer? audioPreview = null;
+        foreach (var item in request.Items)
+        {
+            if (!string.IsNullOrWhiteSpace(item.HoverAudioPath))
+            {
+                audioPreview = new AudioPreviewPlayer();
+                break;
+            }
+        }
+
         foreach (var item in request.Items)
         {
             var listItem = new ListViewItem
@@ -182,6 +194,43 @@ internal sealed class WinUiDialogService : IDialogService
                 }
             }
 
+            // 悬停试听：和图片预览同一个 0.25 秒口径 —— 划过去不响，停住才放。
+            var previewPlayer = audioPreview;
+            var audioFile = item.HoverAudioPath;
+            if (previewPlayer is not null && !string.IsNullOrWhiteSpace(audioFile))
+            {
+                var player = previewPlayer;
+                var audioPath = audioFile!;
+                var startFraction = item.HoverAudioStartFraction;
+                var audioTimer = listItem.DispatcherQueue?.CreateTimer();
+                if (audioTimer is not null)
+                {
+                    var isPointerOverRow = false;
+                    audioTimer.Interval = TimeSpan.FromMilliseconds(SelectionToolTipHoverDelayMs);
+                    audioTimer.IsRepeating = false;
+                    audioTimer.Tick += (_, _) =>
+                    {
+                        audioTimer.Stop();
+                        if (isPointerOverRow)
+                        {
+                            _ = player.PlayAsync(audioPath, startFraction);
+                        }
+                    };
+                    listItem.PointerEntered += (_, _) =>
+                    {
+                        isPointerOverRow = true;
+                        audioTimer.Stop();
+                        audioTimer.Start();
+                    };
+                    listItem.PointerExited += (_, _) =>
+                    {
+                        isPointerOverRow = false;
+                        audioTimer.Stop();
+                        player.Stop();
+                    };
+                }
+            }
+
             listView.Items.Add(listItem);
             if (request.IsSelected?.Invoke(item.Value) == true)
             {
@@ -215,6 +264,8 @@ internal sealed class WinUiDialogService : IDialogService
         AttachCancelShortcuts(dialog, DialogSoundIntent.Negative);
 
         var result = await ShowDialogAsync(dialog, cancellationToken);
+        // 弹窗关了就停掉试听并释放播放器（别让声音跟着关窗继续放）。
+        audioPreview?.Dispose();
         return result == ContentDialogResult.Primary &&
             listView.SelectedItem is ListViewItem { Tag: T selectedValue }
                 ? selectedValue

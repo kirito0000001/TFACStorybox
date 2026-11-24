@@ -130,7 +130,12 @@ internal static class StoryDialogContentFactory
     {
         return CreateStoryChoiceRequestCore(
             title,
-            choices.Select(choice => new SelectionDialogItem<StoryObjectChoice>(choice.DisplayName, choice)).ToList());
+            choices.Select(choice => new SelectionDialogItem<StoryObjectChoice>(
+                choice.DisplayName,
+                choice,
+                // 特殊音效这类"选一个值"的弹窗也吃悬停试听（从头播）。
+                HoverAudioPath: choice.AudioPath,
+                HoverAudioStartFraction: choice.AudioStartFraction)).ToList());
     }
 
     /// <summary>

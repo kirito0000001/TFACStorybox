@@ -504,7 +504,8 @@ namespace GalExcleTools
                     var label = string.IsNullOrWhiteSpace(cardTitle)
                         ? cardSubtitle
                         : $"{index} · {cardTitle}";
-                    return new StoryObjectChoice(index.ToString(), label, index);
+                    // 特殊音效试听从头播（用户口径）。
+                    return new StoryObjectChoice(index.ToString(), label, index, AudioPath: path);
                 })
                 .ToList();
             if (choices.Count == 0)

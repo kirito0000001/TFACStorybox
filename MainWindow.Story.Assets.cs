@@ -518,7 +518,12 @@ namespace GalExcleTools
             }
 
             return AudioAssetService.GetFilePaths(GetMusicFolderPath(_currentStoryAssetLibrary))
-                .Select((path, index) => new StoryAssetChoice(index, GetAudioChoiceName(AudioAssetKind.Music, path)))
+                .Select((path, index) => new StoryAssetChoice(
+                    index,
+                    GetAudioChoiceName(AudioAssetKind.Music, path),
+                    // 音乐试听从 1/3 处开始：开头多是前奏，从头听不出是哪首。
+                    AudioPath: path,
+                    AudioStartFraction: 1d / 3d))
                 .ToList();
         }
 
@@ -530,7 +535,11 @@ namespace GalExcleTools
             }
 
             return AudioAssetService.GetFilePaths(GetAmbientSoundFolderPath(_currentStoryAssetLibrary))
-                .Select((path, index) => new StoryAssetChoice(index, GetAudioChoiceName(AudioAssetKind.Ambient, path)))
+                .Select((path, index) => new StoryAssetChoice(
+                    index,
+                    GetAudioChoiceName(AudioAssetKind.Ambient, path),
+                    // 环境音从头播（用户口径）。
+                    AudioPath: path))
                 .ToList();
         }
 

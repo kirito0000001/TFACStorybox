@@ -63,7 +63,10 @@ public sealed record SelectionDialogItem<T>(
     string Label,
     T Value,
     ToolTip? ToolTip = null,
-    string? ImagePath = null);
+    string? ImagePath = null,
+    // 悬停试听：音频路径 + 起点比例（0 = 从头播，音乐传 1/3）。
+    string? HoverAudioPath = null,
+    double HoverAudioStartFraction = 0);
 
 public sealed record SelectionDialogRequest<T>(
     string Title,
