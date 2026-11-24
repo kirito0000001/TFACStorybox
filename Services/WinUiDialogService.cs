@@ -11,6 +11,15 @@ namespace GalExcleTools.Services;
 
 internal sealed class WinUiDialogService : IDialogService
 {
+    /// <summary>
+    /// 带悬停预览的选择项：指针停多久才出预览（用户 2026-11-24 的口径：0.25 秒）。
+    ///
+    /// ⚠️ 不能靠 <c>ToolTipService.InitialShowDelay</c> —— 那是 UWP 的属性，
+    /// WinUI 3 的 ToolTipService 只有 <c>ToolTip</c> 这一个附加属性，默认悬停延迟约 400 ms 且不可配。
+    /// 所以这里自己计时提前打开（见 <c>SelectAsync</c> 里那段注释）。
+    /// </summary>
+    private const int SelectionToolTipHoverDelayMs = 250;
+
     private readonly Func<XamlRoot> _getXamlRoot;
     private readonly IUiSoundService? _uiSoundService;
 
@@ -126,7 +135,40 @@ internal sealed class WinUiDialogService : IDialogService
             };
             if (item.ToolTip is not null)
             {
-                ToolTipService.SetToolTip(listItem, item.ToolTip);
+                var toolTip = item.ToolTip;
+                ToolTipService.SetToolTip(listItem, toolTip);
+
+                // 默认悬停延迟（约 400 ms）在 WinUI 3 里改不了，所以自己计时提前打开。
+                // SetToolTip 保留着当兜底：万一手动打开没显示，框架那一拍还会再来一次。
+                var hoverTimer = listItem.DispatcherQueue?.CreateTimer();
+                if (hoverTimer is not null)
+                {
+                    hoverTimer.Interval = TimeSpan.FromMilliseconds(SelectionToolTipHoverDelayMs);
+                    hoverTimer.IsRepeating = false;
+                    hoverTimer.Tick += (_, _) =>
+                    {
+                        hoverTimer.Stop();
+                        if (!listItem.IsPointerOver)
+                        {
+                            return;
+                        }
+
+                        // 程序化打开 ToolTip 的标准写法：先挂目标、再 IsOpen。
+                        // 不设 Placement，让它走默认的"指针上方居中"，和框架自己弹时一致。
+                        toolTip.PlacementTarget = listItem;
+                        toolTip.IsOpen = true;
+                    };
+                    listItem.PointerEntered += (_, _) =>
+                    {
+                        hoverTimer.Stop();
+                        hoverTimer.Start();
+                    };
+                    listItem.PointerExited += (_, _) =>
+                    {
+                        hoverTimer.Stop();
+                        toolTip.IsOpen = false;
+                    };
+                }
             }
 
             listView.Items.Add(listItem);

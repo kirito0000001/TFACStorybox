@@ -203,19 +203,35 @@ internal static class StoryDialogContentFactory
             420);
     }
 
-    public static ToolTip CreateLazyImagePreviewToolTip(string previewPath)
+    /// <summary>
+    /// 悬停预览：延迟解码 + 640×360 那一档。
+    ///
+    /// <paramref name="decodePixelWidth"/> 0 = 按显示宽度 ×1.5 解码（照顾 150% 缩放），
+    /// 背景图源文件常有 4K，按显示尺寸解码能省一大块内存，也不至于糊。
+    /// </summary>
+    public static ToolTip CreateLazyImagePreviewToolTip(
+        string previewPath,
+        double width = 360,
+        double height = 220,
+        int decodePixelWidth = 0)
     {
         var image = new Image
         {
-            Width = 360,
-            Height = 220,
+            Width = width,
+            Height = height,
             Stretch = Stretch.Uniform,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             Visibility = Visibility.Collapsed
         };
+        var decodeWidth = decodePixelWidth > 0
+            ? decodePixelWidth
+            : (int)Math.Ceiling(width * 1.5);
         var toolTip = new ToolTip
         {
+            // ⚠️ 默认 ToolTip 样式把 MaxWidth 限在 320（generic.xaml 的 ToolTipMaxWidth），
+            // 640×360 的预览会被裁成一条 —— 必须显式放宽，模板是 TemplateBinding 到这里的。
+            MaxWidth = width + 24,
             Content = new Border
             {
                 Padding = new Thickness(8),
@@ -229,7 +245,7 @@ internal static class StoryDialogContentFactory
         toolTip.Opened += async (_, _) =>
         {
             var requestId = ++previewRequestId;
-            if (await LoadPreviewImageAsync(image, previewPath) &&
+            if (await LoadPreviewImageAsync(image, previewPath, decodeWidth) &&
                 requestId == previewRequestId &&
                 toolTip.IsOpen)
             {
@@ -286,13 +302,18 @@ internal static class StoryDialogContentFactory
         };
     }
 
-    private static async Task<bool> LoadPreviewImageAsync(Image image, string imagePath)
+    private static async Task<bool> LoadPreviewImageAsync(Image image, string imagePath, int decodePixelWidth = 0)
     {
         try
         {
             var file = await StorageFile.GetFileFromPathAsync(imagePath);
             using var stream = await file.OpenReadAsync();
             var bitmap = new BitmapImage();
+            if (decodePixelWidth > 0)
+            {
+                bitmap.DecodePixelWidth = decodePixelWidth;
+            }
+
             await bitmap.SetSourceAsync(stream);
             image.Source = bitmap;
             return true;

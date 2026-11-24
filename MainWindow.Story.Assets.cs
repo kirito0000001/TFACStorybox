@@ -506,7 +506,7 @@ namespace GalExcleTools
             }
 
             return ImageSetService.GetFilePaths(GetBackgroundFolderPath(_currentStoryAssetLibrary))
-                .Select((path, index) => new StoryAssetChoice(index, Path.GetFileNameWithoutExtension(path), path))
+                .Select((path, index) => new StoryAssetChoice(index, GetImageSetChoiceName(path), path))
                 .ToList();
         }
 
@@ -518,7 +518,7 @@ namespace GalExcleTools
             }
 
             return AudioAssetService.GetFilePaths(GetMusicFolderPath(_currentStoryAssetLibrary))
-                .Select((path, index) => new StoryAssetChoice(index, Path.GetFileNameWithoutExtension(path)))
+                .Select((path, index) => new StoryAssetChoice(index, GetAudioChoiceName(AudioAssetKind.Music, path)))
                 .ToList();
         }
 
@@ -530,8 +530,30 @@ namespace GalExcleTools
             }
 
             return AudioAssetService.GetFilePaths(GetAmbientSoundFolderPath(_currentStoryAssetLibrary))
-                .Select((path, index) => new StoryAssetChoice(index, Path.GetFileNameWithoutExtension(path)))
+                .Select((path, index) => new StoryAssetChoice(index, GetAudioChoiceName(AudioAssetKind.Ambient, path)))
                 .ToList();
+        }
+
+        /// <summary>
+        /// 背景图在弹窗 / 检查器里的显示名：**只取备注**（<c>BG05_澡堂门口</c> → <c>澡堂门口</c>）。
+        ///
+        /// 文件名里的 BG05 和左边的索引是同一个号，两个都显示就成了「5: BG05_…」这种重复
+        ///（用户 2026-11-24 报的）。没有备注才退回完整文件名 —— 不然只剩一个号，认不出是哪张。
+        /// </summary>
+        private static string GetImageSetChoiceName(string path)
+        {
+            var remark = ImageSetService.ParseFileName(path).Remark;
+            return string.IsNullOrWhiteSpace(remark) ? Path.GetFileNameWithoutExtension(path) : remark;
+        }
+
+        /// <summary>
+        /// 音频（BGM / 环境音）的显示名：只取备注（中文名），没有就退回代号。
+        /// 理由同背景图：文件名里的 BGM03 和左边的索引是同一个号，重复显示没意义。
+        /// </summary>
+        private static string GetAudioChoiceName(AudioAssetKind kind, string path)
+        {
+            var (title, subtitle) = AudioAssetService.BuildCardText(kind, path);
+            return string.IsNullOrWhiteSpace(title) ? subtitle : title;
         }
 
         private AssetLibraryInfo? ResolveProjectAssetLibrary(ProjectInfo project)

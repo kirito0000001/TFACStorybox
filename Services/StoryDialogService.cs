@@ -43,7 +43,13 @@ internal sealed class StoryDialogService
                     choice,
                     string.IsNullOrWhiteSpace(choice.PreviewPath)
                         ? null
-                        : StoryDialogContentFactory.CreateLazyImagePreviewToolTip(choice.PreviewPath)))
+                        // 悬停 0.25 秒出预览（延迟在 WinUiDialogService 里设），尺寸按用户口径 640×360；
+                        // 解码按 960 宽（150% 缩放下仍清晰），别直接解 4K 原图。
+                        : StoryDialogContentFactory.CreateLazyImagePreviewToolTip(
+                            choice.PreviewPath,
+                            640,
+                            360,
+                            960)))
                 .ToList(),
             "确定",
             "取消",
