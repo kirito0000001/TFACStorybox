@@ -20,13 +20,22 @@ namespace GalExcleTools.Services;
 /// </summary>
 internal sealed class AudioPreviewPlayer : IDisposable
 {
-    private readonly MediaPlayer _player = new() { Volume = 0.8 };
+    private readonly MediaPlayer _player = new() { Volume = 1 };
     private double _pendingStartFraction;
+    private bool _isPlaying;
 
     public AudioPreviewPlayer()
     {
         _player.MediaOpened += OnMediaOpened;
+        // 播完 / 播不了都算"试听结束" —— 否则 BGM 会一直压着等鼠标离开。
+        _player.MediaEnded += OnPlaybackFinished;
+        _player.MediaFailed += OnPlaybackFailed;
     }
+
+    /// <summary>
+    /// 试听开始（true）/ 结束（false）。编辑器那边靠它把正在放的 BGM 压低、结束后恢复。
+    /// </summary>
+    public event Action<bool>? PlaybackStateChanged;
 
     public async Task PlayAsync(string path, double startFraction)
     {
@@ -42,6 +51,8 @@ internal sealed class AudioPreviewPlayer : IDisposable
             _pendingStartFraction = Math.Clamp(startFraction, 0, 1);
             _player.Source = MediaSource.CreateFromStorageFile(file);
             _player.Play();
+            _isPlaying = true;
+            PlaybackStateChanged?.Invoke(true);
         }
         catch
         {
@@ -59,6 +70,12 @@ internal sealed class AudioPreviewPlayer : IDisposable
         }
         catch
         {
+        }
+
+        if (_isPlaying)
+        {
+            _isPlaying = false;
+            PlaybackStateChanged?.Invoke(false);
         }
     }
 
@@ -86,12 +103,24 @@ internal sealed class AudioPreviewPlayer : IDisposable
         }
     }
 
+    private void OnPlaybackFinished(MediaPlayer sender, object args)
+    {
+        Stop();
+    }
+
+    private void OnPlaybackFailed(MediaPlayer sender, MediaPlayerFailedEventArgs args)
+    {
+        Stop();
+    }
+
     public void Dispose()
     {
         try
         {
             Stop();
             _player.MediaOpened -= OnMediaOpened;
+            _player.MediaEnded -= OnPlaybackFinished;
+            _player.MediaFailed -= OnPlaybackFailed;
             _player.Dispose();
         }
         catch

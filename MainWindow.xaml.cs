@@ -88,6 +88,12 @@ namespace GalExcleTools
         private readonly StoryAudioPlaybackService _storyVoicePlayback = new(looping: false);
         private readonly StoryAudioPlaybackService _storySoundEffectPlayback = new(looping: false);
         private readonly MediaPlayer _projectVoicePreviewPlayer = new();
+
+        /// <summary>试听素材时编辑器 BGM 压到的比例（用户 2026-11-24 的口径：0.4）。</summary>
+        private const double StoryPreviewBgmDuckingFactor = 0.4;
+
+        /// <summary>是否有选择弹窗正在试听音频 —— 在就压低 BGM，试听结束恢复。</summary>
+        private bool _isStoryPreviewAudioDucking;
         private readonly ApplicationViewModel _applicationViewModel;
         private SettingsViewModel Settings => _applicationViewModel.Settings;
         private GlobalProgressViewModel GlobalProgress => _applicationViewModel.GlobalProgress;
@@ -476,7 +482,11 @@ namespace GalExcleTools
             _characterWorkspaceService = new CharacterWorkspaceService(_jsonOptions);
             _folderBackupService = new FolderBackupService(_jsonOptions);
             _uiSoundService = new UiSoundService();
-            _dialogService = new WinUiDialogService(() => Content.XamlRoot, _uiSoundService);
+            _dialogService = new WinUiDialogService(
+                () => Content.XamlRoot,
+                _uiSoundService,
+                // 选择弹窗试听素材时压低编辑器 BGM（试听结束恢复）。
+                SetStoryPreviewAudioDucking);
             _storyDialogService = new StoryDialogService(_dialogService);
             _functionDialogService = new FunctionDialogService(_dialogService, _uiSoundService);
             _applicationViewModel.Settings.AuxiliaryDisplayChanged += (_, _) => UpdateAuxiliaryDisplayVisibility();

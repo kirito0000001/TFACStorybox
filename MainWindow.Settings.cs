@@ -246,10 +246,32 @@ namespace GalExcleTools
 
             // 剧情编辑器的四路音频（BGM / 环境音 / 音效 / 语音）各自对到混音器通道，
             // 这样在编辑器里切分区、播 BGM 就能直接试出音量是否合适。
-            _storyBgmPlayback.Volume = master * P(mixer.Bgm);
+            var storyBgmVolume = master * P(mixer.Bgm);
+            if (_isStoryPreviewAudioDucking)
+            {
+                // 正在弹窗里试听素材：BGM 压到 40%，不压住试听那首。
+                storyBgmVolume *= StoryPreviewBgmDuckingFactor;
+            }
+
+            _storyBgmPlayback.Volume = storyBgmVolume;
             _storyScenePlayback.Volume = master * P(mixer.BgvNormal);
             _storySoundEffectPlayback.Volume = master * P(mixer.SceneSe);
             _storyVoicePlayback.Volume = master * P(mixer.Voice);
+        }
+
+        /// <summary>
+        /// 选择弹窗开始 / 结束试听时调用：把编辑器 BGM 压低 / 恢复。
+        /// 音量统一由 <see cref="ApplyMixerVolumes"/> 算，这里只改状态再让它重算一遍。
+        /// </summary>
+        private void SetStoryPreviewAudioDucking(bool ducking)
+        {
+            if (_isStoryPreviewAudioDucking == ducking)
+            {
+                return;
+            }
+
+            _isStoryPreviewAudioDucking = ducking;
+            ApplyMixerVolumes();
         }
 
         /// <summary>

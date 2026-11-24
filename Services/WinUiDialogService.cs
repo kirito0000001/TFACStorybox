@@ -24,10 +24,20 @@ internal sealed class WinUiDialogService : IDialogService
     private readonly Func<XamlRoot> _getXamlRoot;
     private readonly IUiSoundService? _uiSoundService;
 
-    public WinUiDialogService(Func<XamlRoot> getXamlRoot, IUiSoundService? uiSoundService = null)
+    /// <summary>
+    /// 试听开始 / 结束时通知宿主（true = 开始，false = 结束）。
+    /// 编辑器靠它把正在放的 BGM 压到 40%（否则试听和 BGM 叠在一起，根本听不清）。
+    /// </summary>
+    private readonly Action<bool>? _previewAudioDuckingChanged;
+
+    public WinUiDialogService(
+        Func<XamlRoot> getXamlRoot,
+        IUiSoundService? uiSoundService = null,
+        Action<bool>? previewAudioDuckingChanged = null)
     {
         _getXamlRoot = getXamlRoot;
         _uiSoundService = uiSoundService;
+        _previewAudioDuckingChanged = previewAudioDuckingChanged;
     }
 
     public async Task<DialogResultKind> ShowAsync(DialogRequest request, CancellationToken cancellationToken = default)
@@ -135,6 +145,12 @@ internal sealed class WinUiDialogService : IDialogService
             if (!string.IsNullOrWhiteSpace(item.HoverAudioPath))
             {
                 audioPreview = new AudioPreviewPlayer();
+                // 试听期间让编辑器把 BGM 压低，停了自动恢复（直接转发播放器的事件）。
+                if (_previewAudioDuckingChanged is not null)
+                {
+                    audioPreview.PlaybackStateChanged += _previewAudioDuckingChanged;
+                }
+
                 break;
             }
         }
