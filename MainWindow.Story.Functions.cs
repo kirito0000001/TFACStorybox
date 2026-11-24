@@ -549,6 +549,22 @@ namespace GalExcleTools
             return selected is int index ? index : null;
         }
 
+        /// <summary>
+        /// 「更换背景图 / BGM / 环境音」三个按钮的点击探针。
+        ///
+        /// 只做一件事：在日志里留一行"点击到了按钮"。用来区分两种"点了没反应"：
+        ///   · **连这行都没有** → 点击压根没到按钮（被浮层挡住 / 按钮是禁用态 / 窗口没焦点）；
+        ///   · 有这行、但没有 `[弹窗] …开始` → 命令没执行（CanExecute 为 false，命令还挂着）。
+        /// 两种情况的修法完全不同。排查完可以整段删掉，开销只有一次字符串拼接。
+        /// </summary>
+        private void StoryAssetChangeButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button { Content: string label })
+            {
+                AppendLog(LogKind.Info, $"[按钮] {label}：点击已到达");
+            }
+        }
+
         private async Task ChooseStoryAssetIndexAsync(string title, string fieldName, List<StoryAssetChoice> choices)
         {
             if (!CanEditStoryData() || _currentStoryDocumentPath is null || _storyRows.Count == 0)
@@ -563,7 +579,15 @@ namespace GalExcleTools
             }
 
             var currentIndex = ParseInt(_storyRows[_currentStoryRowIndex].Get(fieldName));
+            // 诊断用：这条日志在、下一条不在 = 弹窗打开后没返回；两条都没有 = 点击根本没进来
+            //（命令还挂着 / 按钮被别的东西拦住）。两种问题的修法完全不同，先分清楚。
+            AppendLog(LogKind.Info, $"[弹窗] {title}：开始（{choices.Count} 项，当前号 {currentIndex}）");
             var selectedChoice = await _storyDialogService.SelectAssetChoiceAsync(title, choices, currentIndex);
+            AppendLog(
+                LogKind.Info,
+                selectedChoice is null
+                    ? $"[弹窗] {title}：未选择（取消 / 关掉）"
+                    : $"[弹窗] {title}：选择 {selectedChoice.Index}");
             if (selectedChoice is null)
             {
                 return;
@@ -625,13 +649,30 @@ namespace GalExcleTools
             // 这段时间按钮是"不可用"的，连点第二下会被静默丢掉 —— 表现就是"点更换BGM没反应"
             //（用户 2026-11-24 报的）。预览本身是即发即忘的刷新，不需要命令等它。
             _ = RefreshStoryPreviewAsync();
-            if (fieldName == "BGM")
+            // 媒体同样不 await：BGM + 环境音两路起播加起来 100–300 ms，一 await 命令又挂住了。
+            _ = RefreshStoryMediaAfterAssetChangeAsync(fieldName);
+        }
+
+        /// <summary>
+        /// 换完素材后顺手刷媒体（BGM / 环境音）。**只给即发即忘调用**：
+        /// 内部把异常吃掉并记日志，绝不让异常漏到一个没有 await 的任务里。
+        /// </summary>
+        private async Task RefreshStoryMediaAfterAssetChangeAsync(string fieldName)
+        {
+            try
             {
-                await ApplyCurrentStoryRowMediaAndFunctionAsync();
+                if (fieldName == "BGM")
+                {
+                    await ApplyCurrentStoryRowMediaAndFunctionAsync();
+                }
+                else if (fieldName == "Scene")
+                {
+                    await PlayCurrentStorySceneFromUiAsync();
+                }
             }
-            else if (fieldName == "Scene")
+            catch (Exception ex)
             {
-                await PlayCurrentStorySceneFromUiAsync();
+                AppendLog(LogKind.Error, "切换素材后的媒体刷新失败。", ex);
             }
         }
 
