@@ -84,7 +84,12 @@ namespace GalExcleTools
                 await SetStorySpeakerPreviewAsync(row.Get("TalkChar"), ParseInt(row.Get("TalkBody")), ParseInt(row.Get("TalkFace")), ParseInt(row.Get("TalkAdorn")), ParseInt(row.Get("TalkVfx")), cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 UpdateStoryCharacterSlotLayout();
-                UpdateStoryToolbarCurrentInfo();
+                // ⚠️ **工具栏不在这里刷。**
+                // 「本句检查器」里的背景 / BGM / 环境音 / 函数 / 分支由 LoadStoryRowIntoUi 同步刷
+                // （换句、撤销、重做、换小节都走那条）；会改到这些字段的编辑路径
+                // （换素材、连续更换、函数增删、选项编辑、粘贴）也都各自显式调了
+                // UpdateStoryToolbarCurrentInfo。挂在这儿就会刷两遍 —— 这个函数连
+                // "改个字、切个图层"都会走，而一遍就是 3 次目录枚举 + 一次函数目录解析。
                 _storyEditorViewModel.AssetStatusText = _currentStoryAssetLibrary is null
                     ? "当前项目未关联素材库。"
                     : $"素材库：{_currentStoryAssetLibrary.Name} | 立绘：{(ShowFullCharacterArtCheckBox?.IsChecked == true ? "完整" : "上半身")}";
