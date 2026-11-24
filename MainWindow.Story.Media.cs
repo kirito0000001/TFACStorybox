@@ -264,7 +264,7 @@ namespace GalExcleTools
             _storyBackgroundTransitionMode = inspector.TransitionMode;
             _storyEditorViewModel.CurrentTransitionText = inspector.TransitionText;
             _storyEditorViewModel.HasCurrentTransitionFunction = inspector.HasTransitionFunction;
-            _storyEditorViewModel.SetCurrentFunctionItems(inspector.FunctionNames);
+            _storyEditorViewModel.SetCurrentFunctionItems(inspector.FunctionRows);
         }
 
         /// <summary>

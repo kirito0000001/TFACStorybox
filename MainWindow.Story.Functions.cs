@@ -118,7 +118,7 @@ namespace GalExcleTools
             _storyEditorViewModel.SetCurrentBranchItems(snapshot.BranchItems);
             _storyEditorViewModel.CurrentTransitionText = snapshot.TransitionText;
             _storyEditorViewModel.HasCurrentTransitionFunction = snapshot.HasTransitionFunction;
-            _storyEditorViewModel.SetCurrentFunctionItems(snapshot.FunctionNames);
+            _storyEditorViewModel.SetCurrentFunctionItems(snapshot.FunctionRows);
         }
 
         /// <summary>
@@ -269,6 +269,175 @@ namespace GalExcleTools
             RefreshCurrentStoryFunctionStateAfterEdit();
             ShowStoryStatus(InfoBarSeverity.Success, "函数已移除", removed);
             await ApplyCurrentStoryRowMediaAndFunctionAsync();
+        }
+
+        /// <summary>
+        /// 点「函数」那一行：弹出这一项的操作菜单（删除 / 更换取值 / 详情）。
+        /// 菜单在代码里搭而不是 XAML 里绑命令，是因为要按"这条值属于哪条函数"动态开关"更换取值"。
+        /// </summary>
+        private void StoryFunctionRow_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Button { Tag: StoryFunctionRow rowValue } button)
+            {
+                return;
+            }
+
+            var function = FindStoryFunctionForValue(rowValue.Value);
+            var flyout = new MenuFlyout();
+
+            var changeItem = new MenuFlyoutItem
+            {
+                Text = "更换取值…",
+                // 未登记的函数没有候选可算；选项函数的取值要在「选项与分支」里改。
+                IsEnabled = function is not null && !StoryFunctionService.IsChoiceFunctionTemplate(function)
+            };
+            changeItem.Click += async (_, _) => await ReplaceStoryFunctionValueAsync(rowValue);
+            flyout.Items.Add(changeItem);
+
+            var detailsItem = new MenuFlyoutItem { Text = "函数详情…" };
+            detailsItem.Click += async (_, _) => await ShowStoryFunctionDetailsAsync(rowValue);
+            flyout.Items.Add(detailsItem);
+
+            flyout.Items.Add(new MenuFlyoutSeparator());
+
+            var removeItem = new MenuFlyoutItem
+            {
+                Text = "删除这一项",
+                Icon = new SymbolIcon(Symbol.Delete)
+            };
+            removeItem.Click += async (_, _) => await RemoveStoryFunctionValueAsync(rowValue);
+            flyout.Items.Add(removeItem);
+
+            flyout.ShowAt(button);
+        }
+
+        private FunctionEntry? FindStoryFunctionForValue(string value)
+        {
+            return GetStoryFunctions().FirstOrDefault(function => StoryFunctionService.ValueBelongsTo(function, value));
+        }
+
+        /// <summary>删掉本句函数里的一整项（值可能是 <c>BGM_Start</c> / <c>Scene_3</c> 这种）。</summary>
+        private async Task RemoveStoryFunctionValueAsync(StoryFunctionRow rowValue)
+        {
+            if (!CanEditStoryData() || _currentStoryDocumentPath is null || _storyRows.Count == 0)
+            {
+                return;
+            }
+
+            var row = _storyRows[_currentStoryRowIndex];
+            var values = StoryFunctionService.SplitFunctionValues(row.Get("Custom")).ToList();
+            var index = values.FindIndex(value =>
+                string.Equals(value.Trim(), rowValue.Value.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+            {
+                ShowStoryStatus(InfoBarSeverity.Warning, "没有找到这个函数", rowValue.DisplayName);
+                return;
+            }
+
+            CaptureStoryUndoState("删除本句函数");
+            var removed = values[index];
+            values.RemoveAt(index);
+            row.Set("Custom", string.Join("/", values));
+            var migratedChoiceNotes = RemoveUnusedStoryChoiceNotes([removed]);
+            QueueCurrentStoryDocumentSave(choiceNotes: migratedChoiceNotes);
+            RefreshCurrentStoryFunctionStateAfterEdit();
+            ShowStoryStatus(InfoBarSeverity.Success, "函数已删除", removed);
+            await ApplyCurrentStoryRowMediaAndFunctionAsync();
+        }
+
+        /// <summary>
+        /// 换掉这一项的取值：走和「添加函数」同一套取值选择（分支 / 章节跳转 / 小节 / 特殊音效），
+        /// 只是换完之后**原位替换**，不新加一项。
+        /// </summary>
+        private async Task ReplaceStoryFunctionValueAsync(StoryFunctionRow rowValue)
+        {
+            if (!CanEditStoryData() || _currentStoryDocumentPath is null || _storyRows.Count == 0)
+            {
+                return;
+            }
+
+            var function = FindStoryFunctionForValue(rowValue.Value);
+            if (function is null)
+            {
+                ShowStoryStatus(InfoBarSeverity.Warning, "未登记的函数", "素材库里没有这条函数，先把函数卡建出来再换取值。");
+                return;
+            }
+
+            if (StoryFunctionService.IsChoiceFunctionTemplate(function))
+            {
+                ShowStoryStatus(InfoBarSeverity.Warning, "选项请用选项编辑器改", "这是选项函数，取值对应一组选项，请用「选项与分支」修改。");
+                return;
+            }
+
+            var row = _storyRows[_currentStoryRowIndex];
+            var values = StoryFunctionService.SplitFunctionValues(row.Get("Custom")).ToList();
+            var index = values.FindIndex(value =>
+                string.Equals(value.Trim(), rowValue.Value.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+            {
+                return;
+            }
+
+            var newValue = await BuildStoryFunctionValueAsync(function);
+            if (string.IsNullOrWhiteSpace(newValue) ||
+                string.Equals(newValue, values[index], StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            CaptureStoryUndoState("更换函数取值");
+            var oldValue = values[index];
+            values[index] = newValue;
+            row.Set("Custom", string.Join("/", values));
+            var migratedChoiceNotes = RemoveUnusedStoryChoiceNotes([oldValue]);
+            QueueCurrentStoryDocumentSave(choiceNotes: migratedChoiceNotes);
+            RefreshCurrentStoryFunctionStateAfterEdit();
+            ShowStoryStatus(InfoBarSeverity.Success, "函数取值已更换", $"{oldValue} → {newValue}");
+            await ApplyCurrentStoryRowMediaAndFunctionAsync();
+        }
+
+        /// <summary>只读看这条函数的定义：取的是哪张函数卡、什么分支模式、有哪些分支。</summary>
+        private async Task ShowStoryFunctionDetailsAsync(StoryFunctionRow rowValue)
+        {
+            var function = FindStoryFunctionForValue(rowValue.Value);
+            var lines = new List<string> { $"本句取值：{rowValue.Value}" };
+            if (function is null)
+            {
+                lines.Add("状态：素材库里没有登记这条函数（检查器里标着「未登记函数」）。");
+                lines.Add("处理：到素材库 → 函数 新建同名的函数卡，或者把这一项删掉。");
+            }
+            else
+            {
+                lines.Add($"函数名：{function.Name}");
+                lines.Add($"代号：{function.Indicator}");
+                lines.Add($"分类：{(string.IsNullOrWhiteSpace(function.Category) ? "（未分类）" : function.Category)}");
+                lines.Add($"分支模式：{DescribeFunctionBranchMode(function.BranchMode)}");
+                lines.Add(function.Branches.Count == 0
+                    ? "分支：无（代号本身就是取值）"
+                    : "分支：" + string.Join("、", function.Branches.Select(branch =>
+                        string.IsNullOrWhiteSpace(branch.Remark) ? branch.Code : $"{branch.Code}（{branch.Remark}）")));
+                if (!string.IsNullOrWhiteSpace(function.Description))
+                {
+                    lines.Add($"说明：{function.Description}");
+                }
+            }
+
+            await _dialogService.ShowAsync(new DialogRequest(
+                "函数详情",
+                string.Join(Environment.NewLine, lines),
+                "好",
+                "关闭"));
+        }
+
+        private static string DescribeFunctionBranchMode(FunctionBranchMode mode)
+        {
+            return mode switch
+            {
+                FunctionBranchMode.Fixed => "固定分支（取值从分支表里选）",
+                FunctionBranchMode.AssetIndex => "按素材下标（取值来自素材目录）",
+                FunctionBranchMode.System => "系统内置（取值自动生成）",
+                _ => "无分支"
+            };
         }
 
         private List<FunctionEntry> GetStoryFunctions()

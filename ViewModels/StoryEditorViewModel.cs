@@ -99,7 +99,7 @@ internal sealed class StoryEditorViewModel : ObservableObject
 
     public Dictionary<int, string> CharacterPreviewKeys { get; } = [];
 
-    public ObservableCollection<string> CurrentFunctionItems { get; } = [];
+    public ObservableCollection<StoryFunctionRow> CurrentFunctionItems { get; } = [];
 
     public ObservableCollection<StoryBranchInspectorItem> CurrentBranchItems { get; } = [];
 
@@ -534,7 +534,7 @@ internal sealed class StoryEditorViewModel : ObservableObject
         set => SetProperty(ref _findSectionOnly, value);
     }
 
-    public void SetCurrentFunctionItems(IReadOnlyList<string> values)
+    public void SetCurrentFunctionItems(IReadOnlyList<StoryFunctionRow> values)
     {
         CurrentFunctionItems.Clear();
         foreach (var value in values)

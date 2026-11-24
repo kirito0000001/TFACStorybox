@@ -137,6 +137,16 @@ internal sealed record StoryBranchInspectorItem(
     string Content,
     string SourceText);
 
+/// <summary>
+/// 本句检查器里的一个函数项。
+/// <see cref="Value"/> 是真正写进 <c>Custom</c> 的那段（比如 <c>BGM_Start</c>、<c>Scene_3</c>），
+/// <see cref="DisplayName"/> 是给人看的那行字，<see cref="IsRegistered"/> = 素材库里配过这个函数。
+/// </summary>
+internal sealed record StoryFunctionRow(
+    string Value,
+    string DisplayName,
+    bool IsRegistered);
+
 internal sealed record StoryCsvCompatibility(
     bool IsCompatible,
     IReadOnlyList<string> MissingColumns,

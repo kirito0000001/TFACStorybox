@@ -529,14 +529,27 @@
                                         <ItemsControl ItemsSource="{Binding CurrentFunctionItems}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
-                                                    <Grid MinHeight="30" ColumnSpacing="8">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="12" />
-                                                            <ColumnDefinition Width="*" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <Ellipse Width="5" Height="5" Fill="{ThemeResource AccentFillColorDefaultBrush}" VerticalAlignment="Center" />
-                                                        <TextBlock Grid.Column="1" Text="{Binding}" Style="{StaticResource StoryInspectorValueStyle}" />
-                                                    </Grid>
+                                                    <!-- 和上面素材行同一套观感：整行按钮，点开是删除 / 更换 / 详情 -->
+                                                    <Button
+                                                        Margin="0,0,0,6"
+                                                        Padding="12,9"
+                                                        HorizontalAlignment="Stretch"
+                                                        HorizontalContentAlignment="Stretch"
+                                                        CornerRadius="6"
+                                                        BorderThickness="1"
+                                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                                        Click="StoryFunctionRow_Click"
+                                                        Tag="{Binding}"
+                                                        ToolTipService.ToolTip="点击：删除 / 更换取值 / 查看详情">
+                                                        <Grid ColumnSpacing="8">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <TextBlock Text="{Binding DisplayName}" FontSize="14" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock Grid.Column="1" Text="…" FontSize="14" Opacity="0.6" VerticalAlignment="Center" />
+                                                        </Grid>
+                                                    </Button>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>

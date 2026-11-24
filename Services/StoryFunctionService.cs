@@ -121,6 +121,41 @@ internal static class StoryFunctionService
     /// 「播放一次性特殊音效」的 <c>Scene_n</c> 单独特判：它的分支表是**旧值的快照**，
     /// 新导入的音效不一定在里面，只看分支会把合法的 <c>Scene_7</c> 标成「未登记函数」。
     /// </summary>
+    /// <summary>
+    /// 这个值是不是这个函数的取值（<c>Indicator</c> 本身，或 <c>Indicator_分支</c>）。
+    ///
+    /// 检查器点了某一行函数后，要靠它从函数表里找回"这一行属于哪条函数"，
+    /// 才能拿那条函数的定义去算"更换取值"的候选。
+    /// </summary>
+    public static bool ValueBelongsTo(FunctionEntry function, string functionValue)
+    {
+        var value = functionValue.Trim();
+        var indicator = function.Indicator.Trim();
+        if (indicator.Length == 0 || value.Length == 0)
+        {
+            return false;
+        }
+
+        if (string.Equals(value, indicator, StringComparison.OrdinalIgnoreCase) ||
+            value.StartsWith($"{indicator}_", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (IsChoiceFunctionTemplate(function) && Regex.IsMatch(value, @"-\d{2}-Choice\d+$", RegexOptions.IgnoreCase))
+        {
+            return true;
+        }
+
+        if (IsChapterJumpFunctionTemplate(function) && value.StartsWith("IntoChapter_", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return IsSegmentJumpFunctionTemplate(function) &&
+               value.StartsWith("IntoSegment_", StringComparison.OrdinalIgnoreCase);
+    }
+
     public static bool IsRegisteredFunctionValue(
         string functionValue,
         IReadOnlyList<FunctionEntry> functions)
@@ -170,7 +205,10 @@ internal static class StoryFunctionService
                 string.Equals(value, "BGMStop", StringComparison.OrdinalIgnoreCase) ||
                 Regex.IsMatch(value, @"-\d{2}-Choice\d+$", RegexOptions.IgnoreCase) ||
                 value.StartsWith("IntoChapter_", StringComparison.OrdinalIgnoreCase) ||
-                value.StartsWith("IntoSegment_", StringComparison.OrdinalIgnoreCase))
+                value.StartsWith("IntoSegment_", StringComparison.OrdinalIgnoreCase) ||
+                // 特殊音效：Scene_3 的 3 是**素材目录下标**，不是可编辑分支。
+                // 收进分支表会变成一份"扫描当时的快照"，新导入的音效就永远不在里面（用户 2026-11-24 踩过）。
+                Regex.IsMatch(value, @"^Scene_\d+$", RegexOptions.IgnoreCase))
             {
                 continue;
             }
@@ -656,6 +694,35 @@ internal static class StoryFunctionService
             if (IsChoiceFunctionTemplate(entry) || IsChapterJumpFunctionTemplate(entry) || IsSegmentJumpFunctionTemplate(entry))
             {
                 result.Add(entry with { BranchMode = FunctionBranchMode.System, Branches = [] });
+                continue;
+            }
+
+            if (IsSoundEffectFunctionTemplate(entry))
+            {
+                // 「播放一次性特殊音效」的取值来自**素材目录**（Scene_n），不是可编辑分支。
+                // 旧数据里它可能带着一份"扫描到的下标快照"（甚至被归一成 Fixed）——
+                // 留着只会让编辑器展示一堆过时分支、并挡住新导入的音效，所以统一清成 AssetIndex。
+                var sceneEntry = entry with
+                {
+                    Indicator = string.IsNullOrWhiteSpace(entry.Indicator) ? "Scene" : entry.Indicator.Trim(),
+                    BranchMode = FunctionBranchMode.AssetIndex,
+                    Branches = []
+                };
+                var sceneIndex = result.FindIndex(item =>
+                    string.Equals(item.Indicator, sceneEntry.Indicator, StringComparison.OrdinalIgnoreCase));
+                if (sceneIndex < 0)
+                {
+                    result.Add(sceneEntry);
+                }
+                else
+                {
+                    result[sceneIndex] = result[sceneIndex] with
+                    {
+                        BranchMode = FunctionBranchMode.AssetIndex,
+                        Branches = []
+                    };
+                }
+
                 continue;
             }
 

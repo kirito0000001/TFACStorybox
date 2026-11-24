@@ -26,7 +26,7 @@ internal sealed record StoryRowInspectorSnapshot(
     bool HasFunction,
     bool HasMultipleFunctions,
     bool HasChoices,
-    IReadOnlyList<string> FunctionNames,
+    IReadOnlyList<StoryFunctionRow> FunctionRows,
     IReadOnlyList<StoryBranchInspectorItem> BranchItems,
     string TransitionText,
     bool HasTransitionFunction,
@@ -43,7 +43,7 @@ internal sealed record StoryRowInspectorSnapshot(
 
 /// <summary>只要"函数 + 转场"那一块（媒体播放那条路只关心这个，不用去枚举素材目录）。</summary>
 internal sealed record StoryFunctionInspector(
-    IReadOnlyList<string> FunctionNames,
+    IReadOnlyList<StoryFunctionRow> FunctionRows,
     string TransitionText,
     bool HasTransitionFunction,
     int TransitionMode);
@@ -96,31 +96,38 @@ internal static class StoryRowInspectorService
         IReadOnlyList<FunctionEntry> registeredFunctions,
         int inheritedTransitionMode)
     {
-        var functionNames = new List<string>();
+        var functionRows = new List<StoryFunctionRow>();
         var hasTransitionFunction = false;
         var transitionMode = inheritedTransitionMode;
         foreach (var function in StoryFunctionService.SplitFunctionValues(functionValue))
         {
+            var isRegistered = StoryFunctionService.IsRegisteredFunctionValue(function, registeredFunctions);
             if (StoryFunctionService.TryParseBackgroundTransitionMode(function, out var parsedMode))
             {
                 transitionMode = parsedMode;
                 hasTransitionFunction = true;
-                functionNames.Add(StoryFunctionService.IsRegisteredFunctionValue(function, registeredFunctions)
-                    ? function
-                    : $"{function}（未登记函数）");
+                functionRows.Add(new StoryFunctionRow(
+                    function,
+                    isRegistered ? function : $"{function}（未登记函数）",
+                    isRegistered));
                 continue;
             }
 
-            var displayNames = StoryFunctionService.EnumerateFunctionDisplayNames(function);
-            functionNames.AddRange(StoryFunctionService.IsRegisteredFunctionValue(function, registeredFunctions)
-                ? displayNames
-                : displayNames.Select(name => $"{name}（未登记函数）"));
+            // 一个值可能展开成多行（带备注的显示名），但底层是同一个值 ——
+            // 后续"更换 / 删除"都按 Value 找，所以每行都带着原值。
+            foreach (var displayName in StoryFunctionService.EnumerateFunctionDisplayNames(function))
+            {
+                functionRows.Add(new StoryFunctionRow(
+                    function,
+                    isRegistered ? displayName : $"{displayName}（未登记函数）",
+                    isRegistered));
+            }
         }
 
         var transitionText = hasTransitionFunction
             ? $"本句先应用：{StoryFunctionService.GetBackgroundTransitionModeDisplay(transitionMode)}"
             : $"沿用：{StoryFunctionService.GetBackgroundTransitionModeDisplay(transitionMode)}";
-        return new StoryFunctionInspector(functionNames, transitionText, hasTransitionFunction, transitionMode);
+        return new StoryFunctionInspector(functionRows, transitionText, hasTransitionFunction, transitionMode);
     }
 
     /// <param name="inheritedTransitionMode">当前句之前生效的转场模式（来自前缀状态表）。</param>
@@ -157,7 +164,7 @@ internal static class StoryRowInspectorService
             !string.IsNullOrWhiteSpace(custom),
             StoryFunctionService.SplitFunctionValues(custom).Skip(1).Any(),
             choiceValues.Count > 0,
-            functionInspector.FunctionNames,
+            functionInspector.FunctionRows,
             StoryBranchService.GetRoutesForSection(document, section),
             functionInspector.TransitionText,
             functionInspector.HasTransitionFunction,
