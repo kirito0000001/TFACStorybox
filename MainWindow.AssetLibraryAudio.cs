@@ -97,14 +97,19 @@ namespace GalExcleTools
             BgmDetailPathText.Text = path;
 
             await ReloadBgmPlayerSourceAsync(path);
+            AttachBgmMediaHandlers();
 
             var folderPath = GetAudioFolderPath(_currentAssetLibrary, kind);
             AssetBrowserHost?.SetCardsVisible(false);
-            SetAssetLibraryPath(System.IO.Path.Combine(folderPath, Path.GetFileNameWithoutExtension(path)));
+            // 路径栏指向**目录**：点「在资源管理器打开」时才有东西可开（原来给的是文件路径）。
+            SetAssetLibraryPath(folderPath);
+            SetAssetLibraryUpEnabled(true);
+            // 上一曲/下一曲只替换栈顶：连点之后「上一层」直接回列表，而不是一首首退。
             PushAssetLayerEntry(new AssetLibraryLayerEntry(
                 AssetLibraryLayerKind.AudioDetail,
                 AudioPath: path,
-                AudioKind: kind));
+                AudioKind: kind),
+                replaceSameKind: true);
 
             BgmDetailPage.Visibility = Visibility.Visible;
             if (!_suppressAssetLayerPush)
@@ -112,8 +117,89 @@ namespace GalExcleTools
                 PlayLayerSlide(BgmDetailPage, forward: true);
             }
 
+            UpdateBgmAdjacentButtons();
+            UpdateBgmPlaybackUi();
             await LoadBgmDetailAsync(path);
             AppendLog(LogKind.User, $"打开{AudioAssetService.GetDisplayName(kind)}详情：{Path.GetFileName(path)}");
+        }
+
+        /// <summary>上一曲/下一曲到边界时置灰（列表里第一条/最后一条）。</summary>
+        private void UpdateBgmAdjacentButtons()
+        {
+            if (_currentAssetLibrary is null || _playingMusicPath is null)
+            {
+                BgmPreviousButton.IsEnabled = false;
+                BgmNextButton.IsEnabled = false;
+                return;
+            }
+
+            var paths = AudioAssetService.GetFilePaths(GetAudioFolderPath(_currentAssetLibrary, _playingAudioKind));
+            var index = paths.FindIndex(path => PathsEqual(path, _playingMusicPath));
+            BgmPreviousButton.IsEnabled = index > 0;
+            BgmNextButton.IsEnabled = index >= 0 && index < paths.Count - 1;
+        }
+
+        /// <summary>播放状态变了（播放 / 暂停 / 自然结束）就同步按钮文案，不再只靠点击时改。</summary>
+        private void AttachBgmMediaHandlers()
+        {
+            if (_bgmMediaHandlersAttached || BgmPlayerElement.MediaPlayer is not { } player)
+            {
+                return;
+            }
+
+            player.MediaEnded += (_, _) => UpdateBgmPlaybackUi();
+            player.PlaybackSession.PlaybackStateChanged += (_, _) => UpdateBgmPlaybackUi();
+            _bgmMediaHandlersAttached = true;
+        }
+
+        private void UpdateBgmPlaybackUi()
+        {
+            if (!DispatcherQueue.HasThreadAccess)
+            {
+                DispatcherQueue.TryEnqueue(UpdateBgmPlaybackUi);
+                return;
+            }
+
+            var state = BgmPlayerElement.MediaPlayer?.PlaybackSession.PlaybackState;
+            BgmPlayPauseButton.Content =
+                state == Windows.Media.Playback.MediaPlaybackState.Playing ? "暂停" : "播放";
+        }
+
+        /// <summary>
+        /// 离开 BGM 详情或整个素材库页时停播。挂 Visibility 回调而不是改每个切页方法 ——
+        /// 详情被收起（上一层/回分类）或父页被收起（切到工作台/设置）都会触发。
+        /// </summary>
+        private void RegisterBgmPlaybackLeaveHandlers()
+        {
+            BgmDetailPage.RegisterPropertyChangedCallback(
+                UIElement.VisibilityProperty,
+                (_, _) =>
+                {
+                    if (BgmDetailPage.Visibility == Visibility.Collapsed)
+                    {
+                        StopAssetLibraryBgmPlayback();
+                    }
+                });
+            AssetLibraryDetailPage.RegisterPropertyChangedCallback(
+                UIElement.VisibilityProperty,
+                (_, _) =>
+                {
+                    if (AssetLibraryDetailPage.Visibility == Visibility.Collapsed)
+                    {
+                        StopAssetLibraryBgmPlayback();
+                    }
+                });
+        }
+
+        private void StopAssetLibraryBgmPlayback()
+        {
+            if (_playingMusicPath is null && BgmPlayerElement?.Source is null)
+            {
+                return;
+            }
+
+            ReleaseBgmPlayerSource();
+            _playingMusicPath = null;
         }
 
         private void BgmPlayPauseButton_Click(object sender, RoutedEventArgs e)
@@ -179,7 +265,13 @@ namespace GalExcleTools
             var path = _playingMusicPath;
             var kind = _playingAudioKind;
             ReleaseBgmPlayerSource();
-            await DeleteAudioAsync(kind, path);
+            var deleted = await DeleteAudioAsync(kind, path);
+            if (!deleted)
+            {
+                // 取消确认或删除失败：留在详情页，不要把用户退出去。
+                return;
+            }
+
             _playingMusicPath = null;
             // 删完回到上一层（卡片列表由回放那一步重铺）。
             await GoBackOneAssetLayerAsync();
@@ -284,6 +376,9 @@ namespace GalExcleTools
 
         private CancellationTokenSource? _bgmDetailCancellation;
 
+        /// <summary>播放器事件只挂一次（换曲不重复挂）。</summary>
+        private bool _bgmMediaHandlersAttached;
+
         /// <summary>把这一条的格式与响度读出来填进右栏。切换曲目时取消上一次读取。</summary>
         private async Task LoadBgmDetailAsync(string path)
         {
@@ -354,6 +449,13 @@ namespace GalExcleTools
             catch (Exception error)
             {
                 SetBgmText(BgmStatusText, $"读取失败：{error.Message}");
+                // 探测失败后按钮不能一直是只读的，否则这一条永远没法重试。
+                BgmCheckButton.IsReadOnly = false;
+                BgmCheckButton.Label = BgmCheckRowLabel();
+                BgmCheckButton.Value = "读取失败，可重试";
+                BgmNormalizeButton.IsReadOnly = true;
+                BgmNormalizeButton.Label = "规整这一条";
+                BgmNormalizeButton.Value = "读取失败";
                 AppendLog(LogKind.Warning, $"读取音频详情失败：{Path.GetFileName(path)}", error);
             }
         }
@@ -833,6 +935,7 @@ namespace GalExcleTools
             BgmNormalizeButton.Value = "规整中…";
             SetBgmText(BgmStatusText, string.Empty);
 
+            string? tempFolder = null;
             try
             {
                 // 规整前必须有一条可信的测量：缓存里有就用缓存，没有就现量一次。
@@ -862,7 +965,11 @@ namespace GalExcleTools
                 // 位深跟着源走：16 bit 源不往上补，24/32 位源不降成 16。
                 var codec = info.BitDepth > 16 ? "pcm_s24le" : "pcm_s16le";
 
-                var tempPath = path + ".bgnorm-tmp.wav";
+                // 临时文件放系统临时目录：放素材目录里时它本身匹配 *.wav，
+                // 一旦中途失败/取消残留，下次打开分类会被当成一条音频素材。
+                tempFolder = Path.Combine(Path.GetTempPath(), "GalExcleTools", "AudioNormalize", Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(tempFolder);
+                var tempPath = Path.Combine(tempFolder, Path.GetFileName(path));
                 var ffmpeg = ResolveFfmpegPathOrNull()
                     ?? throw new InvalidOperationException("找不到 ffmpeg.exe。");
 
@@ -900,8 +1007,17 @@ namespace GalExcleTools
 
                 // 播放器可能正拿着这个文件（Windows 会拒绝覆盖），先松手再写。
                 ReleaseBgmPlayerSource();
-                BackupBgmOriginal(path);
-                File.Move(tempPath, path, overwrite: true);
+                if (!BackupBgmOriginal(path))
+                {
+                    // 备份失败还继续覆盖，就等于第一次规整就没有退路。
+                    TryDeleteFile(tempPath);
+                    SetBgmText(BgmStatusText, "备份初始文件失败，已中止（原文件未改动）。");
+                    return;
+                }
+
+                // 临时目录在系统盘、素材库可能在别的盘：Copy + Delete 比 File.Move 稳。
+                File.Copy(tempPath, path, overwrite: true);
+                TryDeleteFile(tempPath);
                 AppendLog(LogKind.Info,
                     $"BGM 规整：{Path.GetFileName(path)} "
                     + $"{measurement.IntegratedLufs:0.0} LUFS / {measurement.TruePeakDb:0.0} dBTP → "
@@ -966,6 +1082,21 @@ namespace GalExcleTools
                 {
                     HideGlobalProgress();
                 }
+
+                if (tempFolder is not null)
+                {
+                    try
+                    {
+                        if (Directory.Exists(tempFolder))
+                        {
+                            Directory.Delete(tempFolder, recursive: true);
+                        }
+                    }
+                    catch (Exception cleanupError)
+                    {
+                        ToolboxLog.Warn($"清理音频规整临时目录失败：{tempFolder}", cleanupError);
+                    }
+                }
             }
         }
 
@@ -974,12 +1105,12 @@ namespace GalExcleTools
         /// **不能**放进素材库目录里，那里会被素材枚举和同步当成一条素材。
         /// 已有备份不覆盖：第一次规整前的状态才是"最初版"。
         /// </summary>
-        private void BackupBgmOriginal(string path)
+        private bool BackupBgmOriginal(string path)
         {
             var target = GetBgmOriginalPath(path);
             if (target is null)
             {
-                return;
+                return false;
             }
 
             try
@@ -989,10 +1120,13 @@ namespace GalExcleTools
                 {
                     File.Copy(path, target);
                 }
+
+                return File.Exists(target);
             }
             catch (Exception error)
             {
                 ToolboxLog.Warn($"备份 BGM 原始版失败：{path}", error);
+                return false;
             }
         }
 
@@ -1014,7 +1148,110 @@ namespace GalExcleTools
             return Path.Combine(root, Path.GetFileName(path));
         }
 
-        /// <summary>删掉某条音频的原始版（替换/删除素材时调用，避免"还原"还原到上一版）。</summary>
+        /// <summary>原始版跟着改名走：否则一次改备注，「还原初始文件」就找不到它了。</summary>
+        private void RenameBgmOriginal(AudioAssetKind kind, string oldPath, string newPath)
+        {
+            var oldOriginal = GetBgmOriginalPath(kind, oldPath);
+            var newOriginal = GetBgmOriginalPath(kind, newPath);
+            if (oldOriginal is null || newOriginal is null || !File.Exists(oldOriginal))
+            {
+                return;
+            }
+
+            if (File.Exists(newOriginal))
+            {
+                return;
+            }
+
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(newOriginal)!);
+                File.Move(oldOriginal, newOriginal);
+            }
+            catch (Exception error)
+            {
+                ToolboxLog.Warn($"重命名 BGM 原始版失败：{oldOriginal}", error);
+            }
+        }
+
+        /// <summary>
+        /// 文件改名后，把跟着文件名走的三样东西一起搬到新名字：
+        /// 原始版备份、响度缓存条目、本次会话里的声音种类选择。
+        /// </summary>
+        private void MigrateAudioMetadataForRename(AudioAssetKind kind, string oldPath, string newPath)
+        {
+            var oldFileName = Path.GetFileName(oldPath);
+            var newFileName = Path.GetFileName(newPath);
+            if (string.Equals(oldFileName, newFileName, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            RenameBgmOriginal(kind, oldPath, newPath);
+            if (_currentAssetLibrary is not null)
+            {
+                new BgmLoudnessCacheService().RenameEntries(
+                    _currentAssetLibrary.Path,
+                    AudioAssetService.GetDisplayName(kind),
+                    new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        [oldFileName] = newFileName
+                    });
+            }
+
+            if (_soundCategoryOverrides.Remove(oldPath, out var category))
+            {
+                _soundCategoryOverrides[newPath] = category;
+            }
+
+            if (_playingMusicPath is not null && PathsEqual(_playingMusicPath, oldPath))
+            {
+                _playingMusicPath = newPath;
+            }
+        }
+
+        /// <summary>整批重排/重命名后，按"位置 → 位置"迁移原始版与缓存（文件名变了但内容没变）。</summary>
+        private void MigrateAudioMetadataForOrder(
+            AudioAssetKind kind,
+            IReadOnlyList<string> beforePaths,
+            IReadOnlyList<string> afterPaths)
+        {
+            var renames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var count = Math.Min(beforePaths.Count, afterPaths.Count);
+            for (var index = 0; index < count; index++)
+            {
+                var oldFileName = Path.GetFileName(beforePaths[index]);
+                var newFileName = Path.GetFileName(afterPaths[index]);
+                if (string.Equals(oldFileName, newFileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                renames[oldFileName] = newFileName;
+                RenameBgmOriginal(kind, beforePaths[index], afterPaths[index]);
+                if (_soundCategoryOverrides.Remove(beforePaths[index], out var category))
+                {
+                    _soundCategoryOverrides[afterPaths[index]] = category;
+                }
+
+                if (_playingMusicPath is not null && PathsEqual(_playingMusicPath, beforePaths[index]))
+                {
+                    _playingMusicPath = afterPaths[index];
+                }
+            }
+
+            if (renames.Count == 0 || _currentAssetLibrary is null)
+            {
+                return;
+            }
+
+            new BgmLoudnessCacheService().RenameEntries(
+                _currentAssetLibrary.Path,
+                AudioAssetService.GetDisplayName(kind),
+                renames);
+        }
+
+        /// <summary>删掉某条音频的原始版（替换 / 删除素材时调用，避免"还原"还原到上一版）。</summary>
         private void DeleteBgmOriginal(AudioAssetKind kind, string path)
         {
             var original = GetBgmOriginalPath(kind, path);
@@ -1291,34 +1528,42 @@ namespace GalExcleTools
             var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
 
             var totalSeconds = totalDuration.TotalSeconds;
-            while (await process.StandardOutput.ReadLineAsync(cancellationToken).ConfigureAwait(true) is { } line)
+            try
             {
-                if (onProgress is null || totalSeconds <= 0)
+                while (await process.StandardOutput.ReadLineAsync(cancellationToken).ConfigureAwait(true) is { } line)
                 {
-                    continue;
+                    if (onProgress is null || totalSeconds <= 0)
+                    {
+                        continue;
+                    }
+
+                    double seconds = -1;
+                    if (line.StartsWith("out_time=", StringComparison.Ordinal) &&
+                        TimeSpan.TryParse(line["out_time=".Length..], out var parsed))
+                    {
+                        seconds = parsed.TotalSeconds;
+                    }
+                    else if (line.StartsWith("out_time_us=", StringComparison.Ordinal) &&
+                             double.TryParse(line["out_time_us=".Length..], NumberStyles.Float,
+                                 CultureInfo.InvariantCulture, out var micro))
+                    {
+                        seconds = micro / 1_000_000d;
+                    }
+
+                    if (seconds >= 0)
+                    {
+                        onProgress(Math.Clamp(seconds / totalSeconds, 0d, 1d));
+                    }
                 }
 
-                double seconds = -1;
-                if (line.StartsWith("out_time=", StringComparison.Ordinal) &&
-                    TimeSpan.TryParse(line["out_time=".Length..], out var parsed))
-                {
-                    seconds = parsed.TotalSeconds;
-                }
-                else if (line.StartsWith("out_time_us=", StringComparison.Ordinal) &&
-                         double.TryParse(line["out_time_us=".Length..], NumberStyles.Float,
-                             CultureInfo.InvariantCulture, out var micro))
-                {
-                    seconds = micro / 1_000_000d;
-                }
-
-                if (seconds >= 0)
-                {
-                    onProgress(Math.Clamp(seconds / totalSeconds, 0d, 1d));
-                }
+                await process.WaitForExitAsync(cancellationToken).ConfigureAwait(true);
+                return await stderrTask.ConfigureAwait(true);
             }
-
-            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(true);
-            return await stderrTask.ConfigureAwait(true);
+            catch (OperationCanceledException)
+            {
+                TryKillProcess(process);
+                throw;
+            }
         }
 
         /// <summary>跑一次外部进程，返回 stdout + stderr（ffprobe/ffmpeg 的提示都在 stderr）。</summary>
@@ -1345,10 +1590,36 @@ namespace GalExcleTools
             process.Start();
             var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
             var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
-            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(true);
-            var stdout = await stdoutTask.ConfigureAwait(true);
-            var stderr = await stderrTask.ConfigureAwait(true);
-            return string.IsNullOrEmpty(stderr) ? stdout : stderr;
+            try
+            {
+                await process.WaitForExitAsync(cancellationToken).ConfigureAwait(true);
+                var stdout = await stdoutTask.ConfigureAwait(true);
+                var stderr = await stderrTask.ConfigureAwait(true);
+                // ffprobe 把结果给 stdout、warning 给 stderr；以前"有 stderr 就返回 stderr"
+                // 会让一行 warning 把整段技术信息吞掉。stdout 有内容就以 stdout 为准。
+                return string.IsNullOrEmpty(stdout) ? stderr : stdout;
+            }
+            catch (OperationCanceledException)
+            {
+                TryKillProcess(process);
+                throw;
+            }
+        }
+
+        /// <summary>取消时把子进程杀掉：只取消读取的话 ffmpeg 会继续跑、继续占文件。</summary>
+        private static void TryKillProcess(Process process)
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+            }
+            catch (Exception error)
+            {
+                ToolboxLog.Warn("结束音频处理进程失败", error);
+            }
         }
 
         private static string FormatDuration(TimeSpan duration) =>

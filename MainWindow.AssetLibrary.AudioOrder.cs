@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
@@ -34,8 +34,16 @@ public sealed partial class MainWindow
         // 旧位置 = 改名之前 GetFilePaths 的下标，新位置 = 这次顺序里的下标。
         var beforeOrderedPaths = AudioAssetService.GetFilePaths(folderPath);
         var indexRemap = BuildPositionalAssetIndexRemap(beforeOrderedPaths, orderedPaths);
-        var assetLabels = BuildPositionalLabelMaps(beforeOrderedPaths, orderedPaths);
+        var oldLabels = BuildPositionalLabelMaps(beforeOrderedPaths, orderedPaths).OldLabels;
         LogAssetIndexRemapEvidence(assetLabel, beforeOrderedPaths, orderedPaths);
+
+        // 播放中的文件会被占用，而且重命名后路径也变了：先停掉，避免改名/同步失败。
+        if (_playingMusicPath is not null &&
+            beforeOrderedPaths.Any(path => PathsEqual(path, _playingMusicPath)))
+        {
+            ReleaseBgmPlayerSource();
+            _playingMusicPath = null;
+        }
 
         SetAudioNormalizing(kind, true);
         try
@@ -47,15 +55,22 @@ public sealed partial class MainWindow
             SetAudioNormalizing(kind, false);
         }
 
+        // 身份指纹/缓存/原始版都要用**重命名之后**的名字；传进去的 orderedPaths 还是旧名。
+        var finalOrderedPaths = AudioAssetService.GetFilePaths(folderPath);
+        var newLabels = finalOrderedPaths
+            .Select((path, index) => (index, Name: Path.GetFileNameWithoutExtension(path)))
+            .ToDictionary(item => item.index, item => item.Name);
+        MigrateAudioMetadataForOrder(kind, beforeOrderedPaths, finalOrderedPaths);
+
         AssetIndexSyncResult syncResult;
         if (kind == AudioAssetKind.SoundEffect)
         {
             syncResult = await SyncStorySoundEffectIndexesWithProgressAsync(
                 _currentAssetLibrary,
                 indexRemap,
-                assetLabels.OldLabels,
-                assetLabels.NewLabels,
-                orderedPaths.Count);
+                oldLabels,
+                newLabels,
+                finalOrderedPaths.Count);
         }
         else
         {
@@ -65,9 +80,9 @@ public sealed partial class MainWindow
                 assetLabel,
                 isMusic ? "BGM" : "Scene",
                 indexRemap,
-                assetLabels.OldLabels,
-                assetLabels.NewLabels,
-                orderedPaths.Count);
+                oldLabels,
+                newLabels,
+                finalOrderedPaths.Count);
         }
 
         TouchAssetLibraryLastEditedAt(_currentAssetLibrary);

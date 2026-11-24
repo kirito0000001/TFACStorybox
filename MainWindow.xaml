@@ -1265,9 +1265,9 @@
                                             HorizontalAlignment="Center"
                                             Orientation="Horizontal"
                                             Spacing="10">
-                                            <Button Content="上一曲" Click="BgmPreviousButton_Click" />
+                                            <Button x:Name="BgmPreviousButton" Content="上一曲" Click="BgmPreviousButton_Click" />
                                             <Button x:Name="BgmPlayPauseButton" Content="播放" Click="BgmPlayPauseButton_Click" />
-                                            <Button Content="下一曲" Click="BgmNextButton_Click" />
+                                            <Button x:Name="BgmNextButton" Content="下一曲" Click="BgmNextButton_Click" />
                                         </StackPanel>
                                     </StackPanel>
                                     <MediaPlayerElement

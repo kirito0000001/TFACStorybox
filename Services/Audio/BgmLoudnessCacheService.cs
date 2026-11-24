@@ -124,6 +124,88 @@ internal sealed class BgmLoudnessCacheService
     }
 
     /// <summary>按"文件名 + 大小 + 最后写入时间"取一条新鲜的；文件被替换过就不算数。</summary>
+    public void RenameEntries(
+        string assetLibraryPath,
+        string kindName,
+        IReadOnlyDictionary<string, string> renames)
+    {
+        if (renames.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var path = GetCachePath(assetLibraryPath, kindName);
+            if (!File.Exists(path))
+            {
+                return;
+            }
+
+            var document = JsonSerializer.Deserialize<BgmLoudnessCacheDocument>(File.ReadAllText(path), JsonOptions);
+            if (document is null)
+            {
+                return;
+            }
+
+            var changed = false;
+            foreach (var entry in document.Entries)
+            {
+                if (renames.TryGetValue(entry.FileName, out var newFileName) &&
+                    !string.Equals(entry.FileName, newFileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    entry.FileName = newFileName;
+                    changed = true;
+                }
+            }
+
+            if (!changed)
+            {
+                return;
+            }
+
+            document.UpdatedAt = DateTimeOffset.Now;
+            File.WriteAllText(path, JsonSerializer.Serialize(document, JsonOptions));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            ToolboxLog.Warn($"音频响度缓存改名失败：{kindName}", error);
+        }
+    }
+
+    /// <summary>删掉一条（素材被删除时调用）。</summary>
+    public void Remove(string assetLibraryPath, string kindName, string fileName)
+    {
+        try
+        {
+            var path = GetCachePath(assetLibraryPath, kindName);
+            if (!File.Exists(path))
+            {
+                return;
+            }
+
+            var document = JsonSerializer.Deserialize<BgmLoudnessCacheDocument>(File.ReadAllText(path), JsonOptions);
+            if (document is null)
+            {
+                return;
+            }
+
+            var removed = document.Entries.RemoveAll(item =>
+                string.Equals(item.FileName, fileName, StringComparison.OrdinalIgnoreCase));
+            if (removed == 0)
+            {
+                return;
+            }
+
+            document.UpdatedAt = DateTimeOffset.Now;
+            File.WriteAllText(path, JsonSerializer.Serialize(document, JsonOptions));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            ToolboxLog.Warn($"音频响度缓存删除失败：{fileName}", error);
+        }
+    }
+
     public BgmLoudnessCacheEntry? FindFresh(
         string assetLibraryPath,
         string kindName,

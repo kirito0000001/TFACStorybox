@@ -811,6 +811,11 @@ namespace GalExcleTools
             }
 
             var folderPath = GetAudioFolderPath(_currentAssetLibrary, kind);
+            if (_playingMusicPath is not null && PathsEqual(_playingMusicPath, musicPath))
+            {
+                ReleaseBgmPlayerSource();
+            }
+
             string? renamedPath;
             SetAudioNormalizing(kind, true);
             try
@@ -820,6 +825,11 @@ namespace GalExcleTools
             finally
             {
                 SetAudioNormalizing(kind, false);
+            }
+
+            if (renamedPath is not null)
+            {
+                MigrateAudioMetadataForRename(kind, musicPath, renamedPath);
             }
 
             // 和背景图那条同一个道理：改名同步身份指纹（音乐 → BGM 列、环境音 → Scene 列；
@@ -879,20 +889,74 @@ namespace GalExcleTools
                 return false;
             }
 
+            var displayName = AudioAssetService.GetDisplayName(kind);
+            var folderPath = GetAudioFolderPath(_currentAssetLibrary, kind);
+            var beforeOrderedPaths = AudioAssetService.GetFilePaths(folderPath);
+            var remainingPaths = beforeOrderedPaths
+                .Where(path => !PathsEqual(path, musicPath))
+                .ToList();
+            // 删除会把后面的文件整体左移重命名 —— BGM / Scene / Scene_n 全是位置，
+            // 不跟着改就会指向别的音频（和背景图删除同一个坑）。
+            var indexRemap = BuildPositionalAssetIndexRemap(beforeOrderedPaths, remainingPaths);
+            var oldLabels = BuildPositionalLabelMaps(beforeOrderedPaths, remainingPaths).OldLabels;
+            LogAssetIndexRemapEvidence(displayName, beforeOrderedPaths, remainingPaths);
+
+            if (_playingMusicPath is not null && PathsEqual(_playingMusicPath, musicPath))
+            {
+                ReleaseBgmPlayerSource();
+                _playingMusicPath = null;
+            }
+
             SetAudioNormalizing(kind, true);
             try
             {
-                _audioAssetService.DeleteAndNormalize(kind, GetAudioFolderPath(_currentAssetLibrary, kind), musicPath);
+                _audioAssetService.DeleteAndNormalize(kind, folderPath, musicPath);
             }
             finally
             {
                 SetAudioNormalizing(kind, false);
             }
 
+            DeleteBgmOriginal(kind, musicPath);
+            if (_currentAssetLibrary is not null)
+            {
+                new BgmLoudnessCacheService().Remove(
+                    _currentAssetLibrary.Path,
+                    AudioAssetService.GetDisplayName(kind),
+                    Path.GetFileName(musicPath));
+            }
+
+            if (indexRemap.Count > 0)
+            {
+                var finalOrderedPaths = AudioAssetService.GetFilePaths(folderPath);
+                var newLabels = finalOrderedPaths
+                    .Select((path, index) => (index, Name: Path.GetFileNameWithoutExtension(path)))
+                    .ToDictionary(item => item.index, item => item.Name);
+                switch (kind)
+                {
+                    case AudioAssetKind.Music:
+                        await SyncStoryGlobalAssetIndexesWithProgressAsync(
+                            _currentAssetLibrary, displayName, "BGM",
+                            indexRemap, oldLabels, newLabels, beforeOrderedPaths.Count);
+                        break;
+                    case AudioAssetKind.Ambient:
+                        await SyncStoryGlobalAssetIndexesWithProgressAsync(
+                            _currentAssetLibrary, displayName, "Scene",
+                            indexRemap, oldLabels, newLabels, beforeOrderedPaths.Count);
+                        break;
+                    case AudioAssetKind.SoundEffect:
+                        await SyncStorySoundEffectIndexesWithProgressAsync(
+                            _currentAssetLibrary,
+                            indexRemap, oldLabels, newLabels, beforeOrderedPaths.Count);
+                        break;
+                }
+
+                AppendLog(LogKind.Info, $"删除{displayName}后已同步章节索引：{Path.GetFileName(musicPath)}");
+            }
+
             TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
             RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
             RequestDelayedRefresh();
-            var displayName = AudioAssetService.GetDisplayName(kind);
             ShowFloatingTip(
                 InfoBarSeverity.Success,
                 $"{displayName}已删除",
