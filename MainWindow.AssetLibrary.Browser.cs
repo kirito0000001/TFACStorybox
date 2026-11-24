@@ -8,6 +8,7 @@ using GalExcleTools.Services;
 using GalExcleTools.Views;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using static GalExcleTools.Services.FileSystemUtility;
 using static GalExcleTools.Services.WorkspacePathUtility;
 
 namespace GalExcleTools;
@@ -393,21 +394,10 @@ public sealed partial class MainWindow
         SetAssetLibraryUpEnabled(true);
         browser.SetCardsVisible(true);
 
-        // ⚠️ 函数的来源是**素材库自己的函数目录**（StoryFunctionService.ReadFunctions），
-        // 不是剧情侧那份（GetStoryFunctions 读的是 _currentStoryAssetLibrary）——
-        // 我一开始写成了后者，那样在素材页里很可能一张函数卡都不显示。
-        // 顺带把旧加载器里的"从关联项目收录函数主项"搬过来：那是**数据初始化**，不是显示。
-        var linkedChapters = _projectWorkspaceService.GetProjects(_projectRootPath)
-            .Where(project =>
-                string.Equals(project.AssetLibraryFolderName, assetLibrary.FolderName, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(project.AssetLibraryName, assetLibrary.Name, StringComparison.OrdinalIgnoreCase))
-            .SelectMany(_projectWorkspaceService.GetChapters)
-            .ToList();
-        var collectedCount = StoryFunctionService.CollectFunctionsFromChapters(
-            assetLibrary,
-            linkedChapters,
-            _storyDocumentRepository,
-            _jsonOptions);
+        // 函数的来源是**素材库自己的函数目录**（StoryFunctionService.ReadFunctions），
+        // 不是剧情侧那份。**不要在这里同步扫描章节**：进入/退出分类会各扫一遍全部 CSV，
+        // 章节多时直接把 UI 卡住（2026-11-24 用户反馈）。收录改成后台一次任务，
+        // 见 QueueFunctionCollectionIfNeeded。
         var functions = StoryFunctionService.ReadFunctions(assetLibrary, _jsonOptions);
         ConfigureMoveAsset(
             () => StoryFunctionService.ReadFunctions(assetLibrary, _jsonOptions)
@@ -424,12 +414,88 @@ public sealed partial class MainWindow
 
         cards.Add(CreateAddFunctionCard());
         browser.SetCards(cards);
+        QueueFunctionCollectionIfNeeded(assetLibrary);
 
         AppendLog(LogKind.Info, $"已加载函数卡：{functions.Count} 个。");
-        if (collectedCount > 0)
+    }
+
+    private readonly HashSet<string> _functionCollectionInFlight = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _functionCollectionSync = new();
+
+    /// <summary>
+    /// 从剧情 Custom 收录函数是一次性的数据初始化，**不能放在进入/退出分类的同步路径上**。
+    /// 用目录里的 <c>function-collection.meta.json</c> 记指纹（章节码 + 最后编辑时间）；
+    /// 指纹没变直接跳过，变了才在后台扫一遍，扫完刷新函数列表。
+    /// </summary>
+    private void QueueFunctionCollectionIfNeeded(AssetLibraryInfo assetLibrary)
+    {
+        lock (_functionCollectionSync)
         {
-            AppendLog(LogKind.Info, $"已从关联项目收录函数主项：新增 {collectedCount} 个。");
+            if (_functionCollectionInFlight.Contains(assetLibrary.Path))
+            {
+                return;
+            }
+
+            _functionCollectionInFlight.Add(assetLibrary.Path);
         }
+
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var linkedChapters = _projectWorkspaceService.GetProjects(_projectRootPath)
+                    .Where(project =>
+                        string.Equals(project.AssetLibraryFolderName, assetLibrary.FolderName, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(project.AssetLibraryName, assetLibrary.Name, StringComparison.OrdinalIgnoreCase))
+                    .SelectMany(_projectWorkspaceService.GetChapters)
+                    .ToList();
+                var signature = string.Join("|", linkedChapters
+                    .Select(chapter => $"{chapter.Code}:{chapter.LastEditedAt.Ticks}")
+                    .OrderBy(value => value, StringComparer.Ordinal));
+                var metaPath = Path.Combine(GetFunctionFolderPath(assetLibrary), "function-collection.meta.json");
+                if (File.Exists(metaPath) &&
+                    string.Equals(File.ReadAllText(metaPath).Trim(), signature, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                var collected = StoryFunctionService.CollectFunctionsFromChapters(
+                    assetLibrary,
+                    linkedChapters,
+                    _storyDocumentRepository,
+                    _jsonOptions);
+                Directory.CreateDirectory(Path.GetDirectoryName(metaPath)!);
+                File.WriteAllText(metaPath, signature);
+                if (collected > 0)
+                {
+                    DispatcherQueue.TryEnqueue(() =>
+                    {
+                        AppendLog(LogKind.Info, $"已从关联项目收录函数：新增 {collected} 个。");
+                    });
+                }
+            }
+            catch (Exception error)
+            {
+                ToolboxLog.Warn($"函数收录失败：{assetLibrary.Path}", error);
+            }
+            finally
+            {
+                lock (_functionCollectionSync)
+                {
+                    _functionCollectionInFlight.Remove(assetLibrary.Path);
+                }
+
+                DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (_currentAssetLibrary is not null &&
+                        PathsEqual(_currentAssetLibrary.Path, assetLibrary.Path) &&
+                        string.Equals(_currentAssetCategoryKey, "functions", StringComparison.Ordinal))
+                    {
+                        FillAssetBrowserWithFunctions(AssetBrowserHost, assetLibrary);
+                    }
+                });
+            }
+        });
     }
 
     /// <summary>

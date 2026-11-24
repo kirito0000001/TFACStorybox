@@ -244,6 +244,7 @@ internal static partial class StoryFunctionService
             {
                 var name = Path.GetFileName(path);
                 return !name.StartsWith("functions.", StringComparison.OrdinalIgnoreCase) &&
+                       !name.EndsWith(".meta.json", StringComparison.OrdinalIgnoreCase) &&
                        !name.EndsWith(".bak", StringComparison.OrdinalIgnoreCase) &&
                        !name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase);
             })
