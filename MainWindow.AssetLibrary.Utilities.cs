@@ -126,14 +126,11 @@ namespace GalExcleTools
         private const double AssetBrowserGridWrapSlack = 32;
 
         /// <summary>
-        /// 缩略图解码宽度。用户 2026-11-24 定的口径是 854×480：
+        /// 图集缩略图的解码宽度。用户 2026-11-24 定的口径是 854×480：
         /// 卡再大也不糊，又不用按原图（1920 宽）解码 —— 实测全尺寸解码每张 50~95 ms，
-        /// 几十张就是几秒，缩到 854 明显轻。
+        /// 几十张就是几秒，缩到 854 明显轻。背景图与道具图片共用这一个口径。
         /// </summary>
-        private const int BackgroundThumbnailDecodePixelWidth = 854;
-
-        /// <summary>同时解码几路。PNG 解码吃 CPU，太多会和滚动抢；6 路是观感与耗时的折中。</summary>
-        private const int BackgroundThumbnailConcurrency = 6;
+        private const int ImageSetThumbnailDecodePixelWidth = 854;
 
         /// <summary>
         /// 背景图卡的宽度：按浏览器当前可用宽度排 5 列，再夹在 [180, 320]。
@@ -159,63 +156,72 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 并发回填缩略图：限 6 路，单张失败由 <see cref="ThumbnailFactory"/> 自己兜底（换成默认图），
-        /// 这里不让异常冒出去 —— 一张图失败不该影响整个分类。
-        /// </summary>
-        private static async Task LoadBackgroundThumbnailsAsync(IReadOnlyList<(Image Image, string Path)> loads)
-        {
-            using var gate = new SemaphoreSlim(BackgroundThumbnailConcurrency);
-            var tasks = new List<Task>(loads.Count);
-            foreach (var (image, path) in loads)
-            {
-                tasks.Add(LoadOneAsync(image, path));
-            }
-
-            await Task.WhenAll(tasks);
-
-            async Task LoadOneAsync(Image image, string path)
-            {
-                await gate.WaitAsync();
-                try
-                {
-                    await ThumbnailFactory.LoadThumbnailFromFileAsync(image, path, BackgroundThumbnailDecodePixelWidth);
-                }
-                finally
-                {
-                    gate.Release();
-                }
-            }
-        }
-
-        /// <summary>
-        /// 把一个分类的素材填进新的浏览器骨架（Controls.AssetBrowser）。
+        /// 图集分类（背景图 / 道具图片）的**公共填充**。
         ///
-        /// 用户 2026-10-17：素材页骨架照隔壁零境换。这一步**先只填背景图、只读展示** ——
-        /// 不接拖拽重排、也不删旧的 Expander 界面，先看观感。
-        ///
-        /// 用户 2026-11-24：卡太大、一行只放 4 张 —— 改成**按可用宽度排 5 列**（严格 16:9），
-        /// 缩略图按 854 宽解码 + 6 路并发；卡片先铺出来、图后到，
-        /// 不再像以前那样逐张 await 把整个目录解码完才显示。
+        /// 两类没有本质区别：都是"目录里的 png 按文件名排序 → 卡片点开看图 → 右键四项 →
+        /// 移动素材 → 缩略图回填"。差别只有三处：① 目录；② 卡片长什么样；
+        /// ③ 排序落地后同步什么（背景图进剧情 BGindex，道具图片只重排编号）。
+        /// 公共部分收成一套，各分类只传一个"造卡片"的方法。
         /// </summary>
-        private Task FillAssetBrowserWithBackgroundsAsync(Controls.AssetBrowser browser, AssetLibraryInfo assetLibrary)
+        private void FillImageSetBrowser(
+            Controls.AssetBrowser browser,
+            string folderPath,
+            string displayName,
+            Func<IReadOnlyList<string>, List<object>> cardBuilder,
+            Func<List<object>> moveItemProvider,
+            Func<List<object>, Task> moveOrderApplier)
         {
-            var folderPath = GetBackgroundFolderPath(assetLibrary);
             var orderedPaths = ImageSetService.GetFilePaths(folderPath);
             // 这行日志原来在旧网格的填充方法里（那个方法已退休），挪过来免得用户熟悉的日志消失。
-            AppendLog(LogKind.Info, $"已加载背景图：{orderedPaths.Count} 个文件。");
+            AppendLog(LogKind.Info, $"已加载{displayName}：{orderedPaths.Count} 个文件。");
             // 不设大标题：零境那页只有路径栏（页名/库名在外层已经有了，再来一遍是重复）。
             SetAssetLibraryPath(folderPath);
             SetAssetLibraryUpEnabled(true);
-            // 和其余分类的填充方法保持一致：从查看器返回时卡片区可能还是隐藏的。
+            // 从查看器返回时卡片区可能还是隐藏的。
             browser.SetCardsVisible(true);
+            ConfigureMoveAsset(moveItemProvider, moveOrderApplier);
 
+            browser.SetCards(cardBuilder(orderedPaths));
+        }
+
+        /// <summary>图集卡片共用的交互：点开看图、右键四项、悬停文件名、移动模式点击/右键。</summary>
+        private void AttachImageSetCardInteractions(Button card, string path)
+        {
+            card.Click += async (_, _) =>
+            {
+                // 移动模式下：点哪张就放到哪张后面（用户口径），点完自动退出；否则照旧打开看图页。
+                if (await TryCompleteMoveBackgroundImageAsync(path))
+                {
+                    return;
+                }
+
+                PlaySelectionSound();
+                ShowBackgroundImageViewerPage(path);
+            };
+            card.PointerMoved += Card_PointerMoved;
+            // 移动模式下右键 = 取消：ContextRequested 拦菜单，RightTapped 保底（见 MoveAsset.cs）。
+            card.ContextRequested += Card_ContextRequested;
+            card.RightTapped += Card_RightTapped;
+            card.ContextFlyout = GridViewItemFactory.CreateMenu(
+                GridViewItemFactory.CreateMenuItem("设置备注", async (_, _) => await SetBackgroundImageRemarkAsync(path)),
+                GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(path, card)),
+                GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceBackgroundImageAsync(path)),
+                GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteBackgroundImageAsync(path)));
+            Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(card, Path.GetFileNameWithoutExtension(path));
+        }
+
+        /// <summary>
+        /// 背景图分类的卡片：按可用宽度排 5 列、严格 16:9、文件名压在图上。
+        /// 缩略图按 854 宽解码（走 ThumbnailFactory 的全局闸门 + 磁盘缓存）。
+        /// </summary>
+        private List<object> BuildBackgroundImageCards(Controls.AssetBrowser browser, IReadOnlyList<string> orderedPaths)
+        {
             var cardWidth = ComputeBackgroundCardWidth(browser);
             var cardHeight = Math.Round(cardWidth * 9 / 16);
             // 卡变窄后 16 号字会吃掉太多画面，跟着缩一档（230 是 5 列在 1080p 上的典型宽度）。
             var titleFontSize = cardWidth < 230 ? 13 : 14;
 
             var cards = new List<object>();
-            var thumbnailLoads = new List<(Image Image, string Path)>();
             foreach (var path in orderedPaths)
             {
                 var preview = new Image
@@ -237,36 +243,48 @@ namespace GalExcleTools
                 });
 
                 var card = CardShell.CreateBackgroundCard(cardWidth, cardHeight, path, content);
-                // 交互与旧卡**同一批方法**（查看器/改备注/替换/删除都按"文件自己所在目录"找分类，
-                // 所以背景图与道具图片通用）：点击看图、右键三项、悬停看文件名。
-                card.Click += async (_, _) =>
-                {
-                    // 移动模式下：点哪张就放到哪张后面（用户口径），点完自动退出；否则照旧打开看图页。
-                    if (await TryCompleteMoveBackgroundImageAsync(path))
-                    {
-                        return;
-                    }
-
-                    PlaySelectionSound();
-                    ShowBackgroundImageViewerPage(path);
-                };
-                card.PointerMoved += Card_PointerMoved;
-                // 移动模式下右键 = 取消：ContextRequested 拦菜单，RightTapped 保底（见 MoveAsset.cs）。
-                card.ContextRequested += Card_ContextRequested;
-                card.RightTapped += Card_RightTapped;
-                card.ContextFlyout = GridViewItemFactory.CreateMenu(
-                    GridViewItemFactory.CreateMenuItem("设置备注", async (_, _) => await SetBackgroundImageRemarkAsync(path)),
-                    GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(path, card)),
-                    GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceBackgroundImageAsync(path)),
-                    GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteBackgroundImageAsync(path)));
-                Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(card, Path.GetFileNameWithoutExtension(path));
+                AttachImageSetCardInteractions(card, path);
+                // 卡片先铺出来，缩略图在后台回填（全局闸门限并发，不会一次把 CPU/IO 占满）。
+                _ = ThumbnailFactory.LoadThumbnailFromFileAsync(preview, path, ImageSetThumbnailDecodePixelWidth);
                 cards.Add(card);
-                thumbnailLoads.Add((preview, path));
             }
 
-            browser.SetCards(cards);
-            // 先让卡片出现，缩略图在后台并发回填（以前是逐张 await，进分类要等整目录解码完）。
-            _ = LoadBackgroundThumbnailsAsync(thumbnailLoads);
+            return cards;
+        }
+
+        /// <summary>
+        /// 道具图片分类的卡片：190×220 带图卡（道具图通常不是宽幅，用 16:9 会裁掉内容）。
+        /// 除卡片壳外，交互、移动、缩略图策略与背景图完全同一套。
+        /// </summary>
+        private List<object> BuildPropImageCards(IReadOnlyList<string> orderedPaths)
+        {
+            var cards = new List<object>();
+            foreach (var path in orderedPaths)
+            {
+                var card = CardShell.CreateImageCard(
+                    path,
+                    AssetCardContentFactory.CreateImageAssetCardContent(
+                        path,
+                        thumbnailWidth: 148,
+                        thumbnailHeight: 148,
+                        decodePixelWidth: ImageSetThumbnailDecodePixelWidth));
+                AttachImageSetCardInteractions(card, path);
+                cards.Add(card);
+            }
+
+            return cards;
+        }
+
+        private Task FillAssetBrowserWithBackgroundsAsync(Controls.AssetBrowser browser, AssetLibraryInfo assetLibrary)
+        {
+            var folderPath = GetBackgroundFolderPath(assetLibrary);
+            FillImageSetBrowser(
+                browser,
+                folderPath,
+                "背景图",
+                paths => BuildBackgroundImageCards(browser, paths),
+                moveItemProvider: () => ImageSetService.GetFilePaths(GetBackgroundFolderPath(assetLibrary)).Cast<object>().ToList(),
+                moveOrderApplier: items => ApplyBackgroundImageOrderAsync(items.Cast<string>().ToList()));
             return Task.CompletedTask;
         }
 

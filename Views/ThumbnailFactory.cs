@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -16,7 +17,21 @@ internal static class ThumbnailFactory
 {
     public const string DefaultThumbnailUri = "ms-appx:///Assets/DefaultProjectThumbnail.png";
 
-    public static FrameworkElement CreateThumbnail(string? thumbnailPath, double width, double height, bool showAddIcon)
+    /// <summary>
+    /// 缩略图解码/读缓存的**全局**并发闸门。
+    ///
+    /// 以前只在背景图那条路做过 6 路并发，道具图片还是无上限地 fire-and-forget ——
+    /// 把闸门放这里，所有走缩略图的分类（背景图 / 道具图片 / 以后新加的图集）共享同一个上限，
+    /// 也不必每个分类各写一份并发代码。
+    /// </summary>
+    private static readonly SemaphoreSlim ThumbnailLoadGate = new(6);
+
+    public static FrameworkElement CreateThumbnail(
+        string? thumbnailPath,
+        double width,
+        double height,
+        bool showAddIcon,
+        int decodePixelWidth = 0)
     {
         var grid = new Grid
         {
@@ -57,7 +72,7 @@ internal static class ThumbnailFactory
         }
         else
         {
-            _ = LoadThumbnailFromFileAsync(image, thumbnailPath);
+            _ = LoadThumbnailFromFileAsync(image, thumbnailPath, decodePixelWidth);
         }
 
         grid.Children.Add(image);
@@ -74,7 +89,16 @@ internal static class ThumbnailFactory
     /// </summary>
     public static async Task LoadThumbnailFromFileAsync(Image image, string thumbnailPath, int decodePixelWidth = 0)
     {
-        if (decodePixelWidth > 0)
+        // 看大图（decode 0）不排队：一次只有一张，别让 6 个缩略图把它堵在后面。
+        if (decodePixelWidth <= 0)
+        {
+            await SetImageSourceAsync(image, thumbnailPath, 0);
+            return;
+        }
+
+        // 缩略图共用 6 路闸门：分类里图再多，也不会一次把 CPU / IO 全占满。
+        await ThumbnailLoadGate.WaitAsync();
+        try
         {
             var cachePath = TryGetThumbnailCachePath(thumbnailPath);
             if (cachePath is not null)
@@ -86,9 +110,13 @@ internal static class ThumbnailFactory
                     return;
                 }
             }
-        }
 
-        await SetImageSourceAsync(image, thumbnailPath, decodePixelWidth);
+            await SetImageSourceAsync(image, thumbnailPath, decodePixelWidth);
+        }
+        finally
+        {
+            ThumbnailLoadGate.Release();
+        }
     }
 
     private static async Task SetImageSourceAsync(Image image, string path, int decodePixelWidth)

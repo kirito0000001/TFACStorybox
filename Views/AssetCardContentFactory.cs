@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using GalExcleTools.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -12,7 +12,8 @@ internal static class AssetCardContentFactory
         string imagePath,
         double thumbnailWidth,
         double thumbnailHeight,
-        bool tagWithPath = false)
+        bool tagWithPath = false,
+        int decodePixelWidth = 0)
     {
         var panel = new StackPanel
         {
@@ -20,7 +21,12 @@ internal static class AssetCardContentFactory
             Tag = tagWithPath ? imagePath : null
         };
 
-        panel.Children.Add(ThumbnailFactory.CreateThumbnail(imagePath, thumbnailWidth, thumbnailHeight, showAddIcon: false));
+        panel.Children.Add(ThumbnailFactory.CreateThumbnail(
+            imagePath,
+            thumbnailWidth,
+            thumbnailHeight,
+            showAddIcon: false,
+            decodePixelWidth: decodePixelWidth));
         panel.Children.Add(new TextBlock
         {
             Text = Path.GetFileNameWithoutExtension(imagePath),

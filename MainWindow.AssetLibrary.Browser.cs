@@ -451,54 +451,22 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 道具图片铺进浏览器：和背景图**同一批方法** —— 点击看图、右键改备注/替换/删除
-    /// 都按"文件自己所在目录"找分类（Editing.cs 的注释写明了），所以不需要另写一套。
-    /// 卡片用带图卡 190×220（道具图通常不是宽幅，用背景图那个 16:9 会显得很扁）。
+    /// 道具图片铺进浏览器：和背景图**共用同一套填充逻辑**（FillImageSetBrowser）——
+    /// 列表、点击看图、右键四项、移动素材、缩略图回填都走同一份代码，
+    /// 这里只声明"目录 + 卡片长什么样 + 排序怎么落地"三处差异。
     /// </summary>
-    private async Task FillAssetBrowserWithPropImagesAsync(Controls.AssetBrowser browser, AssetLibraryInfo assetLibrary)
+    private Task FillAssetBrowserWithPropImagesAsync(Controls.AssetBrowser browser, AssetLibraryInfo assetLibrary)
     {
         var folderPath = GetPropImageFolderPath(assetLibrary);
-        var orderedPaths = ImageSetService.GetFilePaths(folderPath);
-        // 这行日志原来在旧网格的填充方法里（已退休），挪过来免得用户熟悉的日志消失。
-        AppendLog(LogKind.Info, $"已加载道具图片：{orderedPaths.Count} 个文件。");
-        SetAssetLibraryPath(folderPath);
-        SetAssetLibraryUpEnabled(true);
-        browser.SetCardsVisible(true);
-        // 「移动素材」的两个零件：取道具图片列表 + 只重排编号（无 CSV 同步）。
-        ConfigureMoveAsset(
-            () => ImageSetService.GetFilePaths(GetPropImageFolderPath(assetLibrary)).Cast<object>().ToList(),
-            items => ApplyPropImageOrderAsync(items.Cast<string>().ToList()));
-
-        var cards = new List<object>();
-        foreach (var path in orderedPaths)
-        {
-            var card = CardShell.CreateImageCard(
-                path,
-                AssetCardContentFactory.CreateImageAssetCardContent(path, 148, 148));
-            card.Click += async (_, _) =>
-            {
-                // 移动模式下：点哪张就放到哪张后面（和背景图同一套交互）。
-                if (await TryCompleteMoveBackgroundImageAsync(path))
-                {
-                    return;
-                }
-
-                PlaySelectionSound();
-                ShowBackgroundImageViewerPage(path);
-            };
-            card.PointerMoved += Card_PointerMoved;
-            card.ContextRequested += Card_ContextRequested;
-            card.RightTapped += Card_RightTapped;
-            card.ContextFlyout = GridViewItemFactory.CreateMenu(
-                GridViewItemFactory.CreateMenuItem("设置备注", async (_, _) => await SetBackgroundImageRemarkAsync(path)),
-                GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(path, card)),
-                GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceBackgroundImageAsync(path)),
-                GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteBackgroundImageAsync(path)));
-            Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(card, System.IO.Path.GetFileNameWithoutExtension(path));
-            cards.Add(card);
-        }
-
-        browser.SetCards(cards);
+        FillImageSetBrowser(
+            browser,
+            folderPath,
+            "道具图片",
+            BuildPropImageCards,
+            // 「移动素材」的两个零件：取道具图片列表 + 只重排编号（无 CSV 同步）。
+            moveItemProvider: () => ImageSetService.GetFilePaths(GetPropImageFolderPath(assetLibrary)).Cast<object>().ToList(),
+            moveOrderApplier: items => ApplyPropImageOrderAsync(items.Cast<string>().ToList()));
+        return Task.CompletedTask;
     }
 
     /// <summary>
