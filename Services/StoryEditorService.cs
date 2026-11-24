@@ -149,6 +149,33 @@ internal sealed class StoryEditorService
         return sections[currentRowIndex - 1] == sections[currentRowIndex];
     }
 
+    /// <summary>
+    /// 「从当前句拆分新小节」的**完整规则**：加小节边界 → 算出新小节号 → Choice 函数名跟着迁移。
+    ///
+    /// 顺序不能换：迁移是按"当前行所在小节"算目标前缀的，先迁移再拆会让所有 Choice 少一格。
+    /// 这一串原来写在窗口分部里，拆成 Service 之后调用方只有一条路，漏掉迁移那个坑就没了。
+    /// </summary>
+    public StorySectionSplitResult SplitSectionAtCurrentWithMigration(
+        StoryDocument document,
+        int currentRowIndex,
+        string? chapterCode,
+        string? projectCode)
+    {
+        var currentSection = GetSectionAtRowIndex(document, currentRowIndex);
+        if (!CanSplitSectionAtCurrent(document.Rows, document.RowSections, currentRowIndex))
+        {
+            return new StorySectionSplitResult(false, currentSection, null);
+        }
+
+        SplitSectionAtCurrent(document.Rows, document.RowSections, currentRowIndex);
+        var newSection = GetSectionAtRowIndex(document, currentRowIndex);
+        var migration = StoryChoiceFunctionService.NormalizeChoiceFunctionPrefixes(
+            document,
+            chapterCode,
+            projectCode);
+        return new StorySectionSplitResult(true, newSection, migration.MigratedChoiceNotes);
+    }
+
     public bool SplitSectionAtCurrent(
         IList<StoryRow> rows,
         Dictionary<string, int> rowSections,
@@ -213,6 +240,99 @@ internal sealed class StoryEditorService
         int currentRowIndex)
     {
         return MergeSectionBoundary(rows, rowSections, currentRowIndex, mergeWithPrevious: false);
+    }
+
+    /// <summary>
+    /// 「向前合并小节」的完整规则：合并边界 → 保留「自定义跳转逻辑」标记 → Choice 函数名迁移。
+    ///
+    /// ⚠️ **这里修掉了一个真 bug**：原来窗口分部里写的是
+    /// <c>if (SynchronizeStorySectionState()) NormalizeStoryChoiceFunctionPrefixes(...)</c>，
+    /// 而合并之后剩下的小节号天然连续，`NormalizeContiguousSections` 判的又是
+    /// "归一后的序列和原序列不同" —— 于是它永远返回 false，迁移那一支**从来没执行过**。
+    /// 表现是合完小节，原来第 2 节起的 Choice 函数名还带着旧的小节号：
+    /// 「编辑选项」按钮认不出它，同步时 AllRoad 也会按错的小节生成跳转。
+    /// 现在改成合并成功就迁移（迁移自己会跳过已经正确的名字，不会白改）。
+    /// </summary>
+    public StorySectionMergeResult MergeSectionWithPreviousWithMigration(
+        StoryDocument document,
+        int currentRowIndex,
+        string? chapterCode,
+        string? projectCode)
+    {
+        return MergeSectionWithMigration(document, currentRowIndex, mergeWithPrevious: true, chapterCode, projectCode);
+    }
+
+    /// <summary>「向后合并小节」的完整规则，见 <see cref="MergeSectionWithPreviousWithMigration"/>。</summary>
+    public StorySectionMergeResult MergeSectionWithNextWithMigration(
+        StoryDocument document,
+        int currentRowIndex,
+        string? chapterCode,
+        string? projectCode)
+    {
+        return MergeSectionWithMigration(document, currentRowIndex, mergeWithPrevious: false, chapterCode, projectCode);
+    }
+
+    private StorySectionMergeResult MergeSectionWithMigration(
+        StoryDocument document,
+        int currentRowIndex,
+        bool mergeWithPrevious,
+        string? chapterCode,
+        string? projectCode)
+    {
+        var currentSection = GetSectionAtRowIndex(document, currentRowIndex);
+        var canMerge = mergeWithPrevious
+            ? CanMergeSectionWithPrevious(document.Rows, document.RowSections, currentRowIndex)
+            : CanMergeSectionWithNext(document.Rows, document.RowSections, currentRowIndex);
+        if (!canMerge)
+        {
+            return new StorySectionMergeResult(false, currentSection, null, false);
+        }
+
+        // 合并后留下的是**前面**那一节的号（边界之后整体 -1）。
+        var precedingSection = mergeWithPrevious ? currentSection - 1 : currentSection;
+        var followingSection = mergeWithPrevious ? currentSection : currentSection + 1;
+        // 「自定义跳转逻辑」标记存的是小节第一行的 StableId；两节里只要有一节标着，
+        // 合并后就继续标着 —— 否则合并会把手工维护的 AllRoad 变成"下次同步自动重建"，而且不报错。
+        var keepCustomBranchLogic =
+            StoryBranchService.IsCustomBranchSection(document, precedingSection) ||
+            StoryBranchService.IsCustomBranchSection(document, followingSection);
+
+        var merged = mergeWithPrevious
+            ? MergeSectionWithPrevious(document.Rows, document.RowSections, currentRowIndex)
+            : MergeSectionWithNext(document.Rows, document.RowSections, currentRowIndex);
+        if (!merged)
+        {
+            return new StorySectionMergeResult(false, currentSection, null, false);
+        }
+
+        if (keepCustomBranchLogic)
+        {
+            StoryBranchService.SetCustomBranchSection(document, precedingSection, true);
+        }
+
+        NormalizeContiguousSections(document.Rows, document.RowSections);
+        var migration = StoryChoiceFunctionService.NormalizeChoiceFunctionPrefixes(
+            document,
+            chapterCode,
+            projectCode);
+        return new StorySectionMergeResult(
+            true,
+            precedingSection,
+            migration.MigratedChoiceNotes,
+            keepCustomBranchLogic);
+    }
+
+    private static int GetSectionAtRowIndex(StoryDocument document, int rowIndex)
+    {
+        if (rowIndex < 0 || rowIndex >= document.Rows.Count)
+        {
+            return 1;
+        }
+
+        var rowName = document.Rows[rowIndex].Get("Name");
+        return document.RowSections.TryGetValue(rowName, out var section)
+            ? Math.Max(1, section)
+            : 1;
     }
 
     private bool MergeSectionBoundary(
@@ -317,3 +437,19 @@ internal sealed class StoryEditorService
         return new StoryRowsEditResult(nextIndex, true, removedChoiceValues);
     }
 }
+
+/// <summary>拆分小节的结果：<paramref name="Section"/> 是当前句现在所在的新小节号。</summary>
+internal sealed record StorySectionSplitResult(
+    bool Applied,
+    int Section,
+    StoryChoiceNoteState? MigratedChoiceNotes);
+
+/// <summary>
+/// 合并小节的结果：<paramref name="KeptSection"/> 是合并后留下的那一节，
+/// <paramref name="CustomBranchPreserved"/> 表示「自定义跳转逻辑」标记被带到了合并后的那一节。
+/// </summary>
+internal sealed record StorySectionMergeResult(
+    bool Applied,
+    int KeptSection,
+    StoryChoiceNoteState? MigratedChoiceNotes,
+    bool CustomBranchPreserved);

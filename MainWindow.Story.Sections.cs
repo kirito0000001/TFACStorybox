@@ -90,6 +90,14 @@ namespace GalExcleTools
             }
         }
 
+        /// <summary>
+        /// 从当前句拆出一个新小节。
+        ///
+        /// 这里只做"窗口该做的事"：存当前句、问一句能不能拆、进撤销栈、刷界面、报结果。
+        /// 真正那一串规则（加边界 → Choice 函数名跟着迁移）在
+        /// <see cref="StoryEditorService.SplitSectionAtCurrentWithMigration"/>，
+        /// 顺序错不了 —— 迁移必须排在拆完之后（它按"当前行所在小节"算目标前缀）。
+        /// </summary>
         private void AddStorySection()
         {
             if (!CanEditStoryData() || _currentStoryDocumentPath is null || _storyRows.Count == 0)
@@ -105,18 +113,27 @@ namespace GalExcleTools
             }
 
             CaptureStoryUndoState("从当前句拆分新小节");
-            _storyEditorService.SplitSectionAtCurrent(_storyRows, _storyRowSections, _currentStoryRowIndex);
-            var nextSection = GetCurrentStorySection();
+            var result = _storyEditorService.SplitSectionAtCurrentWithMigration(
+                _storyEditorViewModel.Document,
+                _currentStoryRowIndex,
+                _currentStoryChapter?.Code,
+                _currentProject?.Code);
+            if (!result.Applied)
+            {
+                _storyEditorViewModel.UndoService.CancelPending();
+                ShowStoryStatus(InfoBarSeverity.Warning, "无法拆分小节", "小节边界和刚才看到的不一样了，请再看一眼当前句所在的小节。");
+                return;
+            }
+
             EnsureStorySectionOptions(_storyRowSections.Values.DefaultIfEmpty(1).Max());
-            SelectStorySection(nextSection);
+            SelectStorySection(result.Section);
             // （这里原来还要重算小节那边的「自定义跳转逻辑」开关，2026-10-15 随那个开关一起删了。）
-            NormalizeStoryChoiceFunctionPrefixes(out var migratedChoiceNotes);
-            QueueCurrentStoryDocumentSave(choiceNotes: migratedChoiceNotes);
+            QueueCurrentStoryDocumentSave(choiceNotes: result.MigratedChoiceNotes);
             UpdateStoryRowIndexInput();
             UpdateStoryEditorHeader();
             UpdateStoryToolbarCurrentInfo();
             _storyEditorViewModel.RefreshCommandStates();
-            ShowStoryStatus(InfoBarSeverity.Success, "已拆分小节", $"当前句现在是{StorySectionDisplay.FormatName(nextSection)}的第一句。");
+            ShowStoryStatus(InfoBarSeverity.Success, "已拆分小节", $"当前句现在是{StorySectionDisplay.FormatName(result.Section)}的第一句。");
         }
 
         private void MergePreviousStorySection()
@@ -135,14 +152,10 @@ namespace GalExcleTools
         /// 和「创建新小节」是**互为逆操作**的一对，所以这条链照着它抄：
         /// 拆分是"在当前句这里**加**一条小节边界"，合并是"**去掉**一条小节边界"。
         ///
-        /// 【两条容易漏掉的连带影响】
-        /// 1. 小节号变了 → 嵌在小节号里的 Choice 函数名（<c>WHK-M6-06-Choice3</c>）
-        ///    必须跟着迁移，不然那些选项会指到别的小节上。拆分走的是同一个迁移函数。
-        /// 2. 「自定义跳转逻辑」（这一节保留手工 AllRoad）的标记：两节里**只要有一节标着**，
-        ///    合并后那一节就继续标着 —— 否则合并会把手工写的那套 AllRoad
-        ///    变成"下次同步自动重建"，而且这一步不会有任何报错。
-        ///    注意这个标记现在只在**选项管理器**里能改（小节那边的开关 2026-10-15 封存了），
-        ///    但这里的行为必须留着：旧文档里可能就带着标记。
+        /// 那两条连带影响（Choice 函数名迁移、「自定义跳转逻辑」标记跟随）现在都在
+        /// <see cref="StoryEditorService.MergeSectionWithPreviousWithMigration"/> /
+        /// <see cref="StoryEditorService.MergeSectionWithNextWithMigration"/> 里，
+        /// 这里只剩撤销栈、界面刷新和提示文案。
         ///
         /// 行一条都不动，所以小节锚点（选项目标 / 自定义标记存的都是行 StableId）不受影响。
         /// </summary>
@@ -172,15 +185,20 @@ namespace GalExcleTools
             // 前后两节：合并后留下的是前面那一节的号（小节号整体往前收一位）。
             var precedingSection = mergeWithPrevious ? currentSection - 1 : currentSection;
             var followingSection = mergeWithPrevious ? currentSection : currentSection + 1;
-            var keepCustomBranchLogic =
-                StoryBranchService.IsCustomBranchSection(_storyEditorViewModel.Document, precedingSection) ||
-                StoryBranchService.IsCustomBranchSection(_storyEditorViewModel.Document, followingSection);
 
             CaptureStoryUndoState(mergeWithPrevious ? "向前合并小节" : "向后合并小节");
-            var merged = mergeWithPrevious
-                ? _storyEditorService.MergeSectionWithPrevious(_storyRows, _storyRowSections, _currentStoryRowIndex)
-                : _storyEditorService.MergeSectionWithNext(_storyRows, _storyRowSections, _currentStoryRowIndex);
-            if (!merged)
+            var result = mergeWithPrevious
+                ? _storyEditorService.MergeSectionWithPreviousWithMigration(
+                    _storyEditorViewModel.Document,
+                    _currentStoryRowIndex,
+                    _currentStoryChapter?.Code,
+                    _currentProject?.Code)
+                : _storyEditorService.MergeSectionWithNextWithMigration(
+                    _storyEditorViewModel.Document,
+                    _currentStoryRowIndex,
+                    _currentStoryChapter?.Code,
+                    _currentProject?.Code);
+            if (!result.Applied)
             {
                 // 正常走不到（能不能合并在上面刚问过）。真走到这儿：把这次没提交的撤销事务撤掉，
                 // 免得它挂在 UndoService 里，把下一次操作的快照顶掉。
@@ -189,21 +207,9 @@ namespace GalExcleTools
                 return;
             }
 
-            if (keepCustomBranchLogic)
-            {
-                StoryBranchService.SetCustomBranchSection(_storyEditorViewModel.Document, precedingSection, true);
-            }
-
-            // 小节号变了 → Choice 函数名要跟着迁移（和打开章节、拆分小节是同一套）。
-            StoryChoiceNoteState? migratedChoiceNotes = null;
-            if (SynchronizeStorySectionState())
-            {
-                NormalizeStoryChoiceFunctionPrefixes(out migratedChoiceNotes);
-            }
-
             EnsureStorySectionOptions(_storyRowSections.Values.DefaultIfEmpty(1).Max());
-            SelectStorySection(precedingSection);
-            QueueCurrentStoryDocumentSave(choiceNotes: migratedChoiceNotes);
+            SelectStorySection(result.KeptSection);
+            QueueCurrentStoryDocumentSave(choiceNotes: result.MigratedChoiceNotes);
             UpdateStoryRowIndexInput();
             UpdateStoryEditorHeader();
             UpdateStoryToolbarCurrentInfo();

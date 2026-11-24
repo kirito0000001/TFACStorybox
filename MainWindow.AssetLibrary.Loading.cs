@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -336,19 +336,6 @@ namespace GalExcleTools
                 ? []
                 : StoryFunctionService.ReadFunctions(_currentStoryAssetLibrary, _jsonOptions);
             return StoryFunctionService.BuildSuggestedChoiceIndicator(prefix, functions);
-        }
-
-        private static string RemoveProjectCodePrefix(string chapterCode, string? projectCode)
-        {
-            if (string.IsNullOrWhiteSpace(projectCode))
-            {
-                return chapterCode.Trim();
-            }
-
-            var prefix = $"{projectCode}-";
-            return chapterCode.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-                ? chapterCode[prefix.Length..]
-                : chapterCode.Trim();
         }
 
         // LoadCharacterFiltersAsync 与 LoadCharacterFilters 已删：旧滤镜网格的填充与同步包装。
