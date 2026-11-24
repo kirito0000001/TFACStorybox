@@ -251,7 +251,9 @@ namespace GalExcleTools
             try
             {
                 AssetLibraryPortraitPreviewEnabledCheckBox.IsChecked = assetLibrary.IsPortraitPreviewEnabled;
-                UpdateAssetLibraryDiskUsage(assetLibrary);
+                // 占用统计要递归扫整个素材库（G: 盘上能到秒级），不能放在打开页面时同步跑。
+                // 改成用户打开「素材库设置」Flyout 时后台统计。
+                AssetLibraryDiskUsageText.Text = "当前占用：打开设置后统计";
             }
             finally
             {
@@ -259,9 +261,30 @@ namespace GalExcleTools
             }
         }
 
-        private void UpdateAssetLibraryDiskUsage(AssetLibraryInfo assetLibrary)
+        private async void AssetLibraryMetadataFlyout_Opened(object? sender, object e)
         {
-            AssetLibraryDiskUsageText.Text = $"当前占用：{FormatFileSize(CountDirectoryBytes(assetLibrary.Path))}";
+            if (_currentAssetLibrary is null)
+            {
+                return;
+            }
+
+            var assetLibrary = _currentAssetLibrary;
+            AssetLibraryDiskUsageText.Text = "当前占用：统计中…";
+            var watch = Stopwatch.StartNew();
+            try
+            {
+                var bytes = await Task.Run(() => CountDirectoryBytes(assetLibrary.Path));
+                if (ReferenceEquals(_currentAssetLibrary, assetLibrary))
+                {
+                    AssetLibraryDiskUsageText.Text = $"当前占用：{FormatFileSize(bytes)}";
+                    AppendLog(LogKind.Info, $"[性能] 素材库占用统计：{watch.ElapsedMilliseconds} ms（{assetLibrary.Name}）");
+                }
+            }
+            catch (Exception error)
+            {
+                AssetLibraryDiskUsageText.Text = "当前占用：统计失败";
+                AppendLog(LogKind.Warning, "统计素材库占用失败。", error);
+            }
         }
 
         /// <summary>

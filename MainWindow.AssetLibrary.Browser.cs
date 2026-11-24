@@ -145,6 +145,7 @@ public sealed partial class MainWindow
             return;
         }
 
+        var openWatch = Stopwatch.StartNew();
         // 新进一个分类：从顶部开始；回放上一层（从查看器/详情返回）时保留原位。
         if (!_suppressAssetLayerPush)
         {
@@ -214,6 +215,8 @@ public sealed partial class MainWindow
         {
             PlayLayerSlide(AssetBrowserHost, forward: true);
         }
+
+        AppendLog(LogKind.Info, $"[性能] 进入分类 {key}：{openWatch.ElapsedMilliseconds} ms");
     }
 
     /// <summary>
@@ -412,7 +415,9 @@ public sealed partial class MainWindow
         // 函数只管自己的 JSON：**不扫剧情章节、不自动收录、不后台刷新** ——
         // 进入/退出分类不应该有任何跨章节 IO（2026-11-24 用户反馈卡顿与返回被盖）。
         // 契约见 OpenAssetCategoryAsync 的注释。
+        var readWatch = Stopwatch.StartNew();
         var functions = StoryFunctionService.ReadFunctions(assetLibrary, _jsonOptions);
+        var readMilliseconds = readWatch.ElapsedMilliseconds;
         ConfigureMoveAsset(
             () => StoryFunctionService.ReadFunctions(assetLibrary, _jsonOptions)
                 .Select(function => (object)new FunctionMoveItem(function.Id, function.Name))
@@ -420,6 +425,7 @@ public sealed partial class MainWindow
             items => ApplyFunctionOrderAsync(
                 items.Cast<FunctionMoveItem>().Select(item => item.Id).ToList()));
 
+        var cardWatch = Stopwatch.StartNew();
         var cards = new List<object>();
         for (var index = 0; index < functions.Count; index++)
         {
@@ -427,7 +433,10 @@ public sealed partial class MainWindow
         }
 
         cards.Add(CreateAddFunctionCard());
+        var cardMilliseconds = cardWatch.ElapsedMilliseconds;
+        var setCardsWatch = Stopwatch.StartNew();
         browser.SetCards(cards);
+        AppendLog(LogKind.Info, $"[性能] 函数分类：读 JSON {readMilliseconds} ms / 建卡 {cardMilliseconds} ms / SetCards {setCardsWatch.ElapsedMilliseconds} ms（{functions.Count} 个）");
 
         AppendLog(LogKind.Info, $"已加载函数卡：{functions.Count} 个。");
     }
@@ -593,7 +602,12 @@ public sealed partial class MainWindow
         SetAssetLibraryPath(assetLibrary.Path);
         AssetBrowserHost.SetCardsVisible(true);
         SetAssetLibraryUpEnabled(false);
-        AssetBrowserHost.SetCards(BuildAssetCategoryCards(assetLibrary), preserveScroll: false);
+        var buildWatch = Stopwatch.StartNew();
+        var categoryCards = BuildAssetCategoryCards(assetLibrary);
+        var buildMilliseconds = buildWatch.ElapsedMilliseconds;
+        var setCardsWatch = Stopwatch.StartNew();
+        AssetBrowserHost.SetCards(categoryCards, preserveScroll: false);
+        AppendLog(LogKind.Info, $"[性能] 分类卡：构建 {buildMilliseconds} ms / SetCards {setCardsWatch.ElapsedMilliseconds} ms（{categoryCards.Count} 张）");
         // 回到分类层：只翻层标志，**不清 key**（清了会让功能路径的重铺变成 no-op）。
         _isAssetCategoryLayerOpen = true;
         UpdateAssetLibraryImportAvailability();
@@ -848,6 +862,7 @@ public sealed partial class MainWindow
             return;
         }
 
+        var replayWatch = Stopwatch.StartNew();
         _suppressAssetLayerPush = true;
         try
         {
@@ -936,6 +951,7 @@ public sealed partial class MainWindow
                 _ => (FrameworkElement)AssetBrowserHost,
             },
             forward: false);
+        AppendLog(LogKind.Info, $"[性能] 回放层 {entry.Kind}：{replayWatch.ElapsedMilliseconds} ms");
     }
 
     private void ReturnToAssetCategoryLayer()

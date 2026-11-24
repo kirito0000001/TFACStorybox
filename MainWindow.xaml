@@ -1136,7 +1136,7 @@
                                     现在收进弹窗：小预览开关 + 磁盘占用 + 说明。
                                     x:Name 保持不变，处理代码一行都不用改。
                                 -->
-                                <Flyout Placement="BottomEdgeAlignedRight">
+                                <Flyout x:Name="AssetLibraryMetadataFlyout" Placement="BottomEdgeAlignedRight" Opened="AssetLibraryMetadataFlyout_Opened">
                                     <StackPanel Spacing="12" MaxWidth="420">
                                         <TextBlock Text="素材库设置" Style="{StaticResource SectionTitleStyle}" />
                                         <CheckBox
