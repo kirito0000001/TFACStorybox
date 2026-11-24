@@ -636,7 +636,10 @@ public sealed partial class MainWindow
         LayerBrowse,
 
         /// <summary>BGM 详情：和角色详情同级的"层"，盖在卡片区上。</summary>
-        AudioDetail
+        AudioDetail,
+
+        /// <summary>背景图/道具图片查看：和角色详情同级的"层"，不再切整页（2026-11-24）。</summary>
+        BackgroundDetail
     }
 
     private sealed record AssetLibraryLayerEntry(
@@ -645,7 +648,8 @@ public sealed partial class MainWindow
         CharacterInfo? Character = null,
         CharacterLayerKind? LayerKind = null,
         string? AudioPath = null,
-        AudioAssetKind? AudioKind = null);
+        AudioAssetKind? AudioKind = null,
+        string? ImagePath = null);
 
     private readonly List<AssetLibraryLayerEntry> _assetLayerStack = [];
 
@@ -654,10 +658,17 @@ public sealed partial class MainWindow
 
     private bool CanPopAssetLayer => _assetLayerStack.Count > 1;
 
-    private void PushAssetLayerEntry(AssetLibraryLayerEntry entry)
+    private void PushAssetLayerEntry(AssetLibraryLayerEntry entry, bool replaceSameKind = false)
     {
         if (_suppressAssetLayerPush)
         {
+            return;
+        }
+
+        // 同一个查看器里前后翻图不该把栈越压越深：栈顶已经是同类层时**替换**它（2026-11-24）。
+        if (replaceSameKind && _assetLayerStack.Count > 0 && _assetLayerStack[^1].Kind == entry.Kind)
+        {
+            _assetLayerStack[^1] = entry;
             return;
         }
 
@@ -712,6 +723,15 @@ public sealed partial class MainWindow
                 BgmDetailPage.Visibility = Visibility.Collapsed;
             }
 
+            // 图片查看也是"层"：回到别的层时必须把它收起来，否则它会一直盖在最上面。
+            if (entry.Kind != AssetLibraryLayerKind.BackgroundDetail)
+            {
+                BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
+                _viewingBackgroundImagePath = null;
+                _viewingCharacterLayer = null;
+                _isViewingCharacterComposite = false;
+            }
+
             switch (entry.Kind)
             {
                 case AssetLibraryLayerKind.Categories:
@@ -733,6 +753,10 @@ public sealed partial class MainWindow
                 case AssetLibraryLayerKind.LayerBrowse when entry.LayerKind is { } layer:
                     OpenCharacterLayerBrowse(layer);
                     break;
+
+                case AssetLibraryLayerKind.BackgroundDetail when entry.ImagePath is { } imagePath:
+                    ShowBackgroundImageViewerPage(imagePath);
+                    break;
             }
         }
         finally
@@ -746,6 +770,7 @@ public sealed partial class MainWindow
             {
                 AssetLibraryLayerKind.CharacterDetail => CharacterDetailPage,
                 AssetLibraryLayerKind.AudioDetail => BgmDetailPage,
+                AssetLibraryLayerKind.BackgroundDetail => (FrameworkElement)BackgroundImageViewerPage,
                 _ => (FrameworkElement)AssetBrowserHost,
             },
             forward: false);

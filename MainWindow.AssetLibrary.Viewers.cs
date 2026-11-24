@@ -58,20 +58,35 @@ namespace GalExcleTools
             ClearBackgroundImageViewerLayerImages();
             _ = ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, imagePath);
 
-            WorkbenchPage.Visibility = Visibility.Collapsed;
-            ProjectDetailPage.Visibility = Visibility.Collapsed;
-            StoryEditorPage.Visibility = Visibility.Collapsed;
-            AssetLibraryPage.Visibility = Visibility.Collapsed;
-            AssetLibraryDetailPage.Visibility = Visibility.Collapsed;
-            CharacterDetailPage.Visibility = Visibility.Collapsed;
-            BackgroundImageViewerPage.Visibility = Visibility.Visible;
-            ProjectTextToolPage.Visibility = Visibility.Collapsed;
-            CreateProjectPage.Visibility = Visibility.Collapsed;
-            CreateAssetLibraryPage.Visibility = Visibility.Collapsed;
-            SyncPanel.Visibility = Visibility.Collapsed;
-            SettingsPage.Visibility = Visibility.Collapsed;
+            // 不换页：查看器和角色详情同一种「层」，盖在卡片区上，顶部路径栏与设置始终在。
+            ShowBackgroundImageViewerLayer();
+            SetAssetLibraryPath(Path.GetDirectoryName(imagePath) ?? _currentAssetLibraryPath);
+            SetAssetLibraryUpEnabled(true);
+
+            // 入返回栈：关闭时弹栈回背景图/道具图片网格，并记住是哪一张（用来滚回可见位置）。
+            // 前后翻图不重复压栈，只把栈顶那条换成新的。
+            PushAssetLayerEntry(
+                new AssetLibraryLayerEntry(
+                    AssetLibraryLayerKind.BackgroundDetail,
+                    CategoryKey: _currentAssetCategoryKey,
+                    ImagePath: imagePath),
+                replaceSameKind: true);
+
+            UpdateBackgroundImageViewerNavigation();
             BackgroundImageViewerPage.Focus(FocusState.Programmatic);
-            AppendLog(LogKind.User, $"打开背景图查看：{Path.GetFileName(imagePath)}");
+            AppendLog(LogKind.User, $"打开图片查看：{Path.GetFileName(imagePath)}");
+        }
+
+        /// <summary>
+        /// 把查看器盖到卡片区上（不切整页）。立绘的单层/合成查看也走这里 ——
+        /// 三条入口共用同一块画布，行为保持一致（2026-11-24）。
+        /// </summary>
+        private void ShowBackgroundImageViewerLayer()
+        {
+            AssetBrowserHost?.SetCardsVisible(false);
+            CharacterDetailPage.Visibility = Visibility.Collapsed;
+            BgmDetailPage.Visibility = Visibility.Collapsed;
+            BackgroundImageViewerPage.Visibility = Visibility.Visible;
         }
 
         private void ShowCharacterLayerViewerPage(string layerPath, CharacterLayerKind layerKind)
@@ -92,19 +107,8 @@ namespace GalExcleTools
             _ = ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, layerPath);
             _ = UpdateCharacterLayerPreviewAsync();
 
-            WorkbenchPage.Visibility = Visibility.Collapsed;
-            ProjectDetailPage.Visibility = Visibility.Collapsed;
-            StoryEditorPage.Visibility = Visibility.Collapsed;
-            AssetLibraryPage.Visibility = Visibility.Collapsed;
-            AssetLibraryDetailPage.Visibility = Visibility.Collapsed;
-            CharacterDetailPage.Visibility = Visibility.Collapsed;
-            BackgroundImageViewerPage.Visibility = Visibility.Visible;
-            BgmDetailPage.Visibility = Visibility.Collapsed;
-            ProjectTextToolPage.Visibility = Visibility.Collapsed;
-            CreateProjectPage.Visibility = Visibility.Collapsed;
-            CreateAssetLibraryPage.Visibility = Visibility.Collapsed;
-            SyncPanel.Visibility = Visibility.Collapsed;
-            SettingsPage.Visibility = Visibility.Collapsed;
+            ShowBackgroundImageViewerLayer();
+            UpdateBackgroundImageViewerNavigation();
             BackgroundImageViewerPage.Focus(FocusState.Programmatic);
             AppendLog(LogKind.User, $"打开{GetCharacterLayerDisplayName(layerKind)}查看：{Path.GetFileName(layerPath)}");
         }
@@ -130,19 +134,8 @@ namespace GalExcleTools
             ResetBackgroundImageViewerTransform();
             await LoadCharacterCompositeViewerImagesAsync();
 
-            WorkbenchPage.Visibility = Visibility.Collapsed;
-            ProjectDetailPage.Visibility = Visibility.Collapsed;
-            StoryEditorPage.Visibility = Visibility.Collapsed;
-            AssetLibraryPage.Visibility = Visibility.Collapsed;
-            AssetLibraryDetailPage.Visibility = Visibility.Collapsed;
-            CharacterDetailPage.Visibility = Visibility.Collapsed;
-            BackgroundImageViewerPage.Visibility = Visibility.Visible;
-            BgmDetailPage.Visibility = Visibility.Collapsed;
-            ProjectTextToolPage.Visibility = Visibility.Collapsed;
-            CreateProjectPage.Visibility = Visibility.Collapsed;
-            CreateAssetLibraryPage.Visibility = Visibility.Collapsed;
-            SyncPanel.Visibility = Visibility.Collapsed;
-            SettingsPage.Visibility = Visibility.Collapsed;
+            ShowBackgroundImageViewerLayer();
+            UpdateBackgroundImageViewerNavigation();
             BackgroundImageViewerPage.Focus(FocusState.Programmatic);
             AppendLog(LogKind.User, $"打开组合立绘查看：{_currentCharacter.Name}");
         }
@@ -243,33 +236,71 @@ namespace GalExcleTools
             };
         }
 
-        private void CloseBackgroundImageViewerButton_Click(object sender, RoutedEventArgs e)
-        {
-            PlayNegativeSound();
-            CloseBackgroundImageViewer();
-        }
-
         private void CloseBackgroundImageViewer()
         {
+            _ = CloseBackgroundImageViewerAsync();
+        }
+
+        private async Task CloseBackgroundImageViewerAsync()
+        {
             _isPanningBackgroundImage = false;
-            var shouldReturnToCharacterDetail = (_viewingCharacterLayer is not null || _isViewingCharacterComposite) && _currentCharacter is not null;
+            var shouldReturnToCharacterDetail =
+                (_viewingCharacterLayer is not null || _isViewingCharacterComposite) && _currentCharacter is not null;
+            var lastImagePath = _viewingBackgroundImagePath;
             _viewingBackgroundImagePath = null;
             _viewingCharacterLayer = null;
             _isViewingCharacterComposite = false;
             BackgroundImageViewerImage.Source = null;
             ClearBackgroundImageViewerLayerImages();
             ResetBackgroundImageViewerTransform();
+            BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
 
             if (shouldReturnToCharacterDetail)
             {
-                BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
+                // 立绘的单层/合成查看：回角色详情（这一层不进返回栈）。
                 CharacterDetailPage.Visibility = Visibility.Visible;
                 CharacterPreviewSurface.Focus(FocusState.Programmatic);
+                return;
+            }
+
+            // 背景图/道具图片：弹掉查看层，回到原来的网格（不是回分类卡列表）。
+            if (_assetLayerStack.Count > 0 && _assetLayerStack[^1].Kind == AssetLibraryLayerKind.BackgroundDetail)
+            {
+                await GoBackOneAssetLayerAsync();
             }
             else if (_currentAssetLibrary is not null)
             {
-                ShowAssetLibraryDetailPage(_currentAssetLibrary);
+                FillAssetBrowserWithCategories(_currentAssetLibrary);
             }
+
+            // 回到网格后把刚才那张滚回可见位置（重铺后顺序可能变，记路径比记像素偏移稳）。
+            if (!string.IsNullOrWhiteSpace(lastImagePath))
+            {
+                ScrollAssetBrowserCardIntoView(lastImagePath);
+            }
+        }
+
+        /// <summary>在素材网格里找到指定路径的卡片并滚到可见处（布局要等一帧，所以排队执行）。</summary>
+        private void ScrollAssetBrowserCardIntoView(string path)
+        {
+            if (AssetBrowserHost is null)
+            {
+                return;
+            }
+
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                foreach (var item in AssetBrowserHost.CardsHost.Items)
+                {
+                    if (item is FrameworkElement element &&
+                        element.Tag is string itemPath &&
+                        PathsEqual(itemPath, path))
+                    {
+                        AssetBrowserHost.CardsHost.ScrollIntoView(item);
+                        return;
+                    }
+                }
+            });
         }
 
         private void BackgroundImageViewerPage_KeyDown(object sender, KeyRoutedEventArgs e)
@@ -349,6 +380,80 @@ namespace GalExcleTools
             e.Handled = true;
         }
 
+        // ---------------- 底栏：上一张 / 下一张 / 缩放 ----------------
+
+        private void BackgroundImageViewerPreviousButton_Click(object sender, RoutedEventArgs e) => ShowAdjacentViewerImage(-1);
+
+        private void BackgroundImageViewerNextButton_Click(object sender, RoutedEventArgs e) => ShowAdjacentViewerImage(1);
+
+        private void BackgroundImageViewerZoomInButton_Click(object sender, RoutedEventArgs e) => ZoomBackgroundImageViewer(1.1);
+
+        private void BackgroundImageViewerZoomOutButton_Click(object sender, RoutedEventArgs e) => ZoomBackgroundImageViewer(1 / 1.1);
+
+        private void BackgroundImageViewerFitButton_Click(object sender, RoutedEventArgs e) => ResetBackgroundImageViewerTransform();
+
+        private void ZoomBackgroundImageViewer(double factor)
+        {
+            SetBackgroundImageViewerScale(_backgroundImageViewerScale * factor);
+        }
+
+        private void SetBackgroundImageViewerScale(double scale)
+        {
+            _backgroundImageViewerScale = Math.Clamp(scale, 0.1, 8);
+            var translateX = BackgroundImageViewerTransform.TranslateX;
+            var translateY = BackgroundImageViewerTransform.TranslateY;
+            ClampBackgroundImageTranslation(ref translateX, ref translateY);
+            BackgroundImageViewerTransform.ScaleX = _backgroundImageViewerScale;
+            BackgroundImageViewerTransform.ScaleY = _backgroundImageViewerScale;
+            BackgroundImageViewerTransform.TranslateX = translateX;
+            BackgroundImageViewerTransform.TranslateY = translateY;
+            UpdateBackgroundImageViewerZoomText();
+        }
+
+        private void UpdateBackgroundImageViewerZoomText()
+        {
+            BackgroundImageViewerZoomText.Text = $"{Math.Round(_backgroundImageViewerScale * 100)}%";
+        }
+
+        /// <summary>
+        /// 刷新底栏的"第 n / N 张"与上一张/下一张的可用状态。
+        /// 背景图/道具图片按**图自己所在目录**算；立绘单层按当前图层的列表算；合成查看没有相邻项。
+        /// </summary>
+        private void UpdateBackgroundImageViewerNavigation()
+        {
+            if (_isViewingCharacterComposite)
+            {
+                BackgroundImageViewerPositionText.Text = string.Empty;
+                BackgroundImageViewerPreviousButton.IsEnabled = false;
+                BackgroundImageViewerNextButton.IsEnabled = false;
+                return;
+            }
+
+            var (paths, index) = GetBackgroundImageViewerNavigationState();
+            BackgroundImageViewerPositionText.Text = index >= 0
+                ? $"第 {index + 1} / {paths.Count} 张"
+                : string.Empty;
+            BackgroundImageViewerPreviousButton.IsEnabled = index > 0;
+            BackgroundImageViewerNextButton.IsEnabled = index >= 0 && index < paths.Count - 1;
+        }
+
+        private (IReadOnlyList<string> Paths, int Index) GetBackgroundImageViewerNavigationState()
+        {
+            if (_viewingCharacterLayer is { } layer && _currentCharacter is not null)
+            {
+                var layerPaths = CharacterLayerAssetService.GetLayerPaths(_currentCharacter, layer.Kind);
+                return (layerPaths, layerPaths.FindIndex(path => PathsEqual(path, layer.Path)));
+            }
+
+            if (_viewingBackgroundImagePath is { } imagePath)
+            {
+                var imagePaths = ImageSetService.GetFilePaths(GetImageSetFolderOf(imagePath));
+                return (imagePaths, imagePaths.FindIndex(path => PathsEqual(path, imagePath)));
+            }
+
+            return ([], -1);
+        }
+
         private void BackgroundImageViewerCanvas_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
         {
             var point = e.GetCurrentPoint(BackgroundImageViewerCanvas);
@@ -372,6 +477,7 @@ namespace GalExcleTools
             BackgroundImageViewerTransform.ScaleY = _backgroundImageViewerScale;
             BackgroundImageViewerTransform.TranslateX = proposedTranslateX;
             BackgroundImageViewerTransform.TranslateY = proposedTranslateY;
+            UpdateBackgroundImageViewerZoomText();
             e.Handled = true;
         }
 
@@ -443,6 +549,7 @@ namespace GalExcleTools
             BackgroundImageViewerTransform.ScaleY = 1;
             BackgroundImageViewerTransform.TranslateX = 0;
             BackgroundImageViewerTransform.TranslateY = 0;
+            UpdateBackgroundImageViewerZoomText();
         }
 
         private void ClampBackgroundImageTranslation(ref double translateX, ref double translateY)

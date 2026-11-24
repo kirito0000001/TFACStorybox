@@ -1597,116 +1597,152 @@
                     </Grid>
 
 
+                    <!--
+                        图片查看：和角色详情同一种「层」——盖在卡片区上，共用顶部路径栏，
+                        不另开整页（用户 2026-11-24：按立绘的规范来）。
+                        左：画布；底：上一张/下一张 + 缩放 + 三项操作。
+                    -->
+                    <Grid
+                        x:Name="BackgroundImageViewerPage"
+                        Visibility="Collapsed"
+                        RowSpacing="10"
+                        KeyDown="BackgroundImageViewerPage_KeyDown">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock
+                            x:Name="BackgroundImageViewerTabTitleText"
+                            Style="{StaticResource SectionTitleStyle}"
+                            TextTrimming="CharacterEllipsis" />
+
+                        <Border Grid.Row="1" Style="{StaticResource PanelBorderStyle}">
+                            <Grid
+                                x:Name="BackgroundImageViewerCanvas"
+                                Background="Transparent"
+                                DoubleTapped="BackgroundImageViewerCanvas_DoubleTapped"
+                                RightTapped="BackgroundImageViewerPage_RightTapped"
+                                PointerWheelChanged="BackgroundImageViewerCanvas_PointerWheelChanged"
+                                PointerPressed="BackgroundImageViewerCanvas_PointerPressed"
+                                PointerMoved="BackgroundImageViewerCanvas_PointerMoved"
+                                PointerReleased="BackgroundImageViewerCanvas_PointerReleased"
+                                PointerCanceled="BackgroundImageViewerCanvas_PointerCanceled"
+                                PointerCaptureLost="BackgroundImageViewerCanvas_PointerCaptureLost">
+                                <Image
+                                    x:Name="BackgroundImageViewerImage"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Stretch="Uniform"
+                                    RenderTransformOrigin="0.5,0.5">
+                                    <Image.RenderTransform>
+                                        <CompositeTransform x:Name="BackgroundImageViewerTransform" />
+                                    </Image.RenderTransform>
+                                </Image>
+                                <Image
+                                    x:Name="BackgroundImageViewerFaceImage"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Stretch="Uniform"
+                                    RenderTransformOrigin="0.5,0.5"
+                                    Visibility="Collapsed" />
+                                <Image
+                                    x:Name="BackgroundImageViewerAdornImage"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Stretch="Uniform"
+                                    RenderTransformOrigin="0.5,0.5"
+                                    Visibility="Collapsed" />
+                                <Image
+                                    x:Name="BackgroundImageViewerVfxImage"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center"
+                                    Stretch="Uniform"
+                                    RenderTransformOrigin="0.5,0.5"
+                                    Visibility="Collapsed" />
+                            </Grid>
+                        </Border>
+
+                        <Border Grid.Row="2" Style="{StaticResource PanelBorderStyle}">
+                            <Grid Padding="10,6" ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <Button
+                                    x:Name="BackgroundImageViewerPreviousButton"
+                                    Grid.Column="0"
+                                    Content="上一张"
+                                    Click="BackgroundImageViewerPreviousButton_Click"
+                                    ToolTipService.ToolTip="上一张（←）" />
+                                <Button
+                                    x:Name="BackgroundImageViewerNextButton"
+                                    Grid.Column="1"
+                                    Content="下一张"
+                                    Click="BackgroundImageViewerNextButton_Click"
+                                    ToolTipService.ToolTip="下一张（→）" />
+                                <TextBlock
+                                    x:Name="BackgroundImageViewerPositionText"
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource SubtleTextStyle}" />
+
+                                <StackPanel
+                                    Grid.Column="4"
+                                    Orientation="Horizontal"
+                                    Spacing="6"
+                                    VerticalAlignment="Center">
+                                    <TextBlock Text="缩放" VerticalAlignment="Center" Style="{StaticResource SubtleTextStyle}" />
+                                    <Button
+                                        Content="&#x2212;"
+                                        Click="BackgroundImageViewerZoomOutButton_Click"
+                                        ToolTipService.ToolTip="缩小（也可滚轮）" />
+                                    <TextBlock
+                                        x:Name="BackgroundImageViewerZoomText"
+                                        MinWidth="44"
+                                        Text="100%"
+                                        TextAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource SubtleTextStyle}" />
+                                    <Button
+                                        Content="+"
+                                        Click="BackgroundImageViewerZoomInButton_Click"
+                                        ToolTipService.ToolTip="放大（也可滚轮）" />
+                                    <Button
+                                        Content="适应窗口"
+                                        Click="BackgroundImageViewerFitButton_Click"
+                                        ToolTipService.ToolTip="缩放到刚好放进窗口（双击画面同效）" />
+                                </StackPanel>
+
+                                <StackPanel
+                                    Grid.Column="5"
+                                    Orientation="Horizontal"
+                                    Spacing="8"
+                                    VerticalAlignment="Center">
+                                    <Button
+                                        x:Name="BackgroundImageViewerRemarkButton"
+                                        Content="设置备注"
+                                        Click="BackgroundImageViewerRemarkButton_Click" />
+                                    <Button
+                                        x:Name="BackgroundImageViewerReplaceButton"
+                                        Content="替换素材"
+                                        Click="BackgroundImageViewerReplaceButton_Click" />
+                                    <Button
+                                        x:Name="BackgroundImageViewerDeleteButton"
+                                        Content="删除"
+                                        Click="BackgroundImageViewerDeleteButton_Click" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
                     </Grid>
 
-                </Grid>
-
-                <Grid
-                    x:Name="BackgroundImageViewerPage"
-                    Visibility="Collapsed"
-                    RowSpacing="14"
-                    KeyDown="BackgroundImageViewerPage_KeyDown">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <Grid ColumnSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Button
-                            x:Name="BackgroundImageViewerCloseButton"
-                            Width="36"
-                            Height="36"
-                            Padding="0"
-                            Click="CloseBackgroundImageViewerButton_Click"
-                            ToolTipService.ToolTip="退出图片查看">
-                            <SymbolIcon Symbol="Back" />
-                        </Button>
-                        <ScrollViewer
-                            Grid.Column="1"
-                            HorizontalScrollBarVisibility="Auto"
-                            HorizontalScrollMode="Auto"
-                            VerticalScrollBarVisibility="Disabled"
-                            VerticalScrollMode="Disabled">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Border
-                                    Padding="14,8"
-                                    CornerRadius="6"
-                                    BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
-                                    BorderThickness="1"
-                                    Background="{ThemeResource AccentFillColorSecondaryBrush}">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <TextBlock Text="图片查看" />
-                                        <TextBlock x:Name="BackgroundImageViewerTabTitleText" />
-                                    </StackPanel>
-                                </Border>
-                            </StackPanel>
-                        </ScrollViewer>
                     </Grid>
-
-                    <Border Grid.Row="1" Style="{StaticResource PanelBorderStyle}">
-                        <Grid
-                            x:Name="BackgroundImageViewerCanvas"
-                            Background="Transparent"
-                            DoubleTapped="BackgroundImageViewerCanvas_DoubleTapped"
-                            RightTapped="BackgroundImageViewerPage_RightTapped"
-                            PointerWheelChanged="BackgroundImageViewerCanvas_PointerWheelChanged"
-                            PointerPressed="BackgroundImageViewerCanvas_PointerPressed"
-                            PointerMoved="BackgroundImageViewerCanvas_PointerMoved"
-                            PointerReleased="BackgroundImageViewerCanvas_PointerReleased"
-                            PointerCanceled="BackgroundImageViewerCanvas_PointerCanceled"
-                            PointerCaptureLost="BackgroundImageViewerCanvas_PointerCaptureLost">
-                            <Image
-                                x:Name="BackgroundImageViewerImage"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                Stretch="Uniform"
-                                RenderTransformOrigin="0.5,0.5">
-                                <Image.RenderTransform>
-                                    <CompositeTransform x:Name="BackgroundImageViewerTransform" />
-                                </Image.RenderTransform>
-                            </Image>
-                            <Image
-                                x:Name="BackgroundImageViewerFaceImage"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                Stretch="Uniform"
-                                RenderTransformOrigin="0.5,0.5"
-                                Visibility="Collapsed" />
-                            <Image
-                                x:Name="BackgroundImageViewerAdornImage"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                Stretch="Uniform"
-                                RenderTransformOrigin="0.5,0.5"
-                                Visibility="Collapsed" />
-                            <Image
-                                x:Name="BackgroundImageViewerVfxImage"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                Stretch="Uniform"
-                                RenderTransformOrigin="0.5,0.5"
-                                Visibility="Collapsed" />
-                        </Grid>
-                    </Border>
-
-                    <Border Grid.Row="2" Style="{StaticResource PanelBorderStyle}">
-                        <ScrollViewer
-                            HorizontalScrollBarVisibility="Auto"
-                            HorizontalScrollMode="Auto"
-                            VerticalScrollBarVisibility="Disabled"
-                            VerticalScrollMode="Disabled">
-                            <StackPanel Padding="12" Orientation="Horizontal" Spacing="10">
-                                <Button x:Name="BackgroundImageViewerRemarkButton" Content="设置备注" Click="BackgroundImageViewerRemarkButton_Click" />
-                                <Button x:Name="BackgroundImageViewerReplaceButton" Content="替换素材" Click="BackgroundImageViewerReplaceButton_Click" />
-                                <Button x:Name="BackgroundImageViewerDeleteButton" Content="删除" Click="BackgroundImageViewerDeleteButton_Click" />
-                            </StackPanel>
-                        </ScrollViewer>
-                    </Border>
                 </Grid>
 
                 <Grid x:Name="CreateAssetLibraryPage" Visibility="Collapsed" RowSpacing="18">
