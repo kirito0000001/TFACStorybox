@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using GalExcleTools.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 
 namespace GalExcleTools.Services;
@@ -157,8 +158,10 @@ internal sealed class WinUiDialogService : IDialogService
                         }
 
                         // 程序化打开 ToolTip 的标准写法：先挂目标、再 IsOpen。
-                        // 不设 Placement，让它走默认的"指针上方居中"，和框架自己弹时一致。
+                        // 预览显式放在**左侧**：右侧是剧情编辑器自己的右栏，列表又在弹窗中间，
+                        // 放上面/下面都会盖住列表（用户 2026-11-24：让预览待在左侧空白处就行）。
                         toolTip.PlacementTarget = listItem;
+                        toolTip.Placement = PlacementMode.Left;
                         toolTip.IsOpen = true;
                     };
                     listItem.PointerEntered += (_, _) =>
