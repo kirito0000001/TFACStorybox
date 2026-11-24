@@ -795,6 +795,23 @@ namespace GalExcleTools
             var assetLibraryPath = ValidateUnrealSync(useUiValues: true).Context?.AssetLibrary.Path
                 ?? string.Empty;
 
+            // 视频固定落 Content/Movies；预检会检查这个目录，缺了就自动建。
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(unrealProjectPath))
+                {
+                    var projectDirectory = Path.GetDirectoryName(unrealProjectPath);
+                    if (!string.IsNullOrWhiteSpace(projectDirectory))
+                    {
+                        Directory.CreateDirectory(Path.Combine(projectDirectory, "Content", "Movies"));
+                    }
+                }
+            }
+            catch (Exception folderError)
+            {
+                ToolboxLog.Warn("创建 Content/Movies 目录失败", folderError);
+            }
+
             try
             {
                 // 注意参数顺序：Run(unrealProjectPath, enginePath, assetLibraryPath)。

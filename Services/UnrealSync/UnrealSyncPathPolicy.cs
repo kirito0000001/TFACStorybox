@@ -72,6 +72,12 @@ internal static class UnrealSyncPathPolicy
     public const string VoiceFolder = AssetMaterialRoot + "/Sound/Voice";
 
     /// <summary>立绘图层根，下面按角色码再按图层分目录。</summary>
+    /// <summary>剧情用视频：虚幻固定从 <c>Content/Movies</c> 读，资产落 <c>/Game/Movies</c>。</summary>
+    public const string MoviesFolder = GameRoot + "/Movies";
+
+    /// <summary>视频源文件（裸文件）的落点，相对 Content。</summary>
+    public const string MoviesContentRelativePath = "Movies";
+
     public const string LustrationRoot = AssetMaterialRoot + "/Lustration_Image";
 
     /// <summary>
@@ -296,6 +302,7 @@ internal static class UnrealSyncPathPolicy
         "AssetMaterial/ExcelTexts",
         "BaseC/EXActor",
         "UIWidget/PlotUIs",
+        "Movies",
     ];
 
     /// <summary>把 <see cref="ExpectedContentFolders"/> 展开成磁盘绝对路径。</summary>

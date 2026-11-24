@@ -285,6 +285,11 @@ namespace GalExcleTools
                         UnrealSyncPathPolicy.PropImageFolder,
                         ImageSetPrefix.Prop,
                         ImageSetService.GetFilePaths(GetPropImageFolderPath(context.AssetLibrary))),
+                    // 视频：导入成 FileMediaSource（/Game/Movies），源文件另由脚本复制到 Content/Movies。
+                    new ImageSetSyncInput(
+                        UnrealSyncPathPolicy.MoviesFolder,
+                        "MV",
+                        VideoAssetService.GetFilePaths(GetVideoFolderPath(context.AssetLibrary))),
                 ],
                 AudioAssetService.GetFilePaths(GetMusicFolderPath(context.AssetLibrary)),
                 AudioAssetService.GetFilePaths(GetAmbientSoundFolderPath(context.AssetLibrary)),

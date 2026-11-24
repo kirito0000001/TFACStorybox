@@ -362,6 +362,7 @@ internal sealed class UnrealSyncService
         var script = $$"""
             import json
             import os
+            import shutil
             import sys
             import time
             import unreal
@@ -666,6 +667,11 @@ internal sealed class UnrealSyncService
                     for character in value)
                 return normalized or "Asset"
 
+            # 视频：源文件固定复制到 Content/Movies（虚幻的固定目录），uasset 导入 /Game/Movies。
+            video_extensions = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi")
+            movies_dir = os.path.join(unreal.Paths.project_content_dir(), "Movies")
+            video_source_names = set()
+
             for group in imports:
                 destination = group.get("Destination")
                 files = group.get("Files", [])
@@ -676,9 +682,15 @@ internal sealed class UnrealSyncService
                     if not filename or not os.path.exists(filename):
                         add_error("GalExcleTools missing source file: {}".format(filename))
                         continue
-                    asset_name = sanitize_asset_name(os.path.splitext(os.path.basename(filename))[0])
+                    import_filename = filename
+                    if os.path.splitext(filename)[1].lower() in video_extensions:
+                        os.makedirs(movies_dir, exist_ok=True)
+                        import_filename = os.path.join(movies_dir, os.path.basename(filename))
+                        shutil.copy2(filename, import_filename)
+                        video_source_names.add(os.path.basename(filename))
+                    asset_name = sanitize_asset_name(os.path.splitext(os.path.basename(import_filename))[0])
                     task = unreal.AssetImportTask()
-                    task.set_editor_property("filename", filename)
+                    task.set_editor_property("filename", import_filename)
                     task.set_editor_property("destination_path", destination)
                     task.set_editor_property("automated", True)
                     task.set_editor_property("replace_existing", True)
@@ -751,10 +763,32 @@ internal sealed class UnrealSyncService
                             add_error("GalExcleTools import produced no asset: {}".format(task.get_editor_property("filename")))
                     if imported_paths:
                         imported_count += 1
+                        # 视频资产要指向 Content/Movies 里的裸文件（相对 Content 的路径），
+                        # 而不是素材库路径 —— 否则打包后找不到源文件。
+                        for imported_path in imported_paths:
+                            try:
+                                imported_asset = unreal.EditorAssetLibrary.load_asset(imported_path)
+                                if imported_asset and isinstance(imported_asset, unreal.FileMediaSource):
+                                    movie_file_name = os.path.basename(task.get_editor_property("filename"))
+                                    imported_asset.set_editor_property("file_path", "Movies/" + movie_file_name)
+                            except Exception as movie_exc:
+                                add_warning("GalExcleTools 设置视频路径失败 {}：{}".format(imported_path, movie_exc))
                     # 这里以前会 for 一遍 imported_paths 逐个 save_asset_path_with_retry。
                     # 那和任务上的 save 是重复的（两边都在写盘），已经一起去掉了 ——
                     # 写盘统一挪到全部导入之后，只做一次。
                     write_progress("ImportAssets", "正在导入并保存素材", 65 + 15.0 * (task_index + 1) / len(tasks), task_index + 1, len(tasks))
+
+                # 视频：把已经不在素材库里的裸文件从 Content/Movies 清掉（只认 MV 前缀）。
+                if video_source_names and os.path.isdir(movies_dir):
+                    for movie_name in os.listdir(movies_dir):
+                        if (movie_name.lower().endswith(video_extensions)
+                                and movie_name.startswith("MV")
+                                and movie_name not in video_source_names):
+                            try:
+                                os.remove(os.path.join(movies_dir, movie_name))
+                                unreal.log("GalExcleTools removed stale movie file: {}".format(movie_name))
+                            except Exception as movie_remove_exc:
+                                add_warning("GalExcleTools 删除旧视频文件失败 {}：{}".format(movie_name, movie_remove_exc))
 
                 # ── 一次性保存 ────────────────────────────────────────────────
                 # 「先全部写入，最后再触发保存」：导入阶段只往内存里放，
