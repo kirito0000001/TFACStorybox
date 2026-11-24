@@ -47,6 +47,11 @@ namespace GalExcleTools.Controls;
 /// <c>ToolTipService.ToolTip</c>。值右对齐、单行省略，超过十来个汉字就会被截。
 /// </item>
 /// <item>
+/// <b>长文本 / 列表明细不要塞 Value</b>：像背景图的「引用」列表，用独立的按钮列表
+/// （左对齐、两行、省略号）一行一条，摘要再长也只是列表里的副文本；
+/// 汇总行才用 Value 写短状态（如「被引用 1421 处」）。别把整句台词、整串文件名塞进 Value。
+/// </item>
+/// <item>
 /// <b>跨分类用同一套词</b>：检查、规整、还原、不可撤销、选择新文件…。
 /// </item>
 /// </list>
@@ -54,6 +59,10 @@ namespace GalExcleTools.Controls;
 /// 示例（BGM 详情）：重命名 → 当前曲名；检查 → <c>已检查 11-09</c>；
 /// 规整 → <c>目标 −12 LUFS</c> / <c>已规整 11-09</c>；
 /// 还原 → <c>无初始文件</c> / <c>可还原</c>；删除 → <c>不可撤销</c>。
+/// </para>
+/// <para>
+/// 示例（引用列表）：汇总行 Value 写 <c>1421 处</c>；下面每条用独立按钮
+/// （左对齐两行：章节 · 第 n 句 / 台词摘要），不占 Value、不用右对齐。
 /// </para>
 /// </remarks>
 public sealed class SettingRowButton : Button
