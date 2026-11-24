@@ -219,89 +219,6 @@ namespace GalExcleTools
 
         // RefreshMusicCards 已删：它只是转调 RefreshAudioCards(音乐)。
 
-        private async void AddFunctionButton_Click(object sender, RoutedEventArgs e)
-        {
-            await AddFunctionAsync();
-        }
-
-        private async Task AddFunctionAsync()
-        {
-            if (_currentAssetLibrary is null)
-            {
-                return;
-            }
-
-            var input = await _functionDialogService.EditFunctionAsync(
-                "新建函数",
-                null,
-                BuildSuggestedChoiceFunctionIndicator());
-            if (input is null)
-            {
-                return;
-            }
-
-            var functions = StoryFunctionService.ReadFunctions(_currentAssetLibrary, _jsonOptions);
-            if (functions.Any(function => string.Equals(function.Indicator, input.MainCode, StringComparison.OrdinalIgnoreCase)))
-            {
-                ShowFloatingTip(InfoBarSeverity.Warning, "主函数已存在", input.MainCode);
-                return;
-            }
-            functions.Add(new FunctionEntry(
-                Guid.NewGuid().ToString("N"),
-                input.Name,
-                input.MainCode,
-                "函数",
-                [],
-                input.Description)
-            {
-                BranchMode = input.BranchMode,
-                Branches = input.Branches
-            });
-            StoryFunctionService.WriteFunctions(_currentAssetLibrary, functions, _jsonOptions);
-            TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
-            RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
-            RequestDelayedRefresh();
-        }
-
-        private async Task EditFunctionAsync(FunctionEntry function)
-        {
-            if (_currentAssetLibrary is null)
-            {
-                return;
-            }
-
-            var input = await _functionDialogService.EditFunctionAsync(
-                "修改函数",
-                function,
-                string.Empty);
-            if (input is null)
-            {
-                return;
-            }
-
-            var existingFunctions = StoryFunctionService.ReadFunctions(_currentAssetLibrary, _jsonOptions);
-            if (existingFunctions.Any(entry => entry.Id != function.Id &&
-                                               string.Equals(entry.Indicator, input.MainCode, StringComparison.OrdinalIgnoreCase)))
-            {
-                ShowFloatingTip(InfoBarSeverity.Warning, "主函数已存在", input.MainCode);
-                return;
-            }
-            var functions = existingFunctions
-                .Select(entry => entry.Id == function.Id ? entry with
-                {
-                    Name = input.Name,
-                    Indicator = input.MainCode,
-                    Description = input.Description,
-                    BranchMode = input.BranchMode,
-                    Branches = input.Branches
-                } : entry)
-                .ToList();
-            StoryFunctionService.WriteFunctions(_currentAssetLibrary, functions, _jsonOptions);
-            TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
-            RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
-            RequestDelayedRefresh();
-        }
-
         private async Task DeleteFunctionAsync(FunctionEntry function)
         {
             if (_currentAssetLibrary is null)
@@ -322,20 +239,6 @@ namespace GalExcleTools
             TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
             RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
             RequestDelayedRefresh();
-        }
-
-        private string BuildSuggestedChoiceFunctionIndicator()
-        {
-            if (_currentStoryChapter is null || _storyRows.Count == 0)
-            {
-                return string.Empty;
-            }
-
-            var prefix = BuildCurrentStoryChapterSectionChoicePrefix();
-            var functions = _currentStoryAssetLibrary is null
-                ? []
-                : StoryFunctionService.ReadFunctions(_currentStoryAssetLibrary, _jsonOptions);
-            return StoryFunctionService.BuildSuggestedChoiceIndicator(prefix, functions);
         }
 
         // LoadCharacterFiltersAsync 与 LoadCharacterFilters 已删：旧滤镜网格的填充与同步包装。
@@ -713,6 +616,7 @@ namespace GalExcleTools
             toolTipLines.AddRange(choiceNotes.Select((note, index) => $"{index + 1}. {note}"));
             ToolTipService.SetToolTip(card, string.Join(Environment.NewLine, toolTipLines));
 
+            var definition = FunctionDefinitionRegistry.For(FunctionTypeIds.Resolve(function));
             card.Click += async (_, _) =>
             {
                 if (await TryCompleteMoveBackgroundImageAsync(new FunctionMoveItem(function.Id, function.Name)))
@@ -722,11 +626,21 @@ namespace GalExcleTools
 
                 await ShowFunctionDetailPageAsync(function.Id);
             };
-            card.ContextFlyout = GridViewItemFactory.CreateMenu(
+            card.PointerMoved += Card_PointerMoved;
+            card.ContextRequested += Card_ContextRequested;
+            card.RightTapped += Card_RightTapped;
+            var menuItems = new List<MenuFlyoutItem>
+            {
                 GridViewItemFactory.CreateMenuItem("打开详情", async (_, _) => await ShowFunctionDetailPageAsync(function.Id)),
                 GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(
-                    new FunctionMoveItem(function.Id, function.Name), card)),
-                GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteFunctionAsync(function)));
+                    new FunctionMoveItem(function.Id, function.Name), card))
+            };
+            if (!definition.AllLocked)
+            {
+                menuItems.Add(GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteFunctionAsync(function)));
+            }
+
+            card.ContextFlyout = GridViewItemFactory.CreateMenu(menuItems.ToArray());
             return card;
         }
 

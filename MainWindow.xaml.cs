@@ -491,7 +491,7 @@ namespace GalExcleTools
                 // 弹窗生命周期日志（排查"点了没反应"用）。
                 message => AppendLog(LogKind.Info, message));
             _storyDialogService = new StoryDialogService(_dialogService);
-            _functionDialogService = new FunctionDialogService(_dialogService, _uiSoundService);
+            _functionDialogService = new FunctionDialogService(_dialogService);
             _applicationViewModel.Settings.AuxiliaryDisplayChanged += (_, _) => UpdateAuxiliaryDisplayVisibility();
             _applicationViewModel.Settings.ThemeSettingsChanged += (_, _) => ApplyThemeSettings();
             // 同步台的界面归 Controls/UnrealSyncPanel，做事留在窗口 ——

@@ -384,8 +384,7 @@ public sealed partial class MainWindow
     /// <c>CreateFunctionCard</c>（280×76 扁平卡：名称 + 目录摘要，介绍与选项备注在 ToolTip 里）
     /// 与 <c>CreateAddFunctionCard</c>（一枚居中加号、用途走 ToolTip）。
     ///
-    /// 函数**不参与排序**（旧界面的说明就写着"函数卡不参与排序"），
-    /// 所以这一类**不需要**「移动素材」。
+    /// 顺序由每条的 <c>Order</c> 元数据维护（拖动式「移动素材」），卡片点击进函数详情页。
     /// </summary>
     private void FillAssetBrowserWithFunctions(Controls.AssetBrowser browser, AssetLibraryInfo assetLibrary)
     {

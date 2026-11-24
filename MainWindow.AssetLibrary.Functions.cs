@@ -95,6 +95,7 @@ public sealed partial class MainWindow
         FunctionInfoBranches.Value = entry.Branches.Count == 0 ? "无分支" : $"{entry.Branches.Count} 个";
         FunctionInfoId.Value = string.IsNullOrWhiteSpace(entry.Id) ? "保存后生成" : entry.Id;
         FunctionDeleteButton.Value = _isCreatingFunction ? "取消新建" : "不可撤销";
+        FunctionDeleteButton.IsReadOnly = !_isCreatingFunction && definition.AllLocked;
 
         FunctionEditorHost.Children.Clear();
         AddFunctionTextRow(
@@ -351,9 +352,48 @@ public sealed partial class MainWindow
         }
 
         var indicator = updated.Indicator.Trim();
+        var name = updated.Name.Trim();
+
+        // 新建时名称/代号往往是一行一行填的：先留在草稿里，等两项都齐了再写文件，
+        // 避免“填了名称却因为代号为空被丢掉”。
+        if (_isCreatingFunction && (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(indicator)))
+        {
+            var draft = updated with
+            {
+                Name = name,
+                Indicator = indicator,
+                Description = updated.Description?.Trim() ?? string.Empty
+            };
+            _currentFunctionEntry = draft;
+            RenderFunctionDetail(draft);
+            return true;
+        }
+
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            ShowFloatingTip(InfoBarSeverity.Warning, "名称不能为空", "先填中文名称再保存。");
+            return false;
+        }
+
         if (string.IsNullOrWhiteSpace(indicator))
         {
             ShowFloatingTip(InfoBarSeverity.Warning, "主函数代号不能为空", "先填代号再保存。");
+            return false;
+        }
+
+        if (indicator.Contains('_') || indicator.Contains('/') || indicator.Any(char.IsWhiteSpace))
+        {
+            ShowFloatingTip(InfoBarSeverity.Warning, "主函数代号不合法", "代号里不要有下划线、斜杠或空格。");
+            return false;
+        }
+
+        var branchCodes = updated.Branches.Select(branch => branch.Code).ToList();
+        if (branchCodes.Any(code => string.IsNullOrWhiteSpace(code) ||
+                                    code.Contains('/') ||
+                                    code.Any(char.IsWhiteSpace)) ||
+            branchCodes.Distinct(StringComparer.OrdinalIgnoreCase).Count() != branchCodes.Count)
+        {
+            ShowFloatingTip(InfoBarSeverity.Warning, "分支代号不合法", "分支代号不能为空、不能带斜杠/空格，也不能重复。");
             return false;
         }
 
@@ -366,12 +406,13 @@ public sealed partial class MainWindow
             return false;
         }
 
-        var type = FunctionTypeIds.Resolve(updated);
+        var requestedType = FunctionTypeIds.Resolve(updated);
         var kind = StoryFunctionService.ResolveKind(updated with
         {
-            Type = type,
+            Type = requestedType,
             Kind = FunctionKind.Auto
         });
+        var type = FunctionTypeIds.FromKind(kind, updated);
         var normalized = updated with
         {
             Indicator = indicator,

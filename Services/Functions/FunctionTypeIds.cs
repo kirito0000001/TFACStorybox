@@ -19,12 +19,21 @@ internal static class FunctionTypeIds
 
     public static string Resolve(FunctionEntry function)
     {
-        if (!string.IsNullOrWhiteSpace(function.Type))
+        if (!string.IsNullOrWhiteSpace(function.Type) &&
+            !string.Equals(function.Type, Generic, StringComparison.OrdinalIgnoreCase))
         {
             return function.Type;
         }
 
-        return StoryFunctionService.ResolveKind(function) switch
+        var kind = function.Kind == FunctionKind.Auto
+            ? StoryFunctionService.ResolveKind(function)
+            : function.Kind;
+        return FromKind(kind, function);
+    }
+
+    public static string FromKind(FunctionKind kind, FunctionEntry function)
+    {
+        return kind switch
         {
             FunctionKind.Choice => Choice,
             FunctionKind.ChapterJump => ChapterJump,
