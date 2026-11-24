@@ -530,32 +530,36 @@ namespace GalExcleTools
                 _currentStoryRowIndex,
                 fieldName,
                 selectedChoice.Index);
-            var replacementChoice = await ConfirmStoryAssetReplacementAsync(
+            Func<int, string> formatValue = index => FormatStoryAssetChoiceValue(choices, index);
+            var stopText = replacementPlan.StopReason switch
+            {
+                StoryAssetReplacementStopReason.DifferentValue =>
+                    $"到第 {replacementPlan.StoppingIndex!.Value + 1} 句遇到不同素材“{formatValue(replacementPlan.StoppingValue!.Value)}”后停止。",
+                StoryAssetReplacementStopReason.DifferentContext =>
+                    $"到第 {replacementPlan.StoppingIndex!.Value + 1} 句角色或服装发生变化后停止。",
+                StoryAssetReplacementStopReason.EndOfChapter => "连续范围一直到本章最后一句。",
+                _ => string.Empty
+            };
+            var confirmedPlan = await ConfirmStoryReplacementAsync(
                 replacementPlan,
-                displayName,
-                index => FormatStoryAssetChoiceValue(choices, index));
-            if (replacementChoice is DialogResultKind.None or DialogResultKind.Cancel)
+                new StoryReplacementPrompt(
+                    $"连续更换{displayName}",
+                    $"将第 {replacementPlan.StartIndex + 1}-{replacementPlan.EndIndex + 1} 句，共 {replacementPlan.Count} 句，从“{formatValue(replacementPlan.OriginalIndex)}”改为“{formatValue(replacementPlan.ReplacementIndex)}”。\n{stopText}\n\n也可以只换当前这一句（第 {replacementPlan.StartIndex + 1} 句）。",
+                    "连续更换",
+                    "只换一张"),
+                plan => plan with { EndIndex = plan.StartIndex, Count = 1 });
+            if (confirmedPlan is null)
             {
                 return;
             }
 
-            if (replacementChoice == DialogResultKind.Secondary)
-            {
-                // 「只换一张」：把范围压成当前这一句 —— 后面那段应用逻辑照旧。
-                replacementPlan = replacementPlan with
-                {
-                    EndIndex = replacementPlan.StartIndex,
-                    Count = 1
-                };
-            }
-
-            CaptureStoryUndoState(replacementPlan.Count > 1 ? $"连续更换{displayName}" : $"更换{displayName}");
-            var changedCount = StoryAssetFieldService.ApplyForwardContiguousPlan(
-                _storyRows,
-                replacementPlan);
-            // 用户自己挑的素材 → 身份指纹重记成现状（指纹只跟"用户的意思"走）。
-            CaptureStoryAssetIdentities(replacementPlan.StartIndex, replacementPlan.EndIndex);
-            QueueCurrentStoryDocumentSave();
+            var changedCount = CommitStoryReplacement(
+                confirmedPlan,
+                $"更换{displayName}",
+                $"连续更换{displayName}",
+                plan => StoryAssetFieldService.ApplyForwardContiguousPlan(_storyRows, plan),
+                // 用户自己挑的素材 → 身份指纹重记成现状（指纹只跟"用户的意思"走）。
+                plan => CaptureStoryAssetIdentities(plan.StartIndex, plan.EndIndex));
             UpdateStoryToolbarCurrentInfo();
             await RefreshStoryPreviewAsync();
             if (fieldName == "BGM")
@@ -567,129 +571,14 @@ namespace GalExcleTools
                 await PlayCurrentStorySceneFromUiAsync();
             }
 
-            var endRowNumber = replacementPlan.EndIndex + 1;
-            // 文案跟着实际范围走：选「只换一张」时 Count 已经被压成 1，
-            // 再报"已连续更换"就名不副实了（另外两个调用点本来就是这个口径）。
+            // 文案跟着实际范围走：选「只换一张」时范围已经被压成 1 句，
+            // 再报"已连续更换"就名不副实了。
             ShowStoryStatus(
                 InfoBarSeverity.Success,
                 changedCount > 1 ? $"{displayName}已连续更换" : $"{displayName}已更换",
                 changedCount > 1
-                    ? $"共修改 {changedCount} 句（第 {_currentStoryRowIndex + 1}-{endRowNumber} 句）。"
-                    : $"第 {replacementPlan.StartIndex + 1} 句。");
-        }
-
-        /// <summary>
-        /// 连续更换前的确认。**三种结果**，不再是"确认/取消"两种：
-        ///   - <see cref="DialogResultKind.Primary"/>：连续更换（整段）；
-        ///   - <see cref="DialogResultKind.Secondary"/>：只换当前这一句；
-        ///   - <see cref="DialogResultKind.None"/>：关掉了，什么都不做。
-        ///
-        /// ⚠️ 这里有个容易搞错的地方：以前那个「取消」按钮**不是 Secondary**，
-        /// 而是 <c>DialogRequest</c> 的第 4 个参数 <c>CloseButtonText</c>（关闭键）——
-        /// 它和右上角的 X 是同一个东西。所以那时候弹窗上只有两个按钮，
-        /// 也没有"只换一张"这个选项。
-        ///
-        /// 现在关掉键传空串：按项目的规范，弹窗可以**右键关闭、Esc 关闭**，
-        /// 不需要可视的关闭键，而且有撤回兜底。
-        /// </summary>
-        /// <summary>
-        /// 范围里只有当前这一句时**一律不弹窗**：那种情况下"连续更换"和"只换一张"是同一件事，
-        /// 问了也没得选（用户 2026-10-16 之后的要求）。
-        ///
-        /// 注：以前这里还挂着一个 <c>_alwaysAskStoryReplacementConfirm</c> 开关（粘贴那条路
-        /// 强制每次都问）。这条规则一落地，那个开关就没有任何作用了，已删。
-        /// </summary>
-        private static bool ShouldSkipStoryReplacementConfirm(int count)
-        {
-            return count <= 1;
-        }
-
-        private async Task<DialogResultKind> ConfirmStoryAssetReplacementAsync(
-            StoryAssetReplacementPlan replacementPlan,
-            string displayName,
-            Func<int, string> formatValue)
-        {
-            if (ShouldSkipStoryReplacementConfirm(replacementPlan.Count))
-            {
-                return DialogResultKind.Primary;
-            }
-
-            var stopText = replacementPlan.StopReason switch
-            {
-                StoryAssetReplacementStopReason.DifferentValue =>
-                    $"到第 {replacementPlan.StoppingIndex!.Value + 1} 句遇到不同素材“{formatValue(replacementPlan.StoppingValue!.Value)}”后停止。",
-                StoryAssetReplacementStopReason.DifferentContext =>
-                    $"到第 {replacementPlan.StoppingIndex!.Value + 1} 句角色或服装发生变化后停止。",
-                StoryAssetReplacementStopReason.EndOfChapter => "连续范围一直到本章最后一句。",
-                _ => string.Empty
-            };
-            var result = await _dialogService.ShowAsync(new DialogRequest(
-                $"连续更换{displayName}",
-                $"将第 {replacementPlan.StartIndex + 1}-{replacementPlan.EndIndex + 1} 句，共 {replacementPlan.Count} 句，从“{formatValue(replacementPlan.OriginalIndex)}”改为“{formatValue(replacementPlan.ReplacementIndex)}”。\n{stopText}\n\n也可以只换当前这一句（第 {replacementPlan.StartIndex + 1} 句）。",
-                "连续更换",
-                CloseButtonText: string.Empty,
-                SecondaryButtonText: "只换一张"));
-            // 右键 / Esc 关掉时是 None —— 什么都不做，和以前"取消"一个意思。
-            return result;
-        }
-
-        private async Task<DialogResultKind> ConfirmStoryValueReplacementAsync(
-            StoryValueReplacementPlan replacementPlan,
-            string displayName,
-            Func<string, string> formatValue)
-        {
-            if (ShouldSkipStoryReplacementConfirm(replacementPlan.Count))
-            {
-                return DialogResultKind.Primary;
-            }
-
-            var stopText = replacementPlan.StopReason switch
-            {
-                StoryAssetReplacementStopReason.DifferentValue =>
-                    $"到第 {replacementPlan.StoppingIndex!.Value + 1} 句遇到不同角色“{formatValue(replacementPlan.StoppingValue ?? string.Empty)}”后停止。",
-                StoryAssetReplacementStopReason.EndOfChapter => "连续范围一直到本章最后一句。",
-                _ => string.Empty
-            };
-            var result = await _dialogService.ShowAsync(new DialogRequest(
-                $"连续更换{displayName}",
-                $"将第 {replacementPlan.StartIndex + 1}-{replacementPlan.EndIndex + 1} 句，共 {replacementPlan.Count} 句，从“{formatValue(replacementPlan.OriginalValue)}”改为“{formatValue(replacementPlan.ReplacementValue)}”。\n{stopText}\n\n也可以只换当前这一句（第 {replacementPlan.StartIndex + 1} 句）。",
-                "连续更换",
-                CloseButtonText: string.Empty,
-                SecondaryButtonText: "只换一张"));
-            return result;
-        }
-
-        /// <summary>
-        /// 「连续粘贴立绘数据」的三选一确认：整段 / 只粘当前这一句 / 关掉（右键、Esc）什么都不做。
-        ///
-        /// 载荷是**整份立绘数据**（角色 + 服装/表情/装饰/滤镜）；范围按"和当前句一模一样"划 ——
-        /// 五列里任何一列不同就停，所以停止原因要带上**是哪一列不同**
-        ///（用户 2026-10-16：「不能只看角色的变化，服装或者表情有变化也得停下」）。
-        /// 范围里只有当前这一句时不问（那种情况下三个按钮里有两个是同一件事）。
-        /// </summary>
-        private async Task<DialogResultKind> ConfirmStoryCharacterSlotReplacementAsync(
-            StoryCharacterSlotReplacementPlan replacementPlan,
-            string slotDisplayName)
-        {
-            if (ShouldSkipStoryReplacementConfirm(replacementPlan.Count))
-            {
-                return DialogResultKind.Primary;
-            }
-
-            var stopText = replacementPlan.StopReason switch
-            {
-                StoryAssetReplacementStopReason.DifferentContext =>
-                    $"到第 {replacementPlan.StoppingIndex!.Value + 1} 句{replacementPlan.StoppingFieldLabel ?? "立绘数据"}不同后停止。",
-                StoryAssetReplacementStopReason.EndOfChapter => "连续范围一直到本章最后一句。",
-                _ => string.Empty
-            };
-            var result = await _dialogService.ShowAsync(new DialogRequest(
-                "连续粘贴立绘数据",
-                $"将第 {replacementPlan.StartIndex + 1}-{replacementPlan.EndIndex + 1} 句，共 {replacementPlan.Count} 句的{slotDisplayName}立绘数据粘贴为“{StoryCharacterSlotService.FormatClipboard(replacementPlan.Clipboard)}”。\n{stopText}\n\n只覆盖“立绘数据和当前句一样”的句子（角色 / 服装 / 表情 / 装饰 / 滤镜，任一列不同就停）；也可以只粘当前这一句（第 {replacementPlan.StartIndex + 1} 句）。",
-                "连续粘贴",
-                CloseButtonText: string.Empty,
-                SecondaryButtonText: "只粘这一句"));
-            return result;
+                    ? $"共修改 {changedCount} 句（第 {confirmedPlan.StartIndex + 1}-{confirmedPlan.EndIndex + 1} 句）。"
+                    : $"第 {confirmedPlan.StartIndex + 1} 句。");
         }
 
         private static string FormatStoryAssetChoiceValue(

@@ -215,40 +215,46 @@ namespace GalExcleTools
                 return;
             }
 
-            var replacementChoice = await ConfirmStoryValueReplacementAsync(
+            Func<string, string> formatValue = value => FormatStoryCharacterValue(characters, value);
+            var stopText = replacementPlan.StopReason switch
+            {
+                StoryAssetReplacementStopReason.DifferentValue =>
+                    $"到第 {replacementPlan.StoppingIndex!.Value + 1} 句遇到不同角色“{formatValue(replacementPlan.StoppingValue ?? string.Empty)}”后停止。",
+                StoryAssetReplacementStopReason.EndOfChapter => "连续范围一直到本章最后一句。",
+                _ => string.Empty
+            };
+            var confirmedPlan = await ConfirmStoryReplacementAsync(
                 replacementPlan,
-                displayName,
-                value => FormatStoryCharacterValue(characters, value));
-            if (replacementChoice is DialogResultKind.None or DialogResultKind.Cancel)
+                new StoryReplacementPrompt(
+                    $"连续更换{displayName}",
+                    $"将第 {replacementPlan.StartIndex + 1}-{replacementPlan.EndIndex + 1} 句，共 {replacementPlan.Count} 句，从“{formatValue(replacementPlan.OriginalValue)}”改为“{formatValue(replacementPlan.ReplacementValue)}”。\n{stopText}\n\n也可以只换当前这一句（第 {replacementPlan.StartIndex + 1} 句）。",
+                    "连续更换",
+                    "只换一张"),
+                plan => plan with { EndIndex = plan.StartIndex, Count = 1 });
+            if (confirmedPlan is null)
             {
                 // 关掉了（右键 / Esc）—— 什么都不做，和以前"取消"一个意思。
                 return;
             }
 
-            if (replacementChoice == DialogResultKind.Secondary)
-            {
-                // 「只换一张」：把范围压成**当前这一句**。
-                // 压完后面那段应用逻辑一行都不用改 —— 它本来就是按 Start..End 走的。
-                replacementPlan = replacementPlan with
+            var changedCount = CommitStoryReplacement(
+                confirmedPlan,
+                $"更换{displayName}",
+                $"连续更换{displayName}",
+                plan => StoryAssetFieldService.ApplyForwardContiguousValuePlan(_storyRows, plan),
+                plan =>
                 {
-                    EndIndex = replacementPlan.StartIndex,
-                    Count = 1
-                };
-            }
-
-            CaptureStoryUndoState(replacementPlan.Count > 1 ? $"连续更换{displayName}" : $"更换{displayName}");
-            var changedCount = StoryAssetFieldService.ApplyForwardContiguousValuePlan(_storyRows, replacementPlan);
-            for (var index = replacementPlan.StartIndex; index <= replacementPlan.EndIndex; index++)
-            {
-                StoryCharacterSlotService.ResetLayerColumns(_storyRows[index], slotIndex);
-            }
-
-            QueueCurrentStoryDocumentSave();
+                    // 角色换了 → 这一段的服装 / 表情 / 装饰 / 滤镜都归零（旧角色的分层号对新角色没意义）。
+                    for (var index = plan.StartIndex; index <= plan.EndIndex; index++)
+                    {
+                        StoryCharacterSlotService.ResetLayerColumns(_storyRows[index], slotIndex);
+                    }
+                });
             ShowStoryStatus(
                 InfoBarSeverity.Success,
                 changedCount > 1 ? $"{displayName}已连续更换" : $"{displayName}已更换",
                 changedCount > 1
-                    ? $"共修改 {changedCount} 句（第 {_currentStoryRowIndex + 1}-{replacementPlan.EndIndex + 1} 句）。"
+                    ? $"共修改 {changedCount} 句（第 {confirmedPlan.StartIndex + 1}-{confirmedPlan.EndIndex + 1} 句）。"
                     : FormatStoryCharacterValue(characters, replacementCharacterCode));
             await RefreshStoryPreviewAsync();
         }
@@ -268,48 +274,62 @@ namespace GalExcleTools
                 replacementIndex,
                 characterField);
             var displayName = $"{StoryCharacterSlotService.GetSlotDisplayName(slotIndex)}{layerSpec.DisplayName}";
-            var replacementChoice = await ConfirmStoryAssetReplacementAsync(replacementPlan, displayName, formatValue);
-            if (replacementChoice is DialogResultKind.None or DialogResultKind.Cancel)
+            var stopText = replacementPlan.StopReason switch
+            {
+                StoryAssetReplacementStopReason.DifferentValue =>
+                    $"到第 {replacementPlan.StoppingIndex!.Value + 1} 句遇到不同素材“{formatValue(replacementPlan.StoppingValue!.Value)}”后停止。",
+                StoryAssetReplacementStopReason.DifferentContext =>
+                    $"到第 {replacementPlan.StoppingIndex!.Value + 1} 句角色或服装发生变化后停止。",
+                StoryAssetReplacementStopReason.EndOfChapter => "连续范围一直到本章最后一句。",
+                _ => string.Empty
+            };
+            var confirmedPlan = await ConfirmStoryReplacementAsync(
+                replacementPlan,
+                new StoryReplacementPrompt(
+                    $"连续更换{displayName}",
+                    $"将第 {replacementPlan.StartIndex + 1}-{replacementPlan.EndIndex + 1} 句，共 {replacementPlan.Count} 句，从“{formatValue(replacementPlan.OriginalIndex)}”改为“{formatValue(replacementPlan.ReplacementIndex)}”。\n{stopText}\n\n也可以只换当前这一句（第 {replacementPlan.StartIndex + 1} 句）。",
+                    "连续更换",
+                    "只换一张"),
+                plan => plan with { EndIndex = plan.StartIndex, Count = 1 });
+            if (confirmedPlan is null)
             {
                 return;
             }
 
-            if (replacementChoice == DialogResultKind.Secondary)
-            {
-                // 「只换一张」：同上，把范围压成当前这一句。
-                replacementPlan = replacementPlan with
+            var changedCount = CommitStoryReplacement(
+                confirmedPlan,
+                $"更换{displayName}",
+                $"连续更换{displayName}",
+                plan => StoryAssetFieldService.ApplyForwardContiguousPlan(_storyRows, plan),
+                plan =>
                 {
-                    EndIndex = replacementPlan.StartIndex,
-                    Count = 1
-                };
-            }
-
-            CaptureStoryUndoState(replacementPlan.Count > 1 ? $"连续更换{displayName}" : $"更换{displayName}");
-            var changedCount = StoryAssetFieldService.ApplyForwardContiguousPlan(_storyRows, replacementPlan);
-            if (layerSpec.Kind == CharacterLayerKind.Cloth)
-            {
-                for (var index = replacementPlan.StartIndex; index <= replacementPlan.EndIndex; index++)
-                {
-                    var rowCharacter = ResolveStoryCharacter(_storyRows[index].Get(characterField));
-                    if (rowCharacter is not null)
+                    // 换的是服装 → 后面那几段的旧表情/装饰可能和新服装不兼容，范围里顺手归位。
+                    if (layerSpec.Kind != CharacterLayerKind.Cloth)
                     {
-                        NormalizeStoryRowLayerCompatibility(_storyRows[index], rowCharacter, slotIndex);
+                        return;
                     }
-                }
-            }
 
-            QueueCurrentStoryDocumentSave();
+                    for (var index = plan.StartIndex; index <= plan.EndIndex; index++)
+                    {
+                        var rowCharacter = ResolveStoryCharacter(_storyRows[index].Get(characterField));
+                        if (rowCharacter is not null)
+                        {
+                            NormalizeStoryRowLayerCompatibility(_storyRows[index], rowCharacter, slotIndex);
+                        }
+                    }
+                });
             if (changedCount > 1)
             {
                 ShowStoryStatus(
                     InfoBarSeverity.Success,
                     $"{displayName}已连续更换",
-                    $"共修改 {changedCount} 句（第 {_currentStoryRowIndex + 1}-{replacementPlan.EndIndex + 1} 句）。");
+                    $"共修改 {changedCount} 句（第 {confirmedPlan.StartIndex + 1}-{confirmedPlan.EndIndex + 1} 句）。");
             }
             else
             {
                 ShowStoryLayerChangedStatus(slotIndex, layerSpec.DisplayName, replacementIndex, formatValue(replacementIndex));
             }
+
             await RefreshStoryPreviewAsync();
         }
 

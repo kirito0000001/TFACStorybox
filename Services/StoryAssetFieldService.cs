@@ -510,6 +510,25 @@ internal enum StoryAssetReplacementStopReason
     EndOfChapter
 }
 
+/// <summary>
+/// 「连续更换 / 连续粘贴」三种计划的共同外形 —— 确认框和收尾流程只关心
+/// 「范围有多大、停在哪」，不关心载荷是素材号、角色代号还是整份立绘数据。
+///
+/// 三个 record 的位置参数正好都有这几个属性，所以实现是自动的（名字 / 类型要对上）。
+/// </summary>
+internal interface IStoryReplacementPlan
+{
+    int StartIndex { get; }
+
+    int EndIndex { get; }
+
+    int Count { get; }
+
+    StoryAssetReplacementStopReason StopReason { get; }
+
+    int? StoppingIndex { get; }
+}
+
 internal sealed record StoryAssetReplacementPlan(
     string FieldName,
     int OriginalIndex,
@@ -519,7 +538,7 @@ internal sealed record StoryAssetReplacementPlan(
     int Count,
     StoryAssetReplacementStopReason StopReason,
     int? StoppingIndex,
-    int? StoppingValue)
+    int? StoppingValue) : IStoryReplacementPlan
 {
     public string? ContinuityFieldName { get; init; }
     public string? OriginalContinuityValue { get; init; }
@@ -544,7 +563,7 @@ internal sealed record StoryCharacterSlotReplacementPlan(
     int Count,
     StoryAssetReplacementStopReason StopReason,
     int? StoppingIndex,
-    string? StoppingFieldLabel);
+    string? StoppingFieldLabel) : IStoryReplacementPlan;
 
 internal sealed record StoryValueReplacementPlan(
     string FieldName,
@@ -555,4 +574,4 @@ internal sealed record StoryValueReplacementPlan(
     int Count,
     StoryAssetReplacementStopReason StopReason,
     int? StoppingIndex,
-    string? StoppingValue);
+    string? StoppingValue) : IStoryReplacementPlan;

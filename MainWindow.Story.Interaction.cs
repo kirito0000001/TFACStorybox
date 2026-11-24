@@ -343,7 +343,7 @@ namespace GalExcleTools
             }
 
             // 弹窗让用户自己选（连续粘贴 / 只粘这一句）——但**范围里只有当前这一句时不问**，
-            // 那种情况下两个按钮是同一件事（判据在 ConfirmStoryCharacterSlotReplacementAsync 里）。
+            // 那种情况下两个按钮是同一件事（判据在 ConfirmStoryReplacementAsync 里）。
 
             if (_storyCharacterSlotClipboard is null)
             {
@@ -377,40 +377,49 @@ namespace GalExcleTools
                 return;
             }
 
-            var replacementChoice = await ConfirmStoryCharacterSlotReplacementAsync(replacementPlan, slotDisplayName);
-            if (replacementChoice is DialogResultKind.None or DialogResultKind.Cancel)
+            var stopText = replacementPlan.StopReason switch
+            {
+                StoryAssetReplacementStopReason.DifferentContext =>
+                    $"到第 {replacementPlan.StoppingIndex!.Value + 1} 句{replacementPlan.StoppingFieldLabel ?? "立绘数据"}不同后停止。",
+                StoryAssetReplacementStopReason.EndOfChapter => "连续范围一直到本章最后一句。",
+                _ => string.Empty
+            };
+            var confirmedPlan = await ConfirmStoryReplacementAsync(
+                replacementPlan,
+                new StoryReplacementPrompt(
+                    "连续粘贴立绘数据",
+                    $"将第 {replacementPlan.StartIndex + 1}-{replacementPlan.EndIndex + 1} 句，共 {replacementPlan.Count} 句的{slotDisplayName}立绘数据粘贴为“{StoryCharacterSlotService.FormatClipboard(replacementPlan.Clipboard)}”。\n{stopText}\n\n只覆盖“立绘数据和当前句一样”的句子（角色 / 服装 / 表情 / 装饰 / 滤镜，任一列不同就停）；也可以只粘当前这一句（第 {replacementPlan.StartIndex + 1} 句）。",
+                    "连续粘贴",
+                    "只粘这一句"),
+                plan => plan with { EndIndex = plan.StartIndex, Count = 1 });
+            if (confirmedPlan is null)
             {
                 // 关掉了（右键 / Esc / 右上角 X）—— 什么都不做，和以前"取消"一个意思。
                 return;
             }
 
-            if (replacementChoice == DialogResultKind.Secondary)
+            // 选了「只粘这一句」= 范围被压过：压完可能这一段本来就和剪贴板一样，说一句就停。
+            if (!ReferenceEquals(confirmedPlan, replacementPlan) && IsStoryCharacterSlotPasteNoop(confirmedPlan))
             {
-                // 「只粘这一句」：把范围压成当前这一句，下面那段一行都不用改。
-                replacementPlan = replacementPlan with
-                {
-                    EndIndex = replacementPlan.StartIndex,
-                    Count = 1
-                };
-                if (IsStoryCharacterSlotPasteNoop(replacementPlan))
-                {
-                    return;
-                }
+                return;
             }
 
-            CaptureStoryUndoState(replacementPlan.Count > 1
-                ? $"连续粘贴{slotDisplayName}立绘数据"
-                : $"粘贴{slotDisplayName}立绘数据");
-            var changedCount = StoryAssetFieldService.ApplyForwardContiguousCharacterSlotPlan(_storyRows, replacementPlan);
-            // 说话人那一位的下拉框跟着走；整段都按剪贴板写过了，图层不会再留旧的。
-            SyncStorySpeakerTextIfNeeded(slotIndex, row.Get(characterField));
-            NormalizeStoryDetachedCharacterLayers(row);
-            QueueCurrentStoryDocumentSave();
+            var changedCount = CommitStoryReplacement(
+                confirmedPlan,
+                $"粘贴{slotDisplayName}立绘数据",
+                $"连续粘贴{slotDisplayName}立绘数据",
+                plan => StoryAssetFieldService.ApplyForwardContiguousCharacterSlotPlan(_storyRows, plan),
+                _ =>
+                {
+                    // 说话人那一位的按钮跟着走；整段都按剪贴板写过了，图层不会再留旧的。
+                    SyncStorySpeakerTextIfNeeded(slotIndex, row.Get(characterField));
+                    NormalizeStoryDetachedCharacterLayers(row);
+                });
             ShowStoryStatus(
                 InfoBarSeverity.Success,
-                replacementPlan.Count > 1 ? $"{slotDisplayName}立绘已连续粘贴" : "已粘贴立绘数据",
-                replacementPlan.Count > 1
-                    ? $"共修改 {changedCount} 句（第 {replacementPlan.StartIndex + 1}-{replacementPlan.EndIndex + 1} 句）。"
+                confirmedPlan.Count > 1 ? $"{slotDisplayName}立绘已连续粘贴" : "已粘贴立绘数据",
+                confirmedPlan.Count > 1
+                    ? $"共修改 {changedCount} 句（第 {confirmedPlan.StartIndex + 1}-{confirmedPlan.EndIndex + 1} 句）。"
                     : $"{slotDisplayName}：{StoryCharacterSlotService.FormatClipboard(_storyCharacterSlotClipboard)}");
             await RefreshStoryPreviewAsync();
         }
@@ -520,35 +529,42 @@ namespace GalExcleTools
                 return;
             }
 
-            var replacementChoice = await ConfirmStoryAssetReplacementAsync(
+            Func<int, string> formatValue = index => FormatStoryAssetFieldValue(fieldName, index);
+            var stopText = replacementPlan.StopReason switch
+            {
+                StoryAssetReplacementStopReason.DifferentValue =>
+                    $"到第 {replacementPlan.StoppingIndex!.Value + 1} 句遇到不同素材“{formatValue(replacementPlan.StoppingValue!.Value)}”后停止。",
+                StoryAssetReplacementStopReason.DifferentContext =>
+                    $"到第 {replacementPlan.StoppingIndex!.Value + 1} 句角色或服装发生变化后停止。",
+                StoryAssetReplacementStopReason.EndOfChapter => "连续范围一直到本章最后一句。",
+                _ => string.Empty
+            };
+            var confirmedPlan = await ConfirmStoryReplacementAsync(
                 replacementPlan,
-                displayName,
-                index => FormatStoryAssetFieldValue(fieldName, index));
-            if (replacementChoice is DialogResultKind.None or DialogResultKind.Cancel)
+                new StoryReplacementPrompt(
+                    $"连续更换{displayName}",
+                    $"将第 {replacementPlan.StartIndex + 1}-{replacementPlan.EndIndex + 1} 句，共 {replacementPlan.Count} 句，从“{formatValue(replacementPlan.OriginalIndex)}”改为“{formatValue(replacementPlan.ReplacementIndex)}”。\n{stopText}\n\n也可以只换当前这一句（第 {replacementPlan.StartIndex + 1} 句）。",
+                    "连续更换",
+                    "只换一张"),
+                plan => plan with { EndIndex = plan.StartIndex, Count = 1 });
+            if (confirmedPlan is null)
             {
                 return;
             }
 
-            if (replacementChoice == DialogResultKind.Secondary)
-            {
-                replacementPlan = replacementPlan with
-                {
-                    EndIndex = replacementPlan.StartIndex,
-                    Count = 1
-                };
-            }
-
-            CaptureStoryUndoState(replacementPlan.Count > 1 ? $"连续粘贴{displayName}" : $"粘贴{displayName}");
-            var changedCount = StoryAssetFieldService.ApplyForwardContiguousPlan(_storyRows, replacementPlan);
-            // 用户自己粘的素材 → 身份指纹重记成现状（指纹只跟"用户的意思"走）。
-            CaptureStoryAssetIdentities(replacementPlan.StartIndex, replacementPlan.EndIndex);
-            QueueCurrentStoryDocumentSave();
+            var changedCount = CommitStoryReplacement(
+                confirmedPlan,
+                $"粘贴{displayName}",
+                $"连续粘贴{displayName}",
+                plan => StoryAssetFieldService.ApplyForwardContiguousPlan(_storyRows, plan),
+                // 用户自己粘的素材 → 身份指纹重记成现状（指纹只跟"用户的意思"走）。
+                plan => CaptureStoryAssetIdentities(plan.StartIndex, plan.EndIndex));
             UpdateStoryToolbarCurrentInfo();
             ShowStoryStatus(
                 InfoBarSeverity.Success,
                 changedCount > 1 ? $"{displayName}已连续粘贴" : "已粘贴基础素材",
                 changedCount > 1
-                    ? $"共修改 {changedCount} 句（第 {replacementPlan.StartIndex + 1}-{replacementPlan.EndIndex + 1} 句）。"
+                    ? $"共修改 {changedCount} 句（第 {confirmedPlan.StartIndex + 1}-{confirmedPlan.EndIndex + 1} 句）。"
                     : $"{displayName}：{FormatStoryAssetFieldValue(fieldName, ParseInt(_storyAssetClipboard.Value))}");
             if (fieldName == "BGM")
             {
