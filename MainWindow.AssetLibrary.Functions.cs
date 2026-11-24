@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using GalExcleTools.Controls;
 using GalExcleTools.Services;
+using GalExcleTools.Views;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using static GalExcleTools.Services.WorkspacePathUtility;
