@@ -55,6 +55,23 @@ namespace GalExcleTools.Controls;
 /// <b>跨分类用同一套词</b>：检查、规整、还原、不可撤销、选择新文件…。
 /// </item>
 /// </list>
+/// <para><b>判定值的颜色规矩</b>（只给“需要用户判断对错”的值染色）：</para>
+/// <list type="bullet">
+/// <item><b>绿色</b> = 达标 / 正确 / 在容差内（<c>SystemFillColorSuccessBrush</c>）。</item>
+/// <item><b>黄色</b> = 警告 / 偏离目标但可救 / 不影响继续使用（<c>SystemFillColorCautionBrush</c>）。</item>
+/// <item><b>红色</b> = 超限 / 错误 / 必须处理（<c>SystemFillColorCriticalBrush</c>）。</item>
+/// <item><b>不染色</b> = 没有判定 / 不适用 / 还没测（<see cref="ValueForeground"/> 设 null，继承主题色）。</item>
+/// <item>
+/// 只有**判定值**染色：日期、路径、尺寸、文件名、备注这些事实值一律不染。
+/// 没有“及格线”的指标（如峰值、响度范围）只在越线时染黄/红，正常时保持主题色 ——
+/// 不要为了“好看”把所有值都染绿（BGM 的响度卡就是只有综合响度会整列变绿）。
+/// </item>
+/// <item>同一张卡里颜色只标“需要看的那个数”，不要整屏红黄绿。</item>
+/// <item>
+/// 颜色走 <see cref="ValueForeground"/>，用上面三个系统画笔；**不要写死 RGB**，
+/// 也不要把整行文字（Label）染色。
+/// </item>
+/// </list>
 /// <para>
 /// 示例（BGM 详情）：重命名 → 当前曲名；检查 → <c>已检查 11-09</c>；
 /// 规整 → <c>目标 −12 LUFS</c> / <c>已规整 11-09</c>；
@@ -136,7 +153,10 @@ public sealed class SettingRowButton : Button
         set => SetValue(ValueProperty, value);
     }
 
-    /// <summary>值文本的前景色（判定染色用：绿/红/黄）。不设则跟随主题。</summary>
+    /// <summary>
+    /// 值文本的前景色：**只给判定值用**（绿=达标、黄=警告、红=超限）。
+    /// 完整规矩见类注释里的「判定值的颜色规矩」；不判定时传 null 继承主题。
+    /// </summary>
     public static readonly DependencyProperty ValueForegroundProperty = DependencyProperty.Register(
         nameof(ValueForeground),
         typeof(Brush),
