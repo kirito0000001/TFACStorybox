@@ -264,7 +264,8 @@ namespace GalExcleTools
 
             var path = _playingMusicPath;
             var kind = _playingAudioKind;
-            ReleaseBgmPlayerSource();
+            // 先不释放播放器：用户在确认框点取消时，音乐不该被打断。
+            // DeleteAudioAsync 在真正删除前会自己释放。
             var deleted = await DeleteAudioAsync(kind, path);
             if (!deleted)
             {
