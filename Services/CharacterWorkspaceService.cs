@@ -62,6 +62,28 @@ internal sealed class CharacterWorkspaceService
             .ToList();
     }
 
+    /// <summary>
+    /// 按"显示名或英文代号"查一个角色（不区分大小写），查不到返回 <c>null</c>。
+    ///
+    /// 【为什么放在这儿】剧情编辑器里到处要查角色（预览、数据归一、弹窗候选），
+    /// 原来是在窗口里写「拷一份角色表 → LINQ FirstOrDefault」。规则一旦有两份，
+    /// 迟早会有一处忘了带 Code、或者先匹配了别的字段。现在只有这一条口径。
+    /// </summary>
+    public CharacterInfo? ResolveCharacter(AssetLibraryInfo assetLibrary, string nameOrCode)
+    {
+        var normalized = nameOrCode.Trim();
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            return null;
+        }
+
+        // 直接在缓存本体上找，不再 ToList 拷一份 —— 这是编辑器最常调的一条。
+        return GetCharactersCached(assetLibrary, ensureFolder: false)
+            .FirstOrDefault(character =>
+                string.Equals(character.Name, normalized, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(character.Code, normalized, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>角色表本体（缓存）。调用方只读，别就地改。</summary>
     private List<CharacterInfo> GetCharactersCached(AssetLibraryInfo assetLibrary, bool ensureFolder)
     {

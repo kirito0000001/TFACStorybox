@@ -445,24 +445,17 @@ namespace GalExcleTools
             return StoryRowNormalizationService.NormalizeCharacterCodes(_storyRows, resolveCharacter);
         }
 
+        /// <summary>
+        /// 按显示名 / 英文代号查当前素材库里的角色。
+        ///
+        /// 规则在 <see cref="CharacterWorkspaceService.ResolveCharacter"/>：它直接查缓存本体
+        /// （不先拷一份角色表），空名字 = 没有角色。这里不再自己写一遍匹配条件。
+        /// </summary>
         private CharacterInfo? ResolveStoryCharacter(string characterName)
         {
-            if (_currentStoryAssetLibrary is null)
-            {
-                return null;
-            }
-
-            var normalizedCharacterName = characterName.Trim();
-            if (string.IsNullOrWhiteSpace(normalizedCharacterName))
-            {
-                return null;
-            }
-
-            return _characterWorkspaceService
-                .GetCharactersByFolderOrder(_currentStoryAssetLibrary)
-                .FirstOrDefault(character =>
-                    string.Equals(character.Name, normalizedCharacterName, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(character.Code, normalizedCharacterName, StringComparison.OrdinalIgnoreCase));
+            return _currentStoryAssetLibrary is null
+                ? null
+                : _characterWorkspaceService.ResolveCharacter(_currentStoryAssetLibrary, characterName);
         }
 
         private List<CharacterInfo> GetStoryCharacters()
