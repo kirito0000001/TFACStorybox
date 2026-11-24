@@ -274,6 +274,16 @@ namespace GalExcleTools
                 return await ChooseSegmentJumpFunctionValueAsync();
             }
 
+            // 「播放一次性特殊音效」：值 = Scene_{特殊音效下标}。
+            // ⚠️ 必须在 `Branches.Count > 0` **之前**处理：旧数据里这条函数的分支是从剧情
+            // 收集来的 0..6 快照（甚至可能被归一成 Fixed），先走分支就会把新导入的音效挡住
+            //（用户 2026-11-24 报的那条）。所以这里只认函数本身，不看 BranchMode / 分支表。
+            if (StoryFunctionService.IsSoundEffectFunctionTemplate(function))
+            {
+                var soundEffectIndex = await ChooseStorySoundEffectIndexAsync(function.Name);
+                return soundEffectIndex is null ? null : $"{indicator}_{soundEffectIndex.Value}";
+            }
+
             if (function.Branches.Count > 0)
             {
                 return await _storyDialogService.SelectSimpleChoiceAsync(
@@ -479,7 +489,15 @@ namespace GalExcleTools
                 BuildCurrentStoryChapterSectionChoicePrefix());
         }
 
-        private async Task<int?> ChooseStorySoundEffectIndexAsync()
+        /// <summary>
+        /// 选一个特殊音效（「播放一次性特殊音效」这类函数要填的值是 <c>Scene_下标</c>）。
+        ///
+        /// ⚠️ **候选表读的是当前素材目录，不是函数卡里记的分支**。
+        /// 分支表是「从剧情里收集到的旧值」的快照（<c>CollectFunctionsFromChapters</c>），
+        /// 新导入的音效不会自己长进去 —— 表现就是用户说的"导入了一首、弹窗里还是没有它"。
+        /// 标签沿用素材卡的读法（<c>索引 · 中文备注</c>），和在素材库里看到的名字对得上。
+        /// </summary>
+        private async Task<int?> ChooseStorySoundEffectIndexAsync(string title)
         {
             if (_currentStoryAssetLibrary is null)
             {
@@ -487,7 +505,15 @@ namespace GalExcleTools
             }
 
             var choices = AudioAssetService.GetFilePaths(GetSoundEffectFolderPath(_currentStoryAssetLibrary))
-                .Select((path, index) => new StoryObjectChoice(index.ToString(), $"{index}: {Path.GetFileNameWithoutExtension(path)}", index))
+                .Select((path, index) =>
+                {
+                    var (cardTitle, cardSubtitle) = AudioAssetService.BuildCardText(AudioAssetKind.SoundEffect, path);
+                    // 备注可能是空的 —— 退回到 "SE00 · 英文名" 里的英文名，别只给一个号。
+                    var label = string.IsNullOrWhiteSpace(cardTitle)
+                        ? cardSubtitle
+                        : $"{index} · {cardTitle}";
+                    return new StoryObjectChoice(index.ToString(), label, index);
+                })
                 .ToList();
             if (choices.Count == 0)
             {
@@ -495,7 +521,7 @@ namespace GalExcleTools
                 return null;
             }
 
-            var selected = await _storyDialogService.SelectSimpleChoiceAsync("选择特殊音效", choices);
+            var selected = await _storyDialogService.SelectSimpleChoiceAsync(title, choices);
             return selected is int index ? index : null;
         }
 

@@ -102,6 +102,65 @@ internal static class StoryFunctionService
             string.Equals(function.Indicator, BgmFunctionTemplateIndicator, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// 「播放一次性特殊音效」这一条内置函数：值形如 <c>Scene_3</c>，3 是**特殊音效列表**里的下标。
+    ///
+    /// 为什么要单认它：它是唯一一个 <see cref="FunctionBranchMode.AssetIndex"/> 且吃"音频素材下标"的
+    /// 内置函数。别的自定义函数也可能被设成 AssetIndex，但它们的下标指向什么是用户自己的事 ——
+    /// 不要拿特殊音效目录去猜。
+    /// </summary>
+    public static bool IsSoundEffectFunctionTemplate(FunctionEntry function)
+    {
+        return string.Equals(function.Id, "default-scene-sfx", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(function.Indicator.Trim(), "Scene", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 这个函数值算不算"已登记"（素材库里配过的函数 / 分支 / 内置模板的合法取值）。
+    ///
+    /// 「播放一次性特殊音效」的 <c>Scene_n</c> 单独特判：它的分支表是**旧值的快照**，
+    /// 新导入的音效不一定在里面，只看分支会把合法的 <c>Scene_7</c> 标成「未登记函数」。
+    /// </summary>
+    public static bool IsRegisteredFunctionValue(
+        string functionValue,
+        IReadOnlyList<FunctionEntry> functions)
+    {
+        var value = functionValue.Trim();
+        foreach (var function in functions)
+        {
+            if (IsChoiceFunctionTemplate(function) && Regex.IsMatch(value, @"-\d{2}-Choice\d+$", RegexOptions.IgnoreCase))
+            {
+                return true;
+            }
+            if (IsChapterJumpFunctionTemplate(function) && value.StartsWith("IntoChapter_", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            if (IsSegmentJumpFunctionTemplate(function) && value.StartsWith("IntoSegment_", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            if (IsSoundEffectFunctionTemplate(function) &&
+                Regex.IsMatch(value, $"^{Regex.Escape(function.Indicator.Trim())}_\\d+$", RegexOptions.IgnoreCase))
+            {
+                return true;
+            }
+            if (function.Branches.Count == 0 && string.Equals(value, function.Indicator, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+            if (function.Branches.Any(branch => string.Equals(
+                    value,
+                    $"{function.Indicator}_{branch.Code}",
+                    StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static List<FunctionEntry> BuildCollectedFunctionEntries(IEnumerable<string> functionValues)
     {
         var families = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
@@ -286,41 +345,7 @@ internal static class StoryFunctionService
             .ToList();
     }
 
-    public static bool IsRegisteredFunctionValue(
-        string functionValue,
-        IReadOnlyList<FunctionEntry> functions)
-    {
-        var value = functionValue.Trim();
-        foreach (var function in functions)
-        {
-            if (IsChoiceFunctionTemplate(function) && Regex.IsMatch(value, @"-\d{2}-Choice\d+$", RegexOptions.IgnoreCase))
-            {
-                return true;
-            }
-            if (IsChapterJumpFunctionTemplate(function) && value.StartsWith("IntoChapter_", StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-            if (IsSegmentJumpFunctionTemplate(function) && value.StartsWith("IntoSegment_", StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-            if (function.Branches.Count == 0 && string.Equals(value, function.Indicator, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-            if (function.Branches.Any(branch => string.Equals(
-                    value,
-                    $"{function.Indicator}_{branch.Code}",
-                    StringComparison.OrdinalIgnoreCase)))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
+    /// <summary>函数卡那一行的摘要：系统函数只写代号，其余写「代号 · 分支数」。</summary>
     public static string BuildFunctionCatalogSummary(FunctionEntry function)
     {
         return function.BranchMode == FunctionBranchMode.System
