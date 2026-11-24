@@ -109,11 +109,6 @@ internal sealed class StoryDocumentRepository
         SaveFile(GetDocumentPath(chapter), CreateFile(chapter, document));
     }
 
-    public Task SaveAsync(ChapterInfo chapter, StoryDocument document, CancellationToken cancellationToken = default)
-    {
-        return SaveFileAsync(GetDocumentPath(chapter), CreateFile(chapter, document), cancellationToken);
-    }
-
     public Task SaveFileAsync(
         ChapterInfo chapter,
         StoryDocumentFile state,

@@ -19,27 +19,6 @@ public sealed partial class MainWindow
         _storyEditorViewModel.RefreshCommandStates();
     }
 
-    private void ImportLooseStorySectionCsvFiles(ChapterInfo chapter)
-    {
-        if (_currentStoryDocumentPath is null || !Directory.Exists(chapter.Path))
-        {
-            return;
-        }
-
-        var looseCsvPaths = _storyCsvImporter.GetLooseCsvPaths(chapter);
-        if (looseCsvPaths.Count == 0)
-        {
-            return;
-        }
-
-        var importedCount = ImportStorySectionCsvFiles(chapter, looseCsvPaths, deleteSourceFiles: true);
-        if (importedCount > 0)
-        {
-            EnsureStorySectionOptions(_storyRowSections.Values.DefaultIfEmpty(1).Max());
-            ShowStoryStatus(InfoBarSeverity.Informational, "已导入小节 CSV", $"检测并导入 {importedCount} 个章节小节。");
-        }
-    }
-
     private int ImportStorySectionCsvFiles(
         ChapterInfo chapter,
         IReadOnlyList<string> csvPaths,

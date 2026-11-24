@@ -285,7 +285,7 @@ internal sealed class StoryEditorService
             : CanMergeSectionWithNext(document.Rows, document.RowSections, currentRowIndex);
         if (!canMerge)
         {
-            return new StorySectionMergeResult(false, currentSection, null, false);
+            return new StorySectionMergeResult(false, currentSection, null);
         }
 
         // 合并后留下的是**前面**那一节的号（边界之后整体 -1）。
@@ -302,7 +302,7 @@ internal sealed class StoryEditorService
             : MergeSectionWithNext(document.Rows, document.RowSections, currentRowIndex);
         if (!merged)
         {
-            return new StorySectionMergeResult(false, currentSection, null, false);
+            return new StorySectionMergeResult(false, currentSection, null);
         }
 
         if (keepCustomBranchLogic)
@@ -318,8 +318,7 @@ internal sealed class StoryEditorService
         return new StorySectionMergeResult(
             true,
             precedingSection,
-            migration.MigratedChoiceNotes,
-            keepCustomBranchLogic);
+            migration.MigratedChoiceNotes);
     }
 
     private static int GetSectionAtRowIndex(StoryDocument document, int rowIndex)
@@ -529,14 +528,14 @@ internal sealed record StorySectionSplitResult(
     StoryChoiceNoteState? MigratedChoiceNotes);
 
 /// <summary>
-/// 合并小节的结果：<paramref name="KeptSection"/> 是合并后留下的那一节，
-/// <paramref name="CustomBranchPreserved"/> 表示「自定义跳转逻辑」标记被带到了合并后的那一节。
+/// 合并小节的结果：<paramref name="KeptSection"/> 是合并后留下的那一节。
+/// （「自定义跳转逻辑」标记是否被保留只在 Service 内部判断，调用方没有需要读它的地方，
+/// 所以不再作为结果字段暴露。）
 /// </summary>
 internal sealed record StorySectionMergeResult(
     bool Applied,
     int KeptSection,
-    StoryChoiceNoteState? MigratedChoiceNotes,
-    bool CustomBranchPreserved);
+    StoryChoiceNoteState? MigratedChoiceNotes);
 
 /// <summary>
 /// 删除当前句的结果：<paramref name="RowIndex"/> 是删除后停在哪一句；

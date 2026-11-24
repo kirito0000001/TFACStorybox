@@ -278,25 +278,6 @@ internal static class StoryFunctionService
         return $"IntoSegment_{Math.Max(0, section - 1):00}";
     }
 
-    public static List<StoryObjectChoice> CreateBgmChoices()
-    {
-        return
-        [
-            new StoryObjectChoice("BGM_Start", "Start / BGM_Start", "BGM_Start"),
-            new StoryObjectChoice("BGM_Stop", "Stop / BGM_Stop", "BGM_Stop")
-        ];
-    }
-
-    public static List<StoryObjectChoice> CreateBackgroundLerpModeChoices()
-    {
-        return
-        [
-            new StoryObjectChoice("0", "0：游戏入场黑屏", 0),
-            new StoryObjectChoice("1", "1：正常黑屏转场", 1),
-            new StoryObjectChoice("2", "2：背景图渐变过渡", 2)
-        ];
-    }
-
     public static List<StoryObjectChoice> CreateChapterJumpChoices(IEnumerable<ChapterInfo> chapters, string? projectCode)
     {
         return chapters
@@ -323,14 +304,6 @@ internal static class StoryFunctionService
                     functionValue);
             })
             .ToList();
-    }
-
-    public static string BuildFunctionChoiceDisplay(FunctionEntry function, string nextChoiceIndicator)
-    {
-        var indicator = IsChoiceFunctionTemplate(function)
-            ? nextChoiceIndicator
-            : function.Indicator;
-        return $"{function.Name} / {indicator} / {function.Category}";
     }
 
     public static List<StoryObjectChoice> CreateFunctionBranchChoices(FunctionEntry function)
@@ -479,17 +452,6 @@ internal static class StoryFunctionService
             : functionValue.Split(
                 ['/'],
                 StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-    }
-
-    public static bool ContainsFunction(string functionValue, string normalizedFunctionKey)
-    {
-        if (string.IsNullOrWhiteSpace(functionValue))
-        {
-            return false;
-        }
-
-        return EnumerateFunctionKeys(functionValue)
-            .Any(key => string.Equals(key, normalizedFunctionKey, StringComparison.Ordinal));
     }
 
     public static bool ContainsExactFunction(string functionValue, string functionName)
@@ -828,28 +790,6 @@ internal static class StoryFunctionService
         return chapterCode.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
             ? chapterCode[prefix.Length..]
             : chapterCode.Trim();
-    }
-
-    private static string NormalizeFunctionKey(string functionValue)
-    {
-        return functionValue.Trim().Replace("_", string.Empty, StringComparison.Ordinal).ToUpperInvariant();
-    }
-
-    private static IEnumerable<string> EnumerateFunctionKeys(string functionValue)
-    {
-        var parts = functionValue.Split(
-            ['/', '\\', '|', ';', '；', ',', '，', '\r', '\n', '\t', ' '],
-            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (parts.Length == 0)
-        {
-            yield return NormalizeFunctionKey(functionValue);
-            yield break;
-        }
-
-        foreach (var part in parts)
-        {
-            yield return NormalizeFunctionKey(part);
-        }
     }
 
     // ── 函数目录缓存 ────────────────────────────────────────────────

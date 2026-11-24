@@ -299,14 +299,6 @@ namespace GalExcleTools
             return indicator;
         }
 
-        private async Task<string?> ChooseBgmFunctionValueAsync()
-        {
-            var selected = await _storyDialogService.SelectSimpleChoiceAsync(
-                "BGM",
-                StoryFunctionService.CreateBgmChoices());
-            return selected as string;
-        }
-
         private async Task<string?> ChooseChapterJumpFunctionValueAsync()
         {
             if (_currentProject is null)

@@ -16,19 +16,6 @@ internal sealed class StoryCsvImporter
         _repository = repository;
     }
 
-    public List<string> GetLooseCsvPaths(ChapterInfo chapter)
-    {
-        if (!Directory.Exists(chapter.Path))
-        {
-            return [];
-        }
-
-        return Directory.EnumerateFiles(chapter.Path, "*.csv", SearchOption.TopDirectoryOnly)
-            .Where(path => !IsGeneratedCsv(chapter, path))
-            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-    }
-
     public StorySectionImportResult Import(
         ChapterInfo chapter,
         IReadOnlyList<string> csvPaths,

@@ -286,16 +286,6 @@ internal static class StoryAssetFieldService
         return plan.Count;
     }
 
-    public static int ReplaceForwardContiguousIndex(
-        IReadOnlyList<StoryRow> rows,
-        int startIndex,
-        string fieldName,
-        int replacementIndex)
-    {
-        var plan = BuildForwardContiguousPlan(rows, startIndex, fieldName, replacementIndex);
-        return ApplyForwardContiguousPlan(rows, plan);
-    }
-
     /// <summary>
     /// 立绘位（角色 + 服装/表情/装饰/滤镜）的连续粘贴计划。
     ///
@@ -511,22 +501,15 @@ internal enum StoryAssetReplacementStopReason
 }
 
 /// <summary>
-/// 「连续更换 / 连续粘贴」三种计划的共同外形 —— 确认框和收尾流程只关心
-/// 「范围有多大、停在哪」，不关心载荷是素材号、角色代号还是整份立绘数据。
+/// 「连续更换 / 连续粘贴」三种计划的共同外形。
 ///
-/// 三个 record 的位置参数正好都有这几个属性，所以实现是自动的（名字 / 类型要对上）。
+/// 确认框和收尾流程**只关心"范围有多大"**（决定要不要问、要不要按"只换这一句"压范围），
+/// 载荷是素材号、角色代号还是整份立绘数据都由调用方自己拿着 —— 所以这里只留一个 Count。
+/// 三个 record 的位置参数正好都有它，实现是自动的。
 /// </summary>
 internal interface IStoryReplacementPlan
 {
-    int StartIndex { get; }
-
-    int EndIndex { get; }
-
     int Count { get; }
-
-    StoryAssetReplacementStopReason StopReason { get; }
-
-    int? StoppingIndex { get; }
 }
 
 internal sealed record StoryAssetReplacementPlan(

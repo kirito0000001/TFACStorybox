@@ -48,13 +48,6 @@ internal sealed class CharacterWorkspaceService
             .ToList();
     }
 
-    public List<CharacterInfo> GetCharactersByFolderOrder(AssetLibraryInfo assetLibrary)
-    {
-        // 最热的一条（ResolveStoryCharacter 每次调用都走这里）：交出去的必须是副本，
-        // 别让调用方就地排序 / 增删把缓存本体改了。
-        return GetCharactersCached(assetLibrary, ensureFolder: false).ToList();
-    }
-
     public List<CharacterInfo> GetCharactersByFolderName(AssetLibraryInfo assetLibrary)
     {
         return GetCharactersCached(assetLibrary, ensureFolder: false)

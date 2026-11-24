@@ -140,14 +140,6 @@ internal static class StoryAssetIdentityService
         }
     }
 
-    /// <summary>指纹里出现过的所有文件名（给"这张素材还在不在"这类检查用）。</summary>
-    public static IEnumerable<string> EnumerateRecordedFileNames(IEnumerable<StoryRow> rows)
-    {
-        return rows
-            .SelectMany(row => row.AssetIdentities.Values)
-            .Where(value => !string.IsNullOrWhiteSpace(value))
-            .Distinct(StringComparer.OrdinalIgnoreCase);
-    }
 }
 
 /// <summary>

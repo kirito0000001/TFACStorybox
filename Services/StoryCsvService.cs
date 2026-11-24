@@ -148,20 +148,6 @@ internal sealed class StoryCsvService
         File.WriteAllText(csvPath, builder.ToString(), Encoding.UTF8);
     }
 
-    public bool RowHasContent(StoryRow row)
-    {
-        foreach (var column in Columns.Where(column => column != "Name"))
-        {
-            if (!string.IsNullOrWhiteSpace(row.Get(column)) &&
-                (!NumericColumns.Contains(column) || row.Get(column) != "0"))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     public string GetChapterCsvPath(ChapterInfo chapter)
     {
         return Path.Combine(chapter.Path, $"{chapter.Code}.csv");
@@ -212,17 +198,6 @@ internal sealed class StoryCsvService
             .OrderBy(item => item.Section)
             .ThenBy(item => item.Path, StringComparer.OrdinalIgnoreCase)
             .ToList();
-    }
-
-    public bool IsLooseSectionCsvCandidate(ChapterInfo chapter, string csvPath)
-    {
-        var mainCsvPath = GetChapterCsvPath(chapter);
-        if (PathsEqual(csvPath, mainCsvPath))
-        {
-            return false;
-        }
-
-        return TryParseStorySectionFromFileName(chapter, csvPath) is null;
     }
 
     public int? TryParseStorySectionFromFileName(ChapterInfo chapter, string csvPath)
