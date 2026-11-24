@@ -143,6 +143,16 @@ namespace GalExcleTools
                 return false;
             }
 
+            // 默认素材（黑白透明三张）随程序走，位置就是剧情里的号 —— 不允许删。
+            if (DefaultAssetService.IsProtectedDefault(imagePath))
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "默认素材不能删除",
+                    $"{Path.GetFileName(imagePath)} 是随程序走的默认背景，删掉会让黑屏 / 纯色引用对不上号。");
+                return false;
+            }
+
             var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
                 "删除背景图",
                 $"确定删除 {Path.GetFileName(imagePath)} 吗？",
@@ -932,6 +942,16 @@ namespace GalExcleTools
         {
             if (_currentAssetLibrary is null || !File.Exists(musicPath))
             {
+                return false;
+            }
+
+            // 两个"无声音"是停 BGM / 停环境音的兜底素材，位置固定，不允许删。
+            if (DefaultAssetService.IsProtectedDefault(musicPath))
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "默认素材不能删除",
+                    $"{Path.GetFileName(musicPath)} 是随程序走的「无声音」素材，停音频时要用它兜底。");
                 return false;
             }
 

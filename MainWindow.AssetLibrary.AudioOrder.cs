@@ -29,6 +29,9 @@ public sealed partial class MainWindow
             return;
         }
 
+        // 最后一道保险：BGM / 环境音的「无声音」必须留在最前面。
+        orderedPaths = DefaultAssetService.NormalizeDefaultOrder(orderedPaths);
+
         var folderPath = GetAudioFolderPath(_currentAssetLibrary, kind);
         var assetLabel = AudioAssetService.GetDisplayName(kind);
 

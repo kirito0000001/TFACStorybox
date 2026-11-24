@@ -72,6 +72,13 @@ namespace GalExcleTools
             await _storySaveCoordinator.FlushAsync();
             _currentStoryChapter = chapter;
             _currentStoryAssetLibrary = ResolveProjectAssetLibrary(_currentProject);
+            // 默认素材（黑白透明背景 + 两个「无声音」）必须齐：停 BGM / 停环境音靠它兜底，
+            // 黑屏 / 纯色卡也靠背景那三张。只在空目录里补，已有素材的库不动（避免号整体后移）。
+            if (_currentStoryAssetLibrary is not null)
+            {
+                DefaultAssetService.EnsureDefaults(_currentStoryAssetLibrary);
+            }
+
             _currentStoryDocumentPath = _storyDocumentRepository.GetDocumentPath(chapter);
             ClearStoryUndoStack();
             UpdateStoryDebugModeUi();

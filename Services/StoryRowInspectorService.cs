@@ -187,7 +187,18 @@ internal static class StoryRowInspectorService
             return false;
         }
 
-        return sceneChoices[index].Name.Contains("SoundAir", System.StringComparison.OrdinalIgnoreCase);
+        var choice = sceneChoices[index];
+        // 名字可能是备注（"无声音"）也可能是英文（"SoundAir"），两样都认；
+        // 再兜一层文件路径 —— 用户把备注改掉之后，靠文件名仍然能认出来。
+        if (choice.Name.Contains("SoundAir", System.StringComparison.OrdinalIgnoreCase) ||
+            choice.Name.Contains("无声音", System.StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return choice.AudioPath is { } audioPath &&
+               System.IO.Path.GetFileNameWithoutExtension(audioPath)
+                   .Contains("SoundAir", System.StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>

@@ -56,6 +56,9 @@ namespace GalExcleTools
                 return;
             }
 
+            // 最后一道保险：默认三张（黑/白/透明）必须留在最前面，别的路径改乱了也在这里掰回来。
+            orderedPaths = DefaultAssetService.NormalizeDefaultOrder(orderedPaths);
+
             // ⚠️ 映射按**位置**算，不按文件名里的编号（剧情里的 BGindex 是位置）。
             // 旧位置 = 改名**之前** GetFilePaths 的下标；新位置 = 这次拖出来的顺序里的下标
             //（改完名后 BG{i} 正好排在位置 i，两者是同一个坐标系）。

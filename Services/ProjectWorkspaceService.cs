@@ -306,7 +306,10 @@ internal sealed class ProjectWorkspaceService
             LastEditedAt = DateTime.Now
         };
         File.WriteAllText(Path.Combine(toolsPath, AssetLibraryMetaFileName), JsonSerializer.Serialize(meta, JsonOptions));
-        return ReadAssetLibraryInfo(assetLibraryPath);
+        var created = ReadAssetLibraryInfo(assetLibraryPath);
+        // 随程序走的默认素材（黑白透明背景 + 两个"无声音"）建库时一次补齐。
+        DefaultAssetService.EnsureDefaults(created);
+        return created;
     }
 
     public ProjectInfo RenameProject(string projectRootPath, ProjectInfo project, string newName)

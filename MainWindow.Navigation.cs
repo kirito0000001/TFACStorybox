@@ -122,6 +122,9 @@ namespace GalExcleTools
             var cancellationToken = ResetAssetLibraryLoadCancellation();
             _currentAssetLibrary = assetLibrary;
             EnsureAssetLibraryCategoryFolders(assetLibrary.Path);
+            // 默认素材（黑白透明三张背景 + BGM/环境音的 SoundAir）缺了就在这里补齐。
+            // 幂等：已有就一个字节都不动，所以每次打开都调也没关系。
+            DefaultAssetService.EnsureDefaults(assetLibrary);
             // 新骨架：打开素材库 = 在**唯一那个浏览器**里铺分类文件夹卡。
             // ⚠️ 必须放在这条打开路径上（不是背景图那条懒加载）：后者挂在一个被折叠、
             // 永不展开的 Expander 上，填充根本不会跑（2026-10-17 页面空掉就是这个）。

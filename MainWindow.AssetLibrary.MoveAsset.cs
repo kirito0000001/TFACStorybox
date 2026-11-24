@@ -68,6 +68,16 @@ public sealed partial class MainWindow
     /// <summary>进入移动模式（右键菜单「移动素材」）。</summary>
     private void BeginMoveBackgroundImage(object item, FrameworkElement? sourceCard = null)
     {
+        // 默认素材（黑白透明背景 / 两个"无声音"）固定在列表最前面，位置就是剧情里的号 —— 不许移动。
+        if (item is string protectedPath && DefaultAssetService.IsProtectedDefault(protectedPath))
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "默认素材不能移动",
+                $"{Path.GetFileName(protectedPath)} 是随程序走的默认素材，固定在列表最前面；挪动它会让全章引用的号跟着错。");
+            return;
+        }
+
         _movingBackgroundImagePath = item;
         _moveSourceCard = sourceCard;
         ClearMoveTargetHighlight();
@@ -156,7 +166,9 @@ public sealed partial class MainWindow
             targetIndex--;
         }
 
-        items.Insert(Math.Clamp(targetIndex + 1, 0, items.Count), movingItem);
+        // 默认素材（黑白透明背景 / 两个"无声音"）固定在列表最前面 —— 不许把东西插到它们前面。
+        var minimumInsertIndex = DefaultAssetService.GetLeadingDefaultCount(items);
+        items.Insert(Math.Clamp(targetIndex + 1, minimumInsertIndex, items.Count), movingItem);
         AssetLibraryDetailStatusText.Text =
             $"移动素材：已把 {DescribeMoveItem(movingItem)} 放到 {DescribeMoveItem(targetItem)} 后面。";
         await (_moveOrderApplier?.Invoke(items)
