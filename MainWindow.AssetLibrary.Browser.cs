@@ -42,26 +42,46 @@ public sealed partial class MainWindow
 
     private List<AssetCategoryEntry> BuildAssetCategoryEntries(AssetLibraryInfo assetLibrary)
     {
+        var totalWatch = Stopwatch.StartNew();
+
+        var backgroundWatch = Stopwatch.StartNew();
+        var backgroundCount = ImageSetService.GetFilePaths(GetBackgroundFolderPath(assetLibrary)).Count;
+        var backgroundMilliseconds = backgroundWatch.ElapsedMilliseconds;
+
+        var characterWatch = Stopwatch.StartNew();
+        var characterCount = _characterWorkspaceService.GetCharactersByFolderName(assetLibrary).Count;
+        var characterMilliseconds = characterWatch.ElapsedMilliseconds;
+
+        var audioWatch = Stopwatch.StartNew();
+        var musicCount = AudioAssetService.GetFilePaths(GetMusicFolderPath(assetLibrary)).Count;
+        var ambientCount = AudioAssetService.GetFilePaths(GetAmbientSoundFolderPath(assetLibrary)).Count;
+        var soundEffectCount = AudioAssetService.GetFilePaths(GetSoundEffectFolderPath(assetLibrary)).Count;
+        var audioMilliseconds = audioWatch.ElapsedMilliseconds;
+
+        var videoWatch = Stopwatch.StartNew();
+        var videoCount = VideoAssetService.GetFilePaths(GetVideoFolderPath(assetLibrary)).Count;
+        var videoMilliseconds = videoWatch.ElapsedMilliseconds;
+
+        var functionWatch = Stopwatch.StartNew();
+        var functionCount = StoryFunctionService.ReadFunctions(assetLibrary, _jsonOptions).Count;
+        var functionMilliseconds = functionWatch.ElapsedMilliseconds;
+
         var entries = new List<AssetCategoryEntry>
         {
-            new("backgrounds", "背景图",
-                $"{ImageSetService.GetFilePaths(GetBackgroundFolderPath(assetLibrary)).Count} 张"),
+            new("backgrounds", "背景图", $"{backgroundCount} 张"),
             new("props", "道具图片", "待迁移"),
-            new("portraits", "立绘",
-                $"{_characterWorkspaceService.GetCharactersByFolderName(assetLibrary).Count} 个角色"),
-            new("music", "音乐",
-                $"{AudioAssetService.GetFilePaths(GetMusicFolderPath(assetLibrary)).Count} 首"),
-            new("ambient", "环境音",
-                $"{AudioAssetService.GetFilePaths(GetAmbientSoundFolderPath(assetLibrary)).Count} 个"),
-            new("soundeffects", "特殊音效",
-                $"{AudioAssetService.GetFilePaths(GetSoundEffectFolderPath(assetLibrary)).Count} 个"),
-            new("videos", "视频",
-                $"{VideoAssetService.GetFilePaths(GetVideoFolderPath(assetLibrary)).Count} 个"),
-            new("functions", "函数",
-                $"{StoryFunctionService.ReadFunctions(assetLibrary, _jsonOptions).Count} 个"),
+            new("portraits", "立绘", $"{characterCount} 个角色"),
+            new("music", "音乐", $"{musicCount} 首"),
+            new("ambient", "环境音", $"{ambientCount} 个"),
+            new("soundeffects", "特殊音效", $"{soundEffectCount} 个"),
+            new("videos", "视频", $"{videoCount} 个"),
+            new("functions", "函数", $"{functionCount} 个"),
             new("filters", "角色滤镜", "待迁移")
         };
 
+        AppendLog(
+            LogKind.Info,
+            $"[性能] 分类计数：背景 {backgroundMilliseconds} / 立绘 {characterMilliseconds} / 音频 {audioMilliseconds} / 视频 {videoMilliseconds} / 函数 {functionMilliseconds} ms，总计 {totalWatch.ElapsedMilliseconds} ms");
         return entries;
     }
 
