@@ -156,11 +156,16 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 点开说话人弹窗：上面输入、下面候选，点候选填进输入框。
+    /// 点开说话人弹窗：上面输入、下面候选。
+    ///
+    /// 【交互口径（用户 2026-11-24）】
+    /// - **点一下候选 = 直接用它**，弹窗立刻关 —— 以前是"点候选→填进输入框→列表被筛成一条→
+    ///   再点一次选中→再点应用"，同一个角色要点四下，纯属自找。
+    /// - **只有输入框里手写的名字才需要「应用」**：那是"这个角色素材库里没有 / 想临时写一个"的情况。
+    /// - 键盘：方向键挪到某个角色后按回车，等价于点一下。
     ///
     /// 换掉原来的 AutoSuggestBox 是因为它在"程序性聚焦"时会把下拉弹出来 ——
     /// 连点「下一句」时候选列表自己蹦出来，还会卡一下（见旧代码里的长注释）。
-    /// 弹窗只有用户真的点了才出现，这类问题从根上消失。
     /// </summary>
     private async void StorySpeakerButton_Click(object sender, RoutedEventArgs e)
     {
@@ -181,8 +186,18 @@ public sealed partial class MainWindow
         {
             MaxHeight = 260,
             SelectionMode = ListViewSelectionMode.Single,
+            // 点一下就走 ItemClick（直接应用），不是"先选中、再点按钮"。
+            IsItemClickEnabled = true,
             ItemsSource = _storySpeakerNameSuggestions,
             ItemTemplate = Application.Current.Resources["StorySpeakerSuggestionTemplate"] as DataTemplate
+        };
+
+        var hint = new TextBlock
+        {
+            Text = "点一下角色直接使用；要写自定义名字就在上面输入，再点「应用」。",
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Application.Current.Resources["TextFillColorSecondaryBrush"] as Brush
         };
 
         void ApplyFilter()
@@ -199,34 +214,80 @@ public sealed partial class MainWindow
 
         // 只做"输入即筛选"：不再有下拉展开时机的问题 —— 列表始终在弹窗里。
         input.TextChanged += (_, _) => ApplyFilter();
-        list.SelectionChanged += (_, _) =>
+
+        ContentDialog? speakerDialog = null;
+        string? clickedName = null;
+
+        void CommitFromList(StorySpeakerNameSuggestion suggestion)
         {
-            if (list.SelectedItem is StorySpeakerNameSuggestion suggestion)
+            clickedName = suggestion.DisplayName;
+            speakerDialog?.Hide();
+        }
+
+        list.ItemClick += (_, args) =>
+        {
+            if (args.ClickedItem is StorySpeakerNameSuggestion suggestion)
             {
-                input.Text = suggestion.DisplayName;
+                CommitFromList(suggestion);
             }
         };
+        // 键盘回车和点一下等价。ListView 自己会处理回车，所以要 handledEventsToo。
+        list.AddHandler(
+            UIElement.KeyDownEvent,
+            new KeyEventHandler((_, args) =>
+            {
+                if (args.Key == Windows.System.VirtualKey.Enter &&
+                    list.SelectedItem is StorySpeakerNameSuggestion suggestion)
+                {
+                    CommitFromList(suggestion);
+                    args.Handled = true;
+                }
+            }),
+            handledEventsToo: true);
 
         var content = new StackPanel { Spacing = 10 };
         content.Children.Add(input);
+        content.Children.Add(hint);
         content.Children.Add(list);
 
-        if (!await ToolboxDialog.ShowAsync(RootGrid.XamlRoot, "选择说话人", content, "应用", "取消"))
+        var result = await ToolboxDialog.ShowWithResultAsync(
+            RootGrid.XamlRoot,
+            "选择说话人",
+            content,
+            "应用",
+            "取消",
+            dialog => speakerDialog = dialog);
+
+        // 点了候选：用它。否则只有按了「应用」才用手写的名字（取消 / 关掉都不改）。
+        var chosen = clickedName;
+        if (chosen is null)
         {
-            return;
+            if (result != ContentDialogResult.Primary)
+            {
+                return;
+            }
+
+            chosen = input.Text.Trim();
         }
 
-        var chosen = input.Text.Trim();
-        if (string.Equals(chosen, _storyEditorViewModel.SpeakerText?.Trim(), StringComparison.Ordinal))
+        ApplyStorySpeakerSelection(chosen);
+    }
+
+    /// <summary>把说话人写进当前句：撤销 → 视图 → 自动保存 → 按钮显示，一处统一。</summary>
+    private void ApplyStorySpeakerSelection(string chosen)
+    {
+        var trimmed = chosen.Trim();
+        if (string.Equals(trimmed, _storyEditorViewModel.SpeakerText?.Trim(), StringComparison.Ordinal))
         {
             return;
         }
 
         CaptureStoryRowUndoState("编辑当前说话人");
-        _storyEditorViewModel.SpeakerText = chosen;
+        _storyEditorViewModel.SpeakerText = trimmed;
         ScheduleStoryRowSave();
         UpdateStorySpeakerButton();
     }
+
 
     private string GetStorySpeakerDisplayName(string characterValue)
     {

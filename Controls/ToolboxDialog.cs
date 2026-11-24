@@ -72,6 +72,32 @@ internal static class ToolboxDialog
         return result == ContentDialogResult.Primary;
     }
 
+    /// <summary>
+    /// 带自定义内容 + 确认按钮，并把建好的 <see cref="ContentDialog"/> 交给调用方。
+    ///
+    /// 【为什么需要】有些内容自己就要"点一下即完成"——比如说话人候选：
+    /// 点角色应该直接应用并关掉弹窗，而不是先填进输入框、再点一次、再点「应用」。
+    /// 那种内容需要自己调 <c>Hide()</c>，所以这里把 dialog 递出去。
+    /// 返回原始结果（Primary = 点了确认按钮，None = 被 Hide / 关掉）。
+    /// </summary>
+    public static async Task<ContentDialogResult> ShowWithResultAsync(
+        XamlRoot? xamlRoot,
+        string title,
+        UIElement content,
+        string primaryText,
+        string closeText,
+        Action<ContentDialog> configureDialog)
+    {
+        return await ShowCoreAsync(
+            xamlRoot,
+            title,
+            content,
+            primaryText,
+            closeText,
+            isPrimaryDestructive: false,
+            configureDialog: configureDialog);
+    }
+
     private static TextBlock BuildMessageContent(string message) => new()
     {
         Text = message ?? string.Empty,
@@ -92,7 +118,8 @@ internal static class ToolboxDialog
         UIElement content,
         string? primaryText,
         string closeText,
-        bool isPrimaryDestructive)
+        bool isPrimaryDestructive,
+        Action<ContentDialog>? configureDialog = null)
     {
         if (xamlRoot is null)
         {
@@ -141,6 +168,10 @@ internal static class ToolboxDialog
         {
             dialog.PrimaryButtonStyle = Application.Current.Resources["AccentButtonStyle"] as Style;
         }
+
+        // 交给调用方挂自己的交互（比如"点列表项直接关弹窗"）。放在 Show 之前，
+        // 这样调用方拿到的一定是同一个实例、也能在首次渲染前挂好处理器。
+        configureDialog?.Invoke(dialog);
 
         try
         {
