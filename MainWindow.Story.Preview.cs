@@ -69,19 +69,34 @@ namespace GalExcleTools
             var row = _storyRows[_currentStoryRowIndex].Clone();
             try
             {
-                await SetStoryBackgroundAsync(ParseInt(row.Get("BGindex")), cancellationToken, showInheritedTransitionStatus);
-                cancellationToken.ThrowIfCancellationRequested();
-                await RefreshStoryCharacterSlotAsync(StoryCharacterSlot1, 1, row, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-                await RefreshStoryCharacterSlotAsync(StoryCharacterSlot2, 2, row, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-                await RefreshStoryCharacterSlotAsync(StoryCharacterSlot3, 3, row, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-                await RefreshStoryCharacterSlotAsync(StoryCharacterSlot4, 4, row, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-                await RefreshStoryCharacterSlotAsync(StoryCharacterSlot5, 5, row, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-                await SetStorySpeakerPreviewAsync(row.Get("TalkChar"), ParseInt(row.Get("TalkBody")), ParseInt(row.Get("TalkFace")), ParseInt(row.Get("TalkAdorn")), ParseInt(row.Get("TalkVfx")), cancellationToken);
+                // ⚠️ **并发解码，别串行 await。**
+                // 实测（2026-11-24 日志，7 个章节）：一次预览刷新 60–663 ms，
+                // 其中 85–95% 是单张图解码（60–425 ms，冷启动背景 1.8 s），而一行常要 3~6 张。
+                // WIC 的解码本来就在后台线程跑，串行 await 等于把并行度白白丢掉：
+                // 三张 200 ms 的图串起来是 600 ms，并发起来只等最慢的那张。
+                //
+                // 各立绘位/说话人/背景互不相干（各自刷自己的 Border / Image），
+                // 所以可以一起起跑；取消仍然靠同一个 token —— 后一次刷新会取消前一次，
+                // 被取消的那几路在各自的 ThrowIfCancellationRequested 处退出，不会画到新句上。
+                var backgroundTask = SetStoryBackgroundAsync(
+                    ParseInt(row.Get("BGindex")),
+                    cancellationToken,
+                    showInheritedTransitionStatus);
+                var speakerTask = SetStorySpeakerPreviewAsync(
+                    row.Get("TalkChar"),
+                    ParseInt(row.Get("TalkBody")),
+                    ParseInt(row.Get("TalkFace")),
+                    ParseInt(row.Get("TalkAdorn")),
+                    ParseInt(row.Get("TalkVfx")),
+                    cancellationToken);
+                await Task.WhenAll(
+                    backgroundTask,
+                    RefreshStoryCharacterSlotAsync(StoryCharacterSlot1, 1, row, cancellationToken),
+                    RefreshStoryCharacterSlotAsync(StoryCharacterSlot2, 2, row, cancellationToken),
+                    RefreshStoryCharacterSlotAsync(StoryCharacterSlot3, 3, row, cancellationToken),
+                    RefreshStoryCharacterSlotAsync(StoryCharacterSlot4, 4, row, cancellationToken),
+                    RefreshStoryCharacterSlotAsync(StoryCharacterSlot5, 5, row, cancellationToken),
+                    speakerTask);
                 cancellationToken.ThrowIfCancellationRequested();
                 UpdateStoryCharacterSlotLayout();
                 // ⚠️ **工具栏不在这里刷。**
