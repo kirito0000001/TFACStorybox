@@ -307,6 +307,76 @@ internal sealed class StoryAssetIndexSyncService
         return new AssetIndexSyncResult(title, csvFiles.Count, changedCsvPaths.Count, changes.Count, warnings.Count, changedCsvPaths, changes, warnings);
     }
 
+    /// <summary>
+    /// 找"这一号素材被哪些句子引用"。只读：只加载章节文档、不改不存。
+    ///
+    /// 用途是背景图的**影响面** —— 改序或删除前/后能一眼看到"会动到哪几句"，
+    /// 而不是等打开章节时靠身份指纹报错。按 项目 → 章节 顺序返回。
+    /// </summary>
+    public List<StoryAssetReference> CollectAssetReferences(
+        AssetLibraryInfo assetLibrary,
+        string columnName,
+        int assetIndex)
+    {
+        var references = new List<StoryAssetReference>();
+        if (assetIndex < 0)
+        {
+            return references;
+        }
+
+        foreach (var csvFile in GetRelatedStoryCsvFiles(assetLibrary))
+        {
+            if (!_storyDocumentRepository.Exists(csvFile.Chapter))
+            {
+                continue;
+            }
+
+            StoryDocument document;
+            try
+            {
+                document = _storyDocumentRepository.Load(csvFile.Chapter);
+            }
+            catch (Exception)
+            {
+                // 读不动某一章就跳过 —— 统计引用不该因为一章坏掉整页打不开。
+                continue;
+            }
+
+            for (var rowIndex = 0; rowIndex < document.Rows.Count; rowIndex++)
+            {
+                var row = document.Rows[rowIndex];
+                if (ParseInt(row.Get(columnName)) != assetIndex)
+                {
+                    continue;
+                }
+
+                references.Add(new StoryAssetReference(
+                    csvFile.Project,
+                    csvFile.Chapter,
+                    rowIndex,
+                    row.Get("Name"),
+                    BuildReferenceSnippet(row.Get("Tesxt"))));
+            }
+        }
+
+        return references;
+    }
+
+    /// <summary>引用列表里那句台词的短摘要：压成一行、超长截断。</summary>
+    private static string BuildReferenceSnippet(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return string.Empty;
+        }
+
+        var singleLine = text
+            .Replace("\r", " ", StringComparison.Ordinal)
+            .Replace("\n", " ", StringComparison.Ordinal)
+            .Trim();
+        return singleLine.Length <= 30 ? singleLine : singleLine[..30] + "…";
+    }
+
     private List<RelatedStoryCsvFile> GetRelatedStoryCsvFiles(AssetLibraryInfo assetLibrary)
     {
         var result = new List<RelatedStoryCsvFile>();

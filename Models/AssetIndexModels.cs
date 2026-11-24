@@ -58,6 +58,24 @@ internal sealed record RelatedStoryCsvFile(
     public string ChapterCode => Chapter.Code;
 }
 
+/// <summary>
+/// 某一号素材被剧情里的哪一句引用（只读统计，不写任何文件）。
+/// 背景图的"影响面"（改序 / 删除前想知道会动到谁）靠它。
+/// </summary>
+internal sealed record StoryAssetReference(
+    ProjectInfo Project,
+    ChapterInfo Chapter,
+    int RowIndex,
+    string RowName,
+    string Snippet)
+{
+    public string ProjectName => Project.Name;
+
+    public string ChapterName => Chapter.Name;
+
+    public string ChapterCode => Chapter.Code;
+}
+
 internal sealed record StoryIndexRowContext(
     RelatedStoryCsvFile CsvFile,
     StoryRow Row,

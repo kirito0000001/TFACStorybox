@@ -73,6 +73,9 @@ namespace GalExcleTools
                 replaceSameKind: true);
 
             UpdateBackgroundImageViewerNavigation();
+            BackgroundImageViewerInfoPanel.Visibility = Visibility.Visible;
+            _ = RefreshBackgroundImageViewerInfoAsync();
+            _ = RefreshBackgroundImageViewerReferencesAsync();
             BackgroundImageViewerPage.Focus(FocusState.Programmatic);
             AppendLog(LogKind.User, $"打开图片查看：{Path.GetFileName(imagePath)}");
         }
@@ -109,6 +112,9 @@ namespace GalExcleTools
 
             ShowBackgroundImageViewerLayer();
             UpdateBackgroundImageViewerNavigation();
+            BackgroundImageViewerInfoPanel.Visibility = Visibility.Visible;
+            BackgroundImageViewerReferencesCard.Visibility = Visibility.Collapsed;
+            _ = RefreshBackgroundImageViewerInfoAsync();
             BackgroundImageViewerPage.Focus(FocusState.Programmatic);
             AppendLog(LogKind.User, $"打开{GetCharacterLayerDisplayName(layerKind)}查看：{Path.GetFileName(layerPath)}");
         }
@@ -136,6 +142,9 @@ namespace GalExcleTools
 
             ShowBackgroundImageViewerLayer();
             UpdateBackgroundImageViewerNavigation();
+            // 合成预览不是"一个文件"，右栏没有可显示的信息与引用。
+            BackgroundImageViewerInfoPanel.Visibility = Visibility.Collapsed;
+            BackgroundImageViewerReferencesCard.Visibility = Visibility.Collapsed;
             BackgroundImageViewerPage.Focus(FocusState.Programmatic);
             AppendLog(LogKind.User, $"打开组合立绘查看：{_currentCharacter.Name}");
         }
@@ -178,9 +187,10 @@ namespace GalExcleTools
 
         private void SetBackgroundImageViewerEditingEnabled(bool isEnabled)
         {
-            BackgroundImageViewerRemarkButton.IsEnabled = isEnabled;
-            BackgroundImageViewerReplaceButton.IsEnabled = isEnabled;
-            BackgroundImageViewerDeleteButton.IsEnabled = isEnabled;
+            // 右栏这三行是"整行按钮"：只读 = 压暗且不可点（而不是 IsEnabled，见 SettingRowButton 的注释）。
+            BackgroundImageViewerRemarkRow.IsReadOnly = !isEnabled;
+            BackgroundImageViewerReplaceButton.IsReadOnly = !isEnabled;
+            BackgroundImageViewerDeleteButton.IsReadOnly = !isEnabled;
         }
 
         private void SetSelectedCharacterLayerPath(CharacterLayerKind layerKind, string layerPath)
@@ -223,6 +233,7 @@ namespace GalExcleTools
             SetSelectedCharacterLayerPath(layerKind, updatedPath);
             UpdateCharacterLayerViewerTitle(layerKind, updatedPath);
             await ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, updatedPath);
+            _ = RefreshBackgroundImageViewerInfoAsync();
         }
 
         private async Task<bool> DeleteViewingCharacterLayerAsync(CharacterLayerKind layerKind, string layerPath)
@@ -244,6 +255,9 @@ namespace GalExcleTools
         private async Task CloseBackgroundImageViewerAsync()
         {
             _isPanningBackgroundImage = false;
+            // 让还在路上的详情/引用请求作废，别把结果写回已经关掉的界面。
+            _backgroundImageViewerInfoRequest++;
+            _backgroundImageViewerReferencesRequest++;
             var shouldReturnToCharacterDetail =
                 (_viewingCharacterLayer is not null || _isViewingCharacterComposite) && _currentCharacter is not null;
             var lastImagePath = _viewingBackgroundImagePath;
@@ -454,6 +468,211 @@ namespace GalExcleTools
             return ([], -1);
         }
 
+        // 详情/引用请求的版本号：前后翻图很快时，旧请求回来不能盖掉新的。
+        private int _backgroundImageViewerInfoRequest;
+        private int _backgroundImageViewerReferencesRequest;
+
+        /// <summary>
+        /// 右栏「文件」信息：位置、尺寸、格式、大小、修改时间、备注。
+        /// 尺寸要读图片头部，异步做；读完再核对一次版本号（翻图快时会连开几次）。
+        /// </summary>
+        private async Task RefreshBackgroundImageViewerInfoAsync()
+        {
+            var imagePath = _viewingBackgroundImagePath ?? _viewingCharacterLayer?.Path;
+            if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
+            {
+                return;
+            }
+
+            var request = ++_backgroundImageViewerInfoRequest;
+            var (paths, index) = GetBackgroundImageViewerNavigationState();
+            BackgroundImageViewerIndexRow.Value = index >= 0 ? $"第 {index + 1} / {paths.Count} 张" : "—";
+            BackgroundImageViewerFormatRow.Value = Path.GetExtension(imagePath).TrimStart('.').ToUpperInvariant();
+            long fileLength = 0;
+            try
+            {
+                fileLength = new FileInfo(imagePath).Length;
+            }
+            catch
+            {
+                // 文件刚好被删/被占用：大小显示「—」，不影响其余几行。
+            }
+
+            BackgroundImageViewerFileSizeRow.Value = fileLength > 0 ? FormatFileSize(fileLength) : "—";
+            BackgroundImageViewerModifiedRow.Value = File.GetLastWriteTime(imagePath).ToString("yyyy-MM-dd HH:mm");
+            BackgroundImageViewerSizeRow.Value = "读取中…";
+            // 备注从**文件名**里解析：背景图用图集那条规则，立绘图层用图层那条（前缀不同）。
+            var remark = _viewingCharacterLayer is { } layer
+                ? CharacterLayerAssetService.ParseFileName(imagePath, layer.Kind, "ALL").Remark
+                : ImageSetService.ParseFileName(imagePath).Remark;
+            BackgroundImageViewerRemarkRow.Value = string.IsNullOrWhiteSpace(remark) ? "（无备注）" : remark;
+
+            var pixelSize = await ReadImagePixelSizeAsync(imagePath);
+            if (request != _backgroundImageViewerInfoRequest)
+            {
+                return;
+            }
+
+            BackgroundImageViewerSizeRow.Value = pixelSize is { } size ? $"{size.Width} × {size.Height}" : "—";
+        }
+
+        /// <summary>只读图片头拿像素尺寸（不解全图）。读不动就返回 null，界面显示「—」。</summary>
+        private static async Task<(int Width, int Height)?> ReadImagePixelSizeAsync(string imagePath)
+        {
+            try
+            {
+                var file = await StorageFile.GetFileFromPathAsync(imagePath);
+                using var stream = await file.OpenReadAsync();
+                var decoder = await BitmapDecoder.CreateAsync(stream);
+                return ((int)decoder.PixelWidth, (int)decoder.PixelHeight);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 右栏「引用」：这一号背景图被哪些句子用到。
+        /// 只对**背景图分类**统计（道具图片不进剧情；立绘图层走的是另一套列）。
+        /// 跨章节扫描可能慢，放后台线程；翻图后旧结果直接丢弃。
+        /// </summary>
+        private async Task RefreshBackgroundImageViewerReferencesAsync()
+        {
+            var request = ++_backgroundImageViewerReferencesRequest;
+            BackgroundImageViewerReferencesPanel.Children.Clear();
+
+            if (_currentAssetLibrary is null ||
+                _viewingBackgroundImagePath is null ||
+                !IsViewingBackgroundImageFromBackgroundCategory())
+            {
+                BackgroundImageViewerReferencesCard.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            BackgroundImageViewerReferencesCard.Visibility = Visibility.Visible;
+            var (_, index) = GetBackgroundImageViewerNavigationState();
+            if (index < 0)
+            {
+                BackgroundImageViewerReferencesSummaryRow.Value = "—";
+                return;
+            }
+
+            BackgroundImageViewerReferencesSummaryRow.Value = "统计中…";
+            var assetLibrary = _currentAssetLibrary;
+            List<StoryAssetReference> references;
+            try
+            {
+                references = await Task.Run(() => _storyAssetIndexSyncService.CollectAssetReferences(assetLibrary, "BGindex", index));
+            }
+            catch (Exception ex)
+            {
+                if (request == _backgroundImageViewerReferencesRequest)
+                {
+                    BackgroundImageViewerReferencesSummaryRow.Value = "统计失败";
+                }
+
+                AppendLog(LogKind.Warning, $"统计背景图引用失败：{Path.GetFileName(_viewingBackgroundImagePath)}", ex);
+                return;
+            }
+
+            if (request != _backgroundImageViewerReferencesRequest)
+            {
+                return;
+            }
+
+            BackgroundImageViewerReferencesSummaryRow.Value = references.Count == 0
+                ? "没有章节使用"
+                : $"{references.Count} 处";
+            // 引用太多不铺满整页：只列前 50 条，剩下的给一句提示。
+            const int maxReferenceButtons = 50;
+            foreach (var reference in references.Take(maxReferenceButtons))
+            {
+                BackgroundImageViewerReferencesPanel.Children.Add(CreateAssetReferenceButton(reference));
+            }
+
+            if (references.Count > maxReferenceButtons)
+            {
+                BackgroundImageViewerReferencesPanel.Children.Add(new TextBlock
+                {
+                    Text = $"还有 {references.Count - maxReferenceButtons} 处未列出…",
+                    FontSize = 12,
+                    Opacity = 0.7
+                });
+            }
+        }
+
+        private bool IsViewingBackgroundImageFromBackgroundCategory()
+        {
+            if (_currentAssetLibrary is null || _viewingBackgroundImagePath is null)
+            {
+                return false;
+            }
+
+            return string.Equals(
+                GetImageSetFolderOf(_viewingBackgroundImagePath),
+                GetBackgroundFolderPath(_currentAssetLibrary),
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        private Button CreateAssetReferenceButton(StoryAssetReference reference)
+        {
+            var content = new StackPanel { Spacing = 2 };
+            content.Children.Add(new TextBlock
+            {
+                Text = $"{reference.ProjectName} / {reference.ChapterName}（{reference.ChapterCode}）· 第 {reference.RowIndex + 1} 句",
+                FontSize = 13,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            if (!string.IsNullOrWhiteSpace(reference.Snippet))
+            {
+                content.Children.Add(new TextBlock
+                {
+                    Text = reference.Snippet,
+                    FontSize = 12,
+                    Opacity = 0.7,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+            }
+
+            var button = new Button
+            {
+                Content = content,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(10, 6, 10, 6),
+                CornerRadius = new CornerRadius(6)
+            };
+            button.Click += async (_, _) => await JumpToBackgroundImageReferenceAsync(reference);
+            return button;
+        }
+
+        /// <summary>点引用条目 → 打开那一章并定位到那一句（跨项目时先切项目）。</summary>
+        private async Task JumpToBackgroundImageReferenceAsync(StoryAssetReference reference)
+        {
+            try
+            {
+                if (_currentProject is null || !PathsEqual(_currentProject.Path, reference.Project.Path))
+                {
+                    _currentProject = reference.Project;
+                }
+
+                await ShowStoryEditorPageAsync(reference.Chapter);
+                var targetIndex = Math.Clamp(reference.RowIndex, 0, Math.Max(0, _storyRows.Count - 1));
+                NavigateToStoryRow(targetIndex, rebuildPersistentState: true);
+                AppendLog(LogKind.User, $"从背景图引用跳转：{reference.ChapterCode} 第 {reference.RowIndex + 1} 句");
+            }
+            catch (Exception ex)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    "跳转失败",
+                    "错误详情已复制到剪贴板，并写入 Log。",
+                    ex,
+                    "从背景图引用跳转到剧情编辑器失败");
+            }
+        }
+
         private void BackgroundImageViewerCanvas_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
         {
             var point = e.GetCurrentPoint(BackgroundImageViewerCanvas);
@@ -650,6 +869,8 @@ namespace GalExcleTools
             _viewingBackgroundImagePath = updatedPath;
             BackgroundImageViewerTabTitleText.Text = Path.GetFileNameWithoutExtension(updatedPath);
             await ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, updatedPath);
+            _ = RefreshBackgroundImageViewerInfoAsync();
+            _ = RefreshBackgroundImageViewerReferencesAsync();
         }
 
         private async void BackgroundImageViewerReplaceButton_Click(object sender, RoutedEventArgs e)
@@ -658,6 +879,7 @@ namespace GalExcleTools
             if (currentLayer is not null)
             {
                 await ReplaceCharacterLayerAsync(currentLayer.Kind, currentLayer.Path);
+                _ = RefreshBackgroundImageViewerInfoAsync();
                 return;
             }
 
@@ -667,6 +889,7 @@ namespace GalExcleTools
             }
 
             await ReplaceBackgroundImageAsync(_viewingBackgroundImagePath);
+            _ = RefreshBackgroundImageViewerInfoAsync();
         }
 
         private async void BackgroundImageViewerDeleteButton_Click(object sender, RoutedEventArgs e)

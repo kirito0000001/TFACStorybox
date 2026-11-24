@@ -1600,7 +1600,7 @@
                     <!--
                         图片查看：和角色详情同一种「层」——盖在卡片区上，共用顶部路径栏，
                         不另开整页（用户 2026-11-24：按立绘的规范来）。
-                        左：画布；底：上一张/下一张 + 缩放 + 三项操作。
+                        左：画布；右：文件信息 / 操作 / 引用；底：上一张/下一张 + 缩放。
                     -->
                     <Grid
                         x:Name="BackgroundImageViewerPage"
@@ -1618,7 +1618,13 @@
                             Style="{StaticResource SectionTitleStyle}"
                             TextTrimming="CharacterEllipsis" />
 
-                        <Border Grid.Row="1" Style="{StaticResource PanelBorderStyle}">
+                        <Grid Grid.Row="1" ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                        <Border Style="{StaticResource PanelBorderStyle}">
                             <Grid
                                 x:Name="BackgroundImageViewerCanvas"
                                 Background="Transparent"
@@ -1664,6 +1670,61 @@
                             </Grid>
                         </Border>
 
+                            <!--
+                                右栏：文件信息 + 操作 + 引用。
+                                和 BGM / 角色详情同一套"整行按钮"，改备注/替换/删除都在这里。
+                            -->
+                            <ScrollViewer
+                                x:Name="BackgroundImageViewerInfoPanel"
+                                Grid.Column="1"
+                                Width="380"
+                                VerticalScrollBarVisibility="Auto">
+                                <StackPanel Spacing="10">
+                                    <Border Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="文件" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:SettingRowButton x:Name="BackgroundImageViewerIndexRow" Label="位置" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="BackgroundImageViewerSizeRow" Label="尺寸" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="BackgroundImageViewerFormatRow" Label="格式" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="BackgroundImageViewerFileSizeRow" Label="文件大小" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="BackgroundImageViewerModifiedRow" Label="修改时间" IsReadOnly="True" />
+                                            <controls:SettingRowButton
+                                                x:Name="BackgroundImageViewerRemarkRow"
+                                                Label="备注"
+                                                Click="BackgroundImageViewerRemarkButton_Click"
+                                                ToolTipService.ToolTip="点击修改备注：会重命名文件，并同步章节里的素材指纹。" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:SettingRowButton
+                                                x:Name="BackgroundImageViewerReplaceButton"
+                                                Label="替换素材"
+                                                Value="选择新文件…"
+                                                Click="BackgroundImageViewerReplaceButton_Click"
+                                                ToolTipService.ToolTip="用新图覆盖当前素材，文件名与编号不变。" />
+                                            <controls:SettingRowButton
+                                                x:Name="BackgroundImageViewerDeleteButton"
+                                                Label="删除"
+                                                Value="不可撤销"
+                                                Click="BackgroundImageViewerDeleteButton_Click"
+                                                ToolTipService.ToolTip="删除这张素材（会重新编号并同步章节索引）。" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border x:Name="BackgroundImageViewerReferencesCard" Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="引用" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:SettingRowButton x:Name="BackgroundImageViewerReferencesSummaryRow" Label="被引用" IsReadOnly="True" />
+                                            <StackPanel x:Name="BackgroundImageViewerReferencesPanel" Spacing="4" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
+
                         <Border Grid.Row="2" Style="{StaticResource PanelBorderStyle}">
                             <Grid Padding="10,6" ColumnSpacing="10">
                                 <Grid.ColumnDefinitions>
@@ -1671,7 +1732,6 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
 
@@ -1718,25 +1778,6 @@
                                         Content="适应窗口"
                                         Click="BackgroundImageViewerFitButton_Click"
                                         ToolTipService.ToolTip="缩放到刚好放进窗口（双击画面同效）" />
-                                </StackPanel>
-
-                                <StackPanel
-                                    Grid.Column="5"
-                                    Orientation="Horizontal"
-                                    Spacing="8"
-                                    VerticalAlignment="Center">
-                                    <Button
-                                        x:Name="BackgroundImageViewerRemarkButton"
-                                        Content="设置备注"
-                                        Click="BackgroundImageViewerRemarkButton_Click" />
-                                    <Button
-                                        x:Name="BackgroundImageViewerReplaceButton"
-                                        Content="替换素材"
-                                        Click="BackgroundImageViewerReplaceButton_Click" />
-                                    <Button
-                                        x:Name="BackgroundImageViewerDeleteButton"
-                                        Content="删除"
-                                        Click="BackgroundImageViewerDeleteButton_Click" />
                                 </StackPanel>
                             </Grid>
                         </Border>
