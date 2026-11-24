@@ -87,7 +87,7 @@ namespace GalExcleTools
         }
 
         /// <summary>这个元素是不是在剧情编辑器页面里（含页面本身）。</summary>
-        private static bool IsElementInsideStoryEditor(DependencyObject element)
+        private bool IsElementInsideStoryEditor(DependencyObject element)
         {
             for (DependencyObject? current = element; current is not null; current = VisualTreeHelper.GetParent(current))
             {
