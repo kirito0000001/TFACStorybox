@@ -1356,12 +1356,13 @@
                                             <controls:SettingRowButton
                                                 x:Name="VideoNormalizeButton"
                                                 Label="规整格式"
-                                                Value="抽音轨 / 转 MP4 / 静音"
+                                                Value="未规整"
                                                 Click="VideoNormalizeButton_Click"
-                                                ToolTipService.ToolTip="一条搞定：抽出音轨到「视频/音轨」、把视频转成 H.264/AAC 的 MP4、并去掉视频里的声音（原文件先备份）。" />
+                                                ToolTipService.ToolTip="一条搞定：抽出音轨到「视频/音轨」、把视频转成 H.264 的 MP4、并去掉视频里的声音（原文件先备份）。" />
                                             <controls:SettingRowButton
                                                 x:Name="VideoReplaceButton"
                                                 Label="替换素材"
+                                                Value="选择新文件…"
                                                 Click="VideoReplaceButton_Click"
                                                 ToolTipService.ToolTip="用另一个视频覆盖当前文件，名字与编号不变。" />
                                             <controls:SettingRowButton

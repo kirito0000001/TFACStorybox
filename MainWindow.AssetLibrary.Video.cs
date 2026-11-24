@@ -75,6 +75,11 @@ public sealed partial class MainWindow
         VideoInfoFrameRate.Value = "—";
         VideoInfoSize.Value = "—";
         VideoInfoAudio.Value = "—";
+        // 动作行的值必须是状态，不能留空（规则见 Controls/SettingRowButton.cs）。
+        VideoRenameButton.Value = VideoAssetService.BuildCardText(videoPath).Title;
+        VideoNormalizeButton.Value = "读取中…";
+        VideoReplaceButton.Value = "选择新文件…";
+        VideoDeleteButton.Value = "不可撤销";
         ResetVideoAudioCompliance(GetCurrentVideoAudioPath());
 
         try
@@ -104,11 +109,19 @@ public sealed partial class MainWindow
                 ? $"已抽取（{FormatFileSize(new FileInfo(audioPath).Length)}）"
                 : hasAudioStream ? "未抽取（点「规整格式」）" : "没有音轨";
 
+            var isCompliant = string.Equals(Path.GetExtension(videoPath), ".mp4", StringComparison.OrdinalIgnoreCase) &&
+                              string.Equals(info.Codec, "h264", StringComparison.OrdinalIgnoreCase) &&
+                              !hasAudioStream;
+            VideoNormalizeButton.Value = isCompliant
+                ? $"已规整 {File.GetLastWriteTime(videoPath):MM-dd}"
+                : "未规整";
+
             ResetVideoAudioCompliance(audioPath);
         }
         catch (Exception error)
         {
             VideoInfoDuration.Value = "读取失败";
+            VideoNormalizeButton.Value = "读取失败";
             AppendLog(LogKind.Warning, $"读取视频详情失败：{Path.GetFileName(videoPath)}", error);
         }
     }
