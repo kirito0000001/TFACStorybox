@@ -27,8 +27,9 @@ internal static class CardShell
     public const double ImageCardWidth = 190;
     public const double ImageCardHeight = 220;
 
-    /// <summary>背景图专属尺寸：**严格 16:9**（272×153）。272 + 12 间距 = 284 ≤ 292（零境那套列宽）。
-    /// 用户 2026-10-17 定的：背景图卡按 16:9 出，方便一眼看构图。</summary>
+    /// <summary>背景图卡的默认尺寸：**严格 16:9**（272×153）。
+    /// 用户 2026-11-24：改成按可用宽度排 5 列 —— 实际尺寸由调用方算好传进来，
+    /// 这两个常量只作为「算不出来时」的兜底。</summary>
     public const double BackgroundCardWidth = 272;
     public const double BackgroundCardHeight = 153;
 
@@ -54,10 +55,20 @@ internal static class CardShell
         return CreateCardShell(ImageCardWidth, ImageCardHeight, new Thickness(12), tag, content);
     }
 
-    /// <summary>背景图卡：**16:9**（272×153）、内边距 8（图要占满，别留大白边）。</summary>
+    /// <summary>背景图卡：**16:9**（默认 272×153）、内边距 8（图要占满，别留大白边）。</summary>
     public static Button CreateBackgroundCard(object? tag = null, UIElement? content = null)
     {
-        return CreateCardShell(BackgroundCardWidth, BackgroundCardHeight, new Thickness(8), tag, content);
+        return CreateBackgroundCard(BackgroundCardWidth, BackgroundCardHeight, tag, content);
+    }
+
+    /// <summary>
+    /// 指定尺寸的背景图卡。用户 2026-11-24 要求「标准屏幕上排 5 列」——
+    /// 列宽得随窗口宽度算（见 <c>FillAssetBrowserWithBackgroundsAsync</c>），
+    /// 所以尺寸不能再写死在这里。高宽比由调用方保证 16:9。
+    /// </summary>
+    public static Button CreateBackgroundCard(double width, double height, object? tag, UIElement? content)
+    {
+        return CreateCardShell(width, height, new Thickness(8), tag, content);
     }
 
     /// <summary>
@@ -104,15 +115,16 @@ internal static class CardShell
     }
 
     /// <summary>
-    /// 卡片主标题（16 SemiBold、超长省略）。
+    /// 卡片主标题（默认 16 SemiBold、超长省略）。
     /// <paramref name="color"/> 传 null 就继承主题前景色 —— 角色卡用它上角色主题色。
+    /// <paramref name="fontSize"/> 给缩小的卡用（背景图排 5 列后卡变窄，16 号字会挤掉太多画面）。
     /// </summary>
-    public static TextBlock CreateTitle(string text, Windows.UI.Color? color = null)
+    public static TextBlock CreateTitle(string text, Windows.UI.Color? color = null, double fontSize = TitleFontSize)
     {
         var title = new TextBlock
         {
             Text = text,
-            FontSize = TitleFontSize,
+            FontSize = fontSize,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             TextTrimming = TextTrimming.CharacterEllipsis,
             TextWrapping = TextWrapping.NoWrap
