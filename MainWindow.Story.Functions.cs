@@ -418,17 +418,8 @@ namespace GalExcleTools
             }
 
             var document = _storyEditorViewModel.Document;
-            var notes = document.ChoiceNotes.Choices.TryGetValue(choice, out var storedNotes)
-                ? storedNotes
-                : [];
-            var routes = document.BranchRoutes
-                .Where(route => string.Equals(route.ChoiceFunction, choice, StringComparison.OrdinalIgnoreCase))
-                .ToDictionary(route => route.OptionIndex, route => route.TargetSectionFirstRowId);
-            var initialOptions = notes
-                .Select((text, index) => new StoryChoiceEditorOption(
-                    text,
-                    routes.TryGetValue(index, out var targetId) ? targetId : string.Empty))
-                .ToList();
+            // 初值（选项文字 + 跳转目标）由 Service 按 optionIndex 对齐，见 BuildEditorInitialOptions。
+            var initialOptions = StoryBranchService.BuildEditorInitialOptions(document, choice);
             var result = await ShowStoryChoiceEditorAsync(
                 choice,
                 StoryBranchService.GetTargetOptions(document),

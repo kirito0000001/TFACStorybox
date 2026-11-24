@@ -77,6 +77,37 @@ internal static class StoryBranchService
         }
     }
 
+    /// <summary>
+    /// 选项编辑器的初值：备注文字按选项顺序排，跳转目标从分支路线里按 <c>OptionIndex</c> 取；
+    /// 没有目标就是空串 = 进入共通线。
+    ///
+    /// 【为什么要收进来】备注是 <c>List&lt;string&gt;</c>、路线是 <c>List&lt;StoryChoiceRoute&gt;</c>，
+    /// 两边的对齐口径只有"按 optionIndex"这一条 —— 原来这段拼装写在窗口里，
+    /// 一旦某处顺序写反，选项文字和跳转目标就静默串行（改一次选项才发现）。
+    /// </summary>
+    public static List<StoryChoiceEditorOption> BuildEditorInitialOptions(
+        StoryDocument document,
+        string choiceFunction)
+    {
+        var notes = document.ChoiceNotes.Choices.TryGetValue(choiceFunction, out var storedNotes)
+            ? storedNotes
+            : [];
+        var routes = new Dictionary<int, string>();
+        foreach (var route in document.BranchRoutes)
+        {
+            if (string.Equals(route.ChoiceFunction, choiceFunction, StringComparison.OrdinalIgnoreCase))
+            {
+                routes[route.OptionIndex] = route.TargetSectionFirstRowId;
+            }
+        }
+
+        return notes
+            .Select((text, index) => new StoryChoiceEditorOption(
+                text,
+                routes.TryGetValue(index, out var targetId) ? targetId : string.Empty))
+            .ToList();
+    }
+
     public static List<StoryBranchInspectorItem> GetRoutesForSection(
         StoryDocument document,
         int section)
