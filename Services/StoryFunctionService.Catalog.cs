@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -11,41 +12,58 @@ using static GalExcleTools.Services.WorkspacePathUtility;
 namespace GalExcleTools.Services;
 
 /// <summary>
-/// 函数的**目录层**：函数表（functions.json）的读取、归一化、写回、缓存，以及从章节里收集函数。
+/// 函数的**目录层**：每函数一个 JSON 的读取、归一化、迁移、写回，以及从章节里收集函数。
 ///
 /// 拆出来的原因：这一层是"持久化与自愈"（读的时候补内置模板、归一化、必要时回写），
 /// 和内置模板（Templates）与取值解析/显示混在一个文件里时，很难说清"读一次函数表到底改了什么"。
 /// </summary>
 internal static partial class StoryFunctionService
 {
+    /// <summary>可选诊断输出：由窗口接到运行时日志；服务层不直接依赖 UI。</summary>
+    internal static Action<string>? DiagnosticLog { get; set; }
+
+    private static void LogCatalogDiagnostic(string message)
+    {
+        DiagnosticLog?.Invoke($"[性能] 函数目录：{message}");
+    }
+
     public static List<FunctionEntry> ReadFunctions(
         AssetLibraryInfo assetLibrary,
         JsonSerializerOptions jsonOptions)
     {
+        var totalWatch = Stopwatch.StartNew();
         var folderPath = GetFunctionFolderPath(assetLibrary);
         Directory.CreateDirectory(folderPath);
         var files = EnumerateFunctionFiles(folderPath);
         var cacheStamp = BuildFunctionCacheStamp(folderPath, files);
         if (files.Count > 0 && TryReadFunctionCache(cacheStamp) is { } cached)
         {
+            LogCatalogDiagnostic($"缓存命中 {files.Count} 个文件，{totalWatch.ElapsedMilliseconds} ms");
             return cached;
         }
 
         var changed = false;
         List<FunctionEntry> entries;
+        var readWatch = Stopwatch.StartNew();
         if (files.Count > 0)
         {
             entries = [];
             foreach (var file in files)
             {
+                var fileWatch = Stopwatch.StartNew();
                 var entry = ReadFunctionFile(file, jsonOptions);
                 if (entry is null)
                 {
                     changed = true;
+                    LogCatalogDiagnostic($"跳过无法读取的文件：{Path.GetFileName(file)}");
                     continue;
                 }
 
                 entries.Add(entry);
+                if (fileWatch.ElapsedMilliseconds >= 30)
+                {
+                    LogCatalogDiagnostic($"读取慢文件：{Path.GetFileName(file)} {fileWatch.ElapsedMilliseconds} ms");
+                }
             }
         }
         else
@@ -54,6 +72,7 @@ internal static partial class StoryFunctionService
             changed = true;
         }
 
+        var readMilliseconds = readWatch.ElapsedMilliseconds;
         var defaultDescriptions = CreateDefaultFunctions()
             .ToDictionary(entry => entry.Id, entry => entry.Description, StringComparer.OrdinalIgnoreCase);
 
@@ -99,14 +118,26 @@ internal static partial class StoryFunctionService
             })
             .ToList();
 
+        var changedAfterClean = changed;
+
+        var normalizeWatch = Stopwatch.StartNew();
         var normalized = NormalizeFunctionCatalogEntries(cleanedEntries);
-        changed |= !string.Equals(
+        var normalizeChanged = !string.Equals(
             JsonSerializer.Serialize(cleanedEntries, jsonOptions),
             JsonSerializer.Serialize(normalized, jsonOptions),
             StringComparison.Ordinal);
+        changed |= normalizeChanged;
+        var normalizeMilliseconds = normalizeWatch.ElapsedMilliseconds;
 
-        changed |= EnsureBuiltInFunctionTemplates(normalized);
-        changed |= AssignFunctionMetadata(normalized);
+        var builtinWatch = Stopwatch.StartNew();
+        var builtinChanged = EnsureBuiltInFunctionTemplates(normalized);
+        changed |= builtinChanged;
+        var builtinMilliseconds = builtinWatch.ElapsedMilliseconds;
+
+        var metadataWatch = Stopwatch.StartNew();
+        var metadataChanged = AssignFunctionMetadata(normalized);
+        changed |= metadataChanged;
+        var metadataMilliseconds = metadataWatch.ElapsedMilliseconds;
 
         var sorted = normalized
             .OrderBy(function => function.Order)
@@ -114,13 +145,20 @@ internal static partial class StoryFunctionService
             .ToList();
 
         // 文件数对不上的两种情况：有文件读失败、或者迁移后第一次落盘。
-        if (changed || sorted.Count != files.Count)
+        var writeNeeded = changed || sorted.Count != files.Count;
+        if (writeNeeded)
         {
+            var writeWatch = Stopwatch.StartNew();
             WriteFunctions(assetLibrary, sorted, jsonOptions);
+            LogCatalogDiagnostic(
+                $"写盘 {sorted.Count} 个（changed={changed}，clean={changedAfterClean}，normalize={normalizeChanged}，builtin={builtinChanged}，metadata={metadataChanged}）：" +
+                $"读 {readMilliseconds} / 归一 {normalizeMilliseconds} / 内置 {builtinMilliseconds} / 元数据 {metadataMilliseconds} / 写 {writeWatch.ElapsedMilliseconds} ms，总计 {totalWatch.ElapsedMilliseconds} ms");
         }
         else
         {
             StoreFunctionCache(BuildFunctionCacheStamp(folderPath, EnumerateFunctionFiles(folderPath)), sorted);
+            LogCatalogDiagnostic(
+                $"读取完成未写盘：{sorted.Count} 个，读 {readMilliseconds} / 归一 {normalizeMilliseconds} / 内置 {builtinMilliseconds} / 元数据 {metadataMilliseconds} ms，总计 {totalWatch.ElapsedMilliseconds} ms");
         }
 
         return sorted;
@@ -219,10 +257,17 @@ internal static partial class StoryFunctionService
         FunctionEntry function,
         JsonSerializerOptions jsonOptions)
     {
+        var json = JsonSerializer.Serialize(function, jsonOptions);
+        if (File.Exists(path) &&
+            string.Equals(File.ReadAllText(path), json, StringComparison.Ordinal))
+        {
+            return;
+        }
+
         var tempPath = path + ".tmp";
         try
         {
-            File.WriteAllText(tempPath, JsonSerializer.Serialize(function, jsonOptions));
+            File.WriteAllText(tempPath, json);
             File.Move(tempPath, path, overwrite: true);
         }
         finally
@@ -514,10 +559,9 @@ internal static partial class StoryFunctionService
             string.Equals(function.Id, target.Id, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(function.Indicator, target.Indicator, StringComparison.OrdinalIgnoreCase) ||
             isTemplate(function));
-        desiredIndex = Math.Clamp(desiredIndex, 0, functions.Count);
         if (templateIndex < 0)
         {
-            functions.Insert(desiredIndex, target);
+            functions.Insert(Math.Clamp(desiredIndex, 0, functions.Count), target);
             return true;
         }
 
@@ -543,17 +587,12 @@ internal static partial class StoryFunctionService
             !string.Equals(normalizedTemplate.Description, template.Description, StringComparison.Ordinal) ||
             normalizedTemplate.BranchMode != template.BranchMode ||
             !normalizedTemplate.Branches.SequenceEqual(template.Branches) ||
-            (template.ChoiceNotes?.Count ?? 0) != 0 ||
-            templateIndex != desiredIndex;
+            (template.ChoiceNotes?.Count ?? 0) != 0;
 
-        functions.RemoveAt(templateIndex);
-        if (templateIndex < desiredIndex)
-        {
-            desiredIndex--;
-        }
-
-        desiredIndex = Math.Clamp(desiredIndex, 0, functions.Count);
-        functions.Insert(desiredIndex, normalizedTemplate);
+        // 顺序由每条的 Order 字段控制；这里**不再为了 desiredIndex 挪动已有条目**。
+        // 老实现每次读都把 BGM 从 Order 位置挪到索引 3、排序又挪回去，
+        // changed 永远为 true，于是每次打开分类都重写 14 个 JSON（G: 盘上 1.4 秒）。
+        functions[templateIndex] = normalizedTemplate;
         return changed;
     }
 

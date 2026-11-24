@@ -492,6 +492,8 @@ namespace GalExcleTools
                 message => AppendLog(LogKind.Info, message));
             _storyDialogService = new StoryDialogService(_dialogService);
             _functionDialogService = new FunctionDialogService(_dialogService);
+            // 函数目录的读/写/归一化耗时直接进运行时日志，卡顿排查不用猜。
+            StoryFunctionService.DiagnosticLog = message => AppendLog(LogKind.Info, message);
             _applicationViewModel.Settings.AuxiliaryDisplayChanged += (_, _) => UpdateAuxiliaryDisplayVisibility();
             _applicationViewModel.Settings.ThemeSettingsChanged += (_, _) => ApplyThemeSettings();
             // 同步台的界面归 Controls/UnrealSyncPanel，做事留在窗口 ——
