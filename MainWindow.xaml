@@ -568,6 +568,38 @@
                                                 <TextBlock Text="环境音" Style="{StaticResource StoryInspectorLabelStyle}" />
                                                 <TextBlock x:Name="StoryCurrentSceneText" Grid.Column="1" Tag="Scene" Text="{Binding CurrentSceneValue, Mode=OneWay}" Style="{StaticResource StoryInspectorValueStyle}" ToolTipService.ToolTip="{Binding CurrentSceneText, Mode=OneWay}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" />
                                             </Grid>
+                                            <!-- 持续状态：号指向谁是一回事，"到这一句为止到底响不响"是另一回事 -->
+                                            <Grid MinHeight="28" ColumnSpacing="10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="48" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="状态" Style="{StaticResource StoryInspectorLabelStyle}" ToolTipService.ToolTip="BGM 到这一句为止的实际状态" />
+                                                <TextBlock Grid.Column="1" Text="{Binding CurrentBgmStatusText, Mode=OneWay}" Style="{StaticResource StoryInspectorValueStyle}" ToolTipService.ToolTip="{Binding CurrentBgmStatusTip, Mode=OneWay}" />
+                                            </Grid>
+                                            <Grid MinHeight="28" ColumnSpacing="10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="48" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="转场" Style="{StaticResource StoryInspectorLabelStyle}" ToolTipService.ToolTip="本句先应用 / 沿用哪种背景转场" />
+                                                <TextBlock Grid.Column="1" Text="{Binding CurrentTransitionText, Mode=OneWay}" Style="{StaticResource StoryInspectorValueStyle}" TextWrapping="Wrap" />
+                                            </Grid>
+                                            <Grid MinHeight="28" ColumnSpacing="10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="48" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="语音" Style="{StaticResource StoryInspectorLabelStyle}" ToolTipService.ToolTip="这一句在项目语音映射里有没有 wav" />
+                                                <TextBlock Grid.Column="1" Text="{Binding CurrentVoiceStatusText, Mode=OneWay}" Style="{StaticResource StoryInspectorValueStyle}" />
+                                            </Grid>
+                                            <TextBlock
+                                                Margin="0,2,0,0"
+                                                FontSize="12"
+                                                TextWrapping="Wrap"
+                                                Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                                Text="{Binding CurrentAssetWarningText, Mode=OneWay}"
+                                                Visibility="{Binding HasCurrentAssetWarning, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                         </StackPanel>
                                         <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,2" />
                                         <Grid>

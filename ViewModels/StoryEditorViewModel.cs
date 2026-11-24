@@ -34,6 +34,11 @@ internal sealed class StoryEditorViewModel : ObservableObject
     private string _currentBackgroundValue = "无";
     private string _currentBgmValue = "无";
     private string _currentSceneValue = "无";
+    private string _currentBgmStatusText = "播放中";
+    private string _currentBgmStatusTip = string.Empty;
+    private string _currentVoiceStatusText = "无";
+    private string _currentAssetWarningText = string.Empty;
+    private bool _hasCurrentAssetWarning;
     private string _currentFunctionCountText = "0 项";
     private bool _hasCurrentTransitionFunction;
     private bool _hasCurrentBranch;
@@ -334,6 +339,50 @@ internal sealed class StoryEditorViewModel : ObservableObject
     {
         get => _currentSceneValue;
         set => SetProperty(ref _currentSceneValue, value);
+    }
+
+    /// <summary>
+    /// BGM 的**持续状态**：播放中 / 暂停中（前面有 BGM_Stop、还没遇到 BGM_Start）。
+    ///
+    /// 和 <see cref="CurrentBgmValue"/> 是两件事：值说"这一句指向哪首"，
+    /// 状态说"到这一句为止它到底响不响" —— 用户 2026-11-24 要的就是后者。
+    /// </summary>
+    public string CurrentBgmStatusText
+    {
+        get => _currentBgmStatusText;
+        set => SetProperty(ref _currentBgmStatusText, value);
+    }
+
+    public string CurrentBgmStatusTip
+    {
+        get => _currentBgmStatusTip;
+        set => SetProperty(ref _currentBgmStatusTip, value);
+    }
+
+    /// <summary>这一句的语音映射状态：已映射 / 已映射（文件缺失）/ 无。</summary>
+    public string CurrentVoiceStatusText
+    {
+        get => _currentVoiceStatusText;
+        set => SetProperty(ref _currentVoiceStatusText, value);
+    }
+
+    /// <summary>素材号的问题提示（越界 / 素材库为空）；没问题时是空串，那一行隐藏。</summary>
+    public string CurrentAssetWarningText
+    {
+        get => _currentAssetWarningText;
+        set
+        {
+            if (SetProperty(ref _currentAssetWarningText, value))
+            {
+                HasCurrentAssetWarning = !string.IsNullOrWhiteSpace(value);
+            }
+        }
+    }
+
+    public bool HasCurrentAssetWarning
+    {
+        get => _hasCurrentAssetWarning;
+        private set => SetProperty(ref _hasCurrentAssetWarning, value);
     }
 
     public string CurrentFunctionCountText

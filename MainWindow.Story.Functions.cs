@@ -82,6 +82,9 @@ namespace GalExcleTools
                 return;
             }
 
+            // 持续状态（到这一句为止）：BGM 有没有被前面的 BGM_Stop 关掉。
+            // 直接从前缀状态表查，和播放器走的是同一份口径。
+            var bgmSuppressed = _storyPersistentState.IsBgmSuppressed(_storyRows, _currentStoryRowIndex);
             var snapshot = StoryRowInspectorService.Build(
                 _storyRows[_currentStoryRowIndex],
                 GetStoryBackgroundChoices(),
@@ -91,7 +94,8 @@ namespace GalExcleTools
                 GetCurrentStoryChoiceValues(),
                 _storyEditorViewModel.Document,
                 GetCurrentStorySection(),
-                _storyBackgroundTransitionMode);
+                _storyBackgroundTransitionMode,
+                bgmSuppressed);
 
             // 转场模式是**有状态**的：本句的函数可能把它改掉，后面的句沿用这个值。
             _storyBackgroundTransitionMode = snapshot.TransitionMode;
@@ -101,6 +105,10 @@ namespace GalExcleTools
             _storyEditorViewModel.CurrentBackgroundValue = snapshot.BackgroundValue;
             _storyEditorViewModel.CurrentBgmValue = snapshot.BgmValue;
             _storyEditorViewModel.CurrentSceneValue = snapshot.SceneValue;
+            _storyEditorViewModel.CurrentBgmStatusText = snapshot.BgmStatusText;
+            _storyEditorViewModel.CurrentBgmStatusTip = snapshot.BgmStatusTip;
+            _storyEditorViewModel.CurrentAssetWarningText = snapshot.AssetWarningText;
+            _storyEditorViewModel.CurrentVoiceStatusText = BuildCurrentStoryVoiceStatusText();
             _storyEditorViewModel.CurrentFunctionText = snapshot.FunctionText;
             _storyEditorViewModel.HasCurrentFunction = snapshot.HasFunction;
             _storyEditorViewModel.HasMultipleCurrentFunctions = snapshot.HasMultipleFunctions;
@@ -109,6 +117,29 @@ namespace GalExcleTools
             _storyEditorViewModel.CurrentTransitionText = snapshot.TransitionText;
             _storyEditorViewModel.HasCurrentTransitionFunction = snapshot.HasTransitionFunction;
             _storyEditorViewModel.SetCurrentFunctionItems(snapshot.FunctionNames);
+        }
+
+        /// <summary>
+        /// 这一句有没有语音：查项目语音映射（按稳定行 ID），再看文件还在不在。
+        /// 和真正播放语音用的是同一个键，所以"检查器说有、实际不响"不会出现。
+        /// </summary>
+        private string BuildCurrentStoryVoiceStatusText()
+        {
+            if (_currentProject is null || _currentStoryChapter is null || _storyRows.Count == 0)
+            {
+                return "无";
+            }
+
+            var rowKey = ProjectTextDataService.BuildStableTextRowId(
+                _currentStoryChapter.Code,
+                _storyRows[_currentStoryRowIndex].StableId);
+            if (!_projectVoiceMapState.Voices.TryGetValue(rowKey, out var voicePath) ||
+                string.IsNullOrWhiteSpace(voicePath))
+            {
+                return "无";
+            }
+
+            return File.Exists(voicePath) ? "已映射" : "已映射（文件缺失）";
         }
 
         private void RefreshCurrentStoryFunctionStateAfterEdit()

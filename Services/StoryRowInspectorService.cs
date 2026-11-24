@@ -30,7 +30,12 @@ internal sealed record StoryRowInspectorSnapshot(
     IReadOnlyList<StoryBranchInspectorItem> BranchItems,
     string TransitionText,
     bool HasTransitionFunction,
-    int TransitionMode);
+    int TransitionMode,
+    /// <summary>BGM 的**持续状态**：播放中 / 暂停中（前面有 BGM_Stop，还没遇到 BGM_Start）。</summary>
+    string BgmStatusText,
+    string BgmStatusTip,
+    /// <summary>这一句的素材号有问题时的提示（越界 / 素材库为空）；没问题就是空串。</summary>
+    string AssetWarningText);
 
 /// <summary>只要"函数 + 转场"那一块（媒体播放那条路只关心这个，不用去枚举素材目录）。</summary>
 internal sealed record StoryFunctionInspector(
@@ -115,6 +120,10 @@ internal static class StoryRowInspectorService
     }
 
     /// <param name="inheritedTransitionMode">当前句之前生效的转场模式（来自前缀状态表）。</param>
+    /// <param name="bgmSuppressed">
+    /// 到这一句为止 BGM 是否被 <c>BGM_Stop</c> 关掉（同样来自前缀状态表）。
+    /// 这是"持续状态"：本句的 BGM 号还在，但实际不响 —— 检查器要把它说出来。
+    /// </param>
     public static StoryRowInspectorSnapshot Build(
         StoryRow row,
         IReadOnlyList<StoryAssetChoice> backgroundChoices,
@@ -124,7 +133,8 @@ internal static class StoryRowInspectorService
         IReadOnlyList<string> choiceValues,
         StoryDocument document,
         int section,
-        int inheritedTransitionMode)
+        int inheritedTransitionMode,
+        bool bgmSuppressed)
     {
         var backgroundIndex = TextUtility.ParseInt(row.Get("BGindex"));
         var bgmIndex = TextUtility.ParseInt(row.Get("BGM"));
@@ -147,6 +157,57 @@ internal static class StoryRowInspectorService
             StoryBranchService.GetRoutesForSection(document, section),
             functionInspector.TransitionText,
             functionInspector.HasTransitionFunction,
-            functionInspector.TransitionMode);
+            functionInspector.TransitionMode,
+            bgmSuppressed ? "暂停中" : "播放中",
+            bgmSuppressed
+                ? "前面的句子里有 BGM_Stop，直到遇到 BGM_Start 才恢复"
+                : "当前句的 BGM 正常播放（没有被 BGM_Stop 关掉）",
+            BuildAssetWarning(backgroundIndex, backgroundChoices.Count, "背景图", "张",
+                bgmIndex, bgmChoices.Count, "BGM", "首",
+                sceneIndex, sceneChoices.Count, "环境音", "个"));
+    }
+
+    /// <summary>
+    /// 这一句的素材号有没有问题：越界 / 素材库为空。
+    /// 只报**真问题**：号在范围内时一律返回空串（每句都会走到这里，不能制造噪音）。
+    /// </summary>
+    private static string BuildAssetWarning(
+        int backgroundIndex,
+        int backgroundCount,
+        string backgroundLabel,
+        string backgroundUnit,
+        int bgmIndex,
+        int bgmCount,
+        string bgmLabel,
+        string bgmUnit,
+        int sceneIndex,
+        int sceneCount,
+        string sceneLabel,
+        string sceneUnit)
+    {
+        var warnings = new List<string>();
+        AddAssetWarning(warnings, backgroundIndex, backgroundCount, backgroundLabel, backgroundUnit);
+        AddAssetWarning(warnings, bgmIndex, bgmCount, bgmLabel, bgmUnit);
+        AddAssetWarning(warnings, sceneIndex, sceneCount, sceneLabel, sceneUnit);
+        return string.Join("；", warnings);
+    }
+
+    private static void AddAssetWarning(
+        List<string> warnings,
+        int rawIndex,
+        int assetCount,
+        string label,
+        string unit)
+    {
+        if (assetCount == 0)
+        {
+            warnings.Add($"{label}：素材库里没有文件");
+            return;
+        }
+
+        if (rawIndex < 0 || rawIndex >= assetCount)
+        {
+            warnings.Add($"{label}号 {rawIndex} 越界（共 {assetCount} {unit}）");
+        }
     }
 }
