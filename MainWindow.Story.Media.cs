@@ -279,82 +279,22 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 「到第 i 句为止」的两个持久状态，按行存一份。
+        /// 前缀状态表（BGM 有没有被 <c>BGM_Stop</c> 关掉 / 到这一句为止的转场模式）的宿主。
         ///
-        /// 【为什么要有这张表】
-        /// 原来每换一句都从第 0 句重扫到当前句（`HasPreviousBgmStopWithoutStart` +
-        /// `GetStoryBackgroundTransitionMode` 各扫一遍，第二遍每句还要拆字符串）——
-        /// 那是 **O(n) 且同步跑在 UI 线程上**。连点 k 次就是 O(k²)：
-        /// 第 120 句时点一次要 240 次迭代 + 120 次字符串拆分，
-        /// 越点越卡，卡到界面不响应（用户报的「快速切会卡很久」就是这个）。
-        ///
-        /// 这两个值都是"从第 0 句累加到当前句"的性质，所以整表算**一次**就够，
-        /// 之后每次换句只是查一下数组 —— O(1)。
-        ///
-        /// 【什么时候失效】
-        /// 只在**用户改动**时失效，换句不失效：
-        /// - 行数变了（插入 / 删除 / 换章）→ 长度对不上，自动重建；
-        /// - 编辑了某一句 → SaveCurrentStoryRow 里显式清掉；
-        /// - 载入新章节 → LoadStoryDocument 里显式清掉。
-        /// 换句路径上一次都不清，所以连点几百次也只建过一次表。
+        /// 规则本身和缓存都在 <see cref="StoryPersistentStateService"/> 里 —— 它一行界面代码都没有，
+        /// 窗口这边只剩两件事：**什么时候作废**（文档改了 / 换了章），以及把查到的值塞进播放状态。
+        /// 详细口径（为什么整表算一次、为什么换句不作废）见那个 Service 的注释。
         /// </summary>
-        private bool[]? _storyBgmSuppressionByRow;
-
-        private int[]? _storyTransitionModeByRow;
+        private readonly StoryPersistentStateService _storyPersistentState = new();
 
         /// <summary>文档/行被改动时调用 —— 下一次需要时会整表重建。</summary>
         private void InvalidateStoryPersistentStateCache()
         {
-            _storyBgmSuppressionByRow = null;
-            _storyTransitionModeByRow = null;
-        }
-
-        /// <summary>确保前缀状态表是新的（按需整表重建，O(n) 只发生一次）。</summary>
-        private void EnsureStoryPersistentStateCache()
-        {
-            if (_storyBgmSuppressionByRow is not null &&
-                _storyTransitionModeByRow is not null &&
-                _storyBgmSuppressionByRow.Length == _storyRows.Count)
-            {
-                return;
-            }
-
-            var suppression = new bool[_storyRows.Count];
-            var transitionMode = new int[_storyRows.Count];
-            var suppressed = false;
-            var mode = 0;
-            for (var i = 0; i < _storyRows.Count; i++)
-            {
-                // 一次遍历同时算两个状态 —— 原来那两遍扫描本来也是同一份数据。
-                var functionValue = _storyRows[i].Get("Custom");
-                if (StoryFunctionService.ContainsExactFunction(functionValue, "BGM_Stop"))
-                {
-                    suppressed = true;
-                }
-                else if (StoryFunctionService.ContainsExactFunction(functionValue, "BGM_Start"))
-                {
-                    suppressed = false;
-                }
-
-                foreach (var item in StoryFunctionService.SplitFunctionValues(functionValue))
-                {
-                    if (StoryFunctionService.TryParseBackgroundTransitionMode(item, out var parsedMode))
-                    {
-                        mode = parsedMode;
-                    }
-                }
-
-                suppression[i] = suppressed;
-                transitionMode[i] = mode;
-            }
-
-            _storyBgmSuppressionByRow = suppression;
-            _storyTransitionModeByRow = transitionMode;
+            _storyPersistentState.Invalidate();
         }
 
         private void RebuildStoryPersistentFunctionState(int rowIndex)
         {
-            EnsureStoryPersistentStateCache();
             if (_storyRows.Count == 0)
             {
                 _storyBgmPlaybackSuppressed = false;
@@ -363,8 +303,8 @@ namespace GalExcleTools
             }
 
             var index = Math.Clamp(rowIndex, 0, _storyRows.Count - 1);
-            _storyBgmPlaybackSuppressed = _storyBgmSuppressionByRow![index];
-            _storyBackgroundTransitionMode = _storyTransitionModeByRow![index];
+            _storyBgmPlaybackSuppressed = _storyPersistentState.IsBgmSuppressed(_storyRows, index);
+            _storyBackgroundTransitionMode = _storyPersistentState.GetTransitionMode(_storyRows, index);
             if (_storyBgmPlaybackSuppressed)
             {
                 PauseStoryBgm();

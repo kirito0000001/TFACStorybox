@@ -1,0 +1,101 @@
+using System;
+using System.Collections.Generic;
+
+namespace GalExcleTools.Services;
+
+/// <summary>
+/// 「到第 i 句为止」的两个**前缀状态**：BGM 有没有被前面的 <c>BGM_Stop</c> 关掉、
+/// 当前生效的背景转场模式（<c>BGLerpMode_n</c>）。
+///
+/// 【为什么要有这张表】
+/// 原来每换一句都从第 0 句重扫到当前句（两个状态各扫一遍，第二个每句还要拆字符串）——
+/// 那是 **O(n) 且同步跑在 UI 线程上**。连点 k 次就是 O(k²)：
+/// 第 120 句时点一次要 240 次迭代 + 120 次字符串拆分，越点越卡，卡到界面不响应
+///（2026-10 用户报的「快速切会卡很久」，这是第一顺位的原因）。
+///
+/// 这两个值都是"从第 0 句累加到当前句"的性质，所以整表算**一次**就够，
+/// 之后每次换句只是查一下数组 —— O(1)。
+///
+/// 【什么时候失效】
+/// 只在**用户改动**时失效，换句不失效：
+/// - 行数变了（插入 / 删除 / 换章）→ 长度对不上，自动重建；
+/// - 编辑了某一句 → <c>SaveCurrentStoryRow</c> 里显式 <see cref="Invalidate"/>；
+/// - 载入新章节 → <c>LoadStoryDocument</c> 后显式 <see cref="Invalidate"/>。
+/// 换句路径上一次都不失效，所以连点几百次也只建过一次表。
+///
+/// 【为什么从 MainWindow 搬出来】它一行界面代码都没有；搬进 Service 之后
+/// 窗口分部只剩"查一下、把结果塞给播放状态"这一层。
+/// </summary>
+internal sealed class StoryPersistentStateService
+{
+    private bool[]? _bgmSuppressedByRow;
+    private int[]? _transitionModeByRow;
+
+    /// <summary>文档 / 行被改动时调用 —— 下一次需要时会整表重建。</summary>
+    public void Invalidate()
+    {
+        _bgmSuppressedByRow = null;
+        _transitionModeByRow = null;
+    }
+
+    /// <summary>BGM 到这一句时是不是处于“被关掉”的状态（<c>BGM_Stop</c> 之后、<c>BGM_Start</c> 之前）。</summary>
+    public bool IsBgmSuppressed(IReadOnlyList<StoryRow> rows, int rowIndex)
+    {
+        EnsureCache(rows);
+        return _bgmSuppressedByRow![ClampIndex(rows, rowIndex)];
+    }
+
+    /// <summary>到这一句为止生效的背景转场模式（0 入场黑屏 / 1 黑屏转场 / 2 渐变）。</summary>
+    public int GetTransitionMode(IReadOnlyList<StoryRow> rows, int rowIndex)
+    {
+        EnsureCache(rows);
+        return _transitionModeByRow![ClampIndex(rows, rowIndex)];
+    }
+
+    private static int ClampIndex(IReadOnlyList<StoryRow> rows, int rowIndex)
+    {
+        return rows.Count == 0 ? 0 : Math.Clamp(rowIndex, 0, rows.Count - 1);
+    }
+
+    private void EnsureCache(IReadOnlyList<StoryRow> rows)
+    {
+        if (_bgmSuppressedByRow is not null &&
+            _transitionModeByRow is not null &&
+            _bgmSuppressedByRow.Length == rows.Count)
+        {
+            return;
+        }
+
+        var suppression = new bool[rows.Count];
+        var transitionMode = new int[rows.Count];
+        var suppressed = false;
+        var mode = 0;
+        for (var i = 0; i < rows.Count; i++)
+        {
+            // 一次遍历同时算两个状态 —— 原来那两遍扫描本来也是同一份数据。
+            var functionValue = rows[i].Get("Custom");
+            if (StoryFunctionService.ContainsExactFunction(functionValue, "BGM_Stop"))
+            {
+                suppressed = true;
+            }
+            else if (StoryFunctionService.ContainsExactFunction(functionValue, "BGM_Start"))
+            {
+                suppressed = false;
+            }
+
+            foreach (var item in StoryFunctionService.SplitFunctionValues(functionValue))
+            {
+                if (StoryFunctionService.TryParseBackgroundTransitionMode(item, out var parsedMode))
+                {
+                    mode = parsedMode;
+                }
+            }
+
+            suppression[i] = suppressed;
+            transitionMode[i] = mode;
+        }
+
+        _bgmSuppressedByRow = suppression;
+        _transitionModeByRow = transitionMode;
+    }
+}
