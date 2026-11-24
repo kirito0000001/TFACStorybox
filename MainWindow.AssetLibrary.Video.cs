@@ -118,6 +118,7 @@ public sealed partial class MainWindow
                 : "未规整";
 
             ResetVideoAudioCompliance(audioPath, hasAudioStream);
+            ApplyCachedVideoAudioCompliance(audioPath);
         }
         catch (Exception error)
         {
@@ -1096,6 +1097,73 @@ public sealed partial class MainWindow
                     : normal;
     }
 
+    private BgmLoudnessCacheEntry? FindCachedVideoAudioLoudness(string? audioPath)
+    {
+        return audioPath is null || _currentAssetLibrary is null
+            ? null
+            : new BgmLoudnessCacheService().FindFresh(
+                _currentAssetLibrary.Path, "视频音轨", -12d, audioPath);
+    }
+
+    private void ApplyCachedVideoAudioCompliance(string? audioPath)
+    {
+        var cached = FindCachedVideoAudioLoudness(audioPath);
+        if (cached is null)
+        {
+            return;
+        }
+
+        _videoAudioLufs = cached.IntegratedLufs;
+        _videoAudioPeak = cached.TruePeakDb;
+        _videoAudioLra = cached.LoudnessRangeLu;
+        FillVideoAudioLoudness(_videoAudioLufs, _videoAudioPeak, _videoAudioLra);
+        VideoAudioCheckButton.Value = $"已检查 {cached.CheckedAt:MM-dd}";
+        VideoAudioNormalizeButton.Value = cached.NormalizedAt is { } normalizedAt
+            ? $"已规整 {normalizedAt:MM-dd}"
+            : "目标 −12 LUFS";
+        VideoAudioNormalizeButton.IsReadOnly = false;
+        RefreshVideoAudioRestoreRow(audioPath);
+    }
+
+    private async Task SaveVideoAudioLoudnessCacheAsync(string audioPath, DateTimeOffset? normalizedAt)
+    {
+        if (_currentAssetLibrary is null || !File.Exists(audioPath))
+        {
+            return;
+        }
+
+        try
+        {
+            var info = await ProbeAudioInfoAsync(audioPath, CancellationToken.None);
+            var file = new FileInfo(audioPath);
+            new BgmLoudnessCacheService().Upsert(
+                _currentAssetLibrary.Path,
+                "视频音轨",
+                -12d,
+                new BgmLoudnessCacheEntry
+                {
+                    FileName = Path.GetFileName(audioPath),
+                    Length = file.Length,
+                    LastWriteUtcTicks = file.LastWriteTimeUtc.Ticks,
+                    Codec = info.Codec,
+                    SampleRate = info.SampleRate,
+                    BitDepth = info.BitDepth,
+                    Channels = info.Channels,
+                    DurationSeconds = info.Duration.TotalSeconds,
+                    BitRate = info.BitRate,
+                    IntegratedLufs = _videoAudioLufs,
+                    TruePeakDb = _videoAudioPeak,
+                    LoudnessRangeLu = _videoAudioLra,
+                    CheckedAt = DateTimeOffset.Now,
+                    NormalizedAt = normalizedAt
+                });
+        }
+        catch (Exception error)
+        {
+            ToolboxLog.Warn($"保存视频音轨响度缓存失败：{audioPath}", error);
+        }
+    }
+
     private async void VideoAudioCheckButton_Click(object sender, RoutedEventArgs e)
     {
         await CheckVideoAudioAsync();
@@ -1139,6 +1207,8 @@ public sealed partial class MainWindow
             VideoAudioNormalizeButton.Value = "目标 −12 LUFS";
             VideoAudioNormalizeButton.IsReadOnly = false;
             RefreshVideoAudioRestoreRow(audioPath);
+            await SaveVideoAudioLoudnessCacheAsync(
+                audioPath, FindCachedVideoAudioLoudness(audioPath)?.NormalizedAt);
         }
         catch (Exception error)
         {
@@ -1161,19 +1231,9 @@ public sealed partial class MainWindow
             return;
         }
 
-        var confirmed = await Controls.ToolboxDialog.ConfirmAsync(
-            RootGrid.XamlRoot,
-            "规整视频音轨",
-            $"将把「{Path.GetFileName(audioPath)}」拉到 −12 LUFS、真峰 ≤ −1 dBTP；原始音轨先备份。",
-            "规整",
-            "取消");
-        if (!confirmed)
-        {
-            return;
-        }
-
         var tempDir = Path.Combine(Path.GetTempPath(), "GalExcleTools", "VideoAudioNormalize", Guid.NewGuid().ToString("N"));
         SetVoiceBusyOverlay(true, "正在规整视频音轨…");
+        SetBgmText(VideoAudioStatusText, string.Empty);
         VideoAudioNormalizeButton.Value = "规整中…";
         try
         {
@@ -1206,6 +1266,7 @@ public sealed partial class MainWindow
 
             File.Copy(tempWav, audioPath, overwrite: true);
             await CheckVideoAudioAsync();
+            await SaveVideoAudioLoudnessCacheAsync(audioPath, DateTimeOffset.Now);
             VideoAudioNormalizeButton.Value = $"已规整 {DateTime.Now:MM-dd}";
             RefreshVideoAudioRestoreRow(audioPath);
         }
@@ -1256,6 +1317,12 @@ public sealed partial class MainWindow
         {
             File.Copy(backup, audioPath, overwrite: true);
             File.Delete(backup);
+            if (_currentAssetLibrary is not null)
+            {
+                new BgmLoudnessCacheService().Remove(
+                    _currentAssetLibrary.Path, "视频音轨", Path.GetFileName(audioPath));
+            }
+
             ResetVideoAudioCompliance(audioPath, hasAudioStream: true);
             SetBgmText(VideoAudioStatusText, "已还原为原始音轨。");
             RefreshVideoAudioRestoreRow(audioPath);
