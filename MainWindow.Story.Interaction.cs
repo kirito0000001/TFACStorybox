@@ -221,6 +221,15 @@ namespace GalExcleTools
                 return;
             }
 
+            // Ctrl+F：本章文本查找。放在复制/粘贴那一段**之前** ——
+            // 那一段只认 C/V，但提前判掉更省事，也免得将来加快捷键时撞在一起。
+            if (e.Key == Windows.System.VirtualKey.F && IsControlKeyDown())
+            {
+                await ShowStoryFindDialogAsync();
+                e.Handled = true;
+                return;
+            }
+
             if (IsControlKeyDown())
             {
                 if (_hoveredStoryCharacterSlotIndex is int hoveredSlotIndex)

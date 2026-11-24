@@ -118,6 +118,7 @@ namespace GalExcleTools
                     "F12：同 F1（老习惯，保留）",
                     "Esc：关掉当前浮层",
                     "Ctrl+Z / Ctrl+Y：撤销 / 重做（剧情编辑器）",
+                    "Ctrl+F：本章文本查找（按关键字定位到句）",
                     string.Empty,
                     "【剧情编辑器 · 鼠标停在预览里的立绘位上】",
                     "Q / E：切换配饰",
