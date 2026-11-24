@@ -474,12 +474,13 @@ namespace GalExcleTools
         private async Task LoadStoryPreviewImageAsync(
             Image image,
             string imagePath,
+            int decodePixelWidth,
             CancellationToken cancellationToken = default)
         {
             var hotPath = Stopwatch.StartNew();
             try
             {
-                var bitmap = await GetCachedStoryPreviewImageAsync(imagePath, cancellationToken);
+                var bitmap = await GetCachedStoryPreviewImageAsync(imagePath, decodePixelWidth, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 image.Source = bitmap;
             }
@@ -493,18 +494,31 @@ namespace GalExcleTools
             }
             finally
             {
-                // 首次解码实测 50–95 ms，是这套预览里**单价最贵**的一步 ——
-                // 每次解码都过一眼阈值，日志里就能看出"卡在哪张图上"。
+                // 实测（2026-11-24 日志）：单张首次解码 60–425 ms，冷启动的背景能到 1.8 s ——
+                // 是这套预览里**单价最贵**的一步，每次解码都过一眼阈值，日志里就能看出卡在哪张图上。
                 LogStoryHotPath($"解码 {System.IO.Path.GetFileName(imagePath)}", hotPath);
             }
         }
 
+        /// <summary>
+        /// 缓存键：路径 + 解码宽度。
+        ///
+        /// 必须带宽度：背景按 1080 解、立绘按 1280 解，同一个字典里混着存，
+        /// 不带宽度就会出现"先要 1080、后要 1280，拿到的是那张 1080 的"。
+        /// </summary>
+        private static string GetStoryPreviewImageCacheKey(string imagePath, int decodePixelWidth)
+        {
+            return $"{imagePath}|{decodePixelWidth}";
+        }
+
         private async Task<BitmapImage> GetCachedStoryPreviewImageAsync(
             string imagePath,
+            int decodePixelWidth,
             CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (_storyPreviewImageCache.TryGetValue(imagePath, out var cached))
+            var cacheKey = GetStoryPreviewImageCacheKey(imagePath, decodePixelWidth);
+            if (_storyPreviewImageCache.TryGetValue(cacheKey, out var cached))
             {
                 return cached;
             }
@@ -513,7 +527,7 @@ namespace GalExcleTools
             using var stream = await file.OpenReadAsync();
             var bitmap = new BitmapImage
             {
-                DecodePixelWidth = 1280
+                DecodePixelWidth = decodePixelWidth
             };
             await bitmap.SetSourceAsync(stream);
             cancellationToken.ThrowIfCancellationRequested();
@@ -523,8 +537,8 @@ namespace GalExcleTools
                 _storyPreviewImageCache.Remove(oldestPath);
             }
 
-            _storyPreviewImageCache[imagePath] = bitmap;
-            _storyPreviewImageCacheOrder.Enqueue(imagePath);
+            _storyPreviewImageCache[cacheKey] = bitmap;
+            _storyPreviewImageCacheOrder.Enqueue(cacheKey);
             return bitmap;
         }
 

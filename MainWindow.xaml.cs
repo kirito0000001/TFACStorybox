@@ -414,6 +414,20 @@ namespace GalExcleTools
         private CancellationTokenSource? _storyPreviewPreloadCancellation;
         private readonly Queue<string> _storyPreviewImageCacheOrder = new();
         private const int MaxStoryPreviewImageCacheCount = 48;
+
+        /// <summary>
+        /// 剧情编辑器里背景图的**解码宽度**：1080 够用。
+        ///
+        /// 画布在 1920 宽的窗口里差不多 1150 宽，1080 解码后再放大一点点看不出来，
+        /// 但比 1280 少约 28% 的像素 —— 每次切句都要解一张，省下来的是实打实的。
+        /// </summary>
+        private const int StoryBackgroundPreviewDecodeWidth = 1080;
+
+        /// <summary>
+        /// 立绘图层的解码宽度：**保持 1280**。
+        /// 立绘在画布上会被 RenderTransform 放大 1.7–3.1 倍显示，分辨率再降就糊了。
+        /// </summary>
+        private const int StoryCharacterPreviewDecodeWidth = 1280;
         /// <summary>立绘预加载的"停一下再开始"延时：连续翻页时每一页都会取消上一次（见 ScheduleStoryPreviewPreload）。</summary>
         private static readonly TimeSpan StoryPreviewPreloadDelay = TimeSpan.FromMilliseconds(250);
         private bool _isWindowActive = true;

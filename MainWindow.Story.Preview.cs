@@ -157,7 +157,7 @@ namespace GalExcleTools
             }
 
             _storyBackgroundPreviewKey = path;
-            await LoadStoryPreviewImageAsync(StoryBackgroundImage, path, cancellationToken);
+            await LoadStoryPreviewImageAsync(StoryBackgroundImage, path, StoryBackgroundPreviewDecodeWidth, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (showInheritedTransitionStatus &&
                 !string.IsNullOrWhiteSpace(previousPreviewKey) &&
@@ -303,12 +303,14 @@ namespace GalExcleTools
                 foreach (var path in paths)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (_storyPreviewImageCache.ContainsKey(path))
+                    // 预热的是立绘图层（宽度和渲染那条一致），键要带上解码宽度。
+                    var cacheKey = GetStoryPreviewImageCacheKey(path, StoryCharacterPreviewDecodeWidth);
+                    if (_storyPreviewImageCache.ContainsKey(cacheKey))
                     {
                         continue;
                     }
 
-                    await GetCachedStoryPreviewImageAsync(path, cancellationToken);
+                    await GetCachedStoryPreviewImageAsync(path, StoryCharacterPreviewDecodeWidth, cancellationToken);
                 }
             }
             catch (OperationCanceledException)
@@ -495,7 +497,7 @@ namespace GalExcleTools
                 }
 
                 grid.Children.Add(image);
-                await LoadStoryPreviewImageAsync(image, imagePath!, cancellationToken);
+                await LoadStoryPreviewImageAsync(image, imagePath!, StoryCharacterPreviewDecodeWidth, cancellationToken);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
