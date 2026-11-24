@@ -1,11 +1,14 @@
 using System;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Storage;
+using Windows.Graphics.Imaging;
 
 namespace GalExcleTools.Views;
 
@@ -64,16 +67,35 @@ internal static class ThumbnailFactory
     /// <summary>
     /// 把一张图加载进 <see cref="Image"/>。
     ///
-    /// <paramref name="decodePixelWidth"/> &gt; 0 时按这个宽度解码（WIC 缩着解，不展开原图）——
-    /// 背景图库的实验结论：1920 宽的 PNG 全尺寸解码每张 50~95 ms，几十张就是几秒；
-    /// 缩到 854 宽解码后明显轻，卡片上的观感几乎没差（用户 2026-11-24 定的口径）。
+    /// <paramref name="decodePixelWidth"/> &gt; 0 时走**缩略图**这条路：
+    /// 先看磁盘缓存（LocalAppData\GalExcleTools\ThumbnailCache），命中直接读小图；
+    /// 没命中就按 854 宽解码一次、顺便写一份缓存，下次打开素材库就是秒开。
     /// 传 0 保持原尺寸（看大图、立绘预览这些需要原分辨率的地方）。
     /// </summary>
     public static async Task LoadThumbnailFromFileAsync(Image image, string thumbnailPath, int decodePixelWidth = 0)
     {
+        if (decodePixelWidth > 0)
+        {
+            var cachePath = TryGetThumbnailCachePath(thumbnailPath);
+            if (cachePath is not null)
+            {
+                if (File.Exists(cachePath) ||
+                    await TryCreateThumbnailCacheAsync(thumbnailPath, cachePath))
+                {
+                    await SetImageSourceAsync(image, cachePath, decodePixelWidth: 0);
+                    return;
+                }
+            }
+        }
+
+        await SetImageSourceAsync(image, thumbnailPath, decodePixelWidth);
+    }
+
+    private static async Task SetImageSourceAsync(Image image, string path, int decodePixelWidth)
+    {
         try
         {
-            var file = await StorageFile.GetFileFromPathAsync(thumbnailPath);
+            var file = await StorageFile.GetFileFromPathAsync(path);
             using var stream = await file.OpenReadAsync();
             var bitmap = new BitmapImage();
             if (decodePixelWidth > 0)
@@ -87,6 +109,91 @@ internal static class ThumbnailFactory
         catch
         {
             image.Source = CreateDefaultBitmap();
+        }
+    }
+
+    // ---------------- 缩略图磁盘缓存 ----------------
+    //
+    // 键 = 源文件全路径 + 大小 + 最后写入时间 —— 源图换了/改了，键就变，旧缓存自动失效（留着不读）。
+    // 缓存放 LocalAppData，不往素材库里丢文件（避免被同步/备份当成素材）。
+
+    private const int ThumbnailCacheWidth = 854;
+
+    private static readonly string ThumbnailCacheFolder = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "GalExcleTools",
+        "ThumbnailCache");
+
+    private static string? TryGetThumbnailCachePath(string sourcePath)
+    {
+        try
+        {
+            var info = new FileInfo(sourcePath);
+            if (!info.Exists)
+            {
+                return null;
+            }
+
+            var key = $"{sourcePath.ToLowerInvariant()}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
+            var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
+            Directory.CreateDirectory(ThumbnailCacheFolder);
+            return Path.Combine(ThumbnailCacheFolder, hash[..32] + ".png");
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static async Task<bool> TryCreateThumbnailCacheAsync(string sourcePath, string cachePath)
+    {
+        try
+        {
+            Directory.CreateDirectory(ThumbnailCacheFolder);
+            var sourceFile = await StorageFile.GetFileFromPathAsync(sourcePath);
+            using var sourceStream = await sourceFile.OpenReadAsync();
+            var decoder = await BitmapDecoder.CreateAsync(sourceStream);
+            if (decoder.PixelWidth <= ThumbnailCacheWidth)
+            {
+                // 原图本来就不大，没必要再存一份；直接按 854 解码即可。
+                return false;
+            }
+
+            var scale = (double)ThumbnailCacheWidth / decoder.PixelWidth;
+            var targetHeight = (uint)Math.Max(1, Math.Round(decoder.PixelHeight * scale));
+            var pixelData = await decoder.GetPixelDataAsync(
+                BitmapPixelFormat.Bgra8,
+                BitmapAlphaMode.Premultiplied,
+                new BitmapTransform
+                {
+                    ScaledWidth = (uint)ThumbnailCacheWidth,
+                    ScaledHeight = targetHeight,
+                    InterpolationMode = BitmapInterpolationMode.Fant
+                },
+                ExifOrientationMode.RespectExifOrientation,
+                ColorManagementMode.ColorManageToSRgb);
+
+            var folder = await StorageFolder.GetFolderFromPathAsync(ThumbnailCacheFolder);
+            var cacheFile = await folder.CreateFileAsync(
+                Path.GetFileName(cachePath),
+                CreationCollisionOption.ReplaceExisting);
+            using var cacheStream = await cacheFile.OpenAsync(FileAccessMode.ReadWrite);
+            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, cacheStream);
+            encoder.SetPixelData(
+                BitmapPixelFormat.Bgra8,
+                BitmapAlphaMode.Premultiplied,
+                (uint)ThumbnailCacheWidth,
+                targetHeight,
+                96,
+                96,
+                pixelData.DetachPixelData());
+            await encoder.FlushAsync();
+            return true;
+        }
+        catch
+        {
+            // 写不进缓存（权限/占用/格式不支持）不是错误：回落到直接解码。
+            return false;
         }
     }
 
