@@ -391,8 +391,9 @@ public sealed partial class MainWindow
     {
         var folderPath = GetFunctionFolderPath(assetLibrary);
         SetAssetLibraryPath(folderPath);
-        // 不要在分类页把「上一层」硬置 true：栈只剩分类层时按钮会亮但点了没反应。
-        SetAssetLibraryUpEnabled(CanPopAssetLayer);
+        // 和其他分类保持一致：进入分类一定在 Categories 之上，上一层的回退由中央的
+        // OpenAssetCategoryAsync / GoBackOneAssetLayerAsync 负责，这里只负责按钮可见。
+        SetAssetLibraryUpEnabled(true);
         browser.SetCardsVisible(true);
 
         // 函数的来源是**素材库自己的函数目录**（StoryFunctionService.ReadFunctions）。
