@@ -513,7 +513,13 @@ namespace GalExcleTools
                     SetVoiceBusyOverlay(true, $"正在转换 {index + 1}/{validSourcePaths.Count}：{Path.GetFileName(sourcePath)}");
                     try
                     {
-                        var targetPath = Path.Combine(tempFolder, $"{Guid.NewGuid():N}.wav");
+                        // 临时文件用**原文件名**：ImportFiles 会把文件名当备注，
+                        // 用 GUID 命名会让所有导入的音频备注变成一串随机码。
+                        var targetFolder = Path.Combine(tempFolder, index.ToString());
+                        Directory.CreateDirectory(targetFolder);
+                        var targetPath = Path.Combine(
+                            targetFolder,
+                            Path.GetFileNameWithoutExtension(sourcePath) + ".wav");
                         if (await TryConvertAudioToWavAsync(sourcePath, targetPath))
                         {
                             convertedPaths.Add(targetPath);

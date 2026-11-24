@@ -1217,6 +1217,7 @@ namespace GalExcleTools
             IReadOnlyList<string> afterPaths)
         {
             var renames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var backupPairs = new List<(string OldPath, string NewPath)>();
             var count = Math.Min(beforePaths.Count, afterPaths.Count);
             for (var index = 0; index < count; index++)
             {
@@ -1228,7 +1229,7 @@ namespace GalExcleTools
                 }
 
                 renames[oldFileName] = newFileName;
-                RenameBgmOriginal(kind, beforePaths[index], afterPaths[index]);
+                backupPairs.Add((beforePaths[index], afterPaths[index]));
                 if (_soundCategoryOverrides.Remove(beforePaths[index], out var category))
                 {
                     _soundCategoryOverrides[afterPaths[index]] = category;
@@ -1240,6 +1241,9 @@ namespace GalExcleTools
                 }
             }
 
+            // 备份要两段式搬（先全部挪到临时名，再落到目标名），否则 A→B、B→A 这种互换会互相覆盖。
+            MigrateBgmOriginalsBatch(kind, backupPairs);
+
             if (renames.Count == 0 || _currentAssetLibrary is null)
             {
                 return;
@@ -1249,6 +1253,66 @@ namespace GalExcleTools
                 _currentAssetLibrary.Path,
                 AudioAssetService.GetDisplayName(kind),
                 renames);
+        }
+
+        private void MigrateBgmOriginalsBatch(
+            AudioAssetKind kind,
+            IReadOnlyList<(string OldPath, string NewPath)> pairs)
+        {
+            if (pairs.Count == 0)
+            {
+                return;
+            }
+
+            var tempRoot = Path.Combine(Path.GetTempPath(), "GalExcleTools", "BgmOriginalMigrate", Guid.NewGuid().ToString("N"));
+            var staged = new List<(string Temp, string Target)>();
+            try
+            {
+                foreach (var pair in pairs)
+                {
+                    var oldOriginal = GetBgmOriginalPath(kind, pair.OldPath);
+                    var newOriginal = GetBgmOriginalPath(kind, pair.NewPath);
+                    if (oldOriginal is null || newOriginal is null || !File.Exists(oldOriginal))
+                    {
+                        continue;
+                    }
+
+                    Directory.CreateDirectory(tempRoot);
+                    var temp = Path.Combine(tempRoot, $"{Guid.NewGuid():N}.wav");
+                    File.Move(oldOriginal, temp);
+                    staged.Add((temp, newOriginal));
+                }
+
+                foreach (var (temp, target) in staged)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    if (File.Exists(target))
+                    {
+                        File.Delete(temp);
+                        continue;
+                    }
+
+                    File.Move(temp, target);
+                }
+            }
+            catch (Exception error)
+            {
+                ToolboxLog.Warn("批量迁移 BGM 原始版失败", error);
+            }
+            finally
+            {
+                try
+                {
+                    if (Directory.Exists(tempRoot))
+                    {
+                        Directory.Delete(tempRoot, recursive: true);
+                    }
+                }
+                catch (Exception cleanupError)
+                {
+                    ToolboxLog.Warn($"清理 BGM 原始版迁移临时目录失败：{tempRoot}", cleanupError);
+                }
+            }
         }
 
         /// <summary>删掉某条音频的原始版（替换 / 删除素材时调用，避免"还原"还原到上一版）。</summary>
