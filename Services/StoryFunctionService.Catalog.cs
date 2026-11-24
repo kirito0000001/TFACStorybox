@@ -119,6 +119,7 @@ internal static partial class StoryFunctionService
             .ToList();
 
         var changedAfterClean = changed;
+        var cleanChanges = DescribeFunctionChanges(entries, cleanedEntries);
 
         var normalizeWatch = Stopwatch.StartNew();
         var normalized = NormalizeFunctionCatalogEntries(cleanedEntries);
@@ -128,16 +129,23 @@ internal static partial class StoryFunctionService
             StringComparison.Ordinal);
         changed |= normalizeChanged;
         var normalizeMilliseconds = normalizeWatch.ElapsedMilliseconds;
+        var normalizeChanges = normalizeChanged
+            ? DescribeFunctionChanges(cleanedEntries, normalized)
+            : string.Empty;
 
         var builtinWatch = Stopwatch.StartNew();
         var builtinChanged = EnsureBuiltInFunctionTemplates(normalized);
         changed |= builtinChanged;
         var builtinMilliseconds = builtinWatch.ElapsedMilliseconds;
 
+        var metadataBefore = normalized.ToList();
         var metadataWatch = Stopwatch.StartNew();
         var metadataChanged = AssignFunctionMetadata(normalized);
         changed |= metadataChanged;
         var metadataMilliseconds = metadataWatch.ElapsedMilliseconds;
+        var metadataChanges = metadataChanged
+            ? DescribeFunctionChanges(metadataBefore, normalized)
+            : string.Empty;
 
         var sorted = normalized
             .OrderBy(function => function.Order)
@@ -152,7 +160,10 @@ internal static partial class StoryFunctionService
             WriteFunctions(assetLibrary, sorted, jsonOptions);
             LogCatalogDiagnostic(
                 $"写盘 {sorted.Count} 个（changed={changed}，clean={changedAfterClean}，normalize={normalizeChanged}，builtin={builtinChanged}，metadata={metadataChanged}）：" +
-                $"读 {readMilliseconds} / 归一 {normalizeMilliseconds} / 内置 {builtinMilliseconds} / 元数据 {metadataMilliseconds} / 写 {writeWatch.ElapsedMilliseconds} ms，总计 {totalWatch.ElapsedMilliseconds} ms");
+                $"读 {readMilliseconds} / 归一 {normalizeMilliseconds} / 内置 {builtinMilliseconds} / 元数据 {metadataMilliseconds} / 写 {writeWatch.ElapsedMilliseconds} ms，总计 {totalWatch.ElapsedMilliseconds} ms" +
+                (string.IsNullOrWhiteSpace(cleanChanges) ? string.Empty : $"；clean 改动：{cleanChanges}") +
+                (string.IsNullOrWhiteSpace(normalizeChanges) ? string.Empty : $"；normalize 改动：{normalizeChanges}") +
+                (string.IsNullOrWhiteSpace(metadataChanges) ? string.Empty : $"；metadata 改动：{metadataChanges}"));
         }
         else
         {
@@ -356,6 +367,50 @@ internal static partial class StoryFunctionService
         {
             // 归档失败不影响读：下次读会看到分文件，不会再走旧表。
         }
+    }
+
+    /// <summary>诊断用：列出哪些条目在某个阶段被改动、改了哪些字段（最多 3 条）。</summary>
+    private static string DescribeFunctionChanges(
+        IReadOnlyList<FunctionEntry> before,
+        IReadOnlyList<FunctionEntry> after)
+    {
+        var beforeByKey = before
+            .GroupBy(entry => string.IsNullOrWhiteSpace(entry.Id) ? entry.Indicator : entry.Id,
+                StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+        var changes = new List<string>();
+        foreach (var entry in after)
+        {
+            var key = string.IsNullOrWhiteSpace(entry.Id) ? entry.Indicator : entry.Id;
+            if (!beforeByKey.TryGetValue(key, out var old))
+            {
+                changes.Add($"{entry.Name}（新增）");
+                continue;
+            }
+
+            var fields = new List<string>();
+            if (old.Name != entry.Name) fields.Add($"Name {old.Name}→{entry.Name}");
+            if (old.Indicator != entry.Indicator) fields.Add($"Indicator {old.Indicator}→{entry.Indicator}");
+            if (old.Category != entry.Category) fields.Add($"Category {old.Category}→{entry.Category}");
+            if (old.Description != entry.Description) fields.Add("Description");
+            if (old.BranchMode != entry.BranchMode) fields.Add($"BranchMode {old.BranchMode}→{entry.BranchMode}");
+            if (old.Kind != entry.Kind) fields.Add($"Kind {old.Kind}→{entry.Kind}");
+            if (old.Type != entry.Type) fields.Add($"Type {old.Type}→{entry.Type}");
+            if (old.Order != entry.Order) fields.Add($"Order {old.Order}→{entry.Order}");
+            if (!(old.ChoiceNotes ?? []).SequenceEqual(entry.ChoiceNotes ?? [])) fields.Add("ChoiceNotes");
+            if (!(old.Branches ?? []).SequenceEqual(entry.Branches ?? [])) fields.Add("Branches");
+            if (fields.Count > 0)
+            {
+                changes.Add($"{entry.Name}（{string.Join("，", fields)}）");
+            }
+
+            if (changes.Count >= 3)
+            {
+                break;
+            }
+        }
+
+        return string.Join("；", changes);
     }
 
     /// <summary>补 Type 和 Order：老数据缺什么补什么，返回值表示是否真的改了。</summary>
