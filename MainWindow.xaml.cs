@@ -614,6 +614,7 @@ namespace GalExcleTools
                 _storyVoicePlayback.Dispose();
                 _storySoundEffectPlayback.Dispose();
                 _videoAudioPlayer.Dispose();
+                _videoPlayer.Dispose();
                 _storySaveCoordinator.Dispose();
             };
             AppWindow.Resize(new SizeInt32(1500, 920));

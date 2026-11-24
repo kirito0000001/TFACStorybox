@@ -32,6 +32,7 @@ public sealed partial class MainWindow
     private string? _playingVideoPath;
     private int _videoDetailRequest;
     private readonly MediaPlayer _videoAudioPlayer = new();
+    private readonly MediaPlayer _videoPlayer = new();
     private bool _videoMediaHandlersAttached;
     private DispatcherQueueTimer? _videoAudioSyncTimer;
     private double _videoAudioLufs = double.NaN;
@@ -52,9 +53,10 @@ public sealed partial class MainWindow
         VideoDetailTitleText.Text = Path.GetFileNameWithoutExtension(videoPath);
 
         var file = await StorageFile.GetFileFromPathAsync(videoPath);
-        VideoPlayerElement.Source = MediaSource.CreateFromStorageFile(file);
-        // MediaPlayerElement.MediaPlayer 要等 Source 设好才一定存在，事件挂晚了会漏掉第一次播放。
+        // 自己持有 MediaPlayer 再 SetMediaPlayer：MediaPlayerElement 自动创建的那个
+        // 在 Source 设好前可能还是 null，事件会挂空（视频有声、WAV 不播的根因）。
         AttachVideoMediaHandlers();
+        _videoPlayer.Source = MediaSource.CreateFromStorageFile(file);
         await ConfigureVideoAudioPlaybackAsync(videoPath);
 
         var folderPath = GetVideoFolderPath(_currentAssetLibrary);
@@ -204,8 +206,8 @@ public sealed partial class MainWindow
     {
         try
         {
-            VideoPlayerElement.MediaPlayer?.Pause();
-            VideoPlayerElement.Source = null;
+            _videoPlayer.Pause();
+            _videoPlayer.Source = null;
         }
         catch (Exception error)
         {
@@ -219,15 +221,16 @@ public sealed partial class MainWindow
     /// <summary>视频画面走 MediaPlayerElement，声音走独立 MediaPlayer；两边按播放/暂停/拖动对齐。</summary>
     private void AttachVideoMediaHandlers()
     {
-        if (_videoMediaHandlersAttached || VideoPlayerElement.MediaPlayer is not { } player)
+        if (_videoMediaHandlersAttached)
         {
             return;
         }
 
         _videoMediaHandlersAttached = true;
-        player.PlaybackSession.PlaybackStateChanged += (_, _) => OnVideoPlaybackStateChanged();
-        player.SeekCompleted += (_, _) => SyncVideoAudioPosition();
-        player.MediaEnded += (_, _) =>
+        VideoPlayerElement.SetMediaPlayer(_videoPlayer);
+        _videoPlayer.PlaybackSession.PlaybackStateChanged += (_, _) => OnVideoPlaybackStateChanged();
+        _videoPlayer.SeekCompleted += (_, _) => SyncVideoAudioPosition();
+        _videoPlayer.MediaEnded += (_, _) =>
         {
             _videoAudioPlayer.Pause();
             _videoAudioSyncTimer?.Stop();
@@ -265,12 +268,7 @@ public sealed partial class MainWindow
 
     private void OnVideoPlaybackStateChanged()
     {
-        if (VideoPlayerElement.MediaPlayer is not { } player)
-        {
-            return;
-        }
-
-        var state = player.PlaybackSession.PlaybackState;
+        var state = _videoPlayer.PlaybackSession.PlaybackState;
         if (state == MediaPlaybackState.Playing)
         {
             SyncVideoAudioPosition();
@@ -309,7 +307,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        var videoPosition = VideoPlayerElement.MediaPlayer?.PlaybackSession.Position ?? TimeSpan.Zero;
+        var videoPosition = _videoPlayer.PlaybackSession.Position;
         var audioPosition = _videoAudioPlayer.PlaybackSession.Position;
         if (Math.Abs((audioPosition - videoPosition).TotalMilliseconds) <= 80)
         {
