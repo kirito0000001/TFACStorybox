@@ -24,35 +24,40 @@ internal static partial class StoryFunctionService
     {
         var folderPath = GetFunctionFolderPath(assetLibrary);
         Directory.CreateDirectory(folderPath);
-        var indexPath = GetFunctionIndexPath(assetLibrary);
-
-        // 命中的话直接回一份**副本**（下面拿到的是可改的 List，调用方会往里 Add）。
-        if (TryReadFunctionCache(indexPath) is { } cached)
+        var files = EnumerateFunctionFiles(folderPath);
+        var cacheStamp = BuildFunctionCacheStamp(folderPath, files);
+        if (files.Count > 0 && TryReadFunctionCache(cacheStamp) is { } cached)
         {
             return cached;
         }
 
-        var index = ReadFunctionIndex(indexPath, jsonOptions);
-        if (index?.Entries is not { Count: > 0 })
+        var changed = false;
+        List<FunctionEntry> entries;
+        if (files.Count > 0)
         {
-            var defaults = CreateDefaultFunctions();
-            WriteFunctions(assetLibrary, defaults, jsonOptions);
-            StoreFunctionCache(indexPath, defaults);
-            return defaults;
-        }
-
-        var changed = index.SchemaVersion < 2;
-        if (index.SchemaVersion < 2)
-        {
-            var backupPath = indexPath + ".before-v2.bak";
-            if (!File.Exists(backupPath))
+            entries = [];
+            foreach (var file in files)
             {
-                File.Copy(indexPath, backupPath);
+                var entry = ReadFunctionFile(file, jsonOptions);
+                if (entry is null)
+                {
+                    changed = true;
+                    continue;
+                }
+
+                entries.Add(entry);
             }
         }
+        else
+        {
+            entries = ReadLegacyOrCreateDefaults(assetLibrary, jsonOptions);
+            changed = true;
+        }
+
         var defaultDescriptions = CreateDefaultFunctions()
             .ToDictionary(entry => entry.Id, entry => entry.Description, StringComparer.OrdinalIgnoreCase);
-        var cleanedEntries = index.Entries
+
+        var cleanedEntries = entries
             .Where(entry => !string.IsNullOrWhiteSpace(entry.Indicator))
             .Select(entry =>
             {
@@ -73,22 +78,20 @@ internal static partial class StoryFunctionService
                     .Select(NormalizeFunctionChoiceNote)
                     .Where(note => !string.IsNullOrWhiteSpace(note))
                     .ToList();
-                var originalChoiceNotes = entry.ChoiceNotes ?? [];
                 if (id != entry.Id ||
                     name != entry.Name ||
                     category != entry.Category ||
                     description != entry.Description ||
-                    !choiceNotes.SequenceEqual(originalChoiceNotes))
+                    !choiceNotes.SequenceEqual(entry.ChoiceNotes ?? []))
                 {
                     changed = true;
                 }
 
-                var indicator = entry.Indicator.Trim();
                 return entry with
                 {
                     Id = id,
                     Name = name,
-                    Indicator = indicator,
+                    Indicator = entry.Indicator.Trim(),
                     Category = category,
                     ChoiceNotes = choiceNotes,
                     Description = description
@@ -97,18 +100,30 @@ internal static partial class StoryFunctionService
             .ToList();
 
         var normalized = NormalizeFunctionCatalogEntries(cleanedEntries);
-        changed |= normalized.Count != cleanedEntries.Count ||
-                   normalized.Where((entry, indexValue) => indexValue >= cleanedEntries.Count || entry != cleanedEntries[indexValue]).Any();
+        changed |= !string.Equals(
+            JsonSerializer.Serialize(cleanedEntries, jsonOptions),
+            JsonSerializer.Serialize(normalized, jsonOptions),
+            StringComparison.Ordinal);
 
         changed |= EnsureBuiltInFunctionTemplates(normalized);
+        changed |= AssignFunctionMetadata(normalized);
 
-        if (changed || normalized.Count != index.Entries.Count)
+        var sorted = normalized
+            .OrderBy(function => function.Order)
+            .ThenBy(function => function.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+
+        // 文件数对不上的两种情况：有文件读失败、或者迁移后第一次落盘。
+        if (changed || sorted.Count != files.Count)
         {
-            WriteFunctions(assetLibrary, normalized, jsonOptions);
+            WriteFunctions(assetLibrary, sorted, jsonOptions);
+        }
+        else
+        {
+            StoreFunctionCache(BuildFunctionCacheStamp(folderPath, EnumerateFunctionFiles(folderPath)), sorted);
         }
 
-        StoreFunctionCache(indexPath, normalized);
-        return normalized;
+        return sorted;
     }
 
     public static void WriteFunctions(
@@ -118,15 +133,236 @@ internal static partial class StoryFunctionService
     {
         var folderPath = GetFunctionFolderPath(assetLibrary);
         Directory.CreateDirectory(folderPath);
-        var index = new FunctionIndex
+        var keepFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var function in functions)
         {
-            SchemaVersion = 2,
-            Entries = functions.ToList()
-        };
-        File.WriteAllText(GetFunctionIndexPath(assetLibrary), JsonSerializer.Serialize(index, jsonOptions));
-        // 自己写过的文件，缓存立刻作废 —— 下一次 ReadFunctions 重新读一遍再存回去。
-        // （不在这里直接塞进缓存：调用方手里的那份可能只是一段临时列表。）
+            var path = GetFunctionFilePath(assetLibrary, function);
+            keepFiles.Add(path);
+            WriteFunctionFile(path, function, jsonOptions);
+        }
+
+        foreach (var file in EnumerateFunctionFiles(folderPath))
+        {
+            if (!keepFiles.Contains(file))
+            {
+                TryDeleteFile(file);
+            }
+        }
+
         InvalidateFunctionCache();
+    }
+
+    /// <summary>详情页立即保存：只写这一条，不动别的函数文件。</summary>
+    public static void WriteFunction(
+        AssetLibraryInfo assetLibrary,
+        FunctionEntry function,
+        JsonSerializerOptions jsonOptions)
+    {
+        var folderPath = GetFunctionFolderPath(assetLibrary);
+        Directory.CreateDirectory(folderPath);
+        var targetPath = GetFunctionFilePath(assetLibrary, function);
+        WriteFunctionFile(targetPath, function, jsonOptions);
+
+        // 主代号改了，文件名也会变：把同 Id 的旧文件删掉（详情页立即保存时不会走全量对账）。
+        var id = (function.Id ?? string.Empty).Trim();
+        var idPart = id.Length >= 8 ? id[..8] : id;
+        if (!string.IsNullOrWhiteSpace(idPart))
+        {
+            foreach (var file in EnumerateFunctionFiles(folderPath))
+            {
+                if (!string.Equals(file, targetPath, StringComparison.OrdinalIgnoreCase) &&
+                    Path.GetFileName(file).Contains($"__{idPart}.", StringComparison.OrdinalIgnoreCase))
+                {
+                    TryDeleteFile(file);
+                }
+            }
+        }
+
+        InvalidateFunctionCache();
+    }
+
+    public static string GetFunctionFilePath(AssetLibraryInfo assetLibrary, FunctionEntry function)
+    {
+        var folderPath = GetFunctionFolderPath(assetLibrary);
+        var rawCode = string.IsNullOrWhiteSpace(function.Indicator) ? "Function" : function.Indicator.Trim();
+        var invalidChars = Path.GetInvalidFileNameChars().Concat(['_']).ToHashSet();
+        var safeCode = new string(rawCode.Where(character => !invalidChars.Contains(character)).ToArray()).Trim();
+        if (string.IsNullOrWhiteSpace(safeCode))
+        {
+            safeCode = "Function";
+        }
+
+        if (safeCode.Length > 40)
+        {
+            safeCode = safeCode[..40];
+        }
+
+        var id = (function.Id ?? string.Empty).Trim();
+        var idPart = id.Length >= 8 ? id[..8] : id;
+        var fileName = string.IsNullOrWhiteSpace(idPart)
+            ? $"{safeCode}.json"
+            : $"{safeCode}__{idPart}.json";
+        return Path.Combine(folderPath, fileName);
+    }
+
+    private static void WriteFunctionFile(
+        string path,
+        FunctionEntry function,
+        JsonSerializerOptions jsonOptions)
+    {
+        var tempPath = path + ".tmp";
+        try
+        {
+            File.WriteAllText(tempPath, JsonSerializer.Serialize(function, jsonOptions));
+            File.Move(tempPath, path, overwrite: true);
+        }
+        finally
+        {
+            TryDeleteFile(tempPath);
+        }
+    }
+
+    private static List<string> EnumerateFunctionFiles(string folderPath)
+    {
+        if (!Directory.Exists(folderPath))
+        {
+            return [];
+        }
+
+        return Directory
+            .EnumerateFiles(folderPath, "*.json")
+            .Where(path =>
+            {
+                var name = Path.GetFileName(path);
+                return !name.StartsWith("functions.", StringComparison.OrdinalIgnoreCase) &&
+                       !name.EndsWith(".bak", StringComparison.OrdinalIgnoreCase) &&
+                       !name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase);
+            })
+            .OrderBy(path => Path.GetFileName(path), StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+    }
+
+    private static FunctionEntry? ReadFunctionFile(string path, JsonSerializerOptions jsonOptions)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<FunctionEntry>(File.ReadAllText(path), jsonOptions);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static List<FunctionEntry> ReadLegacyOrCreateDefaults(
+        AssetLibraryInfo assetLibrary,
+        JsonSerializerOptions jsonOptions)
+    {
+        var indexPath = GetFunctionIndexPath(assetLibrary);
+        var legacyIndex = ReadFunctionIndex(indexPath, jsonOptions);
+        var entries = legacyIndex?.Entries is { Count: > 0 }
+            ? legacyIndex.Entries
+            : CreateDefaultFunctions();
+
+        // 旧表的数组顺序就是卡片顺序：迁移时写进 Order，之后不再依赖文件枚举顺序。
+        entries = entries
+            .Select((entry, index) => entry with { Order = entry.Order > 0 ? entry.Order : index + 1 })
+            .ToList();
+
+        // 先写分文件，再归档旧表；写失败时旧表还在，最多下次再迁移一遍。
+        foreach (var entry in entries)
+        {
+            WriteFunctionFile(GetFunctionFilePath(assetLibrary, entry), entry, jsonOptions);
+        }
+
+        ArchiveLegacyFunctionIndex(assetLibrary, indexPath);
+        return entries;
+    }
+
+    private static void ArchiveLegacyFunctionIndex(AssetLibraryInfo assetLibrary, string indexPath)
+    {
+        if (!File.Exists(indexPath))
+        {
+            return;
+        }
+
+        var folderPath = GetFunctionFolderPath(assetLibrary);
+        var archivePath = Path.Combine(folderPath, "functions.legacy.json");
+        if (File.Exists(archivePath))
+        {
+            archivePath = Path.Combine(folderPath, $"functions.legacy.{DateTime.Now:yyyyMMdd-HHmmss}.json");
+        }
+
+        try
+        {
+            File.Move(indexPath, archivePath);
+        }
+        catch (Exception)
+        {
+            // 归档失败不影响读：下次读会看到分文件，不会再走旧表。
+        }
+    }
+
+    /// <summary>补 Type 和 Order：老数据缺什么补什么，返回值表示是否真的改了。</summary>
+    private static bool AssignFunctionMetadata(List<FunctionEntry> functions)
+    {
+        var changed = false;
+        var nextOrder = functions
+            .Where(function => function.Order > 0)
+            .Select(function => function.Order)
+            .DefaultIfEmpty(0)
+            .Max() + 1;
+
+        for (var index = 0; index < functions.Count; index++)
+        {
+            var function = functions[index];
+            var type = FunctionTypeIds.Resolve(function);
+            var order = function.Order > 0 ? function.Order : nextOrder++;
+            var kind = function.Kind == FunctionKind.Auto
+                ? ResolveKind(function with { Type = type })
+                : function.Kind;
+            if (!string.Equals(function.Type, type, StringComparison.Ordinal) ||
+                function.Order != order ||
+                function.Kind != kind)
+            {
+                functions[index] = function with { Type = type, Order = order, Kind = kind };
+                changed = true;
+            }
+        }
+
+        return changed;
+    }
+
+    private static string BuildFunctionCacheStamp(string folderPath, IReadOnlyList<string> files)
+    {
+        var builder = new System.Text.StringBuilder(folderPath);
+        foreach (var file in files)
+        {
+            var info = new FileInfo(file);
+            builder.Append('|')
+                .Append(info.Name)
+                .Append(':')
+                .Append(info.Length)
+                .Append(':')
+                .Append(info.LastWriteTimeUtc.Ticks);
+        }
+
+        return builder.ToString();
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (Exception)
+        {
+            // 清理失败不阻塞读写；下次对账还会再试一次。
+        }
     }
 
     private static bool RemoveLegacyBgmFunctionTemplates(List<FunctionEntry> functions)
@@ -332,31 +568,21 @@ internal static partial class StoryFunctionService
 
     // ── 函数目录缓存 ────────────────────────────────────────────────
     // 【为什么要缓存】剧情编辑器的热路径上，读函数目录是**按切句 / 按改字**发生的：
-    //   UpdateStoryToolbarCurrentInfo → GetStoryFunctions → ReadFunctions，
-    // 而 ReadFunctions 原来每次都：CreateDirectory + File.ReadAllText + 反序列化
-    // + **两次** CreateDefaultFunctions()（一次兜底、一次取默认描述）+ 全量归一化
-    // + EnsureBuiltInFunctionTemplates（4 次查找，必要时整表重写）。
-    // 改一个字 debounce 一次就白付一遍，切一句还要付两遍。
+    //   UpdateStoryToolbarCurrentInfo → GetStoryFunctions → ReadFunctions。
+    // 一个函数一个 JSON 之后，一次读取要枚举并反序列化整个目录；缓存仍然值得留。
     //
-    // 【失效口径】两条都要：
-    //   · 文件 mtime 变了（外部改 functions.json 能发现）；
-    //   · 本进程 WriteFunctions 写过 → 直接作废 —— 同一次 tick 里 mtime 可能不变，只靠 mtime 会读到旧表。
-    // 交给调用方的永远是**副本**：拿回去的 List 会被 Add / Where 改，缓存本体不能被带坏。
+    // 【失效口径】用**目录指纹**：每个 json 的文件名 + 长度 + 最后写入时间拼成戳。
+    // 外部改文件、本进程写单条，戳都会变；WriteFunctions/WriteFunction 另外直接作废。
     private static readonly object FunctionCacheSync = new();
-    private static string? _cachedFunctionIndexPath;
-    private static DateTime _cachedFunctionIndexWriteTimeUtc;
+    private static string? _cachedFunctionStamp;
     private static List<FunctionEntry>? _cachedFunctions;
 
-    private static List<FunctionEntry>? TryReadFunctionCache(string indexPath)
+    private static List<FunctionEntry>? TryReadFunctionCache(string stamp)
     {
-        var writeTimeUtc = File.Exists(indexPath)
-            ? File.GetLastWriteTimeUtc(indexPath)
-            : DateTime.MinValue;
         lock (FunctionCacheSync)
         {
             if (_cachedFunctions is null ||
-                _cachedFunctionIndexWriteTimeUtc != writeTimeUtc ||
-                !string.Equals(_cachedFunctionIndexPath, indexPath, StringComparison.OrdinalIgnoreCase))
+                !string.Equals(_cachedFunctionStamp, stamp, StringComparison.Ordinal))
             {
                 return null;
             }
@@ -365,15 +591,11 @@ internal static partial class StoryFunctionService
         }
     }
 
-    private static void StoreFunctionCache(string indexPath, IReadOnlyList<FunctionEntry> functions)
+    private static void StoreFunctionCache(string stamp, IReadOnlyList<FunctionEntry> functions)
     {
-        var writeTimeUtc = File.Exists(indexPath)
-            ? File.GetLastWriteTimeUtc(indexPath)
-            : DateTime.MinValue;
         lock (FunctionCacheSync)
         {
-            _cachedFunctionIndexPath = indexPath;
-            _cachedFunctionIndexWriteTimeUtc = writeTimeUtc;
+            _cachedFunctionStamp = stamp;
             _cachedFunctions = new List<FunctionEntry>(functions);
         }
     }
@@ -382,7 +604,7 @@ internal static partial class StoryFunctionService
     {
         lock (FunctionCacheSync)
         {
-            _cachedFunctionIndexPath = null;
+            _cachedFunctionStamp = null;
             _cachedFunctions = null;
         }
     }

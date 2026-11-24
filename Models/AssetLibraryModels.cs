@@ -124,6 +124,15 @@ internal sealed record FunctionEntry(
 
     /// <summary>语义种类；<see cref="FunctionKind.Auto"/> = 老数据，读入时推断后再写实。</summary>
     public FunctionKind Kind { get; init; }
+
+    /// <summary>
+    /// 函数类型的稳定字符串（<c>bgm</c> / <c>scene</c> / <c>choice</c> / …）。
+    /// 详情页靠它选择对应的编辑组件；老数据为空时读入推断后写实。
+    /// </summary>
+    public string Type { get; init; } = string.Empty;
+
+    /// <summary>函数卡的手动顺序（越小越前）；用户自己把常用函数排在前面。</summary>
+    public int Order { get; init; }
 }
 
 internal sealed record FunctionEditorInput(
