@@ -30,6 +30,15 @@ public sealed partial class MainWindow
     private FrameworkElement? _moveTargetCard;
     private FrameworkElement? _moveSourceCard;
 
+    /// <summary>
+    /// 移动模式期间被临时摘掉的卡片右键菜单（卡片 → 原菜单）。
+    ///
+    /// 为什么要摘：卡片自己的 ContextFlyout 由框架在右键时弹出，光在 ContextRequested 里
+    /// 把 Handled 置 true **不一定**拦得住（用户 2026-11-24 反馈"右键取消没生效"）。
+    /// 进入移动模式时先把菜单摘掉，右键就只剩"取消"这一个语义；退出时再挂回去。
+    /// </summary>
+    private readonly Dictionary<FrameworkElement, FlyoutBase> _moveSuppressedFlyouts = [];
+
     /// <summary>移动模式里显示用的名字：路径取文件名，其它身份对象（如滤镜条目）用 ToString。</summary>
     private static string DescribeMoveItem(object item)
     {
@@ -60,6 +69,8 @@ public sealed partial class MainWindow
         _movingBackgroundImagePath = item;
         _moveSourceCard = sourceCard;
         ClearMoveTargetHighlight();
+        // 移动模式里右键只有一个意思：取消。把卡片的右键菜单先摘掉，免得又弹出来。
+        SuppressCardFlyoutsForMove();
 
         // 被移动的那张**自己也变样**：不然"点了移动素材没反应"（用户 2026-10-17 的反馈）——
         // 原来只有状态条一行字，太弱。
@@ -119,6 +130,7 @@ public sealed partial class MainWindow
             ?? ImageSetService.GetFilePaths(GetBackgroundFolderPath(_currentAssetLibrary)).Cast<object>().ToList();
         ClearMoveTargetHighlight();
         RestoreMoveSourceCard();
+        RestoreCardFlyoutsAfterMove();
         _movingBackgroundImagePath = null;
 
         if (Equals(movingItem, targetItem))
@@ -151,11 +163,10 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 移动模式下**右键 = 取消**（用户 2026-10-17 定的：左键确定、右键取消）。
-    ///
-    /// ⚠️ 挂的是 <c>ContextRequested</c> 而不是 <c>RightTapped</c>：卡片的右键菜单是
-    /// 在 ContextRequested 上弹出的，只把 RightTapped 标记处理掉**拦不住菜单**。
-    /// 这里 args.Handled = true 才是"这次右键不弹菜单"的正解。
+    /// 移动模式下**右键 = 取消**。现在有两道：
+    /// · 进入移动模式时先把卡片右键菜单摘掉（见 <see cref="SuppressCardFlyoutsForMove"/>），
+    ///   所以右键会走 <see cref="Card_RightTapped"/>；
+    /// · 万一菜单没摘干净，ContextRequested 这一道也会把 Handled 置 true 拦下来。
     /// </summary>
     private void Card_ContextRequested(UIElement sender, Microsoft.UI.Xaml.Input.ContextRequestedEventArgs args)
     {
@@ -168,14 +179,80 @@ public sealed partial class MainWindow
         CancelMoveBackgroundImage();
     }
 
+    /// <summary>
+    /// 移动模式下右键 = 取消。ContextRequested 之外再挂一道 RightTapped：
+    /// 菜单摘掉后右键走的是 RightTapped，这一道保证"按了右键一定退出移动模式"。
+    /// </summary>
+    private void Card_RightTapped(object sender, Microsoft.UI.Xaml.Input.RightTappedRoutedEventArgs e)
+    {
+        if (!IsMovingBackgroundImage)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        CancelMoveBackgroundImage();
+    }
+
     /// <summary>取消移动模式（右键，或点到自己那张）。</summary>
     private void CancelMoveBackgroundImage()
     {
+        // 幂等：切分类/开关查看器时会被顺手调一次，没在移动时什么都不做（不刷日志）。
+        if (!IsMovingBackgroundImage)
+        {
+            return;
+        }
+
         ClearMoveTargetHighlight();
         RestoreMoveSourceCard();
+        RestoreCardFlyoutsAfterMove();
         _movingBackgroundImagePath = null;
         AssetLibraryDetailStatusText.Text = "移动素材：已取消。";
         AppendLog(LogKind.User, "移动素材：已取消。");
+    }
+
+    /// <summary>
+    /// 网格级兜底：移动模式下在卡片之间的空白处右键也算取消
+    /// （卡片级 RightTapped 只覆盖卡片本身）。
+    /// </summary>
+    private void AssetBrowserCardsHost_RightTapped(object sender, Microsoft.UI.Xaml.Input.RightTappedRoutedEventArgs e)
+    {
+        if (!IsMovingBackgroundImage)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        CancelMoveBackgroundImage();
+    }
+
+    /// <summary>进入移动模式：把当前所有卡片的右键菜单摘掉，右键就只剩"取消"。</summary>
+    private void SuppressCardFlyoutsForMove()
+    {
+        RestoreCardFlyoutsAfterMove();
+        if (AssetBrowserHost is null)
+        {
+            return;
+        }
+
+        foreach (var item in AssetBrowserHost.CardsHost.Items)
+        {
+            if (item is FrameworkElement element && element.ContextFlyout is { } flyout)
+            {
+                _moveSuppressedFlyouts[element] = flyout;
+                element.ContextFlyout = null;
+            }
+        }
+    }
+
+    private void RestoreCardFlyoutsAfterMove()
+    {
+        foreach (var pair in _moveSuppressedFlyouts)
+        {
+            pair.Key.ContextFlyout = pair.Value;
+        }
+
+        _moveSuppressedFlyouts.Clear();
     }
 
     /// <summary>把"被移动的那张"恢复成普通样子（落位成功或取消时都要调）。</summary>

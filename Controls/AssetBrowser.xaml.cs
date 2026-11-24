@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace GalExcleTools.Controls;
 
@@ -35,13 +36,88 @@ public sealed partial class AssetBrowser : UserControl
     public GridView CardsHost => CardGrid;
 
 
-    public void SetCards(IEnumerable<object> cards)
+    /// <summary>
+    /// 换卡片集合。
+    ///
+    /// 默认**保留纵向滚动位置**：改备注 / 替换 / 删除 / 移动素材 / 从查看器返回都会重铺，
+    /// 每次甩回顶部的话，图多的分类根本没法用（用户 2026-11-24）。
+    /// 切到"分类层"这种新上下文时传 <paramref name="preserveScroll"/>: false。
+    /// </summary>
+    public void SetCards(IEnumerable<object> cards, bool preserveScroll = true)
     {
+        var offset = preserveScroll ? GetVerticalScrollOffset() : 0;
+
         CardGrid.Items.Clear();
         foreach (var card in cards)
         {
             CardGrid.Items.Add(card);
         }
+
+        if (offset > 0)
+        {
+            RestoreVerticalScrollOffset(offset);
+        }
+    }
+
+    /// <summary>回到顶部（新进一个分类时用；从查看器/详情返回时不要调，要保留原位）。</summary>
+    public void ResetScroll()
+    {
+        FindDescendant<ScrollViewer>(CardGrid)?.ChangeView(null, 0, null, true);
+    }
+
+    private double GetVerticalScrollOffset()
+    {
+        // 网格藏起来时（查看器/角色详情盖着）不取偏移：那时的位置没有意义，
+        // 恢复也轮不到这一层负责（关闭查看器会 ScrollIntoView 到那张卡）。
+        if (CardGrid.Visibility != Visibility.Visible || CardGrid.Items.Count == 0)
+        {
+            return 0;
+        }
+
+        return FindDescendant<ScrollViewer>(CardGrid)?.VerticalOffset ?? 0;
+    }
+
+    private void RestoreVerticalScrollOffset(double offset)
+    {
+        // 新卡片要等一次布局才量得出新高度；先排一帧再改，然后在下一拍再校一次
+        // （和角色详情恢复滚动是同一个套路，单拍偶尔会被自动布局回正）。
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            var scrollViewer = FindDescendant<ScrollViewer>(CardGrid);
+            if (scrollViewer is null)
+            {
+                return;
+            }
+
+            CardGrid.UpdateLayout();
+            scrollViewer.ChangeView(null, offset, null, true);
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                CardGrid.UpdateLayout();
+                scrollViewer.ChangeView(null, offset, null, true);
+            });
+        });
+    }
+
+    private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        var childCount = VisualTreeHelper.GetChildrenCount(root);
+        for (var index = 0; index < childCount; index++)
+        {
+            var child = VisualTreeHelper.GetChild(root, index);
+            if (child is T match)
+            {
+                return match;
+            }
+
+            var nested = FindDescendant<T>(child);
+            if (nested is not null)
+            {
+                return nested;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

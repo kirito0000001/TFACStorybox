@@ -93,6 +93,8 @@ namespace GalExcleTools
 
         private void ShowAssetLibraryPage()
         {
+            // 离开素材库：上一轮没落地的"移动素材"不能带出去。
+            CancelMoveBackgroundImage();
             ResetCreateAssetLibraryForm();
             _currentAssetLibrary = null;
             WorkbenchPage.Visibility = Visibility.Collapsed;

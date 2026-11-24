@@ -86,6 +86,9 @@ namespace GalExcleTools
         /// </summary>
         private void ShowBackgroundImageViewerLayer()
         {
+            // 打开查看器时必须退出移动模式：否则关掉查看器回来点卡片，
+            // 会拿着一份旧身份去"移动"（2026-11-24 用户反馈）。
+            CancelMoveBackgroundImage();
             AssetBrowserHost?.SetCardsVisible(false);
             CharacterDetailPage.Visibility = Visibility.Collapsed;
             BgmDetailPage.Visibility = Visibility.Collapsed;
@@ -254,6 +257,7 @@ namespace GalExcleTools
 
         private async Task CloseBackgroundImageViewerAsync()
         {
+            CancelMoveBackgroundImage();
             _isPanningBackgroundImage = false;
             // 让还在路上的详情/引用请求作废，别把结果写回已经关掉的界面。
             _backgroundImageViewerInfoRequest++;

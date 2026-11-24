@@ -129,6 +129,16 @@ public sealed partial class MainWindow
             return;
         }
 
+        // 新进一个分类：从顶部开始；回放上一层（从查看器/详情返回）时保留原位。
+        if (!_suppressAssetLayerPush)
+        {
+            AssetBrowserHost?.ResetScroll();
+        }
+
+        // 换分类 / 从查看器回来时，上一次没落地的"移动素材"必须作废 ——
+        // 否则新卡片一被点就拿着旧身份去移动（2026-11-24 用户反馈）。
+        CancelMoveBackgroundImage();
+
         // 记下"现在开着哪个分类"：改备注 / 替换 / 删除 / 导入那些功能路径靠它决定重铺谁。
         // （这个 key 在回到分类层时**不清空**，只把下面的层标志翻回分类层。）
         _currentAssetCategoryKey = key;
@@ -196,6 +206,9 @@ public sealed partial class MainWindow
     /// </summary>
     private async Task RefreshCurrentAssetCategoryAsync()
     {
+        // 重铺卡片会把移动模式里的旧卡片换掉 —— 状态留着就会"点新卡片却移动旧身份"。
+        CancelMoveBackgroundImage();
+
         if (AssetBrowserHost is null || _currentAssetLibrary is null)
         {
             return;
@@ -348,6 +361,7 @@ public sealed partial class MainWindow
             };
             filterCard.PointerMoved += Card_PointerMoved;
             filterCard.ContextRequested += Card_ContextRequested;
+            filterCard.RightTapped += Card_RightTapped;
             cards.Add(filterCard);
         }
 
@@ -474,6 +488,7 @@ public sealed partial class MainWindow
             };
             card.PointerMoved += Card_PointerMoved;
             card.ContextRequested += Card_ContextRequested;
+            card.RightTapped += Card_RightTapped;
             card.ContextFlyout = GridViewItemFactory.CreateMenu(
                 GridViewItemFactory.CreateMenuItem("设置备注", async (_, _) => await SetBackgroundImageRemarkAsync(path)),
                 GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(path, card)),
@@ -539,6 +554,7 @@ public sealed partial class MainWindow
             };
             card.PointerMoved += Card_PointerMoved;
             card.ContextRequested += Card_ContextRequested;
+            card.RightTapped += Card_RightTapped;
             card.ContextFlyout = GridViewItemFactory.CreateMenu(
                 GridViewItemFactory.CreateMenuItem("设置备注", async (_, _) => await SetAudioRemarkAsync(kind, path)),
                 GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(path, card)),
@@ -557,6 +573,9 @@ public sealed partial class MainWindow
     /// </summary>
     private void FillAssetBrowserWithCategories(AssetLibraryInfo assetLibrary)
     {
+        // 回到分类层 = 离开素材网格，未落地的移动必须取消（卡片马上会被换掉）。
+        CancelMoveBackgroundImage();
+
         if (AssetBrowserHost is null)
         {
             return;
@@ -574,7 +593,7 @@ public sealed partial class MainWindow
         SetAssetLibraryPath(assetLibrary.Path);
         AssetBrowserHost.SetCardsVisible(true);
         SetAssetLibraryUpEnabled(false);
-        AssetBrowserHost.SetCards(BuildAssetCategoryCards(assetLibrary));
+        AssetBrowserHost.SetCards(BuildAssetCategoryCards(assetLibrary), preserveScroll: false);
         // 回到分类层：只翻层标志，**不清 key**（清了会让功能路径的重铺变成 no-op）。
         _isAssetCategoryLayerOpen = true;
         UpdateAssetLibraryImportAvailability();
@@ -911,6 +930,8 @@ public sealed partial class MainWindow
         cardsHost.DragOver += AssetBrowserCardsHost_DragOver;
         cardsHost.Drop -= AssetBrowserCardsHost_Drop;
         cardsHost.Drop += AssetBrowserCardsHost_Drop;
+        cardsHost.RightTapped -= AssetBrowserCardsHost_RightTapped;
+        cardsHost.RightTapped += AssetBrowserCardsHost_RightTapped;
     }
 
     /// <summary>路径栏文字（页面级 PathBar）。</summary>
