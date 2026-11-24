@@ -204,29 +204,69 @@ internal static class StoryDialogContentFactory
     }
 
     /// <summary>
-    /// 按指定解码宽度加载一张预览位图（悬停预览用）。失败返回 <c>null</c>，不抛。
+    /// 悬停预览：延迟解码 + 640×360 那一档。
     ///
+    /// <paramref name="decodePixelWidth"/> 0 = 按显示宽度 ×1.5 解码（照顾 150% 缩放），
     /// 背景图源文件常有 4K，按显示尺寸解码能省一大块内存，也不至于糊。
     /// </summary>
-    public static async Task<BitmapImage?> LoadPreviewBitmapAsync(string imagePath, int decodePixelWidth)
+    public static ToolTip CreateLazyImagePreviewToolTip(
+        string previewPath,
+        double width = 360,
+        double height = 220,
+        int decodePixelWidth = 0)
     {
-        try
+        var image = new Image
         {
-            var file = await StorageFile.GetFileFromPathAsync(imagePath);
-            using var stream = await file.OpenReadAsync();
-            var bitmap = new BitmapImage();
-            if (decodePixelWidth > 0)
+            Width = width,
+            Height = height,
+            Stretch = Stretch.Uniform,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed
+        };
+        var decodeWidth = decodePixelWidth > 0
+            ? decodePixelWidth
+            : (int)Math.Ceiling(width * 1.5);
+        var toolTip = new ToolTip
+        {
+            // ⚠️ 默认 ToolTip 样式把 MaxWidth 限在 320（generic.xaml 的 ToolTipMaxWidth），
+            // 640×360 的预览会被裁成一条 —— 必须显式放宽，模板是 TemplateBinding 到这里的。
+            MaxWidth = width + 24,
+            Content = new Border
             {
-                bitmap.DecodePixelWidth = decodePixelWidth;
+                Padding = new Thickness(8),
+                Background = new SolidColorBrush(Windows.UI.Color.FromArgb(238, 30, 30, 30)),
+                CornerRadius = new CornerRadius(6),
+                Child = image
+            }
+        };
+        var previewRequestId = 0;
+
+        toolTip.Opened += async (_, _) =>
+        {
+            var requestId = ++previewRequestId;
+            if (await LoadPreviewImageAsync(image, previewPath, decodeWidth) &&
+                requestId == previewRequestId &&
+                toolTip.IsOpen)
+            {
+                image.Visibility = Visibility.Visible;
+                return;
             }
 
-            await bitmap.SetSourceAsync(stream);
-            return bitmap;
-        }
-        catch
+            image.Source = null;
+            if (requestId == previewRequestId)
+            {
+                toolTip.IsOpen = false;
+            }
+        };
+        toolTip.Closed += (_, _) =>
         {
-            return null;
-        }
+            previewRequestId++;
+            image.Source = null;
+            image.Visibility = Visibility.Collapsed;
+        };
+
+        return toolTip;
     }
 
     private static async Task<ToolTip> CreateStoryChoicePreviewToolTipAsync(IReadOnlyList<string> previewPaths)
@@ -264,9 +304,25 @@ internal static class StoryDialogContentFactory
 
     private static async Task<bool> LoadPreviewImageAsync(Image image, string imagePath, int decodePixelWidth = 0)
     {
-        var bitmap = await LoadPreviewBitmapAsync(imagePath, decodePixelWidth);
-        image.Source = bitmap;
-        return bitmap is not null;
+        try
+        {
+            var file = await StorageFile.GetFileFromPathAsync(imagePath);
+            using var stream = await file.OpenReadAsync();
+            var bitmap = new BitmapImage();
+            if (decodePixelWidth > 0)
+            {
+                bitmap.DecodePixelWidth = decodePixelWidth;
+            }
+
+            await bitmap.SetSourceAsync(stream);
+            image.Source = bitmap;
+            return true;
+        }
+        catch
+        {
+            image.Source = null;
+            return false;
+        }
     }
 
     private static bool IsPreviewableImagePath(string path)

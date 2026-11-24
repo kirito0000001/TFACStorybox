@@ -41,9 +41,15 @@ internal sealed class StoryDialogService
                 .Select(choice => new SelectionDialogItem<StoryAssetChoice>(
                     $"{choice.Index}: {choice.Name}",
                     choice,
-                    // 预览走 HoverPreviewPath（弹窗里自己摆 Popup），不再塞 ToolTip：
-                    // 悬停 0.25 秒、640×360、固定放列表左侧，都由 WinUiDialogService 统一做。
-                    HoverPreviewPath: choice.PreviewPath))
+                    string.IsNullOrWhiteSpace(choice.PreviewPath)
+                        ? null
+                        // 悬停 0.25 秒出预览（延迟在 WinUiDialogService 里设），尺寸按用户口径 640×360；
+                        // 解码按 960 宽（150% 缩放下仍清晰），别直接解 4K 原图。
+                        : StoryDialogContentFactory.CreateLazyImagePreviewToolTip(
+                            choice.PreviewPath,
+                            640,
+                            360,
+                            960)))
                 .ToList(),
             "确定",
             "取消",

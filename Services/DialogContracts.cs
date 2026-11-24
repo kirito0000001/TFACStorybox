@@ -63,10 +63,7 @@ public sealed record SelectionDialogItem<T>(
     string Label,
     T Value,
     ToolTip? ToolTip = null,
-    string? ImagePath = null,
-    // 悬停预览图的路径（640×360 的浮层）。走 Popup 自己摆位置，不经过 ToolTipService ——
-    // 服务会在鼠标离开后延迟再弹一次、还会用自己的 placement，试过两轮都不稳。
-    string? HoverPreviewPath = null);
+    string? ImagePath = null);
 
 public sealed record SelectionDialogRequest<T>(
     string Title,

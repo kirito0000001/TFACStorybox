@@ -1,15 +1,12 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using GalExcleTools.Controls;
-using GalExcleTools.Views;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 
 namespace GalExcleTools.Services;
 
@@ -23,13 +20,6 @@ internal sealed class WinUiDialogService : IDialogService
     /// 所以这里自己计时提前打开（见 <c>SelectAsync</c> 里那段注释）。
     /// </summary>
     private const int SelectionToolTipHoverDelayMs = 250;
-
-    /// <summary>悬停预览的尺寸与解码宽度（用户 2026-11-24 定的 640×360）。</summary>
-    private const double HoverPreviewWidth = 640;
-
-    private const double HoverPreviewHeight = 360;
-
-    private const int HoverPreviewDecodeWidth = 960;
 
     private readonly Func<XamlRoot> _getXamlRoot;
     private readonly IUiSoundService? _uiSoundService;
@@ -137,73 +127,6 @@ internal sealed class WinUiDialogService : IDialogService
             Width = request.Width
         };
 
-        // 悬停预览用 **Flyout**，不走 ToolTip、也不手摆 Popup：
-        // - ToolTip 未挂宿主时设 IsOpen 会抛异常；挂给 ToolTipService 又会被服务抢走时机和位置
-        //  （离开后再弹一次 = 关不掉的预览；用它自己的 placement = 又变回居中）。
-        // - 手摆 Popup 要自己算坐标，而弹窗里的元素做 TransformToVisual 不稳。
-        // Flyout 的 ShowAt(列表项) + Placement=Left 直接得到"贴在这一项左边"，行为确定。
-        var hoverPreviewImage = new Image
-        {
-            Width = HoverPreviewWidth,
-            Height = HoverPreviewHeight,
-            Stretch = Stretch.Uniform
-        };
-        Flyout? hoverPreviewFlyout = null;
-        var hoverPreviewRequestId = 0;
-        if (request.Items.Any(item => !string.IsNullOrWhiteSpace(item.HoverPreviewPath)))
-        {
-            hoverPreviewFlyout = new Flyout
-            {
-                Placement = FlyoutPlacementMode.Left,
-                // 悬停预览不许抢焦点（抢了方向键就翻不动列表了）。
-                AllowFocusOnInteraction = false,
-                // 悬停要"立刻出现"，不要播放打开/关闭动画。
-                AreOpenCloseAnimationsEnabled = false,
-                Content = new Border
-                {
-                    Padding = new Thickness(8),
-                    Background = new SolidColorBrush(Windows.UI.Color.FromArgb(238, 30, 30, 30)),
-                    CornerRadius = new CornerRadius(6),
-                    Child = hoverPreviewImage
-                }
-            };
-        }
-
-        void HideHoverPreview()
-        {
-            hoverPreviewRequestId++;
-            hoverPreviewFlyout?.Hide();
-        }
-
-        async void ShowHoverPreview(ListViewItem listItem, string imagePath)
-        {
-            if (hoverPreviewFlyout is null)
-            {
-                return;
-            }
-
-            var requestId = ++hoverPreviewRequestId;
-            try
-            {
-                // 先关再开：同一个 Flyout 换锚点，直接 ShowAt 不一定重新定位。
-                hoverPreviewFlyout.Hide();
-                hoverPreviewFlyout.ShowAt(listItem);
-            }
-            catch
-            {
-                return;
-            }
-
-            hoverPreviewImage.Source = null;
-            var bitmap = await StoryDialogContentFactory.LoadPreviewBitmapAsync(imagePath, HoverPreviewDecodeWidth);
-            if (requestId != hoverPreviewRequestId)
-            {
-                return;
-            }
-
-            hoverPreviewImage.Source = bitmap;
-        }
-
         foreach (var item in request.Items)
         {
             var listItem = new ListViewItem
@@ -213,28 +136,36 @@ internal sealed class WinUiDialogService : IDialogService
             };
             if (item.ToolTip is not null)
             {
-                // 角色立绘那种"多层合成"的悬停提示仍走服务（不需要我们控制时机 / 位置）。
-                ToolTipService.SetToolTip(listItem, item.ToolTip);
-            }
+                var toolTip = item.ToolTip;
+                ToolTipService.SetToolTip(listItem, toolTip);
+                // 服务自己弹的那条路（400 ms 兜底）也要靠左：ToolTip 自己的 Placement
+                // 在"由服务显示"时会被 ToolTipService.Placement 盖掉，所以两边都设。
+                ToolTipService.SetPlacement(listItem, PlacementMode.Left);
 
-            var previewPath = item.HoverPreviewPath;
-            if (hoverPreviewFlyout is not null && !string.IsNullOrWhiteSpace(previewPath))
-            {
-                var previewPathValue = previewPath!;
+                // 默认悬停延迟（约 400 ms）在 WinUI 3 里改不了，所以自己计时提前打开。
+                // SetToolTip 保留着当兜底：万一手动打开没显示，框架那一拍还会再来一次。
                 var hoverTimer = listItem.DispatcherQueue?.CreateTimer();
                 if (hoverTimer is not null)
                 {
-                    // WinUI 3 的 UIElement 没有 IsPointerOver，自己记一个（前一轮的教训）。
+                    // ⚠️ WinUI 3 的 UIElement **没有** IsPointerOver（WPF/UWP 才有），
+                    // 所以自己用进出事件记一个——计时器到点时拿它判断"指针还在不在这一项上"。
                     var isPointerOver = false;
                     hoverTimer.Interval = TimeSpan.FromMilliseconds(SelectionToolTipHoverDelayMs);
                     hoverTimer.IsRepeating = false;
                     hoverTimer.Tick += (_, _) =>
                     {
                         hoverTimer.Stop();
-                        if (isPointerOver)
+                        if (!isPointerOver)
                         {
-                            ShowHoverPreview(listItem, previewPathValue);
+                            return;
                         }
+
+                        // 程序化打开 ToolTip 的标准写法：先挂目标、再 IsOpen。
+                        // 预览显式放在**左侧**：右侧是剧情编辑器自己的右栏，列表又在弹窗中间，
+                        // 放上面/下面都会盖住列表（用户 2026-11-24：让预览待在左侧空白处就行）。
+                        toolTip.PlacementTarget = listItem;
+                        toolTip.Placement = PlacementMode.Left;
+                        toolTip.IsOpen = true;
                     };
                     listItem.PointerEntered += (_, _) =>
                     {
@@ -246,7 +177,7 @@ internal sealed class WinUiDialogService : IDialogService
                     {
                         isPointerOver = false;
                         hoverTimer.Stop();
-                        HideHoverPreview();
+                        toolTip.IsOpen = false;
                     };
                 }
             }
@@ -257,10 +188,6 @@ internal sealed class WinUiDialogService : IDialogService
                 listView.SelectedItem = listItem;
             }
         }
-
-        // 兜底：指针离开整个列表 / 弹窗卸载时，预览一律关掉（快划过去时 PointerExited 可能没送到）。
-        listView.PointerExited += (_, _) => HideHoverPreview();
-        listView.Unloaded += (_, _) => HideHoverPreview();
 
         if (listView.SelectedItem is null && listView.Items.Count > 0)
         {
