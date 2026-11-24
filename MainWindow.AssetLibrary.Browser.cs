@@ -496,6 +496,18 @@ public sealed partial class MainWindow
         var cards = new List<object>();
         foreach (var path in orderedPaths)
         {
+            // 和立绘卡同一套读法：上面中文备注，下面小字"代号 · 英文"。
+            var (cardTitle, cardSubtitle) = AudioAssetService.BuildCardText(kind, path);
+            var titleStack = new StackPanel
+            {
+                Spacing = 2,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    CardShell.CreateTitle(cardTitle),
+                    CardShell.CreateSubtitle(cardSubtitle)
+                }
+            };
             var content = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -503,8 +515,13 @@ public sealed partial class MainWindow
                 VerticalAlignment = VerticalAlignment.Center,
                 Children =
                 {
-                    new FontIcon { FontSize = 16, Glyph = "\uE8D6" },
-                    CardShell.CreateTitle(System.IO.Path.GetFileNameWithoutExtension(path))
+                    new FontIcon
+                    {
+                        FontSize = 16,
+                        Glyph = "\uE8D6",
+                        VerticalAlignment = VerticalAlignment.Center
+                    },
+                    titleStack
                 }
             };
 

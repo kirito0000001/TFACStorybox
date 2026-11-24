@@ -152,6 +152,82 @@ internal sealed class AudioAssetService
             match.Success ? match.Groups["remark"].Value : string.Empty);
     }
 
+    /// <summary>
+    /// 音频卡的"主标题 + 副标题"：和立绘卡同一套读法 ——
+    /// 大的是中文备注，小的是"代号 · 英文"。
+    ///
+    /// 文件名约定 <c>Sc01_Wind（风声）.wav</c>：
+    ///   · 代号取第一个下划线之前那段（Sc01 / BGM00 / SE06）；
+    ///   · 备注里有括号且一边中文一边英文时，中文当标题、英文进副标题；
+    ///   · 只有中文（晨间的怀抱）→ 副标题只剩代号；
+    ///   · 只有英文（SoundAir）→ 英文当标题，副标题只剩代号。
+    /// </summary>
+    public static (string Title, string Subtitle) BuildCardText(AudioAssetKind kind, string audioPath)
+    {
+        var name = Path.GetFileNameWithoutExtension(audioPath);
+        var underscore = name.IndexOf('_');
+        var code = underscore > 0 ? name[..underscore] : name;
+        var remark = ParseFileName(kind, audioPath).Remark;
+        if (string.IsNullOrWhiteSpace(remark))
+        {
+            return (name, code);
+        }
+
+        var (title, english) = SplitRemark(remark);
+        var subtitle = string.IsNullOrWhiteSpace(english) ? code : $"{code} · {english}";
+        return (title, subtitle);
+    }
+
+    private static (string Title, string English) SplitRemark(string remark)
+    {
+        var openIndex = remark.IndexOfAny(['（', '(']);
+        if (openIndex > 0)
+        {
+            var closeChar = remark[openIndex] == '（' ? '）' : ')';
+            var closeIndex = remark.IndexOf(closeChar, openIndex + 1);
+            if (closeIndex > openIndex)
+            {
+                var outside = remark[..openIndex].Trim();
+                var inside = remark[(openIndex + 1)..closeIndex].Trim();
+                var outsideCjk = ContainsCjk(outside);
+                var insideCjk = ContainsCjk(inside);
+                if (insideCjk && !outsideCjk)
+                {
+                    return (inside, outside);
+                }
+
+                if (outsideCjk && !insideCjk)
+                {
+                    return (outside, inside);
+                }
+
+                if (insideCjk)
+                {
+                    return (inside, outside);
+                }
+
+                return (outside, inside);
+            }
+        }
+
+        return (remark, string.Empty);
+    }
+
+    private static bool ContainsCjk(string text)
+    {
+        foreach (var ch in text)
+        {
+            if ((ch >= '\u4E00' && ch <= '\u9FFF') ||
+                (ch >= '\u3400' && ch <= '\u4DBF') ||
+                (ch >= '\u3040' && ch <= '\u30FF'))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static string? FindRenamedPath(AudioAssetKind kind, IReadOnlyList<MusicEntry> entries, string originalPath)
     {
         var originalIndex = entries
