@@ -486,7 +486,9 @@ namespace GalExcleTools
                 () => Content.XamlRoot,
                 _uiSoundService,
                 // 选择弹窗试听素材时压低编辑器 BGM（试听结束恢复）。
-                SetStoryPreviewAudioDucking);
+                SetStoryPreviewAudioDucking,
+                // 弹窗生命周期日志（排查"点了没反应"用）。
+                message => AppendLog(LogKind.Info, message));
             _storyDialogService = new StoryDialogService(_dialogService);
             _functionDialogService = new FunctionDialogService(_dialogService, _uiSoundService);
             _applicationViewModel.Settings.AuxiliaryDisplayChanged += (_, _) => UpdateAuxiliaryDisplayVisibility();

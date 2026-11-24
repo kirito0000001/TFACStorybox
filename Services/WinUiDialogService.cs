@@ -30,14 +30,19 @@ internal sealed class WinUiDialogService : IDialogService
     /// </summary>
     private readonly Action<bool>? _previewAudioDuckingChanged;
 
+    /// <summary>排查用日志出口（可为 null）。用来记录弹窗"显示 → 关闭"的实际结果。</summary>
+    private readonly Action<string>? _log;
+
     public WinUiDialogService(
         Func<XamlRoot> getXamlRoot,
         IUiSoundService? uiSoundService = null,
-        Action<bool>? previewAudioDuckingChanged = null)
+        Action<bool>? previewAudioDuckingChanged = null,
+        Action<string>? log = null)
     {
         _getXamlRoot = getXamlRoot;
         _uiSoundService = uiSoundService;
         _previewAudioDuckingChanged = previewAudioDuckingChanged;
+        _log = log;
     }
 
     public async Task<DialogResultKind> ShowAsync(DialogRequest request, CancellationToken cancellationToken = default)
@@ -138,29 +143,33 @@ internal sealed class WinUiDialogService : IDialogService
         };
 
         // 音频类（BGM / 环境音 / 特殊音效）的**悬停试听**：独立播放器，
-        // 不抢剧情编辑器正在放的那首 BGM。没有任何音频项就不建。
+        // 不抢剧情编辑器正在放的那首 BGM。
+        // ⚠️ **用到才创建**：以前在弹窗显示之前就 new，一旦媒体栈初始化慢/卡住，
+        // 弹窗就一直出不来（用户 2026-11-24 的"点了没反应"）。现在第一次悬停才建。
         AudioPreviewPlayer? audioPreview = null;
-        foreach (var item in request.Items)
+        AudioPreviewPlayer? EnsureAudioPreview()
         {
-            if (!string.IsNullOrWhiteSpace(item.HoverAudioPath))
+            if (audioPreview is not null)
             {
-                try
-                {
-                    audioPreview = new AudioPreviewPlayer();
-                    // 试听期间让编辑器把 BGM 压低，停了自动恢复（直接转发播放器的事件）。
-                    if (_previewAudioDuckingChanged is not null)
-                    {
-                        audioPreview.PlaybackStateChanged += _previewAudioDuckingChanged;
-                    }
-                }
-                catch
-                {
-                    // 播放器建不起来（没有音频设备 / 媒体栈异常）也不该让"选素材"打不开。
-                    audioPreview = null;
-                }
-
-                break;
+                return audioPreview;
             }
+
+            try
+            {
+                audioPreview = new AudioPreviewPlayer();
+                // 试听期间让编辑器把 BGM 压低，停了自动恢复（直接转发播放器的事件）。
+                if (_previewAudioDuckingChanged is not null)
+                {
+                    audioPreview.PlaybackStateChanged += _previewAudioDuckingChanged;
+                }
+            }
+            catch
+            {
+                // 播放器建不起来（没有音频设备 / 媒体栈异常）也不该让"选素材"打不开。
+                audioPreview = null;
+            }
+
+            return audioPreview;
         }
 
         foreach (var item in request.Items)
@@ -219,11 +228,9 @@ internal sealed class WinUiDialogService : IDialogService
             }
 
             // 悬停试听：和图片预览同一个 0.25 秒口径 —— 划过去不响，停住才放。
-            var previewPlayer = audioPreview;
             var audioFile = item.HoverAudioPath;
-            if (previewPlayer is not null && !string.IsNullOrWhiteSpace(audioFile))
+            if (!string.IsNullOrWhiteSpace(audioFile))
             {
-                var player = previewPlayer;
                 var audioPath = audioFile!;
                 var startFraction = item.HoverAudioStartFraction;
                 var audioTimer = listItem.DispatcherQueue?.CreateTimer();
@@ -237,7 +244,8 @@ internal sealed class WinUiDialogService : IDialogService
                         audioTimer.Stop();
                         if (isPointerOverRow)
                         {
-                            _ = player.PlayAsync(audioPath, startFraction);
+                            // 第一次悬停时才建播放器（见 EnsureAudioPreview 的注释）。
+                            _ = EnsureAudioPreview()?.PlayAsync(audioPath, startFraction);
                         }
                     };
                     listItem.PointerEntered += (_, _) =>
@@ -250,7 +258,7 @@ internal sealed class WinUiDialogService : IDialogService
                     {
                         isPointerOverRow = false;
                         audioTimer.Stop();
-                        player.Stop();
+                        audioPreview?.Stop();
                     };
                 }
             }
@@ -287,7 +295,7 @@ internal sealed class WinUiDialogService : IDialogService
         AttachButtonSounds(dialog, DialogSoundIntent.Positive, DialogSoundIntent.Negative);
         AttachCancelShortcuts(dialog, DialogSoundIntent.Negative);
 
-        var result = await ShowDialogAsync(dialog, cancellationToken);
+        var result = await ShowDialogWithLogAsync(dialog, cancellationToken, request.Title);
         // 弹窗关了就停掉试听并释放播放器（别让声音跟着关窗继续放）。
         audioPreview?.Dispose();
         return result == ContentDialogResult.Primary &&
@@ -409,6 +417,38 @@ internal sealed class WinUiDialogService : IDialogService
     {
         using var registration = cancellationToken.Register(dialog.Hide);
         return await dialog.ShowAsync();
+    }
+
+    /// <summary>
+    /// 带日志的弹窗显示（素材选择这类需要排查的弹窗用）。
+    ///
+    /// 记三件事：**显示前后**、**打开时的实际尺寸**、**最终结果**。
+    /// 之前出现过"点了没反应、日志里却说未选择"——没有这几行就分不清
+    /// "弹窗根本没显示"和"显示了但被关掉"。
+    /// </summary>
+    private async Task<ContentDialogResult> ShowDialogWithLogAsync(
+        ContentDialog dialog,
+        CancellationToken cancellationToken,
+        string label)
+    {
+        _log?.Invoke($"[弹窗] {label}：准备显示（XamlRoot={dialog.XamlRoot is null}）");
+        dialog.Opened += (_, _) => _log?.Invoke(
+            $"[弹窗] {label}：Opened 尺寸 {dialog.ActualWidth:0}×{dialog.ActualHeight:0}，" +
+            $"可见={dialog.Visibility}，主题={dialog.RequestedTheme}");
+        try
+        {
+            // ⚠️ 从按钮 Click / 命令里直接 ShowAsync，有时会赶在同一拍指针事件里 ——
+            // 弹窗要么被立刻收掉、要么摆到看不见的位置。让出一拍 UI 消息再开，稳得多。
+            await Task.Yield();
+            var result = await ShowDialogAsync(dialog, cancellationToken);
+            _log?.Invoke($"[弹窗] {label}：已关闭，结果 {result}");
+            return result;
+        }
+        catch (Exception ex)
+        {
+            _log?.Invoke($"[弹窗] {label}：显示失败 {ex.GetType().Name}：{ex.Message}");
+            throw;
+        }
     }
 
     private static DialogResultKind MapResult(ContentDialogResult result)

@@ -73,12 +73,31 @@ namespace GalExcleTools
         /// </summary>
         private void EnsureStoryEditorFocus()
         {
-            if (ReferenceEquals(FocusManager.GetFocusedElement(StoryEditorPage.XamlRoot), StoryEditorPage))
+            var focused = FocusManager.GetFocusedElement(StoryEditorPage.XamlRoot);
+            // ⚠️ 只有焦点**在页面之外**时才抢。以前判的是"焦点不是页面本身"，
+            // 于是鼠标每在页面里的按钮上动一下，就把焦点从按钮抢到页面上 ——
+            // 表现为"点右栏的按钮有时候没反应"（第一下点在抢焦点的那一拍上），
+            // 鼠标移开再回来又正常（用户 2026-11-24 的猜测是对的）。
+            if (focused is DependencyObject focusedElement && IsElementInsideStoryEditor(focusedElement))
             {
                 return;
             }
 
             StoryEditorPage.Focus(FocusState.Programmatic);
+        }
+
+        /// <summary>这个元素是不是在剧情编辑器页面里（含页面本身）。</summary>
+        private static bool IsElementInsideStoryEditor(DependencyObject element)
+        {
+            for (DependencyObject? current = element; current is not null; current = VisualTreeHelper.GetParent(current))
+            {
+                if (ReferenceEquals(current, StoryEditorPage))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -144,8 +163,15 @@ namespace GalExcleTools
             if (sender is FrameworkElement element && element.Tag is string fieldName)
             {
                 _hoveredStoryAssetFieldName = fieldName;
-                ToolTipService.SetToolTip(element, "Ctrl+C / Ctrl+V：复制或粘贴当前素材");
-                // 和立绘位那条共用同一个口径：焦点不在页面上就抢回来（在页面上则不动）。
+                // 只在"这一项本来没有 tooltip"时才挂快捷键提示：本句检查器那几行自己绑了
+                // 素材信息的 tooltip，每次移动都覆盖它既丢信息、又会让提示反复开合
+                //（提示弹在指针下时会吃掉第一下点击 —— 用户 2026-11-24 的"点不动"）。
+                if (ToolTipService.GetToolTip(element) is null)
+                {
+                    ToolTipService.SetToolTip(element, "Ctrl+C / Ctrl+V：复制或粘贴当前素材");
+                }
+
+                // 和立绘位那条共用同一个口径：焦点不在页面上就抢回来（在页面里则不动）。
                 EnsureStoryEditorFocus();
             }
         }

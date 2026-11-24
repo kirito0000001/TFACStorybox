@@ -41,6 +41,15 @@ internal static class DefaultAssetService
         [BlackTextureFileName, WhiteTextureFileName, AirTextureFileName];
 
     /// <summary>
+    /// 默认背景靠**纹理名**认（BlackTex / WhiteTex / AirTex），不认前面的编号。
+    ///
+    /// 【为什么不能认编号】用户库里的实际顺序是 `BG00_BlackTex` / `BG01_AirTex` /
+    /// `BG02_WhiteTex`（日志 2026-11-24 17:20 实证）—— 编号和纹理的对应关系不是固定的；
+    /// 按编号写死会漏保护（那次 `BG02_WhiteTex` 就被成功移动了）。
+    /// </summary>
+    private static readonly string[] DefaultTextureMarkers = ["BlackTex", "WhiteTex", "AirTex"];
+
+    /// <summary>
     /// 这个素材是不是"默认素材"（不可删 / 不可移）。只认文件名，不碰内容。
     /// </summary>
     public static bool IsProtectedDefault(string? path)
@@ -51,9 +60,14 @@ internal static class DefaultAssetService
         }
 
         var name = Path.GetFileNameWithoutExtension(path);
-        return DefaultBackgroundFileNames.Any(defaultName =>
-                   string.Equals(Path.GetFileNameWithoutExtension(defaultName), name, StringComparison.OrdinalIgnoreCase)) ||
-               IsSilenceAudioName(name);
+        return IsDefaultBackgroundName(name) || IsSilenceAudioName(name);
+    }
+
+    /// <summary>默认背景：文件名里带 BlackTex / WhiteTex / AirTex（编号任意）。</summary>
+    public static bool IsDefaultBackgroundName(string fileNameWithoutExtension)
+    {
+        return DefaultTextureMarkers.Any(marker =>
+            fileNameWithoutExtension.Contains(marker, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>BGM / 环境音的静音素材（前缀匹配，允许带「（无声音）」备注）。</summary>
@@ -84,8 +98,10 @@ internal static class DefaultAssetService
     }
 
     /// <summary>
-    /// 把默认素材固定在列表最前面（顺序按 <see cref="DefaultBackgroundFileNames"/> /
-    /// BGM、环境音各自的规则），其余条目保持原来的相对顺序。
+    /// 把默认素材固定在列表最前面，其余条目保持原来的相对顺序。
+    ///
+    /// ⚠️ **默认素材之间不再排序**：它们的相对顺序是用户库里的既有事实（可能是黑/透明/白），
+    /// 这里一排序就会触发改名、把全章的号整体换掉。只保证"它们在最前面"。
     ///
     /// 这是**最后一道保险**：正常路径上移动 / 删除入口已经拦过了；
     /// 万一还有别的路径改乱了顺序，落地前先在这里掰回来。
@@ -98,37 +114,10 @@ internal static class DefaultAssetService
             return orderedPaths.ToList();
         }
 
-        var orderedDefaults = defaults
-            .OrderBy(path => GetDefaultSortKey(path))
-            .ThenBy(path => path, StringComparer.OrdinalIgnoreCase)
-            .ToList();
         var result = new List<string>(orderedPaths.Count);
-        result.AddRange(orderedDefaults);
+        result.AddRange(defaults);
         result.AddRange(orderedPaths.Where(path => !IsProtectedDefault(path)));
         return result;
-    }
-
-    private static int GetDefaultSortKey(string path)
-    {
-        var name = Path.GetFileNameWithoutExtension(path);
-        for (var index = 0; index < DefaultBackgroundFileNames.Count; index++)
-        {
-            if (string.Equals(
-                    Path.GetFileNameWithoutExtension(DefaultBackgroundFileNames[index]),
-                    name,
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                return index;
-            }
-        }
-
-        // 静音音频：BGM 在前、环境音在后，同类型保持原序（ThenBy 会兜住）。
-        if (name.StartsWith(MusicSilenceFilePrefix, StringComparison.OrdinalIgnoreCase))
-        {
-            return DefaultBackgroundFileNames.Count;
-        }
-
-        return DefaultBackgroundFileNames.Count + 1;
     }
 
     /// <summary>
