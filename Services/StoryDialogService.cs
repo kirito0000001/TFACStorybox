@@ -55,9 +55,7 @@ internal sealed class StoryDialogService
             "取消",
             420,
             420,
-            choice => choice.Index == currentIndex,
-            // 弹窗靠右：左边整块空出来给 640×360 的悬停预览（居中时预览会压住列表）。
-            AlignRight: true));
+            choice => choice.Index == currentIndex));
     }
 
     public Task ShowCurrentChoicesAsync(

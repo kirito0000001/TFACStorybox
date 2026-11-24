@@ -74,7 +74,4 @@ public sealed record SelectionDialogRequest<T>(
     double Width = 420,
     double MaxHeight = 320,
     Func<T, bool>? IsSelected = null,
-    Func<T, string>? DescriptionSelector = null,
-    // 弹窗整体靠右（默认居中）。用于「素材索引」这类要在左边留出大块预览空间的选择框：
-    // 弹窗居中时，640×360 的悬停预览会压在列表上；靠右之后左侧画布整块空出来。
-    bool AlignRight = false);
+    Func<T, string>? DescriptionSelector = null);

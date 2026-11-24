@@ -7,7 +7,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 
 namespace GalExcleTools.Services;
 
@@ -21,9 +20,6 @@ internal sealed class WinUiDialogService : IDialogService
     /// 所以这里自己计时提前打开（见 <c>SelectAsync</c> 里那段注释）。
     /// </summary>
     private const int SelectionToolTipHoverDelayMs = 250;
-
-    /// <summary>靠右弹出的弹窗离窗口右边的距离（像素）。</summary>
-    private const double RightAlignedDialogMargin = 24;
 
     private readonly Func<XamlRoot> _getXamlRoot;
     private readonly IUiSoundService? _uiSoundService;
@@ -142,6 +138,9 @@ internal sealed class WinUiDialogService : IDialogService
             {
                 var toolTip = item.ToolTip;
                 ToolTipService.SetToolTip(listItem, toolTip);
+                // 服务自己弹的那条路（400 ms 兜底）也要靠左：ToolTip 自己的 Placement
+                // 在"由服务显示"时会被 ToolTipService.Placement 盖掉，所以两边都设。
+                ToolTipService.SetPlacement(listItem, PlacementMode.Left);
 
                 // 默认悬停延迟（约 400 ms）在 WinUI 3 里改不了，所以自己计时提前打开。
                 // SetToolTip 保留着当兜底：万一手动打开没显示，框架那一拍还会再来一次。
@@ -214,76 +213,12 @@ internal sealed class WinUiDialogService : IDialogService
             request.CloseButtonText);
         AttachButtonSounds(dialog, DialogSoundIntent.Positive, DialogSoundIntent.Negative);
         AttachCancelShortcuts(dialog, DialogSoundIntent.Negative);
-        if (request.AlignRight)
-        {
-            AlignContentDialogToRight(dialog);
-        }
 
         var result = await ShowDialogAsync(dialog, cancellationToken);
         return result == ContentDialogResult.Primary &&
             listView.SelectedItem is ListViewItem { Tag: T selectedValue }
                 ? selectedValue
                 : default;
-    }
-
-    /// <summary>
-    /// 把 ContentDialog 整体推到窗口右侧。
-    ///
-    /// 【为什么要走模板树】ContentDialog 没有任何"摆放位置"属性 —— 居中是模板写死的：
-    /// 默认模板里 <c>BackgroundElement</c> 那个 Border 带 <c>HorizontalAlignment="Center"</c>。
-    /// 所以这里把模板应用一次、找到那个 Border、改成 Right 并留一点右边距。
-    /// 找不到就什么都不做（弹窗还是居中，不报错、不阻塞）。
-    ///
-    /// 【为什么要它】「更换背景图 / BGM / 环境音」这类选择框给素材留了 640×360 的悬停预览；
-    /// 弹窗居中时预览会压在列表上（用户 2026-11-24 报的）。弹窗靠右之后，左侧画布整块空出来放预览。
-    /// </summary>
-    private static void AlignContentDialogToRight(ContentDialog dialog)
-    {
-        try
-        {
-            dialog.ApplyTemplate();
-            if (FindTemplateElement(dialog, "BackgroundElement") is FrameworkElement background)
-            {
-                background.HorizontalAlignment = HorizontalAlignment.Right;
-                background.Margin = new Thickness(0, 0, RightAlignedDialogMargin, 0);
-            }
-        }
-        catch
-        {
-            // 模板结构变了也不该让"选素材"打不开 —— 退回默认居中。
-        }
-
-        // 有些情况下模板是等弹窗真正打开后才建完的，Opened 再兜一次（幂等）。
-        dialog.Opened += (_, _) =>
-        {
-            if (FindTemplateElement(dialog, "BackgroundElement") is FrameworkElement background &&
-                background.HorizontalAlignment != HorizontalAlignment.Right)
-            {
-                background.HorizontalAlignment = HorizontalAlignment.Right;
-                background.Margin = new Thickness(0, 0, RightAlignedDialogMargin, 0);
-            }
-        };
-    }
-
-    private static DependencyObject? FindTemplateElement(DependencyObject root, string elementName)
-    {
-        if (root is FrameworkElement element &&
-            string.Equals(element.Name, elementName, StringComparison.Ordinal))
-        {
-            return root;
-        }
-
-        var childCount = VisualTreeHelper.GetChildrenCount(root);
-        for (var index = 0; index < childCount; index++)
-        {
-            var found = FindTemplateElement(VisualTreeHelper.GetChild(root, index), elementName);
-            if (found is not null)
-            {
-                return found;
-            }
-        }
-
-        return null;
     }
 
     /// <summary>
