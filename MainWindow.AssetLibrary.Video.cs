@@ -252,18 +252,21 @@ public sealed partial class MainWindow
         var audioPath = VideoAssetService.GetAudioPath(GetVideoFolderPath(_currentAssetLibrary), videoPath);
         if (!File.Exists(audioPath))
         {
+            AppendLog(LogKind.Info, $"视频没有可同步的音轨：{Path.GetFileName(videoPath)}");
             return;
         }
 
         // 视频还没规整（自己还带声音）时不要叠一条 WAV，否则会双声。
         if (await HasVideoAudioStreamAsync(videoPath))
         {
+            AppendLog(LogKind.Info, $"视频仍自带声音，跳过 WAV 同步：{Path.GetFileName(videoPath)}");
             return;
         }
 
         var file = await StorageFile.GetFileFromPathAsync(audioPath);
         _videoAudioPlayer.Source = MediaSource.CreateFromStorageFile(file);
         ApplyMixerVolumes();
+        AppendLog(LogKind.Info, $"视频音轨已挂载：{file.Name}");
     }
 
     private void OnVideoPlaybackStateChanged()
