@@ -441,6 +441,7 @@ public sealed partial class MainWindow
 
         _ = Task.Run(() =>
         {
+            var needsRefresh = false;
             try
             {
                 var linkedChapters = _projectWorkspaceService.GetProjects(_projectRootPath)
@@ -466,6 +467,7 @@ public sealed partial class MainWindow
                     _jsonOptions);
                 Directory.CreateDirectory(Path.GetDirectoryName(metaPath)!);
                 File.WriteAllText(metaPath, signature);
+                needsRefresh = true;
                 if (collected > 0)
                 {
                     DispatcherQueue.TryEnqueue(() =>
@@ -485,15 +487,19 @@ public sealed partial class MainWindow
                     _functionCollectionInFlight.Remove(assetLibrary.Path);
                 }
 
-                DispatcherQueue.TryEnqueue(() =>
+                // 只有真的扫过并写了指纹才刷新；否则 刷新→队列→再刷新 会死循环。
+                if (needsRefresh)
                 {
-                    if (_currentAssetLibrary is not null &&
-                        PathsEqual(_currentAssetLibrary.Path, assetLibrary.Path) &&
-                        string.Equals(_currentAssetCategoryKey, "functions", StringComparison.Ordinal))
+                    DispatcherQueue.TryEnqueue(() =>
                     {
-                        FillAssetBrowserWithFunctions(AssetBrowserHost, assetLibrary);
-                    }
-                });
+                        if (_currentAssetLibrary is not null &&
+                            PathsEqual(_currentAssetLibrary.Path, assetLibrary.Path) &&
+                            string.Equals(_currentAssetCategoryKey, "functions", StringComparison.Ordinal))
+                        {
+                            FillAssetBrowserWithFunctions(AssetBrowserHost, assetLibrary);
+                        }
+                    });
+                }
             }
         });
     }
