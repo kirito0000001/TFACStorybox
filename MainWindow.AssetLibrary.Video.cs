@@ -32,7 +32,6 @@ public sealed partial class MainWindow
     private double _videoAudioLufs = double.NaN;
     private double _videoAudioPeak = double.NaN;
     private double _videoAudioLra = double.NaN;
-    private bool _videoHasAudioStream;
 
     private async Task ShowVideoDetailPageAsync(string videoPath)
     {
@@ -95,18 +94,15 @@ public sealed partial class MainWindow
             var audioPath = _currentAssetLibrary is null
                 ? null
                 : VideoAssetService.GetAudioPath(GetVideoFolderPath(_currentAssetLibrary), videoPath);
-            VideoInfoAudio.Value = audioPath is not null && File.Exists(audioPath)
-                ? $"已抽取（{FormatFileSize(new FileInfo(audioPath).Length)}）"
-                : "没有音轨";
-
-            _videoHasAudioStream = await HasVideoAudioStreamAsync(videoPath);
+            var hasAudioStream = await HasVideoAudioStreamAsync(videoPath);
             if (request != _videoDetailRequest)
             {
                 return;
             }
 
-            VideoAudioTrackButton.IsReadOnly = !_videoHasAudioStream;
-            VideoAudioTrackButton.Value = _videoHasAudioStream ? "有声音（点此静音）" : "已静音";
+            VideoInfoAudio.Value = audioPath is not null && File.Exists(audioPath)
+                ? $"已抽取（{FormatFileSize(new FileInfo(audioPath).Length)}）"
+                : hasAudioStream ? "未抽取（点「规整格式」）" : "没有音轨";
 
             ResetVideoAudioCompliance(audioPath);
         }
@@ -301,7 +297,7 @@ public sealed partial class MainWindow
             card.ContextFlyout = GridViewItemFactory.CreateMenu(
                 GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameVideoAsync(path)),
                 GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(path, card)),
-                GridViewItemFactory.CreateMenuItem("静音视频", async (_, _) => await SilenceVideoAsync(path)),
+                GridViewItemFactory.CreateMenuItem("规整格式", async (_, _) => await NormalizeVideoFormatAsync(path)),
                 GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceVideoAsync(path)),
                 GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteVideoAsync(path)));
             Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(card, Path.GetFileNameWithoutExtension(path));
@@ -467,8 +463,6 @@ public sealed partial class MainWindow
                 return 0;
             }
 
-            await ExtractMissingVideoAudioAsync(folderPath);
-            await SilenceAllVideosAsync(folderPath);
             TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
             RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
             RequestDelayedRefresh();
@@ -481,41 +475,6 @@ public sealed partial class MainWindow
     }
 
     /// <summary>每条视频额外抽一条 WAV 音轨到「视频/音轨」：PC 端视频只有画面，声音要单独播。</summary>
-    private async Task ExtractMissingVideoAudioAsync(string folderPath)
-    {
-        var ffmpeg = ResolveFfmpegPathOrNull();
-        if (ffmpeg is null)
-        {
-            return;
-        }
-
-        var audioFolder = VideoAssetService.GetAudioFolderPath(folderPath);
-        Directory.CreateDirectory(audioFolder);
-        foreach (var videoPath in VideoAssetService.GetFilePaths(folderPath))
-        {
-            var audioPath = VideoAssetService.GetAudioPath(folderPath, videoPath);
-            if (File.Exists(audioPath))
-            {
-                continue;
-            }
-
-            try
-            {
-                await RunProcessAsync(
-                    ffmpeg,
-                    ["-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-                     "-i", videoPath,
-                     "-vn", "-c:a", "pcm_s16le", "-ar", "48000",
-                     audioPath],
-                    CancellationToken.None);
-            }
-            catch (Exception error)
-            {
-                ToolboxLog.Warn($"抽视频音轨失败：{videoPath}", error);
-            }
-        }
-    }
-
     private async Task<bool> HasVideoAudioStreamAsync(string videoPath)
     {
         var ffprobe = ResolveFfprobePath();
@@ -628,73 +587,6 @@ public sealed partial class MainWindow
             {
                 ToolboxLog.Warn($"清理视频静音临时目录失败：{tempDir}", cleanupError);
             }
-        }
-    }
-
-    private async Task SilenceVideoAsync(string videoPath)
-    {
-        if (_currentAssetLibrary is null || !File.Exists(videoPath))
-        {
-            return;
-        }
-
-        SetVoiceBusyOverlay(true, "正在静音视频…");
-        try
-        {
-            await EnsureVideoAudioExtractedAsync(videoPath);
-            var changed = await StripVideoAudioAsync(videoPath);
-            TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
-            RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
-            RequestDelayedRefresh();
-            ShowFloatingTip(
-                changed ? InfoBarSeverity.Success : InfoBarSeverity.Informational,
-                changed ? "视频已静音" : "视频本来就没有声音",
-                Path.GetFileName(videoPath));
-        }
-        finally
-        {
-            SetVoiceBusyOverlay(false);
-        }
-    }
-
-    /// <summary>导入后统一把视频音轨去掉：视频只留画面，声音走抽出的 WAV。</summary>
-    private async Task SilenceAllVideosAsync(string folderPath)
-    {
-        foreach (var videoPath in VideoAssetService.GetFilePaths(folderPath))
-        {
-            var audioPath = VideoAssetService.GetAudioPath(folderPath, videoPath);
-            if (!File.Exists(audioPath))
-            {
-                continue;
-            }
-
-            await StripVideoAudioAsync(videoPath);
-        }
-    }
-
-    private async void VideoAudioTrackButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_playingVideoPath is null)
-        {
-            return;
-        }
-
-        var path = _playingVideoPath;
-        StopVideoPlayback();
-        SetVoiceBusyOverlay(true, "正在去掉视频音轨…");
-        try
-        {
-            await EnsureVideoAudioExtractedAsync(path);
-            var changed = await StripVideoAudioAsync(path);
-            await ShowVideoDetailPageAsync(path);
-            ShowFloatingTip(
-                changed ? InfoBarSeverity.Success : InfoBarSeverity.Informational,
-                changed ? "视频已静音" : "视频本来就没有声音",
-                Path.GetFileName(path));
-        }
-        finally
-        {
-            SetVoiceBusyOverlay(false);
         }
     }
 
@@ -907,8 +799,6 @@ public sealed partial class MainWindow
                 File.Delete(audioPath);
             }
 
-            await ExtractMissingVideoAudioAsync(folderPath);
-            await SilenceAllVideosAsync(folderPath);
             TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
             RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
             RequestDelayedRefresh();
@@ -1278,71 +1168,128 @@ public sealed partial class MainWindow
         }
     }
 
-    private async void VideoTranscodeButton_Click(object sender, RoutedEventArgs e)
+    private async void VideoNormalizeButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_playingVideoPath is null || _currentAssetLibrary is null)
+        if (_playingVideoPath is null)
         {
             return;
         }
 
-        var videoPath = _playingVideoPath;
+        var path = _playingVideoPath;
+        StopVideoPlayback();
+        var finalPath = await NormalizeVideoFormatAsync(path);
+        if (finalPath is not null && File.Exists(finalPath))
+        {
+            await ShowVideoDetailPageAsync(finalPath);
+        }
+        else if (File.Exists(path))
+        {
+            await ShowVideoDetailPageAsync(path);
+        }
+    }
+
+    /// <summary>
+    /// 一条按钮做完整规整：
+    ///   ① 抽出音轨到「视频/音轨」；
+    ///   ② 不是 H.264 的 MP4 就转成 MP4（H.264，无音轨）；
+    ///   ③ 视频本身去掉声音（虚幻只放画面）。
+    /// 原视频先备份到 Tools/VideoOriginals。
+    /// </summary>
+    private async Task<string?> NormalizeVideoFormatAsync(string videoPath)
+    {
+        if (_currentAssetLibrary is null || !File.Exists(videoPath))
+        {
+            return null;
+        }
+
         var confirmed = await Controls.ToolboxDialog.ConfirmAsync(
             RootGrid.XamlRoot,
-            "转成 MP4",
-            "将把当前视频转成 H.264 + AAC 的 MP4（虚幻最稳）；原文件先备份到 Tools/VideoOriginals。",
-            "开始转码",
+            "规整视频格式",
+            "将抽出音轨到「视频/音轨」、把视频转成 H.264/AAC 的 MP4、并去掉视频里的声音；原文件先备份到 Tools/VideoOriginals。",
+            "开始规整",
             "取消");
         if (!confirmed)
         {
-            return;
+            return null;
         }
 
-        var tempDir = Path.Combine(Path.GetTempPath(), "GalExcleTools", "VideoTranscode", Guid.NewGuid().ToString("N"));
-        SetVoiceBusyOverlay(true, "正在转码…");
+        var tempDir = Path.Combine(Path.GetTempPath(), "GalExcleTools", "VideoNormalize", Guid.NewGuid().ToString("N"));
+        SetVoiceBusyOverlay(true, "正在规整视频…");
         try
         {
-            if (!BackupVideoOriginal(videoPath))
-            {
-                SetBgmText(VideoAudioStatusText, "备份原视频失败，已中止。");
-                return;
-            }
-
-            Directory.CreateDirectory(tempDir);
-            var tempMp4 = Path.Combine(tempDir, "transcoded.mp4");
-            var ffmpeg = ResolveFfmpegPathOrNull()
-                ?? throw new InvalidOperationException("找不到 ffmpeg.exe。");
-            await RunProcessAsync(
-                ffmpeg,
-                ["-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-                 "-i", videoPath,
-                 "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
-                 "-c:a", "aac", "-b:a", "192k",
-                 "-movflags", "+faststart",
-                 tempMp4],
-                CancellationToken.None);
-            if (!File.Exists(tempMp4) || new FileInfo(tempMp4).Length <= 1024)
-            {
-                SetBgmText(VideoAudioStatusText, "转码失败：没有产出有效文件（原视频未改动）。");
-                return;
-            }
-
-            VideoPlayerElement.Source = null;
-            File.Copy(tempMp4, videoPath, overwrite: true);
             var folderPath = GetVideoFolderPath(_currentAssetLibrary);
-            var audioPath = VideoAssetService.GetAudioPath(folderPath, videoPath);
-            TryDeleteFile(audioPath);
-            await ExtractMissingVideoAudioAsync(folderPath);
-            await SilenceAllVideosAsync(folderPath);
+            var hasAudio = await HasVideoAudioStreamAsync(videoPath);
+            if (hasAudio)
+            {
+                await EnsureVideoAudioExtractedAsync(videoPath);
+            }
+
+            var info = await ProbeVideoInfoAsync(videoPath);
+            var extension = Path.GetExtension(videoPath);
+            var isMp4H264 = string.Equals(extension, ".mp4", StringComparison.OrdinalIgnoreCase) &&
+                            string.Equals(info.Codec, "h264", StringComparison.OrdinalIgnoreCase);
+
+            if (!isMp4H264)
+            {
+                if (!BackupVideoOriginal(videoPath))
+                {
+                    SetBgmText(VideoAudioStatusText, "备份原视频失败，已中止。");
+                    return null;
+                }
+
+                Directory.CreateDirectory(tempDir);
+                var tempMp4 = Path.Combine(tempDir, "normalized.mp4");
+                var ffmpeg = ResolveFfmpegPathOrNull()
+                    ?? throw new InvalidOperationException("找不到 ffmpeg.exe。");
+                await RunProcessAsync(
+                    ffmpeg,
+                    ["-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+                     "-i", videoPath,
+                     "-map", "0:v:0",
+                     "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
+                     "-an",
+                     "-movflags", "+faststart",
+                     tempMp4],
+                    CancellationToken.None);
+                if (!File.Exists(tempMp4) || new FileInfo(tempMp4).Length <= 1024)
+                {
+                    SetBgmText(VideoAudioStatusText, "规整失败：没有产出有效文件（原视频未改动）。");
+                    return null;
+                }
+
+                var targetPath = Path.ChangeExtension(videoPath, ".mp4");
+                VideoPlayerElement.Source = null;
+                File.Copy(tempMp4, targetPath, overwrite: true);
+                if (!PathsEqual(targetPath, videoPath))
+                {
+                    File.Delete(videoPath);
+                }
+
+                videoPath = targetPath;
+            }
+            else if (hasAudio)
+            {
+                // 容器/编码已经合规：只去掉视频音轨（画面不重编码）。
+                if (!BackupVideoOriginal(videoPath))
+                {
+                    SetBgmText(VideoAudioStatusText, "备份原视频失败，已中止。");
+                    return null;
+                }
+
+                await StripVideoAudioAsync(videoPath);
+            }
+
             TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
             RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
             RequestDelayedRefresh();
-            await ShowVideoDetailPageAsync(videoPath);
-            ShowFloatingTip(InfoBarSeverity.Success, "已转成 MP4", Path.GetFileName(videoPath));
+            ShowFloatingTip(InfoBarSeverity.Success, "视频已规整", Path.GetFileName(videoPath));
+            return videoPath;
         }
         catch (Exception error)
         {
-            SetBgmText(VideoAudioStatusText, $"转码失败：{error.Message}");
-            AppendLog(LogKind.Warning, $"视频转码失败：{Path.GetFileName(videoPath)}", error);
+            SetBgmText(VideoAudioStatusText, $"规整失败：{error.Message}");
+            AppendLog(LogKind.Warning, $"规整视频失败：{Path.GetFileName(videoPath)}", error);
+            return null;
         }
         finally
         {
@@ -1356,7 +1303,7 @@ public sealed partial class MainWindow
             }
             catch (Exception cleanupError)
             {
-                ToolboxLog.Warn($"清理视频转码临时目录失败：{tempDir}", cleanupError);
+                ToolboxLog.Warn($"清理视频规整临时目录失败：{tempDir}", cleanupError);
             }
         }
     }

@@ -1355,12 +1355,6 @@
                                             <controls:SettingRowButton x:Name="VideoInfoFrameRate" Label="帧率" IsReadOnly="True" />
                                             <controls:SettingRowButton x:Name="VideoInfoSize" Label="文件大小" IsReadOnly="True" />
                                             <controls:SettingRowButton x:Name="VideoInfoAudio" Label="音轨" IsReadOnly="True" />
-                                            <controls:SettingRowButton
-                                                x:Name="VideoAudioTrackButton"
-                                                Label="视频音轨"
-                                                IsReadOnly="True"
-                                                Click="VideoAudioTrackButton_Click"
-                                                ToolTipService.ToolTip="视频本身必须静音（虚幻只放画面）；点这里去掉视频里的声音，抽出的 WAV 保留。" />
                                         </StackPanel>
                                     </Border>
 
@@ -1373,11 +1367,11 @@
                                                 Click="VideoRenameButton_Click"
                                                 ToolTipService.ToolTip="英文 / 中文两框，文件名跟着改。" />
                                             <controls:SettingRowButton
-                                                x:Name="VideoTranscodeButton"
-                                                Label="转成 MP4"
-                                                Value="H.264 / AAC"
-                                                Click="VideoTranscodeButton_Click"
-                                                ToolTipService.ToolTip="转成 H.264 + AAC 的 MP4（虚幻最稳），原文件先备份到 Tools/VideoOriginals。" />
+                                                x:Name="VideoNormalizeButton"
+                                                Label="规整格式"
+                                                Value="抽音轨 / 转 MP4 / 静音"
+                                                Click="VideoNormalizeButton_Click"
+                                                ToolTipService.ToolTip="一条搞定：抽出音轨到「视频/音轨」、把视频转成 H.264/AAC 的 MP4、并去掉视频里的声音（原文件先备份）。" />
                                             <controls:SettingRowButton
                                                 x:Name="VideoReplaceButton"
                                                 Label="替换素材"
