@@ -74,6 +74,42 @@ internal enum FunctionBranchMode
 
 internal sealed record FunctionBranch(string Code, string Remark);
 
+/// <summary>
+/// 函数的**语义种类**：它决定"取值长什么样、从哪来、怎么校验"，是这一层的唯一真源。
+///
+/// 【为什么要它】以前全靠 Id / 代号字符串匹配散在各处判定 ——
+/// 「特殊音效」认代号 Scene、「BGM」认 BGM、「选项」认后缀正则……
+/// 每接一个新行为都要再回想一遍这些隐藏规则。现在归一化时把种类**写进函数卡**，
+/// 其余逻辑一律按 Kind 分发；老数据没存 Kind 的，用 <see cref="StoryFunctionService.ResolveKind"/>
+/// 按既有字段推断一次，读入后立刻写实。
+/// </summary>
+internal enum FunctionKind
+{
+    /// <summary>老数据没有 Kind：按既有字段推断（只在读入时出现，归一化后会写实）。</summary>
+    Auto = 0,
+
+    /// <summary>无分支：代号本身就是取值（如 CloseAllFX）。</summary>
+    Value = 1,
+
+    /// <summary>固定分支：取值 = 代号_分支码（如 BGM_Start、BGLerpMode_2）。</summary>
+    FixedBranch = 2,
+
+    /// <summary>素材下标：取值 = 代号_n，n 是素材目录下标（特殊音效 Scene_3）。</summary>
+    AssetIndex = 3,
+
+    /// <summary>选项：取值指向选项定义（…-01-Choice1），不在这条函数的分支表里。</summary>
+    Choice = 4,
+
+    /// <summary>章节跳转：IntoChapter_章节代号。</summary>
+    ChapterJump = 5,
+
+    /// <summary>小节跳转：IntoSegment_xx。</summary>
+    SegmentJump = 6,
+
+    /// <summary>系统内置：取值由程序维护（目前用作兜底，表示"不要当普通分支处理"）。</summary>
+    System = 7
+}
+
 internal sealed record FunctionEntry(
     string Id,
     string Name,
@@ -85,6 +121,9 @@ internal sealed record FunctionEntry(
     public FunctionBranchMode BranchMode { get; init; }
 
     public List<FunctionBranch> Branches { get; init; } = [];
+
+    /// <summary>语义种类；<see cref="FunctionKind.Auto"/> = 老数据，读入时推断后再写实。</summary>
+    public FunctionKind Kind { get; init; }
 }
 
 internal sealed record FunctionEditorInput(

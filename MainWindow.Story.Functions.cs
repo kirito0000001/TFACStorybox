@@ -451,7 +451,9 @@ namespace GalExcleTools
         private async Task<string?> BuildStoryFunctionValueAsync(FunctionEntry function)
         {
             var indicator = function.Indicator.Trim();
-            if (StoryFunctionService.IsChoiceFunctionTemplate(function))
+            var kind = StoryFunctionService.ResolveKind(function);
+
+            if (kind == FunctionKind.Choice)
             {
                 var choiceIndicator = BuildNextStoryChoiceFunctionIndicator();
                 var choiceResult = await ShowStoryChoiceEditorAsync(
@@ -466,32 +468,34 @@ namespace GalExcleTools
                 return choiceIndicator;
             }
 
-            if (StoryFunctionService.IsChapterJumpFunctionTemplate(function))
+            if (kind == FunctionKind.ChapterJump)
             {
                 return await ChooseChapterJumpFunctionValueAsync();
             }
 
-            if (StoryFunctionService.IsSegmentJumpFunctionTemplate(function))
+            if (kind == FunctionKind.SegmentJump)
             {
                 return await ChooseSegmentJumpFunctionValueAsync();
             }
 
             // 「播放一次性特殊音效」：值 = Scene_{特殊音效下标}。
-            // ⚠️ 必须在 `Branches.Count > 0` **之前**处理：旧数据里这条函数的分支是从剧情
-            // 收集来的 0..6 快照（甚至可能被归一成 Fixed），先走分支就会把新导入的音效挡住
-            //（用户 2026-11-24 报的那条）。所以这里只认函数本身，不看 BranchMode / 分支表。
-            if (StoryFunctionService.IsSoundEffectFunctionTemplate(function))
+            // ⚠️ 必须在"有分支"之前处理：旧数据里这条函数的分支可能是扫描来的 0..6 快照，
+            // 先走分支会把新导入的音效挡住（用户 2026-11-24 报的那条）。
+            // 只认内置模板本身 —— 自定义的 AssetIndex 函数下标指向什么由用户自己决定。
+            if (kind == FunctionKind.AssetIndex && StoryFunctionService.IsSoundEffectFunctionTemplate(function))
             {
                 var soundEffectIndex = await ChooseStorySoundEffectIndexAsync(function.Name);
                 return soundEffectIndex is null ? null : $"{indicator}_{soundEffectIndex.Value}";
             }
 
+            // 固定分支（以及老数据里"有分支"的自定义函数）：从分支表里选一个。
             if (function.Branches.Count > 0)
             {
                 return await _storyDialogService.SelectSimpleChoiceAsync(
                     function.Name,
                     StoryFunctionService.CreateFunctionBranchChoices(function)) as string;
             }
+
             if (function.BranchMode is FunctionBranchMode.Fixed or FunctionBranchMode.AssetIndex)
             {
                 ShowStoryStatus(InfoBarSeverity.Warning, "函数没有可用分支", $"请先到素材库为 {function.Name} 添加分支。");

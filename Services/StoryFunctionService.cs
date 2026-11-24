@@ -23,6 +23,75 @@ internal static class StoryFunctionService
     public const string BgmFunctionTemplateId = "default-bgm-control";
     public const string BgmFunctionTemplateIndicator = "BGM_Start/BGM_Stop";
 
+    /// <summary>
+    /// 这条函数的种类。**已写实的直接用**；<see cref="FunctionKind.Auto"/>（老数据）按既有字段推断。
+    ///
+    /// 推断顺序就是历史规则：选项 → 章节跳转 → 小节跳转 → 特殊音效 → BGM → 其余按分支形态。
+    /// 收口到这一处之后，别处不要再写 `Indicator == "Scene"` 这类判断。
+    /// </summary>
+    public static FunctionKind ResolveKind(FunctionEntry function)
+    {
+        if (function.Kind != FunctionKind.Auto)
+        {
+            return function.Kind;
+        }
+
+        if (IsChoiceFunctionTemplate(function))
+        {
+            return FunctionKind.Choice;
+        }
+
+        if (IsChapterJumpFunctionTemplate(function))
+        {
+            return FunctionKind.ChapterJump;
+        }
+
+        if (IsSegmentJumpFunctionTemplate(function))
+        {
+            return FunctionKind.SegmentJump;
+        }
+
+        if (IsSoundEffectFunctionTemplate(function))
+        {
+            return FunctionKind.AssetIndex;
+        }
+
+        if (IsBgmFunctionTemplate(function))
+        {
+            return FunctionKind.FixedBranch;
+        }
+
+        if (function.BranchMode == FunctionBranchMode.AssetIndex)
+        {
+            return FunctionKind.AssetIndex;
+        }
+
+        if (function.BranchMode == FunctionBranchMode.System)
+        {
+            return FunctionKind.System;
+        }
+
+        return function.Branches.Count > 0 || function.BranchMode == FunctionBranchMode.Fixed
+            ? FunctionKind.FixedBranch
+            : FunctionKind.Value;
+    }
+
+    /// <summary>种类 → 旧的分支模式（UI / 序列化仍然看 BranchMode，映射只此一份）。</summary>
+    public static FunctionBranchMode ToBranchMode(FunctionKind kind)
+    {
+        return kind switch
+        {
+            FunctionKind.Choice or FunctionKind.ChapterJump or FunctionKind.SegmentJump or FunctionKind.System
+                => FunctionBranchMode.System,
+            FunctionKind.AssetIndex => FunctionBranchMode.AssetIndex,
+            FunctionKind.FixedBranch => FunctionBranchMode.Fixed,
+            _ => FunctionBranchMode.None
+        };
+    }
+
+    /// <summary>这个种类要不要用分支表（只有固定分支需要；其余都是程序/素材算出来的）。</summary>
+    public static bool UsesBranchTable(FunctionKind kind) => kind == FunctionKind.FixedBranch;
+
     public static List<FunctionEntry> CreateDefaultFunctions()
     {
         return
@@ -30,37 +99,38 @@ internal static class StoryFunctionService
             CreateChoiceFunctionTemplate(),
             CreateChapterJumpFunctionTemplate(),
             CreateSegmentJumpFunctionTemplate(),
-            new FunctionEntry("default-scene-sfx", "播放一次性特殊音效", "Scene", "音频", [], "播放一次特殊音效，不循环。") { BranchMode = FunctionBranchMode.AssetIndex },
-            new FunctionEntry("default-bglerp-mode", "背景切换模式", "BGLerpMode", "背景", [], "设置背景图切换时使用的过渡方式。") { BranchMode = FunctionBranchMode.Fixed, Branches = [new("0", "游戏入场黑屏"), new("1", "正常黑屏转场"), new("2", "背景图渐变过渡")] },
-            new FunctionEntry("default-vfx-on", "开启指定特效", "VFXON", "特效", [], "开启指定名称的画面特效。") { BranchMode = FunctionBranchMode.Fixed },
-            new FunctionEntry("default-vfx-off", "关闭指定特效", "VFXOFF", "特效", [], "关闭指定名称的画面特效。") { BranchMode = FunctionBranchMode.Fixed },
-            new FunctionEntry("default-transanim", "播放动画序列", "TransAnim", "动画", [], "播放指定索引的动画序列。") { BranchMode = FunctionBranchMode.Fixed },
-            new FunctionEntry("default-medplay", "播放视频", "MedPlay", "视频", [], "播放指定索引的视频。") { BranchMode = FunctionBranchMode.Fixed },
+            new FunctionEntry("default-scene-sfx", "播放一次性特殊音效", "Scene", "音频", [], "播放一次特殊音效，不循环。") { Kind = FunctionKind.AssetIndex, BranchMode = FunctionBranchMode.AssetIndex },
+            new FunctionEntry("default-bglerp-mode", "背景切换模式", "BGLerpMode", "背景", [], "设置背景图切换时使用的过渡方式。") { Kind = FunctionKind.FixedBranch, BranchMode = FunctionBranchMode.Fixed, Branches = [new("0", "游戏入场黑屏"), new("1", "正常黑屏转场"), new("2", "背景图渐变过渡")] },
+            new FunctionEntry("default-vfx-on", "开启指定特效", "VFXON", "特效", [], "开启指定名称的画面特效。") { Kind = FunctionKind.FixedBranch, BranchMode = FunctionBranchMode.Fixed },
+            new FunctionEntry("default-vfx-off", "关闭指定特效", "VFXOFF", "特效", [], "关闭指定名称的画面特效。") { Kind = FunctionKind.FixedBranch, BranchMode = FunctionBranchMode.Fixed },
+            new FunctionEntry("default-transanim", "播放动画序列", "TransAnim", "动画", [], "播放指定索引的动画序列。") { Kind = FunctionKind.FixedBranch, BranchMode = FunctionBranchMode.Fixed },
+            new FunctionEntry("default-medplay", "播放视频", "MedPlay", "视频", [], "播放指定索引的视频。") { Kind = FunctionKind.FixedBranch, BranchMode = FunctionBranchMode.Fixed },
             CreateBgmFunctionTemplate(),
-            new FunctionEntry("default-title-show", "大标题显示", "TitleShowMode", "标题", [], "使用当前剧情文本显示大标题。"),
-            new FunctionEntry("default-close-all-fx", "关闭所有特效", "CloseAllFX", "特效", [], "关闭当前所有画面特效。")
+            new FunctionEntry("default-title-show", "大标题显示", "TitleShowMode", "标题", [], "使用当前剧情文本显示大标题。") { Kind = FunctionKind.Value },
+            new FunctionEntry("default-close-all-fx", "关闭所有特效", "CloseAllFX", "特效", [], "关闭当前所有画面特效。") { Kind = FunctionKind.Value }
         ];
     }
 
     public static FunctionEntry CreateChoiceFunctionTemplate()
     {
-        return new FunctionEntry(ChoiceFunctionTemplateId, "创建触发选项", ChoiceFunctionTemplateIndicator, ChoiceFunctionCategory, [], "创建一组剧情选项，具体行为由项目函数决定。") { BranchMode = FunctionBranchMode.System };
+        return new FunctionEntry(ChoiceFunctionTemplateId, "创建触发选项", ChoiceFunctionTemplateIndicator, ChoiceFunctionCategory, [], "创建一组剧情选项，具体行为由项目函数决定。") { Kind = FunctionKind.Choice, BranchMode = FunctionBranchMode.System };
     }
 
     public static FunctionEntry CreateChapterJumpFunctionTemplate()
     {
-        return new FunctionEntry(ChapterJumpFunctionTemplateId, "跳转章节", ChapterJumpFunctionTemplateIndicator, JumpFunctionCategory, [], "跳转到指定章节。") { BranchMode = FunctionBranchMode.System };
+        return new FunctionEntry(ChapterJumpFunctionTemplateId, "跳转章节", ChapterJumpFunctionTemplateIndicator, JumpFunctionCategory, [], "跳转到指定章节。") { Kind = FunctionKind.ChapterJump, BranchMode = FunctionBranchMode.System };
     }
 
     public static FunctionEntry CreateSegmentJumpFunctionTemplate()
     {
-        return new FunctionEntry(SegmentJumpFunctionTemplateId, "跳转小节", SegmentJumpFunctionTemplateIndicator, JumpFunctionCategory, [], "跳转到当前章节的指定小节。") { BranchMode = FunctionBranchMode.System };
+        return new FunctionEntry(SegmentJumpFunctionTemplateId, "跳转小节", SegmentJumpFunctionTemplateIndicator, JumpFunctionCategory, [], "跳转到当前章节的指定小节。") { Kind = FunctionKind.SegmentJump, BranchMode = FunctionBranchMode.System };
     }
 
     public static FunctionEntry CreateBgmFunctionTemplate()
     {
         return new FunctionEntry(BgmFunctionTemplateId, "BGM", "BGM", "音频", [], "开始或停止当前背景音乐.")
         {
+            Kind = FunctionKind.FixedBranch,
             BranchMode = FunctionBranchMode.Fixed,
             Branches = [new FunctionBranch("Start", "开始"), new FunctionBranch("Stop", "停止")]
         };
@@ -142,18 +212,13 @@ internal static class StoryFunctionService
             return true;
         }
 
-        if (IsChoiceFunctionTemplate(function) && Regex.IsMatch(value, @"-\d{2}-Choice\d+$", RegexOptions.IgnoreCase))
+        return ResolveKind(function) switch
         {
-            return true;
-        }
-
-        if (IsChapterJumpFunctionTemplate(function) && value.StartsWith("IntoChapter_", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        return IsSegmentJumpFunctionTemplate(function) &&
-               value.StartsWith("IntoSegment_", StringComparison.OrdinalIgnoreCase);
+            FunctionKind.Choice => Regex.IsMatch(value, @"-\d{2}-Choice\d+$", RegexOptions.IgnoreCase),
+            FunctionKind.ChapterJump => value.StartsWith("IntoChapter_", StringComparison.OrdinalIgnoreCase),
+            FunctionKind.SegmentJump => value.StartsWith("IntoSegment_", StringComparison.OrdinalIgnoreCase),
+            _ => false
+        };
     }
 
     public static bool IsRegisteredFunctionValue(
@@ -163,23 +228,43 @@ internal static class StoryFunctionService
         var value = functionValue.Trim();
         foreach (var function in functions)
         {
-            if (IsChoiceFunctionTemplate(function) && Regex.IsMatch(value, @"-\d{2}-Choice\d+$", RegexOptions.IgnoreCase))
+            // 校验规则跟着种类走：选项 / 跳转 / 素材下标各有各的合法形状，
+            // 其余按"代号本身"或"代号_分支"匹配。以后接新种类只需要在这里加一个 case。
+            switch (ResolveKind(function))
             {
-                return true;
+                case FunctionKind.Choice:
+                    if (Regex.IsMatch(value, @"-\d{2}-Choice\d+$", RegexOptions.IgnoreCase))
+                    {
+                        return true;
+                    }
+
+                    break;
+                case FunctionKind.ChapterJump:
+                    if (value.StartsWith("IntoChapter_", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+
+                    break;
+                case FunctionKind.SegmentJump:
+                    if (value.StartsWith("IntoSegment_", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+
+                    break;
+                case FunctionKind.AssetIndex:
+                    if (Regex.IsMatch(
+                            value,
+                            $"^{Regex.Escape(function.Indicator.Trim())}_\\d+$",
+                            RegexOptions.IgnoreCase))
+                    {
+                        return true;
+                    }
+
+                    break;
             }
-            if (IsChapterJumpFunctionTemplate(function) && value.StartsWith("IntoChapter_", StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-            if (IsSegmentJumpFunctionTemplate(function) && value.StartsWith("IntoSegment_", StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-            if (IsSoundEffectFunctionTemplate(function) &&
-                Regex.IsMatch(value, $"^{Regex.Escape(function.Indicator.Trim())}_\\d+$", RegexOptions.IgnoreCase))
-            {
-                return true;
-            }
+
             if (function.Branches.Count == 0 && string.Equals(value, function.Indicator, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
@@ -237,6 +322,7 @@ internal static class StoryFunctionService
                 "从剧情项目扫描收录。")
             {
                 BranchMode = pair.Value.Count == 0 ? FunctionBranchMode.None : FunctionBranchMode.Fixed,
+                Kind = pair.Value.Count == 0 ? FunctionKind.Value : FunctionKind.FixedBranch,
                 Branches = pair.Value.OrderBy(code => code, StringComparer.OrdinalIgnoreCase)
                     .Select(code => new FunctionBranch(code, string.Empty))
                     .ToList()
@@ -270,8 +356,10 @@ internal static class StoryFunctionService
                 BranchMode = existing.BranchMode == FunctionBranchMode.AssetIndex
                     ? FunctionBranchMode.AssetIndex
                     : branches.Count > 0 ? FunctionBranchMode.Fixed : existing.BranchMode,
-                Branches = branches
+                Branches = branches,
+                Kind = FunctionKind.Auto
             };
+            result[index] = result[index] with { Kind = ResolveKind(result[index]) };
         }
 
         return result;
@@ -693,7 +781,12 @@ internal static class StoryFunctionService
 
             if (IsChoiceFunctionTemplate(entry) || IsChapterJumpFunctionTemplate(entry) || IsSegmentJumpFunctionTemplate(entry))
             {
-                result.Add(entry with { BranchMode = FunctionBranchMode.System, Branches = [] });
+                result.Add(entry with
+                {
+                    Kind = ResolveKind(entry),
+                    BranchMode = FunctionBranchMode.System,
+                    Branches = []
+                });
                 continue;
             }
 
@@ -705,6 +798,7 @@ internal static class StoryFunctionService
                 var sceneEntry = entry with
                 {
                     Indicator = string.IsNullOrWhiteSpace(entry.Indicator) ? "Scene" : entry.Indicator.Trim(),
+                    Kind = FunctionKind.AssetIndex,
                     BranchMode = FunctionBranchMode.AssetIndex,
                     Branches = []
                 };
@@ -718,6 +812,7 @@ internal static class StoryFunctionService
                 {
                     result[sceneIndex] = result[sceneIndex] with
                     {
+                        Kind = FunctionKind.AssetIndex,
                         BranchMode = FunctionBranchMode.AssetIndex,
                         Branches = []
                     };
@@ -763,8 +858,11 @@ internal static class StoryFunctionService
                 BranchMode = entry.BranchMode == FunctionBranchMode.AssetIndex
                     ? FunctionBranchMode.AssetIndex
                     : normalizedBranches.Count > 0 ? FunctionBranchMode.Fixed : FunctionBranchMode.None,
-                Branches = normalizedBranches
+                Branches = normalizedBranches,
+                Kind = FunctionKind.Auto
             };
+            // 种类按**归一化后的形态**推断一次并写实（分支表在 → 固定分支；否则就是一个值）。
+            normalized = normalized with { Kind = ResolveKind(normalized) };
             if (existingIndex < 0)
             {
                 result.Add(normalized);
@@ -777,13 +875,15 @@ internal static class StoryFunctionService
                 .Select(group => group.FirstOrDefault(branch => !string.IsNullOrWhiteSpace(branch.Remark)) ?? group.First())
                 .OrderBy(branch => branch.Code, StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            result[existingIndex] = existing with
+            var merged = existing with
             {
                 BranchMode = existing.BranchMode == FunctionBranchMode.AssetIndex
                     ? FunctionBranchMode.AssetIndex
                     : mergedBranches.Count > 0 ? FunctionBranchMode.Fixed : FunctionBranchMode.None,
-                Branches = mergedBranches
+                Branches = mergedBranches,
+                Kind = FunctionKind.Auto
             };
+            result[existingIndex] = merged with { Kind = ResolveKind(merged) };
         }
 
         return result;
