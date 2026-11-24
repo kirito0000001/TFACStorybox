@@ -6,6 +6,8 @@ using System.Threading.Tasks;
 using GalExcleTools.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+// FlyoutBase 在 Primitives 里（ContextFlyout 的声明类型）—— 只写 Controls 会 CS0246。
+using Microsoft.UI.Xaml.Controls.Primitives;
 using static GalExcleTools.Services.WorkspacePathUtility;
 
 namespace GalExcleTools;
