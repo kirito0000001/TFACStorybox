@@ -80,7 +80,8 @@ public sealed partial class MainWindow
         VideoNormalizeButton.Value = "读取中…";
         VideoReplaceButton.Value = "选择新文件…";
         VideoDeleteButton.Value = "不可撤销";
-        ResetVideoAudioCompliance(GetCurrentVideoAudioPath());
+        VideoAudioCheckButton.Value = "读取中…";
+        VideoAudioNormalizeButton.Value = "读取中…";
 
         try
         {
@@ -116,12 +117,14 @@ public sealed partial class MainWindow
                 ? $"已规整 {File.GetLastWriteTime(videoPath):MM-dd}"
                 : "未规整";
 
-            ResetVideoAudioCompliance(audioPath);
+            ResetVideoAudioCompliance(audioPath, hasAudioStream);
         }
         catch (Exception error)
         {
             VideoInfoDuration.Value = "读取失败";
             VideoNormalizeButton.Value = "读取失败";
+            VideoAudioCheckButton.Value = "读取失败";
+            VideoAudioNormalizeButton.Value = "读取失败";
             AppendLog(LogKind.Warning, $"读取视频详情失败：{Path.GetFileName(videoPath)}", error);
         }
     }
@@ -914,7 +917,7 @@ public sealed partial class MainWindow
         return true;
     }
 
-    private void ResetVideoAudioCompliance(string? audioPath)
+    private void ResetVideoAudioCompliance(string? audioPath, bool hasAudioStream)
     {
         _videoAudioLufs = double.NaN;
         _videoAudioPeak = double.NaN;
@@ -926,6 +929,22 @@ public sealed partial class MainWindow
         var hasAudio = audioPath is not null && File.Exists(audioPath);
         VideoAudioCheckButton.IsReadOnly = !hasAudio;
         VideoAudioNormalizeButton.IsReadOnly = true;
+        if (!hasAudioStream)
+        {
+            VideoAudioCheckButton.Value = "没有音轨";
+            VideoAudioNormalizeButton.Value = "没有音轨";
+        }
+        else if (!hasAudio)
+        {
+            VideoAudioCheckButton.Value = "未抽取";
+            VideoAudioNormalizeButton.Value = "未抽取";
+        }
+        else
+        {
+            VideoAudioCheckButton.Value = "未检查";
+            VideoAudioNormalizeButton.Value = "待检查";
+        }
+
         RefreshVideoAudioRestoreRow(audioPath);
     }
 
@@ -1040,12 +1059,16 @@ public sealed partial class MainWindow
         }
 
         SetVoiceBusyOverlay(true, "正在检查视频音轨…");
+        VideoAudioCheckButton.Value = "检查中…";
+        VideoAudioNormalizeButton.Value = "检查中…";
         try
         {
             var info = await ProbeAudioInfoAsync(audioPath, CancellationToken.None);
             var measurement = await MeasureBgmLoudnessAsync(audioPath, CancellationToken.None, info.Duration);
             if (measurement is not { IsUsable: true })
             {
+                VideoAudioCheckButton.Value = "测不出";
+                VideoAudioNormalizeButton.Value = "无法规整";
                 SetBgmText(VideoAudioStatusText, "测不出电平（可能是纯静音或文件损坏）。");
                 return;
             }
@@ -1056,12 +1079,16 @@ public sealed partial class MainWindow
             VideoAudioLufs.Value = $"{_videoAudioLufs:0.0} LUFS";
             VideoAudioPeak.Value = $"{_videoAudioPeak:0.0} dBTP";
             VideoAudioLra.Value = $"{_videoAudioLra:0.0} LU";
+            VideoAudioCheckButton.Value = $"已检查 {DateTime.Now:MM-dd}";
+            VideoAudioNormalizeButton.Value = "目标 −12 LUFS";
             VideoAudioNormalizeButton.IsReadOnly = false;
             SetBgmText(VideoAudioStatusText, "已检查；可以按 BGM 口径规整。");
             RefreshVideoAudioRestoreRow(audioPath);
         }
         catch (Exception error)
         {
+            VideoAudioCheckButton.Value = "检查失败";
+            VideoAudioNormalizeButton.Value = "无法规整";
             SetBgmText(VideoAudioStatusText, $"检查失败：{error.Message}");
             AppendLog(LogKind.Warning, $"检查视频音轨失败：{Path.GetFileName(audioPath)}", error);
         }
@@ -1092,6 +1119,7 @@ public sealed partial class MainWindow
 
         var tempDir = Path.Combine(Path.GetTempPath(), "GalExcleTools", "VideoAudioNormalize", Guid.NewGuid().ToString("N"));
         SetVoiceBusyOverlay(true, "正在规整视频音轨…");
+        VideoAudioNormalizeButton.Value = "规整中…";
         try
         {
             Directory.CreateDirectory(tempDir);
@@ -1109,23 +1137,27 @@ public sealed partial class MainWindow
                 CancellationToken.None);
             if (!File.Exists(tempWav) || new FileInfo(tempWav).Length <= 44)
             {
+                VideoAudioNormalizeButton.Value = "目标 −12 LUFS";
                 SetBgmText(VideoAudioStatusText, "规整失败：没有产出有效文件（原音轨未改动）。");
                 return;
             }
 
             if (!BackupVideoAudioOriginal(audioPath))
             {
+                VideoAudioNormalizeButton.Value = "目标 −12 LUFS";
                 SetBgmText(VideoAudioStatusText, "备份原始音轨失败，已中止（原音轨未改动）。");
                 return;
             }
 
             File.Copy(tempWav, audioPath, overwrite: true);
             await CheckVideoAudioAsync();
+            VideoAudioNormalizeButton.Value = $"已规整 {DateTime.Now:MM-dd}";
             SetBgmText(VideoAudioStatusText, "音轨已规整。");
             RefreshVideoAudioRestoreRow(audioPath);
         }
         catch (Exception error)
         {
+            VideoAudioNormalizeButton.Value = "规整失败";
             SetBgmText(VideoAudioStatusText, $"规整失败：{error.Message}");
             AppendLog(LogKind.Warning, $"规整视频音轨失败：{Path.GetFileName(audioPath)}", error);
         }
@@ -1170,7 +1202,7 @@ public sealed partial class MainWindow
         {
             File.Copy(backup, audioPath, overwrite: true);
             File.Delete(backup);
-            ResetVideoAudioCompliance(audioPath);
+            ResetVideoAudioCompliance(audioPath, hasAudioStream: true);
             SetBgmText(VideoAudioStatusText, "已还原为原始音轨。");
             RefreshVideoAudioRestoreRow(audioPath);
         }
