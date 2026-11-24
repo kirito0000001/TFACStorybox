@@ -32,6 +32,7 @@ public sealed partial class MainWindow
     private double _videoAudioLufs = double.NaN;
     private double _videoAudioPeak = double.NaN;
     private double _videoAudioLra = double.NaN;
+    private bool _videoHasAudioStream;
 
     private async Task ShowVideoDetailPageAsync(string videoPath)
     {
@@ -97,6 +98,15 @@ public sealed partial class MainWindow
             VideoInfoAudio.Value = audioPath is not null && File.Exists(audioPath)
                 ? $"已抽取（{FormatFileSize(new FileInfo(audioPath).Length)}）"
                 : "没有音轨";
+
+            _videoHasAudioStream = await HasVideoAudioStreamAsync(videoPath);
+            if (request != _videoDetailRequest)
+            {
+                return;
+            }
+
+            VideoAudioTrackButton.IsReadOnly = !_videoHasAudioStream;
+            VideoAudioTrackButton.Value = _videoHasAudioStream ? "有声音（点此静音）" : "已静音";
 
             ResetVideoAudioCompliance(audioPath);
         }
@@ -291,6 +301,7 @@ public sealed partial class MainWindow
             card.ContextFlyout = GridViewItemFactory.CreateMenu(
                 GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameVideoAsync(path)),
                 GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(path, card)),
+                GridViewItemFactory.CreateMenuItem("静音视频", async (_, _) => await SilenceVideoAsync(path)),
                 GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceVideoAsync(path)),
                 GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteVideoAsync(path)));
             Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(card, Path.GetFileNameWithoutExtension(path));
@@ -457,6 +468,7 @@ public sealed partial class MainWindow
             }
 
             await ExtractMissingVideoAudioAsync(folderPath);
+            await SilenceAllVideosAsync(folderPath);
             TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
             RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
             RequestDelayedRefresh();
@@ -501,6 +513,188 @@ public sealed partial class MainWindow
             {
                 ToolboxLog.Warn($"抽视频音轨失败：{videoPath}", error);
             }
+        }
+    }
+
+    private async Task<bool> HasVideoAudioStreamAsync(string videoPath)
+    {
+        var ffprobe = ResolveFfprobePath();
+        if (ffprobe is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            var output = await RunProcessAsync(
+                ffprobe,
+                ["-v", "error", "-select_streams", "a:0",
+                 "-show_entries", "stream=index", "-of", "csv=p=0", videoPath],
+                CancellationToken.None);
+            return !string.IsNullOrWhiteSpace(output);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private async Task EnsureVideoAudioExtractedAsync(string videoPath)
+    {
+        if (_currentAssetLibrary is null)
+        {
+            return;
+        }
+
+        var folderPath = GetVideoFolderPath(_currentAssetLibrary);
+        var audioPath = VideoAssetService.GetAudioPath(folderPath, videoPath);
+        if (File.Exists(audioPath))
+        {
+            return;
+        }
+
+        var ffmpeg = ResolveFfmpegPathOrNull();
+        if (ffmpeg is null)
+        {
+            return;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(audioPath)!);
+            await RunProcessAsync(
+                ffmpeg,
+                ["-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+                 "-i", videoPath,
+                 "-vn", "-c:a", "pcm_s16le", "-ar", "48000",
+                 audioPath],
+                CancellationToken.None);
+        }
+        catch (Exception error)
+        {
+            ToolboxLog.Warn($"抽视频音轨失败：{videoPath}", error);
+        }
+    }
+
+    /// <summary>视频本身必须静音：`-c:v copy -an` 只去音轨，不重编码画面。</summary>
+    private async Task<bool> StripVideoAudioAsync(string videoPath)
+    {
+        if (!await HasVideoAudioStreamAsync(videoPath))
+        {
+            return false;
+        }
+
+        var ffmpeg = ResolveFfmpegPathOrNull();
+        if (ffmpeg is null)
+        {
+            return false;
+        }
+
+        var tempDir = Path.Combine(Path.GetTempPath(), "GalExcleTools", "VideoSilence", Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(tempDir);
+            var tempPath = Path.Combine(tempDir, "silent" + Path.GetExtension(videoPath));
+            await RunProcessAsync(
+                ffmpeg,
+                ["-hide_banner", "-loglevel", "error", "-nostdin", "-y",
+                 "-i", videoPath,
+                 "-map", "0:v:0", "-c:v", "copy", "-an",
+                 tempPath],
+                CancellationToken.None);
+            if (!File.Exists(tempPath) || new FileInfo(tempPath).Length <= 0)
+            {
+                return false;
+            }
+
+            File.Copy(tempPath, videoPath, overwrite: true);
+            return true;
+        }
+        catch (Exception error)
+        {
+            ToolboxLog.Warn($"视频静音失败：{videoPath}", error);
+            return false;
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(tempDir))
+                {
+                    Directory.Delete(tempDir, recursive: true);
+                }
+            }
+            catch (Exception cleanupError)
+            {
+                ToolboxLog.Warn($"清理视频静音临时目录失败：{tempDir}", cleanupError);
+            }
+        }
+    }
+
+    private async Task SilenceVideoAsync(string videoPath)
+    {
+        if (_currentAssetLibrary is null || !File.Exists(videoPath))
+        {
+            return;
+        }
+
+        SetVoiceBusyOverlay(true, "正在静音视频…");
+        try
+        {
+            await EnsureVideoAudioExtractedAsync(videoPath);
+            var changed = await StripVideoAudioAsync(videoPath);
+            TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
+            RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
+            RequestDelayedRefresh();
+            ShowFloatingTip(
+                changed ? InfoBarSeverity.Success : InfoBarSeverity.Informational,
+                changed ? "视频已静音" : "视频本来就没有声音",
+                Path.GetFileName(videoPath));
+        }
+        finally
+        {
+            SetVoiceBusyOverlay(false);
+        }
+    }
+
+    /// <summary>导入后统一把视频音轨去掉：视频只留画面，声音走抽出的 WAV。</summary>
+    private async Task SilenceAllVideosAsync(string folderPath)
+    {
+        foreach (var videoPath in VideoAssetService.GetFilePaths(folderPath))
+        {
+            var audioPath = VideoAssetService.GetAudioPath(folderPath, videoPath);
+            if (!File.Exists(audioPath))
+            {
+                continue;
+            }
+
+            await StripVideoAudioAsync(videoPath);
+        }
+    }
+
+    private async void VideoAudioTrackButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_playingVideoPath is null)
+        {
+            return;
+        }
+
+        var path = _playingVideoPath;
+        StopVideoPlayback();
+        SetVoiceBusyOverlay(true, "正在去掉视频音轨…");
+        try
+        {
+            await EnsureVideoAudioExtractedAsync(path);
+            var changed = await StripVideoAudioAsync(path);
+            await ShowVideoDetailPageAsync(path);
+            ShowFloatingTip(
+                changed ? InfoBarSeverity.Success : InfoBarSeverity.Informational,
+                changed ? "视频已静音" : "视频本来就没有声音",
+                Path.GetFileName(path));
+        }
+        finally
+        {
+            SetVoiceBusyOverlay(false);
         }
     }
 
@@ -714,6 +908,7 @@ public sealed partial class MainWindow
             }
 
             await ExtractMissingVideoAudioAsync(folderPath);
+            await SilenceAllVideosAsync(folderPath);
             TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
             RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
             RequestDelayedRefresh();
@@ -1137,6 +1332,7 @@ public sealed partial class MainWindow
             var audioPath = VideoAssetService.GetAudioPath(folderPath, videoPath);
             TryDeleteFile(audioPath);
             await ExtractMissingVideoAudioAsync(folderPath);
+            await SilenceAllVideosAsync(folderPath);
             TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
             RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
             RequestDelayedRefresh();

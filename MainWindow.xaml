@@ -1355,6 +1355,12 @@
                                             <controls:SettingRowButton x:Name="VideoInfoFrameRate" Label="帧率" IsReadOnly="True" />
                                             <controls:SettingRowButton x:Name="VideoInfoSize" Label="文件大小" IsReadOnly="True" />
                                             <controls:SettingRowButton x:Name="VideoInfoAudio" Label="音轨" IsReadOnly="True" />
+                                            <controls:SettingRowButton
+                                                x:Name="VideoAudioTrackButton"
+                                                Label="视频音轨"
+                                                IsReadOnly="True"
+                                                Click="VideoAudioTrackButton_Click"
+                                                ToolTipService.ToolTip="视频本身必须静音（虚幻只放画面）；点这里去掉视频里的声音，抽出的 WAV 保留。" />
                                         </StackPanel>
                                     </Border>
 
