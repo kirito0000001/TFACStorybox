@@ -21,12 +21,15 @@ internal static class AssetCardContentFactory
             Tag = tagWithPath ? imagePath : null
         };
 
-        panel.Children.Add(ThumbnailFactory.CreateThumbnail(
+        var thumbnail = ThumbnailFactory.CreateThumbnail(
             imagePath,
             thumbnailWidth,
             thumbnailHeight,
             showAddIcon: false,
-            decodePixelWidth: decodePixelWidth));
+            decodePixelWidth: decodePixelWidth);
+        // 缩略图壳有固定宽高：在撑满的 StackPanel 里显式居中，避免"左窄右宽"。
+        thumbnail.HorizontalAlignment = HorizontalAlignment.Center;
+        panel.Children.Add(thumbnail);
         panel.Children.Add(new TextBlock
         {
             Text = Path.GetFileNameWithoutExtension(imagePath),

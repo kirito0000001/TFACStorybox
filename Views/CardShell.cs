@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -52,7 +52,11 @@ internal static class CardShell
     /// <summary>190×220 带缩略图卡。</summary>
     public static Button CreateImageCard(object? tag = null, UIElement? content = null)
     {
-        return CreateCardShell(ImageCardWidth, ImageCardHeight, new Thickness(12), tag, content);
+        var button = CreateCardShell(ImageCardWidth, ImageCardHeight, new Thickness(12), tag, content);
+        // 卡片样式默认 HorizontalContentAlignment=Left；带图卡的内容（图 + 居中文件名）
+        // 需要撑满内容区才能左右对称，否则整块会贴在左边、右边留一大截（2026-11-24 用户截图）。
+        button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        return button;
     }
 
     /// <summary>背景图卡：**16:9**（默认 272×153）、内边距 8（图要占满，别留大白边）。</summary>
