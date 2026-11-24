@@ -447,18 +447,6 @@ internal static class StoryFunctionService
         return int.TryParse(functionValue[prefix.Length..].Trim(), out var index) ? index : 0;
     }
 
-    public static string FormatAssetStatus(
-        string label,
-        int rawIndex,
-        IReadOnlyList<StoryAssetChoice> choices,
-        Func<int, int, int?> resolveIndex)
-    {
-        var resolvedIndex = resolveIndex(rawIndex, choices.Count);
-        return resolvedIndex is null
-            ? $"{label}：无"
-            : $"{label}：{choices[resolvedIndex.Value].Index}: {choices[resolvedIndex.Value].Name}";
-    }
-
     public static IEnumerable<string> SplitFunctionValues(string functionValue)
     {
         return string.IsNullOrWhiteSpace(functionValue)

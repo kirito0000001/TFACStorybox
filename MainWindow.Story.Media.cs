@@ -248,34 +248,23 @@ namespace GalExcleTools
             }
         }
 
+        /// <summary>
+        /// 刷新"函数列 + 转场"这一块（媒体播放那条路只调这个，不枚举素材目录）。
+        ///
+        /// 判定与文案在 <see cref="StoryRowInspectorService.BuildFunctionInspector"/>：
+        /// 转场函数不展开、算"本句先应用"；没登记的函数要标出来。
+        /// 这里只负责把模式落回窗口状态、把文字赋给 ViewModel。
+        /// </summary>
         private void UpdateStoryFunctionInspector(string functionValue)
         {
-            var functionNames = new List<string>();
-            var registeredFunctions = GetStoryFunctions();
-            var hasCurrentTransition = false;
-            foreach (var function in StoryFunctionService.SplitFunctionValues(functionValue))
-            {
-                if (StoryFunctionService.TryParseBackgroundTransitionMode(function, out var transitionMode))
-                {
-                    _storyBackgroundTransitionMode = transitionMode;
-                    hasCurrentTransition = true;
-                    functionNames.Add(StoryFunctionService.IsRegisteredFunctionValue(function, registeredFunctions)
-                        ? function
-                        : $"{function}（未登记函数）");
-                    continue;
-                }
-
-                var displayNames = StoryFunctionService.EnumerateFunctionDisplayNames(function);
-                functionNames.AddRange(StoryFunctionService.IsRegisteredFunctionValue(function, registeredFunctions)
-                    ? displayNames
-                    : displayNames.Select(name => $"{name}（未登记函数）"));
-            }
-
-            _storyEditorViewModel.CurrentTransitionText = hasCurrentTransition
-                ? $"本句先应用：{StoryFunctionService.GetBackgroundTransitionModeDisplay(_storyBackgroundTransitionMode)}"
-                : $"沿用：{StoryFunctionService.GetBackgroundTransitionModeDisplay(_storyBackgroundTransitionMode)}";
-            _storyEditorViewModel.HasCurrentTransitionFunction = hasCurrentTransition;
-            _storyEditorViewModel.SetCurrentFunctionItems(functionNames);
+            var inspector = StoryRowInspectorService.BuildFunctionInspector(
+                functionValue,
+                GetStoryFunctions(),
+                _storyBackgroundTransitionMode);
+            _storyBackgroundTransitionMode = inspector.TransitionMode;
+            _storyEditorViewModel.CurrentTransitionText = inspector.TransitionText;
+            _storyEditorViewModel.HasCurrentTransitionFunction = inspector.HasTransitionFunction;
+            _storyEditorViewModel.SetCurrentFunctionItems(inspector.FunctionNames);
         }
 
         /// <summary>

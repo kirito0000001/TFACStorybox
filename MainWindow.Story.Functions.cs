@@ -69,6 +69,12 @@ namespace GalExcleTools
             _storyEditorViewModel.Title = $"{_currentStoryChapter.Name} / {BuildCurrentStoryChapterSectionCode()}";
         }
 
+        /// <summary>
+        /// 把「本句检查器」刷成当前这一句的。
+        ///
+        /// 判定与文案都在 <see cref="StoryRowInspectorService"/>（号越界 = 无、未登记函数要标、
+        /// 转场是"本句先应用"还是"沿用"），这里只负责把结果赋给 ViewModel。
+        /// </summary>
         private void UpdateStoryToolbarCurrentInfo()
         {
             if (_storyRows.Count == 0)
@@ -76,32 +82,33 @@ namespace GalExcleTools
                 return;
             }
 
-            var row = _storyRows[_currentStoryRowIndex];
-            var backgroundIndex = ParseInt(row.Get("BGindex"));
-            var bgmIndex = ParseInt(row.Get("BGM"));
-            var sceneIndex = ParseInt(row.Get("Scene"));
-            var backgroundChoices = GetStoryBackgroundChoices();
-            var bgmChoices = GetStoryBgmChoices();
-            var sceneChoices = GetStorySceneChoices();
-            _storyEditorViewModel.CurrentBackgroundText = FormatStoryAssetStatus("当前背景图", backgroundIndex, backgroundChoices);
-            _storyEditorViewModel.CurrentBgmText = FormatStoryAssetStatus("当前BGM", bgmIndex, bgmChoices);
-            _storyEditorViewModel.CurrentSceneText = FormatStoryAssetStatus("当前环境音", sceneIndex, sceneChoices);
-            _storyEditorViewModel.CurrentBackgroundValue = FormatStoryAssetValue(backgroundIndex, backgroundChoices);
-            _storyEditorViewModel.CurrentBgmValue = FormatStoryAssetValue(bgmIndex, bgmChoices);
-            _storyEditorViewModel.CurrentSceneValue = FormatStoryAssetValue(sceneIndex, sceneChoices);
-            var custom = row.Get("Custom").Trim();
-            var hasFunction = !string.IsNullOrWhiteSpace(custom);
-            _storyEditorViewModel.CurrentFunctionText = string.IsNullOrWhiteSpace(custom)
-                ? "当前函数：无"
-                : $"当前函数：{custom}";
-            _storyEditorViewModel.HasCurrentFunction = hasFunction;
-            _storyEditorViewModel.HasMultipleCurrentFunctions = StoryFunctionService.SplitFunctionValues(custom).Skip(1).Any();
-            _storyEditorViewModel.HasCurrentChoices = GetCurrentStoryChoiceValues().Count > 0;
-            _storyEditorViewModel.SetCurrentBranchItems(
-                StoryBranchService.GetRoutesForSection(
-                    _storyEditorViewModel.Document,
-                    GetCurrentStorySection()));
-            UpdateStoryFunctionInspector(custom);
+            var snapshot = StoryRowInspectorService.Build(
+                _storyRows[_currentStoryRowIndex],
+                GetStoryBackgroundChoices(),
+                GetStoryBgmChoices(),
+                GetStorySceneChoices(),
+                GetStoryFunctions(),
+                GetCurrentStoryChoiceValues(),
+                _storyEditorViewModel.Document,
+                GetCurrentStorySection(),
+                _storyBackgroundTransitionMode);
+
+            // 转场模式是**有状态**的：本句的函数可能把它改掉，后面的句沿用这个值。
+            _storyBackgroundTransitionMode = snapshot.TransitionMode;
+            _storyEditorViewModel.CurrentBackgroundText = snapshot.BackgroundText;
+            _storyEditorViewModel.CurrentBgmText = snapshot.BgmText;
+            _storyEditorViewModel.CurrentSceneText = snapshot.SceneText;
+            _storyEditorViewModel.CurrentBackgroundValue = snapshot.BackgroundValue;
+            _storyEditorViewModel.CurrentBgmValue = snapshot.BgmValue;
+            _storyEditorViewModel.CurrentSceneValue = snapshot.SceneValue;
+            _storyEditorViewModel.CurrentFunctionText = snapshot.FunctionText;
+            _storyEditorViewModel.HasCurrentFunction = snapshot.HasFunction;
+            _storyEditorViewModel.HasMultipleCurrentFunctions = snapshot.HasMultipleFunctions;
+            _storyEditorViewModel.HasCurrentChoices = snapshot.HasChoices;
+            _storyEditorViewModel.SetCurrentBranchItems(snapshot.BranchItems);
+            _storyEditorViewModel.CurrentTransitionText = snapshot.TransitionText;
+            _storyEditorViewModel.HasCurrentTransitionFunction = snapshot.HasTransitionFunction;
+            _storyEditorViewModel.SetCurrentFunctionItems(snapshot.FunctionNames);
         }
 
         private void RefreshCurrentStoryFunctionStateAfterEdit()
@@ -111,18 +118,6 @@ namespace GalExcleTools
             RefreshCurrentStoryPersistentStatus();
         }
 
-        private static string FormatStoryAssetStatus(string label, int rawIndex, IReadOnlyList<StoryAssetChoice> choices)
-        {
-            return StoryFunctionService.FormatAssetStatus(label, rawIndex, choices, ResolveStoryAssetIndex);
-        }
-
-        private static string FormatStoryAssetValue(int rawIndex, IReadOnlyList<StoryAssetChoice> choices)
-        {
-            var resolvedIndex = ResolveStoryAssetIndex(rawIndex, choices.Count);
-            return resolvedIndex is null
-                ? "无"
-                : $"{choices[resolvedIndex.Value].Index}: {choices[resolvedIndex.Value].Name}";
-        }
         private void ClearStoryFunction()
         {
             if (!CanEditStoryData() || _currentStoryDocumentPath is null || _storyRows.Count == 0)
@@ -384,6 +379,7 @@ namespace GalExcleTools
             _pendingStoryChoiceNotes = state;
         }
 
+        /// <summary>当前这一句触发的那几个 Choice 函数值（前缀按当前小节算）。</summary>
         private List<string> GetCurrentStoryChoiceValues()
         {
             if (_storyRows.Count == 0)
@@ -391,15 +387,9 @@ namespace GalExcleTools
                 return [];
             }
 
-            return StoryFunctionService.SplitFunctionValues(_storyRows[_currentStoryRowIndex].Get("Custom"))
-                .Where(IsCurrentStoryChoiceFunctionValue)
-                .ToList();
-        }
-
-        private bool IsCurrentStoryChoiceFunctionValue(string functionValue)
-        {
-            var prefix = BuildCurrentStoryChapterSectionChoicePrefix();
-            return StoryFunctionService.TryParseChoiceFunctionIndex(functionValue, prefix) > 0;
+            return StoryChoiceFunctionService.GetChoiceFunctionValues(
+                _storyRows[_currentStoryRowIndex].Get("Custom"),
+                BuildCurrentStoryChapterSectionChoicePrefix());
         }
 
         private async Task ShowCurrentStoryChoicesAsync()
@@ -481,6 +471,10 @@ namespace GalExcleTools
             return result;
         }
 
+        /// <summary>
+        /// 剪掉再没人用的选项备注（清空函数 / 移除函数之后）—— 规则在
+        /// <see cref="StoryChoiceFunctionService.RemoveUnusedChoiceNotes"/>，整章扫描过才删。
+        /// </summary>
         private StoryChoiceNoteState? RemoveUnusedStoryChoiceNotes(IEnumerable<string> removedFunctions)
         {
             if (_currentStoryChapter is null)
@@ -488,30 +482,10 @@ namespace GalExcleTools
                 return null;
             }
 
-            var removedChoices = removedFunctions
-                .Where(IsCurrentStoryChoiceFunctionValue)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            if (removedChoices.Count == 0)
-            {
-                return null;
-            }
-
-            var state = _storyEditorViewModel.Document.ChoiceNotes.Clone();
-            var changed = false;
-            foreach (var choice in removedChoices.Where(choice => !StoryChoiceExistsInRows(choice)))
-            {
-                changed |= state.Choices.Remove(choice);
-                StoryBranchService.RemoveRoutesForChoices(_storyEditorViewModel.Document, [choice]);
-            }
-
-            return changed ? state : null;
-        }
-
-        private bool StoryChoiceExistsInRows(string choice)
-        {
-            return _storyRows.Any(row => StoryFunctionService.SplitFunctionValues(row.Get("Custom"))
-                .Any(function => string.Equals(function, choice, StringComparison.OrdinalIgnoreCase)));
+            return StoryChoiceFunctionService.RemoveUnusedChoiceNotes(
+                _storyEditorViewModel.Document,
+                removedFunctions,
+                BuildCurrentStoryChapterSectionChoicePrefix());
         }
 
         private async Task<int?> ChooseStorySoundEffectIndexAsync()

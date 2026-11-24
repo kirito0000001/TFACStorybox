@@ -1743,14 +1743,14 @@ namespace GalExcleTools
         // GetDraggingAudioItem 仍保留 —— 拖放区（AudioDropZone_* 一族）还在读它，
         // 要等第 5 步随整段 Expander 一起退休。
 
+        /// <summary>
+        /// 素材号 → 列表下标；越界 / 负数 / 空列表都算"没有这个素材"。
+        /// 实现收在 <see cref="StoryRowInspectorService.ResolveAssetIndex"/> —— 背景、BGM、
+        /// 环境音、滤镜全走这一份，别再各写一遍（多算一格就是静默错位）。
+        /// </summary>
         private static int? ResolveStoryAssetIndex(int rawIndex, int assetCount)
         {
-            if (assetCount <= 0 || rawIndex < 0)
-            {
-                return null;
-            }
-
-            return rawIndex < assetCount ? rawIndex : null;
+            return StoryRowInspectorService.ResolveAssetIndex(rawIndex, assetCount);
         }
 
         private void ShowChapterStatus(InfoBarSeverity severity, string title, string message)

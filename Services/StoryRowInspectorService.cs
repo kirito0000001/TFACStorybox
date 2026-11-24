@@ -1,0 +1,152 @@
+using System.Collections.Generic;
+using System.Linq;
+
+namespace GalExcleTools.Services;
+
+/// <summary>
+/// 「本句检查器」要显示的东西：背景 / BGM / 环境音当前指向哪个素材、这一句有哪些函数、
+/// 有没有未注册函数、当前小节的分支去向、以及转场模式。
+///
+/// 【为什么单独一个 Service】
+/// 原来这一坨写在 <c>MainWindow.UpdateStoryToolbarCurrentInfo</c> + <c>UpdateStoryFunctionInspector</c> 里，
+/// 它做的是"这一句到底算什么意思"（号越界 = 无、函数没登记要标出来、
+/// 转场函数是"本句先应用"还是"沿用"），不是"控件怎么摆"。
+/// 这些规则离了编辑器就没法单独跑，一个字符串拼错只能靠肉眼比对。
+///
+/// 现在窗口那边只剩：拿素材列表 → 调 <see cref="Build"/> → 把结果逐个赋给 ViewModel。
+/// </summary>
+internal sealed record StoryRowInspectorSnapshot(
+    string BackgroundText,
+    string BackgroundValue,
+    string BgmText,
+    string BgmValue,
+    string SceneText,
+    string SceneValue,
+    string FunctionText,
+    bool HasFunction,
+    bool HasMultipleFunctions,
+    bool HasChoices,
+    IReadOnlyList<string> FunctionNames,
+    IReadOnlyList<StoryBranchInspectorItem> BranchItems,
+    string TransitionText,
+    bool HasTransitionFunction,
+    int TransitionMode);
+
+/// <summary>只要"函数 + 转场"那一块（媒体播放那条路只关心这个，不用去枚举素材目录）。</summary>
+internal sealed record StoryFunctionInspector(
+    IReadOnlyList<string> FunctionNames,
+    string TransitionText,
+    bool HasTransitionFunction,
+    int TransitionMode);
+
+internal static class StoryRowInspectorService
+{
+    /// <summary>
+    /// 素材号 → 列表下标。<c>null</c> = 这一句没有可用素材（号是负的 / 越界 / 列表空）。
+    /// 背景、BGM、环境音、立绘图层全用这一条口径 —— 只有一份实现，免得某处多算一格。
+    /// </summary>
+    public static int? ResolveAssetIndex(int rawIndex, int assetCount)
+    {
+        if (assetCount <= 0 || rawIndex < 0)
+        {
+            return null;
+        }
+
+        return rawIndex < assetCount ? rawIndex : null;
+    }
+
+    /// <summary>"当前背景图：3: 教室" 这种状态串；查不到就是 "…：无"。</summary>
+    public static string FormatAssetStatus(string label, int rawIndex, IReadOnlyList<StoryAssetChoice> choices)
+    {
+        var resolvedIndex = ResolveAssetIndex(rawIndex, choices.Count);
+        return resolvedIndex is null
+            ? $"{label}：无"
+            : $"{label}：{choices[resolvedIndex.Value].Index}: {choices[resolvedIndex.Value].Name}";
+    }
+
+    /// <summary>"3: 教室" 这种值串（检查器右栏那三行的显示值）；查不到是 "无"。</summary>
+    public static string FormatAssetValue(int rawIndex, IReadOnlyList<StoryAssetChoice> choices)
+    {
+        var resolvedIndex = ResolveAssetIndex(rawIndex, choices.Count);
+        return resolvedIndex is null
+            ? "无"
+            : $"{choices[resolvedIndex.Value].Index}: {choices[resolvedIndex.Value].Name}";
+    }
+
+    /// <summary>
+    /// 函数列 → 检查器里那几条函数名（外加转场模式）。
+    ///
+    /// 两个容易漏的口径：
+    /// - 转场函数（<c>BGLerpMode_n</c>）**不展开**，原样显示，并且算"本句先应用"；
+    /// - 没在素材库函数表里登记的函数要标「（未登记函数）」—— 那多半是手写或旧数据，
+    ///   同步时仍然会写进 CSV，但不该让人以为它是素材库里配好的。
+    /// </summary>
+    /// <param name="inheritedTransitionMode">当前句之前生效的转场模式（来自前缀状态表）。</param>
+    public static StoryFunctionInspector BuildFunctionInspector(
+        string functionValue,
+        IReadOnlyList<FunctionEntry> registeredFunctions,
+        int inheritedTransitionMode)
+    {
+        var functionNames = new List<string>();
+        var hasTransitionFunction = false;
+        var transitionMode = inheritedTransitionMode;
+        foreach (var function in StoryFunctionService.SplitFunctionValues(functionValue))
+        {
+            if (StoryFunctionService.TryParseBackgroundTransitionMode(function, out var parsedMode))
+            {
+                transitionMode = parsedMode;
+                hasTransitionFunction = true;
+                functionNames.Add(StoryFunctionService.IsRegisteredFunctionValue(function, registeredFunctions)
+                    ? function
+                    : $"{function}（未登记函数）");
+                continue;
+            }
+
+            var displayNames = StoryFunctionService.EnumerateFunctionDisplayNames(function);
+            functionNames.AddRange(StoryFunctionService.IsRegisteredFunctionValue(function, registeredFunctions)
+                ? displayNames
+                : displayNames.Select(name => $"{name}（未登记函数）"));
+        }
+
+        var transitionText = hasTransitionFunction
+            ? $"本句先应用：{StoryFunctionService.GetBackgroundTransitionModeDisplay(transitionMode)}"
+            : $"沿用：{StoryFunctionService.GetBackgroundTransitionModeDisplay(transitionMode)}";
+        return new StoryFunctionInspector(functionNames, transitionText, hasTransitionFunction, transitionMode);
+    }
+
+    /// <param name="inheritedTransitionMode">当前句之前生效的转场模式（来自前缀状态表）。</param>
+    public static StoryRowInspectorSnapshot Build(
+        StoryRow row,
+        IReadOnlyList<StoryAssetChoice> backgroundChoices,
+        IReadOnlyList<StoryAssetChoice> bgmChoices,
+        IReadOnlyList<StoryAssetChoice> sceneChoices,
+        IReadOnlyList<FunctionEntry> registeredFunctions,
+        IReadOnlyList<string> choiceValues,
+        StoryDocument document,
+        int section,
+        int inheritedTransitionMode)
+    {
+        var backgroundIndex = TextUtility.ParseInt(row.Get("BGindex"));
+        var bgmIndex = TextUtility.ParseInt(row.Get("BGM"));
+        var sceneIndex = TextUtility.ParseInt(row.Get("Scene"));
+        var custom = row.Get("Custom").Trim();
+        var functionInspector = BuildFunctionInspector(custom, registeredFunctions, inheritedTransitionMode);
+
+        return new StoryRowInspectorSnapshot(
+            FormatAssetStatus("当前背景图", backgroundIndex, backgroundChoices),
+            FormatAssetValue(backgroundIndex, backgroundChoices),
+            FormatAssetStatus("当前BGM", bgmIndex, bgmChoices),
+            FormatAssetValue(bgmIndex, bgmChoices),
+            FormatAssetStatus("当前环境音", sceneIndex, sceneChoices),
+            FormatAssetValue(sceneIndex, sceneChoices),
+            string.IsNullOrWhiteSpace(custom) ? "当前函数：无" : $"当前函数：{custom}",
+            !string.IsNullOrWhiteSpace(custom),
+            StoryFunctionService.SplitFunctionValues(custom).Skip(1).Any(),
+            choiceValues.Count > 0,
+            functionInspector.FunctionNames,
+            StoryBranchService.GetRoutesForSection(document, section),
+            functionInspector.TransitionText,
+            functionInspector.HasTransitionFunction,
+            functionInspector.TransitionMode);
+    }
+}
