@@ -342,6 +342,53 @@ public sealed partial class MainWindow
         _videoAudioSyncTimer?.Stop();
     }
 
+    private static async Task CopyFileWithRetryAsync(string sourcePath, string targetPath)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                File.Copy(sourcePath, targetPath, overwrite: true);
+                return;
+            }
+            catch (IOException) when (attempt < 5)
+            {
+                // MediaPlayer 释放文件句柄不一定是瞬时的；等一会儿再覆盖。
+                await Task.Delay(100);
+            }
+        }
+    }
+
+    /// <summary>
+    /// WAV 被覆盖后（音轨规整/还原）必须重新挂 Source：
+    /// MediaPlayer 抓着旧文件，覆盖后它不会自己重读，表现为视频继续播但没声音。
+    /// 先 Stop 再写文件，写完这里重新挂，并按原播放状态决定是否续播。
+    /// </summary>
+    private async Task ReattachVideoAudioAfterFileChangeAsync(bool wasPlaying)
+    {
+        if (_playingVideoPath is null)
+        {
+            return;
+        }
+
+        await ConfigureVideoAudioPlaybackAsync(_playingVideoPath);
+        if (!wasPlaying || _videoAudioPlayer.Source is null)
+        {
+            return;
+        }
+
+        try
+        {
+            SyncVideoAudioPosition();
+            _videoAudioPlayer.Play();
+            _videoAudioSyncTimer?.Start();
+        }
+        catch (Exception error)
+        {
+            ToolboxLog.Warn("重新挂载视频音轨后续播失败", error);
+        }
+    }
+
     private void RegisterVideoPlaybackLeaveHandlers()
     {
         VideoDetailPage.RegisterPropertyChangedCallback(
@@ -936,7 +983,8 @@ public sealed partial class MainWindow
 
             var folderPath = GetVideoFolderPath(_currentAssetLibrary);
             var audioPath = VideoAssetService.GetAudioPath(folderPath, videoPath);
-            VideoPlayerElement.Source = null;
+            _videoPlayer.Source = null;
+            StopVideoAudioPlayback();
             File.Copy(sourcePath, videoPath, overwrite: true);
             // 内容换了：上一版的原文件/原始音轨已经没意义。
             DeleteVideoOriginal(videoPath);
@@ -1399,7 +1447,12 @@ public sealed partial class MainWindow
                 return;
             }
 
-            File.Copy(tempWav, audioPath, overwrite: true);
+            // 覆盖 WAV 前先松开 MediaPlayer，否则它抓着旧文件：写完后视频继续播、声音没了。
+            var wasPlaying = _videoPlayer.PlaybackSession.PlaybackState == MediaPlaybackState.Playing;
+            StopVideoAudioPlayback();
+            await Task.Delay(80);
+            await CopyFileWithRetryAsync(tempWav, audioPath);
+            await ReattachVideoAudioAfterFileChangeAsync(wasPlaying);
             await CheckVideoAudioAsync();
             await SaveVideoAudioLoudnessCacheAsync(audioPath, DateTimeOffset.Now);
             VideoAudioNormalizeButton.Value = $"已规整 {DateTime.Now:MM-dd}";
@@ -1450,8 +1503,12 @@ public sealed partial class MainWindow
 
         try
         {
-            File.Copy(backup, audioPath, overwrite: true);
+            var wasPlaying = _videoPlayer.PlaybackSession.PlaybackState == MediaPlaybackState.Playing;
+            StopVideoAudioPlayback();
+            await Task.Delay(80);
+            await CopyFileWithRetryAsync(backup, audioPath);
             File.Delete(backup);
+            await ReattachVideoAudioAfterFileChangeAsync(wasPlaying);
             if (_currentAssetLibrary is not null)
             {
                 new BgmLoudnessCacheService().Remove(
@@ -1548,7 +1605,8 @@ public sealed partial class MainWindow
                 }
 
                 var targetPath = Path.ChangeExtension(videoPath, ".mp4");
-                VideoPlayerElement.Source = null;
+                _videoPlayer.Source = null;
+                StopVideoAudioPlayback();
                 File.Copy(tempMp4, targetPath, overwrite: true);
                 if (!PathsEqual(targetPath, videoPath))
                 {
