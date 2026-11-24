@@ -139,12 +139,14 @@ internal sealed record StoryBranchInspectorItem(
 
 /// <summary>
 /// 本句检查器里的一个函数项。
-/// <see cref="Value"/> 是真正写进 <c>Custom</c> 的那段（比如 <c>BGM_Start</c>、<c>Scene_3</c>），
-/// <see cref="DisplayName"/> 是给人看的那行字，<see cref="IsRegistered"/> = 素材库里配过这个函数。
+///
+/// <see cref="Value"/> 是真正写进 <c>Custom</c> 的那段（如 <c>BGM_Start</c>、<c>Scene_3</c>）；
+/// <see cref="Label"/> / <see cref="State"/> 直接喂给整行按钮的两个字段（左=函数名，右=本句取值）。
 /// </summary>
 internal sealed record StoryFunctionRow(
     string Value,
-    string DisplayName,
+    string Label,
+    string State,
     bool IsRegistered);
 
 internal sealed record StoryCsvCompatibility(

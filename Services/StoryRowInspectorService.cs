@@ -101,27 +101,22 @@ internal static class StoryRowInspectorService
         var transitionMode = inheritedTransitionMode;
         foreach (var function in StoryFunctionService.SplitFunctionValues(functionValue))
         {
-            var isRegistered = StoryFunctionService.IsRegisteredFunctionValue(function, registeredFunctions);
+            // 右栏一行 = 整行按钮的两个字段：左函数名、右本句取值。
+            // 找回所属函数卡才能翻译（BGM_Start → BGM / 开始）；查不到就原样显示并标未登记。
+            var owner = registeredFunctions.FirstOrDefault(candidate =>
+                StoryFunctionService.ValueBelongsTo(candidate, function));
+
             if (StoryFunctionService.TryParseBackgroundTransitionMode(function, out var parsedMode))
             {
                 transitionMode = parsedMode;
                 hasTransitionFunction = true;
-                functionRows.Add(new StoryFunctionRow(
-                    function,
-                    isRegistered ? function : $"{function}（未登记函数）",
-                    isRegistered));
-                continue;
             }
 
-            // 一个值可能展开成多行（带备注的显示名），但底层是同一个值 ——
-            // 后续"更换 / 删除"都按 Value 找，所以每行都带着原值。
-            foreach (var displayName in StoryFunctionService.EnumerateFunctionDisplayNames(function))
-            {
-                functionRows.Add(new StoryFunctionRow(
-                    function,
-                    isRegistered ? displayName : $"{displayName}（未登记函数）",
-                    isRegistered));
-            }
+            functionRows.Add(new StoryFunctionRow(
+                function,
+                owner?.Name ?? function,
+                owner is null ? "未登记" : StoryFunctionService.DescribeFunctionValue(owner, function),
+                owner is not null || StoryFunctionService.IsRegisteredFunctionValue(function, registeredFunctions)));
         }
 
         var transitionText = hasTransitionFunction

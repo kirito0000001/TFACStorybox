@@ -75,6 +75,53 @@ internal static partial class StoryFunctionService
         };
     }
 
+    /// <summary>
+    /// 把一个函数取值翻译成「本句取值」那一栏的人话（检查器右栏用）。
+    ///
+    /// 固定分支 → 分支备注（没有备注就用分支码）；章节跳转 → 章节代号；
+    /// 小节跳转 → 第 N 小节；素材下标 → 数字。翻译不出来就原样返回 ——
+    /// 至少让用户看到 `Custom` 里到底写了什么。
+    /// </summary>
+    public static string DescribeFunctionValue(FunctionEntry function, string functionValue)
+    {
+        var value = functionValue.Trim();
+        var indicator = function.Indicator.Trim();
+        var suffix = value.StartsWith($"{indicator}_", StringComparison.OrdinalIgnoreCase)
+            ? value[(indicator.Length + 1)..]
+            : value;
+
+        switch (ResolveKind(function))
+        {
+            case FunctionKind.FixedBranch:
+                var branch = function.Branches.FirstOrDefault(item =>
+                    string.Equals(item.Code, suffix, StringComparison.OrdinalIgnoreCase));
+                return branch is not null && !string.IsNullOrWhiteSpace(branch.Remark) ? branch.Remark : suffix;
+
+            case FunctionKind.ChapterJump:
+                return value.StartsWith("IntoChapter_", StringComparison.OrdinalIgnoreCase)
+                    ? value["IntoChapter_".Length..]
+                    : value;
+
+            case FunctionKind.SegmentJump:
+                if (value.StartsWith("IntoSegment_", StringComparison.OrdinalIgnoreCase) &&
+                    int.TryParse(value["IntoSegment_".Length..], out var segment))
+                {
+                    // IntoSegment_00 = 第 1 小节（存的是从 0 开始的编号）。
+                    return $"第 {segment + 1} 小节";
+                }
+
+                return value;
+
+            case FunctionKind.AssetIndex:
+                return int.TryParse(suffix, out var assetIndex)
+                    ? assetIndex.ToString(CultureInfo.InvariantCulture)
+                    : suffix;
+
+            default:
+                return value;
+        }
+    }
+
     public static bool IsRegisteredFunctionValue(
         string functionValue,
         IReadOnlyList<FunctionEntry> functions)

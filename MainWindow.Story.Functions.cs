@@ -330,7 +330,7 @@ namespace GalExcleTools
                 string.Equals(value.Trim(), rowValue.Value.Trim(), StringComparison.OrdinalIgnoreCase));
             if (index < 0)
             {
-                ShowStoryStatus(InfoBarSeverity.Warning, "没有找到这个函数", rowValue.DisplayName);
+                ShowStoryStatus(InfoBarSeverity.Warning, "没有找到这个函数", rowValue.Value);
                 return;
             }
 
