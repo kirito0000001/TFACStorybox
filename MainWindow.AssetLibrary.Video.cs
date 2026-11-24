@@ -12,6 +12,8 @@ using static GalExcleTools.Services.WorkspacePathUtility;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Windows.Media.Core;
+using Windows.Storage;
 
 namespace GalExcleTools;
 
@@ -24,6 +26,186 @@ public sealed partial class MainWindow
     private const int VideoThumbnailDecodePixelWidth = 854;
 
     private static readonly SemaphoreSlim VideoPosterGate = new(2);
+
+    private string? _playingVideoPath;
+    private int _videoDetailRequest;
+
+    private async Task ShowVideoDetailPageAsync(string videoPath)
+    {
+        if (_currentAssetLibrary is null || !File.Exists(videoPath))
+        {
+            return;
+        }
+
+        _playingVideoPath = videoPath;
+        // 视频自带声轨（另抽的那条是给引擎用的），素材库的 BGM 不该同时响。
+        StopAssetLibraryBgmPlayback();
+        VideoDetailTitleText.Text = Path.GetFileNameWithoutExtension(videoPath);
+
+        var file = await StorageFile.GetFileFromPathAsync(videoPath);
+        VideoPlayerElement.Source = MediaSource.CreateFromStorageFile(file);
+
+        var folderPath = GetVideoFolderPath(_currentAssetLibrary);
+        AssetBrowserHost?.SetCardsVisible(false);
+        SetAssetLibraryPath(folderPath);
+        SetAssetLibraryUpEnabled(true);
+        PushAssetLayerEntry(
+            new AssetLibraryLayerEntry(AssetLibraryLayerKind.VideoDetail, VideoPath: videoPath),
+            replaceSameKind: true);
+        VideoDetailPage.Visibility = Visibility.Visible;
+        if (!_suppressAssetLayerPush)
+        {
+            PlayLayerSlide(VideoDetailPage, forward: true);
+        }
+
+        await LoadVideoDetailAsync(videoPath);
+        AppendLog(LogKind.User, $"打开视频详情：{Path.GetFileName(videoPath)}");
+    }
+
+    private async Task LoadVideoDetailAsync(string videoPath)
+    {
+        var request = ++_videoDetailRequest;
+        VideoInfoDuration.Value = "读取中…";
+        VideoInfoResolution.Value = "—";
+        VideoInfoCodec.Value = "—";
+        VideoInfoFrameRate.Value = "—";
+        VideoInfoSize.Value = "—";
+        VideoInfoAudio.Value = "—";
+
+        try
+        {
+            var info = await ProbeVideoInfoAsync(videoPath);
+            if (request != _videoDetailRequest)
+            {
+                return;
+            }
+
+            VideoInfoDuration.Value = info.Duration > TimeSpan.Zero ? FormatDuration(info.Duration) : "—";
+            VideoInfoResolution.Value = info.Width > 0 && info.Height > 0 ? $"{info.Width} × {info.Height}" : "—";
+            VideoInfoCodec.Value = string.IsNullOrWhiteSpace(info.Codec) ? "—" : info.Codec;
+            VideoInfoFrameRate.Value = info.FrameRate > 0 ? $"{info.FrameRate:0.##} fps" : "—";
+            VideoInfoSize.Value = info.FileSize > 0 ? FormatFileSize(info.FileSize) : "—";
+
+            var audioPath = _currentAssetLibrary is null
+                ? null
+                : VideoAssetService.GetAudioPath(GetVideoFolderPath(_currentAssetLibrary), videoPath);
+            VideoInfoAudio.Value = audioPath is not null && File.Exists(audioPath)
+                ? $"已抽取（{FormatFileSize(new FileInfo(audioPath).Length)}）"
+                : "没有音轨";
+        }
+        catch (Exception error)
+        {
+            VideoInfoDuration.Value = "读取失败";
+            AppendLog(LogKind.Warning, $"读取视频详情失败：{Path.GetFileName(videoPath)}", error);
+        }
+    }
+
+    private async Task<VideoProbeInfo> ProbeVideoInfoAsync(string videoPath)
+    {
+        var ffprobe = ResolveFfprobePath()
+            ?? throw new InvalidOperationException("找不到 ffprobe.exe（应和 ffmpeg 放在一起）。");
+        var output = await RunProcessAsync(
+            ffprobe,
+            ["-v", "error",
+             "-select_streams", "v:0",
+             "-show_entries", "stream=width,height,codec_name,r_frame_rate",
+             "-show_entries", "format=duration,size",
+             "-of", "default=noprint_wrappers=1",
+             videoPath],
+            CancellationToken.None);
+
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var separator = line.IndexOf('=');
+            if (separator > 0)
+            {
+                map[line[..separator].Trim()] = line[(separator + 1)..].Trim();
+            }
+        }
+
+        static int ParseInt(Dictionary<string, string> source, string key)
+            => source.TryGetValue(key, out var raw) &&
+               int.TryParse(raw, System.Globalization.NumberStyles.Integer,
+                   System.Globalization.CultureInfo.InvariantCulture, out var value)
+                ? value
+                : 0;
+
+        static double ParseDouble(Dictionary<string, string> source, string key)
+            => source.TryGetValue(key, out var raw) &&
+               double.TryParse(raw, System.Globalization.NumberStyles.Float,
+                   System.Globalization.CultureInfo.InvariantCulture, out var value)
+                ? value
+                : 0d;
+
+        var frameRate = 0d;
+        if (map.TryGetValue("r_frame_rate", out var rateText))
+        {
+            var parts = rateText.Split('/');
+            if (parts.Length == 2 &&
+                double.TryParse(parts[0], System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var numerator) &&
+                double.TryParse(parts[1], System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var denominator) &&
+                denominator > 0)
+            {
+                frameRate = numerator / denominator;
+            }
+        }
+
+        return new VideoProbeInfo(
+            ParseInt(map, "width"),
+            ParseInt(map, "height"),
+            map.TryGetValue("codec_name", out var codec) ? codec : null,
+            frameRate,
+            TimeSpan.FromSeconds(Math.Max(0, ParseDouble(map, "duration"))),
+            ParseDouble(map, "size") > 0 ? (long)ParseDouble(map, "size") : 0);
+    }
+
+    private void StopVideoPlayback()
+    {
+        try
+        {
+            VideoPlayerElement.MediaPlayer?.Pause();
+            VideoPlayerElement.Source = null;
+        }
+        catch (Exception error)
+        {
+            ToolboxLog.Warn("停止视频播放失败", error);
+        }
+
+        _playingVideoPath = null;
+    }
+
+    private void RegisterVideoPlaybackLeaveHandlers()
+    {
+        VideoDetailPage.RegisterPropertyChangedCallback(
+            UIElement.VisibilityProperty,
+            (_, _) =>
+            {
+                if (VideoDetailPage.Visibility == Visibility.Collapsed)
+                {
+                    StopVideoPlayback();
+                }
+            });
+        AssetLibraryDetailPage.RegisterPropertyChangedCallback(
+            UIElement.VisibilityProperty,
+            (_, _) =>
+            {
+                if (AssetLibraryDetailPage.Visibility == Visibility.Collapsed)
+                {
+                    StopVideoPlayback();
+                }
+            });
+    }
+
+    private sealed record VideoProbeInfo(
+        int Width,
+        int Height,
+        string? Codec,
+        double FrameRate,
+        TimeSpan Duration,
+        long FileSize);
 
     private static double ComputeVideoCardWidth(Controls.AssetBrowser browser)
     {
@@ -94,7 +276,7 @@ public sealed partial class MainWindow
                 }
 
                 PlaySelectionSound();
-                OpenVideoExternally(path);
+                await ShowVideoDetailPageAsync(path);
             };
             card.PointerMoved += Card_PointerMoved;
             card.ContextRequested += Card_ContextRequested;
@@ -505,11 +687,53 @@ public sealed partial class MainWindow
         }
     }
 
-    private async Task DeleteVideoAsync(string videoPath)
+    private async void VideoRenameButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_playingVideoPath is null)
+        {
+            return;
+        }
+
+        var updatedPath = await RenameVideoAsync(_playingVideoPath);
+        if (updatedPath is not null)
+        {
+            await ShowVideoDetailPageAsync(updatedPath);
+        }
+    }
+
+    private async void VideoReplaceButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_playingVideoPath is null)
+        {
+            return;
+        }
+
+        var path = _playingVideoPath;
+        await ReplaceVideoAsync(path);
+        if (File.Exists(path))
+        {
+            await ShowVideoDetailPageAsync(path);
+        }
+    }
+
+    private async void VideoDeleteButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_playingVideoPath is null)
+        {
+            return;
+        }
+
+        if (await DeleteVideoAsync(_playingVideoPath))
+        {
+            await GoBackOneAssetLayerAsync();
+        }
+    }
+
+    private async Task<bool> DeleteVideoAsync(string videoPath)
     {
         if (_currentAssetLibrary is null || !File.Exists(videoPath))
         {
-            return;
+            return false;
         }
 
         var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
@@ -520,7 +744,7 @@ public sealed partial class MainWindow
             PrimaryButtonStyle: CreateDestructivePrimaryButtonStyle()));
         if (!confirmed)
         {
-            return;
+            return false;
         }
 
         var folderPath = GetVideoFolderPath(_currentAssetLibrary);
@@ -531,6 +755,7 @@ public sealed partial class MainWindow
         RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
         RequestDelayedRefresh();
         ShowFloatingTip(InfoBarSeverity.Success, "视频已删除", Path.GetFileName(videoPath));
+        return true;
     }
 
     private async Task ApplyVideoOrderAsync(IReadOnlyList<string> orderedPaths)

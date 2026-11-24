@@ -465,6 +465,7 @@ namespace GalExcleTools
 
             // 离开 BGM 详情/素材库页时停播：挂 Visibility 的变化比在每个切页方法里各写一次可靠。
             RegisterBgmPlaybackLeaveHandlers();
+            RegisterVideoPlaybackLeaveHandlers();
 
             // 角色详情面板**不重挂**：UIElement 换父节点在 WinUI 里会抛 0x800F1000，
             // 而构造期抛异常 = 启动即退出。改成"给它让出路径栏的高度"，见

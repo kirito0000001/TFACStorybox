@@ -1315,6 +1315,75 @@
 
                     </Grid>
 
+                    <!-- 视频详情：和 BGM/角色详情同一种「层」，共用顶部路径栏。 -->
+                    <Grid
+                        x:Name="VideoDetailPage"
+                        Visibility="Collapsed"
+                        RowSpacing="12">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock
+                            x:Name="VideoDetailTitleText"
+                            Style="{StaticResource SectionTitleStyle}"
+                            TextTrimming="CharacterEllipsis" />
+
+                        <Grid Grid.Row="1" ColumnSpacing="14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="420" />
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0" Style="{StaticResource PanelBorderStyle}">
+                                <MediaPlayerElement
+                                    x:Name="VideoPlayerElement"
+                                    AreTransportControlsEnabled="True"
+                                    AutoPlay="False"
+                                    Stretch="Uniform" />
+                            </Border>
+
+                            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                                <StackPanel Spacing="10">
+                                    <Border Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="文件" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:SettingRowButton x:Name="VideoInfoDuration" Label="时长" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="VideoInfoResolution" Label="分辨率" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="VideoInfoCodec" Label="编码" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="VideoInfoFrameRate" Label="帧率" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="VideoInfoSize" Label="文件大小" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="VideoInfoAudio" Label="音轨" IsReadOnly="True" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:SettingRowButton
+                                                x:Name="VideoRenameButton"
+                                                Label="重命名"
+                                                Click="VideoRenameButton_Click"
+                                                ToolTipService.ToolTip="英文 / 中文两框，文件名跟着改。" />
+                                            <controls:SettingRowButton
+                                                x:Name="VideoReplaceButton"
+                                                Label="替换素材"
+                                                Click="VideoReplaceButton_Click"
+                                                ToolTipService.ToolTip="用另一个视频覆盖当前文件，名字与编号不变。" />
+                                            <controls:SettingRowButton
+                                                x:Name="VideoDeleteButton"
+                                                Label="删除"
+                                                Value="不可撤销"
+                                                Click="VideoDeleteButton_Click"
+                                                ToolTipService.ToolTip="删除这个视频（连抽出的音轨一起删）。" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
+                    </Grid>
+
                     <Grid
                         x:Name="CharacterDetailPage"
                         Visibility="Collapsed"

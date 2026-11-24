@@ -765,7 +765,10 @@ public sealed partial class MainWindow
         AudioDetail,
 
         /// <summary>背景图/道具图片查看：和角色详情同级的"层"，不再切整页（2026-11-24）。</summary>
-        BackgroundDetail
+        BackgroundDetail,
+
+        /// <summary>视频详情：库内播放层（2026-11-24）。</summary>
+        VideoDetail
     }
 
     private sealed record AssetLibraryLayerEntry(
@@ -775,7 +778,8 @@ public sealed partial class MainWindow
         CharacterLayerKind? LayerKind = null,
         string? AudioPath = null,
         AudioAssetKind? AudioKind = null,
-        string? ImagePath = null);
+        string? ImagePath = null,
+        string? VideoPath = null);
 
     private readonly List<AssetLibraryLayerEntry> _assetLayerStack = [];
 
@@ -858,6 +862,12 @@ public sealed partial class MainWindow
                 _isViewingCharacterComposite = false;
             }
 
+            if (entry.Kind != AssetLibraryLayerKind.VideoDetail)
+            {
+                VideoDetailPage.Visibility = Visibility.Collapsed;
+                StopVideoPlayback();
+            }
+
             switch (entry.Kind)
             {
                 case AssetLibraryLayerKind.Categories:
@@ -883,6 +893,10 @@ public sealed partial class MainWindow
                 case AssetLibraryLayerKind.BackgroundDetail when entry.ImagePath is { } imagePath:
                     ShowBackgroundImageViewerPage(imagePath);
                     break;
+
+                case AssetLibraryLayerKind.VideoDetail when entry.VideoPath is { } videoPath:
+                    await ShowVideoDetailPageAsync(videoPath);
+                    break;
             }
         }
         finally
@@ -897,6 +911,7 @@ public sealed partial class MainWindow
                 AssetLibraryLayerKind.CharacterDetail => CharacterDetailPage,
                 AssetLibraryLayerKind.AudioDetail => BgmDetailPage,
                 AssetLibraryLayerKind.BackgroundDetail => (FrameworkElement)BackgroundImageViewerPage,
+                AssetLibraryLayerKind.VideoDetail => (FrameworkElement)VideoDetailPage,
                 _ => (FrameworkElement)AssetBrowserHost,
             },
             forward: false);
