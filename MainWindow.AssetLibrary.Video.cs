@@ -1046,6 +1046,56 @@ public sealed partial class MainWindow
         VideoAudioRestoreButton.Value = canRestore ? "可还原" : "无原始音轨";
     }
 
+    /// <summary>
+    /// 视频音轨的响度三件套，染色规则和 BGM 的「响度」卡完全一致：
+    /// · 综合响度：容差内＝绿；比目标响＝红；比目标轻＝黄；
+    /// · 真峰值：超过天花板＝红；只剩量化余量＝黄；其余不染色；
+    /// · 响度范围：> 上限＝红；> 警告线＝黄。
+    /// 底部状态栏写的是**响度规范推荐**（和 BGM 的 verdict 同一句）。
+    /// </summary>
+    private void FillVideoAudioLoudness(double lufs, double peak, double lra)
+    {
+        VideoAudioLufs.Value = double.IsNaN(lufs) ? "—" : $"{lufs:0.0} LUFS";
+        VideoAudioPeak.Value = double.IsNaN(peak) ? "—" : $"{peak:0.0} dBTP";
+        VideoAudioLra.Value = double.IsNaN(lra) ? "—" : $"{lra:0.0} LU";
+        SetBgmText(VideoAudioStatusText, BuildBgmVerdict(lufs, peak));
+
+        var success = Application.Current.Resources["SystemFillColorSuccessBrush"] as Brush;
+        var critical = Application.Current.Resources["SystemFillColorCriticalBrush"] as Brush;
+        var caution = Application.Current.Resources["SystemFillColorCautionBrush"] as Brush;
+        var normal = Application.Current.Resources["TextFillColorPrimaryBrush"] as Brush;
+        var profile = _audioLevelProfile;
+
+        var delta = lufs - profile.TargetLufs;
+        VideoAudioLufs.ValueForeground = !profile.ByLoudness
+            ? normal
+            : Math.Abs(delta) <= profile.LufsTolerance
+                ? success
+                : delta > 0
+                    ? critical
+                    : caution;
+
+        VideoAudioPeak.ValueForeground = profile.ByLoudness
+            ? peak > profile.PeakMaxDbtp
+                ? critical
+                : peak > profile.PeakWarnDbtp
+                    ? caution
+                    : normal
+            : peak > profile.PeakMaxDbtp
+                ? critical
+                : Math.Abs(peak - profile.TargetPeakDbtp) > profile.PeakBandDbtp
+                    ? caution
+                    : success;
+
+        VideoAudioLra.ValueForeground = double.IsNaN(profile.LraMaxLu)
+            ? normal
+            : lra > profile.LraMaxLu
+                ? critical
+                : lra > profile.LraWarnLu
+                    ? caution
+                    : normal;
+    }
+
     private async void VideoAudioCheckButton_Click(object sender, RoutedEventArgs e)
     {
         await CheckVideoAudioAsync();
@@ -1069,6 +1119,12 @@ public sealed partial class MainWindow
             var measurement = await MeasureBgmLoudnessAsync(audioPath, CancellationToken.None, info.Duration);
             if (measurement is not { IsUsable: true })
             {
+                VideoAudioLufs.Value = "—";
+                VideoAudioPeak.Value = "—";
+                VideoAudioLra.Value = "—";
+                VideoAudioLufs.ValueForeground = null;
+                VideoAudioPeak.ValueForeground = null;
+                VideoAudioLra.ValueForeground = null;
                 VideoAudioCheckButton.Value = "测不出";
                 VideoAudioNormalizeButton.Value = "无法规整";
                 SetBgmText(VideoAudioStatusText, "测不出电平（可能是纯静音或文件损坏）。");
@@ -1078,13 +1134,10 @@ public sealed partial class MainWindow
             _videoAudioLufs = measurement.IntegratedLufs;
             _videoAudioPeak = measurement.TruePeakDb;
             _videoAudioLra = measurement.LoudnessRangeLu;
-            VideoAudioLufs.Value = $"{_videoAudioLufs:0.0} LUFS";
-            VideoAudioPeak.Value = $"{_videoAudioPeak:0.0} dBTP";
-            VideoAudioLra.Value = $"{_videoAudioLra:0.0} LU";
+            FillVideoAudioLoudness(_videoAudioLufs, _videoAudioPeak, _videoAudioLra);
             VideoAudioCheckButton.Value = $"已检查 {DateTime.Now:MM-dd}";
             VideoAudioNormalizeButton.Value = "目标 −12 LUFS";
             VideoAudioNormalizeButton.IsReadOnly = false;
-            SetBgmText(VideoAudioStatusText, "已检查；可以按 BGM 口径规整。");
             RefreshVideoAudioRestoreRow(audioPath);
         }
         catch (Exception error)
@@ -1154,7 +1207,6 @@ public sealed partial class MainWindow
             File.Copy(tempWav, audioPath, overwrite: true);
             await CheckVideoAudioAsync();
             VideoAudioNormalizeButton.Value = $"已规整 {DateTime.Now:MM-dd}";
-            SetBgmText(VideoAudioStatusText, "音轨已规整。");
             RefreshVideoAudioRestoreRow(audioPath);
         }
         catch (Exception error)
