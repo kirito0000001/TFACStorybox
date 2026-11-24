@@ -11,23 +11,33 @@ function Require-Pattern([string]$path, [string]$pattern, [string]$message) {
 }
 
 Require-Pattern `
-    (Join-Path $root 'Views\AssetCardContentFactory.cs') `
-    'CreateFunctionCardContent\(string name, string indicator, string description\)[\s\S]*?Text = name[\s\S]*?Text = indicator[\s\S]*?Text = description' `
-    'Function cards must display name, indicator, and description in that order.'
-
-Require-Pattern `
     (Join-Path $root 'MainWindow.AssetLibrary.Loading.cs') `
-    'CreateFunctionCard\(FunctionEntry function\)[\s\S]*?260,[\s\S]*?126,[\s\S]*?CreateFunctionCardContent\(\s*function\.Name,\s*StoryFunctionService\.BuildFunctionCatalogSummary\(function\),\s*string\.IsNullOrWhiteSpace\(function\.Description\)[\s\S]*?stretchContent:\s*true' `
-    'Function cards must use one fixed stretched size.'
+    'CreateFunctionCard\(FunctionEntry function\)[\s\S]*?CardShell\.CreateFlatCard\(function,\s*content\)[\s\S]*?ShowFunctionDetailPageAsync\(function\.Id\)' `
+    'Function cards must be flat cards that open the function detail page.'
 
 Require-Pattern `
-    (Join-Path $root 'Views\EditorDialogContentFactory.cs') `
-    'FunctionEditorDialogContent[\s\S]*?_descriptionBox[\s\S]*?Header = "介绍"' `
-    'Function editing must expose a description field.'
+    (Join-Path $root 'MainWindow.AssetLibrary.Functions.cs') `
+    'FunctionEditorHost[\s\S]*?SettingRowButton[\s\S]*?StoryFunctionService\.WriteFunction\(' `
+    'Function detail must edit through SettingRowButton rows and save one JSON file.'
+
+Require-Pattern `
+    (Join-Path $root 'MainWindow.xaml') `
+    'x:Name="FunctionDetailPage"[\s\S]*?x:Name="FunctionEditorHost"' `
+    'Function detail page must exist in the asset library XAML.'
+
+Require-Pattern `
+    (Join-Path $root 'Services\Functions\FunctionDefinitionRegistry.cs') `
+    'FunctionKind|FunctionTypeIds[\s\S]*?CodeLocked[\s\S]*?BranchesEditable' `
+    'Function type rules must live in the definition registry.'
 
 $loadingSource = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'MainWindow.AssetLibrary.Loading.cs')
-if ($loadingSource -match 'CreateFunctionCard\(FunctionEntry function\)[\s\S]*?function\.Category') {
-    $issues.Add('Function cards must not display categories.')
+if ($loadingSource -match 'CreateFunctionCardContent|FunctionEditorDialogContent') {
+    $issues.Add('Function cards must not use the old dialog/card content factory.')
+}
+
+$editorSource = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'Views\EditorDialogContentFactory.cs')
+if ($editorSource -match 'FunctionEditorDialogContent|CreateFunctionEditorContent') {
+    $issues.Add('The old function dialog editor must stay removed.')
 }
 
 if ($issues.Count -gt 0) {

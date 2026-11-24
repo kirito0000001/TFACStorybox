@@ -14,8 +14,12 @@ $defaultBlock = [regex]::Match($service, 'CreateDefaultFunctions\(\)[\s\S]*?publ
 if ($defaultBlock -match 'default-custom|纯自定义函数') {
     throw 'The built-in unrestricted custom function must be removed.'
 }
-if ($loading -notmatch 'CollectFunctionsFromChapters[\s\S]*?_storyDocumentRepository') {
-    throw 'Asset-library loading must collect functions from linked projects.'
+$catalog = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'Services\StoryFunctionService.Catalog.cs')
+if ($catalog -notmatch 'EnumerateFunctionFiles[\s\S]*?GetFunctionFilePath[\s\S]*?__') {
+    throw 'Function catalog must store one JSON per function with a stable file name.'
+}
+if ($loading -match 'CollectFunctionsFromChapters') {
+    throw 'Asset-library display must not collect functions by scanning story chapters.'
 }
 
 $assemblyPath = Join-Path $root 'bin\x64\Debug\net8.0-windows10.0.19041.0\win-x64\TFAC剧情箱-轮椅版.dll'

@@ -126,6 +126,18 @@ public sealed partial class MainWindow
     /// 点分类卡 → 切到第二层。**目前只有背景图迁好了**，其余分类先给一句"还没迁移"的提示，
     /// 这样第一层可以先立起来看观感，而不会假装它们能用。
     /// </summary>
+    /// <summary>
+    /// 进入分类第二层：**唯一**压 <see cref="AssetLibraryLayerKind.CategoryItems"/> 的地方。
+    ///
+    /// 【分类页契约（2026-11-24 定，改分类前先看这里）】
+    /// 1. 每个 <c>FillAssetBrowserWith*</c> 只做视图：读自己分类的目录/JSON、建卡、设路径；
+    /// 2. **不扫别的域**（章节/剧情/项目）、不写盘、不压栈、不用后台任务刷新自己；
+    ///    跨域收录/同步必须是显式动作或建库迁移；
+    /// 3. 返回上一层只走 <see cref="GoBackOneAssetLayerAsync"/>，Fill 不碰返回栈；
+    /// 4. 异步回调要判断当前栈顶，不能只看 <see cref="_currentAssetCategoryKey"/>
+    ///    —— 它退回分类层时故意不清空，过期 key 会把别的页面盖掉。
+    /// 违反以上几条时，<c>Scripts/Test-AssetCategoryNavigation.ps1</c> 会报错。
+    /// </summary>
     private async Task OpenAssetCategoryAsync(string key)
     {
         if (_currentAssetLibrary is null)
@@ -397,8 +409,9 @@ public sealed partial class MainWindow
         browser.SetCardsVisible(true);
 
         // 函数的来源是**素材库自己的函数目录**（StoryFunctionService.ReadFunctions）。
-        // 函数只管自己的 JSON：**不扫剧情章节、不自动收录** —— 进入/退出分类不应该有任何
-        // 跨章节 IO（2026-11-24 用户反馈卡顿；需要收录就单独做显式动作）。
+        // 函数只管自己的 JSON：**不扫剧情章节、不自动收录、不后台刷新** ——
+        // 进入/退出分类不应该有任何跨章节 IO（2026-11-24 用户反馈卡顿与返回被盖）。
+        // 契约见 OpenAssetCategoryAsync 的注释。
         var functions = StoryFunctionService.ReadFunctions(assetLibrary, _jsonOptions);
         ConfigureMoveAsset(
             () => StoryFunctionService.ReadFunctions(assetLibrary, _jsonOptions)
