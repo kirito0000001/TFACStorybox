@@ -236,7 +236,7 @@ namespace GalExcleTools
 
             var kind = _playingAudioKind;
             ReleaseBgmPlayerSource();
-            var updatedPath = await SetAudioRemarkAsync(kind, _playingMusicPath);
+            var updatedPath = await RenameAudioAsync(kind, _playingMusicPath);
             if (string.IsNullOrWhiteSpace(updatedPath) || !File.Exists(updatedPath))
             {
                 // 取消或没改名：把播放器还回去，页面保持原样。
@@ -415,9 +415,8 @@ namespace GalExcleTools
                 BgmCheckButton.Label = BgmCheckRowLabel();
                 BgmCheckButton.Value = "未检查";
 
-                var parsed = AudioAssetService.ParseFileName(_playingAudioKind, path);
-                BgmRemarkButton.Label = "设置备注";
-                BgmRemarkButton.Value = parsed.Remark;
+                BgmRemarkButton.Label = "重命名";
+                BgmRemarkButton.Value = AudioAssetService.BuildCardText(_playingAudioKind, path).Title;
                 RefreshBgmRestoreRow(path);
 
                 // 响度**不自动量**：一条 5.1 的 250 MB 文件要跑十几秒，

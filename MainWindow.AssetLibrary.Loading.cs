@@ -798,7 +798,7 @@ namespace GalExcleTools
                     _ = ShowBgmDetailPageAsync(musicPath, kind);
                 },
                 GridViewItemFactory.CreateMenu(
-                    GridViewItemFactory.CreateMenuItem("设置备注", async (_, _) => await SetAudioRemarkAsync(kind, musicPath)),
+                    GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameAudioAsync(kind, musicPath)),
                     GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceAudioAsync(kind, musicPath)),
                     GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteAudioAsync(kind, musicPath))));
         }

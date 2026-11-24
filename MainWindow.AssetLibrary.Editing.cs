@@ -790,22 +790,79 @@ namespace GalExcleTools
                 "装饰");
         }
 
-        // SetMusicRemarkAsync 已删：它只是转调 SetAudioRemarkAsync(Music, …)。
+        // SetMusicRemarkAsync 已删：它只是转调 RenameAudioAsync(Music, …)。
 
-        private async Task<string?> SetAudioRemarkAsync(AudioAssetKind kind, string musicPath)
+        private async Task<string?> RenameAudioAsync(AudioAssetKind kind, string musicPath)
         {
             if (_currentAssetLibrary is null || !File.Exists(musicPath))
             {
                 return null;
             }
 
+            var displayName = AudioAssetService.GetDisplayName(kind);
             var parsed = AudioAssetService.ParseFileName(kind, musicPath);
-            var remarkInput = await _dialogService.PromptTextAsync(new TextInputDialogRequest(
-                $"设置{AudioAssetService.GetDisplayName(kind)}备注",
-                "备注",
-                parsed.Remark,
-                kind == AudioAssetKind.Music ? "例如：主题曲" : "例如：雨声"));
-            if (remarkInput is null)
+            var (currentChinese, currentEnglish) = AudioAssetService.SplitRemarkParts(parsed.Remark);
+            var baseCode = AudioAssetService.GetBaseCode(musicPath);
+
+            var englishBox = new TextBox
+            {
+                Text = currentEnglish,
+                PlaceholderText = "例如：GetMoney",
+                MinWidth = 320
+            };
+            var chineseBox = new TextBox
+            {
+                Text = currentChinese,
+                PlaceholderText = "例如：收银",
+                MinWidth = 320
+            };
+            var preview = new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 12,
+                Opacity = 0.72
+            };
+
+            void UpdatePreview()
+            {
+                var remark = AudioAssetService.ComposeRemark(chineseBox.Text, englishBox.Text);
+                preview.Text = string.IsNullOrWhiteSpace(remark)
+                    ? $"文件名：{baseCode}.wav"
+                    : $"文件名：{baseCode}_{remark}.wav";
+            }
+
+            englishBox.TextChanged += (_, _) => UpdatePreview();
+            chineseBox.TextChanged += (_, _) => UpdatePreview();
+            UpdatePreview();
+
+            var form = Controls.ToolboxDialog.BuildForm(
+                Controls.ToolboxDialog.BuildField("英文", englishBox, "拼在文件名里，建议只用英文字母 / 数字。"),
+                Controls.ToolboxDialog.BuildField("中文", chineseBox, "显示为卡片标题；留空则只显示英文。"),
+                preview);
+            var applied = await Controls.ToolboxDialog.ShowAsync(
+                RootGrid.XamlRoot,
+                $"重命名{displayName}",
+                form,
+                "保存",
+                "取消");
+            if (!applied)
+            {
+                return null;
+            }
+
+            var remarkInput = AudioAssetService.ComposeRemark(chineseBox.Text, englishBox.Text);
+            if (string.IsNullOrWhiteSpace(remarkInput))
+            {
+                ShowFloatingTip(InfoBarSeverity.Warning, "名字不能为空", "英文或中文至少填一个。");
+                return null;
+            }
+
+            return await ApplyAudioRenameAsync(kind, musicPath, remarkInput);
+        }
+
+        private async Task<string?> ApplyAudioRenameAsync(AudioAssetKind kind, string musicPath, string remarkInput)
+        {
+            if (_currentAssetLibrary is null || !File.Exists(musicPath))
             {
                 return null;
             }
@@ -849,7 +906,7 @@ namespace GalExcleTools
                     Path.GetFileNameWithoutExtension(renamedPath));
                 if (identityCount > 0)
                 {
-                    AppendLog(LogKind.Info, $"{AudioAssetService.GetDisplayName(kind)}改备注：已更新 {identityCount} 个章节里的素材引用指纹。");
+                    AppendLog(LogKind.Info, $"{AudioAssetService.GetDisplayName(kind)}重命名：已更新 {identityCount} 个章节里的素材引用指纹。");
                 }
             }
 
@@ -863,9 +920,9 @@ namespace GalExcleTools
             var displayName = AudioAssetService.GetDisplayName(kind);
             ShowFloatingTip(
                 InfoBarSeverity.Success,
-                $"{displayName}备注已保存",
+                $"{displayName}已重命名",
                 Path.GetFileName(renamedPath ?? musicPath),
-                logMessage: $"已设置{displayName}备注：{Path.GetFileName(musicPath)}");
+                logMessage: $"已重命名{displayName}：{Path.GetFileName(musicPath)} → {Path.GetFileName(renamedPath ?? musicPath)}");
             return renamedPath;
         }
 

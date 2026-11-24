@@ -541,7 +541,7 @@ public sealed partial class MainWindow
             card.ContextRequested += Card_ContextRequested;
             card.RightTapped += Card_RightTapped;
             card.ContextFlyout = GridViewItemFactory.CreateMenu(
-                GridViewItemFactory.CreateMenuItem("设置备注", async (_, _) => await SetAudioRemarkAsync(kind, path)),
+                GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameAudioAsync(kind, path)),
                 GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(path, card)),
                 GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceAudioAsync(kind, path)),
                 GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteAudioAsync(kind, path)));

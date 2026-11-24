@@ -165,21 +165,43 @@ internal sealed class AudioAssetService
     public static (string Title, string Subtitle) BuildCardText(AudioAssetKind kind, string audioPath)
     {
         var name = Path.GetFileNameWithoutExtension(audioPath);
-        var underscore = name.IndexOf('_');
-        var code = underscore > 0 ? name[..underscore] : name;
+        var code = GetBaseCode(audioPath);
         var remark = ParseFileName(kind, audioPath).Remark;
         if (string.IsNullOrWhiteSpace(remark))
         {
             return (name, code);
         }
 
-        var (title, english) = SplitRemark(remark);
+        var (chinese, english) = SplitRemarkParts(remark);
+        var title = string.IsNullOrWhiteSpace(chinese) ? english : chinese;
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            title = name;
+        }
+
         var subtitle = string.IsNullOrWhiteSpace(english) ? code : $"{code} · {english}";
         return (title, subtitle);
     }
 
-    private static (string Title, string English) SplitRemark(string remark)
+    /// <summary>文件名里的代号段：第一个下划线之前（Sc01 / BGM00 / SE06）。</summary>
+    public static string GetBaseCode(string audioPath)
     {
+        var name = Path.GetFileNameWithoutExtension(audioPath);
+        var underscore = name.IndexOf('_');
+        return underscore > 0 ? name[..underscore] : name;
+    }
+
+    /// <summary>
+    /// 把备注拆成「中文 / 英文」两段。约定 <c>English（中文）</c>，也接受中文在前；
+    /// 没有括号时：含中文 → 中文段；否则整段当英文。
+    /// </summary>
+    public static (string Chinese, string English) SplitRemarkParts(string remark)
+    {
+        if (string.IsNullOrWhiteSpace(remark))
+        {
+            return (string.Empty, string.Empty);
+        }
+
         var openIndex = remark.IndexOfAny(['（', '(']);
         if (openIndex > 0)
         {
@@ -210,7 +232,39 @@ internal sealed class AudioAssetService
             }
         }
 
-        return (remark, string.Empty);
+        return ContainsCjk(remark) ? (remark, string.Empty) : (string.Empty, remark);
+    }
+
+    /// <summary>
+    /// 把中文/英文两段拼回文件名备注：两段都有 → <c>English（中文）</c>；
+    /// 只有一段就用那一段；括号会被去掉，免得拼出二义性。
+    /// </summary>
+    public static string ComposeRemark(string? chinese, string? english)
+    {
+        var cleanChinese = CleanRemarkPart(chinese);
+        var cleanEnglish = CleanRemarkPart(english);
+        if (cleanEnglish.Length > 0 && cleanChinese.Length > 0)
+        {
+            return $"{cleanEnglish}（{cleanChinese}）";
+        }
+
+        return cleanEnglish.Length > 0 ? cleanEnglish : cleanChinese;
+    }
+
+    private static string CleanRemarkPart(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return string.Empty;
+        }
+
+        var cleaned = text.Trim()
+            .Replace('（', ' ')
+            .Replace('）', ' ')
+            .Replace('(', ' ')
+            .Replace(')', ' ')
+            .Trim();
+        return TextUtility.SanitizeRemark(cleaned);
     }
 
     private static bool ContainsCjk(string text)

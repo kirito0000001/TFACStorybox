@@ -1322,7 +1322,7 @@
                                                 x:Name="BgmRemarkButton"
                                                 Margin="0,4,0,0"
                                                 Click="BgmDetailRemarkButton_Click"
-                                                ToolTipService.ToolTip="点击修改备注：会重命名文件并重新挂上播放。" />
+                                                ToolTipService.ToolTip="点击重命名：英文 / 中文两框，文件名跟着改，播放会自动重新挂上。" />
                                             <controls:SettingRowButton
                                                 x:Name="BgmCategoryButton"
                                                 Visibility="Collapsed"
