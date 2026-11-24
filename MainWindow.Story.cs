@@ -113,6 +113,8 @@ namespace GalExcleTools
             // 打开章节就核一次素材引用的身份指纹（见 MainWindow.Story.AssetIdentity.cs）：
             // 号还在、指向的图被换过（素材重排 / 改名 / 中间插了一张）时按记录修回来。
             VerifyAndRepairStoryAssetIdentities();
+            // 顺手量一次"存盘快照"的真实耗时（日志里留一行，用来决定要不要改成增量存盘）。
+            MeasureStoryDocumentSnapshotCost();
 
             WorkbenchPage.Visibility = Visibility.Collapsed;
             ProjectDetailPage.Visibility = Visibility.Collapsed;

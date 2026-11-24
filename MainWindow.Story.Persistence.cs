@@ -90,13 +90,40 @@ public sealed partial class MainWindow
             _storyEditorViewModel.Document.ChoiceNotes = choiceNotes.Clone();
         }
 
+        // 量一下"把整份文档拍成 StoryDocumentFile"这一步（它同步跑在 UI 线程上，每次保存都走）。
+        // 超过阈值才记一行 —— 用来判断值不值得改成增量存盘，别凭感觉动一条所有保存都要经过的路。
+        var snapshotWatch = System.Diagnostics.Stopwatch.StartNew();
         _storySaveCoordinator.QueueSave(_currentStoryChapter, _storyEditorViewModel.Document);
+        snapshotWatch.Stop();
+        LogStorySaveSnapshot(snapshotWatch.Elapsed, "（入队时）");
         _storyEditorViewModel.SaveStatusText = "等待保存...";
         CommitStoryUndoState();
         if (showStatus)
         {
             ShowStoryStatus(InfoBarSeverity.Success, "剧情已保存", "StoryDocument 已加入后台保存队列。");
         }
+    }
+
+    /// <summary>
+    /// 打开章节时**实测一次**存盘快照的耗时，永远记一行日志（不按阈值过滤）。
+    ///
+    /// 【为什么要专门量】这一步同步跑在 UI 线程上：500 行 × 35 列 ≈ 1.7 万个字典项，
+    /// 而它每次 debounce 保存都会走一遍。改不改成"只重建变过的行"取决于它到底几毫秒 ——
+    /// 而不是取决于它"看起来应该很慢"。
+    /// </summary>
+    private void MeasureStoryDocumentSnapshotCost()
+    {
+        if (_currentStoryChapter is null || _storyRows.Count == 0)
+        {
+            return;
+        }
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        _ = _storyDocumentRepository.CreateFile(_currentStoryChapter, _storyEditorViewModel.Document);
+        watch.Stop();
+        AppendLog(
+            LogKind.Info,
+            $"[性能] 存盘快照（打开章节实测）：{watch.Elapsed.TotalMilliseconds:F1} ms，{_storyRows.Count} 行");
     }
 
 }

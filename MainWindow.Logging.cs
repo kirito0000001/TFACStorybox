@@ -231,6 +231,24 @@ namespace GalExcleTools
             AppendLog(LogKind.Info, $"[性能] {label}：{stopwatch.ElapsedMilliseconds} ms");
         }
 
+        /// <summary>
+        /// 存盘快照的耗时探针：阈值比热路径那条**低** —— 它每次 debounce 保存都会跑，
+        /// 真慢的话日志里会稳定出现，而不是偶尔一条。用来判断"要不要改成只重建变过的行"。
+        /// </summary>
+        private const double StorySaveSnapshotLogThresholdMs = 3;
+
+        private void LogStorySaveSnapshot(TimeSpan elapsed, string source)
+        {
+            if (elapsed.TotalMilliseconds < StorySaveSnapshotLogThresholdMs)
+            {
+                return;
+            }
+
+            AppendLog(
+                LogKind.Info,
+                $"[性能] 存盘快照{source}：{elapsed.TotalMilliseconds:F1} ms（{_storyRows.Count} 行）");
+        }
+
         private void AppendLog(LogKind kind, string message, Exception? exception = null)
         {
             // ⚠️ **这个方法可能从任何线程被调进来**：进程轮询循环、远程任务回调、
