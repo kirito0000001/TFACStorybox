@@ -249,6 +249,25 @@ namespace GalExcleTools
                 $"[性能] 存盘快照{source}：{elapsed.TotalMilliseconds:F1} ms（{_storyRows.Count} 行）");
         }
 
+        /// <summary>
+        /// 剧情编辑器内部**小步骤**的探针：阈值比整条热路径低（15 ms）。
+        ///
+        /// 整条"切句"的阈值是 50 ms，30–40 ms 的段全被藏掉；而 7 个章节的实测里
+        /// 切句的同步段稳定在 50–90 ms —— 想知道它到底花在"字段赋值"还是"检查器"上，
+        /// 只能把这两段各自量一遍。
+        /// </summary>
+        private const int StoryStepLogThresholdMs = 15;
+
+        private void LogStoryStepHotPath(string label, Stopwatch stopwatch)
+        {
+            if (stopwatch.ElapsedMilliseconds < StoryStepLogThresholdMs)
+            {
+                return;
+            }
+
+            AppendLog(LogKind.Info, $"[性能] {label}：{stopwatch.ElapsedMilliseconds} ms");
+        }
+
         private void AppendLog(LogKind kind, string message, Exception? exception = null)
         {
             // ⚠️ **这个方法可能从任何线程被调进来**：进程轮询循环、远程任务回调、

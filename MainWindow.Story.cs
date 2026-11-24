@@ -340,6 +340,9 @@ namespace GalExcleTools
 
             ClearStoryFunctionTips();
             var hotPath = Stopwatch.StartNew();
+            // 细分探针：整条"切句"的热路径阈值是 50 ms，会把 30–40 ms 的段全部藏掉；
+            // 这两段各自过 15 ms 就记一行，用来回答"那 50–90 ms 到底花在字段还是检查器上"。
+            var stepHotPath = Stopwatch.StartNew();
             _isLoadingStoryRow = true;
             _storyTextEditUndoCaptured = false;
             try
@@ -360,7 +363,10 @@ namespace GalExcleTools
                 EnsureStorySectionOptions(section);
                 SelectStorySection(section);
                 UpdateStoryEditorHeader();
+                LogStoryStepHotPath("切句·字段（正文/备注/行号/小节/标题）", stepHotPath);
+                stepHotPath.Restart();
                 UpdateStoryToolbarCurrentInfo();
+                LogStoryStepHotPath("切句·检查器（素材/函数/分支）", stepHotPath);
                 _isStoryRowDirty = false;
             }
             finally
