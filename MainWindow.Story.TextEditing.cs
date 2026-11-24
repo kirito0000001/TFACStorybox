@@ -41,11 +41,13 @@ public sealed partial class MainWindow
 
         var row = _storyRows[_currentStoryRowIndex];
         var changed = false;
+        var speakerChanged = false;
         var speakerName = NormalizeStoryCharacterNameForCsv(_storyEditorViewModel.SpeakerText);
         if (!string.Equals(row.Get("TalkChar"), speakerName, StringComparison.Ordinal))
         {
             row.Set("TalkChar", speakerName);
             changed = true;
+            speakerChanged = true;
         }
 
         if (!string.Equals(row.Get("Tesxt"), _storyEditorViewModel.StoryText, StringComparison.Ordinal))
@@ -54,7 +56,9 @@ public sealed partial class MainWindow
             changed = true;
         }
 
-        changed |= NormalizeStoryDetachedCharacterLayers(row);
+        // 掉队的立绘分层会被顺手清掉 —— 那会改到 Chara 位，所以它也算"要重刷预览"的改动。
+        var layersChanged = NormalizeStoryDetachedCharacterLayers(row);
+        changed |= layersChanged;
         if (changed)
         {
             // 改动了某一句 → "到每句为止的前缀状态"表作废（下一次需要时整表重建）。
@@ -63,7 +67,15 @@ public sealed partial class MainWindow
             InvalidateStoryPersistentStateCache();
             QueueCurrentStoryDocumentSave();
             SaveCurrentChapterProgress();
-            _ = RefreshStoryPreviewAsync();
+            // ⚠️ **只改台词就不刷预览。**
+            // 预览只由背景 / 立绘 / 说话人决定，和 Tesxt 无关；而这里原来是无条件刷，
+            // 于是每打一个字（debounce 一拍）都要把整条预览链走一遍：工具栏（目录枚举 +
+            // 函数目录解析）、6 个立绘位的 key 比对、预加载排程 —— 全是白活。
+            // 说话人换了要刷（说话人立绘吃 TalkChar）；分层被清掉也要刷（Chara 位变了）。
+            if (speakerChanged || layersChanged)
+            {
+                _ = RefreshStoryPreviewAsync();
+            }
         }
 
         _isStoryRowDirty = false;
