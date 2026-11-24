@@ -54,6 +54,8 @@ public sealed partial class MainWindow
                 $"{AudioAssetService.GetFilePaths(GetAmbientSoundFolderPath(assetLibrary)).Count} 个"),
             new("soundeffects", "特殊音效",
                 $"{AudioAssetService.GetFilePaths(GetSoundEffectFolderPath(assetLibrary)).Count} 个"),
+            new("videos", "视频",
+                $"{VideoAssetService.GetFilePaths(GetVideoFolderPath(assetLibrary)).Count} 个"),
             new("functions", "函数", "待迁移"),
             new("filters", "角色滤镜", "待迁移")
         };
@@ -180,6 +182,10 @@ public sealed partial class MainWindow
                 ShowAssetBrowserLayer();
                 FillAssetBrowserWithCharacters(AssetBrowserHost, _currentAssetLibrary);
                 break;
+            case "videos" when AssetBrowserHost is not null:
+                ShowAssetBrowserLayer();
+                await FillAssetBrowserWithVideosAsync(AssetBrowserHost, _currentAssetLibrary);
+                break;
             default:
                 AssetLibraryStatusText.Text = "这个分类还没迁移到新骨架。";
                 break;
@@ -232,6 +238,9 @@ public sealed partial class MainWindow
                 break;
             case "portraits":
                 FillAssetBrowserWithCharacters(AssetBrowserHost, _currentAssetLibrary);
+                break;
+            case "videos":
+                await FillAssetBrowserWithVideosAsync(AssetBrowserHost, _currentAssetLibrary);
                 break;
             case "music":
                 FillAssetBrowserWithAudio(AssetBrowserHost, AudioAssetKind.Music, _currentAssetLibrary);
@@ -588,7 +597,7 @@ public sealed partial class MainWindow
     /// <summary>当前分类是否支持"导入素材"（路径栏按钮 + 拖入）。</summary>
     private static bool IsAssetCategoryImportSupported(string? key)
     {
-        return key is "backgrounds" or "props" or "music" or "ambient" or "soundeffects";
+        return key is "backgrounds" or "props" or "music" or "ambient" or "soundeffects" or "videos";
     }
 
     /// <summary>路径栏「导入」只在支持导入的分类里出现；分类层一律藏掉。</summary>
@@ -656,6 +665,18 @@ public sealed partial class MainWindow
                 else
                 {
                     ShowDragImportResultTip(AudioAssetService.GetDisplayName(kind), await ImportAudioFilesAsync(kind, filePaths));
+                }
+
+                break;
+
+            case "videos":
+                if (filePaths is null)
+                {
+                    await ImportVideosFromPickerAsync();
+                }
+                else
+                {
+                    ShowDragImportResultTip("视频", await ImportVideosAsync(filePaths));
                 }
 
                 break;

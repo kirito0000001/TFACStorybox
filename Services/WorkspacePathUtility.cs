@@ -25,6 +25,7 @@ internal static class WorkspacePathUtility
     private const string FunctionIndexFileName = "functions.json";
     private const string CharacterFilterFolderName = "角色滤镜";
     private const string CharacterFilterIndexFileName = "vfx-filters.json";
+    private const string VideoFolderName = "视频";
     private const string ChaptersFolderName = "Chapters";
     private const string UnrealBackupsFolderName = "UnrealBackups";
 
@@ -143,6 +144,11 @@ internal static class WorkspacePathUtility
         return Path.Combine(assetLibrary.Path, CharacterFolderName);
     }
 
+    public static string GetVideoFolderPath(AssetLibraryInfo assetLibrary)
+    {
+        return Path.Combine(assetLibrary.Path, VideoFolderName);
+    }
+
     /// <summary>
     /// 语音页 DB 列的缓存目录：<c>{项目}/Tools/VoiceLoudness</c>。
     ///
@@ -198,7 +204,8 @@ internal static class WorkspacePathUtility
         AmbientSoundFolderName,
         SoundEffectFolderName,
         FunctionFolderName,
-        CharacterFilterFolderName
+        CharacterFilterFolderName,
+        VideoFolderName
     ];
 
     /// <summary>展开成磁盘绝对路径（给"确保目录存在"用）。</summary>
