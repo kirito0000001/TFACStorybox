@@ -1293,6 +1293,12 @@
                                                 Value="选择效果…"
                                                 Click="BgmEchoButton_Click"
                                                 ToolTipService.ToolTip="弹窗选择空间/回忆/场景/变声预设：回声、回忆模糊、水下、电话、破喇叭、夹子音、低音、幽灵双声、8-bit。写入前备份初始文件，可用「还原初始文件」撤销。" />
+                                            <controls:SettingRowButton
+                                                x:Name="BgmEditAudioButton"
+                                                Label="编辑音频"
+                                                Value="SoundCraft"
+                                                Click="BgmEditAudioButton_Click"
+                                                ToolTipService.ToolTip="用外部 SoundCraft 打开当前音频。保存后回到详情重新检查响度。" />
                                         </StackPanel>
                                     </Border>
 

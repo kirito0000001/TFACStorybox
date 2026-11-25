@@ -3047,8 +3047,9 @@ namespace GalExcleTools
         /// </summary>
         /// <summary>
         /// 外部音频编辑器。**路径写死**：换位置就改这一行（将来要成设置项也很容易）。
+        /// 语音、BGM、环境音、特殊音效共用。
         /// </summary>
-        private const string VoiceAudioEditorPath = @"E:\ARTcraft\SoundCraft\soundcraft.exe";
+        private const string ExternalAudioEditorPath = @"E:\ARTcraft\SoundCraft\soundcraft.exe";
 
         private void EditProjectVoiceAudio(ProjectTextRow row)
         {
@@ -3060,13 +3061,28 @@ namespace GalExcleTools
                 return;
             }
 
-            if (!File.Exists(VoiceAudioEditorPath))
+            OpenInExternalAudioEditor(voicePath);
+        }
+
+        /// <summary>
+        /// 用 SoundCraft 打开一条音频。语音和素材库的音频详情共用这一条路径，
+        /// 不要再各写一份 Process.Start。
+        /// </summary>
+        private void OpenInExternalAudioEditor(string audioPath)
+        {
+            if (string.IsNullOrWhiteSpace(audioPath) || !File.Exists(audioPath))
+            {
+                ShowFloatingTip(InfoBarSeverity.Warning, "没有可编辑的音频", audioPath);
+                return;
+            }
+
+            if (!File.Exists(ExternalAudioEditorPath))
             {
                 ShowFloatingTip(
                     InfoBarSeverity.Error,
                     "找不到音频编辑器",
-                    $"路径：{VoiceAudioEditorPath}{Environment.NewLine}"
-                    + "程序挪了位置的话，改 MainWindow.VoiceTool.cs 里的 VoiceAudioEditorPath 常量。");
+                    $"路径：{ExternalAudioEditorPath}{Environment.NewLine}"
+                    + "程序挪了位置的话，改 MainWindow.VoiceTool.cs 里的 ExternalAudioEditorPath 常量。");
                 return;
             }
 
@@ -3074,23 +3090,23 @@ namespace GalExcleTools
             {
                 Process.Start(new ProcessStartInfo
                 {
-                    FileName = VoiceAudioEditorPath,
+                    FileName = ExternalAudioEditorPath,
                     // UseShellExecute=true 时不能用 ArgumentList，只能自己拼引号；
                     // 路径里常有空格，这一层引号不能省。
-                    Arguments = $"\"{voicePath}\"",
+                    Arguments = $"\"{audioPath}\"",
                     UseShellExecute = true
                 });
 
-                AppendLog(LogKind.Info, $"用外部编辑器打开语音：{Path.GetFileName(voicePath)}");
+                AppendLog(LogKind.Info, $"用外部编辑器打开音频：{Path.GetFileName(audioPath)}");
             }
             catch (Exception error)
             {
                 ShowFloatingTip(
                     InfoBarSeverity.Error,
                     "打开编辑器失败",
-                    VoiceAudioEditorPath,
+                    ExternalAudioEditorPath,
                     error,
-                    $"打开外部音频编辑器失败：{Path.GetFileName(voicePath)}");
+                    $"打开外部音频编辑器失败：{Path.GetFileName(audioPath)}");
             }
         }
 

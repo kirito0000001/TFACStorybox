@@ -1776,6 +1776,17 @@ namespace GalExcleTools
             }
         }
 
+        /// <summary>用外部 SoundCraft 打开当前音频；启动/路径检查复用语音那边的同一套。</summary>
+        private void BgmEditAudioButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_playingMusicPath is null || !File.Exists(_playingMusicPath))
+            {
+                return;
+            }
+
+            OpenInExternalAudioEditor(_playingMusicPath);
+        }
+
         /// <summary>刷新「还原初始文件」这一行的可用状态与文案。</summary>
         private void RefreshBgmRestoreRow(string path)
         {
