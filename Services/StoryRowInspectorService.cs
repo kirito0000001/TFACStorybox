@@ -92,11 +92,15 @@ internal static class StoryRowInspectorService
     /// </summary>
     /// <param name="inheritedTransitionMode">当前句之前生效的转场模式（来自前缀状态表）。</param>
     /// <param name="transitionIndicator">转场函数当前的主代号（代号可改，不传按旧默认 BGLerpMode）。</param>
+    /// <param name="soundEffectChoices">
+    /// 特殊音效候选（下标 + 名称）。给了的话，「播放一次性特殊音效」那一行显示**素材名**而不是下标。
+    /// </param>
     public static StoryFunctionInspector BuildFunctionInspector(
         string functionValue,
         IReadOnlyList<FunctionEntry> registeredFunctions,
         int inheritedTransitionMode,
-        string? transitionIndicator = null)
+        string? transitionIndicator = null,
+        IReadOnlyList<StoryAssetChoice>? soundEffectChoices = null)
     {
         var functionRows = new List<StoryFunctionRow>();
         var hasTransitionFunction = false;
@@ -114,10 +118,26 @@ internal static class StoryRowInspectorService
                 hasTransitionFunction = true;
             }
 
+            // 「播放一次性特殊音效」：右边显示**素材名**，不显示下标（用户 2026-11-25 提的）。
+            var state = owner is null
+                ? "未登记"
+                : StoryFunctionService.DescribeFunctionValue(owner, function);
+            if (owner is not null &&
+                soundEffectChoices is { Count: > 0 } &&
+                StoryFunctionService.IsSoundEffectFunctionTemplate(owner) &&
+                StoryFunctionService.TryParseSoundEffectIndex(function, out var soundEffectIndex, owner.Indicator))
+            {
+                var effect = soundEffectChoices.FirstOrDefault(item => item.Index == soundEffectIndex);
+                if (effect is not null)
+                {
+                    state = effect.Name;
+                }
+            }
+
             functionRows.Add(new StoryFunctionRow(
                 function,
                 owner?.Name ?? function,
-                owner is null ? "未登记" : StoryFunctionService.DescribeFunctionValue(owner, function),
+                state,
                 owner is not null || StoryFunctionService.IsRegisteredFunctionValue(function, registeredFunctions)));
         }
 
@@ -143,13 +163,19 @@ internal static class StoryRowInspectorService
         int section,
         int inheritedTransitionMode,
         bool bgmSuppressed,
-        string? transitionIndicator = null)
+        string? transitionIndicator = null,
+        IReadOnlyList<StoryAssetChoice>? soundEffectChoices = null)
     {
         var backgroundIndex = TextUtility.ParseInt(row.Get("BGindex"));
         var bgmIndex = TextUtility.ParseInt(row.Get("BGM"));
         var sceneIndex = TextUtility.ParseInt(row.Get("Scene"));
         var custom = row.Get("Custom").Trim();
-        var functionInspector = BuildFunctionInspector(custom, registeredFunctions, inheritedTransitionMode, transitionIndicator);
+        var functionInspector = BuildFunctionInspector(
+            custom,
+            registeredFunctions,
+            inheritedTransitionMode,
+            transitionIndicator,
+            soundEffectChoices);
 
         return new StoryRowInspectorSnapshot(
             FormatAssetStatus("当前背景图", backgroundIndex, backgroundChoices),

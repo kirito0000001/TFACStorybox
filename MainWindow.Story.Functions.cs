@@ -75,6 +75,27 @@ namespace GalExcleTools
         /// 判定与文案都在 <see cref="StoryRowInspectorService"/>（号越界 = 无、未登记函数要标、
         /// 转场是"本句先应用"还是"沿用"），这里只负责把结果赋给 ViewModel。
         /// </summary>
+        /// <summary>
+        /// 特殊音效候选（只读展示用）：编号和 <see cref="ChooseStorySoundEffectIndexAsync"/> 完全同一套。
+        /// 检查器里「播放一次性特殊音效」那一行靠它把下标翻译成素材名。
+        /// </summary>
+        private List<StoryAssetChoice> GetStorySoundEffectChoices()
+        {
+            if (_currentStoryAssetLibrary is null)
+            {
+                return [];
+            }
+
+            return AudioAssetService.GetFilePaths(GetSoundEffectFolderPath(_currentStoryAssetLibrary))
+                .Select((path, index) =>
+                {
+                    var (cardTitle, cardSubtitle) = AudioAssetService.BuildCardText(AudioAssetKind.SoundEffect, path);
+                    var name = string.IsNullOrWhiteSpace(cardTitle) ? cardSubtitle : cardTitle;
+                    return new StoryAssetChoice(index, name, AudioPath: path);
+                })
+                .ToList();
+        }
+
         private void UpdateStoryToolbarCurrentInfo()
         {
             if (_storyRows.Count == 0)
@@ -98,7 +119,8 @@ namespace GalExcleTools
                 GetCurrentStorySection(),
                 _storyBackgroundTransitionMode,
                 bgmSuppressed,
-                _storyPersistentState.Semantics.TransitionIndicator);
+                _storyPersistentState.Semantics.TransitionIndicator,
+                GetStorySoundEffectChoices());
 
             // 转场模式是**有状态**的：本句的函数可能把它改掉，后面的句沿用这个值。
             _storyBackgroundTransitionMode = snapshot.TransitionMode;
