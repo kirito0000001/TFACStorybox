@@ -319,6 +319,7 @@ namespace GalExcleTools
             double PeakMaxDbtp,
             double LraWarnLu,
             double LraMaxLu,
+            double MinimumLufs,
             string TargetText)
         {
             /// <summary>
@@ -328,6 +329,16 @@ namespace GalExcleTools
             /// </summary>
             public double Signature => ByLoudness ? TargetLufs : 100d;
         }
+
+        private const double SoundEffectAudibilityFloorLufs = -30d;
+
+        /// <summary>
+        /// 规整时把"低到听不见"的长音效补到的目标。比告警线再高 2 dB：
+        /// 限幅器会吃掉一部分增益，补到 −30 时复测常常还差零点几 dB，仍然亮黄。
+        /// 目标取 −28，复测通常能过 −30 的告警线（2026-11-25 缓慢脚步实测：
+        /// −36.2 → 增益 +8.2 → −29.1 LUFS，峰值仍守在 −4.8 dBTP）。
+        /// </summary>
+        private const double SoundEffectNormalizeLufsTarget = -28d;
 
         private static AudioLevelProfile ProfileFor(
             AudioAssetKind kind,
@@ -349,15 +360,21 @@ namespace GalExcleTools
                 TargetPeakDbtp: -1, PeakBandDbtp: 0,
                 PeakWarnDbtp: -1.3, PeakMaxDbtp: -0.7,
                 LraWarnLu: 7.5, LraMaxLu: 14,
+                MinimumLufs: double.NaN,
                 TargetText: "−12 LUFS")
         };
 
-        /// <summary>按峰值定标的口径：目标 ±3 dB 内绿，超过 max 红，其余黄。</summary>
+        /// <summary>
+        /// 按峰值定标的口径：目标 ±3 dB 内绿，超过 max 红，其余黄。
+        /// 额外带一条"可听度底线"：峰值达标但整体 LUFS 低到听不见时，检查会提示、
+        /// 规整会补足到这条线；它不是目标响度，只是防"数字达标、耳朵听不见"。
+        /// </summary>
         private static AudioLevelProfile BuildPeakProfile(double targetPeakDbtp, double maxPeakDbtp) => new(
             ByLoudness: false, TargetLufs: 0, LufsTolerance: 0,
             TargetPeakDbtp: targetPeakDbtp, PeakBandDbtp: 3.0,
             PeakWarnDbtp: targetPeakDbtp + 1.5, PeakMaxDbtp: maxPeakDbtp,
             LraWarnLu: double.NaN, LraMaxLu: double.NaN,
+            MinimumLufs: SoundEffectAudibilityFloorLufs,
             TargetText: $"峰值 {targetPeakDbtp:0.0} dBTP");
 
         /// <summary>当前这条音频的口径；换曲目时在 LoadBgmDetailAsync 里跟着 _playingAudioKind 更新。</summary>
@@ -424,7 +441,7 @@ namespace GalExcleTools
                 var cached = cachedEntry;
                 if (cached is not null)
                 {
-                    FillBgmLoudness(cached.IntegratedLufs, cached.TruePeakDb, cached.LoudnessRangeLu);
+                    FillBgmLoudness(cached.IntegratedLufs, cached.TruePeakDb, cached.LoudnessRangeLu, cached.DurationSeconds);
                     BgmCheckButton.Label = BgmCheckRowLabel();
                     BgmCheckButton.Value = $"已检查 {cached.CheckedAt:MM-dd}";
                     BgmNormalizeButton.Label = "规整这一条";
@@ -478,13 +495,13 @@ namespace GalExcleTools
         /// · 响度范围：> 10 LU＝红；> 8 LU＝黄。
         /// 只有响度这一列会整列变绿，另两列刻意不染绿（和语音那边一致的取舍）。
         /// </summary>
-        private void FillBgmLoudness(double lufs, double peak, double lra)
+        private void FillBgmLoudness(double lufs, double peak, double lra, double durationSeconds)
         {
             // 短音效的积分响度与 LRA 会被门控吃掉（NaN）—— 显示 "—"，不当成错误。
             BgmInfoLufs.Value = double.IsNaN(lufs) ? "—" : $"{lufs:0.0} LUFS";
             BgmInfoPeak.Value = double.IsNaN(peak) ? "—" : $"{peak:0.0} dBTP";
             BgmInfoLra.Value = double.IsNaN(lra) ? "—" : $"{lra:0.0} LU";
-            SetBgmText(BgmVerdictText, BuildBgmVerdict(lufs, peak));
+            SetBgmText(BgmVerdictText, BuildBgmVerdict(lufs, peak, durationSeconds));
 
             var success = Application.Current.Resources["SystemFillColorSuccessBrush"] as Brush;
             var critical = Application.Current.Resources["SystemFillColorCriticalBrush"] as Brush;
@@ -492,12 +509,16 @@ namespace GalExcleTools
             var normal = Application.Current.Resources["TextFillColorPrimaryBrush"] as Brush;
 
             var profile = _audioLevelProfile;
+            var belowAudibilityFloor = !double.IsNaN(profile.MinimumLufs) &&
+                                       durationSeconds >= 1d &&
+                                       lufs < profile.MinimumLufs;
 
             // 响度：只有"按响度定标"的类型才判定。音效/环境音的 LUFS 只作参考 ——
-            // 短音效被门控吃掉，染成红色只会误导。
+            // 短音效被门控吃掉，染成红色只会误导。但长音效（>=1 秒）低到可听度底线以下时
+            // 标黄：峰值达标不代表耳朵听得见（2026-11-25 缓慢脚步 −36.2 LUFS 就是这种）。
             var delta = lufs - profile.TargetLufs;
             BgmInfoLufs.ValueForeground = !profile.ByLoudness
-                ? normal
+                ? belowAudibilityFloor ? caution : normal
                 : Math.Abs(delta) <= profile.LufsTolerance
                     ? success
                     : delta > 0
@@ -580,7 +601,7 @@ namespace GalExcleTools
                 UpdateGlobalProgress("更新记录", 97, Path.GetFileName(path));
                 SaveBgmLoudnessCache(path, info, measurement);
 
-                FillBgmLoudness(measurement.IntegratedLufs, measurement.TruePeakDb, measurement.LoudnessRangeLu);
+                FillBgmLoudness(measurement.IntegratedLufs, measurement.TruePeakDb, measurement.LoudnessRangeLu, info.Duration.TotalSeconds);
                 BgmCheckButton.Label = BgmCheckRowLabel();
                 BgmCheckButton.Value = $"已检查 {DateTime.Now:MM-dd}";
                 BgmNormalizeButton.Label = "规整这一条";
@@ -712,19 +733,27 @@ namespace GalExcleTools
             _ => channels.ToString(),
         };
 
-        private string BuildBgmVerdict(double lufs, double peak)
+        private string BuildBgmVerdict(double lufs, double peak, double durationSeconds)
         {
             var profile = _audioLevelProfile;
 
-            // 音效 / 环境音：只看峰值。
+            // 音效 / 环境音：只看峰值；但长音效额外看一条可听度底线。
             if (!profile.ByLoudness)
             {
                 var peakDelta = peak - profile.TargetPeakDbtp;
-                return Math.Abs(peakDelta) <= profile.PeakBandDbtp
+                var peakVerdict = Math.Abs(peakDelta) <= profile.PeakBandDbtp
                     ? $"峰值达标（目标 {profile.TargetPeakDbtp:0.0} dBTP）"
                     : peakDelta > 0
                         ? $"偏响 {peakDelta:0.0} dB，建议规整"
                         : $"偏轻 {-peakDelta:0.0} dB，建议规整";
+                if (!double.IsNaN(profile.MinimumLufs) &&
+                    durationSeconds >= 1d &&
+                    lufs < profile.MinimumLufs)
+                {
+                    peakVerdict += $"；整体响度偏低（{lufs:0.0} LUFS，低于 {profile.MinimumLufs:0}），建议补响度";
+                }
+
+                return peakVerdict;
             }
 
             var verdicts = new List<string>();
@@ -962,6 +991,22 @@ namespace GalExcleTools
                 var gain = _audioLevelProfile.ByLoudness
                     ? _audioLevelProfile.TargetLufs - measurement.IntegratedLufs
                     : _audioLevelProfile.TargetPeakDbtp - measurement.TruePeakDb;
+
+                // 峰值达标但整体低到听不见时，只按峰值算增益会变成"再压一点"，越规整越轻。
+                // 长音效（>=1 秒）低于可听度底线时，至少补到这条底线；峰值仍由限幅器守住。
+                var audibilityFloorApplied = false;
+                if (!_audioLevelProfile.ByLoudness &&
+                    info.Duration.TotalSeconds >= 1d &&
+                    !double.IsNaN(_audioLevelProfile.MinimumLufs) &&
+                    measurement.IntegratedLufs < _audioLevelProfile.MinimumLufs)
+                {
+                    var floorGain = SoundEffectNormalizeLufsTarget - measurement.IntegratedLufs;
+                    if (floorGain > gain)
+                    {
+                        gain = floorGain;
+                        audibilityFloorApplied = true;
+                    }
+                }
                 // 位深跟着源走：16 bit 源不往上补，24/32 位源不降成 16。
                 var codec = info.BitDepth > 16 ? "pcm_s24le" : "pcm_s16le";
 
@@ -1021,7 +1066,9 @@ namespace GalExcleTools
                 AppendLog(LogKind.Info,
                     $"BGM 规整：{Path.GetFileName(path)} "
                     + $"{measurement.IntegratedLufs:0.0} LUFS / {measurement.TruePeakDb:0.0} dBTP → "
-                    + $"目标 {_audioLevelProfile.TargetText}（增益 {gain:+0.0;-0.0} dB）");
+                    + $"目标 {_audioLevelProfile.TargetText}（增益 {gain:+0.0;-0.0} dB"
+                    + (audibilityFloorApplied ? $"，补可听度至 {SoundEffectNormalizeLufsTarget:0} LUFS" : string.Empty)
+                    + "）");
 
                 UpdateGlobalProgress("复测规整结果", 90, Path.GetFileName(path));
                 // 写回后必须复量：旧数字对应的已经不是这个文件了，缓存也要跟着刷新。
@@ -1038,7 +1085,7 @@ namespace GalExcleTools
                 {
                     UpdateGlobalProgress("更新记录", 99, Path.GetFileName(path));
                     SaveBgmLoudnessCache(path, afterInfo, after, normalized: true);
-                    FillBgmLoudness(after.IntegratedLufs, after.TruePeakDb, after.LoudnessRangeLu);
+                    FillBgmLoudness(after.IntegratedLufs, after.TruePeakDb, after.LoudnessRangeLu, afterInfo.Duration.TotalSeconds);
                     FillBgmTechnicalInfo(afterInfo);
                     BgmCheckButton.Label = BgmCheckRowLabel();
                     BgmCheckButton.Value = $"已检查 {DateTime.Now:MM-dd}";
@@ -1372,7 +1419,7 @@ namespace GalExcleTools
             var cached = FindCachedBgmLoudness(_playingMusicPath);
             if (cached is not null)
             {
-                FillBgmLoudness(cached.IntegratedLufs, cached.TruePeakDb, cached.LoudnessRangeLu);
+                FillBgmLoudness(cached.IntegratedLufs, cached.TruePeakDb, cached.LoudnessRangeLu, cached.DurationSeconds);
             }
 
             BgmNormalizeButton.Value = cached?.NormalizedAt is { } normalizedAt

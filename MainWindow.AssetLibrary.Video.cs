@@ -1242,7 +1242,7 @@ public sealed partial class MainWindow
         VideoAudioLufs.Value = double.IsNaN(lufs) ? "—" : $"{lufs:0.0} LUFS";
         VideoAudioPeak.Value = double.IsNaN(peak) ? "—" : $"{peak:0.0} dBTP";
         VideoAudioLra.Value = double.IsNaN(lra) ? "—" : $"{lra:0.0} LU";
-        SetBgmText(VideoAudioStatusText, BuildBgmVerdict(lufs, peak));
+        SetBgmText(VideoAudioStatusText, BuildBgmVerdict(lufs, peak, 0d));
 
         var success = Application.Current.Resources["SystemFillColorSuccessBrush"] as Brush;
         var critical = Application.Current.Resources["SystemFillColorCriticalBrush"] as Brush;
