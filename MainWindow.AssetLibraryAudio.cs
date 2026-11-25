@@ -320,6 +320,7 @@ namespace GalExcleTools
             double LraWarnLu,
             double LraMaxLu,
             double MinimumLufs,
+            double NormalizeLufs,
             string TargetText)
         {
             /// <summary>
@@ -340,41 +341,65 @@ namespace GalExcleTools
         /// </summary>
         private const double SoundEffectNormalizeLufsTarget = -28d;
 
+        /// <summary>
+        /// 音效的"可听度底线"按种类区分：峰值目标不同，能接受的 LUFS 也不同。
+        /// 这不是把音效统一到同一个响度，只是防止"峰值达标、整体却轻得听不见"。
+        /// 返回：告警线、规整补足目标（通常比告警线高 2 dB，给限幅器留损耗）。
+        /// </summary>
+        private static (double WarnLufs, double NormalizeLufs) SoundEffectLoudnessFloor(
+            SoundEffectCategory category) => category switch
+        {
+            SoundEffectCategory.Impact => (-20d, -18d),
+            SoundEffectCategory.Crowd => (-26d, -24d),
+            SoundEffectCategory.Movement => (-28d, -26d),
+            _ => (-30d, -28d)
+        };
+
         private static AudioLevelProfile ProfileFor(
             AudioAssetKind kind,
-            SoundEffectCategory soundCategory = SoundEffectCategory.Normal) => kind switch
+            SoundEffectCategory soundCategory = SoundEffectCategory.Normal)
         {
-            // 音效：按"声音种类"取目标峰值；±3 dB 内绿，超 0 dBTP 红（参考 P90 就在 0）。
-            AudioAssetKind.SoundEffect => BuildPeakProfile(
-                SoundEffectCategoryInfo.TargetPeakDbtp(soundCategory), -0.2),
+            if (kind == AudioAssetKind.SoundEffect)
+            {
+                var floors = SoundEffectLoudnessFloor(soundCategory);
+                return BuildPeakProfile(
+                    SoundEffectCategoryInfo.TargetPeakDbtp(soundCategory),
+                    -0.2,
+                    floors.WarnLufs,
+                    floors.NormalizeLufs);
+            }
 
-            // 环境音：按参考作品「>3 秒的长循环」那一档反推（人群底噪、雨、环境循环，118 条中位 −5.3）。
-            //
-            // ⚠️ 别把它"简化"成普通音效的 −6.0：长时循环是持续叠能量的，
-            // 同样峰值听起来更响，所以留了 0.7 dB 的差。这 0.7 dB 也是将来
-            // "底噪再轻一点"唯一能动的旋钮（2026-11-09 用户确认保留这个区分）。
-            AudioAssetKind.Ambient => BuildPeakProfile(-5.3, -0.7),
+            if (kind == AudioAssetKind.Ambient)
+            {
+                return BuildPeakProfile(-5.3, -0.7, SoundEffectAudibilityFloorLufs, SoundEffectNormalizeLufsTarget);
+            }
 
-            _ => new AudioLevelProfile(
+            return new AudioLevelProfile(
                 ByLoudness: true, TargetLufs: -12, LufsTolerance: 2,
                 TargetPeakDbtp: -1, PeakBandDbtp: 0,
                 PeakWarnDbtp: -1.3, PeakMaxDbtp: -0.7,
                 LraWarnLu: 7.5, LraMaxLu: 14,
                 MinimumLufs: double.NaN,
-                TargetText: "−12 LUFS")
-        };
+                NormalizeLufs: double.NaN,
+                TargetText: "−12 LUFS");
+        }
 
         /// <summary>
         /// 按峰值定标的口径：目标 ±3 dB 内绿，超过 max 红，其余黄。
         /// 额外带一条"可听度底线"：峰值达标但整体 LUFS 低到听不见时，检查会提示、
         /// 规整会补足到这条线；它不是目标响度，只是防"数字达标、耳朵听不见"。
         /// </summary>
-        private static AudioLevelProfile BuildPeakProfile(double targetPeakDbtp, double maxPeakDbtp) => new(
+        private static AudioLevelProfile BuildPeakProfile(
+            double targetPeakDbtp,
+            double maxPeakDbtp,
+            double minimumLufs,
+            double normalizeLufs) => new(
             ByLoudness: false, TargetLufs: 0, LufsTolerance: 0,
             TargetPeakDbtp: targetPeakDbtp, PeakBandDbtp: 3.0,
             PeakWarnDbtp: targetPeakDbtp + 1.5, PeakMaxDbtp: maxPeakDbtp,
             LraWarnLu: double.NaN, LraMaxLu: double.NaN,
-            MinimumLufs: SoundEffectAudibilityFloorLufs,
+            MinimumLufs: minimumLufs,
+            NormalizeLufs: normalizeLufs,
             TargetText: $"峰值 {targetPeakDbtp:0.0} dBTP");
 
         /// <summary>当前这条音频的口径；换曲目时在 LoadBgmDetailAsync 里跟着 _playingAudioKind 更新。</summary>
@@ -995,12 +1020,13 @@ namespace GalExcleTools
                 // 峰值达标但整体低到听不见时，只按峰值算增益会变成"再压一点"，越规整越轻。
                 // 长音效（>=1 秒）低于可听度底线时，至少补到这条底线；峰值仍由限幅器守住。
                 var audibilityFloorApplied = false;
+                var normalizeLufsFloor = _audioLevelProfile.NormalizeLufs;
                 if (!_audioLevelProfile.ByLoudness &&
                     info.Duration.TotalSeconds >= 1d &&
-                    !double.IsNaN(_audioLevelProfile.MinimumLufs) &&
+                    !double.IsNaN(normalizeLufsFloor) &&
                     measurement.IntegratedLufs < _audioLevelProfile.MinimumLufs)
                 {
-                    var floorGain = SoundEffectNormalizeLufsTarget - measurement.IntegratedLufs;
+                    var floorGain = normalizeLufsFloor - measurement.IntegratedLufs;
                     if (floorGain > gain)
                     {
                         gain = floorGain;
@@ -1067,7 +1093,7 @@ namespace GalExcleTools
                     $"BGM 规整：{Path.GetFileName(path)} "
                     + $"{measurement.IntegratedLufs:0.0} LUFS / {measurement.TruePeakDb:0.0} dBTP → "
                     + $"目标 {_audioLevelProfile.TargetText}（增益 {gain:+0.0;-0.0} dB"
-                    + (audibilityFloorApplied ? $"，补可听度至 {SoundEffectNormalizeLufsTarget:0} LUFS" : string.Empty)
+                    + (audibilityFloorApplied ? $"，补可听度至 {normalizeLufsFloor:0} LUFS" : string.Empty)
                     + "）");
 
                 UpdateGlobalProgress("复测规整结果", 90, Path.GetFileName(path));
