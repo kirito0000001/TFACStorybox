@@ -1730,7 +1730,21 @@ namespace GalExcleTools
                 RequestDelayedRefresh();
                 AppendLog(LogKind.User, $"音频后处理（{preset.Label}）：{Path.GetFileName(path)}");
                 CompleteGlobalProgress("后处理完成", Path.GetFileName(path));
-                await LoadBgmDetailAsync(path);
+
+                // 和 BGM 重命名成功后同一条：重开详情页，把底层卡片区重新藏回去。
+                // 只调 LoadBgmDetailAsync 的话，RefreshCurrentAssetCategoryAsync 刚
+                // SetCardsVisible(true) 的音频网格会盖到详情页上（2026-11-25 用户报的界面重叠）。
+                var kind = _playingAudioKind;
+                _suppressAssetLayerPush = true;
+                try
+                {
+                    await ShowBgmDetailPageAsync(path, kind);
+                }
+                finally
+                {
+                    _suppressAssetLayerPush = false;
+                }
+
                 SetBgmText(BgmStatusText, $"已添加{preset.Label}；内容变了，建议重新检查响度。");
             }
             catch (Exception error)
