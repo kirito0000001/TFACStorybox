@@ -83,6 +83,8 @@ namespace GalExcleTools
 
         private async Task PlayCurrentStoryBgmFromUiAsync()
         {
+            // BGM 开始/停止的取值可能被改名（代号可改），先刷新语义取值再判。
+            RefreshStoryFunctionSemantics();
             if (IsCurrentStoryFunction(StoryBgmStopValue))
             {
                 _storyBgmPlaybackSuppressed = true;
@@ -259,6 +261,7 @@ namespace GalExcleTools
         /// </summary>
         private void UpdateStoryFunctionInspector(string functionValue)
         {
+            RefreshStoryFunctionSemantics();
             var inspector = StoryRowInspectorService.BuildFunctionInspector(
                 functionValue,
                 GetStoryFunctions(),
