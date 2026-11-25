@@ -1574,6 +1574,57 @@ namespace GalExcleTools
         /// 写入前走和规整同一条备份链，所以「还原初始文件」仍然能撤销。
         /// 处理后文件内容变了，响度缓存必须删掉，否则旧的 LUFS/峰值会挂在新文件上。
         /// </summary>
+        private sealed record AudioEchoPreset(string Label, string Summary, string Filter);
+
+        /// <summary>
+        /// 后处理里的回声预设。全部是 ffmpeg <c>aecho</c> 的不同延迟/衰减组合：
+        /// 近场、小房间、大厅、隧道；限幅器在应用时按当前音频口径追加。
+        /// </summary>
+        private static readonly IReadOnlyList<AudioEchoPreset> AudioEchoPresets =
+        [
+            new("近场反射", "24 ms，很紧的墙面反射，适合脚步、布料。", "aecho=0.85:0.9:24:0.22"),
+            new("房间回声", "60 ms，普通小房间，最通用。", "aecho=0.8:0.88:60:0.35"),
+            new("大厅回声", "160 / 320 ms 两次反射，适合大厅、空旷场景。", "aecho=0.8:0.88:160|320:0.38|0.2"),
+            new("隧道回声", "90 / 180 / 360 ms 多次拖尾，适合隧道、走廊。", "aecho=0.8:0.9:90|180|360:0.4|0.25|0.12")
+        ];
+
+        private async Task<AudioEchoPreset?> PickAudioEchoPresetAsync()
+        {
+            var names = AudioEchoPresets.Select(preset => preset.Label).ToList();
+            var combo = new ComboBox
+            {
+                ItemsSource = names,
+                SelectedIndex = 1,
+                HorizontalAlignment = HorizontalAlignment.Stretch
+            };
+            var hintText = new TextBlock
+            {
+                Text = AudioEchoPresets[1].Summary,
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 12,
+                Opacity = 0.72
+            };
+            combo.SelectionChanged += (_, _) =>
+            {
+                if (combo.SelectedIndex >= 0 && combo.SelectedIndex < AudioEchoPresets.Count)
+                {
+                    hintText.Text = AudioEchoPresets[combo.SelectedIndex].Summary;
+                }
+            };
+
+            var applied = await ToolboxDialog.ShowAsync(
+                RootGrid.XamlRoot,
+                "添加回声",
+                ToolboxDialog.BuildForm(
+                    ToolboxDialog.BuildField("回声预设", combo),
+                    hintText),
+                "应用",
+                "取消");
+            return applied && combo.SelectedIndex >= 0 && combo.SelectedIndex < AudioEchoPresets.Count
+                ? AudioEchoPresets[combo.SelectedIndex]
+                : null;
+        }
+
         private async void BgmEchoButton_Click(object sender, RoutedEventArgs e)
         {
             if (_playingMusicPath is null || !File.Exists(_playingMusicPath))
@@ -1581,9 +1632,15 @@ namespace GalExcleTools
                 return;
             }
 
+            var preset = await PickAudioEchoPresetAsync();
+            if (preset is null)
+            {
+                return;
+            }
+
             var path = _playingMusicPath;
             var tempFolder = Path.Combine(Path.GetTempPath(), "GalExcleTools", "AudioPostProcess", Guid.NewGuid().ToString("N"));
-            SetBgmBusy(true, "正在添加回声…");
+            SetBgmBusy(true, $"正在添加{preset.Label}…");
             ShowGlobalProgress("音频后处理", Path.GetFileName(path));
             UpdateGlobalProgress("读取文件信息", 0, Path.GetFileName(path));
             var progressToken = _globalProgressCancellation?.Token ?? CancellationToken.None;
@@ -1599,7 +1656,8 @@ namespace GalExcleTools
                     ? 0.89
                     : Math.Clamp(
                         Math.Pow(10, (_audioLevelProfile.TargetPeakDbtp + 0.1) / 20d), 0.2, 0.999);
-                var filter = "aecho=0.8:0.88:60:0.35,alimiter=limit="
+                var filter = preset.Filter
+                    + ",alimiter=limit="
                     + limiterLimit.ToString("0.000", CultureInfo.InvariantCulture)
                     + ":attack=5:release=50:level=false";
 
@@ -1648,10 +1706,10 @@ namespace GalExcleTools
                 TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
                 RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
                 RequestDelayedRefresh();
-                AppendLog(LogKind.User, $"音频后处理（房间回声）：{Path.GetFileName(path)}");
+                AppendLog(LogKind.User, $"音频后处理（{preset.Label}）：{Path.GetFileName(path)}");
                 CompleteGlobalProgress("后处理完成", Path.GetFileName(path));
                 await LoadBgmDetailAsync(path);
-                SetBgmText(BgmStatusText, "已添加房间回声；内容变了，建议重新检查响度。");
+                SetBgmText(BgmStatusText, $"已添加{preset.Label}；内容变了，建议重新检查响度。");
             }
             catch (Exception error)
             {

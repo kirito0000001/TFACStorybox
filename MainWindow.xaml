@@ -1290,9 +1290,9 @@
                                             <controls:SettingRowButton
                                                 x:Name="BgmEchoButton"
                                                 Label="添加回声"
-                                                Value="房间回声"
+                                                Value="选择预设…"
                                                 Click="BgmEchoButton_Click"
-                                                ToolTipService.ToolTip="FFmpeg 房间回声预设：短延迟 + 衰减 + 限幅。写入前会备份初始文件，可用「还原初始文件」撤销。" />
+                                                ToolTipService.ToolTip="弹窗选择近场反射 / 房间回声 / 大厅回声 / 隧道回声。写入前备份初始文件，可用「还原初始文件」撤销。" />
                                         </StackPanel>
                                     </Border>
 
