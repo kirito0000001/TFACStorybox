@@ -485,12 +485,18 @@ namespace GalExcleTools
             };
         }
 
+        /// <summary>
+        /// 剧情编辑器用的函数表：**顺序就是素材库「函数」里调好的那个顺序**（<c>Order</c> 1..N）。
+        ///
+        /// 这里原来还过一遍"按使用频率重排"（BGM 永远第一、然后特效…），结果是：
+        /// 用户在素材库里把 播放音效 拖到第一张卡，剧情编辑器「填写函数」的列表仍然把 BGM 顶在最前
+        ///（用户 2026-11-25 报的）。排序权只该有一处 —— 素材库那边，这里原样用。
+        /// </summary>
         private List<FunctionEntry> GetStoryFunctions()
         {
             return _currentStoryAssetLibrary is null
                 ? []
-                : StoryFunctionService.OrderByUsageFrequency(
-                    StoryFunctionService.ReadFunctions(_currentStoryAssetLibrary, _jsonOptions));
+                : StoryFunctionService.ReadFunctions(_currentStoryAssetLibrary, _jsonOptions);
         }
 
         private async Task<string?> BuildStoryFunctionValueAsync(FunctionEntry function)
