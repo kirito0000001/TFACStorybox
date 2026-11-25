@@ -841,6 +841,102 @@ public sealed partial class MainWindow
 
     private readonly List<AssetLibraryLayerEntry> _assetLayerStack = [];
 
+    // 切到别的模块（项目/设置/同步）再切回素材库时，恢复上次的库 + 层 + 卡片滚动位置。
+    // 和返回栈共用同一份 AssetLibraryLayerEntry，不另造导航状态。
+    private AssetLibraryInfo? _rememberedAssetLibrary;
+    private List<AssetLibraryLayerEntry> _rememberedAssetLayerStack = [];
+    private string? _rememberedAssetCategoryKey;
+    private double _rememberedAssetScrollOffset;
+
+    private void RememberAssetLibrarySession()
+    {
+        if (_currentAssetLibrary is null ||
+            AssetLibraryDetailPage.Visibility != Visibility.Visible ||
+            _assetLayerStack.Count == 0)
+        {
+            return;
+        }
+
+        _rememberedAssetLibrary = _currentAssetLibrary;
+        _rememberedAssetLayerStack = _assetLayerStack.ToList();
+        _rememberedAssetCategoryKey = _currentAssetCategoryKey;
+        _rememberedAssetScrollOffset = AssetBrowserHost?.VerticalScrollOffset ?? 0;
+    }
+
+    private void ClearRememberedAssetLibrarySession()
+    {
+        _rememberedAssetLibrary = null;
+        _rememberedAssetLayerStack = [];
+        _rememberedAssetCategoryKey = null;
+        _rememberedAssetScrollOffset = 0;
+    }
+
+    /// <summary>
+    /// 切回素材库模块时，恢复上次的库、返回栈和滚动位置。
+    /// 只回放栈顶一层，不重新走一遍分类首页。
+    /// </summary>
+    private async Task<bool> RestoreRememberedAssetLibraryAsync()
+    {
+        if (_rememberedAssetLibrary is null || _rememberedAssetLayerStack.Count == 0)
+        {
+            return false;
+        }
+
+        var rememberedLibrary = _rememberedAssetLibrary;
+        var library = _projectWorkspaceService.GetAssetLibraries(_projectRootPath)
+            .FirstOrDefault(item => PathsEqual(item.Path, rememberedLibrary.Path));
+        if (library is null && Directory.Exists(rememberedLibrary.Path))
+        {
+            library = rememberedLibrary;
+        }
+
+        if (library is null)
+        {
+            ClearRememberedAssetLibrarySession();
+            return false;
+        }
+
+        var stack = _rememberedAssetLayerStack.ToList();
+        var categoryKey = _rememberedAssetCategoryKey;
+        var scrollOffset = _rememberedAssetScrollOffset;
+        ClearRememberedAssetLibrarySession();
+
+        try
+        {
+            // 复用正常打开路径做目录/默认素材/页面可见性，但不铺分类首页、不跑规范化。
+            ShowAssetLibraryDetailPage(library, restoreSession: true);
+            _assetLayerStack.Clear();
+            _assetLayerStack.AddRange(stack);
+            _currentAssetCategoryKey = categoryKey;
+
+            _suppressAssetLayerPush = true;
+            try
+            {
+                await ReplayAssetLayerAsync(_assetLayerStack[^1]);
+            }
+            finally
+            {
+                _suppressAssetLayerPush = false;
+            }
+
+            _isAssetCategoryLayerOpen = _assetLayerStack[^1].Kind == AssetLibraryLayerKind.Categories;
+            if (_assetLayerStack[^1].Kind == AssetLibraryLayerKind.CategoryItems && scrollOffset > 0)
+            {
+                AssetBrowserHost?.RestoreScrollOffset(scrollOffset);
+            }
+
+            AppendLog(LogKind.User, $"已恢复素材库上次位置：{library.Name}（{_assetLayerStack[^1].Kind}）");
+            return true;
+        }
+        catch (Exception error)
+        {
+            ToolboxLog.Warn("恢复素材库上次位置失败，退回库列表。", error);
+            ClearRememberedAssetLibrarySession();
+            ShowAssetLibraryPage();
+            return false;
+        }
+    }
+
     /// <summary>回放上一层时置 true：此时不再压栈、也不再播"前进"动画。</summary>
     private bool _suppressAssetLayerPush;
 

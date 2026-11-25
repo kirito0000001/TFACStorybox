@@ -65,6 +65,18 @@ public sealed partial class AssetBrowser : UserControl
         FindDescendant<ScrollViewer>(CardGrid)?.ChangeView(null, 0, null, true);
     }
 
+    /// <summary>当前纵向滚动位置；切模块再回来时由窗口保存/恢复。</summary>
+    public double VerticalScrollOffset => GetVerticalScrollOffset();
+
+    /// <summary>恢复纵向滚动位置；和 SetCards 内部一样等一帧布局后再落。</summary>
+    public void RestoreScrollOffset(double offset)
+    {
+        if (offset > 0)
+        {
+            RestoreVerticalScrollOffset(offset);
+        }
+    }
+
     private double GetVerticalScrollOffset()
     {
         // 网格藏起来时（查看器/角色详情盖着）不取偏移：那时的位置没有意义，

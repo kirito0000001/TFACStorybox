@@ -417,6 +417,12 @@ namespace GalExcleTools
                 _applicationViewModel.SelectedModule = module.Key;
             }
 
+            // 离开素材库模块前记住库/层/滚动位置；项目、设置、同步都用同一份。
+            if (!_isChangingShellSelectionInternally && module?.Key != ToolboxModuleKey.AssetLibrary)
+            {
+                RememberAssetLibrarySession();
+            }
+
             if (module?.Key == ToolboxModuleKey.Settings)
             {
                 await PrepareWorkbenchSessionForModuleChangeAsync();
@@ -430,11 +436,22 @@ namespace GalExcleTools
 
             if (module?.Key == ToolboxModuleKey.AssetLibrary)
             {
+                if (_isChangingShellSelectionInternally)
+                {
+                    return;
+                }
+
                 await PrepareWorkbenchSessionForModuleChangeAsync();
                 if (navigationRequestId != _shellNavigationRequestId)
                 {
                     return;
                 }
+
+                if (await RestoreRememberedAssetLibraryAsync())
+                {
+                    return;
+                }
+
                 ShowAssetLibraryPage();
                 return;
             }

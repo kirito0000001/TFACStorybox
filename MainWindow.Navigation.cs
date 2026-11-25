@@ -95,6 +95,7 @@ namespace GalExcleTools
         {
             // 离开素材库：上一轮没落地的"移动素材"不能带出去。
             CancelMoveBackgroundImage();
+            ClearRememberedAssetLibrarySession();
             ResetCreateAssetLibraryForm();
             _currentAssetLibrary = null;
             WorkbenchPage.Visibility = Visibility.Collapsed;
@@ -117,22 +118,33 @@ namespace GalExcleTools
             PlayPageEntrance(AssetLibraryPage);
         }
 
-        private void ShowAssetLibraryDetailPage(AssetLibraryInfo assetLibrary)
+        private void ShowAssetLibraryDetailPage(AssetLibraryInfo assetLibrary, bool restoreSession = false)
         {
             var openWatch = Stopwatch.StartNew();
             var cancellationToken = ResetAssetLibraryLoadCancellation();
             _currentAssetLibrary = assetLibrary;
+            if (!restoreSession)
+            {
+                // 正常从库列表进入 = 开一个新会话，旧的上次浏览位置作废。
+                ClearRememberedAssetLibrarySession();
+            }
+
             var prepareMilliseconds = openWatch.ElapsedMilliseconds;
             EnsureAssetLibraryCategoryFolders(assetLibrary.Path);
             // 默认素材（黑白透明三张背景 + BGM/环境音的 SoundAir）缺了就在这里补齐。
             // 幂等：已有就一个字节都不动，所以每次打开都调也没关系。
             DefaultAssetService.EnsureDefaults(assetLibrary);
             var defaultsMilliseconds = openWatch.ElapsedMilliseconds - prepareMilliseconds;
-            // 新骨架：打开素材库 = 在**唯一那个浏览器**里铺分类文件夹卡。
-            // ⚠️ 必须放在这条打开路径上（不是背景图那条懒加载）：后者挂在一个被折叠、
-            // 永不展开的 Expander 上，填充根本不会跑（2026-10-17 页面空掉就是这个）。
-            FillAssetBrowserWithCategories(assetLibrary);
-            var categoriesMilliseconds = openWatch.ElapsedMilliseconds - prepareMilliseconds - defaultsMilliseconds;
+            var categoriesMilliseconds = 0L;
+            if (!restoreSession)
+            {
+                // 新骨架：打开素材库 = 在**唯一那个浏览器**里铺分类文件夹卡。
+                // ⚠️ 必须放在这条打开路径上（不是背景图那条懒加载）：后者挂在一个被折叠、
+                // 永不展开的 Expander 上，填充根本不会跑（2026-10-17 页面空掉就是这个）。
+                FillAssetBrowserWithCategories(assetLibrary);
+                categoriesMilliseconds = openWatch.ElapsedMilliseconds - prepareMilliseconds - defaultsMilliseconds;
+            }
+
             WorkbenchPage.Visibility = Visibility.Collapsed;
             ProjectDetailPage.Visibility = Visibility.Collapsed;
             StoryEditorPage.Visibility = Visibility.Collapsed;
@@ -159,16 +171,19 @@ namespace GalExcleTools
             // 打开素材库时不再刷新旧角色网格（同上）。
             // 打开素材库时不再刷新旧滤镜网格（浏览器由分类卡点击时填充）。
             ApplyAssetLibraryMetadataToUi(assetLibrary);
-            // 占用统计不在打开页面时跑：Flyout 打开时才后台递归统计（见 AssetLibraryMetadataFlyout_Opened）。
-            // 打开素材库时跑一次规范化 + 位置索引同步（背景图 + 音频三类）。
-            // 2026-11-24 接回：2026-10-17 迁移时这条链被搬进 RefreshAssetLibraryDetailSections，
-            // 但它唯一的调用点在延迟刷新计时器里，而那个开关全项目没人打开过 —— 等于规范化断了。
-            // 只在真的需要重排时才会弹索引同步进度框（映射为空不弹），稳定目录上是一次空跑。
-            RefreshAssetLibraryDetailSections(assetLibrary);
-            PlayPageEntrance(AssetLibraryDetailPage);
-            AppendLog(
-                LogKind.Info,
-                $"[性能] 打开素材库页：{openWatch.ElapsedMilliseconds} ms（准备 {prepareMilliseconds} / 默认素材 {defaultsMilliseconds} / 分类卡 {categoriesMilliseconds}）");
+            if (!restoreSession)
+            {
+                // 占用统计不在打开页面时跑：Flyout 打开时才后台递归统计（见 AssetLibraryMetadataFlyout_Opened）。
+                // 打开素材库时跑一次规范化 + 位置索引同步（背景图 + 音频三类）。
+                // 2026-11-24 接回：2026-10-17 迁移时这条链被搬进 RefreshAssetLibraryDetailSections，
+                // 但它唯一的调用点在延迟刷新计时器里，而那个开关全项目没人打开过 —— 等于规范化断了。
+                // 只在真的需要重排时才会弹索引同步进度框（映射为空不弹），稳定目录上是一次空跑。
+                RefreshAssetLibraryDetailSections(assetLibrary);
+                PlayPageEntrance(AssetLibraryDetailPage);
+                AppendLog(
+                    LogKind.Info,
+                    $"[性能] 打开素材库页：{openWatch.ElapsedMilliseconds} ms（准备 {prepareMilliseconds} / 默认素材 {defaultsMilliseconds} / 分类卡 {categoriesMilliseconds}）");
+            }
         }
 
         private void ShowCreateProjectPage()
