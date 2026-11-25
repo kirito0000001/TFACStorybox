@@ -139,6 +139,15 @@ namespace GalExcleTools
             await ShowAssetIndexSyncResultDialogAsync(result);
             return result;
         }
+
+        /// <summary>
+        /// 索引同步改写过剧情文件之后：当前打开的章节如果在其中，就整章重载 + 重建前缀状态。
+        ///
+        /// 【为什么是"整章重载"而不是只改内存里的那几行】同步是在磁盘上的 <c>story.document.json</c>
+        /// 里改的（<c>StoryAssetIndexSyncService</c> 走仓储读写），编辑器手里的文档副本已经过期；
+        /// 只改内存会和磁盘打架，下次保存还会把旧下标写回去。
+        /// </summary>
+        private void RefreshOpenStoryRowsAfterIndexSync(IReadOnlyList<string> changedCsvPaths)
         {
             if (_currentStoryChapter is null || changedCsvPaths.Count == 0)
             {
