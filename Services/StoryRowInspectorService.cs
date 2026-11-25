@@ -28,6 +28,8 @@ internal sealed record StoryRowInspectorSnapshot(
     bool HasChoices,
     IReadOnlyList<StoryFunctionRow> FunctionRows,
     IReadOnlyList<StoryBranchInspectorItem> BranchItems,
+    /// <summary>这一句触发的选项（「选项」那一组；没有选项时是空表）。</summary>
+    IReadOnlyList<StoryChoiceInspectorItem> ChoiceItems,
     string TransitionText,
     bool HasTransitionFunction,
     int TransitionMode,
@@ -209,6 +211,7 @@ internal static class StoryRowInspectorService
             choiceValues.Count > 0,
             functionInspector.FunctionRows,
             StoryBranchService.GetRoutesForSection(document, section),
+            StoryBranchService.GetOptionsForChoices(document, choiceValues),
             functionInspector.TransitionText,
             functionInspector.HasTransitionFunction,
             functionInspector.TransitionMode,

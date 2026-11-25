@@ -108,6 +108,83 @@ internal static class StoryBranchService
             .ToList();
     }
 
+    /// <summary>
+    /// 这一句触发的所有选项（「本句」面板里「选项」那一组用）：一组一行，按行内函数顺序排。
+    ///
+    /// 【为什么在这儿算】选项文字在 <c>ChoiceNotes</c>、跳转目标在 <c>BranchRoutes</c>，
+    /// 两边只靠 <c>optionIndex</c> 对齐 —— 和 <see cref="BuildEditorInitialOptions"/> 是同一条口径。
+    /// 要是放在窗口里手拼，迟早出现"面板上显示的"和"编辑器里改的"对不上。
+    ///
+    /// 【口径】条数认两边多的那个：只有路线、备注还没跟上时也要如实显示出来，
+    /// 缺文字就写「（未填文字）」，缺目标就写「进入共通线」。
+    /// </summary>
+    /// <param name="choiceFunctions">这一句触发的 Choice 函数值（按函数列顺序）。</param>
+    public static List<StoryChoiceInspectorItem> GetOptionsForChoices(
+        StoryDocument document,
+        IReadOnlyList<string> choiceFunctions)
+    {
+        var groups = choiceFunctions
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var result = new List<StoryChoiceInspectorItem>();
+        for (var groupIndex = 0; groupIndex < groups.Count; groupIndex++)
+        {
+            var choiceFunction = groups[groupIndex];
+            var notes = document.ChoiceNotes.Choices.TryGetValue(choiceFunction, out var storedNotes)
+                ? storedNotes
+                : [];
+            var routes = new Dictionary<int, string>();
+            foreach (var route in document.BranchRoutes)
+            {
+                if (route.OptionIndex >= 0 &&
+                    string.Equals(route.ChoiceFunction, choiceFunction, StringComparison.OrdinalIgnoreCase))
+                {
+                    routes[route.OptionIndex] = route.TargetSectionFirstRowId;
+                }
+            }
+
+            var optionCount = notes.Count;
+            foreach (var optionIndex in routes.Keys)
+            {
+                optionCount = Math.Max(optionCount, optionIndex + 1);
+            }
+
+            for (var optionIndex = 0; optionIndex < optionCount; optionIndex++)
+            {
+                var optionKey = GetOptionKey(optionIndex);
+                // 一行里触发了好几组 Choice 时，光写「选项 A」分不清是哪一组 —— 前面补组号。
+                var label = groups.Count > 1
+                    ? $"选项{groupIndex + 1}-{optionKey}"
+                    : $"选项 {optionKey}";
+                var text = optionIndex < notes.Count
+                    ? TextUtility.NormalizeSingleLineText(notes[optionIndex])
+                    : string.Empty;
+                var display = string.IsNullOrWhiteSpace(text) ? "（未填文字）" : text;
+                var target = routes.TryGetValue(optionIndex, out var targetId) &&
+                             !string.IsNullOrWhiteSpace(targetId)
+                    ? ResolveSectionDisplayText(document, targetId)
+                    : "进入共通线";
+                result.Add(new StoryChoiceInspectorItem(
+                    choiceFunction,
+                    label,
+                    display,
+                    $"{label}：{display}（前往 {target}）"));
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>目标小节第一行 ID → 「第 n 小节」；那一行已经被删掉时如实说，别显示成通用线。</summary>
+    private static string ResolveSectionDisplayText(StoryDocument document, string targetSectionFirstRowId)
+    {
+        var section = FindTargetSection(document, targetSectionFirstRowId);
+        return section is null
+            ? "目标小节已不存在"
+            : StorySectionDisplay.FormatName(section.Value);
+    }
+
     public static List<StoryBranchInspectorItem> GetRoutesForSection(
         StoryDocument document,
         int section)

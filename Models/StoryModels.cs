@@ -149,6 +149,18 @@ internal sealed record StoryFunctionRow(
     string State,
     bool IsRegistered);
 
+/// <summary>
+/// 「本句」面板里「选项」那一组的一行 = 这一句触发的某个 Choice 下的一个分支。
+///
+/// <see cref="ChoiceValue"/> 记着它属于哪个 Choice 函数值（点这一行 = 去编辑那一组）；
+/// <see cref="Label"/> / <see cref="Display"/> 直接喂给整行按钮（左=选项字母，右=选项文字）。
+/// </summary>
+internal sealed record StoryChoiceInspectorItem(
+    string ChoiceValue,
+    string Label,
+    string Display,
+    string Tip);
+
 internal sealed record StoryCsvCompatibility(
     bool IsCompatible,
     IReadOnlyList<string> MissingColumns,

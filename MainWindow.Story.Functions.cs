@@ -160,6 +160,7 @@ namespace GalExcleTools
             _storyEditorViewModel.HasMultipleCurrentFunctions = snapshot.HasMultipleFunctions;
             _storyEditorViewModel.HasCurrentChoices = snapshot.HasChoices;
             _storyEditorViewModel.SetCurrentBranchItems(snapshot.BranchItems);
+            _storyEditorViewModel.SetCurrentChoiceItems(snapshot.ChoiceItems);
             _storyEditorViewModel.CurrentTransitionText = snapshot.TransitionText;
             _storyEditorViewModel.HasCurrentTransitionFunction = snapshot.HasTransitionFunction;
             _storyEditorViewModel.SetCurrentFunctionItems(snapshot.FunctionRows);
@@ -676,6 +677,27 @@ namespace GalExcleTools
                 return;
             }
 
+            await EditStoryChoiceAsync(choice);
+        }
+
+        /// <summary>
+        /// 编辑某一组选项（选项文字 + 跳转目标）。
+        ///
+        /// 【为什么单独一段】「工具 → 编辑选项」和「本句 → 选项」里点某一行，
+        /// 落地的都是同一件事：入撤销 → 换备注和路线 → 入队保存 → 刷面板。
+        /// 以前这条路只有入口一个，现在多了"点行直达"，所以收成一处，
+        /// 免得两处各写一遍、哪天只改了一处（备注和路线一旦不同步，改一次选项才发现）。
+        /// </summary>
+        /// <param name="choice">要编辑的 Choice 函数值（如 <c>WHK-M6-06-Choice1</c>）。</param>
+        private async Task EditStoryChoiceAsync(string choice)
+        {
+            if (_isStoryDebugModeEnabled)
+            {
+                // 调试模式下只看不改：和"编辑选项"按钮的表现保持一致。
+                await _storyDialogService.ShowCurrentChoicesAsync([choice], GetChoiceFunctionNoteMap());
+                return;
+            }
+
             var document = _storyEditorViewModel.Document;
             // 初值（选项文字 + 跳转目标）由 Service 按 optionIndex 对齐，见 BuildEditorInitialOptions。
             var initialOptions = StoryBranchService.BuildEditorInitialOptions(document, choice);
@@ -697,6 +719,22 @@ namespace GalExcleTools
             QueueCurrentStoryDocumentSave(choiceNotes: state);
             UpdateStoryToolbarCurrentInfo();
             ShowStoryStatus(InfoBarSeverity.Success, "选项已更新", choice);
+        }
+
+        /// <summary>
+        /// 点「本句 → 选项」里的一行：直接编辑它所属的那一组选项。
+        /// 和函数行一样是"整行按钮 = 一个动作"，不先让人选"要编辑哪个 Choice"。
+        /// </summary>
+        private async void StoryChoiceRow_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Button { Tag: StoryChoiceInspectorItem item } ||
+                string.IsNullOrWhiteSpace(item.ChoiceValue))
+            {
+                return;
+            }
+
+            // 只读与否交给 EditStoryChoiceAsync 判：调试模式下它会改走"查看选项"。
+            await EditStoryChoiceAsync(item.ChoiceValue);
         }
 
         private Dictionary<string, List<string>> GetChoiceFunctionNoteMap()

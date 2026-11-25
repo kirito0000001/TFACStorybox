@@ -42,6 +42,8 @@ internal sealed class StoryEditorViewModel : ObservableObject
     private string _currentAssetWarningText = string.Empty;
     private bool _hasCurrentAssetWarning;
     private string _currentFunctionCountText = "0 项";
+    private string _currentChoiceCountText = "0 项";
+    private bool _hasCurrentChoiceItems;
     private bool _hasCurrentTransitionFunction;
     private bool _hasCurrentBranch;
     private string _assetStatusText = string.Empty;
@@ -102,6 +104,9 @@ internal sealed class StoryEditorViewModel : ObservableObject
     public ObservableCollection<StoryFunctionRow> CurrentFunctionItems { get; } = [];
 
     public ObservableCollection<StoryBranchInspectorItem> CurrentBranchItems { get; } = [];
+
+    /// <summary>本句触发的选项（「选项」那一组的一行行；没有选项时是空表）。</summary>
+    public ObservableCollection<StoryChoiceInspectorItem> CurrentChoiceItems { get; } = [];
 
     public RelayCommand UndoCommand { get; private set; }
 
@@ -407,6 +412,19 @@ internal sealed class StoryEditorViewModel : ObservableObject
         set => SetProperty(ref _currentFunctionCountText, value);
     }
 
+    public string CurrentChoiceCountText
+    {
+        get => _currentChoiceCountText;
+        set => SetProperty(ref _currentChoiceCountText, value);
+    }
+
+    /// <summary>这一句有没有选项：没有的话「选项」那一组整块不显示。</summary>
+    public bool HasCurrentChoiceItems
+    {
+        get => _hasCurrentChoiceItems;
+        private set => SetProperty(ref _hasCurrentChoiceItems, value);
+    }
+
     public bool HasCurrentTransitionFunction
     {
         get => _hasCurrentTransitionFunction;
@@ -545,6 +563,23 @@ internal sealed class StoryEditorViewModel : ObservableObject
         CurrentFunctionCountText = $"{values.Count} 项";
 
         OnPropertyChanged(nameof(CurrentFunctionItems));
+    }
+
+    /// <summary>
+    /// 本句触发的选项：一组行喂给「选项」那一块，没有选项时整块隐藏。
+    /// 行本身（文字 / 去向）由 <c>StoryBranchService.GetOptionsForChoices</c> 算好。
+    /// </summary>
+    public void SetCurrentChoiceItems(IReadOnlyList<StoryChoiceInspectorItem> values)
+    {
+        CurrentChoiceItems.Clear();
+        foreach (var value in values)
+        {
+            CurrentChoiceItems.Add(value);
+        }
+
+        HasCurrentChoiceItems = values.Count > 0;
+        CurrentChoiceCountText = $"{values.Count} 项";
+        OnPropertyChanged(nameof(CurrentChoiceItems));
     }
 
     public void SetCurrentBranchItems(IReadOnlyList<StoryBranchInspectorItem> values)

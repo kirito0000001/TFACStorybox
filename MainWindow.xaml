@@ -540,6 +540,37 @@
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
+                                        <!--
+                                            有选项才出现的「选项」组：这一句触发的每个分支一行
+                                            （左=选项字母，右=选项文字）。点一行 = 直接编辑那一组选项，
+                                            和「工具 → 编辑选项」走同一条落地流程。
+                                        -->
+                                        <StackPanel
+                                            Spacing="14"
+                                            Visibility="{Binding HasCurrentChoiceItems, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                            <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,2" />
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="选项" Style="{StaticResource StoryInspectorSectionTitleStyle}" />
+                                                <TextBlock Grid.Column="1" Text="{Binding CurrentChoiceCountText, Mode=OneWay}" Style="{StaticResource StoryInspectorLabelStyle}" />
+                                            </Grid>
+                                            <ItemsControl ItemsSource="{Binding CurrentChoiceItems}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <controls:SettingRowButton
+                                                            Margin="0,0,0,6"
+                                                            Label="{Binding Label}"
+                                                            Value="{Binding Display}"
+                                                            Tag="{Binding}"
+                                                            Click="StoryChoiceRow_Click"
+                                                            ToolTipService.ToolTip="{Binding Tip}" />
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
                                         </StackPanel>
                                     </ScrollViewer>
                                     <ScrollViewer
