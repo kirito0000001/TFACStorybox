@@ -615,6 +615,7 @@ namespace GalExcleTools
                 _storyScenePlayback.Dispose();
                 _storyVoicePlayback.Dispose();
                 _storySoundEffectPlayback.Dispose();
+                _storyVideoPlayer?.Dispose();
                 _videoAudioPlayer.Dispose();
                 _videoPlayer.Dispose();
                 _storySaveCoordinator.Dispose();

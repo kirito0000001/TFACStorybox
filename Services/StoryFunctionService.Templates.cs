@@ -111,6 +111,7 @@ internal static partial class StoryFunctionService
         var start = StoryFunctionSemantics.Default.BgmStartValue;
         var stop = StoryFunctionSemantics.Default.BgmStopValue;
         var transition = StoryFunctionSemantics.Default.TransitionIndicator;
+        var video = StoryFunctionSemantics.Default.VideoIndicator;
         foreach (var function in functions)
         {
             if (IsBgmFunctionTemplate(function))
@@ -138,9 +139,14 @@ internal static partial class StoryFunctionService
             {
                 transition = function.Indicator.Trim();
             }
+            else if (string.Equals(function.Id, "default-medplay", StringComparison.OrdinalIgnoreCase))
+            {
+                // 「播放视频」：取值 = 代号_视频下标（视频目录的顺序就是下标）。
+                video = function.Indicator.Trim();
+            }
         }
 
-        return new StoryFunctionSemantics(start, stop, transition);
+        return new StoryFunctionSemantics(start, stop, transition, video);
     }
 
     public static FunctionEntry CreateChoiceFunctionTemplate()

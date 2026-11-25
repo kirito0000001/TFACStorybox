@@ -24,6 +24,9 @@ using Microsoft.Windows.AppNotifications;
 using Microsoft.Windows.AppNotifications.Builder;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Windows.Media.Core;
+using Windows.Media.Playback;
+using Windows.Storage;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
@@ -112,12 +115,116 @@ namespace GalExcleTools
             }
         }
 
+        private MediaPlayer? _storyVideoPlayer;
+        private bool _storyVideoPlayerInitialized;
+
+        /// <summary>
+        /// 「播放视频」函数：取值 <c>MedPlay_n</c>，n 是**视频分类的顺序下标**。
+        /// 触发时把视频盖在预览区播一次；换句 / 离开编辑器时由 <see cref="StopStoryVideoPlayback"/> 收掉。
+        /// </summary>
+        private async Task PlayStoryVideoFunctionsAsync(string functionValue)
+        {
+            if (_currentStoryAssetLibrary is null)
+            {
+                return;
+            }
+
+            var indicator = StoryFunctionService.ResolveVideoIndicator(GetStoryFunctions());
+            foreach (var function in StoryFunctionService.SplitFunctionValues(functionValue))
+            {
+                if (!StoryFunctionService.TryParseVideoIndex(function, out var index, indicator))
+                {
+                    continue;
+                }
+
+                var paths = VideoAssetService.GetFilePaths(GetVideoFolderPath(_currentStoryAssetLibrary));
+                if (index < 0 || index >= paths.Count)
+                {
+                    ShowStoryStatus(
+                        InfoBarSeverity.Warning,
+                        "视频未播放",
+                        $"{indicator} 索引 {index} 没有匹配到视频，当前共有 {paths.Count} 个。");
+                    return;
+                }
+
+                await PlayStoryVideoAsync(paths[index]);
+                return; // 一句里只播第一个视频
+            }
+        }
+
+        private async Task PlayStoryVideoAsync(string videoPath)
+        {
+            try
+            {
+                EnsureStoryVideoPlayer();
+                var file = await StorageFile.GetFileFromPathAsync(videoPath);
+                _storyVideoPlayer!.Source = MediaSource.CreateFromStorageFile(file);
+                StoryVideoOverlay.Visibility = Visibility.Visible;
+                _storyVideoPlayer.Play();
+                ShowStoryStatus(InfoBarSeverity.Informational, "播放视频", Path.GetFileName(videoPath));
+            }
+            catch (Exception ex)
+            {
+                HideStoryVideoOverlay();
+                ShowStoryStatus(
+                    InfoBarSeverity.Error,
+                    "视频播放失败",
+                    Path.GetFileName(videoPath),
+                    ex,
+                    $"剧情编辑器视频播放失败：{videoPath}");
+            }
+        }
+
+        private void EnsureStoryVideoPlayer()
+        {
+            if (_storyVideoPlayerInitialized)
+            {
+                return;
+            }
+
+            _storyVideoPlayerInitialized = true;
+            _storyVideoPlayer = new MediaPlayer { AutoPlay = false };
+            _storyVideoPlayer.MediaEnded += (_, _) => DispatcherQueue.TryEnqueue(HideStoryVideoOverlay);
+            _storyVideoPlayer.MediaFailed += (_, args) => DispatcherQueue.TryEnqueue(() =>
+            {
+                HideStoryVideoOverlay();
+                ShowStoryStatus(InfoBarSeverity.Warning, "视频播放失败", args.ErrorMessage);
+            });
+            StoryVideoPlayerElement.SetMediaPlayer(_storyVideoPlayer);
+        }
+
+        private void HideStoryVideoOverlay()
+        {
+            StoryVideoOverlay.Visibility = Visibility.Collapsed;
+        }
+
+        /// <summary>视频盖住了预览区，点一下提前关掉（不等它放完）—— 长视频不至于卡住编辑。</summary>
+        private void StoryVideoOverlay_Tapped(object sender, TappedRoutedEventArgs e)
+        {
+            StopStoryVideoPlayback();
+            e.Handled = true;
+        }
+
+        private void StopStoryVideoPlayback()
+        {
+            if (_storyVideoPlayer is not null)
+            {
+                _storyVideoPlayer.Pause();
+                _storyVideoPlayer.Source = null;
+            }
+
+            HideStoryVideoOverlay();
+        }
+
         private async Task ApplyCurrentStoryRowMediaAndFunctionAsync()
         {
             if (_storyRows.Count == 0)
             {
                 return;
             }
+
+            // 换句 / 改完重放：上一句的视频先收掉，后面这句真有 MedPlay 再重新盖上来。
+            StopStoryVideoPlayback();
 
             var functionValue = _storyRows[_currentStoryRowIndex].Get("Custom").Trim();
             foreach (var function in StoryFunctionService.SplitFunctionValues(functionValue))
@@ -130,6 +237,9 @@ namespace GalExcleTools
 
             _storySoundEffectPlayback.Stop();
             await PlayStorySoundEffectFunctionsAsync(functionValue);
+
+            // 视频和"停 BGM"互不影响：先播视频，再走 BGM 分支（否则带 BGM_Stop 的句子会把视频吞掉）。
+            await PlayStoryVideoFunctionsAsync(functionValue);
 
             if (StoryFunctionService.ContainsExactFunction(functionValue, StoryBgmStopValue))
             {
@@ -425,6 +535,7 @@ namespace GalExcleTools
             StopStoryScene();
             StopStoryVoicePlayback();
             _storySoundEffectPlayback.Stop();
+            StopStoryVideoPlayback();
         }
 
     }

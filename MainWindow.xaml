@@ -814,6 +814,19 @@
 
                     </Grid>
 
+                    <!-- 「播放视频」函数触发时，视频盖在预览区上播放（不动右栏和文本坞）；点一下可提前关掉 -->
+                    <Grid
+                        x:Name="StoryVideoOverlay"
+                        Grid.Row="0"
+                        Background="Black"
+                        Visibility="Collapsed"
+                        Tapped="StoryVideoOverlay_Tapped">
+                        <MediaPlayerElement
+                            x:Name="StoryVideoPlayerElement"
+                            AreTransportControlsEnabled="False"
+                            Stretch="Uniform" />
+                    </Grid>
+
                     <Border
                         Grid.Row="1"
                         Height="220"

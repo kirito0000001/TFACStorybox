@@ -96,9 +96,11 @@ internal sealed record FunctionBranch(string Code, string Remark, string Role = 
 internal sealed record StoryFunctionSemantics(
     string BgmStartValue,
     string BgmStopValue,
-    string TransitionIndicator)
+    string TransitionIndicator,
+    string VideoIndicator)
 {
-    public static StoryFunctionSemantics Default { get; } = new("BGM_Start", "BGM_Stop", "BGLerpMode");
+    public static StoryFunctionSemantics Default { get; } =
+        new("BGM_Start", "BGM_Stop", "BGLerpMode", "MedPlay");
 }
 
 /// <summary>

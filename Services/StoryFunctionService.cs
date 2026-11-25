@@ -540,7 +540,35 @@ internal static partial class StoryFunctionService
     }
 
     /// <summary>
-    /// 解析「播放一次性特殊音效」的取值，如 <c>Scene_3</c> / <c>SFX_3</c>。
+    /// 解析「播放视频」的取值（<c>MedPlay_2</c>）。<paramref name="indicator"/> 传这条函数当前主代号；
+    /// 代号可改，不传按旧默认 "MedPlay" 兜底。
+    /// </summary>
+    public static bool TryParseVideoIndex(string functionValue, out int index, string? indicator = null)
+    {
+        index = 0;
+        var prefix = string.IsNullOrWhiteSpace(indicator) ? "MedPlay" : indicator.Trim();
+        var match = Regex.Match(
+            functionValue.Trim(),
+            $"^{Regex.Escape(prefix)}_(?<index>\\d+)$",
+            RegexOptions.IgnoreCase);
+        return match.Success && int.TryParse(match.Groups["index"].Value, out index);
+    }
+
+    /// <summary>从函数表里找「播放视频」那条函数的当前主代号（找不到就退回 "MedPlay"）。</summary>
+    public static string ResolveVideoIndicator(IReadOnlyList<FunctionEntry> functions)
+    {
+        foreach (var function in functions)
+        {
+            if (string.Equals(function.Id, "default-medplay", StringComparison.OrdinalIgnoreCase))
+            {
+                return function.Indicator.Trim();
+            }
+        }
+
+        return "MedPlay";
+    }
+
+    /// <summary>解析「播放一次性特殊音效」的取值，如 <c>Scene_3</c> / <c>SFX_3</c>。
     /// <paramref name="indicator"/> 传这条函数**当前**的主代号 —— 代号可改，不能写死 "Scene"。
     /// 不传就按旧默认 "Scene"（只给还没掌握函数表的调用点兜底）。
     /// </summary>
