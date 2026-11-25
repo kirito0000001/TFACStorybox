@@ -3046,10 +3046,11 @@ namespace GalExcleTools
         /// 点了没反应的菜单项最容易被当成 bug 报上来。
         /// </summary>
         /// <summary>
-        /// 外部音频编辑器。**路径写死**：换位置就改这一行（将来要成设置项也很容易）。
-        /// 语音、BGM、环境音、特殊音效共用。
+        /// 外部音频编辑器。**路径写死**：换位置就改常量（将来要成设置项也很容易）。
+        /// 语音仍用 SoundCraft；素材库音频详情用 Audition，两者共用启动方法。
         /// </summary>
-        private const string ExternalAudioEditorPath = @"E:\ARTcraft\SoundCraft\soundcraft.exe";
+        private const string SoundCraftAudioEditorPath = @"E:\ARTcraft\SoundCraft\soundcraft.exe";
+        private const string AuditionAudioEditorPath = @"E:\AU\Adobe Audition 2026\Adobe Audition.exe";
 
         private void EditProjectVoiceAudio(ProjectTextRow row)
         {
@@ -3061,14 +3062,14 @@ namespace GalExcleTools
                 return;
             }
 
-            OpenInExternalAudioEditor(voicePath);
+            OpenInExternalAudioEditor(voicePath, SoundCraftAudioEditorPath);
         }
 
         /// <summary>
-        /// 用 SoundCraft 打开一条音频。语音和素材库的音频详情共用这一条路径，
+        /// 用外部音频编辑器打开一条音频。语音和素材库音频详情共用这一条启动路径，
         /// 不要再各写一份 Process.Start。
         /// </summary>
-        private void OpenInExternalAudioEditor(string audioPath)
+        private void OpenInExternalAudioEditor(string audioPath, string editorPath)
         {
             if (string.IsNullOrWhiteSpace(audioPath) || !File.Exists(audioPath))
             {
@@ -3076,13 +3077,13 @@ namespace GalExcleTools
                 return;
             }
 
-            if (!File.Exists(ExternalAudioEditorPath))
+            if (string.IsNullOrWhiteSpace(editorPath) || !File.Exists(editorPath))
             {
                 ShowFloatingTip(
                     InfoBarSeverity.Error,
                     "找不到音频编辑器",
-                    $"路径：{ExternalAudioEditorPath}{Environment.NewLine}"
-                    + "程序挪了位置的话，改 MainWindow.VoiceTool.cs 里的 ExternalAudioEditorPath 常量。");
+                    $"路径：{editorPath}{Environment.NewLine}"
+                    + "程序挪了位置的话，改 MainWindow.VoiceTool.cs 里的编辑器路径常量。");
                 return;
             }
 
@@ -3090,21 +3091,21 @@ namespace GalExcleTools
             {
                 Process.Start(new ProcessStartInfo
                 {
-                    FileName = ExternalAudioEditorPath,
+                    FileName = editorPath,
                     // UseShellExecute=true 时不能用 ArgumentList，只能自己拼引号；
                     // 路径里常有空格，这一层引号不能省。
                     Arguments = $"\"{audioPath}\"",
                     UseShellExecute = true
                 });
 
-                AppendLog(LogKind.Info, $"用外部编辑器打开音频：{Path.GetFileName(audioPath)}");
+                AppendLog(LogKind.Info, $"用外部编辑器打开音频：{Path.GetFileName(audioPath)}（{Path.GetFileName(editorPath)}）");
             }
             catch (Exception error)
             {
                 ShowFloatingTip(
                     InfoBarSeverity.Error,
                     "打开编辑器失败",
-                    ExternalAudioEditorPath,
+                    editorPath,
                     error,
                     $"打开外部音频编辑器失败：{Path.GetFileName(audioPath)}");
             }

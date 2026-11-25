@@ -1784,7 +1784,19 @@ namespace GalExcleTools
                 return;
             }
 
-            OpenInExternalAudioEditor(_playingMusicPath);
+            var editorTag = (sender as FrameworkElement)?.Tag as string;
+            var editorPath = editorTag switch
+            {
+                "soundcraft" => SoundCraftAudioEditorPath,
+                "audition" => AuditionAudioEditorPath,
+                _ => null
+            };
+            if (string.IsNullOrWhiteSpace(editorPath))
+            {
+                return;
+            }
+
+            OpenInExternalAudioEditor(_playingMusicPath, editorPath);
         }
 
         /// <summary>刷新「还原初始文件」这一行的可用状态与文案。</summary>
