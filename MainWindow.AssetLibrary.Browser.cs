@@ -156,6 +156,9 @@ public sealed partial class MainWindow
     /// 3. 返回上一层只走 <see cref="GoBackOneAssetLayerAsync"/>，Fill 不碰返回栈；
     /// 4. 异步回调要判断当前栈顶，不能只看 <see cref="_currentAssetCategoryKey"/>
     ///    —— 它退回分类层时故意不清空，过期 key 会把别的页面盖掉。
+    /// 5. Fill 里**不许**改卡片区可见性（`SetCardsVisible`）：可见性只归导航层
+    ///    （`ShowAssetBrowserLayer` / 分类页）决定。否则"详情页里编辑完刷新"会把底层卡片区
+    ///    重新翻出来，和详情页叠在一起（2026-11-25 用户报的界面重叠）。
     /// 违反以上几条时，<c>Scripts/Test-AssetCategoryNavigation.ps1</c> 会报错。
     /// </summary>
     private async Task OpenAssetCategoryAsync(string key)
@@ -313,9 +316,9 @@ public sealed partial class MainWindow
         var folderPath = GetCharacterFolderPath(assetLibrary);
         SetAssetLibraryPath(folderPath);
         SetAssetLibraryUpEnabled(true);
-        browser.SetCardsVisible(true);
-        // 从角色详情退回来时要重新露出卡片区（详情是盖在它上面的）。
-        browser.SetCardsVisible(true);
+        // ⚠️ 这里**不要**再 SetCardsVisible(true)：可见性归导航层管（ShowAssetBrowserLayer /
+        // 分类页）。填充函数一旦顺手打开卡片区，"详情页里编辑完刷新"就会把底下那层重新翻上来、
+        // 和详情页重叠（2026-11-25 用户报的重叠 BUG）。
 
         // ⚠️ 顺序要和旧界面一致：旧立绘网格用的是 GetCharactersByName
         // （我一开始写成 GetCharactersByFolderName，两者顺序可能不同 → 用户会看到"立绘顺序变了"）。
@@ -372,7 +375,6 @@ public sealed partial class MainWindow
         var folderPath = GetCharacterFilterFolderPath(assetLibrary);
         SetAssetLibraryPath(folderPath);
         SetAssetLibraryUpEnabled(true);
-        browser.SetCardsVisible(true);
         // 「移动素材」的两个零件：滤镜的条目身份就是 CharacterFilterEntry（卡片 Tag 也是它），
         // 落地走 ApplyCharacterFilterOrderAsync（写清单 + 同步所有章节的 VFX 索引）。
         ConfigureMoveAsset(
@@ -429,7 +431,6 @@ public sealed partial class MainWindow
         // 和其他分类保持一致：进入分类一定在 Categories 之上，上一层的回退由中央的
         // OpenAssetCategoryAsync / GoBackOneAssetLayerAsync 负责，这里只负责按钮可见。
         SetAssetLibraryUpEnabled(true);
-        browser.SetCardsVisible(true);
 
         // 函数的来源是**素材库自己的函数目录**（StoryFunctionService.ReadFunctions）。
         // 函数只管自己的 JSON：**不扫剧情章节、不自动收录、不后台刷新** ——
@@ -530,7 +531,6 @@ public sealed partial class MainWindow
         AppendLog(LogKind.Info, $"已加载{AudioAssetService.GetDisplayName(kind)}：{orderedPaths.Count} 个文件。");
         SetAssetLibraryPath(folderPath);
         SetAssetLibraryUpEnabled(true);
-        browser.SetCardsVisible(true);
         // 「移动素材」的两个零件：取这一类的路径列表 + 用 ApplyAudioOrderAsync 落地
         //（音乐 BGM、环境音 Scene、特殊音效 Scene_n —— 落地方自己按 kind 分）。
         ConfigureMoveAsset(
@@ -631,7 +631,9 @@ public sealed partial class MainWindow
         }
 
         SetAssetLibraryPath(assetLibrary.Path);
-        AssetBrowserHost.SetCardsVisible(true);
+        // 分类页是导航动作，通常该露出卡片区；但如果此刻栈顶还盖着详情/查看器（比如从详情里
+        // 触发的刷新走到这里），就不能把卡片区翻出来 —— 否则会和详情页重叠。
+        AssetBrowserHost.SetCardsVisible(!IsAssetDetailLayerOnTop);
         SetAssetLibraryUpEnabled(false);
         var buildWatch = Stopwatch.StartNew();
         var categoryCards = BuildAssetCategoryCards(assetLibrary);
@@ -843,6 +845,17 @@ public sealed partial class MainWindow
     private bool _suppressAssetLayerPush;
 
     private bool CanPopAssetLayer => _assetLayerStack.Count > 1;
+
+    /// <summary>
+    /// 栈顶是不是"盖在卡片区上面的详情 / 查看器层"。
+    /// 栈底固定是 <c>Categories</c>，分类层是 <c>CategoryItems</c>；其余种类都盖在卡片区上。
+    ///
+    /// 用途：决定"一次刷新能不能把卡片区露出来"。详情页里编辑完触发的刷新
+    /// 如果顺手把底层卡片区翻出来，就会和详情页叠在一起（2026-11-25 用户报的重叠 BUG）。
+    /// </summary>
+    private bool IsAssetDetailLayerOnTop =>
+        _assetLayerStack.Count > 0 &&
+        _assetLayerStack[^1].Kind is not (AssetLibraryLayerKind.Categories or AssetLibraryLayerKind.CategoryItems);
 
     private void PushAssetLayerEntry(AssetLibraryLayerEntry entry, bool replaceSameKind = false)
     {

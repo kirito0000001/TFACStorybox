@@ -439,7 +439,6 @@ public sealed partial class MainWindow
         AppendLog(LogKind.Info, $"已加载视频：{orderedPaths.Count} 个文件。");
         SetAssetLibraryPath(folderPath);
         SetAssetLibraryUpEnabled(true);
-        browser.SetCardsVisible(true);
         ConfigureMoveAsset(
             () => VideoAssetService.GetFilePaths(GetVideoFolderPath(assetLibrary)).Cast<object>().ToList(),
             items => ApplyVideoOrderAsync(items.Cast<string>().ToList()));
