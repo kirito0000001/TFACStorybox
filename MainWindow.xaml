@@ -1289,10 +1289,10 @@
                                             <TextBlock Text="后处理" Style="{StaticResource SectionTitleStyle}" />
                                             <controls:SettingRowButton
                                                 x:Name="BgmEchoButton"
-                                                Label="添加回声"
-                                                Value="选择预设…"
+                                                Label="声效模拟"
+                                                Value="选择效果…"
                                                 Click="BgmEchoButton_Click"
-                                                ToolTipService.ToolTip="弹窗选择近场反射 / 房间回声 / 大厅回声 / 隧道回声。写入前备份初始文件，可用「还原初始文件」撤销。" />
+                                                ToolTipService.ToolTip="弹窗选择空间/回忆/场景/变声预设：回声、回忆模糊、水下、电话、破喇叭、夹子音、低音、幽灵双声、8-bit。写入前备份初始文件，可用「还原初始文件」撤销。" />
                                         </StackPanel>
                                     </Border>
 

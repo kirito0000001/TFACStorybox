@@ -1570,58 +1570,79 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 后处理：先做一个 ffmpeg 房间回声预设。
+        /// 后处理：声效模拟（空间回声 / 回忆模糊 / 场景 / 变声）。
         /// 写入前走和规整同一条备份链，所以「还原初始文件」仍然能撤销。
         /// 处理后文件内容变了，响度缓存必须删掉，否则旧的 LUFS/峰值会挂在新文件上。
         /// </summary>
-        private sealed record AudioEchoPreset(string Label, string Summary, string Filter);
+        private sealed record AudioEffectPreset(
+            string Group,
+            string Label,
+            string Summary,
+            string FilterTemplate);
 
         /// <summary>
-        /// 后处理里的回声预设。全部是 ffmpeg <c>aecho</c> 的不同延迟/衰减组合：
-        /// 近场、小房间、大厅、隧道；限幅器在应用时按当前音频口径追加。
+        /// 声效模拟预设。空间类用 aecho，回忆类用低通/高通 + 短尾，变声类用
+        /// asetrate + atempo（这个 ffmpeg 没编 rubberband）。{rate125}/{rate085}
+        /// 会在应用时按源采样率替换；限幅器统一在末尾追加。
         /// </summary>
-        private static readonly IReadOnlyList<AudioEchoPreset> AudioEchoPresets =
+        private static readonly IReadOnlyList<AudioEffectPreset> AudioEffectPresets =
         [
-            new("近场反射", "24 ms，很紧的墙面反射，适合脚步、布料。", "aecho=0.85:0.9:24:0.22"),
-            new("房间回声", "60 ms，普通小房间，最通用。", "aecho=0.8:0.88:60:0.35"),
-            new("大厅回声", "160 / 320 ms 两次反射，适合大厅、空旷场景。", "aecho=0.8:0.88:160|320:0.38|0.2"),
-            new("隧道回声", "90 / 180 / 360 ms 多次拖尾，适合隧道、走廊。", "aecho=0.8:0.9:90|180|360:0.4|0.25|0.12")
+            new("空间", "近场反射", "24 ms，很紧的墙面反射，适合脚步、布料。", "aecho=0.85:0.9:24:0.22"),
+            new("空间", "房间回声", "60 ms，普通小房间，最通用。", "aecho=0.8:0.88:60:0.35"),
+            new("空间", "大厅回声", "160 / 320 ms 两次反射，适合大厅、空旷场景。", "aecho=0.8:0.88:160|320:0.38|0.2"),
+            new("空间", "隧道回声", "90 / 180 / 360 ms 多次拖尾，适合隧道、走廊。", "aecho=0.8:0.9:90|180|360:0.4|0.25|0.12"),
+            new("空间", "拍击延迟", "90 ms 单次短反射，人声更贴墙。", "aecho=0.9:0.9:90:0.18"),
+            new("空间", "教堂长尾", "300 / 600 ms 长反射，适合回忆、空灵段落。", "aecho=0.8:0.9:300|600:0.3|0.15"),
+            new("回忆", "回忆模糊", "低通 2.2 kHz + 180 Hz 以下切掉，再垫一层短尾。", "lowpass=f=2200,highpass=f=180,aecho=0.8:0.9:140|280:0.3|0.18"),
+            new("回忆", "旧磁带", "高频压到 3.5 kHz，留一点 40 ms 反射。", "lowpass=f=3500,highpass=f=120,aecho=0.9:0.9:40:0.12"),
+            new("场景", "水下", "低通 700 Hz + 轻微颤动 + 短尾，闷且晃。", "lowpass=f=700,highpass=f=80,vibrato=f=3.5:d=0.25,aecho=0.8:0.9:80:0.2"),
+            new("场景", "电话 / 广播", "350–3200 Hz 带通，窄而薄。", "highpass=f=350,lowpass=f=3200,volume=0.9"),
+            new("场景", "破喇叭", "500–4000 Hz 带通 + 软削波，粗糙失真。", "highpass=f=500,lowpass=f=4000,asoftclip=type=tanh"),
+            new("变声", "夹子音", "升调约 25%，保持原时长；会连共振峰一起变。", "asetrate={rate125},atempo=0.8333,aresample=48000"),
+            new("变声", "低音", "降调约 15%，保持原时长。", "asetrate={rate085},atempo=1.1765,aresample=48000"),
+            new("变声", "幽灵双声", "双延迟合唱 + 短尾，声音发虚。", "chorus=0.6:0.9:50|60:0.4|0.32:0.25|0.3:0.5|0.5,aecho=0.8:0.9:120:0.2"),
+            new("变声", "8-bit", "8 bit 量化 + lo-fi 混合。", "acrusher=bits=8:mix=0.6:mode=log")
         ];
 
-        private async Task<AudioEchoPreset?> PickAudioEchoPresetAsync()
+        private async Task<AudioEffectPreset?> PickAudioEffectPresetAsync()
         {
-            var names = AudioEchoPresets.Select(preset => preset.Label).ToList();
+            var names = AudioEffectPresets
+                .Select(preset => $"{preset.Group} · {preset.Label}")
+                .ToList();
+            var defaultIndex = Math.Max(0, AudioEffectPresets
+                .Select((preset, index) => (preset, index))
+                .FirstOrDefault(item => item.preset.Label == "房间回声").index);
             var combo = new ComboBox
             {
                 ItemsSource = names,
-                SelectedIndex = 1,
+                SelectedIndex = defaultIndex,
                 HorizontalAlignment = HorizontalAlignment.Stretch
             };
             var hintText = new TextBlock
             {
-                Text = AudioEchoPresets[1].Summary,
+                Text = AudioEffectPresets[defaultIndex].Summary,
                 TextWrapping = TextWrapping.Wrap,
                 FontSize = 12,
                 Opacity = 0.72
             };
             combo.SelectionChanged += (_, _) =>
             {
-                if (combo.SelectedIndex >= 0 && combo.SelectedIndex < AudioEchoPresets.Count)
+                if (combo.SelectedIndex >= 0 && combo.SelectedIndex < AudioEffectPresets.Count)
                 {
-                    hintText.Text = AudioEchoPresets[combo.SelectedIndex].Summary;
+                    hintText.Text = AudioEffectPresets[combo.SelectedIndex].Summary;
                 }
             };
 
             var applied = await ToolboxDialog.ShowAsync(
                 RootGrid.XamlRoot,
-                "添加回声",
+                "声效模拟",
                 ToolboxDialog.BuildForm(
-                    ToolboxDialog.BuildField("回声预设", combo),
+                    ToolboxDialog.BuildField("效果预设", combo, "按“分组 · 名称”排列；回声/回忆/场景/变声。"),
                     hintText),
                 "应用",
                 "取消");
-            return applied && combo.SelectedIndex >= 0 && combo.SelectedIndex < AudioEchoPresets.Count
-                ? AudioEchoPresets[combo.SelectedIndex]
+            return applied && combo.SelectedIndex >= 0 && combo.SelectedIndex < AudioEffectPresets.Count
+                ? AudioEffectPresets[combo.SelectedIndex]
                 : null;
         }
 
@@ -1632,7 +1653,7 @@ namespace GalExcleTools
                 return;
             }
 
-            var preset = await PickAudioEchoPresetAsync();
+            var preset = await PickAudioEffectPresetAsync();
             if (preset is null)
             {
                 return;
@@ -1640,7 +1661,7 @@ namespace GalExcleTools
 
             var path = _playingMusicPath;
             var tempFolder = Path.Combine(Path.GetTempPath(), "GalExcleTools", "AudioPostProcess", Guid.NewGuid().ToString("N"));
-            SetBgmBusy(true, $"正在添加{preset.Label}…");
+            SetBgmBusy(true, $"正在应用{preset.Label}…");
             ShowGlobalProgress("音频后处理", Path.GetFileName(path));
             UpdateGlobalProgress("读取文件信息", 0, Path.GetFileName(path));
             var progressToken = _globalProgressCancellation?.Token ?? CancellationToken.None;
@@ -1651,12 +1672,17 @@ namespace GalExcleTools
                 var ffmpeg = ResolveFfmpegPathOrNull()
                     ?? throw new InvalidOperationException("找不到 ffmpeg.exe。");
 
-                // 回声后峰值会抬高：按当前口径的峰值目标压住，避免新增削波。
+                // 回声/变声都可能把峰值顶高：按当前口径的峰值目标压住，避免新增削波。
                 var limiterLimit = _audioLevelProfile.ByLoudness
                     ? 0.89
                     : Math.Clamp(
                         Math.Pow(10, (_audioLevelProfile.TargetPeakDbtp + 0.1) / 20d), 0.2, 0.999);
-                var filter = preset.Filter
+                var filterSpec = preset.FilterTemplate
+                    .Replace("{rate125}", Math.Round(info.SampleRate * 1.25)
+                        .ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
+                    .Replace("{rate085}", Math.Round(info.SampleRate * 0.85)
+                        .ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+                var filter = filterSpec
                     + ",alimiter=limit="
                     + limiterLimit.ToString("0.000", CultureInfo.InvariantCulture)
                     + ":attack=5:release=50:level=false";
