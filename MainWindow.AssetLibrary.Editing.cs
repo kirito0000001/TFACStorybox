@@ -1139,6 +1139,73 @@ namespace GalExcleTools
             }
         }
 
+        /// <summary>
+        /// 特殊音效「创建副本」：复制一份插到源文件后面。
+        /// SFX 的编号是**位置**，后面所有 Scene_n 都会后移，所以必须走 ApplyAudioOrderAsync
+        /// 的完整链路（重命名 + 同步剧情）。before 列表要在复制**之前**取，否则映射会把
+        /// 新副本当成本来就存在，后面的索引不会后移。
+        /// </summary>
+        private async Task DuplicateSoundEffectAsync(string sourcePath)
+        {
+            if (_currentAssetLibrary is null || !File.Exists(sourcePath))
+            {
+                return;
+            }
+
+            var folderPath = GetSoundEffectFolderPath(_currentAssetLibrary);
+            var beforeOrderedPaths = AudioAssetService.GetFilePaths(folderPath);
+            var sourceIndex = beforeOrderedPaths.FindIndex(path => PathsEqual(path, sourcePath));
+            if (sourceIndex < 0)
+            {
+                ShowFloatingTip(InfoBarSeverity.Warning, "找不到源音效", Path.GetFileName(sourcePath));
+                return;
+            }
+
+            var duplicatePath = BuildUniqueSoundEffectCopyPath(folderPath, sourcePath);
+            try
+            {
+                File.Copy(sourcePath, duplicatePath);
+            }
+            catch (Exception error)
+            {
+                ShowFloatingTip(InfoBarSeverity.Error, "创建副本失败", Path.GetFileName(sourcePath), error);
+                return;
+            }
+
+            var orderedPaths = beforeOrderedPaths.ToList();
+            orderedPaths.Insert(sourceIndex + 1, duplicatePath);
+            try
+            {
+                await ApplyAudioOrderAsync(AudioAssetKind.SoundEffect, orderedPaths, beforeOrderedPaths);
+                ShowFloatingTip(
+                    InfoBarSeverity.Success,
+                    "已创建副本",
+                    Path.GetFileName(duplicatePath),
+                    logMessage: $"特殊音效创建副本：{Path.GetFileName(sourcePath)} → {Path.GetFileName(duplicatePath)}");
+            }
+            catch (Exception error)
+            {
+                TryDeleteFile(duplicatePath);
+                ShowFloatingTip(InfoBarSeverity.Error, "创建副本失败", Path.GetFileName(sourcePath), error);
+            }
+        }
+
+        private static string BuildUniqueSoundEffectCopyPath(string folderPath, string sourcePath)
+        {
+            var code = AudioAssetService.GetBaseCode(sourcePath);
+            var remark = AudioAssetService.ParseFileName(AudioAssetKind.SoundEffect, sourcePath).Remark;
+            var baseRemark = string.IsNullOrWhiteSpace(remark) ? "副本" : $"{remark} 副本";
+            for (var index = 0; ; index++)
+            {
+                var suffix = index == 0 ? string.Empty : $" {index + 1}";
+                var candidate = Path.Combine(folderPath, $"{code}_{baseRemark}{suffix}.wav");
+                if (!File.Exists(candidate) && !PathsEqual(candidate, sourcePath))
+                {
+                    return candidate;
+                }
+            }
+        }
+
         // NormalizeMusicFilesAsync 已删：它只是转调 NormalizeAudioFilesAsync(Music, …)。
 
         private async Task NormalizeAudioFilesAsync(AudioAssetKind kind, string musicFolderPath, IReadOnlyList<string>? orderedPaths = null)

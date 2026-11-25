@@ -584,11 +584,22 @@ public sealed partial class MainWindow
             card.PointerMoved += Card_PointerMoved;
             card.ContextRequested += Card_ContextRequested;
             card.RightTapped += Card_RightTapped;
-            card.ContextFlyout = GridViewItemFactory.CreateMenu(
+            var menuItems = new List<MenuFlyoutItem>
+            {
                 GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameAudioAsync(kind, path)),
                 GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(path, card)),
                 GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceAudioAsync(kind, path)),
-                GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteAudioAsync(kind, path)));
+                GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteAudioAsync(kind, path))
+            };
+            if (kind == AudioAssetKind.SoundEffect)
+            {
+                // 副本插入在源文件后面；Scene_n 是位置索引，所以复制后要整体重排 + 同步剧情。
+                menuItems.Insert(1, GridViewItemFactory.CreateMenuItem(
+                    "创建副本",
+                    async (_, _) => await DuplicateSoundEffectAsync(path)));
+            }
+
+            card.ContextFlyout = GridViewItemFactory.CreateMenu(menuItems.ToArray());
             Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(card, System.IO.Path.GetFileNameWithoutExtension(path));
             cards.Add(card);
         }

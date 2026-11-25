@@ -22,7 +22,10 @@ namespace GalExcleTools;
 /// </summary>
 public sealed partial class MainWindow
 {
-    private async Task ApplyAudioOrderAsync(AudioAssetKind kind, IReadOnlyList<string> orderedPaths)
+    private async Task ApplyAudioOrderAsync(
+        AudioAssetKind kind,
+        IReadOnlyList<string> orderedPaths,
+        IReadOnlyList<string>? beforeOrderedPathsOverride = null)
     {
         if (_currentAssetLibrary is null || orderedPaths.Count == 0)
         {
@@ -37,7 +40,9 @@ public sealed partial class MainWindow
 
         // 映射按**位置**算（剧情里的 BGM / Scene / Scene_n 都是位置），
         // 旧位置 = 改名之前 GetFilePaths 的下标，新位置 = 这次顺序里的下标。
-        var beforeOrderedPaths = AudioAssetService.GetFilePaths(folderPath);
+        // 「创建副本」时副本是刚复制的，必须传入**复制前**的列表，否则映射会把副本
+        // 当成本来就存在，后面所有 Scene_n 都不会后移。
+        var beforeOrderedPaths = beforeOrderedPathsOverride ?? AudioAssetService.GetFilePaths(folderPath);
         var indexRemap = BuildPositionalAssetIndexRemap(beforeOrderedPaths, orderedPaths);
         var oldLabels = BuildPositionalLabelMaps(beforeOrderedPaths, orderedPaths).OldLabels;
         LogAssetIndexRemapEvidence(assetLabel, beforeOrderedPaths, orderedPaths);
