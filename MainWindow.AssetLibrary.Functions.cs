@@ -268,17 +268,18 @@ public sealed partial class MainWindow
 
     private async Task<FunctionBranch?> EditFunctionBranchAsync(FunctionBranch branch)
     {
+        // ⚠️ 这两个输入框**不要再设 Header**：BuildField 已经画了字段名，
+        // 再给 TextBox 一个 Header 就成了「实际代号」写两遍（用户 2026-11-25 指出的重复）。
+        // 框里的灰字是 PlaceholderText，写的是例子，不是字段名。
         var codeBox = new TextBox
         {
             Text = branch.Code,
-            Header = "实际代号",
             PlaceholderText = "例如：Sunshine",
             MinWidth = 420
         };
         var remarkBox = new TextBox
         {
             Text = branch.Remark,
-            Header = "备注",
             PlaceholderText = "例如：阳光特效",
             MinWidth = 420
         };

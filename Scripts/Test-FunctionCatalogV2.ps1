@@ -22,10 +22,54 @@ if ($loading -match 'CollectFunctionsFromChapters') {
     throw 'Asset-library display must not collect functions by scanning story chapters.'
 }
 
+# 「背景切换模式」的分支代号就是转场模式号：备注空着时要补上标准名
+# （和剧情编辑器 tips 显示的是同一份；用户 2026-11-25 提的）。
+$templates = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'Services\StoryFunctionService.Templates.cs')
+if ($templates -notmatch 'TryGetTransitionBranchRemark[\s\S]*?GetBackgroundTransitionModeRemark') {
+    throw 'Transition branch remarks must reuse the same names the editor tips show.'
+}
+if ($catalog -notmatch 'IsBackgroundTransitionFunctionTemplate\(entry\)[\s\S]*?FillBackgroundTransitionBranchRemarks') {
+    throw 'Reading the catalog must fill the missing transition branch remarks.'
+}
+
 $assemblyPath = Join-Path $root 'bin\x64\Debug\net8.0-windows10.0.19041.0\win-x64\TFAC剧情箱-轮椅版.dll'
 if (Test-Path -LiteralPath $assemblyPath) {
     $assembly = [Reflection.Assembly]::LoadFrom((Resolve-Path $assemblyPath))
     $type = $assembly.GetType('GalExcleTools.Services.StoryFunctionService', $true)
+    $branchType = $assembly.GetType('GalExcleTools.FunctionBranch', $true)
+    $fillMethod = $type.GetMethod('FillBackgroundTransitionBranchRemarks')
+    if ($null -eq $fillMethod) {
+        Write-Host '(skip transition-remark reflection: 当前 DLL 还没有 FillBackgroundTransitionBranchRemarks，重新编译后会做这一项。)'
+    }
+    else {
+        $listType = [System.Collections.Generic.List``1].MakeGenericType($branchType)
+        $branches = [System.Activator]::CreateInstance($listType)
+        # 记录的构造器可见性跟着类型走（internal），所以两种都允许，别赌它是 public。
+        $flags = [System.Reflection.BindingFlags]'Instance,Public,NonPublic'
+        foreach ($entry in @(@('0', ''), @('2', '我自己写的'), @('9', ''))) {
+            $branch = [System.Activator]::CreateInstance(
+                $branchType, $flags, $null, @($entry[0], $entry[1], ''), $null)
+            [void]$branches.Add($branch)
+        }
+
+        $filled = @($fillMethod.Invoke($null, @($branches)))
+        if ($filled[0].Remark -ne '游戏入场黑屏') {
+            throw 'An empty transition branch remark must be filled with the mode name.'
+        }
+        if ($filled[1].Remark -ne '我自己写的') {
+            throw 'A transition branch remark written by the user must never be overwritten.'
+        }
+        if (![string]::IsNullOrWhiteSpace($filled[2].Remark)) {
+            throw 'Only transition mode codes (0/1/2) may get a default remark.'
+        }
+
+        $modeArgs = @('1', $null)
+        if (!$type.GetMethod('TryGetTransitionBranchRemark').Invoke($null, $modeArgs) -or
+            $modeArgs[1] -ne '正常黑屏转场') {
+            throw 'Transition mode 1 must resolve to the name the editor tips show.'
+        }
+    }
+
     $indexType = $assembly.GetType('GalExcleTools.FunctionIndex', $true)
     $legacyIndex = [Text.Json.JsonSerializer]::Deserialize('{"Entries":[]}', $indexType)
     if ($indexType.GetProperty('SchemaVersion').GetValue($legacyIndex) -ne 0) {

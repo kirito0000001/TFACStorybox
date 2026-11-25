@@ -20,6 +20,11 @@ if ($detail -notmatch 'EditFunctionBranchAsync[\s\S]*?"实际代号"[\s\S]*?"备
 if ($detail -notmatch 'TryDetectBranchRename') {
     throw 'Branch code changes must be migrated (rename detection).'
 }
+# 字段名只画一遍：BuildField 已经给了标签，输入框再设 Header 就成了「实际代号」写两遍
+#（用户 2026-11-25 报的重复）。框里的灰字只能是 PlaceholderText（例子）。
+if ($detail -match 'Header\s*=\s*"') {
+    throw 'Branch editor inputs must not repeat the field label in a TextBox header.'
+}
 if ($detail -notmatch 'SaveFunctionEntryAsync[\s\S]*?Indicator = indicator[\s\S]*?Branches[\s\S]*?WriteFunction') {
     throw 'Function save must normalize the main code and branches before writing one JSON file.'
 }

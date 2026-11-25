@@ -25,6 +25,8 @@ internal static partial class StoryFunctionService
     public const string SegmentJumpFunctionTemplateIndicator = "IntoSegment_{小节}";
     public const string BgmFunctionTemplateId = "default-bgm-control";
     public const string BgmFunctionTemplateIndicator = "BGM_Start/BGM_Stop";
+    public const string BackgroundTransitionFunctionTemplateId = "default-bglerp-mode";
+    public const string BackgroundTransitionFunctionTemplateIndicator = "BGLerpMode";
 
     /// <summary>
     /// 这条函数的种类。**已写实的直接用**；<see cref="FunctionKind.Auto"/>（老数据）按既有字段推断。
@@ -135,7 +137,7 @@ internal static partial class StoryFunctionService
                     }
                 }
             }
-            else if (string.Equals(function.Id, "default-bglerp-mode", StringComparison.OrdinalIgnoreCase))
+            else if (IsBackgroundTransitionFunctionTemplate(function))
             {
                 transition = function.Indicator.Trim();
             }
@@ -225,5 +227,48 @@ internal static partial class StoryFunctionService
     {
         return string.Equals(function.Id, "default-medplay", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(function.Indicator.Trim(), "MedPlay", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 「背景切换模式」内置函数：分支代号就是转场模式号（0/1/2），
+    /// 名字和剧情编辑器里 tips / 转场行显示的是同一份（见 <see cref="GetBackgroundTransitionModeRemark"/>）。
+    /// </summary>
+    public static bool IsBackgroundTransitionFunctionTemplate(FunctionEntry function)
+    {
+        return string.Equals(function.Id, BackgroundTransitionFunctionTemplateId, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(function.Indicator.Trim(), BackgroundTransitionFunctionTemplateIndicator, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 分支代号 → 转场模式名。只认 0/1/2 —— 别的代号不是转场模式，别硬套一个名字上去。
+    /// </summary>
+    public static bool TryGetTransitionBranchRemark(string code, out string remark)
+    {
+        if (int.TryParse(code.Trim(), out var mode) && mode is >= 0 and <= 2)
+        {
+            remark = GetBackgroundTransitionModeRemark(mode);
+            return true;
+        }
+
+        remark = string.Empty;
+        return false;
+    }
+
+    /// <summary>
+    /// 给「背景切换模式」的分支补默认备注（**只补空的**，用户写过的一律不动）。
+    ///
+    /// 【为什么要补】内置模板里这三个分支本来就有名字（游戏入场黑屏 / 正常黑屏转场 / 背景图渐变过渡），
+    /// 但老数据、以及从备份恢复出来的函数文件里备注是空的，卡片上只剩 0 / 1 / 2，
+    /// 还得回剧情编辑器看 tips 才知道是哪一种（用户 2026-11-25 提的）。
+    /// 这段挂在目录归一化里，每次读函数表都会跑一次，静默修好旧数据。
+    /// </summary>
+    public static List<FunctionBranch> FillBackgroundTransitionBranchRemarks(IReadOnlyList<FunctionBranch> branches)
+    {
+        return branches
+            .Select(branch => string.IsNullOrWhiteSpace(branch.Remark) &&
+                              TryGetTransitionBranchRemark(branch.Code, out var remark)
+                ? branch with { Remark = remark }
+                : branch)
+            .ToList();
     }
 }

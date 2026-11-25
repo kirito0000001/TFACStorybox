@@ -638,6 +638,12 @@ internal static partial class StoryFunctionService
                 .Select(MergeBranchCopies)
                 .OrderBy(branch => branch.Code, StringComparer.OrdinalIgnoreCase)
                 .ToList();
+            if (IsBackgroundTransitionFunctionTemplate(entry))
+            {
+                // 转场分支的备注 = 转场模式名（0 游戏入场黑屏 / 1 正常黑屏转场 / 2 背景图渐变过渡）。
+                // 老数据和恢复出来的文件里这三个分支都没备注，这里静默补上，只补空的。
+                normalizedBranches = FillBackgroundTransitionBranchRemarks(normalizedBranches);
+            }
             var normalized = entry with
             {
                 Indicator = mainCode,

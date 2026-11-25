@@ -23,7 +23,7 @@ internal static partial class StoryFunctionService
             CreateChapterJumpFunctionTemplate(),
             CreateSegmentJumpFunctionTemplate(),
             new FunctionEntry("default-scene-sfx", "播放一次性特殊音效", "Scene", "音频", [], "播放一次特殊音效，不循环。") { Kind = FunctionKind.AssetIndex, BranchMode = FunctionBranchMode.AssetIndex },
-            new FunctionEntry("default-bglerp-mode", "背景切换模式", "BGLerpMode", "背景", [], "设置背景图切换时使用的过渡方式。") { Kind = FunctionKind.FixedBranch, BranchMode = FunctionBranchMode.Fixed, Branches = [new("0", "游戏入场黑屏"), new("1", "正常黑屏转场"), new("2", "背景图渐变过渡")] },
+            new FunctionEntry(BackgroundTransitionFunctionTemplateId, "背景切换模式", BackgroundTransitionFunctionTemplateIndicator, "背景", [], "设置背景图切换时使用的过渡方式。") { Kind = FunctionKind.FixedBranch, BranchMode = FunctionBranchMode.Fixed, Branches = [new("0", "游戏入场黑屏"), new("1", "正常黑屏转场"), new("2", "背景图渐变过渡")] },
             new FunctionEntry("default-vfx-on", "开启指定特效", "VFXON", "特效", [], "开启指定名称的画面特效。") { Kind = FunctionKind.FixedBranch, BranchMode = FunctionBranchMode.Fixed },
             new FunctionEntry("default-vfx-off", "关闭指定特效", "VFXOFF", "特效", [], "关闭指定名称的画面特效。") { Kind = FunctionKind.FixedBranch, BranchMode = FunctionBranchMode.Fixed },
             new FunctionEntry("default-transanim", "播放动画序列", "TransAnim", "动画", [], "播放指定索引的动画序列。") { Kind = FunctionKind.FixedBranch, BranchMode = FunctionBranchMode.Fixed },
