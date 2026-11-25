@@ -857,14 +857,23 @@ namespace GalExcleTools
             }
         }
 
-        private async Task ChooseStoryAssetIndexAsync(string title, string fieldName, List<StoryAssetChoice> choices)
+        /// <param name="actionRow">
+        /// 置顶的动作行（目前只有 BGM 的「停止BGM」）。选它不写素材号，
+        /// 而是往当前这一句的函数列里补一次停止函数，见 <see cref="StopStoryBgmWithFunction"/>。
+        /// </param>
+        private async Task ChooseStoryAssetIndexAsync(
+            string title,
+            string fieldName,
+            List<StoryAssetChoice> choices,
+            StoryAssetChoice? actionRow = null)
         {
             if (!CanEditStoryData() || _currentStoryDocumentPath is null || _storyRows.Count == 0)
             {
                 return;
             }
 
-            if (choices.Count == 0)
+            // 素材库空着也照样能开弹窗（动作行不依赖素材）—— 只有真的连动作行都没有才拦。
+            if (choices.Count == 0 && actionRow is null)
             {
                 ShowStoryStatus(InfoBarSeverity.Warning, "没有可用素材", "当前项目绑定的素材库里没有对应素材。");
                 return;
@@ -874,14 +883,24 @@ namespace GalExcleTools
             // 诊断用：这条日志在、下一条不在 = 弹窗打开后没返回；两条都没有 = 点击根本没进来
             //（命令还挂着 / 按钮被别的东西拦住）。两种问题的修法完全不同，先分清楚。
             AppendLog(LogKind.Info, $"[弹窗] {title}：开始（{choices.Count} 项，当前号 {currentIndex}）");
-            var selectedChoice = await _storyDialogService.SelectAssetChoiceAsync(title, choices, currentIndex);
+            var selectedChoice = await _storyDialogService.SelectAssetChoiceAsync(title, choices, currentIndex, actionRow);
             AppendLog(
                 LogKind.Info,
                 selectedChoice is null
                     ? $"[弹窗] {title}：未选择（取消 / 关掉）"
-                    : $"[弹窗] {title}：选择 {selectedChoice.Index}");
+                    : selectedChoice.IsAction
+                        ? $"[弹窗] {title}：选择动作「{selectedChoice.Name}」"
+                        : $"[弹窗] {title}：选择 {selectedChoice.Index}");
             if (selectedChoice is null)
             {
+                return;
+            }
+
+            // 「停止BGM」是动作行（号是负的）：补一次停止函数就走，不写 BGM 号、也不走"连续更换"——
+            // 停止只对当前这一句有意义，把后面二十句也加上停止函数不是用户要的。
+            if (selectedChoice.IsAction)
+            {
+                StopStoryBgmWithFunction();
                 return;
             }
 
@@ -992,12 +1011,80 @@ namespace GalExcleTools
         }
 
         /// <summary>
+        /// 「更换BGM」列表里置顶的那一行动作行。号是 <see cref="StoryAssetChoice.ActionIndex"/>（负），
+        /// 弹窗里不带号显示成「停止BGM」。
+        /// </summary>
+        private static StoryAssetChoice BuildStopBgmActionRow()
+        {
+            return new StoryAssetChoice(StoryAssetChoice.ActionIndex, "停止BGM");
+        }
+
+        /// <summary>
+        /// 在「更换BGM」里选了「停止BGM」：往**当前这一句**补一次停止函数。
+        ///
+        /// 【为什么是加函数，不是把 BGM 号清空】清空号等于"这一句没有 BGM 信息"，
+        /// 编辑器会当它沿用上一句，曲子照样响；真正让它停下来的是停止函数
+        ///（前缀状态就是按 BGM_Stop / BGM_Start 推的）。号留着还有个好处：
+        /// 以后想看"这一句本来放的是哪首"仍然看得到。
+        ///
+        /// 【只加一次】同句已经有停止函数就不重复加（<see cref="StoryFunctionService.TryAppendFunctionValue"/>）。
+        /// </summary>
+        private void StopStoryBgmWithFunction()
+        {
+            // 停止函数的取值跟随函数卡（主代号可改），先把语义刷新再取。
+            RefreshStoryFunctionSemantics();
+            var stopValue = _storyPersistentState.Semantics.BgmStopValue;
+            if (string.IsNullOrWhiteSpace(stopValue))
+            {
+                ShowStoryStatus(
+                    InfoBarSeverity.Warning,
+                    "找不到停止函数",
+                    "素材库里没有 BGM 函数卡，没法自动补停止函数。");
+                return;
+            }
+
+            // 只动当前这一行 → 用单行撤销快照（整份快照是给多行操作用的）。
+            CaptureStoryRowUndoState("停止BGM");
+            if (!TryAppendStoryFunctionValue(_currentStoryRowIndex, stopValue))
+            {
+                // 没真加东西就别在撤销栈里留一条"什么都没变"。
+                _storyEditorViewModel.UndoService.CancelPending();
+                ShowStoryStatus(
+                    InfoBarSeverity.Informational,
+                    "本来就是停止状态",
+                    $"这一句已经有 {stopValue}，不用再加一次。");
+                return;
+            }
+
+            // 函数改了 → 前缀状态（BGM 是否暂停）要重算，否则右栏还显示"播放中"。
+            RebuildStoryPersistentFunctionState(_currentStoryRowIndex);
+            UpdateStoryToolbarCurrentInfo();
+            ShowStoryStatus(
+                InfoBarSeverity.Success,
+                "BGM 已停止",
+                $"第 {_currentStoryRowIndex + 1} 句已加上 {stopValue}；要恢复就用「更换BGM」选一首曲子（会自动补开始函数）。");
+
+            // 媒体刷新不 await：起停两路加起来上百毫秒，命令挂住会连点第二下都丢掉。
+            _ = RefreshStoryMediaAfterAssetChangeAsync("BGM");
+        }
+
+        /// <summary>
         /// 给某一句补一个 <c>BGM_Start</c>（已经有就不重复加，返回是否真的补了）。
         ///
         /// 只用于「暂停中换 BGM」这一条路径：换了曲子却还停着，用户还得自己去加函数。
-        /// 追加在末尾 —— 同句里如果本来有 <c>BGM_Stop</c>，执行顺序是"先停后启"，最终仍然是响的。
         /// </summary>
         private bool TryAppendBgmStartFunction(int rowIndex)
+        {
+            return TryAppendStoryFunctionValue(rowIndex, _storyPersistentState.Semantics.BgmStartValue);
+        }
+
+        /// <summary>
+        /// 往某一句的函数列末尾追加一个函数值（已经有了就不加，返回是否真的加了）。
+        ///
+        /// 只用于"程序替你补函数"的两条路径：暂停中换 BGM 补开始函数、选「停止BGM」补停止函数。
+        /// 追加在末尾：同句里本来有相反的那个函数时，执行顺序仍然是"先写先算"，最终状态以最后那条为准。
+        /// </summary>
+        private bool TryAppendStoryFunctionValue(int rowIndex, string functionValue)
         {
             if (rowIndex < 0 || rowIndex >= _storyRows.Count)
             {
@@ -1005,15 +1092,12 @@ namespace GalExcleTools
             }
 
             var row = _storyRows[rowIndex];
-            var values = StoryFunctionService.SplitFunctionValues(row.Get("Custom")).ToList();
-            var bgmStartValue = _storyPersistentState.Semantics.BgmStartValue;
-            if (values.Any(value => string.Equals(value, bgmStartValue, StringComparison.OrdinalIgnoreCase)))
+            if (!StoryFunctionService.TryAppendFunctionValue(row.Get("Custom"), functionValue, out var appendedValue))
             {
                 return false;
             }
 
-            values.Add(bgmStartValue);
-            row.Set("Custom", string.Join("/", values));
+            row.Set("Custom", appendedValue);
             QueueCurrentStoryDocumentSave();
             return true;
         }

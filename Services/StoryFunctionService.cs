@@ -497,6 +497,32 @@ internal static partial class StoryFunctionService
             .Any(function => string.Equals(function, functionName, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>
+    /// 往函数列末尾追加一个函数值；**已经有了就不重复加**（返回 false，<paramref name="result"/> 原样带回）。
+    ///
+    /// 【只给"程序替你补函数"用】两条路径：暂停中换 BGM 时补开始函数、
+    /// 在「更换BGM」里选「停止BGM」时补停止函数。
+    /// 追加在末尾 —— 同句里本来有相反的那个函数时，执行顺序仍然是"先写先算"，
+    /// 最终状态以最后那个为准，和用户手填一条是一回事。
+    /// </summary>
+    public static bool TryAppendFunctionValue(string? functionValue, string appendedValue, out string result)
+    {
+        result = functionValue?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(appendedValue))
+        {
+            return false;
+        }
+
+        if (ContainsExactFunction(result, appendedValue))
+        {
+            return false;
+        }
+
+        var append = appendedValue.Trim();
+        result = string.IsNullOrWhiteSpace(result) ? append : $"{result}/{append}";
+        return true;
+    }
+
     public static IEnumerable<string> EnumerateFunctionDisplayNames(string functionValue)
     {
         var parts = SplitFunctionValues(functionValue).ToArray();

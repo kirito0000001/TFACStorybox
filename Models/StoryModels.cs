@@ -13,7 +13,17 @@ internal sealed record StoryAssetChoice(
     string Name,
     string? PreviewPath = null,
     string? AudioPath = null,
-    double AudioStartFraction = 0);
+    double AudioStartFraction = 0)
+{
+    /// <summary>
+    /// 动作行的号：「更换BGM」列表里置顶的「停止BGM」用它。
+    /// 负号永远不是合法素材号（<c>StoryRowInspectorService.ResolveAssetIndex</c> 也把负号当"没有素材"）。
+    /// </summary>
+    public const int ActionIndex = -1;
+
+    /// <summary>这一项是"动作行"（不是素材）：选了它要做事，不写素材号。</summary>
+    public bool IsAction => Index == ActionIndex;
+}
 
 internal sealed record StoryObjectChoice(
     string Key,

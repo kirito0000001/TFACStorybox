@@ -29,31 +29,48 @@ internal sealed class StoryDialogService
         return selected?.Value;
     }
 
+    /// <summary>
+    /// 素材索引弹窗（背景图 / BGM / 环境音）。
+    ///
+    /// <paramref name="actionRow"/> 是"置顶的那一行动作"——目前只有 BGM 的「停止BGM」。
+    /// 它**不带号**显示（素材行是「3: 曲名」，动作行就是「停止BGM」），选它返回
+    /// <see cref="StoryAssetChoice.IsAction"/> 为真的条目，调用方据此走"加函数"而不是"写素材号"。
+    /// </summary>
     public Task<StoryAssetChoice?> SelectAssetChoiceAsync(
         string title,
         IReadOnlyList<StoryAssetChoice> choices,
-        int currentIndex)
+        int currentIndex,
+        StoryAssetChoice? actionRow = null)
     {
+        var items = new List<SelectionDialogItem<StoryAssetChoice>>();
+        if (actionRow is not null)
+        {
+            items.Add(new SelectionDialogItem<StoryAssetChoice>(actionRow.Name, actionRow));
+        }
+
+        items.AddRange(choices
+            .Select(choice => new SelectionDialogItem<StoryAssetChoice>(
+                $"{choice.Index}: {choice.Name}",
+                choice,
+                string.IsNullOrWhiteSpace(choice.PreviewPath)
+                    ? null
+                    // 悬停 0.25 秒出预览（延迟在 WinUiDialogService 里设），尺寸按用户口径 640×360；
+                    // 解码按 960 宽（150% 缩放下仍清晰），别直接解 4K 原图。
+                    : StoryDialogContentFactory.CreateLazyImagePreviewToolTip(
+                        choice.PreviewPath,
+                        640,
+                        360,
+                        960),
+                // 音频类（BGM / 环境音）悬停试听：音乐从 1/3 处，环境音从头。
+                HoverAudioPath: choice.AudioPath,
+                HoverAudioStartFraction: choice.AudioStartFraction)));
+
         return _dialogService.SelectAsync(new SelectionDialogRequest<StoryAssetChoice>(
             title,
-            "选择要写入当前剧情行的素材索引。",
-            choices
-                .Select(choice => new SelectionDialogItem<StoryAssetChoice>(
-                    $"{choice.Index}: {choice.Name}",
-                    choice,
-                    string.IsNullOrWhiteSpace(choice.PreviewPath)
-                        ? null
-                        // 悬停 0.25 秒出预览（延迟在 WinUiDialogService 里设），尺寸按用户口径 640×360；
-                        // 解码按 960 宽（150% 缩放下仍清晰），别直接解 4K 原图。
-                        : StoryDialogContentFactory.CreateLazyImagePreviewToolTip(
-                            choice.PreviewPath,
-                            640,
-                            360,
-                            960),
-                    // 音频类（BGM / 环境音）悬停试听：音乐从 1/3 处，环境音从头。
-                    HoverAudioPath: choice.AudioPath,
-                    HoverAudioStartFraction: choice.AudioStartFraction))
-                .ToList(),
+            actionRow is null
+                ? "选择要写入当前剧情行的素材索引。"
+                : "选择要写入当前剧情行的素材索引；第一行是动作行，不会写入素材号。",
+            items,
             "确定",
             "取消",
             420,
