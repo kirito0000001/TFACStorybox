@@ -26,10 +26,12 @@ Require-Pattern `
     'enum\s+WorkbenchReturnPage[\s\S]*?Root[\s\S]*?ProjectDetail[\s\S]*?StoryEditor[\s\S]*?ProjectTextTool' `
     'The project module needs an explicit stable-page return state.'
 
+# 2026-11-09 用户要求：切大分区时**故意不停**编辑器音频（要一边听 BGM 一边调音量），
+# 真正停音频只在关掉剧情编辑器时做 —— 这里只钉"离开前先保存并 flush"。
 Require-Pattern `
     $sessionPath `
-    'PrepareWorkbenchSessionForModuleChangeAsync[\s\S]*?SaveCurrentStoryRow\(\)[\s\S]*?SaveCurrentChapterProgress\(\)[\s\S]*?_storySaveCoordinator\.FlushAsync\(\)[\s\S]*?StopStoryEditorAudio\(\)' `
-    'Leaving the story editor must save its row and chapter before stopping the session audio.'
+    'PrepareWorkbenchSessionForModuleChangeAsync[\s\S]*?SaveCurrentStoryRow\(\)[\s\S]*?SaveCurrentChapterProgress\(\)[\s\S]*?_storySaveCoordinator\.FlushAsync\(\)' `
+    'Leaving the story editor must save its row and chapter before switching modules.'
 
 Require-Pattern `
     $sessionPath `

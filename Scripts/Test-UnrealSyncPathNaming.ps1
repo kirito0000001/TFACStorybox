@@ -88,6 +88,7 @@ if (Test-Path -LiteralPath $assemblyPath) {
             'AssetMaterial/Lustration_Image'                = '立绘素材'
             'AssetMaterial/LustrationPreview_Image'         = '小预览'
             'AssetMaterial/ExcelTexts'                      = '剧情表'
+            'Movies'                                        = '过场视频'
             'BaseC/EXActor'                                 = 'MusicActor 蓝图目录'
             'UIWidget/PlotUIs'                              = '剧情 UI 蓝图目录'
         }

@@ -45,20 +45,29 @@ Require-Pattern `
     'StoryChoiceEditorResult[\s\S]*?StoryChoiceEditorOption' `
     'Choice editing must return option text and selected targets together.'
 
+# 2026-11-24 起右栏检查器只列"本句"（素材/状态/函数），不再常驻「当前分支」卡片；
+# 分支去向在「选项与分支」编辑器里看（那里按小节列出选项与同步结果）。
 Require-Pattern `
-    (Join-Path $root 'MainWindow.xaml') `
-    'Text="当前分支"[\s\S]*?CurrentBranchItems[\s\S]*?OptionLabel[\s\S]*?SourceText' `
-    'The current-story inspector must persistently show the active branch and option content.'
+    (Join-Path $root 'MainWindow.Workbench.Chapters.cs') `
+    'CreateMenuItem\("选项与分支"[\s\S]*?ShowChapterChoiceManager' `
+    'Branch and option routes must be reachable from the chapter card.'
 
 Require-Pattern `
     (Join-Path $root 'Services\StoryBranchService.cs') `
     'RepointSectionAnchorsAfterRowDelete[\s\S]*?route with \{ TargetSectionFirstRowId = replacementId \}[\s\S]*?CustomBranchSectionFirstRowIds\.Remove\(deletedId\)' `
     'Deleting a sentence must repoint the route and custom-AllRoad anchors that pointed at it.'
 
+# 删除流程 2026-11-24 下沉到 StoryEditorService.DeleteCurrentRowWithRepair，顺序在服务里钉死；
+# 窗口只负责"调服务 → 入队保存"。
+Require-Pattern `
+    (Join-Path $root 'Services\StoryEditorService.cs') `
+    'DeleteCurrentRowWithRepair[\s\S]*?DeleteCurrent\([\s\S]*?RepointSectionAnchorsAfterRowDelete' `
+    'The delete flow must repoint section anchors inside the repair service.'
+
 Require-Pattern `
     (Join-Path $root 'MainWindow.Story.cs') `
-    'DeleteCurrent\(_storyRows, _storyRowSections, _currentStoryRowIndex, removedChoices\)[\s\S]*?RepointSectionAnchorsAfterRowDelete[\s\S]*?QueueCurrentStoryDocumentSave' `
-    'The delete flow must repoint section anchors before the document is queued for saving.'
+    'DeleteCurrentRowWithRepair[\s\S]*?QueueCurrentStoryDocumentSave' `
+    'The delete flow must queue saving only after the repair service returns.'
 
 if ($issues.Count -gt 0) {
     $issues | ForEach-Object { Write-Host "  · $_" -ForegroundColor Red }

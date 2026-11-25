@@ -61,7 +61,7 @@ Get-ChildItem -Path $root -Recurse -File -Include *.cs |
         foreach ($match in [regex]::Matches($text, 'Application\.Current\.Resources\[\s*"(?<key>[A-Za-z0-9]+)"')) {
             $lookupCount++
             $key = $match.Groups['key'].Value
-            if ($key -notmatch 'Brush$' -and $key -notmatch 'Style$') {
+            if ($key -notmatch 'Brush$' -and $key -notmatch 'Style$' -and $key -notmatch 'Template$') {
                 $uncoveredKeys.Add("$($_.Name): $key")
             }
         }
@@ -69,7 +69,7 @@ Get-ChildItem -Path $root -Recurse -File -Include *.cs |
 
 if ($uncoveredKeys.Count -gt 0) {
     $uncoveredKeys | Sort-Object -Unique | ForEach-Object { Write-Host "  · 代码取了这个键：$_" -ForegroundColor Red }
-    Write-Error "$($uncoveredKeys.Count) 处代码级资源键既不是 Brush 也不是 Style —— 主题覆盖盖不住它，先确认它需不需要跟主题走。"
+    Write-Error "$($uncoveredKeys.Count) 处代码级资源键既不是 Brush / Style / Template —— 主题覆盖盖不住它，先确认它需不需要跟主题走。"
     exit 1
 }
 

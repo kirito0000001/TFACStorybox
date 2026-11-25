@@ -4,11 +4,13 @@ $root = Split-Path -Parent $PSScriptRoot
 $xaml = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'MainWindow.xaml')
 $issues = [System.Collections.Generic.List[string]]::new()
 
-if ($xaml -notmatch 'x:Name="StorySpeakerTextBox"[\s\S]*?Width="190"[\s\S]*?HorizontalAlignment="Center"[\s\S]*?PlaceholderText="输入或选择说话人"') {
-    $issues.Add('Speaker input must align with the 190-pixel speaker portrait preview.')
+# 2026-11-24 起说话人是整行按钮（点开弹窗选角色），不再是输入框；
+# 仍然要求它和 190 宽的立绘预览同宽、居中。
+if ($xaml -notmatch 'x:Name="StorySpeakerButton"[\s\S]*?Width="190"[\s\S]*?HorizontalAlignment="Center"') {
+    $issues.Add('Speaker selector must align with the 190-pixel speaker portrait preview.')
 }
-if ($xaml -match 'x:Name="StorySpeakerTextBox"[^>]*Header="当前说话人"') {
-    $issues.Add('Speaker input must not retain the redundant visible header.')
+if ($xaml -match 'x:Name="StorySpeakerTextBox"') {
+    $issues.Add('The old speaker AutoSuggestBox must stay removed.')
 }
 if ($xaml -notmatch 'x:Name="StoryTextTextBox"[\s\S]*?PlaceholderText="剧情文本"') {
     $issues.Add('Story text must use a placeholder instead of a visible header.')

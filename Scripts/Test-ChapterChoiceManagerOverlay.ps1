@@ -7,22 +7,31 @@ $managerPath = Join-Path $root 'MainWindow.Workbench.ChoiceManager.cs'
 $manager = if (Test-Path -LiteralPath $managerPath) { Get-Content -Raw -Encoding UTF8 -LiteralPath $managerPath } else { '' }
 $issues = [Collections.Generic.List[string]]::new()
 
+# 2026-11-25 重排后的结构：满屏遮罩 + 居中卡片；左侧"搜索 + 结构树"，右侧"详情/上文/选项编辑/定位"。
 if ($chapterCode -notmatch 'CreateMenuItem\("选项与分支"[\s\S]*?ShowChapterChoiceManager') { $issues.Add('Chapter cards need an option-and-branch context command.') }
-if ($xaml -notmatch 'x:Name="ChapterChoiceManagerHost"[\s\S]*?x:Name="ChapterChoiceManagerSectionList"[\s\S]*?x:Name="ChapterChoiceManagerOptionList"[\s\S]*?x:Name="ChapterChoiceManagerDetailPanel"') { $issues.Add('Choice manager must provide a three-column modal overlay.') }
-if ($xaml -notmatch 'ChapterChoiceManagerSearchBox[\s\S]*?ChapterChoiceManagerIssueText[\s\S]*?ChapterChoiceManagerSaveButton[\s\S]*?ChapterChoiceManagerCancelButton') { $issues.Add('Choice manager needs search, validation, save, and cancel controls.') }
-if ($xaml -notmatch 'Text="剧情结构"[\s\S]*?x:Name="ChapterChoiceManagerSectionInfo"') { $issues.Add('The left list must lead with story structure while section metadata stays in the detail panel.') }
-if ($xaml -notmatch 'Text="选项位置"[\s\S]*?Text="选择后进入"[\s\S]*?Text="同步结果"[\s\S]*?x:Name="ChapterChoiceManagerContinuationText"') { $issues.Add('The detail panel must explain start, selection target, sync result, and continuation in reading order.') }
-if ($manager -notmatch 'CreateSession[\s\S]*?RefreshChapterChoiceManagerSections[\s\S]*?RefreshChapterChoiceManagerOptions[\s\S]*?RefreshChapterChoiceManagerDetail') { $issues.Add('Overlay must load and refresh one staged chapter session.') }
-if ($manager -notmatch 'section\.Flow\.Options\.Count\s*==\s*0[\s\S]*?StorySectionDisplay\.FormatName\(section\.Section\)[\s\S]*?-无选项') { $issues.Add('Sections without choices must show a named no-choice row instead of an empty middle column.') }
-if ($manager -notmatch 'GetSectionDisplayName[\s\S]*?ChapterChoiceManagerSectionInfo') { $issues.Add('Section and option rows must use conceptual choice/branch names.') }
-# 「自定义跳转逻辑」/「同步方式」那个开关 2026-10-15 封存了（UI 入口收掉，服务层操作留着），
-# 所以这里不再要求 overlay 去调 SetCustomSection；钉的仍然是
-# "编辑走暂存会话 + 共用同一份流图预览"，外加一条"那个开关不许长回来"。
-if ($manager -notmatch 'UpdateOption[\s\S]*?_chapterChoiceManagerSession\.Flow') { $issues.Add('Overlay edits must use staged option operations and the shared flow preview.') }
-# 钉"不许使用那个控件"（`控件名.` —— 赋值/读取都长这样），而不是"不许提到这个名字"：
-# 处理器的位置留着一段说明注释，里面本来就会写到这个名字。
+if ($xaml -notmatch 'x:Name="ChapterChoiceManagerHost"[\s\S]*?x:Name="ChapterChoiceManagerCard"[\s\S]*?x:Name="ChapterChoiceManagerSearchBox"[\s\S]*?x:Name="ChapterChoiceManagerTree"[\s\S]*?x:Name="ChapterChoiceManagerDetailTitle"') {
+    $issues.Add('Choice manager must provide the overlay shell with a searchable structure tree and a detail panel.')
+}
+if ($xaml -notmatch 'x:Name="ChapterChoiceManagerOptionTextBox"[\s\S]*?x:Name="ChapterChoiceManagerTargetComboBox"[\s\S]*?x:Name="ChapterChoiceManagerLocateInEditorButton"') {
+    $issues.Add('The detail panel must edit option text, selection target and a locate-in-editor action.')
+}
+if ($xaml -notmatch 'Text="上文"[\s\S]*?x:Name="ChapterChoiceManagerContextBody"') {
+    $issues.Add('The detail panel must show the surrounding story context.')
+}
+if ($xaml -notmatch 'x:Name="ChapterChoiceManagerIssueText"[\s\S]*?x:Name="ChapterChoiceManagerSaveButton"[\s\S]*?x:Name="ChapterChoiceManagerCancelButton"') {
+    $issues.Add('Choice manager needs validation, save and cancel controls.')
+}
+if ($manager -notmatch 'ShowChapterChoiceManagerAsync[\s\S]*?RefreshChapterChoiceManagerTree[\s\S]*?RefreshChapterChoiceManagerDetail') {
+    $issues.Add('Overlay must load and refresh one staged chapter session.')
+}
+if ($manager -notmatch 'ApplyChapterChoiceManagerOptionEdit[\s\S]*?_chapterChoiceManagerSession\.Flow') {
+    $issues.Add('Overlay edits must use staged option operations and the shared flow preview.')
+}
+# 自定义跳转逻辑开关 2026-10-15 封存：UI 入口收掉，服务层留着 —— 不许长回来。
 if ($manager -match 'ChapterChoiceManagerCustomToggle\s*\.') { $issues.Add('The shelved custom-AllRoad switch must not come back into the overlay.') }
-if ($manager -notmatch 'VirtualKey\.Escape[\s\S]*?VirtualKey\.Enter[\s\S]*?HideChapterChoiceManager') { $issues.Add('Overlay must support Escape cancel and Enter save.') }
+if ($manager -notmatch 'VirtualKey\.Escape[\s\S]*?HideChapterChoiceManager') { $issues.Add('Overlay must support Escape to cancel.') }
+if ($manager -notmatch 'VirtualKey\.Enter[\s\S]*?ChapterChoiceManagerSaveButton_Click') { $issues.Add('Overlay must support Enter to save.') }
+if ($manager -notmatch 'RefreshChapterChoiceManagerIssues[\s\S]*?ChapterChoiceManagerSaveButton\.IsEnabled') { $issues.Add('Validation issues must block saving.') }
 
 if ($issues.Count -gt 0) {
     $issues | ForEach-Object { Write-Host "  · $_" -ForegroundColor Red }

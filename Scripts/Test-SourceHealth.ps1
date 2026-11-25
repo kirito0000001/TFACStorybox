@@ -124,8 +124,10 @@ function Require-MethodPattern {
     }
 }
 
-Require-SourcePattern "MainWindow.xaml" 'x:Name="FloatingTipsPanel"' "MainWindow.xaml is missing the global FloatingTipsPanel."
-Require-SourcePattern "MainWindow.xaml" 'x:Name="FloatingTipsPanel"[\s\S]*?MaxWidth="520"[\s\S]*?Margin="0,18,28,0"[\s\S]*?Canvas\.ZIndex="330"[\s\S]*?Spacing="6"' "FloatingTipsPanel does not match the Tips layout specification."
+# 轻提示 2026-11-04 起从"右上角堆 InfoBar"换成"顶部居中 TipToast"（Controls/TipToast.cs），
+# 不再有全局 FloatingTipsPanel；剧情编辑器的持久条仍单独走 StoryFloatingTipsPanel。
+Require-SourcePattern "Controls/TipToast.cs" 'class TipToast|static void Show' "Floating tips must be rendered by the shared TipToast control."
+Require-MethodPattern "MainWindow.Tips.cs" "ShowFloatingTip" 'TipToast\.Show' "Floating tips must go through TipToast instead of a page panel."
 Require-SourcePattern "MainWindow.Tips.cs" 'InfoBarSeverity\.Informational\s*=>\s*InfoBarSeverity\.Informational' "Floating Tips must preserve neutral informational severity."
 Require-SourcePattern "MainWindow.Tips.cs" 'InfoBarSeverity\.Error\s*=>\s*TimeSpan\.FromSeconds\(5\)' "Error Tips must remain visible for 5 seconds."
 Require-SourcePattern "MainWindow.Tips.cs" 'InfoBarSeverity\.Warning\s*=>\s*TimeSpan\.FromSeconds\(3\.2\)' "Warning Tips must remain visible for 3.2 seconds."
@@ -135,16 +137,16 @@ Require-SourcePattern "MainWindow.Tips.cs" 'CopyErrorLogToClipboard' "Error Tips
 Require-SourcePattern "MainWindow.AssetLibrary.Editing.cs" '已替换背景图素材[\s\S]*?ShowFloatingTip' "Replacing a background image must show a result Tip."
 Require-SourcePattern "MainWindow.AssetLibrary.Editing.cs" 'logMessage\s*=\s*\$"已替换\{displayName\}素材：\{Path\.GetFileName\(layerPath\)\}[\s\S]*?ShowFloatingTip' "Replacing a character layer must show a result Tip."
 Require-SourcePattern "MainWindow.AssetLibrary.Editing.cs" 'logMessage\s*=\s*\$"已替换\{displayName\}素材：\{Path\.GetFileName\(musicPath\)\}[\s\S]*?ShowFloatingTip' "Replacing an audio asset must show a result Tip."
-Require-MethodPattern "MainWindow.AssetLibrary.DragDrop.cs" "AudioDropZone_Drop" 'ShowFloatingTip' "Dropping audio assets must show a result Tip."
+Require-MethodPattern "MainWindow.AssetLibrary.Browser.cs" "ImportFilesIntoCurrentAssetCategoryAsync" 'ShowDragImportResultTip' "Dropping audio assets must show a result Tip."
 Require-MethodPattern "MainWindow.Workbench.Import.cs" "ProjectsGridView_Drop" 'ShowFloatingTip' "Dropping project archives must show a result Tip."
 Require-MethodPattern "MainWindow.Workbench.Import.cs" "AssetLibrariesGridView_Drop" 'ShowFloatingTip' "Dropping asset-library archives must show a result Tip."
 Require-MethodPattern "MainWindow.Workbench.TextTool.cs" "CreateProjectTextVoiceTableRow" 'ShowFloatingTip' "Selecting or replacing a voice file must show a result Tip."
 Require-MethodPattern "MainWindow.Workbench.TextTool.cs" "CreateProjectTextVoiceTableRow" 'CreateProjectVoicePreviewButton' "Voice rows must include the preview column button."
-Require-SourcePattern "MainWindow.Workbench.TextTool.cs" 'PlayProjectVoicePreviewAsync' "The text voice tool is missing voice preview playback."
+Require-SourcePattern "MainWindow.VoiceTool.cs" 'PlayVoicePreviewFromStartAsync' "The text voice tool is missing voice preview playback."
 Require-SourcePattern "MainWindow.Workbench.TextTool.cs" 'new GridLength\(72\)' "The voice preview column must use the fixed narrow width."
 Require-SourcePattern "MainWindow.xaml" 'x:Name="ProjectTextToolVoiceFilterButton"' "The text voice tool is missing its configured-voice filter button."
-Require-MethodPattern "MainWindow.Workbench.TextTool.cs" "ProjectTextToolVoiceFilterButton_Click" 'ShowOnlyConfiguredVoices' "The voice filter button must toggle configured-only rows."
-Require-MethodPattern "MainWindow.Workbench.TextTool.cs" "RefreshProjectTextToolPage" 'ShowOnlyConfiguredVoices' "The text voice table must apply the configured-voice filter."
+Require-MethodPattern "MainWindow.Workbench.TextTool.cs" "ProjectTextToolVoiceFilterItem_Click" '_voiceRowFilter[\s\S]*?RefreshProjectTextToolPage' "The voice filter button must toggle configured-only rows."
+Require-MethodPattern "MainWindow.Workbench.TextTool.cs" "RefreshProjectTextToolPage" 'ApplyVoiceRowFilter' "The text voice table must apply the configured-voice filter."
 Require-MethodPattern "Services/ProjectVoiceAssetService.cs" "WriteVoice" 'int\.TryParse\(row\.RowName[\s\S]*?BuildTargetPath\(folderPath, rowNumber' "Voice file numbering must come from the text row index."
 Require-MethodPattern "MainWindow.Workbench.TextTool.cs" "RefreshProjectTextToolPage" 'CreateProjectTextVoiceTableRow\(row, value, chapterRows\.Count\)' "Voice file numbering width must use the complete chapter row set."
 Require-MethodPattern "Services/ProjectTextDataService.cs" "ReadVoiceMap" 'ResolveVoiceMapPaths' "Voice map reads must resolve project-relative paths."
@@ -244,7 +246,7 @@ Require-SourcePattern "MainWindow.xaml" 'x:Name="StoryInspectorToolsScrollViewer
 Require-SourcePattern "MainWindow.xaml" 'x:Name="StoryEditorPage"[\s\S]*?PreviewKeyDown="StoryEditorPage_PreviewKeyDown"' "The story editor must intercept Ctrl+Z before focused input controls consume it."
 Require-SourcePattern "MainWindow.xaml" 'x:Name="StoryEditorPage"[\s\S]*?<RowDefinition Height="48"\s*/>[\s\S]*?<RowDefinition Height="\*"\s*/>' "The story editor must use a fixed toolbar row above the workspace."
 Require-SourcePattern "MainWindow.xaml" 'x:Name="StorySettingsPane"[\s\S]*?Width="360"[\s\S]*?x:Name="StorySidePanelContent"' "The story editor inspector must remain at a readable stable width."
-Require-SourcePattern "MainWindow.xaml" 'Grid\.Row="1"[\s\S]*?Height="220"[\s\S]*?x:Name="StorySpeakerTextBox"' "The story editor text dock must use a stable bottom row instead of a negative overlay margin."
+Require-SourcePattern "MainWindow.xaml" 'Grid\.Row="1"[\s\S]*?Height="220"[\s\S]*?x:Name="StorySpeakerButton"' "The story editor text dock must use a stable bottom row instead of a negative overlay margin."
 Require-SourcePattern "MainWindow.xaml" 'StoryEditorDocumentPathText|Margin="0,-170,0,0"' "The story editor still exposes the full path or uses the unstable negative dock margin." -NotMatch
 Require-SourcePattern "MainWindow.Story.Interaction.cs" 'ToggleStorySettingsPaneButton_Click|StoryPaneAnimationTimer_Tick' "The permanent story inspector must not retain width-toggle animation logic." -NotMatch
 Require-SourcePattern "MainWindow.xaml" 'controls:SettingRowButton[\s\S]*?Label="背景"[\s\S]*?Label="BGM"[\s\S]*?Label="环境音"[\s\S]*?Label="转场"[\s\S]*?Label="语音"[\s\S]*?ItemsSource="\{Binding CurrentFunctionItems\}"' "The story inspector must show assets, persistent state and ordered functions as one uniform row list."
@@ -256,7 +258,10 @@ Require-SourcePattern "MainWindow.Tips.cs" 'MaxFloatingTipCount\s*=\s*2[\s\S]*?I
 Require-SourcePattern "MainWindow.xaml" 'Height="36" ColumnSpacing="8"[\s\S]*?<ColumnDefinition Width="\*"\s*/>[\s\S]*?<ColumnDefinition Width="\*"\s*/>[\s\S]*?Content="上一句"[\s\S]*?Content="下一句"[\s\S]*?Height="36" ColumnSpacing="8"[\s\S]*?<ColumnDefinition Width="\*"\s*/>[\s\S]*?<ColumnDefinition Width="\*"\s*/>[\s\S]*?Content="左插入"[\s\S]*?Content="右插入"' "Story navigation and insertion commands must use stable equal-width pairs."
 Require-SourcePattern "MainWindow.xaml" 'x:Name="ChaptersGridView"[\s\S]*?HorizontalAlignment="Stretch"[\s\S]*?SelectionMode="None"' "Chapter cards must use the full available project-detail width."
 Require-SourcePattern "MainWindow.xaml" 'x:Name="ChaptersGridView"[\s\S]{0,320}?MaxWidth="980"' "Chapter cards must not be limited to the old three-column width." -NotMatch
-Require-SourcePattern "MainWindow.xaml" 'Grid\.Row="0" Grid\.RowSpan="2" Background="Black"[\s\S]*?Grid\.Row="1"[\s\S]*?Background="#99FFFFFF"[\s\S]*?StorySpeakerTextBox[\s\S]*?Background="#66FFFFFF"[\s\S]*?StoryTextTextBox[\s\S]*?Background="#66FFFFFF"' "The stable story text dock must remain translucent over the full background and character canvas."
+# 半透明底色 2026-10 起收进主题资源（App.xaml 的 StoryBarBackgroundBrush / StoryFieldBackgroundBrush），
+# XAML 里只引用资源键，不再写字面颜色。
+Require-SourcePattern "App.xaml" 'StoryBarBackgroundBrush" Color="#99FFFFFF"[\s\S]*?StoryFieldBackgroundBrush" Color="#66FFFFFF"' "The light-theme story dock brushes must keep their translucent colors."
+Require-SourcePattern "MainWindow.xaml" 'Height="220"[\s\S]*?StoryBarBackgroundBrush[\s\S]*?x:Name="StorySpeakerButton"[\s\S]*?StoryFieldBackgroundBrush[\s\S]*?StoryTextTextBox' "The stable story text dock must remain translucent over the full background and character canvas."
 Require-SourcePattern "MainWindow.Story.Interaction.cs" '《F12打开快捷键提示》' "Large story preview slots must not show the old intrusive F12 tooltip." -NotMatch
 Require-SourcePattern "MainWindow.xaml" 'Canvas\.ZIndex="100"[\s\S]*?x:Name="StoryEditorCanvasHost"[\s\S]*?SizeChanged="StoryEditorCanvasHost_SizeChanged"' "The story toolbar must stay above a clipped preview canvas."
 Require-MethodPattern "MainWindow.Story.Preview.cs" "StoryEditorCanvasHost_SizeChanged" 'RectangleGeometry[\s\S]*?e\.NewSize\.Width[\s\S]*?e\.NewSize\.Height' "The story preview canvas must clip oversized character art to its bounds."
@@ -290,7 +295,7 @@ Require-SourcePattern "UpdateKit/Models/UpdateModels.cs" 'GiteeRepository[\s\S]*
 # 坐标在 App.xaml.cs 的 InitializeUpdateKitProfile 里，组件的模型只负责按 Owner/Name 拼 API 根。
 Require-SourcePattern "App.xaml.cs" 'GiteeOwner = "xiaojie578"[\s\S]*?GiteeRepository = "TFACStorybox"' "The update repository coordinates must stay the TFACStorybox Gitee repo (the only source), declared in the profile."
 Require-SourcePattern "UpdateKit/Models/UpdateModels.cs" 'gitee\.com/api/v5/repos/\{Owner\}/\{Name\}' "The shared update models must build the API root from Owner/Name instead of hard-coding a repo."
-Require-SourcePattern "UpdateKit/Core/GiteeReleaseClient.cs" 'ReleasesApiUrl\}\?per_page=100' "The release list must be fetched with per_page=100, otherwise the second page is unreachable."
+Require-SourcePattern "UpdateKit/Core/GiteeReleaseClient.cs" '\{ReleasesUrl\}\?per_page=100' "The release list must be fetched with per_page=100, otherwise the second page is unreachable."
 Require-SourcePattern "UpdateKit/Core/UpdateService.cs" 'CheckForUpdateAsync[\s\S]*?UpdateChannelSelector\.SelectRelease\(releases, request\.Channel\)' "Release selection must go through the channel selector so stable never picks a prerelease."
 Require-SourcePattern "UpdateKit/Core/UpdateDownloader.cs" 'NormalizeSha256\(payload\.Sha256\)[\s\S]*?StringComparison\.Ordinal' "Every downloaded payload must be compared against the manifest SHA-256 exactly."
 Require-SourcePattern "UpdateKit/Core/UpdatePackageValidator.cs" 'ToolboxStableKey[\s\S]*?UpdateVersion\.CompareSemantic\(manifest\.Version, expectedVersion\)[\s\S]*?expectedRuntime' "The package validator must verify identity, version and runtime before anything is applied."
@@ -301,7 +306,7 @@ Require-SourcePattern "UpdateKit/Core/UpdateLaunchService.cs" 'ScriptFileName = 
 # 现在真正的护栏是**白名单**：覆盖计划只处理 update-whitelist.json 允许镜像的路径。
 Require-SourcePattern "UpdateKit/Core/UpdateApplyPlan.cs" 'IsMirrored\(path\)' "The apply plan must decide what to touch from the whitelist, never from the package alone."
 Require-SourcePattern "MainWindow.Update.cs" '#if DEBUG[\s\S]*?await Task\.CompletedTask;[\s\S]*?#else[\s\S]*?CheckOnStartupAsync\(\)' "Debug builds must skip the automatic startup update (a Release package would be laid over bin\)."
-Require-SourcePattern "UpdateKit/Controls/UpdateSettingsPanel.xaml" 'Text="更新通道"[\s\S]*?Content="检查更新"[\s\S]*?Content="下载并更新"[\s\S]*?Content="测试 Gitee 连接"' "The settings page must expose the update channel and the check/download/test actions."
+Require-SourcePattern "UpdateKit/Controls/UpdateSettingsPanel.xaml" 'Text="更新通道"[\s\S]*?Content="检查更新"[\s\S]*?Content="下载并更新"[\s\S]*?Content="测试连接"' "The settings page must expose the update channel and the check/download/test actions."
 Require-SourcePattern "Scripts/Package-App.ps1" 'update-package\.json' "Packaging must embed an update-package identity manifest."
 Require-SourcePattern "Scripts/Package-App.ps1" 'toolbox-update\.json' "Packaging must generate the remote update manifest."
 Require-SourcePattern "Scripts/Package-App.ps1" 'Get-FileHash[\s\S]*?SHA256' "Packaging must generate a SHA-256 for the update ZIP."
@@ -316,11 +321,13 @@ Require-MethodPattern "Services/StoryCsvExporter.cs" "ExportTransactionally" 'st
 Require-MethodPattern "MainWindow.Story.Preview.cs" "RefreshStoryPreviewAsync" 'CancellationTokenSource[\s\S]*?ThrowIfCancellationRequested' "Story preview refreshes must cancel stale row requests."
 Require-MethodPattern "MainWindow.Story.Preview.cs" "RefreshStoryPreviewAsync" 'PersistCurrentStoryRowsToFiles' "Rendering a story preview must never persist or repair story data." -NotMatch
 Require-MethodPattern "MainWindow.Workbench.cs" "GetCachedStoryPreviewImageAsync" 'MaxStoryPreviewImageCacheCount[\s\S]*?_storyPreviewImageCache\.Remove' "Story preview image caching must have a hard capacity limit."
-Require-MethodPattern "MainWindow.Story.cs" "UpdateStoryDebugModeUi" 'StorySpeakerTextBox\.IsEnabled\s*=\s*!_isStoryDebugModeEnabled[\s\S]*?StoryTextTextBox\.IsReadOnly' "Story debug mode must disable speaker suggestions and make story text read-only."
+Require-MethodPattern "MainWindow.Story.cs" "UpdateStoryDebugModeUi" 'StorySpeakerButton\.IsReadOnly\s*=\s*_isStoryDebugModeEnabled[\s\S]*?StoryTextTextBox\.IsReadOnly' "Story debug mode must disable speaker suggestions and make story text read-only."
 Require-SourcePattern "ViewModels/StoryEditorViewModel.cs" 'CommandExecutionFailed[\s\S]*?ExecutionFailed\s*\+=' "Story async command failures must be surfaced to the window."
 Require-SourcePattern "ViewModels/StoryEditorViewModel.cs" 'DeleteRowCommand\s*=.*!IsDebugModeEnabled[\s\S]*?AddSectionCommand\s*=.*!IsDebugModeEnabled[\s\S]*?ChangeBackgroundCommand\s*=.*!IsDebugModeEnabled' "Story debug mode must disable destructive and asset-edit commands."
-Require-SourcePattern "MainWindow.xaml" 'AutoSuggestBox[\s\S]*?StorySpeakerTextBox[\s\S]*?TextChanged="StorySpeakerTextBox_TextChanged"[\s\S]*?LostFocus="StoryTextEditor_LostFocus"[\s\S]*?StoryTextTextBox[\s\S]*?BeforeTextChanging="StoryTextEditor_BeforeTextChanging"[\s\S]*?LostFocus="StoryTextEditor_LostFocus"' "Speaker suggestions and story text must coalesce undo by focus session."
-Require-MethodPattern "MainWindow.Story.TextEditing.cs" "StorySpeakerTextBox_TextChanged" 'AutoSuggestionBoxTextChangeReason\.ProgrammaticChange[\s\S]*?_storyTextEditUndoCaptured[\s\S]*?CaptureStoryRowUndoState[\s\S]*?AutoSuggestionBoxTextChangeReason\.UserInput' "Speaker-name undo must capture the first typed or selected non-programmatic change."
+# 说话人 2026-11-24 起是"整行按钮 + 选择弹窗"（点一下角色直接生效），不再是输入框下拉建议；
+# 撤销合并仍然按"一次焦点会话只拍一次快照"：说话人走 ApplyStorySpeakerSelection，文本走 BeforeTextChanging。
+Require-SourcePattern "MainWindow.xaml" 'x:Name="StorySpeakerButton"[\s\S]*?BeforeTextChanging="StoryTextEditor_BeforeTextChanging"[\s\S]*?LostFocus="StoryTextEditor_LostFocus"' "Speaker selection and story text must coalesce undo by focus session."
+Require-MethodPattern "MainWindow.Story.TextEditing.cs" "ApplyStorySpeakerSelection" 'CaptureStoryRowUndoState' "Speaker-name undo must capture the first non-programmatic change."
 Require-MethodPattern "MainWindow.Story.TextEditing.cs" "StoryTextEditor_BeforeTextChanging" '_storyTextEditUndoCaptured[\s\S]*?CaptureStoryRowUndoState' "Story text undo must capture only the current row before the first change in a focus session."
 Require-MethodPattern "Services/StoryUndoService.cs" "BeginRowEdit" '_pendingRowBefore[\s\S]*?\.Clone\(\)' "Text undo must not snapshot the full story document."
 Require-SourcePattern "Models/StoryDocument.cs" 'class StoryDocument[\s\S]*?List<StoryRow> Rows[\s\S]*?Dictionary<string, int> RowSections[\s\S]*?CaptureSnapshot[\s\S]*?ApplyChange' "StoryDocument must own story rows, ordered sections, snapshots, and change application."
@@ -337,7 +344,7 @@ Require-SourcePattern "MainWindow.xaml" 'Content="撤回"[\s\S]*?Command="\{Bind
 Require-MethodPattern "MainWindow.Story.Interaction.cs" "StoryEditorPage_PreviewKeyDown" 'VirtualKey\.Y[\s\S]*?VirtualKey\.Z[\s\S]*?IsShiftKeyDown[\s\S]*?RedoStoryEditorOperation' "Story redo must support Ctrl+Y and Ctrl+Shift+Z."
 Require-SourcePattern "Models/StoryDocument.cs" 'using GalExcleTools\.Services' "Story domain models must not depend on service-layer types." -NotMatch
 Require-SourcePattern "Models/StorySchema.cs" 'class StorySchema[\s\S]*?Columns[\s\S]*?NumericColumns' "Story schema must live in the domain layer instead of CSV persistence."
-Require-SourcePattern "Services/StoryDocumentRepository.cs" 'story\.document\.json[\s\S]*?Load[\s\S]*?SaveAsync[\s\S]*?File\.Move' "Story documents must use an atomic JSON repository."
+Require-SourcePattern "Services/StoryDocumentRepository.cs" 'DocumentFileName = "story\.document\.json"[\s\S]*?File\.Move\(tempPath, path, true\)' "Story documents must use an atomic JSON repository."
 Require-SourcePattern "Services/StorySaveCoordinator.cs" 'class StorySaveCoordinator[\s\S]*?SemaphoreSlim[\s\S]*?QueueSave[\s\S]*?FlushAsync' "Story autosave must be serialized, debounced, and flushable."
 Require-MethodPattern "MainWindow.Story.TextEditing.cs" "SaveCurrentStoryRow" 'QueueCurrentStoryDocumentSave' "Text edits must queue JSON persistence instead of writing CSV."
 Require-SourcePattern "MainWindow.Story.TextEditing.cs" 'StoryCsvService|ReadRows|WriteRows|\.csv' "Text editing must not depend on CSV infrastructure." -NotMatch

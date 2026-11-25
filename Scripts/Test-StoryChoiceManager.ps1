@@ -57,7 +57,7 @@ if (Test-Path -LiteralPath $assemblyPath) {
         $choiceName = $displayMethod.Invoke($null, @($session.Flow, $session.Flow.Sections[0]))
         $branchName = $displayMethod.Invoke($null, @($session.Flow, $session.Flow.Sections[1]))
         $commonName = $displayMethod.Invoke($null, @($session.Flow, $session.Flow.Sections[2]))
-        if ($choiceName -ne '选项1' -or $branchName -ne '选项1-分支1' -or $commonName -ne '选项1-共通线') {
+        if ($choiceName -ne '选项组1' -or $branchName -ne '选项组1-分支1' -or $commonName -ne '选项组1-共通线') {
             throw "Choice manager must use conceptual structure names. Choice=$choiceName Branch=$branchName Common=$commonName"
         }
         if ((Get-FileHash -LiteralPath $documentPath -Algorithm SHA256).Hash -ne $beforeHash) {
