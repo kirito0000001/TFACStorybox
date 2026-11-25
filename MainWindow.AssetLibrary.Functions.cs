@@ -155,18 +155,9 @@ public sealed partial class MainWindow
                 }
             });
 
-        if (!string.IsNullOrWhiteSpace(definition.Hint))
-        {
-            FunctionEditorHost.Children.Add(new TextBlock
-            {
-                Text = definition.Hint,
-                Style = (Style)Application.Current.Resources["SubtleTextStyle"],
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(2, 2, 2, 4)
-            });
-        }
-
         // 分支单独一张卡：标题 + 一行说明 + 「创建分支」+ 各分支。
+        // ⚠️ 不再往基础卡里塞"按类型不同"的说明文字 —— 那会让每个函数的页面长得不一样
+        //（用户 2026-11-25 指出：排版要统一，提示只保留分支卡里那一行通用说明）。
         FunctionBranchCard.Visibility = definition.BranchesVisible
             ? Visibility.Visible
             : Visibility.Collapsed;
