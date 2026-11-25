@@ -259,7 +259,7 @@ internal static partial class StoryFunctionService
             var existing = result[index];
             var branches = existing.Branches.Concat(collected.Branches)
                 .GroupBy(branch => branch.Code, StringComparer.OrdinalIgnoreCase)
-                .Select(group => group.FirstOrDefault(branch => !string.IsNullOrWhiteSpace(branch.Remark)) ?? group.First())
+                .Select(MergeBranchCopies)
                 .OrderBy(branch => branch.Code, StringComparer.OrdinalIgnoreCase)
                 .ToList();
             result[index] = existing with
@@ -518,9 +518,17 @@ internal static partial class StoryFunctionService
         }
     }
 
-    public static bool TryParseBackgroundTransitionMode(string functionValue, out int mode)
+    /// <summary>
+    /// 解析背景转场取值（<c>BGLerpMode_n</c>）。<paramref name="indicator"/> 传这条函数**当前**主代号；
+    /// 主代号可改，所以不能写死 "BGLerpMode"（不传时按旧默认兜底）。
+    /// </summary>
+    public static bool TryParseBackgroundTransitionMode(string functionValue, out int mode, string? indicator = null)
     {
-        var match = Regex.Match(functionValue.Trim(), @"^BGLerpMode_(?<mode>\d+)$", RegexOptions.IgnoreCase);
+        var prefix = string.IsNullOrWhiteSpace(indicator) ? "BGLerpMode" : indicator.Trim();
+        var match = Regex.Match(
+            functionValue.Trim(),
+            $"^{Regex.Escape(prefix)}_(?<mode>\\d+)$",
+            RegexOptions.IgnoreCase);
         if (match.Success && int.TryParse(match.Groups["mode"].Value, out mode))
         {
             mode = Math.Clamp(mode, 0, 2);

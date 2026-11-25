@@ -83,7 +83,7 @@ namespace GalExcleTools
 
         private async Task PlayCurrentStoryBgmFromUiAsync()
         {
-            if (IsCurrentStoryFunction("BGM_Stop"))
+            if (IsCurrentStoryFunction(StoryBgmStopValue))
             {
                 _storyBgmPlaybackSuppressed = true;
                 PauseStoryBgm();
@@ -129,7 +129,7 @@ namespace GalExcleTools
             _storySoundEffectPlayback.Stop();
             await PlayStorySoundEffectFunctionsAsync(functionValue);
 
-            if (StoryFunctionService.ContainsExactFunction(functionValue, "BGM_Stop"))
+            if (StoryFunctionService.ContainsExactFunction(functionValue, StoryBgmStopValue))
             {
                 _storyBgmPlaybackSuppressed = true;
                 PauseStoryBgm();
@@ -191,7 +191,7 @@ namespace GalExcleTools
         private async Task PreviewStoryFunctionAsync(string functionValue)
         {
             ShowStoryFunctionTriggeredStatus(functionValue);
-            if (StoryFunctionService.ContainsExactFunction(functionValue, "BGM_Start"))
+            if (StoryFunctionService.ContainsExactFunction(functionValue, StoryBgmStartValue))
             {
                 _storyBgmPlaybackSuppressed = false;
                 await PlayCurrentStoryBgmFromUiAsync();
@@ -262,7 +262,8 @@ namespace GalExcleTools
             var inspector = StoryRowInspectorService.BuildFunctionInspector(
                 functionValue,
                 GetStoryFunctions(),
-                _storyBackgroundTransitionMode);
+                _storyBackgroundTransitionMode,
+                _storyPersistentState.Semantics.TransitionIndicator);
             _storyBackgroundTransitionMode = inspector.TransitionMode;
             _storyEditorViewModel.CurrentTransitionText = inspector.TransitionText;
             _storyEditorViewModel.HasCurrentTransitionFunction = inspector.HasTransitionFunction;
@@ -293,6 +294,8 @@ namespace GalExcleTools
                 return;
             }
 
+            // BGM / 转场的代号可以被用户改：先把"当前函数表里的约定值"刷进去，再查前缀状态。
+            RefreshStoryFunctionSemantics();
             var index = Math.Clamp(rowIndex, 0, _storyRows.Count - 1);
             _storyBgmPlaybackSuppressed = _storyPersistentState.IsBgmSuppressed(_storyRows, index);
             _storyBackgroundTransitionMode = _storyPersistentState.GetTransitionMode(_storyRows, index);
@@ -302,9 +305,26 @@ namespace GalExcleTools
             }
         }
 
+        /// <summary>
+        /// 把函数表里"程序语义取值"（BGM 开始/停止、转场代号）刷到前缀状态服务里。
+        ///
+        /// BGM 的代号和分支代号现在都可以改（<c>Music_Begin</c> 这种），工具判断"BGM 开没开"
+        /// 不能再靠字面量，只能问函数卡。改名后前缀状态会自动作废重算。
+        /// </summary>
+        private void RefreshStoryFunctionSemantics()
+        {
+            _storyPersistentState.Semantics = _currentStoryAssetLibrary is null
+                ? StoryFunctionSemantics.Default
+                : StoryFunctionService.ResolveSemantics(GetStoryFunctions());
+        }
+
+        private string StoryBgmStartValue => _storyPersistentState.Semantics.BgmStartValue;
+
+        private string StoryBgmStopValue => _storyPersistentState.Semantics.BgmStopValue;
+
         private async Task PlayCurrentStoryBgmAsync()
         {
-            if (_storyBgmPlaybackSuppressed || IsCurrentStoryFunction("BGM_Stop"))
+            if (_storyBgmPlaybackSuppressed || IsCurrentStoryFunction(StoryBgmStopValue))
             {
                 PauseStoryBgm();
                 return;
@@ -328,7 +348,7 @@ namespace GalExcleTools
             }
 
             var bgmPath = bgmPaths[index.Value];
-            if (_storyBgmPlaybackSuppressed || IsCurrentStoryFunction("BGM_Stop"))
+            if (_storyBgmPlaybackSuppressed || IsCurrentStoryFunction(StoryBgmStopValue))
             {
                 PauseStoryBgm();
                 return;

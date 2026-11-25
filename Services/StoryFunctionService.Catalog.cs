@@ -483,6 +483,22 @@ internal static partial class StoryFunctionService
         return removed > 0;
     }
 
+    /// <summary>
+    /// 同一分支码可能有多份副本（模板 + 从剧情收集来的）：挑一份保留，
+    /// **角色和备注分别取有的那个** —— 角色是程序语义，不能因为"这份没备注"就被丢掉。
+    /// </summary>
+    private static FunctionBranch MergeBranchCopies(IGrouping<string, FunctionBranch> group)
+    {
+        var copies = group.ToList();
+        var withRole = copies.FirstOrDefault(branch => !string.IsNullOrWhiteSpace(branch.Role));
+        var withRemark = copies.FirstOrDefault(branch => !string.IsNullOrWhiteSpace(branch.Remark));
+        var chosen = withRole ?? withRemark ?? copies[0];
+        return new FunctionBranch(
+            chosen.Code,
+            string.IsNullOrWhiteSpace(chosen.Remark) ? withRemark?.Remark ?? string.Empty : chosen.Remark,
+            string.IsNullOrWhiteSpace(chosen.Role) ? withRole?.Role ?? string.Empty : chosen.Role);
+    }
+
     private static List<FunctionEntry> NormalizeFunctionCatalogEntries(IEnumerable<FunctionEntry> entries)
     {
         var result = new List<FunctionEntry>();
@@ -539,7 +555,7 @@ internal static partial class StoryFunctionService
             var mainCode = entry.Indicator.Trim();
             var branches = (entry.Branches ?? [])
                 .Where(branch => !string.IsNullOrWhiteSpace(branch.Code))
-                .Select(branch => new FunctionBranch(branch.Code.Trim(), branch.Remark?.Trim() ?? string.Empty))
+                .Select(branch => new FunctionBranch(branch.Code.Trim(), branch.Remark?.Trim() ?? string.Empty, branch.Role?.Trim() ?? string.Empty))
                 .ToList();
             if (IsBgmFunctionTemplate(entry))
             {
@@ -551,7 +567,11 @@ internal static partial class StoryFunctionService
                     mainCode = "BGM";
                 }
 
-                branches.AddRange([new FunctionBranch("Start", "开始"), new FunctionBranch("Stop", "停止")]);
+                branches.AddRange(
+                [
+                    new FunctionBranch("Start", "开始", FunctionBranchRoles.Start),
+                    new FunctionBranch("Stop", "停止", FunctionBranchRoles.Stop)
+                ]);
             }
             else if (mainCode.EndsWith('_'))
             {
@@ -571,7 +591,7 @@ internal static partial class StoryFunctionService
                 string.Equals(item.Indicator, mainCode, StringComparison.OrdinalIgnoreCase));
             var normalizedBranches = branches
                 .GroupBy(branch => branch.Code, StringComparer.OrdinalIgnoreCase)
-                .Select(group => group.FirstOrDefault(branch => !string.IsNullOrWhiteSpace(branch.Remark)) ?? group.First())
+                .Select(MergeBranchCopies)
                 .OrderBy(branch => branch.Code, StringComparer.OrdinalIgnoreCase)
                 .ToList();
             var normalized = entry with
@@ -594,7 +614,7 @@ internal static partial class StoryFunctionService
             var existing = result[existingIndex];
             var mergedBranches = existing.Branches.Concat(normalized.Branches)
                 .GroupBy(branch => branch.Code, StringComparer.OrdinalIgnoreCase)
-                .Select(group => group.FirstOrDefault(branch => !string.IsNullOrWhiteSpace(branch.Remark)) ?? group.First())
+                .Select(MergeBranchCopies)
                 .OrderBy(branch => branch.Code, StringComparer.OrdinalIgnoreCase)
                 .ToList();
             var merged = existing with

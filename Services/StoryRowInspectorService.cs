@@ -91,10 +91,12 @@ internal static class StoryRowInspectorService
     ///   同步时仍然会写进 CSV，但不该让人以为它是素材库里配好的。
     /// </summary>
     /// <param name="inheritedTransitionMode">当前句之前生效的转场模式（来自前缀状态表）。</param>
+    /// <param name="transitionIndicator">转场函数当前的主代号（代号可改，不传按旧默认 BGLerpMode）。</param>
     public static StoryFunctionInspector BuildFunctionInspector(
         string functionValue,
         IReadOnlyList<FunctionEntry> registeredFunctions,
-        int inheritedTransitionMode)
+        int inheritedTransitionMode,
+        string? transitionIndicator = null)
     {
         var functionRows = new List<StoryFunctionRow>();
         var hasTransitionFunction = false;
@@ -106,7 +108,7 @@ internal static class StoryRowInspectorService
             var owner = registeredFunctions.FirstOrDefault(candidate =>
                 StoryFunctionService.ValueBelongsTo(candidate, function));
 
-            if (StoryFunctionService.TryParseBackgroundTransitionMode(function, out var parsedMode))
+            if (StoryFunctionService.TryParseBackgroundTransitionMode(function, out var parsedMode, transitionIndicator))
             {
                 transitionMode = parsedMode;
                 hasTransitionFunction = true;
@@ -140,13 +142,14 @@ internal static class StoryRowInspectorService
         StoryDocument document,
         int section,
         int inheritedTransitionMode,
-        bool bgmSuppressed)
+        bool bgmSuppressed,
+        string? transitionIndicator = null)
     {
         var backgroundIndex = TextUtility.ParseInt(row.Get("BGindex"));
         var bgmIndex = TextUtility.ParseInt(row.Get("BGM"));
         var sceneIndex = TextUtility.ParseInt(row.Get("Scene"));
         var custom = row.Get("Custom").Trim();
-        var functionInspector = BuildFunctionInspector(custom, registeredFunctions, inheritedTransitionMode);
+        var functionInspector = BuildFunctionInspector(custom, registeredFunctions, inheritedTransitionMode, transitionIndicator);
 
         return new StoryRowInspectorSnapshot(
             FormatAssetStatus("当前背景图", backgroundIndex, backgroundChoices),

@@ -100,6 +100,49 @@ internal static partial class StoryFunctionService
         };
     }
 
+    /// <summary>
+    /// 程序语义相关的取值：BGM「开始 / 停止」、背景转场前缀。
+    ///
+    /// 这些值**不是**普通分支 —— 工具自己的行为（BGM 是否暂停、转场模式）依赖它们。
+    /// 主代号和分支代号现在都可以改，所以只能从函数卡里现算，不能写死字面量。
+    /// </summary>
+    public static StoryFunctionSemantics ResolveSemantics(IReadOnlyList<FunctionEntry> functions)
+    {
+        var start = StoryFunctionSemantics.Default.BgmStartValue;
+        var stop = StoryFunctionSemantics.Default.BgmStopValue;
+        var transition = StoryFunctionSemantics.Default.TransitionIndicator;
+        foreach (var function in functions)
+        {
+            if (IsBgmFunctionTemplate(function))
+            {
+                var indicator = function.Indicator.Trim();
+                foreach (var branch in function.Branches)
+                {
+                    var code = branch.Code.Trim();
+                    var value = $"{indicator}_{code}";
+                    var isStart = string.Equals(branch.Role, FunctionBranchRoles.Start, StringComparison.OrdinalIgnoreCase) ||
+                        (string.IsNullOrWhiteSpace(branch.Role) && string.Equals(code, "Start", StringComparison.OrdinalIgnoreCase));
+                    var isStop = string.Equals(branch.Role, FunctionBranchRoles.Stop, StringComparison.OrdinalIgnoreCase) ||
+                        (string.IsNullOrWhiteSpace(branch.Role) && string.Equals(code, "Stop", StringComparison.OrdinalIgnoreCase));
+                    if (isStart)
+                    {
+                        start = value;
+                    }
+                    else if (isStop)
+                    {
+                        stop = value;
+                    }
+                }
+            }
+            else if (string.Equals(function.Id, "default-bglerp-mode", StringComparison.OrdinalIgnoreCase))
+            {
+                transition = function.Indicator.Trim();
+            }
+        }
+
+        return new StoryFunctionSemantics(start, stop, transition);
+    }
+
     public static FunctionEntry CreateChoiceFunctionTemplate()
     {
         return new FunctionEntry(ChoiceFunctionTemplateId, "创建触发选项", ChoiceFunctionTemplateIndicator, ChoiceFunctionCategory, [], "创建一组剧情选项，具体行为由项目函数决定。") { Kind = FunctionKind.Choice, BranchMode = FunctionBranchMode.System };
@@ -121,7 +164,12 @@ internal static partial class StoryFunctionService
         {
             Kind = FunctionKind.FixedBranch,
             BranchMode = FunctionBranchMode.Fixed,
-            Branches = [new FunctionBranch("Start", "开始"), new FunctionBranch("Stop", "停止")]
+            Branches =
+            [
+                // 角色固定：代号改成 Begin 也仍然是"开始"。
+                new FunctionBranch("Start", "开始", FunctionBranchRoles.Start),
+                new FunctionBranch("Stop", "停止", FunctionBranchRoles.Stop)
+            ]
         };
     }
 

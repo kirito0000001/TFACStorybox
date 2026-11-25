@@ -192,14 +192,14 @@ public sealed partial class MainWindow
                     return;
                 }
 
-                if (entry.Branches.Any(branch => string.Equals(branch.Code, added.Value.Code, StringComparison.OrdinalIgnoreCase)))
+                if (entry.Branches.Any(branch => string.Equals(branch.Code, added.Code, StringComparison.OrdinalIgnoreCase)))
                 {
-                    ShowFloatingTip(InfoBarSeverity.Warning, "分支代号重复", added.Value.Code);
+                    ShowFloatingTip(InfoBarSeverity.Warning, "分支代号重复", added.Code);
                     return;
                 }
 
                 var branches = entry.Branches
-                    .Append(new FunctionBranch(added.Value.Code, added.Value.Remark))
+                    .Append(new FunctionBranch(added.Code, added.Remark, added.Role))
                     .ToList();
                 await SaveFunctionEntryAsync(entry with { Branches = branches });
             };
@@ -275,7 +275,7 @@ public sealed partial class MainWindow
             : null;
     }
 
-    private async Task<(string Code, string Remark)?> EditFunctionBranchAsync(FunctionBranch branch)
+    private async Task<FunctionBranch?> EditFunctionBranchAsync(FunctionBranch branch)
     {
         var codeBox = new TextBox
         {
@@ -306,7 +306,8 @@ public sealed partial class MainWindow
             return null;
         }
 
-        return (code, remarkBox.Text.Trim());
+        // 角色（程序语义，比如 BGM 的开始/停止）跟着分支走，改名不影响它。
+        return new FunctionBranch(code, remarkBox.Text.Trim(), branch.Role);
     }
 
     private async Task EditFunctionBranchFromMenuAsync(FunctionEntry entry, FunctionBranch branch)
@@ -319,12 +320,12 @@ public sealed partial class MainWindow
 
         var branches = entry.Branches
             .Select(item => string.Equals(item.Code, branch.Code, StringComparison.OrdinalIgnoreCase)
-                ? new FunctionBranch(edited.Value.Code, edited.Value.Remark)
+                ? new FunctionBranch(edited.Code, edited.Remark, edited.Role)
                 : item)
             .ToList();
-        if (branches.Count(item => string.Equals(item.Code, edited.Value.Code, StringComparison.OrdinalIgnoreCase)) > 1)
+        if (branches.Count(item => string.Equals(item.Code, edited.Code, StringComparison.OrdinalIgnoreCase)) > 1)
         {
-            ShowFloatingTip(InfoBarSeverity.Warning, "分支代号重复", edited.Value.Code);
+            ShowFloatingTip(InfoBarSeverity.Warning, "分支代号重复", edited.Code);
             return;
         }
 

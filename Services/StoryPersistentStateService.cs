@@ -30,6 +30,27 @@ internal sealed class StoryPersistentStateService
 {
     private bool[]? _bgmSuppressedByRow;
     private int[]? _transitionModeByRow;
+    private StoryFunctionSemantics _semantics = StoryFunctionSemantics.Default;
+
+    /// <summary>
+    /// 程序语义取值（BGM 开始/停止、转场前缀）。BGM 的代号和分支代号都可改，
+    /// 所以这两个值必须由宿主在查询前注入（见 <c>MainWindow.RefreshStoryFunctionSemantics</c>）。
+    /// 换了值就作废缓存 —— 判定口径变了，旧表不能再用。
+    /// </summary>
+    public StoryFunctionSemantics Semantics
+    {
+        get => _semantics;
+        set
+        {
+            if (Equals(_semantics, value))
+            {
+                return;
+            }
+
+            _semantics = value;
+            Invalidate();
+        }
+    }
 
     /// <summary>文档 / 行被改动时调用 —— 下一次需要时会整表重建。</summary>
     public void Invalidate()
@@ -74,18 +95,18 @@ internal sealed class StoryPersistentStateService
         {
             // 一次遍历同时算两个状态 —— 原来那两遍扫描本来也是同一份数据。
             var functionValue = rows[i].Get("Custom");
-            if (StoryFunctionService.ContainsExactFunction(functionValue, "BGM_Stop"))
+            if (StoryFunctionService.ContainsExactFunction(functionValue, Semantics.BgmStopValue))
             {
                 suppressed = true;
             }
-            else if (StoryFunctionService.ContainsExactFunction(functionValue, "BGM_Start"))
+            else if (StoryFunctionService.ContainsExactFunction(functionValue, Semantics.BgmStartValue))
             {
                 suppressed = false;
             }
 
             foreach (var item in StoryFunctionService.SplitFunctionValues(functionValue))
             {
-                if (StoryFunctionService.TryParseBackgroundTransitionMode(item, out var parsedMode))
+                if (StoryFunctionService.TryParseBackgroundTransitionMode(item, out var parsedMode, Semantics.TransitionIndicator))
                 {
                     mode = parsedMode;
                 }

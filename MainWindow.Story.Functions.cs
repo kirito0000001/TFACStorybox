@@ -84,6 +84,8 @@ namespace GalExcleTools
 
             // 持续状态（到这一句为止）：BGM 有没有被前面的 BGM_Stop 关掉。
             // 直接从前缀状态表查，和播放器走的是同一份口径。
+            // 代号可改 → 先刷新语义取值（BGM 开始/停止、转场代号），再查。
+            RefreshStoryFunctionSemantics();
             var bgmSuppressed = _storyPersistentState.IsBgmSuppressed(_storyRows, _currentStoryRowIndex);
             var snapshot = StoryRowInspectorService.Build(
                 _storyRows[_currentStoryRowIndex],
@@ -95,7 +97,8 @@ namespace GalExcleTools
                 _storyEditorViewModel.Document,
                 GetCurrentStorySection(),
                 _storyBackgroundTransitionMode,
-                bgmSuppressed);
+                bgmSuppressed,
+                _storyPersistentState.Semantics.TransitionIndicator);
 
             // 转场模式是**有状态**的：本句的函数可能把它改掉，后面的句沿用这个值。
             _storyBackgroundTransitionMode = snapshot.TransitionMode;
@@ -889,12 +892,13 @@ namespace GalExcleTools
 
             var row = _storyRows[rowIndex];
             var values = StoryFunctionService.SplitFunctionValues(row.Get("Custom")).ToList();
-            if (values.Any(value => string.Equals(value, "BGM_Start", StringComparison.OrdinalIgnoreCase)))
+            var bgmStartValue = _storyPersistentState.Semantics.BgmStartValue;
+            if (values.Any(value => string.Equals(value, bgmStartValue, StringComparison.OrdinalIgnoreCase)))
             {
                 return false;
             }
 
-            values.Add("BGM_Start");
+            values.Add(bgmStartValue);
             row.Set("Custom", string.Join("/", values));
             QueueCurrentStoryDocumentSave();
             return true;

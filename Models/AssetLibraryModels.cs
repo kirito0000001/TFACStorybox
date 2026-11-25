@@ -72,7 +72,34 @@ internal enum FunctionBranchMode
     System
 }
 
-internal sealed record FunctionBranch(string Code, string Remark);
+/// <summary>
+/// 分支上的**固定角色**：与分支代号无关，代号/备注可以随便改，角色不动。
+///
+/// 【为什么要它】BGM 的「开始 / 停止」这两个分支是**程序语义**（决定 BGM 开没开），
+/// 以前靠代号字面量 <c>BGM_Start</c> / <c>BGM_Stop</c> 认。主代号和分支代号都允许改了之后，
+/// 字面量认不出来，就必须有一个跟"名字"解耦的标记 —— 就是这里。
+/// 自定义分支没有角色（空串），它们的行为由用户在游戏侧自己实现。
+/// </summary>
+internal static class FunctionBranchRoles
+{
+    public const string Start = "start";
+    public const string Stop = "stop";
+}
+
+/// <param name="Role">程序语义角色（见 <see cref="FunctionBranchRoles"/>）；普通分支为空串。</param>
+internal sealed record FunctionBranch(string Code, string Remark, string Role = "");
+
+/// <summary>
+/// 程序语义取值：BGM 的「开始 / 停止」取值、背景转场的代号前缀。
+/// 这些是工具行为依赖的约定值，主代号/分支代号可改之后必须现算（见 <c>StoryFunctionService.ResolveSemantics</c>）。
+/// </summary>
+internal sealed record StoryFunctionSemantics(
+    string BgmStartValue,
+    string BgmStopValue,
+    string TransitionIndicator)
+{
+    public static StoryFunctionSemantics Default { get; } = new("BGM_Start", "BGM_Stop", "BGLerpMode");
+}
 
 /// <summary>
 /// 函数的**语义种类**：它决定"取值长什么样、从哪来、怎么校验"，是这一层的唯一真源。
