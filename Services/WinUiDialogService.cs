@@ -283,7 +283,10 @@ internal sealed class WinUiDialogService : IDialogService
         panel.Children.Add(new TextBlock
         {
             Text = request.Message,
-            TextWrapping = TextWrapping.Wrap
+            TextWrapping = TextWrapping.Wrap,
+            // 说明文字必须和列表同宽：ContentDialog 是按内容自动定宽的，
+            // 一句长文案就能把整个弹窗撑到系统最大宽度（用户 2026-11-25 报的"更换BGM 弹窗变肥"）。
+            MaxWidth = request.Width
         });
         panel.Children.Add(listView);
 
@@ -343,7 +346,9 @@ internal sealed class WinUiDialogService : IDialogService
         panel.Children.Add(new TextBlock
         {
             Text = request.Message,
-            TextWrapping = TextWrapping.Wrap
+            TextWrapping = TextWrapping.Wrap,
+            // 同 SelectAsync：说明文字不超过内容宽度，别把弹窗撑宽。
+            MaxWidth = request.Width
         });
         panel.Children.Add(picker);
 

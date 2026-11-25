@@ -23,8 +23,19 @@ Require-Pattern `
 
 Require-Pattern `
     (Join-Path $root 'Services\StoryDialogService.cs') `
-    '第一行是动作行，不会写入素材号' `
-    'The asset picker must say that the first row is an action, not an asset index.'
+    'actionRow\.Name[\s\S]*?new ToolTip[\s\S]*?停止函数' `
+    'The action row must explain itself in a ToolTip: a long dialog message widens the whole dialog.'
+
+Require-Pattern `
+    (Join-Path $root 'Services\StoryDialogService.cs') `
+    '选择要写入当前剧情行的素材索引。' `
+    'The asset picker message must stay the short standard sentence.'
+
+# 说明文字不能把弹窗撑宽：ContentDialog 按内容自动定宽，长文案会顶到系统最大宽度。
+$dialogService = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'Services\WinUiDialogService.cs')
+if (([regex]::Matches($dialogService, 'MaxWidth = request\.Width')).Count -lt 2) {
+    $issues.Add('Selection dialogs must cap their message width to the list width.')
+}
 
 # 追加一次、不重复：这条纯函数是"自动补函数"的唯一实现（BGM_Start / BGM_Stop 共用）。
 Require-Pattern `

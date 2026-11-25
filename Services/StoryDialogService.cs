@@ -45,7 +45,15 @@ internal sealed class StoryDialogService
         var items = new List<SelectionDialogItem<StoryAssetChoice>>();
         if (actionRow is not null)
         {
-            items.Add(new SelectionDialogItem<StoryAssetChoice>(actionRow.Name, actionRow));
+            // 动作行不加号，排在素材行前面；说明放 ToolTip，别塞进弹窗说明文字
+            //（那句话一长，ContentDialog 会按内容把整个弹窗撑宽 —— 用户 2026-11-25 报的）。
+            items.Add(new SelectionDialogItem<StoryAssetChoice>(
+                actionRow.Name,
+                actionRow,
+                new ToolTip
+                {
+                    Content = "给这一句加一次停止函数（不写素材号）；之后换曲子会自动补开始函数。"
+                }));
         }
 
         items.AddRange(choices
@@ -67,9 +75,7 @@ internal sealed class StoryDialogService
 
         return _dialogService.SelectAsync(new SelectionDialogRequest<StoryAssetChoice>(
             title,
-            actionRow is null
-                ? "选择要写入当前剧情行的素材索引。"
-                : "选择要写入当前剧情行的素材索引；第一行是动作行，不会写入素材号。",
+            "选择要写入当前剧情行的素材索引。",
             items,
             "确定",
             "取消",

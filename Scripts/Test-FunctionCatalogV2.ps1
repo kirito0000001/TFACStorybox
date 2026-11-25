@@ -52,7 +52,11 @@ if (Test-Path -LiteralPath $assemblyPath) {
             [void]$branches.Add($branch)
         }
 
-        $filled = @($fillMethod.Invoke($null, @($branches)))
+        # ⚠️ 单个集合参数要显式装进 object[]：@($list) 会被 PowerShell 展开成元素数组，
+        # 反射调用就成了"传了 N 个参数"（Parameter count mismatch）。
+        $fillArgs = [object[]]::new(1)
+        $fillArgs[0] = $branches
+        $filled = @($fillMethod.Invoke($null, $fillArgs))
         if ($filled[0].Remark -ne '游戏入场黑屏') {
             throw 'An empty transition branch remark must be filled with the mode name.'
         }
