@@ -35,6 +35,17 @@ internal sealed class BgmLoudnessCacheService
 
     public BgmLoudnessCacheDocument? Read(string assetLibraryPath, string kindName, double targetLufs)
     {
+        var document = ReadDocument(assetLibraryPath, kindName);
+        return document is null || !document.IsUsableFor(targetLufs) ? null : document;
+    }
+
+    /// <summary>
+    /// 读原始文档，不校验目标口径。用于两件事：
+    /// ① 口径变了以后仍然把旧测量展示出来（数字有效，只是判定用新口径重算）；
+    /// ② 写回时不要把旧条目整份丢掉。
+    /// </summary>
+    private BgmLoudnessCacheDocument? ReadDocument(string assetLibraryPath, string kindName)
+    {
         var path = GetCachePath(assetLibraryPath, kindName);
         if (!File.Exists(path))
         {
@@ -43,8 +54,7 @@ internal sealed class BgmLoudnessCacheService
 
         try
         {
-            var document = JsonSerializer.Deserialize<BgmLoudnessCacheDocument>(File.ReadAllText(path), JsonOptions);
-            return document is null || !document.IsUsableFor(targetLufs) ? null : document;
+            return JsonSerializer.Deserialize<BgmLoudnessCacheDocument>(File.ReadAllText(path), JsonOptions);
         }
         catch (Exception error) when (error is IOException or JsonException or NotSupportedException)
         {
@@ -65,11 +75,12 @@ internal sealed class BgmLoudnessCacheService
             var path = GetCachePath(assetLibraryPath, kindName);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
-            var document = Read(assetLibraryPath, kindName, targetLufs) ?? new BgmLoudnessCacheDocument
+            var document = ReadDocument(assetLibraryPath, kindName) ?? new BgmLoudnessCacheDocument
             {
                 Kind = kindName,
                 TargetLufs = targetLufs
             };
+            document.TargetLufs = targetLufs;
 
             document.Entries.RemoveAll(item =>
                 string.Equals(item.FileName, entry.FileName, StringComparison.OrdinalIgnoreCase));
@@ -213,6 +224,25 @@ internal sealed class BgmLoudnessCacheService
         string filePath)
     {
         var document = Read(assetLibraryPath, kindName, targetLufs);
+        return FindEntryInDocument(document, filePath);
+    }
+
+    /// <summary>
+    /// 口径不匹配时的兜底：数字本身有效，只是当时的判定目标不同。
+    /// 文件指纹仍要一致，换过文件就不认。
+    /// </summary>
+    public BgmLoudnessCacheEntry? FindFreshIgnoringTarget(
+        string assetLibraryPath,
+        string kindName,
+        string filePath)
+    {
+        return FindEntryInDocument(ReadDocument(assetLibraryPath, kindName), filePath);
+    }
+
+    private static BgmLoudnessCacheEntry? FindEntryInDocument(
+        BgmLoudnessCacheDocument? document,
+        string filePath)
+    {
         if (document is null || !File.Exists(filePath))
         {
             return null;

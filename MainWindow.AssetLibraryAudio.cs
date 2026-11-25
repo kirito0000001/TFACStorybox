@@ -680,8 +680,31 @@ namespace GalExcleTools
             }
 
             var kindName = AudioAssetService.GetDisplayName(_playingAudioKind);
-            return new BgmLoudnessCacheService().FindFresh(
-                _currentAssetLibrary.Path, kindName, _audioLevelProfile.Signature, path);
+            var service = new BgmLoudnessCacheService();
+
+            // ⚠️ 这里**不能**用 _audioLevelProfile.Signature：LoadBgmDetailAsync 是先查缓存、
+            // 再根据缓存里的种类更新 profile。若沿用上一条（比如刚从 BGM 切到环境音）的签名，
+            // 目标对不上就永远查不到，界面会退回“未检查”，下一次规整还会把缓存覆盖成默认。
+            // 签名只由**当前音频大类**决定：音乐 -12，其余两类按峰值（100）。
+            var signature = ProfileFor(_playingAudioKind).Signature;
+            var entry = service.FindFresh(
+                _currentAssetLibrary.Path, kindName, signature, path);
+            if (entry is not null)
+            {
+                return entry;
+            }
+
+            // 加固：目标口径以后若再调整，旧测量仍然有效（数字没变，只是判定目标变了）。
+            // 只要文件指纹还对得上就沿用；展示时用当前口径重新算颜色/评语。
+            entry = service.FindFreshIgnoringTarget(
+                _currentAssetLibrary.Path, kindName, path);
+            if (entry is not null)
+            {
+                AppendLog(LogKind.Info,
+                    $"响度缓存口径与当前目标不同，沿用已有测量：{Path.GetFileName(path)}");
+            }
+
+            return entry;
         }
 
         private void SaveBgmLoudnessCache(
