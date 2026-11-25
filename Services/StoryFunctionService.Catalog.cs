@@ -221,18 +221,32 @@ internal static partial class StoryFunctionService
         var targetPath = GetFunctionFilePath(assetLibrary, function);
         WriteFunctionFile(targetPath, function, jsonOptions);
 
-        // 主代号改了，文件名也会变：把同 Id 的旧文件删掉（详情页立即保存时不会走全量对账）。
+        // 主代号改了，文件名也会变：把**同一 Id** 的旧文件删掉（详情页立即保存时不会走全量对账）。
+        //
+        // ⚠️ 必须按文件内容里的 Id 比，**不能**按文件名里的 Id 片段比：
+        // 文件名只保留 Id 的前 8 个字符，而内置函数的 Id 全是 "default-…"（前 8 位一模一样）——
+        // 按片段清会把这一个库里**所有内置函数**都当成"同一个 Id 的旧文件"删掉。
+        // 2026-11-25 用户只是改了「播放音效」的名称并保存，就丢了 7 个内置函数
+        //（BGLerpMode / VFXON / VFXOFF / TransAnim / MedPlay / TitleShowMode / CloseAllFX）。
         var id = (function.Id ?? string.Empty).Trim();
-        var idPart = id.Length >= 8 ? id[..8] : id;
-        if (!string.IsNullOrWhiteSpace(idPart))
+        if (!string.IsNullOrWhiteSpace(id))
         {
             foreach (var file in EnumerateFunctionFiles(folderPath))
             {
-                if (!string.Equals(file, targetPath, StringComparison.OrdinalIgnoreCase) &&
-                    Path.GetFileName(file).Contains($"__{idPart}.", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(file, targetPath, StringComparison.OrdinalIgnoreCase))
                 {
-                    TryDeleteFile(file);
+                    continue;
                 }
+
+                var existing = ReadFunctionFile(file, jsonOptions);
+                if (existing is null ||
+                    !string.Equals(existing.Id?.Trim(), id, StringComparison.OrdinalIgnoreCase))
+                {
+                    // 别的函数，或读不动的文件（可能是手工改坏的 JSON）——一律不动。
+                    continue;
+                }
+
+                TryDeleteFile(file);
             }
         }
 
