@@ -27,7 +27,7 @@ Require-Pattern `
 
 Require-Pattern `
     (Join-Path $root 'Services\Functions\FunctionDefinitionRegistry.cs') `
-    'FunctionKind|FunctionTypeIds[\s\S]*?CodeLocked[\s\S]*?BranchesEditable' `
+    'FunctionKind|FunctionTypeIds[\s\S]*?BranchesVisible[\s\S]*?BranchesEditable' `
     'Function type rules must live in the definition registry.'
 
 $loadingSource = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'MainWindow.AssetLibrary.Loading.cs')

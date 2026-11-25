@@ -17,7 +17,7 @@ Require-Pattern `
 
 Require-Pattern `
     (Join-Path $root 'Services\StoryFunctionService.cs') `
-    'TryParseSoundEffectIndex[\s\S]*?\^Scene_\(\?<index>\\d\+\)\$' `
+    'TryParseSoundEffectIndex[\s\S]*?Regex\.Escape\(prefix\)[\s\S]*?\(\?<index>' `
     'Scene_ function parsing must accept only a numeric one-shot effect index.'
 
 Require-Pattern `

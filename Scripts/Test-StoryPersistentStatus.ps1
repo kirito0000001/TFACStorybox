@@ -38,10 +38,13 @@ Require-Pattern `
 # 断言的是"显式写了 BGLerpMode 的那种函数也要**出现在右栏函数列表里**"，
 # 而不是"必须是裸 Add(function) 这一种写法" —— 现在登记过的加原值、
 # 没登记的加「（未登记函数）」后缀，两种都算出现在列表里（所以钉 `? function`）。
+# 断言的是"显式写了转场函数的那种取值也要**出现在右栏函数列表里**"。
+# 2026-11-25 起这行由检查器服务统一产出（一行一个值，转场值也在里面），
+# 所以断言从窗口分部挪到 Services\StoryRowInspectorService.cs 的 BuildFunctionInspector。
 Require-Pattern `
-    (Join-Path $root 'MainWindow.Story.Media.cs') `
-    'UpdateStoryFunctionInspector[\s\S]*?TryParseBackgroundTransitionMode\(function, out var transitionMode\)[\s\S]*?functionNames\.Add\([\s\S]*?\? function\b[\s\S]*?continue;' `
-    'The right-side function list must include the explicit BGLerpMode function code.'
+    (Join-Path $root 'Services\StoryRowInspectorService.cs') `
+    'BuildFunctionInspector[\s\S]*?TryParseBackgroundTransitionMode[\s\S]*?functionRows\.Add' `
+    'The right-side function list must include the explicit transition function code.'
 
 Require-Pattern `
     (Join-Path $root 'MainWindow.Story.Functions.cs') `

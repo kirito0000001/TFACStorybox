@@ -2,6 +2,7 @@ $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
 $service = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'Services\StoryFunctionService.cs')
+$inspector = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'Services\StoryRowInspectorService.cs')
 $editor = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'MainWindow.Story.Functions.cs')
 $media = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'MainWindow.Story.Media.cs')
 if ($service -notmatch 'IsRegisteredFunctionValue' -or $service -notmatch 'CreateFunctionBranchChoices') {
@@ -11,7 +12,8 @@ $buildBlock = [regex]::Match($editor, 'BuildStoryFunctionValueAsync[\s\S]*?Choos
 if ($buildBlock -match 'default-custom|CustomFunction|ShowNameInputDialogAsync') {
     throw 'Story function creation still allows unrestricted custom values.'
 }
-if ($media -notmatch '未登记函数[\s\S]*?IsRegisteredFunctionValue|IsRegisteredFunctionValue[\s\S]*?未登记函数') {
+# 「未登记」的标记 2026-11-25 从"显示名拼后缀"改成"行的右侧状态列"，判定在检查器里。
+if ($inspector -notmatch '未登记[\s\S]*?IsRegisteredFunctionValue|IsRegisteredFunctionValue[\s\S]*?未登记') {
     throw 'Unknown existing functions must be marked in the story inspector.'
 }
 
@@ -24,8 +26,8 @@ if (Test-Path -LiteralPath $assemblyPath) {
     $entriesType = [Collections.Generic.List``1].MakeGenericType($entryType)
     $branchesType = [Collections.Generic.List``1].MakeGenericType($branchType)
     $branches = [Activator]::CreateInstance($branchesType)
-    [void]$branches.Add([Activator]::CreateInstance($branchType, @('Start', '开始')))
-    [void]$branches.Add([Activator]::CreateInstance($branchType, @('Stop', '停止')))
+    [void]$branches.Add([Activator]::CreateInstance($branchType, @('Start', '开始', 'start')))
+    [void]$branches.Add([Activator]::CreateInstance($branchType, @('Stop', '停止', 'stop')))
     $entry = [Activator]::CreateInstance($entryType, @('bgm', 'BGM', 'BGM', '音频', [Collections.Generic.List[string]]::new(), ''))
     $entryType.GetProperty('Branches').SetValue($entry, $branches)
     $entries = [Activator]::CreateInstance($entriesType)

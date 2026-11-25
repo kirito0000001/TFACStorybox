@@ -14,15 +14,15 @@ function Get-MethodBody([string]$source, [string]$signature) {
     }
 
     $start = $index + $signature.Length
-    $next = $source.IndexOf("`n    private ", $start, [StringComparison]::Ordinal)
-    if ($next -lt 0) {
-        $next = $source.IndexOf("`n    public ", $start, [StringComparison]::Ordinal)
-    }
-    if ($next -lt 0) {
-        $next = $source.Length
+    $rest = $source.Substring($start)
+    # 下一个成员（4~8 空格缩进的 private/public/internal）就是本方法体的结尾。
+    # 以前只认 4 空格，8 空格缩进的分布文件会把后面几个方法一起吞进来，规则会误判。
+    $next = [regex]::Match($rest, "\n\s{4,8}(?:private|public|internal)\s")
+    if ($next.Success) {
+        return $rest.Substring(0, $next.Index)
     }
 
-    return $source.Substring($start, $next - $start)
+    return $rest
 }
 
 $browserPath = Join-Path $root 'MainWindow.AssetLibrary.Browser.cs'
@@ -77,7 +77,7 @@ foreach ($match in $fillMatches) {
 }
 
 # 4) 分类页不能偷偷收集函数（这次卡顿/返回被盖的根因）。
-$assetLibrarySources = Get-ChildItem -LiteralPath $root -Filter 'MainWindow.AssetLibrary*.cs' |
+$assetLibraryFiles = Get-ChildItem -LiteralPath $root -Filter 'MainWindow.AssetLibrary*.cs' |
     ForEach-Object { Get-Content -Raw -Encoding UTF8 -LiteralPath $_.FullName }
 if (($assetLibrarySources -join "`n") -match 'CollectFunctionsFromChapters') {
     Add-Issue 'Asset category code must not call CollectFunctionsFromChapters; collection belongs to an explicit action.'
@@ -111,6 +111,43 @@ if ($functions -notmatch 'FunctionDetailPage\.Visibility\s*=\s*Visibility\.Visib
 }
 if ($functions -match 'FunctionEditorDialogContent|CreateFunctionEditorContent') {
     Add-Issue 'Function detail must not use the old dialog editor.'
+}
+
+# 8) 卡片区可见性只归导航层：Fill* 里**不许**无条件 SetCardsVisible(true)。
+#    允许条件式（分类页那种 SetCardsVisible(!IsAssetDetailLayerOnTop)）。
+#    背景：详情页是盖在卡片区上面的一层，Fill 顺手把卡片区打开的话，"详情页里编辑完刷新"
+#    就会把底层翻出来、和详情页重叠（2026-11-25 用户报的界面重叠）。
+$assetLibraryFiles = Get-ChildItem -LiteralPath $root -Filter 'MainWindow.AssetLibrary*.cs'
+$checkedFillMethods = 0
+foreach ($file in $assetLibraryFiles) {
+    $source = Get-Content -Raw -Encoding UTF8 -LiteralPath $file.FullName
+    foreach ($match in [regex]::Matches($source, 'private\s+(?:async\s+)?(?:Task|void)\s+(Fill\w+)\s*\(')) {
+        $body = Get-MethodBody $source $match.Value
+        if ($null -eq $body) {
+            continue
+        }
+
+        $checkedFillMethods++
+        # 先剥掉行内注释：注释里提到 SetCardsVisible(true) 是在警告别人别写，不算违规。
+        $codeOnly = ($body -split "`n" | ForEach-Object { ($_ -split '//')[0] }) -join "`n"
+        if ($codeOnly -match 'SetCardsVisible\(\s*true\s*\)') {
+            Add-Issue "$($match.Groups[1].Value) must not call SetCardsVisible(true); card visibility belongs to ShowAssetBrowserLayer / the category page."
+        }
+    }
+}
+if ($checkedFillMethods -eq 0) {
+    Add-Issue 'No Fill* method was found to check card visibility ownership.'
+}
+
+# 9) 相反的一侧：导航层必须还握着"显示卡片区"这件事，判据也要在。
+$showLayerBody = Get-MethodBody $browser 'private void ShowAssetBrowserLayer'
+if ($null -eq $showLayerBody) {
+    Add-Issue 'ShowAssetBrowserLayer was not found.'
+} elseif ($showLayerBody -notmatch 'SetCardsVisible\(true\)') {
+    Add-Issue 'ShowAssetBrowserLayer must show the card area; that is where visibility belongs.'
+}
+if ($browser -notmatch 'private bool IsAssetDetailLayerOnTop') {
+    Add-Issue 'IsAssetDetailLayerOnTop guard was not found; category page cannot know whether a detail layer is covering the browser.'
 }
 
 if ($issues.Count -gt 0) {

@@ -1,4 +1,4 @@
-﻿param(
+param(
     [switch]$Build
 )
 
@@ -117,7 +117,7 @@ function Require-MethodPattern {
     }
 
     $source = $utf8Strict.GetString([System.IO.File]::ReadAllBytes((Resolve-Path $Path)))
-    $methodPattern = '(?ms)^\s*(?:public|private|internal|protected)[^\r\n]*\b' + [regex]::Escape($MethodName) + '\s*\(.*?(?=^\s*(?:public|private|internal|protected)\s+|\z)'
+    $methodPattern = '(?ms)^\s*(?:public|private|internal|protected)[^\r\n]*\b' + [regex]::Escape($MethodName) + '(?:<[^>]+>)?\s*\(.*?(?=^\s*(?:public|private|internal|protected)\s+|\z)'
     $methodMatch = [regex]::Match($source, $methodPattern)
     if (-not $methodMatch.Success -or ($NotMatch ? ($methodMatch.Value -match $Pattern) : ($methodMatch.Value -notmatch $Pattern))) {
         $issues.Add("$Description")
@@ -157,7 +157,7 @@ Require-MethodPattern "Services/StoryAudioPlaybackService.cs" "PlayAsync" 'reque
 Require-MethodPattern "MainWindow.Story.Media.cs" "StopStoryEditorAudio" 'StopStoryVoicePlayback' "Closing the story editor must stop story voice playback."
 Require-MethodPattern "Services/StoryAssetFieldService.cs" "BuildForwardContiguousPlan" 'ValidateForwardReplacement[\s\S]*?for \(var index = startIndex; index < rows\.Count; index\+\+\)[\s\S]*?break;' "Forward asset replacement planning must stop at the first different value without mutating rows."
 Require-MethodPattern "Services/StoryAssetFieldService.cs" "ApplyForwardContiguousPlan" 'plan\.Count[\s\S]*?plan\.OriginalIndex[\s\S]*?throw new InvalidOperationException[\s\S]*?rows\[index\]\.Set' "Forward asset replacement must reject stale plans before applying the range."
-Require-MethodPattern "MainWindow.Story.Functions.cs" "ChooseStoryAssetIndexAsync" 'BuildForwardContiguousPlan[\s\S]*?ConfirmStoryAssetReplacementAsync[\s\S]*?CaptureStoryUndoState[\s\S]*?ApplyForwardContiguousPlan' "Changing a basic story asset must confirm the planned range before creating one undo state and applying it."
+Require-MethodPattern "MainWindow.Story.Functions.cs" "ChooseStoryAssetIndexAsync" 'BuildForwardContiguousPlan[\s\S]*?ConfirmStoryReplacementAsync[\s\S]*?CommitStoryReplacement' "Changing a basic story asset must confirm the planned range before creating one undo state and applying it."
 Require-SourcePattern "Models/UnrealSyncModels.cs" 'bool IsFullSync[\s\S]*?List<string> ChangeItems[\s\S]*?List<string> UnchangedItems' "Unreal sync preview copy must separate mode, changes, and unchanged items."
 Require-SourcePattern "Services/UnrealSyncService.cs" '本次同步将处理' "Unreal sync summary must clearly state what will be processed."
 Require-SourcePattern "Services/UnrealSyncService.cs" '新增或更新素材[\s\S]*?清理虚幻中的多余素材[\s\S]*?更新剧情表[\s\S]*?更新素材索引表' "Unreal sync summary must use clear action-oriented copy."
@@ -221,8 +221,8 @@ Require-SourcePattern "Models/UnrealSyncModels.cs" 'bool VoiceMapsUpdated' "Stru
 Require-MethodPattern "MainWindow.UnrealSync.cs" "RunUnrealSyncFlowAsync" '!changePlan\.VoiceMapsChanged \|\| report\.VoiceMapsUpdated' "The UI must not record a voice-map sync as successful unless Unreal confirms it."
 Require-MethodPattern "Services/UnrealSyncService.cs" "WriteState" 'VoiceMapsHash\s*=\s*changePlan\.VoiceMapsHash' "Successful sync state must persist the voice-map hash."
 Require-SourcePattern "Services/UnrealSync/UnrealSyncGitCommitService.cs" 'filesToBackup|\["push"' "The pre-sync rollback point must stay a whole-workspace local commit (no hand-kept file list, no push)." -NotMatch
-Require-SourcePattern "Models/StoryModels.cs" 'StoryAssetChoice\(int Index, string Name, string\? PreviewPath = null\)' "Story asset choices must support an optional image preview path."
-Require-MethodPattern "MainWindow.Story.Assets.cs" "GetStoryBackgroundChoices" 'new StoryAssetChoice\(index, Path\.GetFileNameWithoutExtension\(path\), path\)' "Story background choices must retain their source image path for hover previews."
+Require-SourcePattern "Models/StoryModels.cs" 'StoryAssetChoice\([\s\S]*?string\? PreviewPath = null' "Story asset choices must support an optional image preview path."
+Require-MethodPattern "MainWindow.Story.Assets.cs" "GetStoryBackgroundChoices" 'new StoryAssetChoice\(index,\s*GetImageSetChoiceName\(path\),\s*path\)' "Story background choices must retain their source image path for hover previews."
 Require-SourcePattern "Services/StoryDialogService.cs" 'CreateLazyImagePreviewToolTip' "Story asset selection must attach lazy image previews when a preview path is available."
 Require-MethodPattern "Views/StoryDialogContentFactory.cs" "CreateLazyImagePreviewToolTip" 'toolTip\.Opened[\s\S]*?LoadPreviewImageAsync[\s\S]*?toolTip\.Closed[\s\S]*?image\.Source\s*=\s*null' "Story image preview tooltips must load on hover and release the bitmap after closing."
 Require-MethodPattern "Views/StoryDialogContentFactory.cs" "CreateStoryPreviewChoiceRequestAsync" 'PreviewPaths is \{ Count: > 0 \}[\s\S]*?CreateStoryChoicePreviewToolTipAsync' "Choice preview tooltips must be skipped when an item has no preview paths: the character and filter pickers pass none, and a null list throws inside Where (右键→角色点不开面板)."
@@ -232,12 +232,11 @@ Require-MethodPattern "Views/StoryDialogContentFactory.cs" "CreateStoryPreviewCh
 # 于是只要目录里有过一张 jpg，变动点之后的背景就整体错位一格（用户报的"换序后有些背景乱了"）。
 Require-MethodPattern "MainWindow.AssetLibrary.Loading.cs" "ReloadBackgroundImagesAsync" 'BuildPositionalAssetIndexRemap[\s\S]*?NormalizeBackgroundImagesAsync[\s\S]*?SyncStoryGlobalAssetIndexesWithProgressAsync' "Renumbering background files must remap the positional BGindex of every related chapter."
 Require-SourcePattern "MainWindow.AssetLibrary.Loading.cs" 'BuildAssetIndexRemap\(' "Background normalization must compute the remap by position, not by the number inside the file name." -NotMatch
-Require-MethodPattern "MainWindow.Story.Sync.cs" "SyncStoryAudioIndexesAsync" 'AudioAssetKind\.SoundEffect[\s\S]*?SyncStorySoundEffectIndexesWithProgressAsync[\s\S]*?BGM[\s\S]*?Scene' "Reordering audio must remap every landing spot: BGM column, Scene column and the Scene_n sound-effect tokens."
+Require-MethodPattern "MainWindow.AssetLibrary.AudioOrder.cs" "ApplyAudioOrderAsync" 'AudioAssetKind\.SoundEffect[\s\S]*?SyncStorySoundEffectIndexesWithProgressAsync[\s\S]*?SyncStoryGlobalAssetIndexesWithProgressAsync[\s\S]*?"BGM"[\s\S]*?"Scene"' "Reordering audio must remap every landing spot: BGM column, Scene column and the Scene_n sound-effect tokens."
 # 范围里只有当前这一句时**一律不弹窗**：「连续更换」和「只换一张」在那种情况下是同一件事，
-# 问了也没得选（用户 2026-10-16 之后的要求）。三个确认框都要有这条短路。
-Require-MethodPattern "MainWindow.Story.Functions.cs" "ConfirmStoryAssetReplacementAsync" 'ShouldSkipStoryReplacementConfirm\([\s\S]*?DialogResultKind\.Primary' "A one-sentence range must not open the replacement dialog (asset columns)."
-Require-MethodPattern "MainWindow.Story.Functions.cs" "ConfirmStoryValueReplacementAsync" 'ShouldSkipStoryReplacementConfirm\([\s\S]*?DialogResultKind\.Primary' "A one-sentence range must not open the replacement dialog (character columns)."
-Require-MethodPattern "MainWindow.Story.Functions.cs" "ConfirmStoryCharacterSlotReplacementAsync" 'ShouldSkipStoryReplacementConfirm\([\s\S]*?DialogResultKind\.Primary' "A one-sentence range must not open the slot-paste dialog."
+# 问了也没得选（用户 2026-10-16 之后的要求）。2026-11-24 起六个入口收敛到同一条
+# ConfirmStoryReplacementAsync，所以这条断言也收成一处。
+Require-MethodPattern "MainWindow.Story.Replacements.cs" "ConfirmStoryReplacementAsync" 'plan\.Count\s*<=\s*1' "A one-sentence range must not open the replacement dialog (all six entry points)."
 Require-MethodPattern "Services/StoryEditorService.cs" "InsertAfterCurrent" 'InsertRelativeToCurrent\([\s\S]*?insertAfter:\s*true' "Right insertion must insert after the current story row."
 Require-MethodPattern "Services/StoryEditorService.cs" "InsertRelativeToCurrent" 'insertIndex\s*=\s*currentRowIndex\s*\+\s*\(insertAfter\s*\?\s*1\s*:\s*0\)[\s\S]*?rows\.Insert\(insertIndex, insertedRow\)[\s\S]*?StoryRowsEditResult\(insertIndex' "Story row insertion must return and select the actual left or right insertion index."
 Require-SourcePattern "ViewModels/StoryEditorViewModel.cs" 'InsertAfterRowCommand[\s\S]*?!IsDebugModeEnabled' "The story editor must expose a debug-safe right-insert command."
@@ -248,9 +247,9 @@ Require-SourcePattern "MainWindow.xaml" 'x:Name="StorySettingsPane"[\s\S]*?Width
 Require-SourcePattern "MainWindow.xaml" 'Grid\.Row="1"[\s\S]*?Height="220"[\s\S]*?x:Name="StorySpeakerTextBox"' "The story editor text dock must use a stable bottom row instead of a negative overlay margin."
 Require-SourcePattern "MainWindow.xaml" 'StoryEditorDocumentPathText|Margin="0,-170,0,0"' "The story editor still exposes the full path or uses the unstable negative dock margin." -NotMatch
 Require-SourcePattern "MainWindow.Story.Interaction.cs" 'ToggleStorySettingsPaneButton_Click|StoryPaneAnimationTimer_Tick' "The permanent story inspector must not retain width-toggle animation logic." -NotMatch
-Require-SourcePattern "MainWindow.xaml" 'Text="本句检查器"[\s\S]*?Text="转场"[\s\S]*?StoryCurrentBackgroundText[\s\S]*?ItemsSource="\{Binding CurrentFunctionItems\}"' "The story inspector must show transition state before assets and ordered functions."
+Require-SourcePattern "MainWindow.xaml" 'controls:SettingRowButton[\s\S]*?Label="背景"[\s\S]*?Label="BGM"[\s\S]*?Label="环境音"[\s\S]*?Label="转场"[\s\S]*?Label="语音"[\s\S]*?ItemsSource="\{Binding CurrentFunctionItems\}"' "The story inspector must show assets, persistent state and ordered functions as one uniform row list."
 Require-SourcePattern "MainWindow.xaml" 'StoryFunctionTipsPanel' "Persistent story functions must not share the transient Tips surface." -NotMatch
-Require-MethodPattern "MainWindow.Story.Media.cs" "UpdateStoryFunctionInspector" 'TryParseBackgroundTransitionMode[\s\S]*?continue;[\s\S]*?functionNames\.AddRange[\s\S]*?SetCurrentFunctionItems' "The story inspector must evaluate transition functions before listing other functions."
+Require-MethodPattern "MainWindow.Story.Media.cs" "UpdateStoryFunctionInspector" 'BuildFunctionInspector[\s\S]*?SetCurrentFunctionItems' "The story inspector must evaluate transition functions before listing other functions."
 Require-SourcePattern "MainWindow.xaml" 'x:Name="StoryFloatingTipsPanel"[\s\S]*?Grid\.Row="1"[\s\S]*?Margin="0,12,382,0"' "Transient story Tips must stay over the canvas and clear of the inspector."
 Require-SourcePattern "MainWindow.xaml" 'StoryTransientTipsPanel' "The fixed story toolbar must not contain a second transient Tips host." -NotMatch
 Require-SourcePattern "MainWindow.Tips.cs" 'MaxFloatingTipCount\s*=\s*2[\s\S]*?InfoBarSeverity\.Informational\s*=>\s*InfoBarSeverity\.Informational' "Floating Tips must stay limited and preserve neutral informational severity."
@@ -262,11 +261,11 @@ Require-SourcePattern "MainWindow.Story.Interaction.cs" '《F12打开快捷键�
 Require-SourcePattern "MainWindow.xaml" 'Canvas\.ZIndex="100"[\s\S]*?x:Name="StoryEditorCanvasHost"[\s\S]*?SizeChanged="StoryEditorCanvasHost_SizeChanged"' "The story toolbar must stay above a clipped preview canvas."
 Require-MethodPattern "MainWindow.Story.Preview.cs" "StoryEditorCanvasHost_SizeChanged" 'RectangleGeometry[\s\S]*?e\.NewSize\.Width[\s\S]*?e\.NewSize\.Height' "The story preview canvas must clip oversized character art to its bounds."
 Require-SourcePattern "App.xaml" 'StoryInspectorTitleStyle[\s\S]*?FontSize" Value="22"[\s\S]*?StoryInspectorSectionTitleStyle[\s\S]*?FontSize" Value="13"[\s\S]*?StoryInspectorLabelStyle[\s\S]*?TextFillColorSecondaryBrush[\s\S]*?StoryInspectorValueStyle[\s\S]*?FontSize" Value="14"' "The story inspector must use a readable Apple-style typographic hierarchy."
-Require-SourcePattern "MainWindow.xaml" 'Text="素材状态"[\s\S]*?Text="背景"[\s\S]*?CurrentBackgroundValue[\s\S]*?Text="BGM"[\s\S]*?CurrentBgmValue[\s\S]*?Text="环境音"[\s\S]*?CurrentSceneValue' "Story inspector asset values must use aligned label/value rows."
+Require-SourcePattern "MainWindow.xaml" 'Label="背景"[\s\S]*?CurrentBackgroundValue[\s\S]*?Label="BGM"[\s\S]*?CurrentBgmRowValue[\s\S]*?Label="环境音"[\s\S]*?CurrentSceneRowValue' "Story inspector asset values must use aligned label/value rows."
 Require-SourcePattern "MainWindow.xaml" 'Text="函数"[\s\S]*?CurrentFunctionCountText[\s\S]*?ItemsSource="\{Binding CurrentFunctionItems\}"' "Story inspector functions must expose count and ordered values with separate hierarchy."
 Require-SourcePattern "MainWindow.xaml" 'StoryInspectorStateTabButton[\s\S]*?StoryInspectorToolsTabButton[\s\S]*?x:Name="StorySidePanelContent"[\s\S]*?x:Name="StoryInspectorToolsScrollViewer"' "Story state and editing tools must use separate inspector tabs."
 Require-SourcePattern "MainWindow.xaml" 'StoryInspectorStateTabButton[\s\S]*?HorizontalAlignment="Stretch"[\s\S]*?StoryInspectorToolsTabButton[\s\S]*?HorizontalAlignment="Stretch"' "Story inspector tabs must fill their equal-width columns for easy clicking."
-Require-SourcePattern "MainWindow.xaml" 'HasCurrentTransitionFunction[\s\S]*?Text="转场"' "Transition state must appear only when the current row explicitly contains a transition function."
+Require-SourcePattern "MainWindow.xaml" 'Label="转场"[\s\S]*?CurrentTransitionText' "Transition state must be visible as its own inspector row."
 Require-MethodPattern "MainWindow.Story.Interaction.cs" "StoryInspectorTabButton_Click" 'StorySidePanelContent\.Visibility[\s\S]*?StoryInspectorToolsScrollViewer\.Visibility' "Story inspector tabs must switch between state and tools without a shared long scroll."
 Require-MethodPattern "MainWindow.Story.Interaction.cs" "StoryEditorPage_PreviewKeyDown" 'IsControlKeyDown\(\)[\s\S]*?VirtualKey\.Z[\s\S]*?UndoStoryEditorOperation\(\)[\s\S]*?e\.Handled\s*=\s*true' "The story editor preview key handler must route Ctrl+Z to the unified undo stack."
 # Tab 是焦点导航键：挂在冒泡的 KeyDown 上永远执行不到（会被焦点管理器先吃掉），

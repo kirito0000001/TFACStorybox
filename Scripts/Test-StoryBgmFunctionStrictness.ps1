@@ -6,8 +6,8 @@ $media = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'MainWind
 if ($service -notmatch 'ContainsExactFunction') {
     throw 'Strict runtime function matching is missing.'
 }
-if ($media -notmatch 'ContainsExactFunction[\s\S]*?BGM_Stop[\s\S]*?ContainsExactFunction[\s\S]*?BGM_Start') {
-    throw 'Story BGM feedback must use strict standard function names.'
+if ($media -notmatch 'ContainsExactFunction[\s\S]*?StoryBgmStopValue[\s\S]*?ContainsExactFunction[\s\S]*?StoryBgmStartValue') {
+    throw 'Story BGM feedback must use strict standard function values (semantics from the function card).'
 }
 if ($media -match 'ContainsFunction\([^\r\n]*BGM(?:START|STOP)') {
     throw 'Story BGM feedback still uses underscore-insensitive legacy matching.'

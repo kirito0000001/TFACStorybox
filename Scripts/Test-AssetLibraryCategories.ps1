@@ -65,8 +65,8 @@ if (Test-Path -LiteralPath $assemblyPath) {
             throw "唯一清单里没有「道具图片」：$($names -join '、')"
         }
 
-        if ($names.Count -ne 8) {
-            throw "分类数量变成 $($names.Count) 了（期望 8）：加/删分类时请一起更新这条断言，顺便想一下建目录与同步读目录是否都跟着走。"
+        if ($names.Count -ne 9) {
+            throw "分类数量变成 $($names.Count) 了（期望 9）：加/删分类时请一起更新这条断言，顺便想一下建目录与同步读目录是否都跟着走。"
         }
 
         # 每个分类的 getter 必须落在清单里的某个目录上 —— 这正是当初分叉的地方：

@@ -38,8 +38,11 @@ if (Test-Path -LiteralPath $assemblyPath) {
         'M2-00-Choice1', 'IntoChapter_M2', 'IntoSegment_03')) {
         [void]$values.Add($value)
     }
-    $collectArgs = [object[]]::new(1)
+    # 2026-11-25：收集时多了一个可选的"现有函数卡"参数（避免把改名后的取值收成重复函数），
+    # 反射调用要把两个参数都传齐（可选参数不会自动补 null）。
+    $collectArgs = [object[]]::new(2)
     $collectArgs[0] = $values.PSObject.BaseObject
+    $collectArgs[1] = $null
     $entries = @($type.GetMethod('BuildCollectedFunctionEntries').Invoke($null, $collectArgs))
     $byCode = @{}
     foreach ($entry in $entries) { $byCode[$entry.Indicator] = $entry }

@@ -15,13 +15,13 @@ function Require-Pattern([string]$path, [string]$pattern, [string]$message, [swi
 }
 
 Require-Pattern `
-    (Join-Path $root 'MainWindow.Story.cs') `
-    'RepointSectionAnchorsAfterRowDelete[\s\S]*?RemoveUnusedStoryChoiceNotes[\s\S]*?SynchronizeStorySectionState[\s\S]*?NormalizeStoryChoiceFunctionPrefixes[\s\S]*?QueueCurrentStoryDocumentSave' `
+    (Join-Path $root 'Services\StoryEditorService.cs') `
+    'DeleteCurrentRowWithRepair[\s\S]*?RepointSectionAnchorsAfterRowDelete[\s\S]*?RemoveUnusedChoiceNotes[\s\S]*?NormalizeContiguousSections[\s\S]*?NormalizeChoiceFunctionPrefixes' `
     'The delete flow must repoint anchors, prune notes, renumber sections, migrate choice prefixes, then save - in that order.'
 
 Require-Pattern `
-    (Join-Path $root 'MainWindow.Story.cs') `
-    'sectionsRenumbered[\s\S]*?SynchronizeStorySectionState\(\)' `
+    (Join-Path $root 'Services\StoryEditorService.cs') `
+    'sectionsRenumbered\s*=\s*NormalizeContiguousSections' `
     'The delete flow must close the section-number gap left by removing a single-line section.'
 
 Require-Pattern `
@@ -62,8 +62,8 @@ Require-Pattern `
 # 合并会改小节号 → 嵌着小节号的 Choice 函数名要迁移；
 # 两节里只要有一节标着「自定义跳转逻辑」，合并后也要留着（否则手工 AllRoad 会被自动重建盖掉）。
 Require-Pattern `
-    (Join-Path $root 'MainWindow.Story.Sections.cs') `
-    'MergeStorySection[\s\S]*?CanMergeSectionWithPrevious[\s\S]*?SetCustomBranchSection[\s\S]*?NormalizeStoryChoiceFunctionPrefixes[\s\S]*?QueueCurrentStoryDocumentSave' `
+    (Join-Path $root 'Services\StoryEditorService.cs') `
+    'MergeSectionWithMigration[\s\S]*?IsCustomBranchSection[\s\S]*?SetCustomBranchSection[\s\S]*?NormalizeChoiceFunctionPrefixes' `
     'Merging sections must keep the manual-AllRoad flag and migrate the section-numbered choice functions.'
 
 Require-Pattern `

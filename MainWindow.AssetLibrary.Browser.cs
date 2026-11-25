@@ -316,9 +316,9 @@ public sealed partial class MainWindow
         var folderPath = GetCharacterFolderPath(assetLibrary);
         SetAssetLibraryPath(folderPath);
         SetAssetLibraryUpEnabled(true);
-        // ⚠️ 这里**不要**再 SetCardsVisible(true)：可见性归导航层管（ShowAssetBrowserLayer /
-        // 分类页）。填充函数一旦顺手打开卡片区，"详情页里编辑完刷新"就会把底下那层重新翻上来、
-        // 和详情页重叠（2026-11-25 用户报的重叠 BUG）。
+        // ⚠️ 这里**不要**再显示卡片区（SetCardsVisible）：可见性归导航层
+        //（ShowAssetBrowserLayer / 分类页）管。填充函数一旦顺手打开卡片区，
+        //"详情页里编辑完刷新"就会把底下那层重新翻上来、和详情页重叠（2026-11-25 的重叠 BUG）。
 
         // ⚠️ 顺序要和旧界面一致：旧立绘网格用的是 GetCharactersByName
         // （我一开始写成 GetCharactersByFolderName，两者顺序可能不同 → 用户会看到"立绘顺序变了"）。

@@ -2,20 +2,29 @@ $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
 $models = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'Models\AssetLibraryModels.cs')
-$dialog = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'Views\EditorDialogContentFactory.cs')
+$detail = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'MainWindow.AssetLibrary.Functions.cs')
 $loading = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'MainWindow.AssetLibrary.Loading.cs')
+$dialog = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'Views\EditorDialogContentFactory.cs')
 
+# 函数详情页（2026-11-25 起）是"基础信息 + 分支"两张卡：三行文本 + 分支行都在详情页里，
+# 旧的函数大弹窗编辑器已经删掉 —— 这条检查跟着从旧对话框改成详情页。
 if ($models -notmatch 'FunctionEditorInput[\s\S]*?MainCode[\s\S]*?BranchMode[\s\S]*?List<FunctionBranch>') {
     throw 'Function editor input must carry main code and branch records.'
 }
-if ($dialog -notmatch 'Header = "主函数代号"[\s\S]*?实际代号[\s\S]*?备注[\s\S]*?FunctionBranch') {
-    throw 'Function editor must expose branch code and remark rows.'
+if ($detail -notmatch 'AddFunctionTextRow\s*\(\s*"主函数代号"') {
+    throw 'Function detail must expose an editable main-code row.'
 }
-if ($loading -notmatch 'input\.MainCode[\s\S]*?input\.BranchMode[\s\S]*?input\.Branches') {
-    throw 'Function create/edit must persist normalized branch input.'
+if ($detail -notmatch 'EditFunctionBranchAsync[\s\S]*?"实际代号"[\s\S]*?"备注"[\s\S]*?FunctionBranch') {
+    throw 'Function detail must expose branch code and remark rows.'
 }
-if ($dialog -match '选项备注') {
-    throw 'Legacy choice-note editing must not remain in the function catalog editor.'
+if ($detail -notmatch 'TryDetectBranchRename') {
+    throw 'Branch code changes must be migrated (rename detection).'
+}
+if ($detail -notmatch 'SaveFunctionEntryAsync[\s\S]*?Indicator = indicator[\s\S]*?Branches[\s\S]*?WriteFunction') {
+    throw 'Function save must normalize the main code and branches before writing one JSON file.'
+}
+if ($dialog -match 'FunctionEditorDialogContent|CreateFunctionEditorContent|选项备注') {
+    throw 'The legacy function dialog editor (and choice-note editing) must stay removed.'
 }
 
 Write-Host 'Function branch-editor checks passed.'
