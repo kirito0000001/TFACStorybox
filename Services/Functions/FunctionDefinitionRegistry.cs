@@ -47,6 +47,11 @@ internal static class FunctionDefinitionRegistry
                 BranchesVisible: false,
                 BranchesEditable: false,
                 AllLocked: false),
+            [FunctionTypeIds.Video] = new(
+                FunctionTypeIds.Video, "播放视频",
+                BranchesVisible: false,
+                BranchesEditable: false,
+                AllLocked: false),
             [FunctionTypeIds.Choice] = new(
                 FunctionTypeIds.Choice, "选项",
                 BranchesVisible: false,

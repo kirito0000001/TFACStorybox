@@ -1670,6 +1670,19 @@ public sealed partial class MainWindow
         // 音轨跟着视频改名；整批换名要两段式搬，避免 A→B、B→C 这种链式覆盖。
         RenameVideoAudioTracks(folderPath, beforePaths, afterPaths);
 
+        // 视频取值存的是**位置下标**（MedPlay_n）：换序必须同步剧情，否则全部静默指错。
+        var indexRemap = BuildPositionalAssetIndexRemap(beforePaths, afterPaths);
+        var oldLabels = BuildPositionalLabelMaps(beforePaths, afterPaths).OldLabels;
+        var newLabels = afterPaths
+            .Select((path, index) => (index, Name: Path.GetFileNameWithoutExtension(path)))
+            .ToDictionary(item => item.index, item => item.Name);
+        var syncResult = await SyncStoryVideoIndexesWithProgressAsync(
+            _currentAssetLibrary,
+            indexRemap,
+            oldLabels,
+            newLabels,
+            afterPaths.Count);
+
         TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
         if (AssetBrowserHost is not null)
         {
@@ -1677,6 +1690,9 @@ public sealed partial class MainWindow
         }
 
         RequestDelayedRefresh();
-        ShowFloatingTip(InfoBarSeverity.Success, "视频顺序已调整", $"{afterPaths.Count} 个文件");
+        ShowFloatingTip(
+            InfoBarSeverity.Success,
+            "视频顺序已调整",
+            $"{afterPaths.Count} 个文件。{(syncResult.ChangedCsvCount > 0 ? $"已同步 {syncResult.ChangedCsvCount} 个章节的 MedPlay 索引。" : string.Empty)}");
     }
 }

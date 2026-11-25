@@ -12,6 +12,7 @@ internal static class FunctionTypeIds
     public const string Generic = "generic";
     public const string Bgm = "bgm";
     public const string Scene = "scene";
+    public const string Video = "video";
     public const string Choice = "choice";
     public const string ChapterJump = "chapterJump";
     public const string SegmentJump = "segmentJump";
@@ -38,7 +39,7 @@ internal static class FunctionTypeIds
             FunctionKind.Choice => Choice,
             FunctionKind.ChapterJump => ChapterJump,
             FunctionKind.SegmentJump => SegmentJump,
-            FunctionKind.AssetIndex => Scene,
+            FunctionKind.AssetIndex => StoryFunctionService.IsVideoFunctionTemplate(function) ? Video : Scene,
             FunctionKind.System => System,
             FunctionKind.FixedBranch when StoryFunctionService.IsBgmFunctionTemplate(function) => Bgm,
             _ => Generic
@@ -51,6 +52,7 @@ internal static class FunctionTypeIds
         {
             Bgm => "BGM",
             Scene => "特殊音效",
+            Video => "播放视频",
             Choice => "选项",
             ChapterJump => "章节跳转",
             SegmentJump => "小节跳转",
@@ -61,7 +63,7 @@ internal static class FunctionTypeIds
 
     public static bool IsKnown(string type)
     {
-        return type is Bgm or Scene or Choice or ChapterJump or SegmentJump or System or Generic;
+        return type is Bgm or Scene or Video or Choice or ChapterJump or SegmentJump or System or Generic;
     }
 
     public static string Normalize(string? type)
@@ -77,6 +79,7 @@ internal static class FunctionTypeIds
         {
             Bgm => FunctionKind.FixedBranch,
             Scene => FunctionKind.AssetIndex,
+            Video => FunctionKind.AssetIndex,
             Choice => FunctionKind.Choice,
             ChapterJump => FunctionKind.ChapterJump,
             SegmentJump => FunctionKind.SegmentJump,

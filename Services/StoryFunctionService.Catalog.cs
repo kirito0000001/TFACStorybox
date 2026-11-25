@@ -566,6 +566,36 @@ internal static partial class StoryFunctionService
                 continue;
             }
 
+            if (IsVideoFunctionTemplate(entry))
+            {
+                // 「播放视频」和特殊音效同一套思路：取值 = 代号_视频下标，列表来自素材目录，
+                // 分支表不落在函数卡上（视频会增删换序，旧的下标快照只会误导）。
+                var videoEntry = entry with
+                {
+                    Indicator = string.IsNullOrWhiteSpace(entry.Indicator) ? "MedPlay" : entry.Indicator.Trim(),
+                    Kind = FunctionKind.AssetIndex,
+                    BranchMode = FunctionBranchMode.AssetIndex,
+                    Branches = []
+                };
+                var videoIndex = result.FindIndex(item =>
+                    string.Equals(item.Indicator, videoEntry.Indicator, StringComparison.OrdinalIgnoreCase));
+                if (videoIndex < 0)
+                {
+                    result.Add(videoEntry);
+                }
+                else
+                {
+                    result[videoIndex] = result[videoIndex] with
+                    {
+                        Kind = FunctionKind.AssetIndex,
+                        BranchMode = FunctionBranchMode.AssetIndex,
+                        Branches = []
+                    };
+                }
+
+                continue;
+            }
+
             var mainCode = entry.Indicator.Trim();
             var branches = (entry.Branches ?? [])
                 .Where(branch => !string.IsNullOrWhiteSpace(branch.Code))

@@ -95,12 +95,16 @@ internal static class StoryRowInspectorService
     /// <param name="soundEffectChoices">
     /// 特殊音效候选（下标 + 名称）。给了的话，「播放一次性特殊音效」那一行显示**素材名**而不是下标。
     /// </param>
+    /// <param name="videoChoices">
+    /// 视频候选（下标 + 名称）。同理，「播放视频」那一行显示视频名而不是下标。
+    /// </param>
     public static StoryFunctionInspector BuildFunctionInspector(
         string functionValue,
         IReadOnlyList<FunctionEntry> registeredFunctions,
         int inheritedTransitionMode,
         string? transitionIndicator = null,
-        IReadOnlyList<StoryAssetChoice>? soundEffectChoices = null)
+        IReadOnlyList<StoryAssetChoice>? soundEffectChoices = null,
+        IReadOnlyList<StoryAssetChoice>? videoChoices = null)
     {
         var functionRows = new List<StoryFunctionRow>();
         var hasTransitionFunction = false;
@@ -134,6 +138,19 @@ internal static class StoryRowInspectorService
                 }
             }
 
+            // 「播放视频」同理：显示视频名，不显示下标。
+            if (owner is not null &&
+                videoChoices is { Count: > 0 } &&
+                StoryFunctionService.IsVideoFunctionTemplate(owner) &&
+                StoryFunctionService.TryParseVideoIndex(function, out var videoIndex, owner.Indicator))
+            {
+                var video = videoChoices.FirstOrDefault(item => item.Index == videoIndex);
+                if (video is not null)
+                {
+                    state = video.Name;
+                }
+            }
+
             functionRows.Add(new StoryFunctionRow(
                 function,
                 owner?.Name ?? function,
@@ -164,7 +181,8 @@ internal static class StoryRowInspectorService
         int inheritedTransitionMode,
         bool bgmSuppressed,
         string? transitionIndicator = null,
-        IReadOnlyList<StoryAssetChoice>? soundEffectChoices = null)
+        IReadOnlyList<StoryAssetChoice>? soundEffectChoices = null,
+        IReadOnlyList<StoryAssetChoice>? videoChoices = null)
     {
         var backgroundIndex = TextUtility.ParseInt(row.Get("BGindex"));
         var bgmIndex = TextUtility.ParseInt(row.Get("BGM"));
@@ -175,7 +193,8 @@ internal static class StoryRowInspectorService
             registeredFunctions,
             inheritedTransitionMode,
             transitionIndicator,
-            soundEffectChoices);
+            soundEffectChoices,
+            videoChoices);
 
         return new StoryRowInspectorSnapshot(
             FormatAssetStatus("当前背景图", backgroundIndex, backgroundChoices),

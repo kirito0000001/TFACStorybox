@@ -119,7 +119,26 @@ namespace GalExcleTools
             return result;
         }
 
-        private void RefreshOpenStoryRowsAfterIndexSync(IReadOnlyList<string> changedCsvPaths)
+        /// <summary>
+        /// 视频换序后把剧情里的 <c>MedPlay_n</c> 一起改掉（和特殊音效同一条链路）：
+        /// 视频取值存的是**位置下标**，不跟着改就会静默指到别的视频。
+        /// </summary>
+        private async Task<AssetIndexSyncResult> SyncStoryVideoIndexesWithProgressAsync(
+            AssetLibraryInfo assetLibrary,
+            IReadOnlyDictionary<int, int> indexRemap,
+            IReadOnlyDictionary<int, string> oldLabels,
+            IReadOnlyDictionary<int, string> newLabels,
+            int assetCount)
+        {
+            var videoIndicator = StoryFunctionService.ResolveVideoIndicator(
+                StoryFunctionService.ReadFunctions(assetLibrary, _jsonOptions));
+            var result = await ShowAssetIndexSyncProgressDialogAsync(
+                "视频索引同步",
+                progress => Task.Run(() => _storyAssetIndexSyncService.SyncVideoIndexes(assetLibrary, videoIndicator, indexRemap, oldLabels, newLabels, assetCount, progress)));
+            RefreshOpenStoryRowsAfterIndexSync(result.ChangedCsvPaths);
+            await ShowAssetIndexSyncResultDialogAsync(result);
+            return result;
+        }
         {
             if (_currentStoryChapter is null || changedCsvPaths.Count == 0)
             {

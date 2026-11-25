@@ -140,10 +140,7 @@ namespace GalExcleTools
                 var paths = VideoAssetService.GetFilePaths(GetVideoFolderPath(_currentStoryAssetLibrary));
                 if (index < 0 || index >= paths.Count)
                 {
-                    ShowStoryStatus(
-                        InfoBarSeverity.Warning,
-                        "视频未播放",
-                        $"{indicator} 索引 {index} 没有匹配到视频，当前共有 {paths.Count} 个。");
+                    // 按约定不该出现（取值弹窗只列现有视频）；真要越界就安静跳过，不打扰切句。
                     return;
                 }
 
@@ -377,7 +374,8 @@ namespace GalExcleTools
                 GetStoryFunctions(),
                 _storyBackgroundTransitionMode,
                 _storyPersistentState.Semantics.TransitionIndicator,
-                GetStorySoundEffectChoices());
+                GetStorySoundEffectChoices(),
+                GetStoryVideoChoices());
             _storyBackgroundTransitionMode = inspector.TransitionMode;
             _storyEditorViewModel.CurrentTransitionText = inspector.TransitionText;
             _storyEditorViewModel.HasCurrentTransitionFunction = inspector.HasTransitionFunction;

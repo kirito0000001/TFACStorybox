@@ -216,4 +216,14 @@ internal static partial class StoryFunctionService
         return string.Equals(function.Id, "default-scene-sfx", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(function.Indicator.Trim(), "Scene", StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// 「播放视频」内置函数：取值 = <c>代号_n</c>，n 是**视频分类的顺序下标**（和特殊音效同一套思路）。
+    /// 视频有名字、会增删换序，所以分支表不落在函数卡上，取值列表永远从素材目录现取。
+    /// </summary>
+    public static bool IsVideoFunctionTemplate(FunctionEntry function)
+    {
+        return string.Equals(function.Id, "default-medplay", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(function.Indicator.Trim(), "MedPlay", StringComparison.OrdinalIgnoreCase);
+    }
 }

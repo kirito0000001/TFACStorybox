@@ -154,9 +154,65 @@ internal sealed class StoryAssetIndexSyncService
         int assetCount,
         IProgress<AssetIndexSyncProgress>? progress)
     {
-        return SyncStoryRowsForAssetLibrary(
+        return SyncIndexedFunctionValues(
             assetLibrary,
             "特殊音效索引同步",
+            "特殊音效",
+            soundEffectIndicator,
+            (value, indicator) => StoryFunctionService.TryParseSoundEffectIndex(value, out var index, indicator)
+                ? index
+                : null,
+            indexRemap,
+            oldLabels,
+            newLabels,
+            assetCount,
+            progress);
+    }
+
+    /// <summary>视频顺序变了：把剧情里 <c>MedPlay_n</c> 的 n 一起改掉（和特殊音效同一套）。</summary>
+    public AssetIndexSyncResult SyncVideoIndexes(
+        AssetLibraryInfo assetLibrary,
+        string videoIndicator,
+        IReadOnlyDictionary<int, int> indexRemap,
+        IReadOnlyDictionary<int, string> oldLabels,
+        IReadOnlyDictionary<int, string> newLabels,
+        int assetCount,
+        IProgress<AssetIndexSyncProgress>? progress)
+    {
+        return SyncIndexedFunctionValues(
+            assetLibrary,
+            "视频索引同步",
+            "视频",
+            videoIndicator,
+            (value, indicator) => StoryFunctionService.TryParseVideoIndex(value, out var index, indicator)
+                ? index
+                : null,
+            indexRemap,
+            oldLabels,
+            newLabels,
+            assetCount,
+            progress);
+    }
+
+    /// <summary>
+    /// 「下标写进函数取值」的共同实现：特殊音效（Scene_n）与视频（MedPlay_n）都走这里。
+    /// 取值前缀用**函数当前的主代号**（代号可改），警告文案用调用方给的素材名。
+    /// </summary>
+    private AssetIndexSyncResult SyncIndexedFunctionValues(
+        AssetLibraryInfo assetLibrary,
+        string title,
+        string assetLabel,
+        string indicator,
+        Func<string, string, int?> tryParseIndex,
+        IReadOnlyDictionary<int, int> indexRemap,
+        IReadOnlyDictionary<int, string> oldLabels,
+        IReadOnlyDictionary<int, string> newLabels,
+        int assetCount,
+        IProgress<AssetIndexSyncProgress>? progress)
+    {
+        return SyncStoryRowsForAssetLibrary(
+            assetLibrary,
+            title,
             progress,
             rowContext =>
             {
@@ -169,7 +225,7 @@ internal sealed class StoryAssetIndexSyncService
                 var changed = false;
                 for (var index = 0; index < functions.Count; index++)
                 {
-                    if (!StoryFunctionService.TryParseSoundEffectIndex(functions[index], out var oldIndex, soundEffectIndicator))
+                    if (tryParseIndex(functions[index], indicator) is not int oldIndex)
                     {
                         continue;
                     }
@@ -178,7 +234,7 @@ internal sealed class StoryAssetIndexSyncService
                     {
                         rowContext.Warnings.Add(rowContext.CreateWarning(
                             "Custom",
-                            $"特殊音效 索引 {oldIndex} 超出当前素材数量 {assetCount}，未自动改动。可在章节卡右键使用“修复”检查。"));
+                            $"{assetLabel} 索引 {oldIndex} 超出当前素材数量 {assetCount}，未自动改动。可在章节卡右键使用“修复”检查。"));
                         continue;
                     }
 
@@ -187,7 +243,8 @@ internal sealed class StoryAssetIndexSyncService
                         continue;
                     }
 
-                    functions[index] = $"Scene_{newIndex}";
+                    // 前缀用当前代号：BGM/Scene 的代号可以改，写死 Scene_ 会把用户的改名冲掉。
+                    functions[index] = $"{indicator}_{newIndex}";
                     changed = true;
                     rowContext.Changes.Add(rowContext.CreateChange(
                         "Custom",

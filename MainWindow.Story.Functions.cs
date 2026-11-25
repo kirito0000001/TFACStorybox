@@ -96,6 +96,24 @@ namespace GalExcleTools
                 .ToList();
         }
 
+        /// <summary>「播放视频」候选（只读展示用）：编号和 <see cref="ChooseStoryVideoIndexAsync"/> 同一套。</summary>
+        private List<StoryAssetChoice> GetStoryVideoChoices()
+        {
+            if (_currentStoryAssetLibrary is null)
+            {
+                return [];
+            }
+
+            return VideoAssetService.GetFilePaths(GetVideoFolderPath(_currentStoryAssetLibrary))
+                .Select((path, index) =>
+                {
+                    var (cardTitle, cardSubtitle) = VideoAssetService.BuildCardText(path);
+                    var name = string.IsNullOrWhiteSpace(cardTitle) ? cardSubtitle : cardTitle;
+                    return new StoryAssetChoice(index, name);
+                })
+                .ToList();
+        }
+
         private void UpdateStoryToolbarCurrentInfo()
         {
             if (_storyRows.Count == 0)
@@ -120,7 +138,8 @@ namespace GalExcleTools
                 _storyBackgroundTransitionMode,
                 bgmSuppressed,
                 _storyPersistentState.Semantics.TransitionIndicator,
-                GetStorySoundEffectChoices());
+                GetStorySoundEffectChoices(),
+                GetStoryVideoChoices());
 
             // 转场模式是**有状态**的：本句的函数可能把它改掉，后面的句沿用这个值。
             _storyBackgroundTransitionMode = snapshot.TransitionMode;
@@ -503,6 +522,13 @@ namespace GalExcleTools
                 return await ChooseSegmentJumpFunctionValueAsync();
             }
 
+            // 「播放视频」：值 = 视频分类下标（视频有名字，列出来选）。
+            if (kind == FunctionKind.AssetIndex && StoryFunctionService.IsVideoFunctionTemplate(function))
+            {
+                var videoIndex = await ChooseStoryVideoIndexAsync(function.Name);
+                return videoIndex is null ? null : $"{indicator}_{videoIndex.Value}";
+            }
+
             // 「播放一次性特殊音效」：值 = Scene_{特殊音效下标}。
             // ⚠️ 必须在"有分支"之前处理：旧数据里这条函数的分支可能是扫描来的 0..6 快照，
             // 先走分支会把新导入的音效挡住（用户 2026-11-24 报的那条）。
@@ -720,6 +746,34 @@ namespace GalExcleTools
         /// 新导入的音效不会自己长进去 —— 表现就是用户说的"导入了一首、弹窗里还是没有它"。
         /// 标签沿用素材卡的读法（<c>索引 · 中文备注</c>），和在素材库里看到的名字对得上。
         /// </summary>
+        /// <summary>「播放视频」候选：视频分类里的素材（带名字），值 = 函数代号_下标。</summary>
+        private async Task<int?> ChooseStoryVideoIndexAsync(string title)
+        {
+            if (_currentStoryAssetLibrary is null)
+            {
+                return null;
+            }
+
+            var choices = VideoAssetService.GetFilePaths(GetVideoFolderPath(_currentStoryAssetLibrary))
+                .Select((path, index) =>
+                {
+                    var (cardTitle, cardSubtitle) = VideoAssetService.BuildCardText(path);
+                    var label = string.IsNullOrWhiteSpace(cardTitle)
+                        ? cardSubtitle
+                        : $"{index} · {cardTitle}";
+                    return new StoryObjectChoice(index.ToString(), label, index);
+                })
+                .ToList();
+            if (choices.Count == 0)
+            {
+                ShowStoryStatus(InfoBarSeverity.Warning, "没有视频", "当前素材库里还没有导入视频。");
+                return null;
+            }
+
+            var selected = await _storyDialogService.SelectSimpleChoiceAsync(title, choices);
+            return selected is int index ? index : null;
+        }
+
         private async Task<int?> ChooseStorySoundEffectIndexAsync(string title)
         {
             if (_currentStoryAssetLibrary is null)
