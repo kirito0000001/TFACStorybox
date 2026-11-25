@@ -1569,6 +1569,119 @@ namespace GalExcleTools
                 + $"{SoundEffectCategoryInfo.DisplayName(previous)} → {SoundEffectCategoryInfo.DisplayName(chosen)}");
         }
 
+        /// <summary>
+        /// 后处理：先做一个 ffmpeg 房间回声预设。
+        /// 写入前走和规整同一条备份链，所以「还原初始文件」仍然能撤销。
+        /// 处理后文件内容变了，响度缓存必须删掉，否则旧的 LUFS/峰值会挂在新文件上。
+        /// </summary>
+        private async void BgmEchoButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_playingMusicPath is null || !File.Exists(_playingMusicPath))
+            {
+                return;
+            }
+
+            var path = _playingMusicPath;
+            var tempFolder = Path.Combine(Path.GetTempPath(), "GalExcleTools", "AudioPostProcess", Guid.NewGuid().ToString("N"));
+            SetBgmBusy(true, "正在添加回声…");
+            ShowGlobalProgress("音频后处理", Path.GetFileName(path));
+            UpdateGlobalProgress("读取文件信息", 0, Path.GetFileName(path));
+            var progressToken = _globalProgressCancellation?.Token ?? CancellationToken.None;
+            BgmEchoButton.IsReadOnly = true;
+            try
+            {
+                var info = await ProbeAudioInfoAsync(path, progressToken);
+                var ffmpeg = ResolveFfmpegPathOrNull()
+                    ?? throw new InvalidOperationException("找不到 ffmpeg.exe。");
+
+                // 回声后峰值会抬高：按当前口径的峰值目标压住，避免新增削波。
+                var limiterLimit = _audioLevelProfile.ByLoudness
+                    ? 0.89
+                    : Math.Clamp(
+                        Math.Pow(10, (_audioLevelProfile.TargetPeakDbtp + 0.1) / 20d), 0.2, 0.999);
+                var filter = "aecho=0.8:0.88:60:0.35,alimiter=limit="
+                    + limiterLimit.ToString("0.000", CultureInfo.InvariantCulture)
+                    + ":attack=5:release=50:level=false";
+
+                Directory.CreateDirectory(tempFolder);
+                var tempPath = Path.Combine(tempFolder, Path.GetFileName(path));
+                UpdateGlobalProgress("写入后处理结果", 25, Path.GetFileName(path));
+                await RunProcessWithProgressAsync(
+                    ffmpeg,
+                    ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-progress", "pipe:1",
+                     "-i", path,
+                     "-af", filter,
+                     "-ar", "48000",
+                     "-c:a", info.BitDepth > 16 ? "pcm_s24le" : "pcm_s16le",
+                     tempPath],
+                    info.Duration,
+                    ratio => UpdateGlobalProgress(
+                        $"写入后处理结果 {ratio * 100:0}%",
+                        25 + Math.Clamp(ratio * 55d, 0d, 55d),
+                        Path.GetFileName(path)),
+                    progressToken).ConfigureAwait(true);
+
+                if (!File.Exists(tempPath) || new FileInfo(tempPath).Length <= 44)
+                {
+                    SetBgmText(BgmStatusText, "后处理失败：没有产出有效文件（原文件未改动）。");
+                    CompleteGlobalProgress("后处理失败", Path.GetFileName(path));
+                    return;
+                }
+
+                ReleaseBgmPlayerSource();
+                if (!BackupBgmOriginal(path))
+                {
+                    SetBgmText(BgmStatusText, "备份初始文件失败，已中止（原文件未改动）。");
+                    CompleteGlobalProgress("备份失败", Path.GetFileName(path));
+                    return;
+                }
+
+                File.Copy(tempPath, path, overwrite: true);
+                if (_currentAssetLibrary is not null)
+                {
+                    new BgmLoudnessCacheService().Remove(
+                        _currentAssetLibrary.Path,
+                        AudioAssetService.GetDisplayName(_playingAudioKind),
+                        Path.GetFileName(path));
+                }
+
+                TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
+                RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
+                RequestDelayedRefresh();
+                AppendLog(LogKind.User, $"音频后处理（房间回声）：{Path.GetFileName(path)}");
+                CompleteGlobalProgress("后处理完成", Path.GetFileName(path));
+                await LoadBgmDetailAsync(path);
+                SetBgmText(BgmStatusText, "已添加房间回声；内容变了，建议重新检查响度。");
+            }
+            catch (Exception error)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    "音频后处理失败",
+                    Path.GetFileName(path),
+                    error,
+                    $"音频后处理失败：{Path.GetFileName(path)}");
+                CompleteGlobalProgress("后处理失败", Path.GetFileName(path));
+            }
+            finally
+            {
+                BgmEchoButton.IsReadOnly = false;
+                SetBgmBusy(false);
+                await HideGlobalProgressAfterDelayAsync();
+                try
+                {
+                    if (Directory.Exists(tempFolder))
+                    {
+                        Directory.Delete(tempFolder, recursive: true);
+                    }
+                }
+                catch (Exception cleanupError)
+                {
+                    ToolboxLog.Warn($"清理音频后处理临时目录失败：{tempFolder}", cleanupError);
+                }
+            }
+        }
+
         /// <summary>刷新「还原初始文件」这一行的可用状态与文案。</summary>
         private void RefreshBgmRestoreRow(string path)
         {
