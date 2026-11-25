@@ -1,17 +1,12 @@
 using System;
-using System.Linq;
 using GalExcleTools.Controls;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 
 namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
-        private const int MaxFloatingTipCount = 2;
-        private const string PersistentStoryStatusTag = "PersistentStoryStatus";
-
         private void ShowFloatingTip(
             InfoBarSeverity severity,
             string title,
@@ -34,30 +29,12 @@ namespace GalExcleTools
 
             // 顶部居中的轻提示（见 Controls/TipToast.cs）。
             // 原来是右上角堆 InfoBar —— 2026-11-04 按用户要求换成「居中、圆角、白/黄/红字」。
-            // 这里是**唯一**的出口：114 个调用点用的都是这个签名，换实现不用动它们。
+            // 这里是**唯一**的出口：所有调用点用的都是这个签名，换实现不用动它们。
+            //
+            // 剧情编辑器（2026-11-25）也并进来了：它以前自己有一块 StoryFloatingTipsPanel
+            // （InfoBar 贴在画布右上角，绿/白两色、还有一条常驻的"背景切换模式"）。
+            // 「本句」面板做出来之后那些都是重复信息，用户要求删掉，统一走这个轻提示。
             TipToast.Show(ToTipToastSeverity(normalizedSeverity), title, message);
-        }
-
-        private void ShowFloatingTip(
-            Panel panel,
-            InfoBarSeverity severity,
-            string title,
-            string message,
-            Exception? exception = null,
-            string? logMessage = null)
-        {
-            // 剧情编辑器那条**持久提示**仍然走 InfoBar：它要一直挂着、要能被 Trim 认出来，
-            // 和"几秒就消失"的轻提示不是一类东西，所以没有跟着换。
-            var normalizedSeverity = RecordFloatingTip(severity, title, message, exception, logMessage);
-            var tip = CreateFloatingTipBar(normalizedSeverity, title, message);
-            TrimFloatingTipsBeforeAdd(panel);
-            AddFloatingTipWithEntrance(panel, tip);
-
-            var timer = DispatcherQueue.CreateTimer();
-            timer.Interval = GetFloatingTipDuration(normalizedSeverity);
-            timer.Tick += (_, _) => RemoveFloatingTip(panel, tip);
-            _floatingTipTimers[tip] = timer;
-            timer.Start();
         }
 
         private static InfoBarSeverity NormalizeFloatingTipSeverity(InfoBarSeverity severity)
@@ -81,8 +58,10 @@ namespace GalExcleTools
         };
 
         /// <summary>
-        /// 记日志 + 报错时复制到剪贴板。轻提示与持久提示两条路共用 ——
-        /// 免得换了样式之后"日志却没记"，那种缺口只有出事时才会发现。
+        /// 记日志 + 报错时复制到剪贴板。
+        ///
+        /// 【为什么和显示分开】换了样式之后最怕"日志却没记"，那种缺口只有出事时才会发现，
+        /// 所以"记录"这一步留在显示之前，任何档位都先落日志。
         /// </summary>
         private InfoBarSeverity RecordFloatingTip(
             InfoBarSeverity severity,
@@ -106,16 +85,6 @@ namespace GalExcleTools
             return normalizedSeverity;
         }
 
-        private static TimeSpan GetFloatingTipDuration(InfoBarSeverity severity)
-        {
-            return severity switch
-            {
-                InfoBarSeverity.Error => TimeSpan.FromSeconds(5),
-                InfoBarSeverity.Warning => TimeSpan.FromSeconds(3.2),
-                _ => TimeSpan.FromSeconds(2.6)
-            };
-        }
-
         private static LogKind GetFloatingTipLogKind(InfoBarSeverity severity)
         {
             return severity switch
@@ -124,84 +93,6 @@ namespace GalExcleTools
                 InfoBarSeverity.Warning => LogKind.Warning,
                 _ => LogKind.User
             };
-        }
-
-        private static InfoBar CreateFloatingTipBar(InfoBarSeverity severity, string title, string message)
-        {
-            return new InfoBar
-            {
-                Severity = NormalizeFloatingTipSeverity(severity),
-                Title = title,
-                Message = message,
-                IsOpen = true,
-                IsClosable = true,
-                RenderTransform = new TranslateTransform { Y = -18 },
-                Opacity = 0
-            };
-        }
-
-        private void AddFloatingTipWithEntrance(Panel panel, InfoBar tip)
-        {
-            tip.Closed += (_, _) => RemoveFloatingTip(panel, tip);
-            panel.Children.Add(tip);
-            PlayFloatingTipEntrance(tip);
-        }
-
-        private void PlayFloatingTipEntrance(InfoBar tip)
-        {
-            var steps = 0;
-            var timer = DispatcherQueue.CreateTimer();
-            timer.Interval = TimeSpan.FromMilliseconds(16);
-            timer.Tick += (_, _) =>
-            {
-                steps++;
-                var progress = Math.Min(1, steps / 12.0);
-                var eased = 1 - Math.Pow(1 - progress, 3);
-                tip.Opacity = eased;
-                if (tip.RenderTransform is TranslateTransform transform)
-                {
-                    transform.Y = -18 + 18 * eased;
-                }
-
-                if (progress >= 1)
-                {
-                    timer.Stop();
-                }
-            };
-            timer.Start();
-        }
-
-        private void TrimFloatingTipsBeforeAdd(Panel panel)
-        {
-            while (panel.Children.OfType<InfoBar>().Count() >= MaxFloatingTipCount)
-            {
-                var removableTips = panel.Children
-                    .OfType<InfoBar>()
-                    .Where(item => !string.Equals(item.Tag as string, PersistentStoryStatusTag, StringComparison.Ordinal))
-                    .ToList();
-                var oldestTip = removableTips.FirstOrDefault(item => item.Severity != InfoBarSeverity.Error)
-                    ?? removableTips.FirstOrDefault()
-                    ?? panel.Children.OfType<InfoBar>().First();
-                RemoveFloatingTip(panel, oldestTip);
-            }
-        }
-
-        private void RemoveFloatingTip(Panel panel, InfoBar tip)
-        {
-            if (_floatingTipTimers.Remove(tip, out var timer))
-            {
-                timer.Stop();
-            }
-
-            panel.Children.Remove(tip);
-        }
-
-        private void ClearFloatingTips(Panel panel)
-        {
-            foreach (var tip in panel.Children.OfType<InfoBar>().ToList())
-            {
-                RemoveFloatingTip(panel, tip);
-            }
         }
 
         private void CopyErrorLogToClipboard(string logMessage, Exception? exception)

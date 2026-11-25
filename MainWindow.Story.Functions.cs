@@ -193,7 +193,6 @@ namespace GalExcleTools
         {
             RebuildStoryPersistentFunctionState(_currentStoryRowIndex);
             UpdateStoryToolbarCurrentInfo();
-            RefreshCurrentStoryPersistentStatus();
         }
 
         private void ClearStoryFunction()

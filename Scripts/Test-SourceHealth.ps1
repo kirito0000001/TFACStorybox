@@ -97,6 +97,13 @@ function Require-SourcePattern {
     }
 
     $source = $utf8Strict.GetString([System.IO.File]::ReadAllBytes((Resolve-Path $Path)))
+    if ($NotMatch) {
+        # "必须不存在"类断言先去掉注释：代码里删干净了，注释里留一句"原来那块面板已删"是正常的，
+        # 不该被判成"还在用"。反向（必须存在）的断言仍然看原文。
+        $source = [regex]::Replace($source, '<!--[\s\S]*?-->', '')
+        $source = [regex]::Replace($source, '/\*[\s\S]*?\*/', '')
+        $source = [regex]::Replace($source, '//[^\r\n]*', '')
+    }
     if ($NotMatch ? ($source -match $Pattern) : ($source -notmatch $Pattern)) {
         $issues.Add("$Description")
     }
@@ -124,15 +131,15 @@ function Require-MethodPattern {
     }
 }
 
-# 轻提示 2026-11-04 起从"右上角堆 InfoBar"换成"顶部居中 TipToast"（Controls/TipToast.cs），
-# 不再有全局 FloatingTipsPanel；剧情编辑器的持久条仍单独走 StoryFloatingTipsPanel。
+# 轻提示 2026-11-04 起从"右上角堆 InfoBar"换成"顶部居中 TipToast"（Controls/TipToast.cs）；
+# 2026-11-25 剧情编辑器那块 StoryFloatingTipsPanel 也删了，全项目只剩这一个出口。
 Require-SourcePattern "Controls/TipToast.cs" 'class TipToast|static void Show' "Floating tips must be rendered by the shared TipToast control."
 Require-MethodPattern "MainWindow.Tips.cs" "ShowFloatingTip" 'TipToast\.Show' "Floating tips must go through TipToast instead of a page panel."
 Require-SourcePattern "MainWindow.Tips.cs" 'InfoBarSeverity\.Informational\s*=>\s*InfoBarSeverity\.Informational' "Floating Tips must preserve neutral informational severity."
-Require-SourcePattern "MainWindow.Tips.cs" 'InfoBarSeverity\.Error\s*=>\s*TimeSpan\.FromSeconds\(5\)' "Error Tips must remain visible for 5 seconds."
-Require-SourcePattern "MainWindow.Tips.cs" 'InfoBarSeverity\.Warning\s*=>\s*TimeSpan\.FromSeconds\(3\.2\)' "Warning Tips must remain visible for 3.2 seconds."
-Require-SourcePattern "MainWindow.Tips.cs" 'TimeSpan\.FromSeconds\(2\.6\)' "Success Tips must remain visible for 2.6 seconds."
-Require-SourcePattern "MainWindow.Tips.cs" 'MaxFloatingTipCount\s*=\s*2' "Floating Tips must be limited to two visible items."
+Require-SourcePattern "Controls/TipToast.cs" 'TipToastSeverity\.Error\s*=>\s*TimeSpan\.FromSeconds\(5\)' "Error Tips must remain visible for 5 seconds."
+Require-SourcePattern "Controls/TipToast.cs" 'TipToastSeverity\.Warning\s*=>\s*TimeSpan\.FromSeconds\(3\.2\)' "Warning Tips must remain visible for 3.2 seconds."
+Require-SourcePattern "Controls/TipToast.cs" 'TimeSpan\.FromSeconds\(2\.6\)' "Success Tips must remain visible for 2.6 seconds."
+Require-SourcePattern "Controls/TipToast.cs" 'MaxVisible\s*=\s*2' "Floating Tips must be limited to two visible items."
 Require-SourcePattern "MainWindow.Tips.cs" 'CopyErrorLogToClipboard' "Error Tips must copy their corresponding Log text to the clipboard."
 Require-SourcePattern "MainWindow.AssetLibrary.Editing.cs" '已替换背景图素材[\s\S]*?ShowFloatingTip' "Replacing a background image must show a result Tip."
 Require-SourcePattern "MainWindow.AssetLibrary.Editing.cs" 'logMessage\s*=\s*\$"已替换\{displayName\}素材：\{Path\.GetFileName\(layerPath\)\}[\s\S]*?ShowFloatingTip' "Replacing a character layer must show a result Tip."
@@ -252,9 +259,10 @@ Require-SourcePattern "MainWindow.Story.Interaction.cs" 'ToggleStorySettingsPane
 Require-SourcePattern "MainWindow.xaml" 'controls:SettingRowButton[\s\S]*?Label="背景"[\s\S]*?Label="BGM"[\s\S]*?Label="环境音"[\s\S]*?Label="转场"[\s\S]*?Label="语音"[\s\S]*?ItemsSource="\{Binding CurrentFunctionItems\}"' "The story inspector must show assets, persistent state and ordered functions as one uniform row list."
 Require-SourcePattern "MainWindow.xaml" 'StoryFunctionTipsPanel' "Persistent story functions must not share the transient Tips surface." -NotMatch
 Require-MethodPattern "MainWindow.Story.Media.cs" "UpdateStoryFunctionInspector" 'BuildFunctionInspector[\s\S]*?SetCurrentFunctionItems' "The story inspector must evaluate transition functions before listing other functions."
-Require-SourcePattern "MainWindow.xaml" 'x:Name="StoryFloatingTipsPanel"[\s\S]*?Grid\.Row="1"[\s\S]*?Margin="0,12,382,0"' "Transient story Tips must stay over the canvas and clear of the inspector."
+Require-SourcePattern "MainWindow.xaml" 'StoryFloatingTipsPanel' "The old story Tips panel must stay deleted (the 「本句」inspector replaced it)." -NotMatch
 Require-SourcePattern "MainWindow.xaml" 'StoryTransientTipsPanel' "The fixed story toolbar must not contain a second transient Tips host." -NotMatch
-Require-SourcePattern "MainWindow.Tips.cs" 'MaxFloatingTipCount\s*=\s*2[\s\S]*?InfoBarSeverity\.Informational\s*=>\s*InfoBarSeverity\.Informational' "Floating Tips must stay limited and preserve neutral informational severity."
+Require-MethodPattern "MainWindow.Story.Sync.cs" "ShowStoryStatus" 'ShowFloatingTip\(severity, title, message, exception, logMessage\)' "Story status must go through the shared floating tip."
+Require-SourcePattern "MainWindow.Story.Sync.cs" 'ShowPersistentStoryStatus|_persistentStoryStatusTip' "The persistent story status bar must stay deleted." -NotMatch
 Require-SourcePattern "MainWindow.xaml" 'Height="36" ColumnSpacing="8"[\s\S]*?<ColumnDefinition Width="\*"\s*/>[\s\S]*?<ColumnDefinition Width="\*"\s*/>[\s\S]*?Content="上一句"[\s\S]*?Content="下一句"[\s\S]*?Height="36" ColumnSpacing="8"[\s\S]*?<ColumnDefinition Width="\*"\s*/>[\s\S]*?<ColumnDefinition Width="\*"\s*/>[\s\S]*?Content="左插入"[\s\S]*?Content="右插入"' "Story navigation and insertion commands must use stable equal-width pairs."
 Require-SourcePattern "MainWindow.xaml" 'x:Name="ChaptersGridView"[\s\S]*?HorizontalAlignment="Stretch"[\s\S]*?SelectionMode="None"' "Chapter cards must use the full available project-detail width."
 Require-SourcePattern "MainWindow.xaml" 'x:Name="ChaptersGridView"[\s\S]{0,320}?MaxWidth="980"' "Chapter cards must not be limited to the old three-column width." -NotMatch

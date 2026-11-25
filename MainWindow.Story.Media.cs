@@ -326,39 +326,6 @@ namespace GalExcleTools
                 $"沿用：{StoryFunctionService.GetBackgroundTransitionModeDisplay(_storyBackgroundTransitionMode)}";
         }
 
-        private void ClearStoryTransientTips()
-        {
-            ClearFloatingTips(StoryFloatingTipsPanel);
-            _persistentStoryStatusTip = null;
-        }
-
-        private void RefreshCurrentStoryPersistentStatus()
-        {
-            ClearStoryTransientTips();
-            if (_storyRows.Count == 0)
-            {
-                return;
-            }
-
-            int? currentTransitionMode = null;
-            var functionValue = _storyRows[_currentStoryRowIndex].Get("Custom");
-            foreach (var function in StoryFunctionService.SplitFunctionValues(functionValue))
-            {
-                if (StoryFunctionService.TryParseBackgroundTransitionMode(function, out var transitionMode))
-                {
-                    currentTransitionMode = transitionMode;
-                }
-            }
-
-            if (currentTransitionMode is int mode)
-            {
-                ShowPersistentStoryStatus(
-                    InfoBarSeverity.Informational,
-                    "背景切换模式",
-                    StoryFunctionService.GetBackgroundTransitionModeRemark(mode));
-            }
-        }
-
         /// <summary>
         /// 刷新"函数列 + 转场"这一块（媒体播放那条路只调这个，不枚举素材目录）。
         ///

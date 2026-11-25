@@ -408,7 +408,6 @@ namespace GalExcleTools
         private readonly DispatcherQueueTimer _refreshDelayTimer;
         private readonly DispatcherQueueTimer? _storyEditSaveTimer;
         private readonly DispatcherQueueTimer _globalProgressElapsedTimer;
-        private readonly Dictionary<InfoBar, DispatcherQueueTimer> _floatingTipTimers = new();
         private readonly Stopwatch _globalProgressStopwatch = new();
         private string _globalProgressOperationTitle = string.Empty;
         private bool _isGlobalProgressVisible;

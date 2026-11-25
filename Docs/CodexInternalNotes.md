@@ -89,15 +89,16 @@ should guide edits but should not be treated as user-facing product copy.
 
 ## Story Tips Rule
 
-- Do not create one-off Story `InfoBar` patterns.
-- Normal short-lived operation tips must go through `ShowStoryStatus(...)`.
-- Story function trigger tips must go through `ShowStoryFunctionTriggeredStatus(...)`.
-- Tip visuals are created by `CreateStoryTipBar(...)` and animated by `AddStoryTipWithEntrance(...)`.
-- Normal operation tips live in `StoryFloatingTipsPanel` and auto-dismiss.
-- Function trigger tips live in `StoryFunctionTipsPanel`, stay visible for the current row, and clear in `LoadStoryRowIntoUi()` when the row changes.
-- Function trigger text should stay short, such as `触发函数：xxx`.
-- Do not put transient tips into normal layout columns if they can resize the stage, text box, or background canvas.
-- Before finishing tip-related changes, search for `InfoBar`, `ShowStoryStatus`, `ShowStoryFunctionTriggeredStatus`, and `???`.
+- There is exactly **one** tip surface: `Controls/TipToast.cs` (top-center, rounded, white/yellow/red text).
+- Every story-editor message goes through `ShowStoryStatus(...)` → `ShowFloatingTip(...)` → `TipToast.Show(...)`.
+- Do not create one-off `InfoBar` tips, and do not bring back a per-page tip panel.
+  The story editor's old `StoryFloatingTipsPanel` (green/white InfoBars plus a persistent
+  "背景切换模式" bar) was deleted on 2026-11-25 — the 「本句」inspector already shows
+  background / BGM / ambient / transition / functions, so those tips were pure duplication.
+- Per-row state (BGM 暂停中、转场是"本句先应用"还是"沿用"、函数取值) belongs in the 「本句」panel,
+  not in a floating tip: `UpdateStoryToolbarCurrentInfo()` → `StoryRowInspectorService.Build(...)`.
+- Before finishing tip-related changes, search for `InfoBar`, `ShowStoryStatus`,
+  `ShowFloatingTip`, and `StoryFloatingTipsPanel`.
 
 ## Story Document Rule
 

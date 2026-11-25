@@ -988,15 +988,6 @@
                     </Border>
                         </Grid>
                     </Grid>
-	                    <StackPanel
-                        x:Name="StoryFloatingTipsPanel"
-                        Grid.Row="1"
-                        MaxWidth="420"
-                        Spacing="6"
-                        Margin="0,12,382,0"
-	                        HorizontalAlignment="Right"
-	                        VerticalAlignment="Top"
-	                        Canvas.ZIndex="91" />
 	                </Grid>
 
                 <Grid x:Name="AssetLibraryPage" Visibility="Collapsed" RowSpacing="16">
@@ -3128,9 +3119,10 @@
         </Grid>
 
         <!--
-            轻提示的宿主不在这里了：改由 Controls/TipToast.cs 在代码里建，
+            轻提示的宿主不在这里：由 Controls/TipToast.cs 在代码里建，
             挂在 RootGrid 上（顶部居中、圆角、白/黄/红字）。
-            剧情编辑器那个持久条仍然走 StoryFloatingTipsPanel（InfoBar）。
+            剧情编辑器也用它 —— 原来那块 StoryFloatingTipsPanel（InfoBar 堆在画布右上角）
+            2026-11-25 按用户要求删掉了。
         -->
 
         <!--

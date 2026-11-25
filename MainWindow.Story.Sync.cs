@@ -349,35 +349,13 @@ namespace GalExcleTools
             Exception? exception = null,
             string? logMessage = null)
         {
-            ShowFloatingTip(StoryFloatingTipsPanel, severity, title, message, exception, logMessage);
-        }
-
-        private InfoBar? _persistentStoryStatusTip;
-
-        private void ShowPersistentStoryStatus(
-            InfoBarSeverity severity,
-            string title,
-            string message)
-        {
-            if (_persistentStoryStatusTip is not null)
-            {
-                RemoveFloatingTip(StoryFloatingTipsPanel, _persistentStoryStatusTip);
-            }
-
-            var normalizedSeverity = NormalizeFloatingTipSeverity(severity);
-            AppendLog(GetFloatingTipLogKind(normalizedSeverity), $"{title}：{message}");
-            var tip = CreateFloatingTipBar(normalizedSeverity, title, message);
-            tip.Tag = PersistentStoryStatusTag;
-            tip.Closed += (_, _) =>
-            {
-                if (ReferenceEquals(_persistentStoryStatusTip, tip))
-                {
-                    _persistentStoryStatusTip = null;
-                }
-            };
-            _persistentStoryStatusTip = tip;
-            TrimFloatingTipsBeforeAdd(StoryFloatingTipsPanel);
-            AddFloatingTipWithEntrance(StoryFloatingTipsPanel, tip);
+            // 剧情编辑器的提示和其它页面走同一个出口：顶部居中的 TipToast。
+            //
+            // 【为什么不自己再画一条】这里原来往 StoryFloatingTipsPanel 里塞 InfoBar
+            //（画布右上角，绿色成功 / 白色信息两种），还有一条常驻的"背景切换模式"条。
+            // 2026-11-25 用户要求去掉：「本句」面板已经把背景 / BGM / 环境音 / 转场 / 函数
+            // 都摊开了，那些 tips 只是重复，反而挡住画面。
+            ShowFloatingTip(severity, title, message, exception, logMessage);
         }
 
     }

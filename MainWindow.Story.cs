@@ -336,7 +336,7 @@ namespace GalExcleTools
             AppendLog(LogKind.User, $"重做编辑器操作：{application.Description}");
         }
 
-        private void LoadStoryRowIntoUi(bool playMedia = true, bool showInheritedTransitionStatus = true)
+        private void LoadStoryRowIntoUi(bool playMedia = true)
         {
             if (_storyRows.Count == 0)
             {
@@ -380,8 +380,7 @@ namespace GalExcleTools
                 _isLoadingStoryRow = false;
             }
 
-            RefreshCurrentStoryPersistentStatus();
-            _ = RefreshStoryPreviewAsync(showInheritedTransitionStatus);
+            _ = RefreshStoryPreviewAsync();
             // 到这里为止都是**同步**跑在 UI 线程上的（再往下是即发即忘的媒体播放）——
             // 这一段有多久，就是"切句顿一下"有多久。
             LogStoryHotPath("切句", hotPath);
@@ -482,8 +481,7 @@ namespace GalExcleTools
 
         private void NavigateToStoryRow(
             int targetIndex,
-            bool rebuildPersistentState,
-            bool showInheritedTransitionStatus = true)
+            bool rebuildPersistentState)
         {
             if (_storyRows.Count == 0)
             {
@@ -509,7 +507,7 @@ namespace GalExcleTools
                 RebuildStoryPersistentFunctionState(_currentStoryRowIndex);
             }
 
-            LoadStoryRowIntoUi(showInheritedTransitionStatus: showInheritedTransitionStatus);
+            LoadStoryRowIntoUi();
         }
 
         private void NavigatePreviousStoryRow()
@@ -521,8 +519,7 @@ namespace GalExcleTools
 
             NavigateToStoryRow(
                 _currentStoryRowIndex - 1,
-                rebuildPersistentState: true,
-                showInheritedTransitionStatus: false);
+                rebuildPersistentState: true);
         }
 
         private void NavigateStorySection(int direction)

@@ -7,13 +7,15 @@ $issues = [System.Collections.Generic.List[string]]::new()
 
 $toolsStart = $xaml.IndexOf('x:Name="StoryInspectorToolsScrollViewer"', [StringComparison]::Ordinal)
 $canvasStart = $xaml.IndexOf('x:Name="StoryEditorCanvasHost"', [StringComparison]::Ordinal)
-$tipsStart = $xaml.IndexOf('x:Name="StoryFloatingTipsPanel"', [StringComparison]::Ordinal)
-if ($toolsStart -lt 0 -or $canvasStart -le $toolsStart -or $tipsStart -le $canvasStart) {
+# 边界用"剧情编辑器页面之后的那一页"来定：原来这里用的是 StoryFloatingTipsPanel，
+# 那块提示面板 2026-11-25 删掉了（统一走 TipToast），所以换成素材库页面的起点。
+$pageEnd = $xaml.IndexOf('x:Name="AssetLibraryPage"', [StringComparison]::Ordinal)
+if ($toolsStart -lt 0 -or $canvasStart -le $toolsStart -or $pageEnd -le $canvasStart) {
     $issues.Add('Could not isolate the story tools and bottom-editor XAML regions.')
 }
 else {
     $toolsBlock = $xaml.Substring($toolsStart, $canvasStart - $toolsStart)
-    $editorBlock = $xaml.Substring($canvasStart, $tipsStart - $canvasStart)
+    $editorBlock = $xaml.Substring($canvasStart, $pageEnd - $canvasStart)
 
     if ($toolsBlock -notmatch 'Header="行与小节"[\s\S]*?AddSectionCommand[\s\S]*?DeleteRowCommand') {
         $issues.Add('Create-section and delete-row commands must live in the collapsed tools panel.')

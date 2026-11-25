@@ -53,7 +53,7 @@ namespace GalExcleTools
             }
         }
 
-        private async Task RefreshStoryPreviewAsync(bool showInheritedTransitionStatus = true)
+        private async Task RefreshStoryPreviewAsync()
         {
             var hotPath = Stopwatch.StartNew();
             _storyPreviewRefreshCancellation?.Cancel();
@@ -80,8 +80,7 @@ namespace GalExcleTools
                 // 被取消的那几路在各自的 ThrowIfCancellationRequested 处退出，不会画到新句上。
                 var backgroundTask = SetStoryBackgroundAsync(
                     ParseInt(row.Get("BGindex")),
-                    cancellationToken,
-                    showInheritedTransitionStatus);
+                    cancellationToken);
                 var speakerTask = SetStorySpeakerPreviewAsync(
                     row.Get("TalkChar"),
                     ParseInt(row.Get("TalkBody")),
@@ -120,8 +119,7 @@ namespace GalExcleTools
 
         private async Task SetStoryBackgroundAsync(
             int index,
-            CancellationToken cancellationToken,
-            bool showInheritedTransitionStatus)
+            CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (_currentStoryAssetLibrary is null)
@@ -149,7 +147,6 @@ namespace GalExcleTools
             }
 
             var path = backgrounds[resolvedIndex.Value];
-            var previousPreviewKey = _storyBackgroundPreviewKey;
             if (string.Equals(_storyBackgroundPreviewKey, path, StringComparison.OrdinalIgnoreCase) &&
                 StoryBackgroundImage.Source is not null)
             {
@@ -158,16 +155,6 @@ namespace GalExcleTools
 
             _storyBackgroundPreviewKey = path;
             await LoadStoryPreviewImageAsync(StoryBackgroundImage, path, StoryBackgroundPreviewDecodeWidth, cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (showInheritedTransitionStatus &&
-                !string.IsNullOrWhiteSpace(previousPreviewKey) &&
-                !string.Equals(previousPreviewKey, path, StringComparison.OrdinalIgnoreCase))
-            {
-                ShowPersistentStoryStatus(
-                    InfoBarSeverity.Informational,
-                    "背景切换模式",
-                    StoryFunctionService.GetBackgroundTransitionModeRemark(_storyBackgroundTransitionMode));
-            }
         }
 
         /// <summary>
