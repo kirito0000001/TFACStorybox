@@ -1438,11 +1438,6 @@ namespace GalExcleTools
         private string BgmCheckRowLabel()
             => _audioLevelProfile.ByLoudness ? "检查DB规范" : "检查峰值";
 
-        /// <summary>选中某一类时给的一句话：先给例子（怎么归类），再给数值（为什么是这个目标）。</summary>
-        private static string DescribeSoundCategory(SoundEffectCategory category)
-            => $"例如：{SoundEffectCategoryInfo.Examples(category)}。\n"
-               + SoundEffectCategoryInfo.Hint(category);
-
         /// <summary>种类优先级：本次手动选过的 &gt; 缓存里存的 &gt; 普通。</summary>
         private SoundEffectCategory ResolveSoundCategory(string path, string? stored)
             => _soundCategoryOverrides.TryGetValue(path, out var picked)
@@ -1505,47 +1500,24 @@ namespace GalExcleTools
                 return;
             }
 
-            var names = SoundEffectCategoryInfo.All.Select(SoundEffectCategoryInfo.DisplayName).ToList();
-            var combo = new ComboBox
-            {
-                ItemsSource = names,
-                // 按名字定位，不靠枚举序号 —— 枚举加成员或换顺序时这里不会静默选错。
-                SelectedIndex = Math.Max(0, names.IndexOf(
-                    SoundEffectCategoryInfo.DisplayName(_soundEffectCategory))),
-                HorizontalAlignment = HorizontalAlignment.Stretch
-            };
-
-            // 说明跟着选择变：选到哪一类就看哪一类的例子，不用记。
-            var hintText = new TextBlock
-            {
-                TextWrapping = TextWrapping.Wrap,
-                FontSize = 12,
-                Opacity = 0.72,
-                Text = DescribeSoundCategory(_soundEffectCategory)
-            };
-            combo.SelectionChanged += (_, _) =>
-            {
-                if (combo.SelectedItem is string name)
-                {
-                    hintText.Text = DescribeSoundCategory(SoundEffectCategoryInfo.Parse(name));
-                }
-            };
-
-            var applied = await ToolboxDialog.ShowAsync(
-                RootGrid.XamlRoot,
+            var names = SoundEffectCategoryInfo.All
+                .Select(SoundEffectCategoryInfo.DisplayName)
+                .ToList();
+            var summaries = SoundEffectCategoryInfo.All
+                .Select(SoundEffectCategoryInfo.Examples)
+                .ToList();
+            var selectedIndex = await ShowAudioChoiceListAsync(
                 "声音种类",
-                ToolboxDialog.BuildForm(
-                    ToolboxDialog.BuildField("这一条属于哪类", combo),
-                    hintText),
-                "应用",
-                "取消");
-            if (!applied || combo.SelectedIndex < 0)
+                names,
+                summaries,
+                Math.Max(0, names.IndexOf(SoundEffectCategoryInfo.DisplayName(_soundEffectCategory))));
+            if (selectedIndex is not int index || index >= SoundEffectCategoryInfo.All.Length)
             {
                 return;
             }
 
             var previous = _soundEffectCategory;
-            var chosen = SoundEffectCategoryInfo.Parse(combo.SelectedItem as string);
+            var chosen = SoundEffectCategoryInfo.All[index];
             _soundEffectCategory = chosen;
 
             if (_currentAssetLibrary is not null)
@@ -1604,45 +1576,69 @@ namespace GalExcleTools
             new("变声", "8-bit", "8 bit 量化 + lo-fi 混合。", "acrusher=bits=8:mix=0.6:mode=log")
         ];
 
-        private async Task<AudioEffectPreset?> PickAudioEffectPresetAsync()
+        /// <summary>
+        /// 图2那种单选列表弹窗：列表直接展开，点一行选中；底部只留一行当前项说明。
+        /// 返回选中下标，取消返回 null。
+        /// </summary>
+        private async Task<int?> ShowAudioChoiceListAsync(
+            string title,
+            IReadOnlyList<string> options,
+            IReadOnlyList<string> summaries,
+            int selectedIndex)
         {
-            var names = AudioEffectPresets
-                .Select(preset => $"{preset.Group} · {preset.Label}")
-                .ToList();
-            var defaultIndex = Math.Max(0, AudioEffectPresets
-                .Select((preset, index) => (preset, index))
-                .FirstOrDefault(item => item.preset.Label == "房间回声").index);
-            var combo = new ComboBox
+            var list = new ListView
             {
-                ItemsSource = names,
-                SelectedIndex = defaultIndex,
+                ItemsSource = options,
+                SelectionMode = ListViewSelectionMode.Single,
+                SelectedIndex = Math.Clamp(selectedIndex, 0, Math.Max(0, options.Count - 1)),
+                MinWidth = 420,
+                MaxHeight = 380,
                 HorizontalAlignment = HorizontalAlignment.Stretch
             };
-            var hintText = new TextBlock
+            var summary = new TextBlock
             {
-                Text = AudioEffectPresets[defaultIndex].Summary,
-                TextWrapping = TextWrapping.Wrap,
+                Text = summaries.Count == 0
+                    ? string.Empty
+                    : summaries[Math.Clamp(selectedIndex, 0, summaries.Count - 1)],
                 FontSize = 12,
-                Opacity = 0.72
+                Opacity = 0.75,
+                TextWrapping = TextWrapping.NoWrap,
+                TextTrimming = TextTrimming.CharacterEllipsis
             };
-            combo.SelectionChanged += (_, _) =>
+            ToolTipService.SetToolTip(summary, summary.Text);
+            list.SelectionChanged += (_, _) =>
             {
-                if (combo.SelectedIndex >= 0 && combo.SelectedIndex < AudioEffectPresets.Count)
+                if (list.SelectedIndex >= 0 && list.SelectedIndex < summaries.Count)
                 {
-                    hintText.Text = AudioEffectPresets[combo.SelectedIndex].Summary;
+                    summary.Text = summaries[list.SelectedIndex];
+                    ToolTipService.SetToolTip(summary, summary.Text);
                 }
             };
 
             var applied = await ToolboxDialog.ShowAsync(
                 RootGrid.XamlRoot,
-                "声效模拟",
-                ToolboxDialog.BuildForm(
-                    ToolboxDialog.BuildField("效果预设", combo, "按“分组 · 名称”排列；回声/回忆/场景/变声。"),
-                    hintText),
-                "应用",
+                title,
+                ToolboxDialog.BuildForm(list, summary),
+                "确定",
                 "取消");
-            return applied && combo.SelectedIndex >= 0 && combo.SelectedIndex < AudioEffectPresets.Count
-                ? AudioEffectPresets[combo.SelectedIndex]
+            return applied && list.SelectedIndex >= 0 ? list.SelectedIndex : null;
+        }
+
+        private async Task<AudioEffectPreset?> PickAudioEffectPresetAsync()
+        {
+            var names = AudioEffectPresets
+                .Select(preset => $"{preset.Group} · {preset.Label}")
+                .ToList();
+            var summaries = AudioEffectPresets
+                .Select(preset => preset.Summary)
+                .ToList();
+            var defaultIndex = Math.Max(0, AudioEffectPresets
+                .Select((preset, index) => (preset, index))
+                .FirstOrDefault(item => item.preset.Label == "房间回声").index);
+            var selectedIndex = await ShowAudioChoiceListAsync(
+                "声效模拟", names, summaries, defaultIndex);
+            return selectedIndex is { } index && index < AudioEffectPresets.Count
+                ? AudioEffectPresets[index]
                 : null;
         }
 
