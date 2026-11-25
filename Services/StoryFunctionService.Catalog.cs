@@ -543,7 +543,14 @@ internal static partial class StoryFunctionService
                 .ToList();
             if (IsBgmFunctionTemplate(entry))
             {
-                mainCode = "BGM";
+                // 2026-11-25 起"主函数代号"对所有类型都可改：**保留用户改过的代号**
+                //（比如改成 Music）。只有老数据那种 "BGM_Start/BGM_Stop" 形态才折回 "BGM"，
+                // 否则每次读函数表都会把用户改的名字改回去。
+                if (mainCode.Contains('/'))
+                {
+                    mainCode = "BGM";
+                }
+
                 branches.AddRange([new FunctionBranch("Start", "开始"), new FunctionBranch("Stop", "停止")]);
             }
             else if (mainCode.EndsWith('_'))

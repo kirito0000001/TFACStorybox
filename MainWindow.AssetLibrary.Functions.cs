@@ -123,7 +123,8 @@ public sealed partial class MainWindow
         AddFunctionTextRow(
             "主函数代号",
             string.IsNullOrWhiteSpace(entry.Indicator) ? "（未设置）" : entry.Indicator,
-            !definition.CodeLocked,
+            // 代号对**所有类型**都开放（系统内置除外 —— 那是程序兜底，改不了）。
+            !definition.AllLocked,
             async () =>
             {
                 var value = await EditFunctionTextAsync("修改主函数代号", "主函数代号", entry.Indicator);
@@ -165,55 +166,22 @@ public sealed partial class MainWindow
             });
         }
 
+        // 分支单独一张卡：标题 + 一行说明 + 「创建分支」+ 各分支。
+        FunctionBranchCard.Visibility = definition.BranchesVisible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        FunctionBranchHost.Children.Clear();
         if (!definition.BranchesVisible)
         {
             return;
         }
 
-        foreach (var branch in entry.Branches)
-        {
-            var row = new SettingRowButton
-            {
-                Label = branch.Code,
-                Value = string.IsNullOrWhiteSpace(branch.Remark) ? "（无备注）" : branch.Remark,
-                IsReadOnly = !definition.BranchesEditable
-            };
-            if (definition.BranchesEditable)
-            {
-                row.Click += async (_, _) =>
-                {
-                    var edited = await EditFunctionBranchAsync(branch);
-                    if (edited is null)
-                    {
-                        return;
-                    }
-
-                    var branches = entry.Branches
-                        .Select(item => string.Equals(item.Code, branch.Code, StringComparison.OrdinalIgnoreCase)
-                            ? new FunctionBranch(edited.Value.Code, edited.Value.Remark)
-                            : item)
-                        .ToList();
-                    if (branches.Count(item => string.Equals(item.Code, edited.Value.Code, StringComparison.OrdinalIgnoreCase)) > 1)
-                    {
-                        ShowFloatingTip(InfoBarSeverity.Warning, "分支代号重复", edited.Value.Code);
-                        return;
-                    }
-
-                    await SaveFunctionEntryAsync(entry with { Branches = branches });
-                };
-                row.ContextFlyout = GridViewItemFactory.CreateMenu(
-                    GridViewItemFactory.CreateMenuItem("编辑分支", async (_, _) => await EditFunctionBranchFromMenuAsync(entry, branch)),
-                    GridViewItemFactory.CreateMenuItem("删除分支", async (_, _) => await DeleteFunctionBranchAsync(entry, branch)));
-            }
-
-            FunctionEditorHost.Children.Add(row);
-        }
-
+        // 第一行永远是「创建分支」，分支都在它下面（用户 2026-11-25 指定的顺序）。
         if (definition.BranchesEditable)
         {
             var addRow = new SettingRowButton
             {
-                Label = "新增分支",
+                Label = "创建分支",
                 Value = "+ 添加"
             };
             addRow.Click += async (_, _) =>
@@ -235,8 +203,44 @@ public sealed partial class MainWindow
                     .ToList();
                 await SaveFunctionEntryAsync(entry with { Branches = branches });
             };
-            FunctionEditorHost.Children.Add(addRow);
+            FunctionBranchHost.Children.Add(addRow);
         }
+
+        foreach (var branch in entry.Branches)
+        {
+            var row = new SettingRowButton
+            {
+                Label = branch.Code,
+                Value = string.IsNullOrWhiteSpace(branch.Remark) ? "（无备注）" : branch.Remark,
+                IsReadOnly = !definition.BranchesEditable
+            };
+            if (definition.BranchesEditable)
+            {
+                row.Click += async (_, _) => await EditFunctionBranchFromMenuAsync(entry, branch);
+                var branchIndex = entry.Branches.IndexOf(branch);
+                row.ContextFlyout = GridViewItemFactory.CreateMenu(
+                    GridViewItemFactory.CreateMenuItem("编辑分支", async (_, _) => await EditFunctionBranchFromMenuAsync(entry, branch)),
+                    GridViewItemFactory.CreateMenuItem("上移", async (_, _) => await MoveFunctionBranchAsync(entry, branchIndex, -1)),
+                    GridViewItemFactory.CreateMenuItem("下移", async (_, _) => await MoveFunctionBranchAsync(entry, branchIndex, 1)),
+                    GridViewItemFactory.CreateMenuItem("删除分支", async (_, _) => await DeleteFunctionBranchAsync(entry, branch)));
+            }
+
+            FunctionBranchHost.Children.Add(row);
+        }
+    }
+
+    /// <summary>分支上移 / 下移一格。落地走同一套保存，保证 <c>functions.json</c> 的顺序与界面一致。</summary>
+    private async Task MoveFunctionBranchAsync(FunctionEntry entry, int branchIndex, int offset)
+    {
+        var target = branchIndex + offset;
+        if (branchIndex < 0 || branchIndex >= entry.Branches.Count || target < 0 || target >= entry.Branches.Count)
+        {
+            return;
+        }
+
+        var branches = entry.Branches.ToList();
+        (branches[branchIndex], branches[target]) = (branches[target], branches[branchIndex]);
+        await SaveFunctionEntryAsync(entry with { Branches = branches });
     }
 
     private void AddFunctionTextRow(string label, string value, bool editable, Func<Task> click)
@@ -407,6 +411,51 @@ public sealed partial class MainWindow
             return false;
         }
 
+        // 改名迁移：主代号或分支代号变了，就把所有章节里写死的旧取值一起改掉
+        //（用户 2026-11-25 定的口径：手动迁移、不做旧版兼容）。
+        // 先只读收集成"计划"，用户确认后再写盘 —— 取消时一个字都不动。
+        var previous = _currentFunctionEntry;
+        var previousIndicator = previous?.Indicator?.Trim() ?? string.Empty;
+        var indicatorChanged = !_isCreatingFunction &&
+            previous is not null &&
+            !string.IsNullOrWhiteSpace(previousIndicator) &&
+            !string.Equals(previousIndicator, indicator, StringComparison.OrdinalIgnoreCase);
+        var branchRename = !indicatorChanged && !_isCreatingFunction && previous is not null
+            ? TryDetectBranchRename(previous.Branches, updated.Branches)
+            : null;
+
+        StoryFunctionRenamePlan? renamePlan = null;
+        if (indicatorChanged || branchRename is not null)
+        {
+            if (_currentProject is null)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "没有打开项目",
+                    "改名要同步改写章节里的取值，但当前没有打开项目，所以没有剧情可改。");
+            }
+            else
+            {
+                renamePlan = BuildFunctionRenamePlan(previousIndicator, indicator, branchRename);
+                if (renamePlan is { Changed: true })
+                {
+                    var summary = branchRename is { } rename
+                        ? $"分支代号 {rename.OldCode} → {rename.NewCode}"
+                        : $"主函数代号 {previousIndicator} → {indicator}";
+                    var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
+                        "修改代号",
+                        $"{summary}。\n\n会把所有章节里对应的取值一起改掉：" +
+                        $"{renamePlan.ChangedChapterCount} 个章节、{renamePlan.ChangedRowCount} 句。\n旧写法不会保留。",
+                        "确定修改",
+                        "取消"));
+                    if (!confirmed)
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+
         var requestedType = FunctionTypeIds.Resolve(updated);
         var kind = StoryFunctionService.ResolveKind(updated with
         {
@@ -425,6 +474,11 @@ public sealed partial class MainWindow
         };
 
         StoryFunctionService.WriteFunction(_currentAssetLibrary, normalized, _jsonOptions);
+        if (renamePlan is { Changed: true })
+        {
+            ApplyFunctionRenamePlan(renamePlan, branchRename is not null ? "分支改名" : "主代号改名");
+        }
+
         _currentFunctionEntry = normalized;
         if (_isCreatingFunction)
         {
@@ -443,6 +497,77 @@ public sealed partial class MainWindow
         RequestDelayedRefresh();
         AppendLog(LogKind.Info, $"函数已保存：{normalized.Name}（{normalized.Indicator}）");
         return true;
+    }
+
+    /// <summary>
+    /// 改名要改哪些章节、哪些句：只读收集，不落盘。分支改名时只换"完全等于 <c>旧代号_旧分支</c>"的那个取值。
+    /// </summary>
+    private StoryFunctionRenamePlan? BuildFunctionRenamePlan(
+        string oldIndicator,
+        string newIndicator,
+        (string OldCode, string NewCode)? branchRename)
+    {
+        if (_currentProject is null)
+        {
+            return null;
+        }
+
+        var chapters = _projectWorkspaceService.GetChapters(_currentProject);
+        return branchRename is { } rename
+            ? StoryFunctionValueMigrationService.PlanExactValueRename(
+                chapters,
+                _storyDocumentRepository,
+                $"{oldIndicator}_{rename.OldCode}",
+                $"{newIndicator}_{rename.NewCode}")
+            : StoryFunctionValueMigrationService.PlanIndicatorRename(
+                chapters,
+                _storyDocumentRepository,
+                oldIndicator,
+                newIndicator);
+    }
+
+    /// <summary>落盘改名计划：章节文档 + CSV 一起写，编辑器正开着这一章就重载。</summary>
+    private void ApplyFunctionRenamePlan(StoryFunctionRenamePlan plan, string description)
+    {
+        StoryFunctionValueMigrationService.Apply(plan, _storyDocumentRepository);
+        foreach (var (chapter, _, _) in plan.Chapters)
+        {
+            _storyCsvExporter.ExportChapter(chapter);
+        }
+
+        if (_currentStoryChapter is not null &&
+            plan.Chapters.Any(item =>
+                string.Equals(item.Chapter.Path, _currentStoryChapter.Path, StringComparison.OrdinalIgnoreCase)))
+        {
+            LoadStoryDocument(_currentStoryChapter);
+            SynchronizeStorySectionState();
+        }
+
+        InvalidateStoryPersistentStateCache();
+        AppendLog(
+            LogKind.User,
+            $"函数{description}：已同步 {plan.ChangedChapterCount} 个章节、{plan.ChangedRowCount} 句里的取值。");
+    }
+
+    /// <summary>
+    /// 一次保存里"旧分支少了一个、新分支多了一个"就当成改名（编辑分支走的就是这条路）。
+    /// 只是改备注、加分支、删分支都不会命中。
+    /// </summary>
+    private static (string OldCode, string NewCode)? TryDetectBranchRename(
+        IReadOnlyList<FunctionBranch> previous,
+        IReadOnlyList<FunctionBranch> current)
+    {
+        var removed = previous
+            .Where(item => !current.Any(candidate =>
+                string.Equals(candidate.Code, item.Code, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        var added = current
+            .Where(item => !previous.Any(candidate =>
+                string.Equals(candidate.Code, item.Code, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        return removed.Count == 1 && added.Count == 1
+            ? (removed[0].Code, added[0].Code)
+            : null;
     }
 
     private void UpdateFunctionLayerEntry(string functionId)

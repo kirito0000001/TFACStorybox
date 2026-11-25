@@ -39,6 +39,14 @@ internal static partial class StoryFunctionService
             return function.Kind;
         }
 
+        // 新版数据带 FunctionTypeIds 的 Type：**类型优先于代号**。
+        // 这条是"代号可以随便改"的关键 —— 改了代号，行为仍然按类型走。
+        var typeKind = FunctionTypeIds.ToKind(function.Type);
+        if (typeKind != FunctionKind.Auto)
+        {
+            return typeKind;
+        }
+
         if (IsChoiceFunctionTemplate(function))
         {
             return FunctionKind.Choice;

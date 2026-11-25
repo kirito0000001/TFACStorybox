@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -108,9 +108,12 @@ namespace GalExcleTools
             IReadOnlyDictionary<int, string> newLabels,
             int assetCount)
         {
+            // 特殊音效函数的主代号可以改：从函数表里拿当前代号，别写死 "Scene"。
+            var soundEffectIndicator = StoryFunctionService.ResolveSoundEffectIndicator(
+                StoryFunctionService.ReadFunctions(assetLibrary, _jsonOptions));
             var result = await ShowAssetIndexSyncProgressDialogAsync(
                 "特殊音效索引同步",
-                progress => Task.Run(() => _storyAssetIndexSyncService.SyncSoundEffectIndexes(assetLibrary, indexRemap, oldLabels, newLabels, assetCount, progress)));
+                progress => Task.Run(() => _storyAssetIndexSyncService.SyncSoundEffectIndexes(assetLibrary, soundEffectIndicator, indexRemap, oldLabels, newLabels, assetCount, progress)));
             RefreshOpenStoryRowsAfterIndexSync(result.ChangedCsvPaths);
             await ShowAssetIndexSyncResultDialogAsync(result);
             return result;

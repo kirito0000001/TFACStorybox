@@ -182,7 +182,14 @@ internal static partial class StoryFunctionService
         return false;
     }
 
-    public static List<FunctionEntry> BuildCollectedFunctionEntries(IEnumerable<string> functionValues)
+    /// <param name="knownFunctions">
+    /// 现有函数卡。给了的话，"已经登记过的取值"就不再收集成新函数 ——
+    /// 主代号可以改，写死的跳过规则（BGMStart/Scene_n…）认不出改名后的写法，
+    /// 只靠代号黑名单会把 <c>Music_Start</c> 收成一条重复的函数卡。
+    /// </param>
+    public static List<FunctionEntry> BuildCollectedFunctionEntries(
+        IEnumerable<string> functionValues,
+        IReadOnlyList<FunctionEntry>? knownFunctions = null)
     {
         var families = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var value in functionValues.Select(value => value.Trim()).Where(value => !string.IsNullOrWhiteSpace(value)))
@@ -194,7 +201,10 @@ internal static partial class StoryFunctionService
                 value.StartsWith("IntoSegment_", StringComparison.OrdinalIgnoreCase) ||
                 // 特殊音效：Scene_3 的 3 是**素材目录下标**，不是可编辑分支。
                 // 收进分支表会变成一份"扫描当时的快照"，新导入的音效就永远不在里面（用户 2026-11-24 踩过）。
-                Regex.IsMatch(value, @"^Scene_\d+$", RegexOptions.IgnoreCase))
+                Regex.IsMatch(value, @"^Scene_\d+$", RegexOptions.IgnoreCase) ||
+                // 改名之后的写法（如 Music_Start / SFX_3）黑名单认不出来 ——
+                // 只要现有函数卡已经登记过这个取值，就不用再收集成新函数。
+                (knownFunctions is { Count: > 0 } && IsRegisteredFunctionValue(value, knownFunctions)))
             {
                 continue;
             }
@@ -284,7 +294,7 @@ internal static partial class StoryFunctionService
         }
 
         var existing = ReadFunctions(assetLibrary, jsonOptions);
-        var merged = MergeCollectedFunctionEntries(existing, BuildCollectedFunctionEntries(values));
+        var merged = MergeCollectedFunctionEntries(existing, BuildCollectedFunctionEntries(values, existing));
         if (JsonSerializer.Serialize(existing, jsonOptions) == JsonSerializer.Serialize(merged, jsonOptions))
         {
             return 0;
@@ -521,11 +531,35 @@ internal static partial class StoryFunctionService
         return false;
     }
 
-    public static bool TryParseSoundEffectIndex(string functionValue, out int index)
+    /// <summary>
+    /// 解析「播放一次性特殊音效」的取值，如 <c>Scene_3</c> / <c>SFX_3</c>。
+    /// <paramref name="indicator"/> 传这条函数**当前**的主代号 —— 代号可改，不能写死 "Scene"。
+    /// 不传就按旧默认 "Scene"（只给还没掌握函数表的调用点兜底）。
+    /// </summary>
+    public static bool TryParseSoundEffectIndex(string functionValue, out int index, string? indicator = null)
     {
         index = 0;
-        var match = Regex.Match(functionValue.Trim(), @"^Scene_(?<index>\d+)$", RegexOptions.IgnoreCase);
+        var prefix = string.IsNullOrWhiteSpace(indicator) ? "Scene" : indicator.Trim();
+        var match = Regex.Match(
+            functionValue.Trim(),
+            $"^{Regex.Escape(prefix)}_(?<index>\\d+)$",
+            RegexOptions.IgnoreCase);
         return match.Success && int.TryParse(match.Groups["index"].Value, out index);
+    }
+
+    /// <summary>从函数表里找"特殊音效"那条函数的当前主代号（找不到就退回 "Scene"）。</summary>
+    public static string ResolveSoundEffectIndicator(IReadOnlyList<FunctionEntry> functions)
+    {
+        foreach (var function in functions)
+        {
+            if (ResolveKind(function) == FunctionKind.AssetIndex &&
+                IsSoundEffectFunctionTemplate(function))
+            {
+                return function.Indicator.Trim();
+            }
+        }
+
+        return "Scene";
     }
 
     public static string GetBackgroundTransitionModeDisplay(int mode)

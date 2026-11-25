@@ -147,6 +147,7 @@ internal sealed class StoryAssetIndexSyncService
     /// </summary>
     public AssetIndexSyncResult SyncSoundEffectIndexes(
         AssetLibraryInfo assetLibrary,
+        string soundEffectIndicator,
         IReadOnlyDictionary<int, int> indexRemap,
         IReadOnlyDictionary<int, string> oldLabels,
         IReadOnlyDictionary<int, string> newLabels,
@@ -168,7 +169,7 @@ internal sealed class StoryAssetIndexSyncService
                 var changed = false;
                 for (var index = 0; index < functions.Count; index++)
                 {
-                    if (!StoryFunctionService.TryParseSoundEffectIndex(functions[index], out var oldIndex))
+                    if (!StoryFunctionService.TryParseSoundEffectIndex(functions[index], out var oldIndex, soundEffectIndicator))
                     {
                         continue;
                     }

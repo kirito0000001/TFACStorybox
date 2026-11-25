@@ -154,9 +154,11 @@ namespace GalExcleTools
             }
 
             var soundEffectPaths = AudioAssetService.GetFilePaths(GetSoundEffectFolderPath(_currentStoryAssetLibrary));
+            // 特殊音效函数的主代号可以改：从函数表里拿当前代号。
+            var soundEffectIndicator = StoryFunctionService.ResolveSoundEffectIndicator(GetStoryFunctions());
             foreach (var function in StoryFunctionService.SplitFunctionValues(functionValue))
             {
-                if (!StoryFunctionService.TryParseSoundEffectIndex(function, out var index))
+                if (!StoryFunctionService.TryParseSoundEffectIndex(function, out var index, soundEffectIndicator))
                 {
                     continue;
                 }

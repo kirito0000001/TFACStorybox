@@ -1233,19 +1233,6 @@
                                 <StackPanel Spacing="10">
                                     <Border Style="{StaticResource PanelBorderStyle}">
                                         <StackPanel Padding="12" Spacing="8">
-                                            <TextBlock Text="文件" Style="{StaticResource SectionTitleStyle}" />
-                                            <controls:SettingRowButton x:Name="BgmInfoFormat" Label="格式" IsReadOnly="True" />
-                                            <controls:SettingRowButton x:Name="BgmInfoSampleRate" Label="采样率" IsReadOnly="True" />
-                                            <controls:SettingRowButton x:Name="BgmInfoBitDepth" Label="位深" IsReadOnly="True" />
-                                            <controls:SettingRowButton x:Name="BgmInfoChannels" Label="声道" IsReadOnly="True" />
-                                            <controls:SettingRowButton x:Name="BgmInfoDuration" Label="时长" IsReadOnly="True" />
-                                            <controls:SettingRowButton x:Name="BgmInfoSize" Label="文件大小" IsReadOnly="True" />
-                                            <controls:SettingRowButton x:Name="BgmInfoBitRate" Label="码率" IsReadOnly="True" />
-                                        </StackPanel>
-                                    </Border>
-
-                                    <Border Style="{StaticResource PanelBorderStyle}">
-                                        <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="响度" Style="{StaticResource SectionTitleStyle}" />
                                             <controls:SettingRowButton x:Name="BgmInfoLufs" Label="综合响度" IsReadOnly="True" />
                                             <controls:SettingRowButton x:Name="BgmInfoPeak" Label="真峰值" IsReadOnly="True" />
@@ -1294,6 +1281,31 @@
                                                 x:Name="BgmDeleteButton"
                                                 Click="BgmDetailDeleteButton_Click"
                                                 ToolTipService.ToolTip="删除这条音频（不可撤销）。" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="后处理" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:SettingRowButton
+                                                x:Name="BgmEchoButton"
+                                                Label="添加回声"
+                                                Value="房间回声"
+                                                Click="BgmEchoButton_Click"
+                                                ToolTipService.ToolTip="FFmpeg 房间回声预设：短延迟 + 衰减 + 限幅。写入前会备份初始文件，可用「还原初始文件」撤销。" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="文件" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:SettingRowButton x:Name="BgmInfoFormat" Label="格式" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="BgmInfoSampleRate" Label="采样率" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="BgmInfoBitDepth" Label="位深" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="BgmInfoChannels" Label="声道" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="BgmInfoDuration" Label="时长" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="BgmInfoSize" Label="文件大小" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="BgmInfoBitRate" Label="码率" IsReadOnly="True" />
                                         </StackPanel>
                                     </Border>
                                 </StackPanel>
@@ -1430,20 +1442,37 @@
                                 <ColumnDefinition Width="420" />
                             </Grid.ColumnDefinitions>
 
-                            <Border Grid.Column="0" Style="{StaticResource PanelBorderStyle}">
-                                <ScrollViewer Padding="24" VerticalScrollBarVisibility="Auto">
-                                    <StackPanel Spacing="12">
-                                        <TextBlock
-                                            x:Name="FunctionDetailTitleText"
-                                            FontSize="22"
-                                            FontWeight="SemiBold"
-                                            TextWrapping="Wrap" />
-                                        <StackPanel
-                                            x:Name="FunctionEditorHost"
-                                            Spacing="8" />
-                                    </StackPanel>
-                                </ScrollViewer>
-                            </Border>
+                            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                                <StackPanel Spacing="12">
+                                    <!-- 基础信息 -->
+                                    <Border Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="24" Spacing="12">
+                                            <TextBlock
+                                                x:Name="FunctionDetailTitleText"
+                                                FontSize="22"
+                                                FontWeight="SemiBold"
+                                                TextWrapping="Wrap" />
+                                            <StackPanel
+                                                x:Name="FunctionEditorHost"
+                                                Spacing="8" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- 分支：标题 + 一行说明 + 创建分支 + 各分支 -->
+                                    <Border x:Name="FunctionBranchCard" Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="24" Spacing="10">
+                                            <TextBlock Text="分支" Style="{StaticResource SectionTitleStyle}" />
+                                            <TextBlock
+                                                Text="可自行添加分支，添加后需要制作对应功能"
+                                                Style="{StaticResource SubtleTextStyle}"
+                                                TextWrapping="Wrap" />
+                                            <StackPanel
+                                                x:Name="FunctionBranchHost"
+                                                Spacing="8" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </ScrollViewer>
 
                             <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
                                 <StackPanel Spacing="10">
