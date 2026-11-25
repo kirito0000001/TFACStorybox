@@ -802,6 +802,11 @@ namespace GalExcleTools
                 return;
             }
 
+            // 这一句原本是不是「BGM 暂停中」？是的话换完曲子要顺手补 BGM_Start（见下面）。
+            // 必须在应用改动之前问，因为前缀状态是按"当前文档"算的。
+            var bgmWasSuppressed = fieldName == "BGM" &&
+                _storyPersistentState.IsBgmSuppressed(_storyRows, _currentStoryRowIndex);
+
             var changedCount = CommitStoryReplacement(
                 confirmedPlan,
                 $"更换{displayName}",
@@ -809,16 +814,34 @@ namespace GalExcleTools
                 plan => StoryAssetFieldService.ApplyForwardContiguousPlan(_storyRows, plan),
                 // 用户自己挑的素材 → 身份指纹重记成现状（指纹只跟"用户的意思"走）。
                 plan => CaptureStoryAssetIdentities(plan.StartIndex, plan.EndIndex));
+
+            // 暂停中换了 BGM：自动补一个 BGM_Start。否则换了曲子还是静的，
+            // 用户还得自己去「添加函数」里补一次（2026-11-25 用户提的）。
+            var autoAddedBgmStart = fieldName == "BGM" && bgmWasSuppressed &&
+                TryAppendBgmStartFunction(confirmedPlan.StartIndex);
+            if (autoAddedBgmStart)
+            {
+                // 函数改了 → 前缀状态（BGM 是否暂停）要重算，否则右栏还显示"暂停中"。
+                _storyPersistentState.Invalidate();
+                RebuildStoryPersistentFunctionState(_currentStoryRowIndex);
+            }
+
             UpdateStoryToolbarCurrentInfo();
 
             // 文案跟着实际范围走：选「只换一张」时范围已经被压成 1 句，
             // 再报"已连续更换"就名不副实了。
+            var replaceMessage = changedCount > 1
+                ? $"共修改 {changedCount} 句（第 {confirmedPlan.StartIndex + 1}-{confirmedPlan.EndIndex + 1} 句）。"
+                : $"第 {confirmedPlan.StartIndex + 1} 句。";
+            if (autoAddedBgmStart)
+            {
+                replaceMessage += "已自动补上 BGM_Start（原先这句是暂停中）。";
+            }
+
             ShowStoryStatus(
                 InfoBarSeverity.Success,
                 changedCount > 1 ? $"{displayName}已连续更换" : $"{displayName}已更换",
-                changedCount > 1
-                    ? $"共修改 {changedCount} 句（第 {confirmedPlan.StartIndex + 1}-{confirmedPlan.EndIndex + 1} 句）。"
-                    : $"第 {confirmedPlan.StartIndex + 1} 句。");
+                replaceMessage);
 
             // ⚠️ 预览**不 await**：它要解码图片，动辄几百毫秒；一 await 整条命令就挂在那儿，
             // 这段时间按钮是"不可用"的，连点第二下会被静默丢掉 —— 表现就是"点更换BGM没反应"
@@ -849,6 +872,32 @@ namespace GalExcleTools
             {
                 AppendLog(LogKind.Error, "切换素材后的媒体刷新失败。", ex);
             }
+        }
+
+        /// <summary>
+        /// 给某一句补一个 <c>BGM_Start</c>（已经有就不重复加，返回是否真的补了）。
+        ///
+        /// 只用于「暂停中换 BGM」这一条路径：换了曲子却还停着，用户还得自己去加函数。
+        /// 追加在末尾 —— 同句里如果本来有 <c>BGM_Stop</c>，执行顺序是"先停后启"，最终仍然是响的。
+        /// </summary>
+        private bool TryAppendBgmStartFunction(int rowIndex)
+        {
+            if (rowIndex < 0 || rowIndex >= _storyRows.Count)
+            {
+                return false;
+            }
+
+            var row = _storyRows[rowIndex];
+            var values = StoryFunctionService.SplitFunctionValues(row.Get("Custom")).ToList();
+            if (values.Any(value => string.Equals(value, "BGM_Start", StringComparison.OrdinalIgnoreCase)))
+            {
+                return false;
+            }
+
+            values.Add("BGM_Start");
+            row.Set("Custom", string.Join("/", values));
+            QueueCurrentStoryDocumentSave();
+            return true;
         }
 
         private static string FormatStoryAssetChoiceValue(
