@@ -621,7 +621,7 @@ public sealed partial class MainWindow
         card.HorizontalContentAlignment = HorizontalAlignment.Center;
         Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(
             card,
-            $"新建{AudioAssetService.GetDisplayName(kind)}占位（静音 WAV，之后用替换素材实装）");
+            $"新建{AudioAssetService.GetDisplayName(kind)}占位（复制 SoundAir 静音音频，之后用替换素材实装）");
         card.Click += async (_, _) => await AddAudioPlaceholderAsync(kind);
         return card;
     }

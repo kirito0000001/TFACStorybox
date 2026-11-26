@@ -1207,7 +1207,7 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 「+」占位音频：先写一条静音 WAV 进目录，按正常编号落位。
+        /// 「+」占位音频：复制一条库里的 SoundAir 静音音频进目录，按正常编号落位。
         /// 后续用「替换素材」实装即可，位置/名字都不变；不另造占位清单。
         /// </summary>
         private async Task AddAudioPlaceholderAsync(AudioAssetKind kind)
@@ -1251,7 +1251,18 @@ namespace GalExcleTools
 
             try
             {
-                AudioAssetService.WriteSilentWav(targetPath);
+                var silenceSource = FindSoundAirPlaceholderPath();
+                if (silenceSource is not null)
+                {
+                    File.Copy(silenceSource, targetPath);
+                }
+                else
+                {
+                    // 库里没有可复制的 SoundAir（老库非空目录不会自动补）时，
+                    // 用默认素材同一份静音字节，不另造格式。
+                    File.WriteAllBytes(targetPath, DefaultAssetService.CreateSilenceWavBytes());
+                }
+
                 // 按正常顺序重编号：现有条目的位置基本不变，占位落在最后。
                 _audioAssetService.NormalizeFiles(kind, folderPath);
                 TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
@@ -1260,13 +1271,38 @@ namespace GalExcleTools
                 ShowFloatingTip(
                     InfoBarSeverity.Success,
                     "已创建占位音频",
-                    $"{safeRemark}（静音 WAV，之后用替换素材实装）",
+                    $"{safeRemark}（SoundAir 占位，之后用替换素材实装）",
                     logMessage: $"创建{AudioAssetService.GetDisplayName(kind)}占位：{safeRemark}");
             }
             catch (Exception error)
             {
                 ShowFloatingTip(InfoBarSeverity.Error, "创建占位失败", safeRemark, error);
             }
+        }
+
+        private string? FindSoundAirPlaceholderPath()
+        {
+            if (_currentAssetLibrary is null)
+            {
+                return null;
+            }
+
+            foreach (var folderPath in new[]
+                     {
+                         GetMusicFolderPath(_currentAssetLibrary),
+                         GetAmbientSoundFolderPath(_currentAssetLibrary)
+                     })
+            {
+                var sourcePath = AudioAssetService.GetFilePaths(folderPath)
+                    .FirstOrDefault(path => DefaultAssetService.IsSilenceAudioName(
+                        Path.GetFileNameWithoutExtension(path)));
+                if (sourcePath is not null)
+                {
+                    return sourcePath;
+                }
+            }
+
+            return null;
         }
 
         private async Task<string?> PromptAudioPlaceholderNameAsync(AudioAssetKind kind)
@@ -1301,7 +1337,7 @@ namespace GalExcleTools
 
             var hint = new TextBlock
             {
-                Text = "先创建一条 0.5 秒静音 WAV 占住位置；之后右键「替换素材」换成真实音频即可。",
+                Text = "先复制一条 SoundAir 静音占位音频占住位置；之后右键「替换素材」换成真实音频即可。",
                 TextWrapping = TextWrapping.Wrap,
                 FontSize = 12,
                 Opacity = 0.72

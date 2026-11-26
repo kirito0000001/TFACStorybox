@@ -319,6 +319,9 @@ internal static class DefaultAssetService
         return (b << 16) | a;
     }
 
+    /// <summary>给音频占位卡用：标准 SoundAir 静音字节。</summary>
+    public static byte[] CreateSilenceWavBytes() => CreateSilenceWav();
+
     /// <summary>0.25 秒 16bit 单声道 44.1k 的静音 WAV。</summary>
     private static byte[] CreateSilenceWav()
     {
