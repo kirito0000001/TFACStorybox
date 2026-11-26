@@ -363,6 +363,76 @@ internal sealed class StoryAssetIndexSyncService
         return references;
     }
 
+    /// <summary>特殊音效引用：在每句的 <c>Custom</c> 函数串里找 <c>Scene_n</c>。</summary>
+    public List<StoryAssetReference> CollectSoundEffectReferences(
+        AssetLibraryInfo assetLibrary,
+        string soundEffectIndicator,
+        int assetIndex)
+    {
+        return CollectFunctionReferences(
+            assetLibrary,
+            value => StoryFunctionService.TryParseSoundEffectIndex(
+                value,
+                out var index,
+                soundEffectIndicator) && index == assetIndex);
+    }
+
+    /// <summary>视频引用：在每句的 <c>Custom</c> 函数串里找 <c>MedPlay_n</c>。</summary>
+    public List<StoryAssetReference> CollectVideoReferences(
+        AssetLibraryInfo assetLibrary,
+        string videoIndicator,
+        int assetIndex)
+    {
+        return CollectFunctionReferences(
+            assetLibrary,
+            value => StoryFunctionService.TryParseVideoIndex(
+                value,
+                out var index,
+                videoIndicator) && index == assetIndex);
+    }
+
+    private List<StoryAssetReference> CollectFunctionReferences(
+        AssetLibraryInfo assetLibrary,
+        Func<string, bool> matchesFunction)
+    {
+        var references = new List<StoryAssetReference>();
+        foreach (var csvFile in GetRelatedStoryCsvFiles(assetLibrary))
+        {
+            if (!_storyDocumentRepository.Exists(csvFile.Chapter))
+            {
+                continue;
+            }
+
+            StoryDocument document;
+            try
+            {
+                document = _storyDocumentRepository.Load(csvFile.Chapter);
+            }
+            catch
+            {
+                continue;
+            }
+
+            for (var rowIndex = 0; rowIndex < document.Rows.Count; rowIndex++)
+            {
+                var row = document.Rows[rowIndex];
+                if (!StoryFunctionService.SplitFunctionValues(row.Get("Custom")).Any(matchesFunction))
+                {
+                    continue;
+                }
+
+                references.Add(new StoryAssetReference(
+                    csvFile.Project,
+                    csvFile.Chapter,
+                    rowIndex,
+                    row.Get("Name"),
+                    BuildReferenceSnippet(row.Get("Tesxt"))));
+            }
+        }
+
+        return references;
+    }
+
     /// <summary>引用列表里那句台词的短摘要：压成一行、超长截断。</summary>
     private static string BuildReferenceSnippet(string text)
     {

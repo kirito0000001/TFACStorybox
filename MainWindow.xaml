@@ -1378,6 +1378,12 @@
                                         <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
                                             <controls:SettingRowButton
+                                                x:Name="BgmFindReferencesButton"
+                                                Label="查找引用"
+                                                Value="点击扫描"
+                                                Click="BgmFindReferencesButton_Click"
+                                                ToolTipService.ToolTip="扫描剧情里引用了这条音频的句子；只在点击时扫描，不再自动跑。" />
+                                            <controls:SettingRowButton
                                                 x:Name="BgmRemarkButton"
                                                 Margin="0,4,0,0"
                                                 Click="BgmDetailRemarkButton_Click"
@@ -1405,6 +1411,20 @@
                                                 x:Name="BgmDeleteButton"
                                                 Click="BgmDetailDeleteButton_Click"
                                                 ToolTipService.ToolTip="删除这条音频（不可撤销）。" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border
+                                        x:Name="BgmReferencesCard"
+                                        Style="{StaticResource PanelBorderStyle}"
+                                        Visibility="Collapsed">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="引用" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:SettingRowButton
+                                                x:Name="BgmReferencesSummaryRow"
+                                                Label="被引用"
+                                                IsReadOnly="True" />
+                                            <StackPanel x:Name="BgmReferencesPanel" Spacing="4" />
                                         </StackPanel>
                                     </Border>
 
@@ -1508,6 +1528,12 @@
                                         <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
                                             <controls:SettingRowButton
+                                                x:Name="VideoFindReferencesButton"
+                                                Label="查找引用"
+                                                Value="点击扫描"
+                                                Click="VideoFindReferencesButton_Click"
+                                                ToolTipService.ToolTip="扫描剧情里引用了这个视频的句子；只在点击时扫描，不再自动跑。" />
+                                            <controls:SettingRowButton
                                                 x:Name="VideoRenameButton"
                                                 Label="重命名"
                                                 Click="VideoRenameButton_Click"
@@ -1530,6 +1556,20 @@
                                                 Value="不可撤销"
                                                 Click="VideoDeleteButton_Click"
                                                 ToolTipService.ToolTip="删除这个视频（连抽出的音轨一起删）。" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border
+                                        x:Name="VideoReferencesCard"
+                                        Style="{StaticResource PanelBorderStyle}"
+                                        Visibility="Collapsed">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="引用" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:SettingRowButton
+                                                x:Name="VideoReferencesSummaryRow"
+                                                Label="被引用"
+                                                IsReadOnly="True" />
+                                            <StackPanel x:Name="VideoReferencesPanel" Spacing="4" />
                                         </StackPanel>
                                     </Border>
 
@@ -2013,6 +2053,12 @@
                                         <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
                                             <controls:SettingRowButton
+                                                x:Name="BackgroundImageViewerFindReferencesButton"
+                                                Label="查找引用"
+                                                Value="点击扫描"
+                                                Click="BackgroundImageViewerFindReferencesButton_Click"
+                                                ToolTipService.ToolTip="扫描剧情里引用了这张背景的句子；只在点击时扫描，不再自动跑。" />
+                                            <controls:SettingRowButton
                                                 x:Name="BackgroundImageViewerReplaceButton"
                                                 Label="替换素材"
                                                 Value="选择新文件…"
@@ -2027,7 +2073,10 @@
                                         </StackPanel>
                                     </Border>
 
-                                    <Border x:Name="BackgroundImageViewerReferencesCard" Style="{StaticResource PanelBorderStyle}">
+                                    <Border
+                                        x:Name="BackgroundImageViewerReferencesCard"
+                                        Style="{StaticResource PanelBorderStyle}"
+                                        Visibility="Collapsed">
                                         <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="引用" Style="{StaticResource SectionTitleStyle}" />
                                             <controls:SettingRowButton x:Name="BackgroundImageViewerReferencesSummaryRow" Label="被引用" IsReadOnly="True" />

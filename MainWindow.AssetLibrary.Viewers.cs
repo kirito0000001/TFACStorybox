@@ -55,6 +55,7 @@ namespace GalExcleTools
             BackgroundImageViewerTabTitleText.Text = Path.GetFileNameWithoutExtension(imagePath);
             BackgroundImageViewerTagCard.Visibility = Visibility.Visible;
             RefreshAssetTagStrip(BackgroundImageViewerTagStrip, imagePath);
+            ResetBackgroundReferencesUi(IsViewingBackgroundImageFromBackgroundCategory());
             SetBackgroundImageViewerEditingEnabled(true);
             ResetBackgroundImageViewerTransform();
             ClearBackgroundImageViewerLayerImages();
@@ -77,7 +78,6 @@ namespace GalExcleTools
             UpdateBackgroundImageViewerNavigation();
             BackgroundImageViewerInfoPanel.Visibility = Visibility.Visible;
             _ = RefreshBackgroundImageViewerInfoAsync();
-            _ = RefreshBackgroundImageViewerReferencesAsync();
             BackgroundImageViewerPage.Focus(FocusState.Programmatic);
             AppendLog(LogKind.User, $"打开图片查看：{Path.GetFileName(imagePath)}");
         }
@@ -108,6 +108,7 @@ namespace GalExcleTools
             _viewingCharacterLayer = new CharacterLayerViewerState(layerKind, layerPath);
             _isViewingCharacterComposite = false;
             BackgroundImageViewerTagCard.Visibility = Visibility.Collapsed;
+            ResetBackgroundReferencesUi(false);
             SetSelectedCharacterLayerPath(layerKind, layerPath);
             UpdateCharacterLayerViewerTitle(layerKind, layerPath);
             SetBackgroundImageViewerEditingEnabled(true);
@@ -142,6 +143,7 @@ namespace GalExcleTools
             _viewingCharacterLayer = null;
             _isViewingCharacterComposite = true;
             BackgroundImageViewerTagCard.Visibility = Visibility.Collapsed;
+            ResetBackgroundReferencesUi(false);
             BackgroundImageViewerTabTitleText.Text = $"{_currentCharacter.Name} / 分层预览";
             SetBackgroundImageViewerEditingEnabled(false);
             ResetBackgroundImageViewerTransform();
@@ -607,12 +609,16 @@ namespace GalExcleTools
         {
             var request = ++_backgroundImageViewerReferencesRequest;
             BackgroundImageViewerReferencesPanel.Children.Clear();
+            BackgroundImageViewerFindReferencesButton.Value = "扫描中…";
+            BackgroundImageViewerFindReferencesButton.IsReadOnly = true;
 
             if (_currentAssetLibrary is null ||
                 _viewingBackgroundImagePath is null ||
                 !IsViewingBackgroundImageFromBackgroundCategory())
             {
                 BackgroundImageViewerReferencesCard.Visibility = Visibility.Collapsed;
+                BackgroundImageViewerFindReferencesButton.Value = "不可用";
+                BackgroundImageViewerFindReferencesButton.IsReadOnly = false;
                 return;
             }
 
@@ -626,6 +632,8 @@ namespace GalExcleTools
             if (assetIndex < 0)
             {
                 BackgroundImageViewerReferencesSummaryRow.Value = "—";
+                BackgroundImageViewerFindReferencesButton.Value = "—";
+                BackgroundImageViewerFindReferencesButton.IsReadOnly = false;
                 return;
             }
 
@@ -641,6 +649,8 @@ namespace GalExcleTools
                 if (request == _backgroundImageViewerReferencesRequest)
                 {
                     BackgroundImageViewerReferencesSummaryRow.Value = "统计失败";
+                    BackgroundImageViewerFindReferencesButton.Value = "统计失败";
+                    BackgroundImageViewerFindReferencesButton.IsReadOnly = false;
                 }
 
                 AppendLog(LogKind.Warning, $"统计背景图引用失败：{Path.GetFileName(_viewingBackgroundImagePath)}", ex);
@@ -655,6 +665,10 @@ namespace GalExcleTools
             BackgroundImageViewerReferencesSummaryRow.Value = references.Count == 0
                 ? "没有章节使用"
                 : $"{references.Count} 处";
+            BackgroundImageViewerFindReferencesButton.Value = references.Count == 0
+                ? "没有引用"
+                : $"{references.Count} 处";
+            BackgroundImageViewerFindReferencesButton.IsReadOnly = false;
             // 引用太多不铺满整页：只列前 50 条，剩下的给一句提示。
             const int maxReferenceButtons = 50;
             foreach (var reference in references.Take(maxReferenceButtons))
@@ -971,8 +985,8 @@ namespace GalExcleTools
             // 改备注可能把这张图拆出组/并进别的组：底栏的组名与 1/N 必须立刻重算，
             // 否则会继续显示改名前的组，上一张/下一张也会按旧范围走。
             UpdateBackgroundImageViewerNavigation();
+            ResetBackgroundReferencesUi(IsViewingBackgroundImageFromBackgroundCategory());
             _ = RefreshBackgroundImageViewerInfoAsync();
-            _ = RefreshBackgroundImageViewerReferencesAsync();
         }
 
         private async void BackgroundImageViewerReplaceButton_Click(object sender, RoutedEventArgs e)

@@ -95,6 +95,7 @@ namespace GalExcleTools
             _playingAudioKind = kind;
             BgmDetailTitleText.Text = Path.GetFileNameWithoutExtension(path);
             BgmDetailPathText.Text = path;
+            ResetBgmReferencesUi();
             RefreshAssetTagStrip(BgmTagStrip, path);
 
             await ReloadBgmPlayerSourceAsync(path);

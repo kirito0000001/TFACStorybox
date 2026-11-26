@@ -51,6 +51,7 @@ public sealed partial class MainWindow
         StopAssetLibraryBgmPlayback();
         _audioLevelProfile = ProfileFor(AudioAssetKind.Music);
         VideoDetailTitleText.Text = Path.GetFileNameWithoutExtension(videoPath);
+        ResetVideoReferencesUi();
         RefreshAssetTagStrip(VideoTagStrip, videoPath);
 
         var file = await StorageFile.GetFileFromPathAsync(videoPath);
