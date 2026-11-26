@@ -605,9 +605,9 @@ public sealed partial class MainWindow
             };
 
             var card = CardShell.CreateFlatCard(group, content);
-            if (IsVariantsExpanded(categoryKey))
+            if (IsVariantsExpanded(categoryKey) || !group.IsVariantGroup)
             {
-                // 展开模式 = 单张音频：右键四项、移动、详情全目录翻页都保持旧行为。
+                // 展开模式，或本来就只有一条：单张音频保持原来的右键四项、移动、详情全目录翻页。
                 card.Click += async (_, _) =>
                 {
                     if (await TryCompleteMoveBackgroundImageAsync(path))
@@ -641,7 +641,7 @@ public sealed partial class MainWindow
             }
             else
             {
-                // 折叠模式是浏览层：单张也只给查看/展开，编辑先展开分类。
+                // 只有真正的差分组才是组入口，单张不在这里。
                 AttachVariantCardInteractions(
                     card,
                     group,

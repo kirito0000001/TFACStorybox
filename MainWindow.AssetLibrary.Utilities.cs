@@ -247,14 +247,14 @@ namespace GalExcleTools
 
                 // 卡片 Tag 放整个组：关闭查看器时用任意组员路径都能滚回这张卡。
                 var card = CardShell.CreateBackgroundCard(cardWidth, cardHeight, group, content);
-                if (IsVariantsExpanded("backgrounds"))
+                if (IsVariantsExpanded("backgrounds") || !group.IsVariantGroup)
                 {
-                    // 展开模式 = 单张素材：右键四项、移动、查看器全库翻页都保持旧行为。
+                    // 展开模式，或本来就只有一张：都是单张素材，右键四项、移动、查看器全库翻页保持旧行为。
                     AttachImageSetCardInteractions(card, path);
                 }
                 else
                 {
-                    // 折叠模式是“组入口”，不是单张资产：右键只给查看差分 / 展开所有差分。
+                    // 只有真正的差分组才当“组入口”：右键只给查看差分 / 展开所有差分。
                     AttachVariantCardInteractions(
                         card,
                         group,
@@ -392,19 +392,8 @@ namespace GalExcleTools
                             thumbnailWidth: 148,
                             thumbnailHeight: 148,
                             decodePixelWidth: ImageSetThumbnailDecodePixelWidth));
-                    if (IsVariantsExpanded("props"))
-                    {
-                        AttachImageSetCardInteractions(singleCard, group.CoverPath);
-                    }
-                    else
-                    {
-                        AttachVariantCardInteractions(
-                            singleCard,
-                            group,
-                            ShowBackgroundImageViewerPage,
-                            "props");
-                    }
-
+                    // 单张不是组：无论分类是否展开，都保持单文件右键/移动。
+                    AttachImageSetCardInteractions(singleCard, group.CoverPath);
                     cards.Add(singleCard);
                     continue;
                 }

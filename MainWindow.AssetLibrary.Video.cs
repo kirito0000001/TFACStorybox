@@ -494,7 +494,7 @@ public sealed partial class MainWindow
             });
 
             var card = CardShell.CreateBackgroundCard(cardWidth, cardHeight, group, content);
-            if (IsVariantsExpanded("videos"))
+            if (IsVariantsExpanded("videos") || !group.IsVariantGroup)
             {
                 card.Click += async (_, _) =>
                 {

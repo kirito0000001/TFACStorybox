@@ -67,6 +67,11 @@ if ($video -notmatch 'AssetVariantGroupingService\.BuildGroups' -or
     $video -notmatch 'IsVariantsExpanded\("videos"\)') {
     Add-Issue 'Video card grid must group by remark and support expand-all.'
 }
+if ($utilities -notmatch 'IsVariantsExpanded\("backgrounds"\) \|\| !group\.IsVariantGroup' -or
+    $browser -notmatch 'IsVariantsExpanded\(categoryKey\) \|\| !group\.IsVariantGroup' -or
+    $video -notmatch 'IsVariantsExpanded\("videos"\) \|\| !group\.IsVariantGroup') {
+    Add-Issue 'Single assets must keep the normal single-file context menu even while the category is collapsed.'
+}
 if ($viewers -notmatch 'GetImageSetVariantCategoryKey' -or
     $viewers -notmatch 'AssetVariantGroup') {
     Add-Issue 'Background/prop viewer navigation must use the shared variant group.'
