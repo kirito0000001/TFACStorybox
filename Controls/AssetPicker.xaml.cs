@@ -49,7 +49,10 @@ public sealed partial class AssetPicker : UserControl
 
     private readonly List<AssetPickerRow> _rows = [];
     private readonly List<AssetPickerRow> _visibleSelectableRows = [];
+    private readonly List<AssetPickerGroup> _groups = [];
+    private readonly Dictionary<AssetPickerItem, AssetPickerRow> _rowByItem = new();
     private readonly HashSet<string> _selectedTags = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _expandedGroups = new(StringComparer.OrdinalIgnoreCase);
     private readonly Brush _transparentBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
 
     private IReadOnlyList<AssetPickerItem> _items = [];
@@ -61,6 +64,7 @@ public sealed partial class AssetPicker : UserControl
     private Brush? _accentBrush;
     private bool _isApplyingFilter;
     private bool _isRebuilding;
+    private bool _wasFilterActive;
 
     public AssetPicker()
     {
@@ -72,7 +76,9 @@ public sealed partial class AssetPicker : UserControl
 
         ActualThemeChanged += (_, _) =>
         {
-            // 标签色是"按主题把文字调亮/调暗"，换主题要重铺一遍。
+            // 主题换了，缓存的主题画刷要重新取；标签色也要按新主题再调一遍。
+            _selectedBackgroundBrush = null;
+            _accentBrush = null;
             BuildTagChips(_tags);
             UpdateSelectionVisuals();
         };
@@ -103,9 +109,13 @@ public sealed partial class AssetPicker : UserControl
         _items = items.ToList();
         _tags = tags.ToList();
         _selectedTags.Clear();
+        _expandedGroups.Clear();
         _rows.Clear();
+        _groups.Clear();
+        _rowByItem.Clear();
         _visibleSelectableRows.Clear();
         _selectedRow = null;
+        _wasFilterActive = false;
 
         BuildRows();
         BuildTagChips(_tags);
@@ -140,13 +150,133 @@ public sealed partial class AssetPicker : UserControl
             }
         }
 
+        var groups = new List<AssetPickerGroup>();
+        var groupsByKey = new Dictionary<string, AssetPickerGroup>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in _items)
         {
-            if (!item.IsActionRow)
+            if (item.IsActionRow)
             {
-                _rows.Add(CreateAssetRow(item, indent: 0));
+                continue;
             }
+
+            var groupKey = item.VariantGroupKey;
+            // 没有组名 = 普通单张，各自成一组（组里只有一张，不折叠）。
+            if (string.IsNullOrWhiteSpace(groupKey))
+            {
+                var single = new AssetPickerGroup(string.Empty);
+                single.Items.Add(item);
+                groups.Add(single);
+                continue;
+            }
+
+            if (!groupsByKey.TryGetValue(groupKey, out var group))
+            {
+                group = new AssetPickerGroup(groupKey);
+                groupsByKey[groupKey] = group;
+                groups.Add(group);
+            }
+
+            group.Items.Add(item);
         }
+
+        foreach (var group in groups)
+        {
+            // 只有一张时不折叠：不截断备注、不铺组头。
+            if (group.Items.Count < 2)
+            {
+                var singleRow = CreateAssetRow(group.Items[0], indent: 0);
+                _rowByItem[group.Items[0]] = singleRow;
+                _rows.Add(singleRow);
+                _groups.Add(group);
+                continue;
+            }
+
+            var header = CreateGroupHeaderRow(group);
+            group.Header = header;
+            _rows.Add(header);
+            foreach (var item in group.Items)
+            {
+                var row = CreateAssetRow(item, indent: 20);
+                _rowByItem[item] = row;
+                _rows.Add(row);
+            }
+
+            _groups.Add(group);
+        }
+    }
+
+    private AssetPickerRow CreateGroupHeaderRow(AssetPickerGroup group)
+    {
+        var chevron = new FontIcon
+        {
+            FontSize = 12,
+            Glyph = "\uE76C",
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var name = new TextBlock
+        {
+            Text = group.Key,
+            FontSize = 14,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var count = new TextBlock
+        {
+            Text = $"({group.Items.Count})",
+            FontSize = 12,
+            Opacity = 0.7,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        // 当前选中项在组里时给个勾：折叠起来也看得出"选的是这一组里的哪一张"。
+        var selectedMark = new FontIcon
+        {
+            FontSize = 12,
+            Glyph = "\uE73E",
+            VerticalAlignment = VerticalAlignment.Center,
+            Visibility = Visibility.Collapsed
+        };
+
+        var grid = new Grid { ColumnSpacing = 8 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.Children.Add(chevron);
+        Grid.SetColumn(name, 1);
+        grid.Children.Add(name);
+        Grid.SetColumn(count, 2);
+        grid.Children.Add(count);
+        Grid.SetColumn(selectedMark, 3);
+        grid.Children.Add(selectedMark);
+
+        var highlight = new Border
+        {
+            Padding = new Thickness(10, 6, 8, 6),
+            BorderThickness = new Thickness(3, 0, 0, 0),
+            BorderBrush = _transparentBrush,
+            Background = _transparentBrush,
+            CornerRadius = new CornerRadius(4),
+            Child = grid
+        };
+        var container = new ListViewItem
+        {
+            Content = highlight,
+            Padding = new Thickness(0),
+            Margin = new Thickness(0, 0, 0, 2),
+            HorizontalContentAlignment = HorizontalAlignment.Stretch
+        };
+
+        var row = new AssetPickerRow
+        {
+            Kind = AssetPickerRowKind.GroupHeader,
+            GroupKey = group.Key,
+            Container = container,
+            Highlight = highlight,
+            Chevron = chevron,
+            SelectedMark = selectedMark
+        };
+        container.Tag = row;
+        return row;
     }
 
     private AssetPickerRow CreateAssetRow(AssetPickerItem item, double indent)
@@ -197,6 +327,7 @@ public sealed partial class AssetPicker : UserControl
         {
             Kind = AssetPickerRowKind.Asset,
             Item = item,
+            GroupKey = item.VariantGroupKey,
             Container = container,
             Highlight = highlight
         };
@@ -276,19 +407,56 @@ public sealed partial class AssetPicker : UserControl
 
         var tokens = ParseSearchTokens(SearchBox.Text);
         var filterActive = tokens.Count > 0 || _selectedTags.Count > 0;
+        var filterJustCleared = _wasFilterActive && !filterActive;
+        _wasFilterActive = filterActive;
+
+        // 从筛选回到浏览：把选中项所在组展开，别让它藏在折叠组里。
+        if (filterJustCleared && _selectedRow?.GroupKey is { Length: > 0 } selectedGroupKey)
+        {
+            _expandedGroups.Add(selectedGroupKey);
+        }
 
         var visible = new List<AssetPickerRow>();
         foreach (var row in _rows)
         {
-            if (row.Item is null)
+            if (row.Item is { IsActionRow: true })
             {
-                continue;
-            }
-
-            // 动作行永远可见；素材行没筛选时全显示，有筛选时逐条匹配。
-            if (row.Item.IsActionRow || !filterActive || Matches(row.Item, tokens))
-            {
+                // 动作行永远可见。
                 visible.Add(row);
+            }
+        }
+
+        if (filterActive)
+        {
+            // 筛选时平铺：组头只会挡住结果，直接按索引顺序给命中的素材。
+            foreach (var item in _items)
+            {
+                if (!item.IsActionRow && Matches(item, tokens))
+                {
+                    visible.Add(_rowByItem[item]);
+                }
+            }
+        }
+        else
+        {
+            foreach (var group in _groups)
+            {
+                var header = group.Header;
+                if (header is not null)
+                {
+                    visible.Add(header);
+                    if (_expandedGroups.Contains(group.Key))
+                    {
+                        foreach (var item in group.Items)
+                        {
+                            visible.Add(_rowByItem[item]);
+                        }
+                    }
+                }
+                else
+                {
+                    visible.Add(_rowByItem[group.Items[0]]);
+                }
             }
         }
 
@@ -307,14 +475,15 @@ public sealed partial class AssetPicker : UserControl
         }
 
         _visibleSelectableRows.Clear();
-        _visibleSelectableRows.AddRange(visible);
+        _visibleSelectableRows.AddRange(
+            visible.Where(row => row.Kind == AssetPickerRowKind.Asset));
 
         var visibleAssets = visible.Count(row => row.Item is { IsActionRow: false });
         UpdateFooter(filterActive, visibleAssets);
         UpdateEmpty(filterActive);
 
-        // 当前选中项被筛掉了才改选第一条素材；否则保持原选中。
-        if (_selectedRow is not null && !visible.Contains(_selectedRow))
+        // 筛选把当前选中项筛掉了才改选第一条素材；折叠组把它藏起来时保持选中（组头有勾）。
+        if (filterActive && _selectedRow is not null && !visible.Contains(_selectedRow))
         {
             SelectRow(visible.FirstOrDefault(row => row.Item is { IsActionRow: false }), scroll: false);
         }
@@ -415,6 +584,12 @@ public sealed partial class AssetPicker : UserControl
         match ??= _rows.FirstOrDefault();
         _selectedRow = match;
         SelectedText.Text = BuildSelectedText(match);
+
+        // 打开时把当前选中项所在组展开：否则一进来只看见一排折叠组，找不到现在用的是哪首。
+        if (match?.GroupKey is { Length: > 0 } groupKey)
+        {
+            _expandedGroups.Add(groupKey);
+        }
     }
 
     private void SelectRow(AssetPickerRow? row, bool scroll)
@@ -434,13 +609,59 @@ public sealed partial class AssetPicker : UserControl
         }
     }
 
+    private void ToggleGroup(string? groupKey)
+    {
+        if (string.IsNullOrWhiteSpace(groupKey))
+        {
+            return;
+        }
+
+        if (!_expandedGroups.Remove(groupKey))
+        {
+            _expandedGroups.Add(groupKey);
+        }
+
+        ApplyView();
+
+        // 收起 / 展开后把组头留在视野里，别因为重排跳走。
+        var header = _groups
+            .FirstOrDefault(group => string.Equals(group.Key, groupKey, StringComparison.OrdinalIgnoreCase))
+            ?.Header;
+        if (header is not null)
+        {
+            RowList.ScrollIntoView(header.Container);
+        }
+    }
+
     private void UpdateSelectionVisuals()
     {
         foreach (var row in _rows)
         {
-            var selected = ReferenceEquals(row, _selectedRow);
-            row.Highlight.Background = selected ? SelectedBackgroundBrush : _transparentBrush;
-            row.Highlight.BorderBrush = selected ? AccentBrush : _transparentBrush;
+            if (row.Kind == AssetPickerRowKind.Asset)
+            {
+                var selected = ReferenceEquals(row, _selectedRow);
+                row.Highlight.Background = selected ? SelectedBackgroundBrush : _transparentBrush;
+                row.Highlight.BorderBrush = selected ? AccentBrush : _transparentBrush;
+                continue;
+            }
+
+            var chevron = row.Chevron;
+            if (chevron is not null)
+            {
+                chevron.Glyph = _expandedGroups.Contains(row.GroupKey ?? string.Empty)
+                    ? "\uE70D"
+                    : "\uE76C";
+            }
+
+            var selectedMark = row.SelectedMark;
+            if (selectedMark is not null)
+            {
+                var containsSelection = _selectedRow?.GroupKey is { Length: > 0 } key &&
+                    string.Equals(key, row.GroupKey, StringComparison.OrdinalIgnoreCase);
+                selectedMark.Visibility = containsSelection
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
+            }
         }
     }
 
@@ -497,10 +718,19 @@ public sealed partial class AssetPicker : UserControl
 
     private void RowList_ItemClick(object sender, ItemClickEventArgs e)
     {
-        if (e.ClickedItem is ListViewItem { Tag: AssetPickerRow row })
+        if (e.ClickedItem is not ListViewItem { Tag: AssetPickerRow row })
         {
-            SelectRow(row, scroll: false);
+            return;
         }
+
+        // 组头只负责展开 / 收起，不能被当成素材选中。
+        if (row.Kind == AssetPickerRowKind.GroupHeader)
+        {
+            ToggleGroup(row.GroupKey);
+            return;
+        }
+
+        SelectRow(row, scroll: false);
     }
 
     private void RowList_KeyDown(object sender, KeyRoutedEventArgs e)
@@ -519,7 +749,11 @@ public sealed partial class AssetPicker : UserControl
 
             case VirtualKey.Enter:
                 e.Handled = true;
-                ConfirmRequested?.Invoke(this, EventArgs.Empty);
+                if (_selectedRow is not null)
+                {
+                    ConfirmRequested?.Invoke(this, EventArgs.Empty);
+                }
+
                 break;
         }
     }
@@ -682,16 +916,30 @@ public sealed partial class AssetPicker : UserControl
     }
 
     private Brush SelectedBackgroundBrush =>
-        _selectedBackgroundBrush ??=
-            Application.Current.Resources["SubtleFillColorSecondaryBrush"] as Brush ?? _transparentBrush;
+        _selectedBackgroundBrush ??= GetThemeBrush("SubtleFillColorSecondaryBrush");
 
     private Brush AccentBrush =>
-        _accentBrush ??=
-            Application.Current.Resources["AccentFillColorDefaultBrush"] as Brush ?? _transparentBrush;
+        _accentBrush ??= GetThemeBrush("AccentFillColorDefaultBrush");
+
+    /// <summary>
+    /// 取主题画刷；键不存在时退回透明，不让"选素材"因为一个资源名崩掉。
+    /// </summary>
+    private Brush GetThemeBrush(string key)
+    {
+        try
+        {
+            return Application.Current.Resources[key] as Brush ?? _transparentBrush;
+        }
+        catch
+        {
+            return _transparentBrush;
+        }
+    }
 
     private enum AssetPickerRowKind
     {
-        Asset
+        Asset,
+        GroupHeader
     }
 
     private sealed class AssetPickerRow
@@ -700,8 +948,28 @@ public sealed partial class AssetPicker : UserControl
 
         public AssetPickerItem? Item { get; init; }
 
+        public string? GroupKey { get; init; }
+
         public ListViewItem Container { get; init; } = null!;
 
         public Border Highlight { get; init; } = null!;
+
+        public FontIcon? Chevron { get; init; }
+
+        public FontIcon? SelectedMark { get; init; }
+    }
+
+    private sealed class AssetPickerGroup
+    {
+        public AssetPickerGroup(string key)
+        {
+            Key = key;
+        }
+
+        public string Key { get; }
+
+        public List<AssetPickerItem> Items { get; } = [];
+
+        public AssetPickerRow? Header { get; set; }
     }
 }

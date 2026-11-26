@@ -61,7 +61,8 @@ if ($picker -notmatch 'MatchesToken' -or
 if ($picker -notmatch '_selectedTags' -or $picker -notmatch 'SetTagFilter') {
     Add-Issue 'AssetPicker 必须支持标签多选筛选。'
 }
-if ($picker -notmatch 'IsActionRow \|\| !filterActive \|\| Matches') {
+if ($picker -notmatch 'row\.Item is \{ IsActionRow: true \}' -or
+    $picker -notmatch '!item\.IsActionRow && Matches\(item, tokens\)') {
     Add-Issue '动作行必须永远可见，不参与搜索与标签筛选。'
 }
 if ($picker -notmatch '筛出 \{visibleAssets\} / \{totalAssets\} 条' -or
@@ -146,6 +147,31 @@ if ($winUiDialog -notmatch 'SelectWithImageStripAsync' -or $winUiDialog -notmatc
 }
 if ($storyDialog -notmatch '选择要写入当前剧情行的素材索引。') {
     Add-Issue '素材弹窗的短说明必须保留（长文案会把弹窗撑宽）。'
+}
+
+# 10) 差分折叠：按备注组名现算，≥2 才折叠，组头只负责展开/收起。
+if ($picker -notmatch 'AssetPickerRowKind\.GroupHeader' -or
+    $picker -notmatch 'CreateGroupHeaderRow' -or
+    $picker -notmatch 'ToggleGroup') {
+    Add-Issue '差分折叠必须有独立的组头行与展开/收起入口。'
+}
+if ($picker -notmatch 'group\.Items\.Count < 2') {
+    Add-Issue '只有一张的差分不能折叠成组头。'
+}
+if ($picker -notmatch '_expandedGroups' -or
+    $picker -notmatch 'match\?\.GroupKey is \{ Length: > 0 \}') {
+    Add-Issue '打开弹窗时必须自动展开当前选中项所在的差分组。'
+}
+if ($picker -notmatch 'SelectedMark' -or $picker -notmatch 'containsSelection') {
+    Add-Issue '折叠组头必须标出当前选中项在组里。'
+}
+if ($picker -notmatch '筛选时平铺' -or
+    $picker -notmatch 'if \(filterActive\)') {
+    Add-Issue '搜索/标签筛选时必须平铺命中素材，不显示组头。'
+}
+if ($picker -notmatch 'var header = group\.Header' -or
+    $picker -notmatch '_rowByItem\[item\]') {
+    Add-Issue '组头必须在首个成员的位置，组员按索引顺序展开。'
 }
 
 if ($issues.Count -gt 0) {
