@@ -1,4 +1,7 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml.Controls;
@@ -35,12 +38,16 @@ internal sealed class StoryDialogService
     /// <paramref name="actionRow"/> 是"置顶的那一行动作"——目前只有 BGM 的「停止BGM」。
     /// 它**不带号**显示（素材行是「3: 曲名」，动作行就是「停止BGM」），选它返回
     /// <see cref="StoryAssetChoice.IsAction"/> 为真的条目，调用方据此走"加函数"而不是"写素材号"。
+    ///
+    /// <paramref name="availableTagUsages"/> 是当前分类里实际用到的标签（调用方从
+    /// <c>AssetMetadataService.GetTagsInFolder</c> 取）。弹窗只读标签，打标仍在素材库详情页。
     /// </summary>
     public Task<StoryAssetChoice?> SelectAssetChoiceAsync(
         string title,
         IReadOnlyList<StoryAssetChoice> choices,
         int currentIndex,
-        StoryAssetChoice? actionRow = null)
+        StoryAssetChoice? actionRow = null,
+        IReadOnlyList<AssetTagUsage>? availableTagUsages = null)
     {
         var items = new List<SelectionDialogItem<StoryAssetChoice>>();
         if (actionRow is not null)
@@ -53,7 +60,8 @@ internal sealed class StoryDialogService
                 new ToolTip
                 {
                     Content = "给这一句加一次停止函数（不写素材号）；之后换曲子会自动补开始函数。"
-                }));
+                },
+                IsActionRow: true));
         }
 
         items.AddRange(choices
@@ -71,7 +79,23 @@ internal sealed class StoryDialogService
                         960),
                 // 音频类（BGM / 环境音）悬停试听：音乐从 1/3 处，环境音从头。
                 HoverAudioPath: choice.AudioPath,
-                HoverAudioStartFraction: choice.AudioStartFraction)));
+                HoverAudioStartFraction: choice.AudioStartFraction,
+                Tags: choice.Tags,
+                VariantGroupKey: choice.VariantGroupKey,
+                SearchText: GetAssetSearchText(choice),
+                IndexText: choice.Index.ToString(CultureInfo.InvariantCulture))));
+
+        var tagUsages = availableTagUsages;
+        List<SelectionDialogTag>? availableTags = null;
+        if (tagUsages is { Count: > 0 })
+        {
+            // 常用标签排前面；同数量按名字排，弹窗里的顺序才稳定。
+            availableTags = tagUsages
+                .OrderByDescending(usage => usage.AssetCount)
+                .ThenBy(usage => usage.Tag, StringComparer.OrdinalIgnoreCase)
+                .Select(usage => new SelectionDialogTag(usage.Tag, usage.Color, usage.AssetCount))
+                .ToList();
+        }
 
         return _dialogService.SelectAsync(new SelectionDialogRequest<StoryAssetChoice>(
             title,
@@ -80,8 +104,22 @@ internal sealed class StoryDialogService
             "确定",
             "取消",
             420,
-            420,
-            choice => choice.Index == currentIndex));
+            380,
+            choice => !choice.IsAction && choice.Index == currentIndex,
+            EnableSearch: true,
+            AvailableTags: availableTags));
+    }
+
+    /// <summary>
+    /// 搜索框额外匹配的文本：文件名去掉扩展名（例如 BGM12_街道-白天）。
+    /// 行文字只显示「12: 街道-白天」，不带代号；想按 BGM12 找就靠这一项。
+    /// </summary>
+    private static string GetAssetSearchText(StoryAssetChoice choice)
+    {
+        var path = choice.PreviewPath ?? choice.AudioPath;
+        return string.IsNullOrWhiteSpace(path)
+            ? string.Empty
+            : Path.GetFileNameWithoutExtension(path);
     }
 
     public Task ShowCurrentChoicesAsync(

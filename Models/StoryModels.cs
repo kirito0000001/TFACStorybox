@@ -13,7 +13,10 @@ internal sealed record StoryAssetChoice(
     string Name,
     string? PreviewPath = null,
     string? AudioPath = null,
-    double AudioStartFraction = 0)
+    double AudioStartFraction = 0,
+    // 素材弹窗用：标签是只读的（打标在素材库详情页），差分组按备注里的 '-' 现算、不落元数据。
+    IReadOnlyList<string>? Tags = null,
+    string? VariantGroupKey = null)
 {
     /// <summary>
     /// 动作行的号：「更换BGM」列表里置顶的「停止BGM」用它。

@@ -544,6 +544,111 @@ namespace GalExcleTools
         }
 
         /// <summary>
+        /// 素材弹窗打开前给候选补上只读标签与差分组名。
+        ///
+        /// 不在 <see cref="GetStoryBackgroundChoices"/> 那三个方法里做：它们每切一句都会被
+        /// 本句检查器调用，不能每句都读一遍元数据。这里只在真正开弹窗时算一次。
+        /// </summary>
+        private List<StoryAssetChoice> EnrichStoryAssetChoicesForPicker(
+            string fieldName,
+            IReadOnlyList<StoryAssetChoice> choices)
+        {
+            var library = _currentStoryAssetLibrary;
+            if (library is null)
+            {
+                return choices.ToList();
+            }
+
+            try
+            {
+                return choices
+                    .Select(choice =>
+                    {
+                        var path = choice.PreviewPath ?? choice.AudioPath;
+                        if (string.IsNullOrWhiteSpace(path))
+                        {
+                            return choice;
+                        }
+
+                        var tags = _assetMetadataService.GetTags(library, path);
+                        var remark = GetStoryAssetRemark(fieldName, path);
+                        var groupKey = AssetVariantGroupingService.TrySplitRemark(
+                            remark,
+                            out var key,
+                            out _)
+                            ? key
+                            : null;
+                        return choice with
+                        {
+                            Tags = tags,
+                            VariantGroupKey = groupKey
+                        };
+                    })
+                    .ToList();
+            }
+            catch (Exception error)
+            {
+                // 元数据坏了不该让"换个 BGM"都做不了：退回无标签的旧候选。
+                ReportAssetMetadataError(error);
+                return choices.ToList();
+            }
+        }
+
+        /// <summary>当前分类里实际用到的标签（只统计还在磁盘上的文件）。</summary>
+        private IReadOnlyList<AssetTagUsage> GetStoryAssetTagUsages(string fieldName)
+        {
+            var library = _currentStoryAssetLibrary;
+            var folderPath = GetStoryAssetFieldFolderPath(fieldName);
+            if (library is null || folderPath is null)
+            {
+                return [];
+            }
+
+            try
+            {
+                return _assetMetadataService.GetTagsInFolder(library, folderPath);
+            }
+            catch (Exception error)
+            {
+                ReportAssetMetadataError(error);
+                return [];
+            }
+        }
+
+        /// <summary>素材字段对应的分类目录；不认识的字段返回 null（不硬套背景图）。</summary>
+        private string? GetStoryAssetFieldFolderPath(string fieldName)
+        {
+            var library = _currentStoryAssetLibrary;
+            if (library is null)
+            {
+                return null;
+            }
+
+            return fieldName switch
+            {
+                "BGindex" => GetBackgroundFolderPath(library),
+                "BGM" => GetMusicFolderPath(library),
+                "Scene" => GetAmbientSoundFolderPath(library),
+                _ => null
+            };
+        }
+
+        /// <summary>
+        /// 分组的依据是**原始备注**，不是弹窗里显示的名字：
+        /// <c>BuildCardText</c> 遇到括号会只取中文段，可能把 <c>街道-白天</c> 拆成 <c>街道</c>。
+        /// </summary>
+        private static string GetStoryAssetRemark(string fieldName, string path)
+        {
+            return fieldName switch
+            {
+                "BGindex" => ImageSetService.ParseFileName(path).Remark,
+                "BGM" => AudioAssetService.ParseFileName(AudioAssetKind.Music, path).Remark,
+                "Scene" => AudioAssetService.ParseFileName(AudioAssetKind.Ambient, path).Remark,
+                _ => Path.GetFileNameWithoutExtension(path)
+            };
+        }
+
+        /// <summary>
         /// 背景图在弹窗 / 检查器里的显示名：**只取备注**（<c>BG05_澡堂门口</c> → <c>澡堂门口</c>）。
         ///
         /// 文件名里的 BG05 和左边的索引是同一个号，两个都显示就成了「5: BG05_…」这种重复

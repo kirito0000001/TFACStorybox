@@ -125,6 +125,13 @@ internal sealed class WinUiDialogService : IDialogService
 
     public async Task<T?> SelectAsync<T>(SelectionDialogRequest<T> request, CancellationToken cancellationToken = default)
     {
+        // 素材弹窗（背景 / BGM / 环境音）走带搜索与标签筛选的控件；
+        // 判据是调用方显式打开 EnableSearch，函数 / 章节 / 说话人那些选择框不受影响。
+        if (request.EnableSearch)
+        {
+            return await SelectWithAssetPickerAsync(request, cancellationToken);
+        }
+
         // 带预览图的选择走「图片条带」（上方大图 + 下方横向缩略图），
         // 纯文字的选择保持 ListView（函数、说话人那些）—— 判据就是"有没有图"，不需要调用方多传开关。
         foreach (var candidate in request.Items)
@@ -305,6 +312,79 @@ internal sealed class WinUiDialogService : IDialogService
             listView.SelectedItem is ListViewItem { Tag: T selectedValue }
                 ? selectedValue
                 : default;
+    }
+
+    /// <summary>
+    /// 素材选择：搜索 + 标签 chips + 置顶动作行。
+    ///
+    /// 形态在 <c>Controls/AssetPicker</c> 里；这里只做契约转换、选中音和试听生命周期。
+    /// 关闭时 <see cref="ContentDialogResult.None"/> 也可能是"双击/回车确认"，所以用
+    /// <c>confirmed</c> 单独记一笔，不能只看 Primary。
+    /// </summary>
+    private async Task<T?> SelectWithAssetPickerAsync<T>(
+        SelectionDialogRequest<T> request,
+        CancellationToken cancellationToken)
+    {
+        var picker = new AssetPicker
+        {
+            Width = request.Width
+        };
+        picker.SetAudioDuckingCallback(_previewAudioDuckingChanged);
+
+        var items = new List<AssetPickerItem>(request.Items.Count);
+        object? selectedValue = null;
+        var hasSelection = false;
+        foreach (var item in request.Items)
+        {
+            if (!hasSelection && request.IsSelected?.Invoke(item.Value) == true)
+            {
+                selectedValue = item.Value;
+                hasSelection = true;
+            }
+
+            items.Add(new AssetPickerItem(
+                item.Label,
+                item.Value,
+                item.Tags,
+                item.VariantGroupKey,
+                item.SearchText,
+                item.HoverAudioPath,
+                item.HoverAudioStartFraction,
+                item.ToolTip,
+                item.IsActionRow,
+                item.IndexText));
+        }
+
+        var availableTagItems = request.AvailableTags;
+        var tags = availableTagItems is { Count: > 0 }
+            ? availableTagItems
+                .Select(tag => new AssetPickerTag(tag.Name, tag.Color, tag.AssetCount))
+                .ToList()
+            : new List<AssetPickerTag>();
+        picker.SetItems(items, tags, hasSelection ? selectedValue : null);
+        picker.SelectionChanged += (_, _) => _uiSoundService?.Play(UiSoundKind.Selection);
+
+        var dialog = CreateDialog(
+            request.Title,
+            picker,
+            request.PrimaryButtonText,
+            request.CloseButtonText);
+        var confirmed = false;
+        picker.ConfirmRequested += (_, _) =>
+        {
+            confirmed = true;
+            // 从双击 / 回车直接 Hide 会赶在同一拍事件里，让出一拍再关。
+            dialog.DispatcherQueue.TryEnqueue(dialog.Hide);
+        };
+        dialog.Opened += (_, _) => dialog.DispatcherQueue.TryEnqueue(picker.FocusSearch);
+        AttachButtonSounds(dialog, DialogSoundIntent.Positive, DialogSoundIntent.Negative);
+        AttachCancelShortcuts(dialog, DialogSoundIntent.Negative);
+
+        var result = await ShowDialogWithLogAsync(dialog, cancellationToken, request.Title);
+        picker.DisposeAudioPreview();
+        return (result == ContentDialogResult.Primary || confirmed) && picker.SelectedValue is T value
+            ? value
+            : default;
     }
 
     /// <summary>

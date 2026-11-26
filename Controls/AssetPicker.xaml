@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="GalExcleTools.Controls.AssetPicker"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid RowSpacing="8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 打开就聚焦：输入即筛，和说话人弹窗同一个手感。 -->
+        <TextBox
+            x:Name="SearchBox"
+            PlaceholderText="搜索名称 / 编号 / 标签"
+            TextChanged="SearchBox_TextChanged"
+            KeyDown="SearchBox_KeyDown" />
+
+        <!-- 标签 chips：横向滚动，不换行，避免标签一多把弹窗撑高。 -->
+        <ScrollViewer
+            x:Name="TagScroll"
+            Grid.Row="1"
+            HorizontalScrollBarVisibility="Auto"
+            HorizontalScrollMode="Enabled"
+            VerticalScrollBarVisibility="Disabled"
+            VerticalScrollMode="Disabled">
+            <StackPanel
+                x:Name="TagPanel"
+                Orientation="Horizontal"
+                Spacing="6" />
+        </ScrollViewer>
+
+        <Grid Grid.Row="2">
+            <ListView
+                x:Name="RowList"
+                MinHeight="220"
+                MaxHeight="380"
+                DoubleTapped="RowList_DoubleTapped"
+                IsItemClickEnabled="True"
+                ItemClick="RowList_ItemClick"
+                SelectionMode="None" />
+            <TextBlock
+                x:Name="EmptyText"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Style="{StaticResource SubtleTextStyle}"
+                TextWrapping="Wrap"
+                Visibility="Collapsed" />
+        </Grid>
+
+        <Grid Grid.Row="3" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock
+                x:Name="CountText"
+                VerticalAlignment="Center"
+                Style="{StaticResource SubtleTextStyle}" />
+
+            <TextBlock
+                x:Name="SelectedText"
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                Style="{StaticResource SubtleTextStyle}" />
+
+            <Button
+                x:Name="ClearButton"
+                Grid.Column="2"
+                Content="清除"
+                Click="ClearButton_Click"
+                Visibility="Collapsed" />
+        </Grid>
+    </Grid>
+</UserControl>

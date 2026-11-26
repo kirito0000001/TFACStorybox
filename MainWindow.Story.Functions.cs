@@ -885,10 +885,18 @@ namespace GalExcleTools
             }
 
             var currentIndex = ParseInt(_storyRows[_currentStoryRowIndex].Get(fieldName));
+            // 标签与差分组只在开弹窗时算一次（本句检查器每切一句都会重建候选，不能每句读元数据）。
+            var pickerChoices = EnrichStoryAssetChoicesForPicker(fieldName, choices);
+            var availableTags = GetStoryAssetTagUsages(fieldName);
             // 诊断用：这条日志在、下一条不在 = 弹窗打开后没返回；两条都没有 = 点击根本没进来
             //（命令还挂着 / 按钮被别的东西拦住）。两种问题的修法完全不同，先分清楚。
-            AppendLog(LogKind.Info, $"[弹窗] {title}：开始（{choices.Count} 项，当前号 {currentIndex}）");
-            var selectedChoice = await _storyDialogService.SelectAssetChoiceAsync(title, choices, currentIndex, actionRow);
+            AppendLog(LogKind.Info, $"[弹窗] {title}：开始（{pickerChoices.Count} 项，当前号 {currentIndex}）");
+            var selectedChoice = await _storyDialogService.SelectAssetChoiceAsync(
+                title,
+                pickerChoices,
+                currentIndex,
+                actionRow,
+                availableTags);
             AppendLog(
                 LogKind.Info,
                 selectedChoice is null
