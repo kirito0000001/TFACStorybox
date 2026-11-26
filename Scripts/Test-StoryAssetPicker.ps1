@@ -35,8 +35,11 @@ foreach ($name in @('SearchBox', 'TagPanel', 'RowList', 'CountText', 'EmptyText'
 if ($picker -notmatch 'public sealed partial class AssetPicker : UserControl') {
     Add-Issue 'AssetPicker 必须是独立的 UserControl（弹窗形态收在控件里）。'
 }
-if ($pickerXaml -notmatch 'SelectionMode="None"' -or $pickerXaml -notmatch 'IsItemClickEnabled="True"') {
-    Add-Issue '素材列表必须手动管选中（SelectionMode=None + ItemClick），否则组头会被当成可选项。'
+if ($pickerXaml -notmatch 'SelectionMode="None"') {
+    Add-Issue '素材列表必须手动管选中（SelectionMode=None），否则组头会被当成可选项。'
+}
+if ($picker -notmatch 'AttachRowTap' -or $picker -notmatch 'UIElement\.TappedEvent') {
+    Add-Issue '行点击必须挂在行自己身上（Tapped），不能依赖 ListView.ItemClick。'
 }
 if ($picker -notmatch 'RowList\.Items\.Clear\(\)') {
     Add-Issue '筛选必须只增删现有行，不能重建整个列表控件。'

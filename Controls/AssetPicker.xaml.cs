@@ -276,6 +276,7 @@ public sealed partial class AssetPicker : UserControl
             SelectedMark = selectedMark
         };
         container.Tag = row;
+        AttachRowTap(container, row);
         return row;
     }
 
@@ -334,7 +335,35 @@ public sealed partial class AssetPicker : UserControl
         container.Tag = row;
 
         AttachHover(container, item);
+        AttachRowTap(container, row);
         return row;
+    }
+
+    /// <summary>
+    /// 行自己的点击入口。
+    ///
+    /// 【为什么不用 ListView.ItemClick】这条链路在弹窗里没生效（SelectionMode=None +
+    /// 直接塞 ListViewItem 的组合），表现就是"点素材没反应"。Tapped 是更底层的路由事件，
+    /// 挂在每一行自己身上，不依赖 ListView 那层中转；handledEventsToo 保证即使
+    /// ListViewItem 自己处理了点击也能收到。
+    /// </summary>
+    private void AttachRowTap(ListViewItem container, AssetPickerRow row)
+    {
+        container.AddHandler(
+            UIElement.TappedEvent,
+            new TappedEventHandler((_, _) =>
+            {
+                // 组头只负责展开 / 收起，不能被当成素材选中。
+                if (row.Kind == AssetPickerRowKind.GroupHeader)
+                {
+                    // 切换会重铺 Items，别在 Tapped 的路由中途改集合。
+                    DispatcherQueue.TryEnqueue(() => ToggleGroup(row.GroupKey));
+                    return;
+                }
+
+                SelectRow(row, scroll: false);
+            }),
+            handledEventsToo: true);
     }
 
     // ---------------- 标签 chips ----------------
@@ -714,23 +743,6 @@ public sealed partial class AssetPicker : UserControl
             MoveSelection(1);
             RowList.Focus(FocusState.Programmatic);
         }
-    }
-
-    private void RowList_ItemClick(object sender, ItemClickEventArgs e)
-    {
-        if (e.ClickedItem is not ListViewItem { Tag: AssetPickerRow row })
-        {
-            return;
-        }
-
-        // 组头只负责展开 / 收起，不能被当成素材选中。
-        if (row.Kind == AssetPickerRowKind.GroupHeader)
-        {
-            ToggleGroup(row.GroupKey);
-            return;
-        }
-
-        SelectRow(row, scroll: false);
     }
 
     private void RowList_KeyDown(object sender, KeyRoutedEventArgs e)

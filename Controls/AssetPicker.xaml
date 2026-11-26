@@ -39,8 +39,6 @@
                 MinHeight="220"
                 MaxHeight="380"
                 DoubleTapped="RowList_DoubleTapped"
-                IsItemClickEnabled="True"
-                ItemClick="RowList_ItemClick"
                 SelectionMode="None" />
             <TextBlock
                 x:Name="EmptyText"
