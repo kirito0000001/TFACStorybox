@@ -80,6 +80,7 @@ namespace GalExcleTools
             // 拿它写指纹，下次打开章节会报"记录里那张素材已不在列表里"，而且按记录也修不回来
             //（2026-11-24 发现）。重命名按位置落成 BG{新位置}，所以最终列表的下标就是新位置。
             var finalOrderedPaths = ImageSetService.GetFilePaths(GetBackgroundFolderPath(_currentAssetLibrary));
+            MigrateAssetTagPaths(beforeOrderedPaths, finalOrderedPaths, orderedPaths);
             var newLabels = finalOrderedPaths
                 .Select((path, index) => (index, Name: Path.GetFileNameWithoutExtension(path)))
                 .ToDictionary(item => item.index, item => item.Name);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -19,11 +20,20 @@ namespace GalExcleTools.Controls;
 /// </summary>
 public sealed partial class AssetBrowser : UserControl
 {
+    private List<object> _allCards = [];
+    private Func<object, bool>? _cardFilter;
+
     public AssetBrowser()
     {
         InitializeComponent();
 
     }
+
+    /// <summary>当前分类的全部卡片（未筛选），筛选只改 GridView.Items，不销毁卡片。</summary>
+    public int TotalCardCount => _allCards.Count;
+
+    /// <summary>当前筛选后仍显示的卡片数。</summary>
+    public int VisibleCardCount => CardGrid.Items.Count;
 
     /// <summary>
     /// 详情宿主：路径栏下方那一片，和卡片区重叠。
@@ -45,12 +55,43 @@ public sealed partial class AssetBrowser : UserControl
     /// </summary>
     public void SetCards(IEnumerable<object> cards, bool preserveScroll = true)
     {
+        _allCards = cards.ToList();
+        ApplyCardFilter(preserveScroll);
+    }
+
+    /// <summary>
+    /// 设置卡片筛选器。筛选只增删 **CardGrid.Items** 里的现有卡片对象，
+    /// 不重新造卡、不换 ItemsSource —— 输入时列表不会闪，缩略图也不会重新解码。
+    /// 传 null = 清除筛选。
+    /// </summary>
+    public void SetCardFilter(Func<object, bool>? filter, bool preserveScroll = true)
+    {
+        _cardFilter = filter;
+        ApplyCardFilter(preserveScroll);
+    }
+
+    public void ClearCardFilter(bool preserveScroll = true)
+    {
+        SetCardFilter(null, preserveScroll);
+    }
+
+    private void ApplyCardFilter(bool preserveScroll)
+    {
         var offset = preserveScroll ? GetVerticalScrollOffset() : 0;
+        var selected = CardGrid.SelectedItem;
 
         CardGrid.Items.Clear();
-        foreach (var card in cards)
+        foreach (var card in _allCards)
         {
-            CardGrid.Items.Add(card);
+            if (_cardFilter is null || _cardFilter(card))
+            {
+                CardGrid.Items.Add(card);
+            }
+        }
+
+        if (selected is not null && CardGrid.Items.Contains(selected))
+        {
+            CardGrid.SelectedItem = selected;
         }
 
         if (offset > 0)

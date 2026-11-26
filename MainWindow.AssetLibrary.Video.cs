@@ -51,6 +51,7 @@ public sealed partial class MainWindow
         StopAssetLibraryBgmPlayback();
         _audioLevelProfile = ProfileFor(AudioAssetKind.Music);
         VideoDetailTitleText.Text = Path.GetFileNameWithoutExtension(videoPath);
+        RefreshAssetTagStrip(VideoTagStrip, videoPath);
 
         var file = await StorageFile.GetFileFromPathAsync(videoPath);
         // 自己持有 MediaPlayer 再 SetMediaPlayer：MediaPlayerElement 自动创建的那个
@@ -447,9 +448,16 @@ public sealed partial class MainWindow
         var cardHeight = Math.Round(cardWidth * 9 / 16);
         var titleFontSize = cardWidth < 300 ? 13 : 14;
 
+        var groups = IsVariantsExpanded("videos")
+            ? orderedPaths.Select(path => AssetVariantGroup.Single(path)).ToList()
+            : AssetVariantGroupingService.BuildGroups(
+                orderedPaths,
+                path => VideoAssetService.ParseFileName(path).Remark);
+
         var cards = new List<object>();
-        foreach (var path in orderedPaths)
+        foreach (var group in groups)
         {
+            var path = group.CoverPath;
             var preview = new Image
             {
                 Stretch = Stretch.UniformToFill,
@@ -459,6 +467,12 @@ public sealed partial class MainWindow
             _ = LoadVideoPosterAsync(path, preview);
 
             var (title, subtitle) = VideoAssetService.BuildCardText(path);
+            if (group.IsVariantGroup)
+            {
+                title = group.Key;
+                subtitle = $"{group.Paths.Count} 个版本";
+            }
+
             var titleStack = new StackPanel
             {
                 Spacing = 0,
@@ -478,27 +492,39 @@ public sealed partial class MainWindow
                 Child = titleStack
             });
 
-            var card = CardShell.CreateBackgroundCard(cardWidth, cardHeight, path, content);
-            card.Click += async (_, _) =>
+            var card = CardShell.CreateBackgroundCard(cardWidth, cardHeight, group, content);
+            if (IsVariantsExpanded("videos"))
             {
-                if (await TryCompleteMoveBackgroundImageAsync(path))
+                card.Click += async (_, _) =>
                 {
-                    return;
-                }
+                    if (await TryCompleteMoveBackgroundImageAsync(path))
+                    {
+                        return;
+                    }
 
-                PlaySelectionSound();
-                await ShowVideoDetailPageAsync(path);
-            };
-            card.PointerMoved += Card_PointerMoved;
-            card.ContextRequested += Card_ContextRequested;
-            card.RightTapped += Card_RightTapped;
-            card.ContextFlyout = GridViewItemFactory.CreateMenu(
-                GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameVideoAsync(path)),
-                GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(path, card)),
-                GridViewItemFactory.CreateMenuItem("规整格式", async (_, _) => await NormalizeVideoFormatAsync(path)),
-                GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceVideoAsync(path)),
-                GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteVideoAsync(path)));
-            Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(card, Path.GetFileNameWithoutExtension(path));
+                    PlaySelectionSound();
+                    await ShowVideoDetailPageAsync(path);
+                };
+                card.PointerMoved += Card_PointerMoved;
+                card.ContextRequested += Card_ContextRequested;
+                card.RightTapped += Card_RightTapped;
+                card.ContextFlyout = GridViewItemFactory.CreateMenu(
+                    GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameVideoAsync(path)),
+                    GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(path, card)),
+                    GridViewItemFactory.CreateMenuItem("规整格式", async (_, _) => await NormalizeVideoFormatAsync(path)),
+                    GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceVideoAsync(path)),
+                    GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteVideoAsync(path)));
+                Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(card, Path.GetFileNameWithoutExtension(path));
+            }
+            else
+            {
+                AttachVariantCardInteractions(
+                    card,
+                    group,
+                    coverPath => _ = ShowVideoDetailPageAsync(coverPath),
+                    "videos");
+            }
+
             cards.Add(card);
         }
 
@@ -848,6 +874,7 @@ public sealed partial class MainWindow
             return null;
         }
 
+        MigrateAssetTagPath(videoPath, updatedPath);
         RenameVideoAudioTrack(folderPath, videoPath, updatedPath);
         RenameFileIfExists(GetVideoOriginalPath(videoPath), GetVideoOriginalPath(updatedPath));
         RenameFileIfExists(
@@ -1083,8 +1110,13 @@ public sealed partial class MainWindow
         }
 
         var folderPath = GetVideoFolderPath(_currentAssetLibrary);
+        var beforePaths = VideoAssetService.GetFilePaths(folderPath);
+        var remainingPaths = beforePaths
+            .Where(path => !PathsEqual(path, videoPath))
+            .ToList();
         var audioPath = VideoAssetService.GetAudioPath(folderPath, videoPath);
         new VideoAssetService().DeleteAndNormalize(folderPath, videoPath);
+        MigrateAssetTagPaths(remainingPaths, VideoAssetService.GetFilePaths(folderPath));
         TryDeleteFile(audioPath);
         DeleteVideoOriginal(videoPath);
         var audioOriginal = GetVideoAudioOriginalPath(audioPath);
@@ -1560,6 +1592,7 @@ public sealed partial class MainWindow
         }
 
         var tempDir = Path.Combine(Path.GetTempPath(), "GalExcleTools", "VideoNormalize", Guid.NewGuid().ToString("N"));
+        var tagSourcePath = videoPath;
         SetVoiceBusyOverlay(true, "正在规整视频…");
         try
         {
@@ -1626,6 +1659,11 @@ public sealed partial class MainWindow
                 await StripVideoAudioAsync(videoPath);
             }
 
+            if (!PathsEqual(tagSourcePath, videoPath))
+            {
+                MigrateAssetTagPath(tagSourcePath, videoPath);
+            }
+
             TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
             RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
             RequestDelayedRefresh();
@@ -1666,6 +1704,7 @@ public sealed partial class MainWindow
         var beforePaths = VideoAssetService.GetFilePaths(folderPath);
         new VideoAssetService().NormalizeFiles(folderPath, orderedPaths);
         var afterPaths = VideoAssetService.GetFilePaths(folderPath);
+        MigrateAssetTagPaths(beforePaths, afterPaths, orderedPaths);
 
         // 音轨跟着视频改名；整批换名要两段式搬，避免 A→B、B→C 这种链式覆盖。
         RenameVideoAudioTracks(folderPath, beforePaths, afterPaths);

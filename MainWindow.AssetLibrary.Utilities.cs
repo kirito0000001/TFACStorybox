@@ -214,7 +214,7 @@ namespace GalExcleTools
         ///
         /// 2026-11-26：默认把备注里同一组名的差分折叠成一张卡
         /// （<c>街道-白天 / 街道-晚上</c> → 「街道」+ 右下角「2 张」）。
-        /// 设置里打开「展开所有背景」后，这里退回**逐文件**铺卡，右键与翻页全部走旧路径。
+        /// 设置里打开「展开所有差分」后，这里退回**逐文件**铺卡，右键与翻页全部走旧路径。
         /// </summary>
         private List<object> BuildBackgroundImageCards(Controls.AssetBrowser browser, IReadOnlyList<string> orderedPaths)
         {
@@ -223,9 +223,11 @@ namespace GalExcleTools
             // 卡变窄后 16 号字会吃掉太多画面，跟着缩一档（230 是 5 列在 1080p 上的典型宽度）。
             var titleFontSize = cardWidth < 230 ? 13 : 14;
 
-            var groups = _isBackgroundVariantsExpanded
-                ? orderedPaths.Select(path => BackgroundVariantGroup.Single(path)).ToList()
-                : BackgroundVariantGroupingService.BuildGroups(orderedPaths);
+            var groups = IsVariantsExpanded("backgrounds")
+                ? orderedPaths.Select(path => AssetVariantGroup.Single(path)).ToList()
+                : AssetVariantGroupingService.BuildGroups(
+                    orderedPaths,
+                    path => ImageSetService.ParseFileName(path, ImageSetPrefix.Background).Remark);
 
             var cards = new List<object>();
             foreach (var group in groups)
@@ -245,15 +247,19 @@ namespace GalExcleTools
 
                 // 卡片 Tag 放整个组：关闭查看器时用任意组员路径都能滚回这张卡。
                 var card = CardShell.CreateBackgroundCard(cardWidth, cardHeight, group, content);
-                if (_isBackgroundVariantsExpanded)
+                if (IsVariantsExpanded("backgrounds"))
                 {
                     // 展开模式 = 单张素材：右键四项、移动、查看器全库翻页都保持旧行为。
                     AttachImageSetCardInteractions(card, path);
                 }
                 else
                 {
-                    // 折叠模式是“组入口”，不是单张资产：右键只给查看差分 / 展开所有背景。
-                    AttachBackgroundVariantCardInteractions(card, group);
+                    // 折叠模式是“组入口”，不是单张资产：右键只给查看差分 / 展开所有差分。
+                    AttachVariantCardInteractions(
+                        card,
+                        group,
+                        ShowBackgroundImageViewerPage,
+                        "backgrounds");
                 }
 
                 // 卡片先铺出来，缩略图在后台回填（全局闸门限并发，不会一次把 CPU/IO 占满）。
@@ -268,7 +274,7 @@ namespace GalExcleTools
         /// 背景图卡片底部的标题带。差分组合在右下角多一个「N 张」角标；
         /// 普通单张不截断备注，也不加角标。
         /// </summary>
-        private static Border CreateBackgroundCardTitleBand(BackgroundVariantGroup group, double titleFontSize)
+        private static Border CreateBackgroundCardTitleBand(AssetVariantGroup group, double titleFontSize)
         {
             var band = new Border
             {
@@ -322,32 +328,36 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 折叠模式的卡片交互：点开 = 打开组内第一张；右键只有「查看差分」和「展开所有背景」。
-        /// 这里**不挂移动/替换/删除** —— 组卡代表多张图，套单张语义会分不清删的是哪张。
-        /// 要逐张编辑，打开「展开所有背景」后走原来的卡片右键。
+        /// 折叠模式的卡片交互：点开 = 打开组内第一张；右键只有「查看差分」和「展开所有差分」。
+        /// 这里**不挂移动/替换/删除** —— 组卡代表多张素材，套单张语义会分不清操作的是哪张。
+        /// 要逐张编辑，展开该分类后走原来的卡片右键。
         /// </summary>
-        private void AttachBackgroundVariantCardInteractions(Button card, BackgroundVariantGroup group)
+        private void AttachVariantCardInteractions(
+            Button card,
+            AssetVariantGroup group,
+            Action<string> openCover,
+            string categoryKey)
         {
             card.Click += (_, _) =>
             {
                 PlaySelectionSound();
-                ShowBackgroundImageViewerPage(group.CoverPath);
+                openCover(group.CoverPath);
             };
 
             card.ContextFlyout = GridViewItemFactory.CreateMenu(
                 GridViewItemFactory.CreateMenuItem(
                     group.IsVariantGroup ? "查看差分" : "查看",
-                    (_, _) => ShowBackgroundImageViewerPage(group.CoverPath)),
+                    (_, _) => openCover(group.CoverPath)),
                 GridViewItemFactory.CreateMenuItem(
-                    "展开所有背景",
-                    (_, _) => SetBackgroundVariantsExpanded(true, group.CoverPath)));
+                    "展开所有差分",
+                    (_, _) => SetVariantsExpanded(categoryKey, true, group.CoverPath)));
 
             Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(
                 card,
-                BuildBackgroundVariantCardToolTip(group));
+                BuildVariantCardToolTip(group));
         }
 
-        private static string BuildBackgroundVariantCardToolTip(BackgroundVariantGroup group)
+        private static string BuildVariantCardToolTip(AssetVariantGroup group)
         {
             if (!group.IsVariantGroup)
             {
@@ -364,18 +374,70 @@ namespace GalExcleTools
         /// </summary>
         private List<object> BuildPropImageCards(IReadOnlyList<string> orderedPaths)
         {
+            var groups = IsVariantsExpanded("props")
+                ? orderedPaths.Select(path => AssetVariantGroup.Single(path)).ToList()
+                : AssetVariantGroupingService.BuildGroups(
+                    orderedPaths,
+                    path => ImageSetService.ParseFileName(path, ImageSetPrefix.Prop).Remark);
+
             var cards = new List<object>();
-            foreach (var path in orderedPaths)
+            foreach (var group in groups)
             {
-                var card = CardShell.CreateImageCard(
-                    path,
-                    AssetCardContentFactory.CreateImageAssetCardContent(
-                        path,
-                        thumbnailWidth: 148,
-                        thumbnailHeight: 148,
-                        decodePixelWidth: ImageSetThumbnailDecodePixelWidth));
-                AttachImageSetCardInteractions(card, path);
-                cards.Add(card);
+                if (!group.IsVariantGroup)
+                {
+                    var singleCard = CardShell.CreateImageCard(
+                        group.CoverPath,
+                        AssetCardContentFactory.CreateImageAssetCardContent(
+                            group.CoverPath,
+                            thumbnailWidth: 148,
+                            thumbnailHeight: 148,
+                            decodePixelWidth: ImageSetThumbnailDecodePixelWidth));
+                    if (IsVariantsExpanded("props"))
+                    {
+                        AttachImageSetCardInteractions(singleCard, group.CoverPath);
+                    }
+                    else
+                    {
+                        AttachVariantCardInteractions(
+                            singleCard,
+                            group,
+                            ShowBackgroundImageViewerPage,
+                            "props");
+                    }
+
+                    cards.Add(singleCard);
+                    continue;
+                }
+
+                var preview = new Image
+                {
+                    Width = 140,
+                    Height = 140,
+                    Stretch = Stretch.UniformToFill
+                };
+                _ = ThumbnailFactory.LoadThumbnailFromFileAsync(
+                    preview,
+                    group.CoverPath,
+                    ImageSetThumbnailDecodePixelWidth);
+                var content = new StackPanel
+                {
+                    Spacing = 4,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Children =
+                    {
+                        preview,
+                        CardShell.CreateTitle(group.Key, null, 14),
+                        CardShell.CreateSubtitle($"{group.Paths.Count} 个版本")
+                    }
+                };
+                var groupCard = CardShell.CreateImageCard(group, content);
+                AttachVariantCardInteractions(
+                    groupCard,
+                    group,
+                    ShowBackgroundImageViewerPage,
+                    "props");
+                cards.Add(groupCard);
             }
 
             return cards;

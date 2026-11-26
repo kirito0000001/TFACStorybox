@@ -1,39 +1,38 @@
 using System;
 using System.Collections.Generic;
-using GalExcleTools;
 
 namespace GalExcleTools.Services;
 
 /// <summary>
-/// 背景图的一个**显示分组**：同组一张卡，组内差分在查看器里前后翻。
+/// 一个素材的**显示分组**：同组一张卡，组内差分在详情/查看器里前后翻。
 ///
 /// 它不是磁盘结构，也不进任何索引 —— 每次铺卡片时按当前文件名现算。
 /// 这样改名、导入、删除之后，分组会自动跟着变，不需要迁移旧素材库。
 /// </summary>
 /// <param name="Key">组名（备注里第一个分隔符之前的部分）；单张时为空串。</param>
-/// <param name="Paths">组内图片，顺序就是背景图自己的 BG 编号顺序。</param>
+/// <param name="Paths">组内文件，顺序就是该分类的编号顺序。</param>
 /// <param name="IsVariantGroup">true = 至少两张的差分组合；false = 普通单张。</param>
-internal sealed record BackgroundVariantGroup(
+internal sealed record AssetVariantGroup(
     string Key,
     IReadOnlyList<string> Paths,
     bool IsVariantGroup)
 {
     public string CoverPath => Paths[0];
 
-    public static BackgroundVariantGroup Single(string path) => new(string.Empty, [path], false);
+    public static AssetVariantGroup Single(string path) => new(string.Empty, [path], false);
 }
 
 /// <summary>
-/// 背景图折叠分组的**唯一规则**。
+/// 文件名差分的**唯一规则**（背景图 2026-11-26 已先做，现泛化到除立绘外的文件分类）。
 ///
-/// 用户 2026-11-26 定：备注里用 <c>-</c> 分隔「组名 / 差分名」——
+/// 备注里用 <c>-</c> 分隔「组名 / 差分名」——
 /// <c>街道-白天</c>、<c>街道-晚上</c> 自动并成「街道」组；
 /// 把 <c>街道-晚上</c> 改成 <c>街边</c> 后，它自然退出「街道」组。
 ///
 /// ⚠️ **不要**改成图像相似度或“白天/晚上”词典：那样改名不能控制分组，
 /// 误判也没法解释。分组只看名字，规则一眼能看懂。
 /// </summary>
-internal static class BackgroundVariantGroupingService
+internal static class AssetVariantGroupingService
 {
     /// <summary>组名与差分名之间的分隔符。半角、全角都认，破折号不认（容易误拆普通标题）。</summary>
     public static bool TrySplitRemark(string? remark, out string groupKey, out string variantName)
@@ -66,17 +65,19 @@ internal static class BackgroundVariantGroupingService
     }
 
     /// <summary>
-    /// 按文件名顺序生成卡片条目；组卡落在组内第一张的位置。
-    /// 组员不要求编号相邻 —— 只要备注组名相同就并在一起。
+    /// 按传入顺序生成卡片条目；组卡落在组内第一张的位置。组员不要求编号相邻。
+    /// <paramref name="remarkSelector"/> 由各分类提供（背景/道具取图集备注，音频/视频取各自解析）。
     /// </summary>
-    public static List<BackgroundVariantGroup> BuildGroups(IReadOnlyList<string> orderedPaths)
+    public static List<AssetVariantGroup> BuildGroups(
+        IReadOnlyList<string> orderedPaths,
+        Func<string, string> remarkSelector)
     {
         var atoms = new List<GroupAtom>();
         var atomsByKey = new Dictionary<string, GroupAtom>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var path in orderedPaths)
         {
-            var remark = ImageSetService.ParseFileName(path, ImageSetPrefix.Background).Remark;
+            var remark = remarkSelector(path);
             if (!TrySplitRemark(remark, out var groupKey, out _))
             {
                 atoms.Add(new GroupAtom(null, path));
@@ -94,13 +95,13 @@ internal static class BackgroundVariantGroupingService
             atoms.Add(atom);
         }
 
-        var groups = new List<BackgroundVariantGroup>(atoms.Count);
+        var groups = new List<AssetVariantGroup>(atoms.Count);
         foreach (var atom in atoms)
         {
             // 只有一张时退回普通卡：不截断备注、不加角标。
             groups.Add(atom.Key is not null && atom.Paths.Count >= 2
-                ? new BackgroundVariantGroup(atom.Key, atom.Paths, true)
-                : BackgroundVariantGroup.Single(atom.Paths[0]));
+                ? new AssetVariantGroup(atom.Key, atom.Paths, true)
+                : AssetVariantGroup.Single(atom.Paths[0]));
         }
 
         return groups;

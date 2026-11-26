@@ -147,6 +147,9 @@ namespace GalExcleTools
                     var normalizeOrder = ImageSetService.GetNormalizeSourcePaths(backgroundFolderPath);
                     var normalizeRemap = BuildPositionalAssetIndexRemap(beforeOrderedPaths, normalizeOrder);
                     await NormalizeBackgroundImagesAsync(backgroundFolderPath);
+                    MigrateAssetTagPaths(
+                        beforeOrderedPaths,
+                        ImageSetService.GetFilePaths(backgroundFolderPath));
                     if (normalizeRemap.Count > 0)
                     {
                         LogAssetIndexRemapEvidence("背景图（打开素材库时的自动规范化）", beforeOrderedPaths, normalizeOrder);
@@ -268,9 +271,9 @@ namespace GalExcleTools
                 return;
             }
 
-            // 设置面板跟着当前位置走：第一层显示小预览，背景图网格只显示“展开所有背景”。
+            // 设置面板跟着当前位置走：第一层显示小预览，可折叠分类的网格只显示“展开所有差分”。
             UpdateAssetLibrarySettingsSectionsForCurrentLocation();
-            SyncBackgroundVariantToggle();
+            SyncVariantToggle();
 
             var assetLibrary = _currentAssetLibrary;
             AssetLibraryDiskUsageText.Text = "当前占用：统计中…";

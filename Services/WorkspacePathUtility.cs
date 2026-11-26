@@ -23,6 +23,7 @@ internal static class WorkspacePathUtility
     private const string SoundEffectFolderName = "特殊音效";
     private const string FunctionFolderName = "函数";
     private const string FunctionIndexFileName = "functions.json";
+    private const string AssetMetadataFileName = "asset-metadata.json";
     private const string CharacterFilterFolderName = "角色滤镜";
     private const string CharacterFilterIndexFileName = "vfx-filters.json";
     private const string VideoFolderName = "视频";
@@ -116,6 +117,15 @@ internal static class WorkspacePathUtility
     public static string GetFunctionIndexPath(AssetLibraryInfo assetLibrary)
     {
         return Path.Combine(GetFunctionFolderPath(assetLibrary), FunctionIndexFileName);
+    }
+
+    /// <summary>
+    /// 素材库的扁平标签元数据。放在 Tools 下：不会被素材枚举当成素材，
+    /// 又跟着素材库目录走，导出/备份时自然带上。
+    /// </summary>
+    public static string GetAssetMetadataPath(AssetLibraryInfo assetLibrary)
+    {
+        return Path.Combine(assetLibrary.Path, ToolsFolderName, AssetMetadataFileName);
     }
 
     public static string GetCharacterFilterFolderPath(AssetLibraryInfo assetLibrary)

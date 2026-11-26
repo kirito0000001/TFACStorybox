@@ -95,6 +95,7 @@ namespace GalExcleTools
             _playingAudioKind = kind;
             BgmDetailTitleText.Text = Path.GetFileNameWithoutExtension(path);
             BgmDetailPathText.Text = path;
+            RefreshAssetTagStrip(BgmTagStrip, path);
 
             await ReloadBgmPlayerSourceAsync(path);
             AttachBgmMediaHandlers();
@@ -133,10 +134,39 @@ namespace GalExcleTools
                 return;
             }
 
-            var paths = AudioAssetService.GetFilePaths(GetAudioFolderPath(_currentAssetLibrary, _playingAudioKind));
+            var paths = GetAudioNavigationPaths(_playingAudioKind);
             var index = paths.FindIndex(path => PathsEqual(path, _playingMusicPath));
             BgmPreviousButton.IsEnabled = index > 0;
             BgmNextButton.IsEnabled = index >= 0 && index < paths.Count - 1;
+        }
+
+        /// <summary>
+        /// 音频详情的上一首/下一首范围：折叠时按卡片顺序展开组员（组内连续），
+        /// 展开时按整个目录。和背景图查看器同一套语义。
+        /// </summary>
+        private IReadOnlyList<string> GetAudioNavigationPaths(AudioAssetKind kind)
+        {
+            if (_currentAssetLibrary is null)
+            {
+                return [];
+            }
+
+            var paths = AudioAssetService.GetFilePaths(GetAudioFolderPath(_currentAssetLibrary, kind));
+            var categoryKey = kind switch
+            {
+                AudioAssetKind.Music => "music",
+                AudioAssetKind.Ambient => "ambient",
+                _ => "soundeffects"
+            };
+            if (IsVariantsExpanded(categoryKey))
+            {
+                return paths;
+            }
+
+            var groups = AssetVariantGroupingService.BuildGroups(
+                paths,
+                path => AudioAssetService.ParseFileName(kind, path).Remark);
+            return groups.SelectMany(group => group.Paths).ToList();
         }
 
         /// <summary>播放状态变了（播放 / 暂停 / 自然结束）就同步按钮文案，不再只靠点击时改。</summary>
@@ -1286,6 +1316,7 @@ namespace GalExcleTools
             RenameBgmOriginal(kind, oldPath, newPath);
             if (_currentAssetLibrary is not null)
             {
+                MigrateAssetTagPath(oldPath, newPath);
                 new BgmLoudnessCacheService().RenameEntries(
                     _currentAssetLibrary.Path,
                     AudioAssetService.GetDisplayName(kind),
@@ -1310,8 +1341,10 @@ namespace GalExcleTools
         private void MigrateAudioMetadataForOrder(
             AudioAssetKind kind,
             IReadOnlyList<string> beforePaths,
-            IReadOnlyList<string> afterPaths)
+            IReadOnlyList<string> afterPaths,
+            IReadOnlyList<string> orderedPaths)
         {
+            MigrateAssetTagPaths(beforePaths, afterPaths, orderedPaths);
             var renames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var backupPairs = new List<(string OldPath, string NewPath)>();
             var count = Math.Min(beforePaths.Count, afterPaths.Count);

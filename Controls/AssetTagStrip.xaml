@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="GalExcleTools.Controls.AssetTagStrip"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid ColumnSpacing="8">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+
+        <TextBlock
+            x:Name="TagsText"
+            VerticalAlignment="Center"
+            TextWrapping="Wrap" />
+
+        <Button
+            x:Name="EditButton"
+            Grid.Column="1"
+            Content="编辑"
+            Click="EditButton_Click"
+            ToolTipService.ToolTip="编辑这个素材的标签" />
+    </Grid>
+</UserControl>

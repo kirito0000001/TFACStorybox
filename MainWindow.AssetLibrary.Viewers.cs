@@ -53,6 +53,8 @@ namespace GalExcleTools
             _viewingCharacterLayer = null;
             _isViewingCharacterComposite = false;
             BackgroundImageViewerTabTitleText.Text = Path.GetFileNameWithoutExtension(imagePath);
+            BackgroundImageViewerTagCard.Visibility = Visibility.Visible;
+            RefreshAssetTagStrip(BackgroundImageViewerTagStrip, imagePath);
             SetBackgroundImageViewerEditingEnabled(true);
             ResetBackgroundImageViewerTransform();
             ClearBackgroundImageViewerLayerImages();
@@ -105,6 +107,7 @@ namespace GalExcleTools
             _viewingBackgroundImagePath = null;
             _viewingCharacterLayer = new CharacterLayerViewerState(layerKind, layerPath);
             _isViewingCharacterComposite = false;
+            BackgroundImageViewerTagCard.Visibility = Visibility.Collapsed;
             SetSelectedCharacterLayerPath(layerKind, layerPath);
             UpdateCharacterLayerViewerTitle(layerKind, layerPath);
             SetBackgroundImageViewerEditingEnabled(true);
@@ -138,6 +141,7 @@ namespace GalExcleTools
             _viewingBackgroundImagePath = null;
             _viewingCharacterLayer = null;
             _isViewingCharacterComposite = true;
+            BackgroundImageViewerTagCard.Visibility = Visibility.Collapsed;
             BackgroundImageViewerTabTitleText.Text = $"{_currentCharacter.Name} / 分层预览";
             SetBackgroundImageViewerEditingEnabled(false);
             ResetBackgroundImageViewerTransform();
@@ -327,7 +331,7 @@ namespace GalExcleTools
             return tag switch
             {
                 string itemPath => PathsEqual(itemPath, path),
-                BackgroundVariantGroup group => group.Paths.Any(itemPath => PathsEqual(itemPath, path)),
+                AssetVariantGroup group => group.Paths.Any(itemPath => PathsEqual(itemPath, path)),
                 _ => false
             };
         }
@@ -484,7 +488,8 @@ namespace GalExcleTools
             if (_viewingBackgroundImagePath is { } imagePath)
             {
                 var imagePaths = ImageSetService.GetFilePaths(GetImageSetFolderOf(imagePath));
-                if (_isBackgroundVariantsExpanded || !IsViewingBackgroundImageFromBackgroundCategory())
+                var variantCategoryKey = GetImageSetVariantCategoryKey(imagePath);
+                if (variantCategoryKey is null || IsVariantsExpanded(variantCategoryKey))
                 {
                     return (
                         imagePaths,
@@ -492,7 +497,12 @@ namespace GalExcleTools
                         null);
                 }
 
-                var groups = BackgroundVariantGroupingService.BuildGroups(imagePaths);
+                var prefix = string.Equals(variantCategoryKey, "backgrounds", StringComparison.OrdinalIgnoreCase)
+                    ? ImageSetPrefix.Background
+                    : ImageSetPrefix.Prop;
+                var groups = AssetVariantGroupingService.BuildGroups(
+                    imagePaths,
+                    path => ImageSetService.ParseFileName(path, prefix).Remark);
                 var navigationPaths = groups.SelectMany(group => group.Paths).ToList();
                 var group = groups.FirstOrDefault(group =>
                     group.IsVariantGroup &&
@@ -674,6 +684,34 @@ namespace GalExcleTools
                 GetImageSetFolderOf(_viewingBackgroundImagePath),
                 GetBackgroundFolderPath(_currentAssetLibrary),
                 StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>查看器里的图属于哪个可折叠图集分类；立绘/其他返回 null。</summary>
+        private string? GetImageSetVariantCategoryKey(string imagePath)
+        {
+            if (_currentAssetLibrary is null)
+            {
+                return null;
+            }
+
+            var folderPath = GetImageSetFolderOf(imagePath);
+            if (string.Equals(
+                folderPath,
+                GetBackgroundFolderPath(_currentAssetLibrary),
+                StringComparison.OrdinalIgnoreCase))
+            {
+                return "backgrounds";
+            }
+
+            if (string.Equals(
+                folderPath,
+                GetPropImageFolderPath(_currentAssetLibrary),
+                StringComparison.OrdinalIgnoreCase))
+            {
+                return "props";
+            }
+
+            return null;
         }
 
         private Button CreateAssetReferenceButton(StoryAssetReference reference)
@@ -928,6 +966,7 @@ namespace GalExcleTools
 
             _viewingBackgroundImagePath = updatedPath;
             BackgroundImageViewerTabTitleText.Text = Path.GetFileNameWithoutExtension(updatedPath);
+            RefreshAssetTagStrip(BackgroundImageViewerTagStrip, updatedPath);
             await ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, updatedPath);
             // 改备注可能把这张图拆出组/并进别的组：底栏的组名与 1/N 必须立刻重算，
             // 否则会继续显示改名前的组，上一张/下一张也会按旧范围走。
@@ -989,7 +1028,7 @@ namespace GalExcleTools
                 return;
             }
 
-            var orderedPaths = AudioAssetService.GetFilePaths(GetAudioFolderPath(_currentAssetLibrary, _playingAudioKind));
+            var orderedPaths = GetAudioNavigationPaths(_playingAudioKind);
             var currentIndex = orderedPaths.FindIndex(path => PathsEqual(path, _playingMusicPath));
             if (currentIndex < 0)
             {

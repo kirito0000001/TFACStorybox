@@ -111,6 +111,7 @@ namespace GalExcleTools
             // 「记录里那张素材已不在列表里」（用户 2026-10-17 遇到的就是这个）。
             if (_currentAssetLibrary is not null && updatedPath is not null)
             {
+                MigrateAssetTagPath(imagePath, updatedPath);
                 var identityCount = _storyAssetIndexSyncService.RenameAssetIdentity(
                     _currentAssetLibrary,
                     "BGindex",
@@ -179,13 +180,13 @@ namespace GalExcleTools
             // 校验用的是**删除前**的张数：同步方法会拿它判"旧索引越界"，
             // 传删除后的张数会把旧列表末尾那张（旧索引 = 新张数）误判成越界、跳过迁移。
             var sourceAssetCount = 0;
+            var beforeOrderedPaths = ImageSetService.GetFilePaths(folderPath);
+            var remainingPaths = beforeOrderedPaths
+                .Where(path => !PathsEqual(path, imagePath))
+                .ToList();
             if (isBackground)
             {
-                var beforeOrderedPaths = ImageSetService.GetFilePaths(folderPath);
                 sourceAssetCount = beforeOrderedPaths.Count;
-                var remainingPaths = beforeOrderedPaths
-                    .Where(path => !PathsEqual(path, imagePath))
-                    .ToList();
                 indexRemap = BuildPositionalAssetIndexRemap(beforeOrderedPaths, remainingPaths);
                 oldLabels = BuildPositionalLabelMaps(beforeOrderedPaths, remainingPaths).OldLabels;
                 LogAssetIndexRemapEvidence("背景图（删除）", beforeOrderedPaths, remainingPaths);
@@ -201,9 +202,12 @@ namespace GalExcleTools
                 _isNormalizingBackgroundImages = false;
             }
 
+            var finalOrderedPaths = ImageSetService.GetFilePaths(folderPath);
+            // 已删文件不参与映射：它的标签条目按“丢失”保留，其他文件按剩余列表逐位搬。
+            MigrateAssetTagPaths(remainingPaths, finalOrderedPaths);
+
             if (isBackground && indexRemap.Count > 0)
             {
-                var finalOrderedPaths = ImageSetService.GetFilePaths(folderPath);
                 var newLabels = finalOrderedPaths
                     .Select((path, index) => (index, Name: Path.GetFileNameWithoutExtension(path)))
                     .ToDictionary(item => item.index, item => item.Name);
@@ -1003,9 +1007,10 @@ namespace GalExcleTools
                     Path.GetFileName(musicPath));
             }
 
+            var finalOrderedPaths = AudioAssetService.GetFilePaths(folderPath);
+            MigrateAssetTagPaths(remainingPaths, finalOrderedPaths);
             if (indexRemap.Count > 0)
             {
-                var finalOrderedPaths = AudioAssetService.GetFilePaths(folderPath);
                 var newLabels = finalOrderedPaths
                     .Select((path, index) => (index, Name: Path.GetFileNameWithoutExtension(path)))
                     .ToDictionary(item => item.index, item => item.Name);

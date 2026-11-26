@@ -1143,6 +1143,7 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
                         <controls:PathBar x:Name="AssetLibraryPathBar" Grid.Column="0" />
@@ -1157,8 +1158,53 @@
                             Visibility="Collapsed" />
 
                         <Button
-                            x:Name="AssetLibraryMetadataButton"
+                            x:Name="AssetLibraryFilterButton"
                             Grid.Column="1"
+                            Width="40"
+                            Height="40"
+                            Padding="0"
+                            CornerRadius="6"
+                            VerticalAlignment="Center"
+                            Visibility="Collapsed"
+                            ToolTipService.ToolTip="筛选和搜索当前分类">
+                            <Button.Flyout>
+                                <Flyout
+                                    x:Name="AssetLibraryFilterFlyout"
+                                    Placement="BottomEdgeAlignedRight"
+                                    Opened="AssetLibraryFilterFlyout_Opened">
+                                    <StackPanel Width="340" Spacing="10">
+                                        <TextBlock Text="筛选" Style="{StaticResource SectionTitleStyle}" />
+                                        <TextBox
+                                            x:Name="AssetLibraryFilterSearchBox"
+                                            PlaceholderText="搜索名称 / 编号 / 标签"
+                                            TextChanged="AssetLibraryFilterSearchBox_TextChanged" />
+                                        <TextBlock
+                                            x:Name="AssetLibraryFilterTagsHeader"
+                                            Text="标签"
+                                            Style="{StaticResource SubtleTextStyle}" />
+                                        <ScrollViewer
+                                            MaxHeight="220"
+                                            VerticalScrollBarVisibility="Auto">
+                                            <StackPanel
+                                                x:Name="AssetLibraryFilterTagsPanel"
+                                                Spacing="2" />
+                                        </ScrollViewer>
+                                        <TextBlock
+                                            x:Name="AssetLibraryFilterCountText"
+                                            Style="{StaticResource SubtleTextStyle}" />
+                                        <Button
+                                            Content="清除筛选"
+                                            HorizontalAlignment="Right"
+                                            Click="AssetLibraryFilterClearButton_Click" />
+                                    </StackPanel>
+                                </Flyout>
+                            </Button.Flyout>
+                            <FontIcon FontSize="16" Glyph="&#xE71C;" />
+                        </Button>
+
+                        <Button
+                            x:Name="AssetLibraryMetadataButton"
+                            Grid.Column="2"
                             Width="40"
                             Height="40"
                             Padding="0"
@@ -1169,7 +1215,7 @@
                                 <!--
                                     原来这块是页面顶部一条常驻的折叠条，白占一行高度。
                                     现在收进弹窗，并按当前位置只显示对应设置：
-                                    第一层是小预览，背景图网格是“展开所有背景”，其余位置没有专属设置。
+                                    第一层是小预览，可折叠分类的网格是“展开所有差分”，其余位置没有专属设置。
                                     磁盘占用仍然作为公共信息保留。
                                 -->
                                 <Flyout x:Name="AssetLibraryMetadataFlyout" Placement="BottomEdgeAlignedRight" Opened="AssetLibraryMetadataFlyout_Opened">
@@ -1179,9 +1225,9 @@
                                         <!--
                                             设置按**当前位置**显示（用户 2026-11-26）：
                                             · 素材库第一层（分类卡）：小预览；
-                                            · 背景图网格：只有「展开所有背景」；
+                                            · 可折叠分类的网格：只有「展开所有差分」；
                                             · 其余位置：没有专属设置，只留占用这类公共信息。
-                                            以前的固定面板把“小预览”和背景图浏览混在一起，用户明确要求拆开。
+                                            以前的固定面板把“小预览”和差分显示混在一起，用户明确要求拆开。
                                         -->
                                         <StackPanel
                                             x:Name="AssetLibraryPortraitPreviewSettingsSection"
@@ -1197,16 +1243,16 @@
                                         </StackPanel>
 
                                         <StackPanel
-                                            x:Name="BackgroundVariantSettingsSection"
+                                            x:Name="AssetVariantSettingsSection"
                                             Spacing="8"
                                             Visibility="Collapsed">
-                                            <TextBlock Text="背景图浏览" FontWeight="SemiBold" />
+                                            <TextBlock Text="差分显示" FontWeight="SemiBold" />
                                             <ToggleSwitch
-                                                x:Name="ExpandAllBackgroundsToggleSwitch"
-                                                Header="展开所有背景"
+                                                x:Name="ExpandAllVariantsToggleSwitch"
+                                                Header="展开所有差分"
                                                 OffContent="折叠"
                                                 OnContent="逐张"
-                                                Toggled="ExpandAllBackgroundsToggleSwitch_Toggled" />
+                                                Toggled="ExpandAllVariantsToggleSwitch_Toggled" />
                                             <TextBlock
                                                 Text="关闭时按备注里的 - 分组折叠（如 街道-白天 / 街道-晚上）；打开后按文件逐张显示，恢复原来的右键和上一张/下一张。"
                                                 Style="{StaticResource SubtleTextStyle}"
@@ -1358,6 +1404,15 @@
 
                                     <Border Style="{StaticResource PanelBorderStyle}">
                                         <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="标签" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:AssetTagStrip
+                                                x:Name="BgmTagStrip"
+                                                EditRequested="BgmTagStrip_EditRequested" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="后处理" Style="{StaticResource SectionTitleStyle}" />
                                             <controls:SettingRowButton
                                                 x:Name="BgmEchoButton"
@@ -1469,6 +1524,15 @@
                                                 Value="不可撤销"
                                                 Click="VideoDeleteButton_Click"
                                                 ToolTipService.ToolTip="删除这个视频（连抽出的音轨一起删）。" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="标签" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:AssetTagStrip
+                                                x:Name="VideoTagStrip"
+                                                EditRequested="VideoTagStrip_EditRequested" />
                                         </StackPanel>
                                     </Border>
 
@@ -1927,6 +1991,15 @@
                                                 Label="备注"
                                                 Click="BackgroundImageViewerRemarkButton_Click"
                                                 ToolTipService.ToolTip="点击修改备注：会重命名文件，并同步章节里的素材指纹。" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border x:Name="BackgroundImageViewerTagCard" Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="标签" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:AssetTagStrip
+                                                x:Name="BackgroundImageViewerTagStrip"
+                                                EditRequested="BackgroundImageViewerTagStrip_EditRequested" />
                                         </StackPanel>
                                     </Border>
 

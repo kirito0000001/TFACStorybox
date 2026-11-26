@@ -70,7 +70,7 @@ public sealed partial class MainWindow
         var newLabels = finalOrderedPaths
             .Select((path, index) => (index, Name: Path.GetFileNameWithoutExtension(path)))
             .ToDictionary(item => item.index, item => item.Name);
-        MigrateAudioMetadataForOrder(kind, beforeOrderedPaths, finalOrderedPaths);
+        MigrateAudioMetadataForOrder(kind, beforeOrderedPaths, finalOrderedPaths, orderedPaths);
 
         AssetIndexSyncResult syncResult;
         if (kind == AudioAssetKind.SoundEffect)
@@ -132,6 +132,7 @@ public sealed partial class MainWindow
             return;
         }
 
+        var beforeTagPaths = AudioAssetService.GetFilePaths(folderPath);
         SetAudioNormalizing(kind, true);
         try
         {
@@ -141,5 +142,7 @@ public sealed partial class MainWindow
         {
             SetAudioNormalizing(kind, false);
         }
+
+        MigrateAssetTagPaths(beforeTagPaths, AudioAssetService.GetFilePaths(folderPath));
     }
 }

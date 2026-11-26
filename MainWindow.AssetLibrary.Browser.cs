@@ -37,8 +37,16 @@ public sealed partial class MainWindow
     /// 重铺时按这个决定铺哪一层 —— 这样在分类层也能刷新（计数会跟着变）。</summary>
     private bool _isAssetCategoryLayerOpen = true;
 
-    /// <summary>一个分类卡：key 用来分发到各自的叶子层，count 是卡上的副标题。</summary>
-    private sealed record AssetCategoryEntry(string Key, string Title, string CountText);
+    /// <summary>
+    /// 一个分类卡：key 用来分发到各自的叶子层，count 是卡上的副标题。
+    /// <paramref name="SupportsTags"/> 决定右键菜单里有没有「标签」——
+    /// 立绘、函数、角色滤镜不走文件标签体系，先不露。
+    /// </summary>
+    private sealed record AssetCategoryEntry(
+        string Key,
+        string Title,
+        string CountText,
+        bool SupportsTags = false);
 
     private List<AssetCategoryEntry> BuildAssetCategoryEntries(AssetLibraryInfo assetLibrary)
     {
@@ -68,13 +76,13 @@ public sealed partial class MainWindow
 
         var entries = new List<AssetCategoryEntry>
         {
-            new("backgrounds", "背景图", $"{backgroundCount} 张"),
-            new("props", "道具图片", "待迁移"),
+            new("backgrounds", "背景图", $"{backgroundCount} 张", SupportsTags: true),
+            new("props", "道具图片", "待迁移", SupportsTags: true),
             new("portraits", "立绘", $"{characterCount} 个角色"),
-            new("music", "音乐", $"{musicCount} 首"),
-            new("ambient", "环境音", $"{ambientCount} 个"),
-            new("soundeffects", "特殊音效", $"{soundEffectCount} 个"),
-            new("videos", "视频", $"{videoCount} 个"),
+            new("music", "音乐", $"{musicCount} 首", SupportsTags: true),
+            new("ambient", "环境音", $"{ambientCount} 个", SupportsTags: true),
+            new("soundeffects", "特殊音效", $"{soundEffectCount} 个", SupportsTags: true),
+            new("videos", "视频", $"{videoCount} 个", SupportsTags: true),
             new("functions", "函数", $"{functionCount} 个"),
             new("filters", "角色滤镜", "待迁移")
         };
@@ -136,6 +144,15 @@ public sealed partial class MainWindow
             var card = CardShell.CreateFlatCard(entry.Key, content);
             var key = entry.Key;
             card.Click += async (_, _) => await OpenAssetCategoryAsync(key);
+            if (entry.SupportsTags)
+            {
+                // 分类卡 = 文件夹：右键第一项是「标签」，以后有别的分类级功能继续往这里加。
+                card.ContextFlyout = GridViewItemFactory.CreateMenu(
+                    GridViewItemFactory.CreateMenuItem(
+                        "标签",
+                        async (_, _) => await ShowAssetCategoryTagManagerAsync(entry)));
+            }
+
             cards.Add(card);
         }
 
@@ -183,6 +200,7 @@ public sealed partial class MainWindow
         // （这个 key 在回到分类层时**不清空**，只把下面的层标志翻回分类层。）
         _currentAssetCategoryKey = key;
         _isAssetCategoryLayerOpen = false;
+        PrepareAssetFilterForCategory(key);
         PushAssetLayerEntry(new AssetLibraryLayerEntry(AssetLibraryLayerKind.CategoryItems, CategoryKey: key));
 
         switch (key)
@@ -231,6 +249,7 @@ public sealed partial class MainWindow
 
         // 进入分类后决定路径栏的「导入」要不要露出来（分类层与函数/滤镜/立绘都没有）。
         UpdateAssetLibraryImportAvailability();
+        UpdateAssetLibraryFilterAvailability();
 
         // 前进一层：整片内容从右侧滑入。放在 switch 之后 ——
         // 在填充之前播的话，动画跑的是空卡片。
@@ -484,6 +503,8 @@ public sealed partial class MainWindow
             orderedPaths,
             ImageSetPrefix.Prop);
 
+        var finalOrderedPaths = ImageSetService.GetFilePaths(folderPath);
+        MigrateAssetTagPaths(beforeOrderedPaths, finalOrderedPaths, orderedPaths);
         TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
         // 只重铺新骨架那一份（另外三个排序方法上一轮都清了，道具这个当时漏了）。
         if (AssetBrowserHost is not null)
@@ -537,9 +558,22 @@ public sealed partial class MainWindow
             () => AudioAssetService.GetFilePaths(GetAudioFolderPath(assetLibrary, kind)).Cast<object>().ToList(),
             items => ApplyAudioOrderAsync(kind, items.Cast<string>().ToList()));
 
-        var cards = new List<object>();
-        foreach (var path in orderedPaths)
+        var categoryKey = kind switch
         {
+            AudioAssetKind.Music => "music",
+            AudioAssetKind.Ambient => "ambient",
+            _ => "soundeffects"
+        };
+        var groups = IsVariantsExpanded(categoryKey)
+            ? orderedPaths.Select(path => AssetVariantGroup.Single(path)).ToList()
+            : AssetVariantGroupingService.BuildGroups(
+                orderedPaths,
+                path => AudioAssetService.ParseFileName(kind, path).Remark);
+
+        var cards = new List<object>();
+        foreach (var group in groups)
+        {
+            var path = group.CoverPath;
             // 和立绘卡同一套读法：上面中文备注，下面小字"代号 · 英文"。
             var (cardTitle, cardSubtitle) = AudioAssetService.BuildCardText(kind, path);
             var titleStack = new StackPanel
@@ -548,8 +582,9 @@ public sealed partial class MainWindow
                 VerticalAlignment = VerticalAlignment.Center,
                 Children =
                 {
-                    CardShell.CreateTitle(cardTitle),
-                    CardShell.CreateSubtitle(cardSubtitle)
+                    CardShell.CreateTitle(group.IsVariantGroup ? group.Key : cardTitle),
+                    CardShell.CreateSubtitle(
+                        group.IsVariantGroup ? $"{group.Paths.Count} 个版本" : cardSubtitle)
                 }
             };
             var content = new StackPanel
@@ -569,38 +604,51 @@ public sealed partial class MainWindow
                 }
             };
 
-            var card = CardShell.CreateFlatCard(path, content);
-            card.Click += async (_, _) =>
+            var card = CardShell.CreateFlatCard(group, content);
+            if (IsVariantsExpanded(categoryKey))
             {
-                // 移动模式下：点哪张就放到哪张后面（和背景图同一套交互），点完自动退出。
-                if (await TryCompleteMoveBackgroundImageAsync(path))
+                // 展开模式 = 单张音频：右键四项、移动、详情全目录翻页都保持旧行为。
+                card.Click += async (_, _) =>
                 {
-                    return;
+                    if (await TryCompleteMoveBackgroundImageAsync(path))
+                    {
+                        return;
+                    }
+
+                    PlaySelectionSound();
+                    await ShowBgmDetailPageAsync(path, kind);
+                };
+                card.PointerMoved += Card_PointerMoved;
+                card.ContextRequested += Card_ContextRequested;
+                card.RightTapped += Card_RightTapped;
+                var menuItems = new List<MenuFlyoutItem>
+                {
+                    GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameAudioAsync(kind, path)),
+                    GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(path, card)),
+                    GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceAudioAsync(kind, path)),
+                    GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteAudioAsync(kind, path))
+                };
+                if (kind == AudioAssetKind.SoundEffect)
+                {
+                    // 副本插入在源文件后面；Scene_n 是位置索引，所以复制后要整体重排 + 同步剧情。
+                    menuItems.Insert(1, GridViewItemFactory.CreateMenuItem(
+                        "创建副本",
+                        async (_, _) => await DuplicateSoundEffectAsync(path)));
                 }
 
-                PlaySelectionSound();
-                await ShowBgmDetailPageAsync(path, kind);
-            };
-            card.PointerMoved += Card_PointerMoved;
-            card.ContextRequested += Card_ContextRequested;
-            card.RightTapped += Card_RightTapped;
-            var menuItems = new List<MenuFlyoutItem>
+                card.ContextFlyout = GridViewItemFactory.CreateMenu(menuItems.ToArray());
+                Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(card, System.IO.Path.GetFileNameWithoutExtension(path));
+            }
+            else
             {
-                GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameAudioAsync(kind, path)),
-                GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(path, card)),
-                GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceAudioAsync(kind, path)),
-                GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteAudioAsync(kind, path))
-            };
-            if (kind == AudioAssetKind.SoundEffect)
-            {
-                // 副本插入在源文件后面；Scene_n 是位置索引，所以复制后要整体重排 + 同步剧情。
-                menuItems.Insert(1, GridViewItemFactory.CreateMenuItem(
-                    "创建副本",
-                    async (_, _) => await DuplicateSoundEffectAsync(path)));
+                // 折叠模式是浏览层：单张也只给查看/展开，编辑先展开分类。
+                AttachVariantCardInteractions(
+                    card,
+                    group,
+                    coverPath => _ = ShowBgmDetailPageAsync(coverPath, kind),
+                    categoryKey);
             }
 
-            card.ContextFlyout = GridViewItemFactory.CreateMenu(menuItems.ToArray());
-            Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(card, System.IO.Path.GetFileNameWithoutExtension(path));
             cards.Add(card);
         }
 
@@ -632,8 +680,9 @@ public sealed partial class MainWindow
     /// </summary>
     private void FillAssetBrowserWithCategories(AssetLibraryInfo assetLibrary)
     {
-        // 回到分类层 = 离开素材网格，未落地的移动必须取消（卡片马上会被换掉）。
+        // 回到分类层 = 离开素材网格：未落地的移动取消，搜索/标签筛选也收起。
         CancelMoveBackgroundImage();
+        ResetAssetFilterForLanding();
 
         if (AssetBrowserHost is null)
         {
@@ -663,6 +712,7 @@ public sealed partial class MainWindow
         // 回到分类层：只翻层标志，**不清 key**（清了会让功能路径的重铺变成 no-op）。
         _isAssetCategoryLayerOpen = true;
         UpdateAssetLibraryImportAvailability();
+        UpdateAssetLibraryFilterAvailability();
         EnsureAssetBrowserHandlers();
     }
 
@@ -993,6 +1043,7 @@ public sealed partial class MainWindow
         }
 
         _assetLayerStack.Add(entry);
+        UpdateAssetLibraryFilterAvailability();
     }
 
     private void ResetAssetLayerStack()
@@ -1011,6 +1062,7 @@ public sealed partial class MainWindow
 
         _assetLayerStack.RemoveAt(_assetLayerStack.Count - 1);
         await ReplayAssetLayerAsync(_assetLayerStack[^1]);
+        UpdateAssetLibraryFilterAvailability();
     }
 
     /// <summary>按栈顶那一项重新执行"进入它"的逻辑，并播反向滑入。</summary>
@@ -1110,6 +1162,7 @@ public sealed partial class MainWindow
                 _ => (FrameworkElement)AssetBrowserHost,
             },
             forward: false);
+        UpdateAssetLibraryFilterAvailability();
         AppendLog(LogKind.Info, $"[性能] 回放层 {entry.Kind}：{replayWatch.ElapsedMilliseconds} ms");
     }
 
