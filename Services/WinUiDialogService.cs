@@ -126,13 +126,6 @@ internal sealed class WinUiDialogService : IDialogService
 
     public async Task<T?> SelectAsync<T>(SelectionDialogRequest<T> request, CancellationToken cancellationToken = default)
     {
-        // 素材弹窗（背景 / BGM / 环境音）走带搜索与标签筛选的控件；
-        // 判据是调用方显式打开 EnableSearch，函数 / 章节 / 说话人那些选择框不受影响。
-        if (request.EnableSearch)
-        {
-            return await SelectWithAssetPickerAsync(request, cancellationToken);
-        }
-
         // 带预览图的选择走「图片条带」（上方大图 + 下方横向缩略图），
         // 纯文字的选择保持 ListView（函数、说话人那些）—— 判据就是"有没有图"，不需要调用方多传开关。
         foreach (var candidate in request.Items)
@@ -180,6 +173,8 @@ internal sealed class WinUiDialogService : IDialogService
             return audioPreview;
         }
 
+        var allItems = new List<ListViewItem>(request.Items.Count);
+        var searchTexts = new Dictionary<ListViewItem, string>();
         foreach (var item in request.Items)
         {
             var listItem = new ListViewItem
@@ -272,6 +267,8 @@ internal sealed class WinUiDialogService : IDialogService
             }
 
             listView.Items.Add(listItem);
+            allItems.Add(listItem);
+            searchTexts[listItem] = item.SearchText ?? string.Empty;
             if (request.IsSelected?.Invoke(item.Value) == true)
             {
                 listView.SelectedItem = listItem;
@@ -282,7 +279,28 @@ internal sealed class WinUiDialogService : IDialogService
         {
             listView.SelectedIndex = 0;
         }
-        listView.SelectionChanged += (_, _) => _uiSoundService?.Play(UiSoundKind.Selection);
+
+        // 筛选期间会重排 Items，选中音只给"用户自己改选中"的那一下，别在过滤时连响。
+        var isFiltering = false;
+        listView.SelectionChanged += (_, _) =>
+        {
+            if (!isFiltering)
+            {
+                _uiSoundService?.Play(UiSoundKind.Selection);
+            }
+        };
+
+        TextBox? searchBox = null;
+        TextBlock? emptyText = null;
+        if (request.EnableSearch)
+        {
+            searchBox = new TextBox
+            {
+                PlaceholderText = "搜索名称 / 编号",
+                Width = request.Width
+            };
+            searchBox.TextChanged += (_, _) => ApplySearchFilter();
+        }
 
         var panel = new StackPanel
         {
@@ -296,7 +314,72 @@ internal sealed class WinUiDialogService : IDialogService
             // 一句长文案就能把整个弹窗撑到系统最大宽度（用户 2026-11-25 报的"更换BGM 弹窗变肥"）。
             MaxWidth = request.Width
         });
+        if (searchBox is not null)
+        {
+            panel.Children.Add(searchBox);
+        }
+
         panel.Children.Add(listView);
+
+        if (request.EnableSearch)
+        {
+            emptyText = new TextBlock
+            {
+                Text = "没有匹配的素材",
+                TextWrapping = TextWrapping.Wrap,
+                MaxWidth = request.Width,
+                Opacity = 0.7,
+                Visibility = Visibility.Collapsed
+            };
+            panel.Children.Add(emptyText);
+        }
+
+        void ApplySearchFilter()
+        {
+            if (searchBox is null)
+            {
+                return;
+            }
+
+            var tokens = ParseSearchTokens(searchBox.Text);
+            var selected = listView.SelectedItem as ListViewItem;
+
+            // 被筛掉的那一行如果正在试听，先停掉，别让声音跟着消失的行继续放。
+            audioPreview?.Stop();
+
+            isFiltering = true;
+            try
+            {
+                listView.Items.Clear();
+                foreach (var listItem in allItems)
+                {
+                    if (MatchesSearch(listItem, searchTexts[listItem], tokens))
+                    {
+                        listView.Items.Add(listItem);
+                    }
+                }
+
+                if (selected is not null && listView.Items.Contains(selected))
+                {
+                    listView.SelectedItem = selected;
+                }
+                else if (listView.Items.Count > 0)
+                {
+                    listView.SelectedIndex = 0;
+                }
+
+                if (emptyText is not null)
+                {
+                    emptyText.Visibility = listView.Items.Count == 0 && tokens.Count > 0
+                        ? Visibility.Visible
+                        : Visibility.Collapsed;
+                }
+            }
+            finally
+            {
+                isFiltering = false;
+            }
+        }
 
         var dialog = CreateDialog(
             request.Title,
@@ -313,79 +396,6 @@ internal sealed class WinUiDialogService : IDialogService
             listView.SelectedItem is ListViewItem { Tag: T selectedValue }
                 ? selectedValue
                 : default;
-    }
-
-    /// <summary>
-    /// 素材选择：搜索 + 标签 chips + 置顶动作行。
-    ///
-    /// 形态在 <c>Controls/AssetPicker</c> 里；这里只做契约转换、选中音和试听生命周期。
-    /// 关闭时 <see cref="ContentDialogResult.None"/> 也可能是"双击/回车确认"，所以用
-    /// <c>confirmed</c> 单独记一笔，不能只看 Primary。
-    /// </summary>
-    private async Task<T?> SelectWithAssetPickerAsync<T>(
-        SelectionDialogRequest<T> request,
-        CancellationToken cancellationToken)
-    {
-        var picker = new AssetPicker
-        {
-            Width = request.Width
-        };
-        picker.SetAudioDuckingCallback(_previewAudioDuckingChanged);
-
-        var items = new List<AssetPickerItem>(request.Items.Count);
-        object? selectedValue = null;
-        var hasSelection = false;
-        foreach (var item in request.Items)
-        {
-            if (!hasSelection && request.IsSelected?.Invoke(item.Value) == true)
-            {
-                selectedValue = item.Value;
-                hasSelection = true;
-            }
-
-            items.Add(new AssetPickerItem(
-                item.Label,
-                item.Value,
-                item.Tags,
-                item.VariantGroupKey,
-                item.SearchText,
-                item.HoverAudioPath,
-                item.HoverAudioStartFraction,
-                item.ToolTip,
-                item.IsActionRow,
-                item.IndexText));
-        }
-
-        var availableTagItems = request.AvailableTags;
-        var tags = availableTagItems is { Count: > 0 }
-            ? availableTagItems
-                .Select(tag => new AssetPickerTag(tag.Name, tag.Color, tag.AssetCount))
-                .ToList()
-            : new List<AssetPickerTag>();
-        picker.SetItems(items, tags, hasSelection ? selectedValue : null);
-        picker.SelectionChanged += (_, _) => _uiSoundService?.Play(UiSoundKind.Selection);
-
-        var dialog = CreateDialog(
-            request.Title,
-            picker,
-            request.PrimaryButtonText,
-            request.CloseButtonText);
-        var confirmed = false;
-        picker.ConfirmRequested += (_, _) =>
-        {
-            confirmed = true;
-            // 从双击 / 回车直接 Hide 会赶在同一拍事件里，让出一拍再关。
-            dialog.DispatcherQueue.TryEnqueue(dialog.Hide);
-        };
-        dialog.Opened += (_, _) => dialog.DispatcherQueue.TryEnqueue(picker.FocusSearch);
-        AttachButtonSounds(dialog, DialogSoundIntent.Positive, DialogSoundIntent.Negative);
-        AttachCancelShortcuts(dialog, DialogSoundIntent.Negative);
-
-        var result = await ShowDialogWithLogAsync(dialog, cancellationToken, request.Title);
-        picker.DisposeAudioPreview();
-        return (result == ContentDialogResult.Primary || confirmed) && picker.SelectedValue is T value
-            ? value
-            : default;
     }
 
     /// <summary>
@@ -445,6 +455,42 @@ internal sealed class WinUiDialogService : IDialogService
         return result == ContentDialogResult.Primary && picker.SelectedValue is T selectedValue
             ? selectedValue
             : default;
+    }
+
+    /// <summary>搜索框分词：空格分隔 = 全部命中；#前缀和素材库漏斗保持一致。</summary>
+    private static List<string> ParseSearchTokens(string? text)
+    {
+        return (text ?? string.Empty)
+            .Split(
+                [' ', '\t', '\r', '\n'],
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(token => token.TrimStart('#'))
+            .Where(token => token.Length > 0)
+            .ToList();
+    }
+
+    /// <summary>匹配行文字（"12: 街道-白天"）或文件名（BGM12_街道-白天）。</summary>
+    private static bool MatchesSearch(
+        ListViewItem listItem,
+        string searchText,
+        IReadOnlyList<string> tokens)
+    {
+        if (tokens.Count == 0)
+        {
+            return true;
+        }
+
+        var label = listItem.Content as string ?? string.Empty;
+        foreach (var token in tokens)
+        {
+            if (!label.Contains(token, StringComparison.OrdinalIgnoreCase) &&
+                !searchText.Contains(token, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private ContentDialog CreateDialog(
