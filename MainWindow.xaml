@@ -1168,21 +1168,58 @@
                             <Button.Flyout>
                                 <!--
                                     原来这块是页面顶部一条常驻的折叠条，白占一行高度。
-                                    现在收进弹窗：小预览开关 + 磁盘占用 + 说明。
-                                    x:Name 保持不变，处理代码一行都不用改。
+                                    现在收进弹窗，并按当前位置只显示对应设置：
+                                    第一层是小预览，背景图网格是“展开所有背景”，其余位置没有专属设置。
+                                    磁盘占用仍然作为公共信息保留。
                                 -->
                                 <Flyout x:Name="AssetLibraryMetadataFlyout" Placement="BottomEdgeAlignedRight" Opened="AssetLibraryMetadataFlyout_Opened">
                                     <StackPanel Spacing="12" MaxWidth="420">
                                         <TextBlock Text="素材库设置" Style="{StaticResource SectionTitleStyle}" />
-                                        <CheckBox
-                                            x:Name="AssetLibraryPortraitPreviewEnabledCheckBox"
-                                            Content="本素材库是否启用小预览"
-                                            Checked="AssetLibraryPortraitPreviewEnabledCheckBox_Changed"
-                                            Unchecked="AssetLibraryPortraitPreviewEnabledCheckBox_Changed" />
-                                        <TextBlock x:Name="AssetLibraryDiskUsageText" Style="{StaticResource SubtleTextStyle}" />
+
+                                        <!--
+                                            设置按**当前位置**显示（用户 2026-11-26）：
+                                            · 素材库第一层（分类卡）：小预览；
+                                            · 背景图网格：只有「展开所有背景」；
+                                            · 其余位置：没有专属设置，只留占用这类公共信息。
+                                            以前的固定面板把“小预览”和背景图浏览混在一起，用户明确要求拆开。
+                                        -->
+                                        <StackPanel
+                                            x:Name="AssetLibraryPortraitPreviewSettingsSection"
+                                            Spacing="12">
+                                            <CheckBox
+                                                x:Name="AssetLibraryPortraitPreviewEnabledCheckBox"
+                                                Content="本素材库是否启用小预览"
+                                                Checked="AssetLibraryPortraitPreviewEnabledCheckBox_Changed"
+                                                Unchecked="AssetLibraryPortraitPreviewEnabledCheckBox_Changed" />
+                                            <TextBlock
+                                                Text="启用后，服装、表情和装饰图层需要在右键菜单里设置对应小预览；同步时会写入 LustrationPreview_Image，并落到 DA_LustrationPreviewInfor 的 Infor 表里。"
+                                                Style="{StaticResource SubtleTextStyle}" />
+                                        </StackPanel>
+
+                                        <StackPanel
+                                            x:Name="BackgroundVariantSettingsSection"
+                                            Spacing="8"
+                                            Visibility="Collapsed">
+                                            <TextBlock Text="背景图浏览" FontWeight="SemiBold" />
+                                            <ToggleSwitch
+                                                x:Name="ExpandAllBackgroundsToggleSwitch"
+                                                Header="展开所有背景"
+                                                OffContent="折叠"
+                                                OnContent="逐张"
+                                                Toggled="ExpandAllBackgroundsToggleSwitch_Toggled" />
+                                            <TextBlock
+                                                Text="关闭时按备注里的 - 分组折叠（如 街道-白天 / 街道-晚上）；打开后按文件逐张显示，恢复原来的右键和上一张/下一张。"
+                                                Style="{StaticResource SubtleTextStyle}"
+                                                TextWrapping="Wrap" />
+                                        </StackPanel>
+
                                         <TextBlock
-                                            Text="启用后，服装、表情和装饰图层需要在右键菜单里设置对应小预览；同步时会写入 LustrationPreview_Image，并落到 DA_LustrationPreviewInfor 的 Infor 表里。"
-                                            Style="{StaticResource SubtleTextStyle}" />
+                                            x:Name="AssetLibraryNoContextSettingsText"
+                                            Text="当前页面没有专属设置。"
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            Visibility="Collapsed" />
+
+                                        <TextBlock x:Name="AssetLibraryDiskUsageText" Style="{StaticResource SubtleTextStyle}" />
                                     </StackPanel>
                                 </Flyout>
                             </Button.Flyout>

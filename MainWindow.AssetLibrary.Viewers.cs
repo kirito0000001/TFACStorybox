@@ -310,15 +310,26 @@ namespace GalExcleTools
             {
                 foreach (var item in AssetBrowserHost.CardsHost.Items)
                 {
+                    // 折叠模式的卡片 Tag 是整个差分组；展开模式才是单张路径。
+                    // 两种都要能按“正在看的那张图”定位 —— 否则从组内第二张关回来会滚不到组卡。
                     if (item is FrameworkElement element &&
-                        element.Tag is string itemPath &&
-                        PathsEqual(itemPath, path))
+                        CardTagMatchesPath(element.Tag, path))
                     {
                         AssetBrowserHost.CardsHost.ScrollIntoView(item);
                         return;
                     }
                 }
             });
+        }
+
+        private static bool CardTagMatchesPath(object? tag, string path)
+        {
+            return tag switch
+            {
+                string itemPath => PathsEqual(itemPath, path),
+                BackgroundVariantGroup group => group.Paths.Any(itemPath => PathsEqual(itemPath, path)),
+                _ => false
+            };
         }
 
         private void BackgroundImageViewerPage_KeyDown(object sender, KeyRoutedEventArgs e)
@@ -435,7 +446,8 @@ namespace GalExcleTools
 
         /// <summary>
         /// 刷新底栏的"第 n / N 张"与上一张/下一张的可用状态。
-        /// 背景图/道具图片按**图自己所在目录**算；立绘单层按当前图层的列表算；合成查看没有相邻项。
+        /// 背景图折叠时按**组内**算；展开模式、道具图片按整个目录算；立绘单层按当前图层列表算；
+        /// 合成查看没有相邻项。
         /// </summary>
         private void UpdateBackgroundImageViewerNavigation()
         {
@@ -447,29 +459,68 @@ namespace GalExcleTools
                 return;
             }
 
-            var (paths, index) = GetBackgroundImageViewerNavigationState();
-            BackgroundImageViewerPositionText.Text = index >= 0
-                ? $"第 {index + 1} / {paths.Count} 张"
-                : string.Empty;
+            var (paths, index, groupLabel) = GetBackgroundImageViewerNavigationState();
+            BackgroundImageViewerPositionText.Text = groupLabel ??
+                (index >= 0 ? $"第 {index + 1} / {paths.Count} 张" : string.Empty);
             BackgroundImageViewerPreviousButton.IsEnabled = index > 0;
             BackgroundImageViewerNextButton.IsEnabled = index >= 0 && index < paths.Count - 1;
         }
 
-        private (IReadOnlyList<string> Paths, int Index) GetBackgroundImageViewerNavigationState()
+        /// <summary>
+        /// 查看器的前后翻页范围。
+        ///
+        /// 折叠模式按**卡片顺序**展开组员：同一组的多张连续排列；组末的下一张进入下一张卡，
+        /// 单张自然就是“相邻的图集”（用户 2026-11-26）。这样从单张翻到组首后还能原路翻回来，
+        /// 不会卡在组里。展开模式按整个目录，回到旧行为；道具图片不参与背景分组。
+        /// </summary>
+        private (IReadOnlyList<string> Paths, int Index, string? GroupLabel) GetBackgroundImageViewerNavigationState()
         {
             if (_viewingCharacterLayer is { } layer && _currentCharacter is not null)
             {
                 var layerPaths = CharacterLayerAssetService.GetLayerPaths(_currentCharacter, layer.Kind);
-                return (layerPaths, layerPaths.FindIndex(path => PathsEqual(path, layer.Path)));
+                return (layerPaths, layerPaths.FindIndex(path => PathsEqual(path, layer.Path)), null);
             }
 
             if (_viewingBackgroundImagePath is { } imagePath)
             {
                 var imagePaths = ImageSetService.GetFilePaths(GetImageSetFolderOf(imagePath));
-                return (imagePaths, imagePaths.FindIndex(path => PathsEqual(path, imagePath)));
+                if (_isBackgroundVariantsExpanded || !IsViewingBackgroundImageFromBackgroundCategory())
+                {
+                    return (
+                        imagePaths,
+                        imagePaths.FindIndex(path => PathsEqual(path, imagePath)),
+                        null);
+                }
+
+                var groups = BackgroundVariantGroupingService.BuildGroups(imagePaths);
+                var navigationPaths = groups.SelectMany(group => group.Paths).ToList();
+                var group = groups.FirstOrDefault(group =>
+                    group.IsVariantGroup &&
+                    group.Paths.Any(path => PathsEqual(path, imagePath)));
+                var groupIndex = group is null ? -1 : FindPathIndex(group.Paths, imagePath);
+                var groupLabel = group is not null && groupIndex >= 0
+                    ? $"{group.Key} · 第 {groupIndex + 1} / {group.Paths.Count} 张"
+                    : null;
+                return (
+                    navigationPaths,
+                    navigationPaths.FindIndex(path => PathsEqual(path, imagePath)),
+                    groupLabel);
             }
 
-            return ([], -1);
+            return ([], -1, null);
+        }
+
+        private static int FindPathIndex(IReadOnlyList<string> paths, string path)
+        {
+            for (var index = 0; index < paths.Count; index++)
+            {
+                if (PathsEqual(paths[index], path))
+                {
+                    return index;
+                }
+            }
+
+            return -1;
         }
 
         // 详情/引用请求的版本号：前后翻图很快时，旧请求回来不能盖掉新的。
@@ -489,8 +540,9 @@ namespace GalExcleTools
             }
 
             var request = ++_backgroundImageViewerInfoRequest;
-            var (paths, index) = GetBackgroundImageViewerNavigationState();
-            BackgroundImageViewerIndexRow.Value = index >= 0 ? $"第 {index + 1} / {paths.Count} 张" : "—";
+            var (paths, index, groupLabel) = GetBackgroundImageViewerNavigationState();
+            BackgroundImageViewerIndexRow.Value = groupLabel ??
+                (index >= 0 ? $"第 {index + 1} / {paths.Count} 张" : "—");
             BackgroundImageViewerFormatRow.Value = Path.GetExtension(imagePath).TrimStart('.').ToUpperInvariant();
             long fileLength = 0;
             try
@@ -555,8 +607,13 @@ namespace GalExcleTools
             }
 
             BackgroundImageViewerReferencesCard.Visibility = Visibility.Visible;
-            var (_, index) = GetBackgroundImageViewerNavigationState();
-            if (index < 0)
+
+            // ⚠️ 引用统计要的是**整个背景图目录里的 BGindex**，不是折叠组内的 1/N。
+            // 折叠后组内下标会从 0 重新数；拿它去查章节会把引用指到别的图上。
+            var imagePath = _viewingBackgroundImagePath!;
+            var imagePaths = ImageSetService.GetFilePaths(GetImageSetFolderOf(imagePath));
+            var assetIndex = imagePaths.FindIndex(path => PathsEqual(path, imagePath));
+            if (assetIndex < 0)
             {
                 BackgroundImageViewerReferencesSummaryRow.Value = "—";
                 return;
@@ -567,7 +624,7 @@ namespace GalExcleTools
             List<StoryAssetReference> references;
             try
             {
-                references = await Task.Run(() => _storyAssetIndexSyncService.CollectAssetReferences(assetLibrary, "BGindex", index));
+                references = await Task.Run(() => _storyAssetIndexSyncService.CollectAssetReferences(assetLibrary, "BGindex", assetIndex));
             }
             catch (Exception ex)
             {
@@ -795,10 +852,9 @@ namespace GalExcleTools
                 return;
             }
 
-            // 按**正在看的那张图自己所在的目录**取邻居 —— 这样背景图和道具图片
-            // 各在各的分类里前后翻，不会翻到另一个分类去。
-            var orderedPaths = ImageSetService.GetFilePaths(GetImageSetFolderOf(_viewingBackgroundImagePath));
-            var currentIndex = orderedPaths.FindIndex(path => PathsEqual(path, _viewingBackgroundImagePath));
+            // 折叠模式按“折叠卡顺序 + 组员连续”翻；单张自然切到相邻图集（用户 2026-11-26）。
+            // 展开模式：Get... 会返回整个目录，和旧行为一致。
+            var (orderedPaths, currentIndex, _) = GetBackgroundImageViewerNavigationState();
             if (currentIndex < 0)
             {
                 return;
@@ -873,6 +929,9 @@ namespace GalExcleTools
             _viewingBackgroundImagePath = updatedPath;
             BackgroundImageViewerTabTitleText.Text = Path.GetFileNameWithoutExtension(updatedPath);
             await ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, updatedPath);
+            // 改备注可能把这张图拆出组/并进别的组：底栏的组名与 1/N 必须立刻重算，
+            // 否则会继续显示改名前的组，上一张/下一张也会按旧范围走。
+            UpdateBackgroundImageViewerNavigation();
             _ = RefreshBackgroundImageViewerInfoAsync();
             _ = RefreshBackgroundImageViewerReferencesAsync();
         }
