@@ -84,6 +84,74 @@ namespace GalExcleTools
             _storyVoicePlayback.Stop();
         }
 
+        /// <summary>
+        /// 「本句」面板的语音行：跳到文本语音页，并定位到当前这一句。
+        ///
+        /// 定位只认 StableId（和语音页 → 编辑器的反向跳转同一套口径）：
+        /// 行号会因插入/删除漂移，猜错行比不跳更糟。
+        /// </summary>
+        private async void StoryVoiceRow_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isStoryDebugModeEnabled)
+            {
+                return;
+            }
+
+            try
+            {
+                await OpenVoiceToolForCurrentStoryRowAsync();
+            }
+            catch (Exception ex)
+            {
+                ShowStoryStatus(
+                    InfoBarSeverity.Error,
+                    "打开语音设置失败",
+                    "错误详情已复制到剪贴板，并写入 Log。",
+                    ex,
+                    "从剧情编辑器打开语音设置失败");
+            }
+        }
+
+        private async Task OpenVoiceToolForCurrentStoryRowAsync()
+        {
+            if (_currentProject is null || _currentStoryChapter is null || _storyRows.Count == 0)
+            {
+                return;
+            }
+
+            var chapter = _currentStoryChapter;
+            var stableId = _storyRows[Math.Clamp(_currentStoryRowIndex, 0, _storyRows.Count - 1)].StableId;
+            if (string.IsNullOrWhiteSpace(stableId))
+            {
+                ShowStoryStatus(
+                    InfoBarSeverity.Warning,
+                    "无法定位这一句",
+                    "这一句还没有稳定行号，先在编辑器里改一下再试。");
+                return;
+            }
+
+            // 语音页读的是 story.document.json：先把当前句落盘，否则刚改的文本 / 新行还不在表里。
+            SaveCurrentStoryRow();
+            _storyEditSaveTimer?.Stop();
+            await _storySaveCoordinator.FlushAsync();
+
+            // 只重载当前章节的文本行，避免为了定位把整个项目重读一遍。
+            ReloadProjectTextRowsForChapter(chapter);
+
+            // 筛选是"上一次看的范围"，留着会把目标行藏起来。
+            _voiceRowFilter = VoiceRowFilter.All;
+            _voiceRowFilterSpeaker = null;
+            // 上一次如果停在批量模式，点这一行的语音按钮会变成"选中"而不是换文件。
+            ExitVoiceBatchMode();
+
+            _textToolStoryReturnChapter = chapter;
+            _textToolStoryReturnStableId = stableId;
+            _pendingVoiceLocateRowId = null;
+            StopStoryEditorAudio();
+            OpenProjectTextTool(ProjectTextToolMode.Voice, chapter, fromStoryEditor: true);
+            LocateProjectTextVoiceRow(stableId, chapter.Code);
+        }
+
         private async Task PlayCurrentStoryBgmFromUiAsync()
         {
             // BGM 开始/停止的取值可能被改名（代号可改），先刷新语义取值再判。

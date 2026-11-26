@@ -175,6 +175,12 @@ namespace GalExcleTools
                 StorySpeakerButton.IsReadOnly = _isStoryDebugModeEnabled;
             }
 
+            if (StoryVoiceRow is not null)
+            {
+                // 语音行现在是入口：调试模式只读时不许跳页改语音。
+                StoryVoiceRow.IsReadOnly = _isStoryDebugModeEnabled;
+            }
+
             if (StoryTextTextBox is not null)
             {
                 StoryTextTextBox.IsReadOnly = _isStoryDebugModeEnabled;

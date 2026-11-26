@@ -319,6 +319,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Button
+                            x:Name="ProjectTextToolBackButton"
                             Width="36"
                             Height="36"
                             Padding="0"
@@ -508,7 +509,12 @@
                                             <controls:SettingRowButton Label="BGM" Tag="BGM" Value="{Binding CurrentBgmRowValue, Mode=OneWay}" Command="{Binding ChangeBgmCommand}" ToolTipService.ToolTip="{Binding CurrentBgmText, Mode=OneWay}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" />
                                             <controls:SettingRowButton Label="环境音" Tag="Scene" Value="{Binding CurrentSceneRowValue, Mode=OneWay}" Command="{Binding ChangeSceneCommand}" ToolTipService.ToolTip="{Binding CurrentSceneText, Mode=OneWay}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" />
                                             <controls:SettingRowButton Label="转场" Value="{Binding CurrentTransitionText, Mode=OneWay}" IsReadOnly="True" />
-                                            <controls:SettingRowButton Label="语音" Value="{Binding CurrentVoiceStatusText, Mode=OneWay}" IsReadOnly="True" />
+                                            <controls:SettingRowButton
+                                                x:Name="StoryVoiceRow"
+                                                Label="语音"
+                                                Value="{Binding CurrentVoiceStatusText, Mode=OneWay}"
+                                                Click="StoryVoiceRow_Click"
+                                                ToolTipService.ToolTip="打开语音设置并定位到这一句" />
                                             <TextBlock
                                                 Margin="2,0,0,0"
                                                 FontSize="12"

@@ -43,7 +43,10 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
-        private void OpenProjectTextTool(ProjectTextToolMode mode, ChapterInfo chapter)
+        private void OpenProjectTextTool(
+            ProjectTextToolMode mode,
+            ChapterInfo chapter,
+            bool fromStoryEditor = false)
         {
             if (_currentProject is null)
             {
@@ -51,9 +54,21 @@ namespace GalExcleTools
             }
 
             _workbenchReturnPage = WorkbenchReturnPage.ProjectTextTool;
+            _textToolOpenedFromStoryEditor = fromStoryEditor;
+            if (!fromStoryEditor)
+            {
+                // 从项目详情 / 会话恢复进来时，没有"回到剧情编辑器"的目标。
+                _textToolStoryReturnChapter = null;
+                _textToolStoryReturnStableId = null;
+                _pendingVoiceLocateRowId = null;
+            }
+
             _projectTextToolMode = mode;
             _selectedTextToolChapter = chapter;
             _selectedVoiceChapter = chapter;
+            ToolTipService.SetToolTip(
+                ProjectTextToolBackButton,
+                fromStoryEditor ? "返回剧情编辑器（回到刚才那一句）" : "返回项目");
             ProjectTextToolPage.Visibility = Visibility.Visible;
             ProjectDetailPage.Visibility = Visibility.Collapsed;
             StoryEditorPage.Visibility = Visibility.Collapsed;
@@ -70,9 +85,44 @@ namespace GalExcleTools
             PlayPageEntrance(ProjectTextToolPage);
         }
 
-        private void BackToProjectDetailFromTextToolButton_Click(object sender, RoutedEventArgs e)
+        private async void BackToProjectDetailFromTextToolButton_Click(object sender, RoutedEventArgs e)
         {
             StopProjectVoicePreview();
+
+            // 从剧情编辑器的「语音」行跳过来的：回去时回到原来那一句，而不是项目详情。
+            if (_textToolOpenedFromStoryEditor && _textToolStoryReturnChapter is { } storyChapter)
+            {
+                PlayNegativeSound();
+                var stableId = _textToolStoryReturnStableId;
+                _textToolOpenedFromStoryEditor = false;
+                _textToolStoryReturnChapter = null;
+                _textToolStoryReturnStableId = null;
+                try
+                {
+                    await ShowStoryEditorPageAsync(storyChapter);
+                    if (!string.IsNullOrWhiteSpace(stableId))
+                    {
+                        var index = _storyRows.FindIndex(row =>
+                            string.Equals(row.StableId, stableId, StringComparison.OrdinalIgnoreCase));
+                        if (index >= 0)
+                        {
+                            NavigateToStoryRow(index, rebuildPersistentState: true);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    ShowFloatingTip(
+                        InfoBarSeverity.Error,
+                        "返回剧情编辑器失败",
+                        "错误详情已复制到剪贴板，并写入 Log。",
+                        ex,
+                        "从语音页返回剧情编辑器失败");
+                }
+
+                return;
+            }
+
             if (_currentProject is null)
             {
                 ShowWorkbenchPage();
@@ -148,6 +198,15 @@ namespace GalExcleTools
         private VoiceRowFilter _voiceRowFilter = VoiceRowFilter.All;
 
         private string? _voiceRowFilterSpeaker;
+
+        // 从剧情编辑器「语音」行跳过来时，记住要定位的 StableId 与"回去"的目标。
+        // 定位不用行号：插入 / 删除后行号会漂，猜错行比不跳更糟。
+        private string? _pendingVoiceLocateRowId;
+        private Border? _voiceLocatedRowHighlight;
+        private DispatcherQueueTimer? _voiceLocatedRowHighlightTimer;
+        private bool _textToolOpenedFromStoryEditor;
+        private ChapterInfo? _textToolStoryReturnChapter;
+        private string? _textToolStoryReturnStableId;
 
         private readonly VoiceTrackSettingsStore _voiceTrackSettingsStore = new();
 
@@ -705,6 +764,125 @@ namespace GalExcleTools
                 : baseText;
         }
 
+        /// <summary>
+        /// 只重载当前章节的文本行：从剧情编辑器跳过来时，刚改的文本 / 新插入的行
+        /// 还没进 <c>_projectTextRows</c>，不重载就会"定位不到"。
+        /// 保留原来的章节顺序，不整项目重读。
+        /// </summary>
+        private void ReloadProjectTextRowsForChapter(ChapterInfo chapter)
+        {
+            if (_currentProject is null)
+            {
+                return;
+            }
+
+            var refreshed = _projectTextDataService.LoadTextRows(_currentProject, new[] { chapter });
+            var firstIndex = _projectTextRows.FindIndex(row =>
+                string.Equals(row.ChapterCode, chapter.Code, StringComparison.OrdinalIgnoreCase));
+            if (firstIndex >= 0)
+            {
+                _projectTextRows.RemoveAll(row =>
+                    string.Equals(row.ChapterCode, chapter.Code, StringComparison.OrdinalIgnoreCase));
+                _projectTextRows.InsertRange(firstIndex, refreshed);
+            }
+            else
+            {
+                _projectTextRows.AddRange(refreshed);
+            }
+        }
+
+        /// <summary>
+        /// 在语音表里定位到 StableId 对应的那一行：滚到中间 + 2.5 秒高亮。
+        /// 只认 StableId，找不到就明说，不做"按行号猜"。
+        /// </summary>
+        private void LocateProjectTextVoiceRow(string stableRowId, string chapterCode)
+        {
+            if (_projectTextToolMode != ProjectTextToolMode.Voice)
+            {
+                return;
+            }
+
+            var target = _projectTextRows.FirstOrDefault(row =>
+                string.Equals(row.ChapterCode, chapterCode, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(row.StableRowId, stableRowId, StringComparison.OrdinalIgnoreCase));
+            if (target is null)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "没定位到这一句",
+                    "这一句没有文本或还没保存，语音页里没有对应行。");
+                return;
+            }
+
+            _pendingVoiceLocateRowId = target.Id;
+            TryLocatePendingVoiceRow();
+        }
+
+        private void TryLocatePendingVoiceRow()
+        {
+            var rowId = _pendingVoiceLocateRowId;
+            if (rowId is null)
+            {
+                return;
+            }
+
+            var grid = ProjectTextToolTablePanel.Children
+                .OfType<Grid>()
+                .FirstOrDefault(child => child.Tag is string id &&
+                    string.Equals(id, rowId, StringComparison.OrdinalIgnoreCase));
+            if (grid is null)
+            {
+                _pendingVoiceLocateRowId = null;
+                ShowFloatingTip(InfoBarSeverity.Warning, "没定位到这一句", "语音页里没有这一行（可能被筛选掉了）。");
+                return;
+            }
+
+            _pendingVoiceLocateRowId = null;
+            ClearVoiceLocateHighlight();
+
+            var highlight = new Border
+            {
+                BorderBrush = Application.Current.Resources["AccentFillColorDefaultBrush"] as Brush,
+                BorderThickness = new Thickness(2),
+                CornerRadius = new CornerRadius(4),
+                IsHitTestVisible = false,
+                Margin = new Thickness(2)
+            };
+            Grid.SetColumnSpan(highlight, grid.ColumnDefinitions.Count);
+            grid.Children.Add(highlight);
+            _voiceLocatedRowHighlight = highlight;
+
+            grid.StartBringIntoView(new BringIntoViewOptions
+            {
+                AnimationDesired = true,
+                VerticalAlignmentRatio = 0.5
+            });
+
+            var timer = DispatcherQueue.CreateTimer();
+            timer.Interval = TimeSpan.FromSeconds(2.5);
+            timer.IsRepeating = false;
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                ClearVoiceLocateHighlight();
+            };
+            _voiceLocatedRowHighlightTimer = timer;
+            timer.Start();
+        }
+
+        private void ClearVoiceLocateHighlight()
+        {
+            _voiceLocatedRowHighlightTimer?.Stop();
+            _voiceLocatedRowHighlightTimer = null;
+
+            var highlight = _voiceLocatedRowHighlight;
+            _voiceLocatedRowHighlight = null;
+            if (highlight?.Parent is Panel parent)
+            {
+                parent.Children.Remove(highlight);
+            }
+        }
+
         private async void SwitchProjectTextToolLanguageButton_Click(object sender, RoutedEventArgs e)
         {
             var language = await ShowNameInputDialogAsync("切换语言", "目标语言", _selectedLocalizationLanguage);
@@ -751,6 +929,8 @@ namespace GalExcleTools
         private void RefreshProjectTextToolPage()
         {
             ProjectTextToolTablePanel.Children.Clear();
+            // 重铺会把定位高亮一起清掉；定时器也在这里收，别让它对着旧行操作。
+            ClearVoiceLocateHighlight();
             // 重铺会把行控件全部新造一遍，旧的 DB 单元格引用必须一起作废，
             // 否则后台测量回来会往已经不在界面上的 TextBlock 里写字（改了也看不见）。
             ResetVoiceLoudnessColumnState();
@@ -852,6 +1032,12 @@ namespace GalExcleTools
             // 「规整语音」的可用性只取决于 DB 列里有没有超差项。行铺完之后才判一次：
             // 缓存里带回来的旧结果也算数，所以「什么都没点、但上次查出有问题」时它是能点的。
             UpdateVoiceNormalizeButtonsState();
+
+            // 从剧情编辑器跳过来时，行是这次才铺的：铺完再定位。
+            if (_pendingVoiceLocateRowId is not null)
+            {
+                TryLocatePendingVoiceRow();
+            }
         }
 
         private Dictionary<string, string> GetCurrentLocalizationLanguageMap()
