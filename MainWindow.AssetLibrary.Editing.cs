@@ -1206,6 +1206,125 @@ namespace GalExcleTools
             }
         }
 
+        /// <summary>
+        /// 「+」占位音频：先写一条静音 WAV 进目录，按正常编号落位。
+        /// 后续用「替换素材」实装即可，位置/名字都不变；不另造占位清单。
+        /// </summary>
+        private async Task AddAudioPlaceholderAsync(AudioAssetKind kind)
+        {
+            if (_currentAssetLibrary is null)
+            {
+                return;
+            }
+
+            var remark = await PromptAudioPlaceholderNameAsync(kind);
+            if (remark is null)
+            {
+                return;
+            }
+
+            var folderPath = GetAudioFolderPath(_currentAssetLibrary, kind);
+            Directory.CreateDirectory(folderPath);
+            var prefix = AudioAssetService.GetPrefix(kind);
+            var safeRemark = TextUtility.SanitizeRemark(remark);
+            if (string.IsNullOrWhiteSpace(safeRemark))
+            {
+                safeRemark = "占位";
+            }
+
+            string? targetPath = null;
+            for (var index = 99; index < 1000; index++)
+            {
+                var candidate = Path.Combine(folderPath, $"{prefix}{index}_{safeRemark}.wav");
+                if (!File.Exists(candidate))
+                {
+                    targetPath = candidate;
+                    break;
+                }
+            }
+
+            if (targetPath is null)
+            {
+                ShowFloatingTip(InfoBarSeverity.Warning, "无法创建占位", "目录里同名文件太多了。");
+                return;
+            }
+
+            try
+            {
+                AudioAssetService.WriteSilentWav(targetPath);
+                // 按正常顺序重编号：现有条目的位置基本不变，占位落在最后。
+                _audioAssetService.NormalizeFiles(kind, folderPath);
+                TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
+                RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
+                RequestDelayedRefresh();
+                ShowFloatingTip(
+                    InfoBarSeverity.Success,
+                    "已创建占位音频",
+                    $"{safeRemark}（静音 WAV，之后用替换素材实装）",
+                    logMessage: $"创建{AudioAssetService.GetDisplayName(kind)}占位：{safeRemark}");
+            }
+            catch (Exception error)
+            {
+                ShowFloatingTip(InfoBarSeverity.Error, "创建占位失败", safeRemark, error);
+            }
+        }
+
+        private async Task<string?> PromptAudioPlaceholderNameAsync(AudioAssetKind kind)
+        {
+            var englishBox = new TextBox
+            {
+                PlaceholderText = "例如：DoorOpen",
+                MinWidth = 320
+            };
+            var chineseBox = new TextBox
+            {
+                PlaceholderText = "例如：开门",
+                MinWidth = 320
+            };
+            var preview = new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 12,
+                Opacity = 0.72
+            };
+            void UpdatePreview()
+            {
+                var composed = AudioAssetService.ComposeRemark(chineseBox.Text, englishBox.Text);
+                preview.Text = string.IsNullOrWhiteSpace(composed)
+                    ? $"文件名：{AudioAssetService.GetPrefix(kind)}99_占位.wav"
+                    : $"文件名：{AudioAssetService.GetPrefix(kind)}99_{TextUtility.SanitizeRemark(composed)}.wav";
+            }
+
+            englishBox.TextChanged += (_, _) => UpdatePreview();
+            chineseBox.TextChanged += (_, _) => UpdatePreview();
+            UpdatePreview();
+
+            var hint = new TextBlock
+            {
+                Text = "先创建一条 0.5 秒静音 WAV 占住位置；之后右键「替换素材」换成真实音频即可。",
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 12,
+                Opacity = 0.72
+            };
+            var form = Controls.ToolboxDialog.BuildForm(
+                Controls.ToolboxDialog.BuildField("英文", englishBox, "拼在文件名里，建议只用英文字母 / 数字。"),
+                Controls.ToolboxDialog.BuildField("中文", chineseBox, "显示为卡片标题；留空则只显示英文。"),
+                preview,
+                hint);
+            if (!await Controls.ToolboxDialog.ShowAsync(
+                    RootGrid.XamlRoot,
+                    $"新建{AudioAssetService.GetDisplayName(kind)}占位",
+                    form,
+                    "创建",
+                    "取消"))
+            {
+                return null;
+            }
+
+            var remark = AudioAssetService.ComposeRemark(chineseBox.Text, englishBox.Text);
+            return string.IsNullOrWhiteSpace(remark) ? "占位" : remark;
+        }
+
         // NormalizeMusicFilesAsync 已删：它只是转调 NormalizeAudioFilesAsync(Music, …)。
 
         private async Task NormalizeAudioFilesAsync(AudioAssetKind kind, string musicFolderPath, IReadOnlyList<string>? orderedPaths = null)

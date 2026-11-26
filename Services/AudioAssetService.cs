@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
@@ -42,6 +43,36 @@ internal sealed class AudioAssetService
             AudioAssetKind.SoundEffect => "SE",
             _ => "Audio"
         };
+    }
+
+    /// <summary>
+    /// 写一条 0.5 秒的静音 PCM WAV，给"先占位、后实装"的音频卡用。
+    /// 不依赖 ffmpeg，直接按 RIFF 头写；16 bit / 48 kHz / 立体声。
+    /// </summary>
+    public static void WriteSilentWav(
+        string path,
+        double seconds = 0.5,
+        int sampleRate = 48000,
+        int channels = 2)
+    {
+        var sampleCount = Math.Max(1, (int)Math.Round(sampleRate * seconds));
+        var blockAlign = (short)(channels * 2);
+        var dataSize = sampleCount * blockAlign;
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        using var writer = new BinaryWriter(stream);
+        writer.Write(Encoding.ASCII.GetBytes("RIFF"));
+        writer.Write(36 + dataSize);
+        writer.Write(Encoding.ASCII.GetBytes("WAVEfmt "));
+        writer.Write(16);
+        writer.Write((short)1);
+        writer.Write((short)channels);
+        writer.Write(sampleRate);
+        writer.Write(sampleRate * blockAlign);
+        writer.Write(blockAlign);
+        writer.Write((short)16);
+        writer.Write(Encoding.ASCII.GetBytes("data"));
+        writer.Write(dataSize);
+        writer.Write(new byte[dataSize]);
     }
 
     public static int? GetAssetIndex(AudioAssetKind kind, string audioPath)

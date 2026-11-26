@@ -604,7 +604,26 @@ public sealed partial class MainWindow
             cards.Add(card);
         }
 
+        cards.Add(CreateAddAudioPlaceholderCard(kind));
         browser.SetCards(cards);
+    }
+
+    private Button CreateAddAudioPlaceholderCard(AudioAssetKind kind)
+    {
+        var content = new FontIcon
+        {
+            FontSize = 20,
+            Glyph = "\uE710",
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var card = CardShell.CreateFlatCard(null, content);
+        card.HorizontalContentAlignment = HorizontalAlignment.Center;
+        Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(
+            card,
+            $"新建{AudioAssetService.GetDisplayName(kind)}占位（静音 WAV，之后用替换素材实装）");
+        card.Click += async (_, _) => await AddAudioPlaceholderAsync(kind);
+        return card;
     }
 
     /// <summary>
