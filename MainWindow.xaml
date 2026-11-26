@@ -1378,12 +1378,6 @@
                                         <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
                                             <controls:SettingRowButton
-                                                x:Name="BgmFindReferencesButton"
-                                                Label="查找引用"
-                                                Value="点击扫描"
-                                                Click="BgmFindReferencesButton_Click"
-                                                ToolTipService.ToolTip="扫描剧情里引用了这条音频的句子；只在点击时扫描，不再自动跑。" />
-                                            <controls:SettingRowButton
                                                 x:Name="BgmRemarkButton"
                                                 Margin="0,4,0,0"
                                                 Click="BgmDetailRemarkButton_Click"
@@ -1403,10 +1397,22 @@
                                                 Click="BgmNormalizeButton_Click"
                                                 ToolTipService.ToolTip="按 BGM 口径拉到 -12 LUFS、真峰 ≤ -1 dBTP；先备份原始版再写回，声道不动。要先检查才能点。" />
                                             <controls:SettingRowButton
+                                                x:Name="BgmReplaceButton"
+                                                Label="替换素材"
+                                                Value="选择新文件…"
+                                                Click="BgmDetailReplaceButton_Click"
+                                                ToolTipService.ToolTip="用另一个音频覆盖当前文件，名字与编号不变；换完会重新读取详情。" />
+                                            <controls:SettingRowButton
                                                 x:Name="BgmRestoreButton"
                                                 IsReadOnly="True"
                                                 Click="BgmRestoreButton_Click"
                                                 ToolTipService.ToolTip="用规整前的原始版覆盖当前文件。只有存在原始版时才可点 —— 亮着就说明这条规整过。" />
+                                            <controls:SettingRowButton
+                                                x:Name="BgmFindReferencesButton"
+                                                Label="查找引用"
+                                                Value="点击扫描"
+                                                Click="BgmFindReferencesButton_Click"
+                                                ToolTipService.ToolTip="扫描剧情里引用了这条音频的句子；只在点击时扫描，不再自动跑。" />
                                             <controls:SettingRowButton
                                                 x:Name="BgmDeleteButton"
                                                 Click="BgmDetailDeleteButton_Click"
@@ -1528,12 +1534,6 @@
                                         <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
                                             <controls:SettingRowButton
-                                                x:Name="VideoFindReferencesButton"
-                                                Label="查找引用"
-                                                Value="点击扫描"
-                                                Click="VideoFindReferencesButton_Click"
-                                                ToolTipService.ToolTip="扫描剧情里引用了这个视频的句子；只在点击时扫描，不再自动跑。" />
-                                            <controls:SettingRowButton
                                                 x:Name="VideoRenameButton"
                                                 Label="重命名"
                                                 Click="VideoRenameButton_Click"
@@ -1550,6 +1550,12 @@
                                                 Value="选择新文件…"
                                                 Click="VideoReplaceButton_Click"
                                                 ToolTipService.ToolTip="用另一个视频覆盖当前文件，名字与编号不变。" />
+                                            <controls:SettingRowButton
+                                                x:Name="VideoFindReferencesButton"
+                                                Label="查找引用"
+                                                Value="点击扫描"
+                                                Click="VideoFindReferencesButton_Click"
+                                                ToolTipService.ToolTip="扫描剧情里引用了这个视频的句子；只在点击时扫描，不再自动跑。" />
                                             <controls:SettingRowButton
                                                 x:Name="VideoDeleteButton"
                                                 Label="删除"
@@ -2053,17 +2059,17 @@
                                         <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
                                             <controls:SettingRowButton
-                                                x:Name="BackgroundImageViewerFindReferencesButton"
-                                                Label="查找引用"
-                                                Value="点击扫描"
-                                                Click="BackgroundImageViewerFindReferencesButton_Click"
-                                                ToolTipService.ToolTip="扫描剧情里引用了这张背景的句子；只在点击时扫描，不再自动跑。" />
-                                            <controls:SettingRowButton
                                                 x:Name="BackgroundImageViewerReplaceButton"
                                                 Label="替换素材"
                                                 Value="选择新文件…"
                                                 Click="BackgroundImageViewerReplaceButton_Click"
                                                 ToolTipService.ToolTip="用新图覆盖当前素材，文件名与编号不变。" />
+                                            <controls:SettingRowButton
+                                                x:Name="BackgroundImageViewerFindReferencesButton"
+                                                Label="查找引用"
+                                                Value="点击扫描"
+                                                Click="BackgroundImageViewerFindReferencesButton_Click"
+                                                ToolTipService.ToolTip="扫描剧情里引用了这张背景的句子；只在点击时扫描，不再自动跑。" />
                                             <controls:SettingRowButton
                                                 x:Name="BackgroundImageViewerDeleteButton"
                                                 Label="删除"

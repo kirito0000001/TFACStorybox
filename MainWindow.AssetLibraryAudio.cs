@@ -254,7 +254,24 @@ namespace GalExcleTools
 
         private void BgmNextButton_Click(object sender, RoutedEventArgs e) => ShowAdjacentMusic(1);
 
-                /// <summary>
+                private async void BgmDetailReplaceButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_playingMusicPath is null)
+            {
+                return;
+            }
+
+            var path = _playingMusicPath;
+            var kind = _playingAudioKind;
+            if (!await ReplaceAudioAsync(kind, path) || !File.Exists(path))
+            {
+                return;
+            }
+
+            await ShowBgmDetailPageAsync(path, kind);
+        }
+
+        /// <summary>
         /// 设置备注：走抽出来的文本输入弹窗（_dialogService.PromptTextAsync），
         /// 改完会重命名文件 —— 所以和语音那边一样，重开一次详情但不再压栈。
         /// </summary>
