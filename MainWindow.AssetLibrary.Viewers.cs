@@ -1043,7 +1043,7 @@ namespace GalExcleTools
             }
 
             var orderedPaths = GetAudioNavigationPaths(_playingAudioKind);
-            var currentIndex = orderedPaths.FindIndex(path => PathsEqual(path, _playingMusicPath));
+            var currentIndex = FindPathIndex(orderedPaths, _playingMusicPath!);
             if (currentIndex < 0)
             {
                 return;

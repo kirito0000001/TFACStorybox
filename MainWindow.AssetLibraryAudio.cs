@@ -136,7 +136,7 @@ namespace GalExcleTools
             }
 
             var paths = GetAudioNavigationPaths(_playingAudioKind);
-            var index = paths.FindIndex(path => PathsEqual(path, _playingMusicPath));
+            var index = FindPathIndex(paths, _playingMusicPath!);
             BgmPreviousButton.IsEnabled = index > 0;
             BgmNextButton.IsEnabled = index >= 0 && index < paths.Count - 1;
         }
