@@ -42,6 +42,8 @@
     <Content Include="Assets\Fonts\SarasaGothicSC-Semibold.ttf">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <!-- 让 VS 把它当字体资源识别；不影响运行时，但路径/类型出问题时更容易看出来。 -->
+      <SubType>Font</SubType>
     </Content>
     <!--
       Unreal 侧的 Python 脚本（在线执行用的那两个）。必须是 Content 才会随程序复制到
