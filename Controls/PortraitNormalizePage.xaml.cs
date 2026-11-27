@@ -46,11 +46,15 @@ public sealed partial class PortraitNormalizePage : UserControl
         PreviewImage.PointerMoved += Image_PointerMoved;
         PreviewImage.PointerReleased += Image_PointerReleased;
         PreviewImage.PointerCaptureLost += (_, _) => _dragging = false;
+        PreviewImage.PointerWheelChanged += Image_PointerWheelChanged;
+        PreviewImage.DoubleTapped += (_, _) => ResetView();
         ZoomSlider.ValueChanged += ZoomSlider_ValueChanged;
         PresetBox.SelectionChanged += (_, _) => DrawGuides();
     }
 
-    public event EventHandler? ApplyRequested;
+    public event EventHandler? ApplyCurrentRequested;
+
+    public event EventHandler? ApplyAllRequested;
 
     public event EventHandler? CancelRequested;
 
@@ -84,7 +88,7 @@ public sealed partial class PortraitNormalizePage : UserControl
 
         PresetBox.SelectedItem = FindPresetItem(
             PortraitCanvasGuidePresets.Find(profile?.ReferencePreset));
-        ApplyAllBox.IsChecked = true;
+        _dragging = false;
         ApplyTransform();
         DrawGuides();
     }
@@ -97,8 +101,7 @@ public sealed partial class PortraitNormalizePage : UserControl
             _zoom,
             _offsetX,
             _offsetY,
-            preset.Id,
-            ApplyAllBox.IsChecked == true);
+            preset.Id);
     }
 
     private ComboBoxItem? FindPresetItem(PortraitCanvasGuidePreset preset)
@@ -155,6 +158,43 @@ public sealed partial class PortraitNormalizePage : UserControl
         }
     }
 
+    private void Image_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
+    {
+        var point = e.GetCurrentPoint(PreviewCanvas);
+        var delta = point.Properties.MouseWheelDelta;
+        if (delta == 0)
+        {
+            return;
+        }
+
+        ZoomAt(point.Position, delta > 0 ? 1.1 : 1d / 1.1);
+        e.Handled = true;
+    }
+
+    private void ZoomAt(Windows.Foundation.Point anchor, double factor)
+    {
+        var oldZoom = _zoom;
+        var newZoom = Math.Clamp(oldZoom * factor, 0.05, 4);
+        if (Math.Abs(newZoom - oldZoom) < 0.0001)
+        {
+            return;
+        }
+
+        var ratio = newZoom / oldZoom;
+        _offsetX = anchor.X - (anchor.X - _offsetX) * ratio;
+        _offsetY = anchor.Y - (anchor.Y - _offsetY) * ratio;
+        _zoom = newZoom;
+        ApplyTransform();
+    }
+
+    private void ResetView()
+    {
+        _zoom = 1;
+        _offsetX = 0;
+        _offsetY = 0;
+        ApplyTransform();
+    }
+
     private void Image_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
         _dragging = PreviewImage.CapturePointer(e.Pointer);
@@ -191,9 +231,14 @@ public sealed partial class PortraitNormalizePage : UserControl
         e.Handled = true;
     }
 
-    private void ApplyButton_Click(object sender, RoutedEventArgs e)
+    private void ApplyCurrentButton_Click(object sender, RoutedEventArgs e)
     {
-        ApplyRequested?.Invoke(this, EventArgs.Empty);
+        ApplyCurrentRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ApplyAllButton_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyAllRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private void CancelButton_Click(object sender, RoutedEventArgs e)
@@ -208,13 +253,16 @@ public sealed partial class PortraitNormalizePage : UserControl
             ?? PortraitCanvasGuidePresets.Default;
 
         var bodyHeight = preset.FootBottom - preset.HeadTop;
-        var headSize = bodyHeight * 0.16;
-        var torsoBottom = preset.HeadTop + bodyHeight * 0.52;
+        // 头身比是年龄档位的核心：年龄越小头身数越少，头在整体里占比越大。
+        var headHeight = bodyHeight / preset.HeadCount;
+        var headWidth = headHeight * 0.78;
+        var torsoTop = preset.HeadTop + headHeight;
+        var torsoBottom = preset.HeadTop + bodyHeight * 0.46;
         var footMin = preset.FootBottom - bodyHeight * 0.055;
         var footMax = preset.FootBottom + 40;
 
-        var headLeft = PortraitCanvasSpec.CenterX - headSize / 2;
-        var torsoHalf = bodyHeight * 0.17;
+        var headLeft = PortraitCanvasSpec.CenterX - headWidth / 2;
+        var torsoHalf = bodyHeight * 0.16;
         var legsHalf = bodyHeight * 0.13;
         var feetHalf = bodyHeight * 0.10;
 
@@ -222,16 +270,16 @@ public sealed partial class PortraitNormalizePage : UserControl
             "头部",
             headLeft,
             preset.HeadTop,
-            headSize,
-            headSize,
+            headWidth,
+            headHeight,
             Windows.UI.Color.FromArgb(32, 255, 205, 90),
             Windows.UI.Color.FromArgb(210, 255, 205, 90));
         AddBox(
             "上身",
             PortraitCanvasSpec.CenterX - torsoHalf,
-            preset.HeadTop + headSize,
+            torsoTop,
             torsoHalf * 2,
-            Math.Max(1, torsoBottom - (preset.HeadTop + headSize)),
+            Math.Max(1, torsoBottom - torsoTop),
             Windows.UI.Color.FromArgb(26, 78, 145, 215),
             Windows.UI.Color.FromArgb(180, 78, 145, 215));
         AddBox(

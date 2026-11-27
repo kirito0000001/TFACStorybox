@@ -78,17 +78,12 @@
                                 VerticalAlignment="Center" />
                         </Grid>
 
-                        <CheckBox
-                            x:Name="ApplyAllBox"
-                            Content="同时规整这个角色的表情、装饰"
-                            IsChecked="True" />
-
                         <Border
                             Padding="8"
                             CornerRadius="6"
                             Background="{ThemeResource LayerFillColorDefaultBrush}">
                             <TextBlock
-                                Text="拖动图片定位；蓝色竖线是角色中线。头、上身、下身、脚部是四块参考区，脚部框的上下沿就是脚的最小/最大值。"
+                                Text="拖动定位；滚轮缩放；双击复位。蓝色竖线是角色中线。头、上身、下身、脚部是四块参考区，脚部框上下沿就是脚的最小/最大值。"
                                 Style="{StaticResource SubtleTextStyle}" />
                         </Border>
                     </StackPanel>
@@ -97,10 +92,14 @@
 
             <StackPanel Grid.Row="1" Spacing="8">
                 <Button
-                    Content="应用并返回"
+                    Content="应用当前图片"
                     Style="{StaticResource AccentButtonStyle}"
                     HorizontalAlignment="Stretch"
-                    Click="ApplyButton_Click" />
+                    Click="ApplyCurrentButton_Click" />
+                <Button
+                    Content="应用整个角色"
+                    HorizontalAlignment="Stretch"
+                    Click="ApplyAllButton_Click" />
                 <Button
                     Content="取消"
                     HorizontalAlignment="Stretch"

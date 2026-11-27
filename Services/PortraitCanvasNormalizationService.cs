@@ -30,24 +30,23 @@ internal sealed record PortraitCanvasGuidePreset(
     string DisplayName,
     double HeadTop,
     double FootBottom,
-    double HalfWidth);
+    double HeadCount);
 
 internal sealed record PortraitNormalizeTransform(
     double Scale,
     double OffsetX,
     double OffsetY,
-    string ReferencePreset,
-    bool ApplyAll);
+    string ReferencePreset);
 
 internal static class PortraitCanvasGuidePresets
 {
     public static IReadOnlyList<PortraitCanvasGuidePreset> All { get; } =
     [
-        new("child", "小学生", 1600, 4340, 450),
-        new("junior", "初中生", 1300, 4340, 520),
-        new("teen", "青少年", 1050, 4340, 620),
-        new("adult", "成年人", 850, 4340, 680),
-        new("senior", "老年人", 1100, 4340, 580)
+        new("child", "小学生（5.5 头身）", 1600, 4340, 5.5),
+        new("junior", "初中生（6 头身）", 1300, 4340, 6.0),
+        new("teen", "青少年（6.5 头身）", 1050, 4340, 6.5),
+        new("adult", "成年人（7 头身）", 850, 4340, 7.0),
+        new("senior", "老年人（6.5 头身）", 1100, 4340, 6.5)
     ];
 
     public static PortraitCanvasGuidePreset Default => All[2];

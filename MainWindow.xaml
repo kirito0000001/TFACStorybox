@@ -2151,7 +2151,8 @@
                     <controls:PortraitNormalizePage
                         x:Name="PortraitNormalizePage"
                         Visibility="Collapsed"
-                        ApplyRequested="PortraitNormalizePage_ApplyRequested"
+                        ApplyCurrentRequested="PortraitNormalizePage_ApplyCurrentRequested"
+                        ApplyAllRequested="PortraitNormalizePage_ApplyAllRequested"
                         CancelRequested="PortraitNormalizePage_CancelRequested" />
 
                     </Grid>

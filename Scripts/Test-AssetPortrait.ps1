@@ -87,8 +87,9 @@ if ($sync -notmatch 'ResetDeletedStoryLayerReference' -or
     Add-Issue 'Story index service must support character references and deleted-layer reset.'
 }
 if ($xaml -notmatch 'x:Name="PortraitNormalizePage"' -or
-    $xaml -notmatch 'ApplyRequested="PortraitNormalizePage_ApplyRequested"') {
-    Add-Issue 'Portrait normalization must be a full page, not a dialog.'
+    $xaml -notmatch 'ApplyCurrentRequested="PortraitNormalizePage_ApplyCurrentRequested"' -or
+    $xaml -notmatch 'ApplyAllRequested="PortraitNormalizePage_ApplyAllRequested"') {
+    Add-Issue 'Portrait normalization must be a full page with separate current/all buttons.'
 }
 if ($settingRow -notmatch 'ValueSwatch' -or
     $detail -notmatch 'CharacterColorButton.ValueSwatch' -or
@@ -104,18 +105,22 @@ if ($normalizeService -notmatch '5282' -or
     $normalizeService -notmatch 'PortraitCanvasGuidePresets' -or
     $normalizeService -notmatch '小学生' -or
     $normalizeService -notmatch 'FootBottom' -or
-    $normalizeService -notmatch 'HalfWidth' -or
+    $normalizeService -notmatch 'HeadCount' -or
     $normalizeDialogXaml -notmatch 'Slider' -or
     $normalizeDialogXaml -notmatch 'x:Name="PresetBox"' -or
+    $normalizeDialogXaml -notmatch '应用整个角色' -or
     $normalizeDialog -notmatch 'PointerMoved' -or
+    $normalizeDialog -notmatch 'PointerWheelChanged' -or
+    $normalizeDialog -notmatch 'ResetView' -or
     $normalizeDialog -notmatch '头部' -or
     $normalizeDialog -notmatch '脚部（最小/最大）' -or
     $normalize -notmatch 'ShowPortraitNormalizePageAsync' -or
+    $normalize -notmatch 'ApplyAllRequested' -or
     $normalize -notmatch 'SavePortraitCanvasProfile' -or
     $normalize -notmatch 'CollectPortraitNormalizeTargets' -or
     $characterService -notmatch 'GetPortraitCanvasProfile' -or
     $xaml -notmatch 'x:Name="BackgroundImageViewerNormalizeButton"') {
-    Add-Issue 'Portrait normalization must provide 5282×4500 editor, size regions, slider, all-layer output and profile persistence.'
+    Add-Issue 'Portrait normalization must provide 5282×4500 editor, head-count regions, wheel/reset, all-layer button and profile persistence.'
 }
 if ($viewers -notmatch 'AssetLibraryLayerKind\.CharacterLayerDetail' -or
     $viewers -notmatch 'closingViewerLayer' -or

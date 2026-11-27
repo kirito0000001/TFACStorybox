@@ -140,7 +140,17 @@ public sealed partial class MainWindow
         await GoBackOneAssetLayerAsync();
     }
 
-    private async void PortraitNormalizePage_ApplyRequested(object? sender, EventArgs e)
+    private async void PortraitNormalizePage_ApplyCurrentRequested(object? sender, EventArgs e)
+    {
+        await ApplyPortraitNormalizePageAsync(applyAll: false);
+    }
+
+    private async void PortraitNormalizePage_ApplyAllRequested(object? sender, EventArgs e)
+    {
+        await ApplyPortraitNormalizePageAsync(applyAll: true);
+    }
+
+    private async Task ApplyPortraitNormalizePageAsync(bool applyAll)
     {
         if (_portraitNormalizeCharacter is not { } character || _portraitNormalizePath is not { } imagePath)
         {
@@ -152,7 +162,8 @@ public sealed partial class MainWindow
             character,
             _portraitNormalizeLayerKind,
             imagePath,
-            transform);
+            transform,
+            applyAll);
         if (applied)
         {
             await GoBackOneAssetLayerAsync();
@@ -163,10 +174,11 @@ public sealed partial class MainWindow
         CharacterInfo character,
         CharacterLayerKind currentKind,
         string currentPath,
-        PortraitNormalizeTransform transform)
+        PortraitNormalizeTransform transform,
+        bool applyAll)
     {
         var currentLayer = new CharacterLayerViewerState(currentKind, currentPath);
-        var targets = CollectPortraitNormalizeTargets(character, currentLayer, transform.ApplyAll);
+        var targets = CollectPortraitNormalizeTargets(character, currentLayer, applyAll);
         if (targets.Count == 0)
         {
             return false;
