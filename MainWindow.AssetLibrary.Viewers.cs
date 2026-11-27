@@ -64,6 +64,7 @@ namespace GalExcleTools
 
             BackgroundImageViewerTabTitleText.Text = Path.GetFileNameWithoutExtension(imagePath);
             BackgroundImageViewerTagCard.Visibility = Visibility.Visible;
+            BackgroundImageViewerPreviewCard.Visibility = Visibility.Collapsed;
             RefreshAssetTagStrip(BackgroundImageViewerTagStrip, imagePath);
             ResetBackgroundReferencesUi(IsViewingBackgroundImageFromBackgroundCategory());
             SetBackgroundImageViewerEditingEnabled(true);
@@ -144,6 +145,9 @@ namespace GalExcleTools
             UpdateBackgroundImageViewerNavigation();
             BackgroundImageViewerInfoPanel.Visibility = Visibility.Visible;
             BackgroundImageViewerReferencesCard.Visibility = Visibility.Collapsed;
+            BackgroundImageViewerPreviewCard.Visibility = IsCharacterLayerAssetEditable(layerKind)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
             _ = RefreshBackgroundImageViewerInfoAsync();
             BackgroundImageViewerPage.Focus(FocusState.Programmatic);
             UpdateAssetLibraryImportAvailability();
@@ -167,6 +171,7 @@ namespace GalExcleTools
             _viewingCharacterLayer = null;
             _isViewingCharacterComposite = true;
             BackgroundImageViewerTagCard.Visibility = Visibility.Collapsed;
+            BackgroundImageViewerPreviewCard.Visibility = Visibility.Collapsed;
             ResetBackgroundReferencesUi(false);
             if (BackgroundImageViewerRestoreButton is not null)
             {
@@ -236,10 +241,11 @@ namespace GalExcleTools
 
         private void SetBackgroundImageViewerEditingEnabled(bool isEnabled)
         {
-            // 右栏这三行是"整行按钮"：只读 = 压暗且不可点（而不是 IsEnabled，见 SettingRowButton 的注释）。
-            BackgroundImageViewerRemarkRow.IsReadOnly = !isEnabled;
+            // 右栏这几行是"整行按钮"：只读 = 压暗且不可点（而不是 IsEnabled，见 SettingRowButton 的注释）。
+            BackgroundImageViewerRenameButton.IsReadOnly = !isEnabled;
             BackgroundImageViewerReplaceButton.IsReadOnly = !isEnabled;
             BackgroundImageViewerDeleteButton.IsReadOnly = !isEnabled;
+            BackgroundImageViewerSetPreviewButton.IsReadOnly = !isEnabled;
         }
 
         private void SetSelectedCharacterLayerPath(CharacterLayerKind layerKind, string layerPath)
@@ -489,7 +495,7 @@ namespace GalExcleTools
 
         private void SetBackgroundImageViewerScale(double scale)
         {
-            _backgroundImageViewerScale = Math.Clamp(scale, 0.1, 8);
+            _backgroundImageViewerScale = Math.Clamp(scale, 0.1, 32);
             var translateX = BackgroundImageViewerTransform.TranslateX;
             var translateY = BackgroundImageViewerTransform.TranslateY;
             ClampBackgroundImageTranslation(ref translateX, ref translateY);
@@ -663,7 +669,7 @@ namespace GalExcleTools
             var remark = _viewingCharacterLayer is { } layer
                 ? CharacterLayerAssetService.ParseFileName(imagePath, layer.Kind, "ALL").Remark
                 : ImageSetService.ParseFileName(imagePath).Remark;
-            BackgroundImageViewerRemarkRow.Value = string.IsNullOrWhiteSpace(remark) ? "（无备注）" : remark;
+            BackgroundImageViewerRenameButton.Value = string.IsNullOrWhiteSpace(remark) ? "（无备注）" : remark;
 
             var pixelSize = await ReadImagePixelSizeAsync(imagePath);
             if (request != _backgroundImageViewerInfoRequest)
@@ -882,7 +888,7 @@ namespace GalExcleTools
             var pointerPosition = point.Position;
             var previousScale = _backgroundImageViewerScale;
             var zoomFactor = point.Properties.MouseWheelDelta > 0 ? 1.1 : 0.9;
-            _backgroundImageViewerScale = Math.Clamp(_backgroundImageViewerScale * zoomFactor, 0.1, 8);
+            _backgroundImageViewerScale = Math.Clamp(_backgroundImageViewerScale * zoomFactor, 0.1, 32);
 
             var actualZoomFactor = _backgroundImageViewerScale / previousScale;
             var canvasCenterX = BackgroundImageViewerCanvas.ActualWidth / 2;
@@ -1045,6 +1051,60 @@ namespace GalExcleTools
 
             PlaySelectionSound();
             ShowCharacterLayerViewerPage(orderedPaths[nextIndex], layerKind);
+        }
+
+        private async void BackgroundImageViewerSetPreviewButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_currentCharacter is not { } character || _viewingCharacterLayer is not { } layer)
+            {
+                return;
+            }
+
+            try
+            {
+                _characterLayerAssetService.SetPortraitPreview(
+                    character,
+                    Path.GetFileName(layer.Path),
+                    layer.Path);
+                if (_currentAssetLibrary is not null)
+                {
+                    TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
+                }
+
+                ShowFloatingTip(
+                    InfoBarSeverity.Success,
+                    "已设为预览",
+                    Path.GetFileName(layer.Path),
+                    logMessage: $"已将{GetCharacterLayerDisplayName(layer.Kind)}设为预览：{Path.GetFileName(layer.Path)}");
+                await ReturnToCharacterPreviewAsync(character);
+            }
+            catch (Exception error)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    "设置预览失败",
+                    "错误详情已复制到剪贴板，并写入 Log。",
+                    error,
+                    $"设置立绘预览失败：{Path.GetFileName(layer.Path)}");
+            }
+        }
+
+        private async Task ReturnToCharacterPreviewAsync(CharacterInfo character)
+        {
+            while (_assetLayerStack.Count > 1 &&
+                _assetLayerStack[^1].Kind is
+                    AssetLibraryLayerKind.CharacterLayerDetail or
+                    AssetLibraryLayerKind.CharacterCompositeDetail or
+                    AssetLibraryLayerKind.PortraitNormalize or
+                    AssetLibraryLayerKind.LayerBrowse)
+            {
+                _assetLayerStack.RemoveAt(_assetLayerStack.Count - 1);
+            }
+
+            var alreadyOpen = _assetLayerStack.Count > 0 &&
+                _assetLayerStack[^1].Kind == AssetLibraryLayerKind.CharacterDetail;
+            ShowCharacterDetailPage(character, replaceCurrentLayer: alreadyOpen);
+            await Task.CompletedTask;
         }
 
         private async void BackgroundImageViewerRemarkButton_Click(object sender, RoutedEventArgs e)

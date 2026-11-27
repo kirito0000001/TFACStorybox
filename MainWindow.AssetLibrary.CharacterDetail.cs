@@ -151,6 +151,7 @@ namespace GalExcleTools
         private void ShowCharacterDetailPage(CharacterInfo character, bool replaceCurrentLayer = false)
         {
             _currentCharacter = character;
+            EnsureCharacterPreviewRangeMenu();
             var cancellationToken = ResetCharacterDetailLoadCancellation();
             RefreshCharacterSettingButtons(character.Name, character.Code, character.ColorHex);
             RunCharacterDetailLoad(LoadCharacterDetailLayersAsync(character, cancellationToken));
@@ -169,6 +170,10 @@ namespace GalExcleTools
 
             CharacterDetailPage.Visibility = Visibility.Visible;
             PortraitNormalizePage.Visibility = Visibility.Collapsed;
+            BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
+            _viewingCharacterLayer = null;
+            _viewingBackgroundImagePath = null;
+            _isViewingCharacterComposite = false;
             UpdateAssetLibraryImportAvailability();
             if (!_suppressAssetLayerPush)
             {
@@ -879,9 +884,132 @@ namespace GalExcleTools
         private Windows.Foundation.Point _previewDragOrigin;
         private double _previewTranslateOriginX;
         private double _previewTranslateOriginY;
+        private CharacterPreviewRange _characterPreviewRange = CharacterPreviewRange.Full;
+
+        private enum CharacterPreviewRange
+        {
+            Full,
+            Body,
+            Upper,
+            Head
+        }
 
         private const double PreviewMinScale = 0.3;
-        private const double PreviewMaxScale = 6.0;
+        private const double PreviewMaxScale = 16.0;
+
+        private void EnsureCharacterPreviewRangeMenu()
+        {
+            if (CharacterPreviewRangeRow.Flyout is not null)
+            {
+                return;
+            }
+
+            var menu = new MenuFlyout();
+            var choices = new[]
+            {
+                (CharacterPreviewRange.Full, "默认"),
+                (CharacterPreviewRange.Body, "全身框"),
+                (CharacterPreviewRange.Upper, "上半身框"),
+                (CharacterPreviewRange.Head, "头部框")
+            };
+            foreach (var (range, label) in choices)
+            {
+                var item = new MenuFlyoutItem
+                {
+                    Text = label,
+                    Tag = range
+                };
+                item.Click += CharacterPreviewRangeMenuItem_Click;
+                menu.Items.Add(item);
+            }
+
+            CharacterPreviewRangeRow.Flyout = menu;
+            CharacterPreviewRangeRow.Value = "默认";
+        }
+
+        private void CharacterPreviewRangeMenuItem_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is MenuFlyoutItem { Tag: CharacterPreviewRange range })
+            {
+                SetCharacterPreviewRange(range);
+            }
+        }
+
+        private void SetCharacterPreviewRange(CharacterPreviewRange range)
+        {
+            _characterPreviewRange = range;
+            CharacterPreviewRangeRow.Value = range switch
+            {
+                CharacterPreviewRange.Body => "全身框",
+                CharacterPreviewRange.Upper => "上半身框",
+                CharacterPreviewRange.Head => "头部框",
+                _ => "默认"
+            };
+            ApplyCharacterPreviewRange();
+        }
+
+        private void CharacterPreviewSurface_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            ApplyCharacterPreviewRange();
+        }
+
+        private void ApplyCharacterPreviewRange()
+        {
+            var surfaceWidth = CharacterPreviewSurface.ActualWidth;
+            var surfaceHeight = CharacterPreviewSurface.ActualHeight;
+            if (surfaceWidth < 1 || surfaceHeight < 1)
+            {
+                return;
+            }
+
+            if (_characterPreviewRange == CharacterPreviewRange.Full)
+            {
+                CharacterPreviewScale.ScaleX = 1;
+                CharacterPreviewScale.ScaleY = 1;
+                CharacterPreviewTranslate.X = 0;
+                CharacterPreviewTranslate.Y = 0;
+                return;
+            }
+
+            var profile = _currentCharacter is null
+                ? null
+                : _characterWorkspaceService.GetPortraitCanvasProfile(_currentCharacter);
+            var preset = PortraitCanvasGuidePresets.Find(profile?.ReferencePreset);
+            var bodyHeight = preset.FootBottom - preset.HeadTop;
+            var headHeight = bodyHeight / preset.HeadCount;
+            var headWidth = headHeight * 0.78;
+            var torsoBottom = preset.HeadTop + bodyHeight * 0.46;
+            var torsoHalf = bodyHeight * 0.16;
+
+            var (left, top, width, height) = _characterPreviewRange switch
+            {
+                CharacterPreviewRange.Head => (
+                    PortraitCanvasSpec.CenterX - headWidth / 2,
+                    preset.HeadTop,
+                    headWidth,
+                    headHeight),
+                CharacterPreviewRange.Upper => (
+                    PortraitCanvasSpec.CenterX - torsoHalf,
+                    preset.HeadTop,
+                    torsoHalf * 2,
+                    torsoBottom - preset.HeadTop),
+                _ => (
+                    PortraitCanvasSpec.CenterX - torsoHalf,
+                    preset.HeadTop,
+                    torsoHalf * 2,
+                    preset.FootBottom - preset.HeadTop)
+            };
+
+            var targetScale = Math.Min(surfaceWidth / width, surfaceHeight / height) * 0.9;
+            var baseScale = Math.Min(
+                surfaceWidth / PortraitCanvasSpec.Width,
+                surfaceHeight / PortraitCanvasSpec.Height);
+            var relativeScale = Math.Clamp(targetScale / baseScale, PreviewMinScale, PreviewMaxScale);
+            CharacterPreviewScale.ScaleX = relativeScale;
+            CharacterPreviewScale.ScaleY = relativeScale;
+            CharacterPreviewTranslate.X = -(left + width / 2 - PortraitCanvasSpec.CenterX) * targetScale;
+            CharacterPreviewTranslate.Y = -(top + height / 2 - PortraitCanvasSpec.Height / 2d) * targetScale;
+        }
 
         private void CharacterPreviewSurface_PointerPressed(object sender, PointerRoutedEventArgs e)
         {
@@ -951,16 +1079,8 @@ namespace GalExcleTools
 
         private void CharacterPreviewSurface_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
         {
-            ResetCharacterPreviewTransform();
+            ApplyCharacterPreviewRange();
             e.Handled = true;
-        }
-
-        private void ResetCharacterPreviewTransform()
-        {
-            CharacterPreviewScale.ScaleX = 1;
-            CharacterPreviewScale.ScaleY = 1;
-            CharacterPreviewTranslate.X = 0;
-            CharacterPreviewTranslate.Y = 0;
         }
 
         private async void CharacterPreviewSurface_KeyDown(object sender, KeyRoutedEventArgs e)

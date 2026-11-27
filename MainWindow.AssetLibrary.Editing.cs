@@ -324,7 +324,7 @@ namespace GalExcleTools
             var restoreHorizontalOffset = CharacterDetailScrollViewer.HorizontalOffset;
             var restoreVerticalOffset = CharacterDetailScrollViewer.VerticalOffset;
             var parsed = CharacterLayerAssetService.ParseFileName(clothPath, CharacterLayerKind.Cloth, string.Empty);
-            var remark = await PromptRemarkAsync("设置服装备注", parsed.Remark, "例如：校服");
+            var remark = await PromptRemarkAsync("重命名服装", parsed.Remark, "例如：校服");
             if (remark is null)
             {
                 return null;
@@ -371,9 +371,9 @@ namespace GalExcleTools
             RequestDelayedRefresh();
             ShowFloatingTip(
                 InfoBarSeverity.Success,
-                "服装备注已保存",
+                "服装已重命名",
                 Path.GetFileName(updatedPath ?? clothPath),
-                logMessage: $"已设置服装备注：{Path.GetFileName(clothPath)}");
+                logMessage: $"已重命名服装：{Path.GetFileName(clothPath)}");
             return updatedPath;
         }
 
@@ -392,7 +392,7 @@ namespace GalExcleTools
             var restoreHorizontalOffset = CharacterDetailScrollViewer.HorizontalOffset;
             var restoreVerticalOffset = CharacterDetailScrollViewer.VerticalOffset;
             var parsed = CharacterLayerAssetService.ParseFileName(facePath, CharacterLayerKind.Face, string.Empty);
-            var remark = await PromptRemarkAsync("设置表情备注", parsed.Remark, "例如：微笑");
+            var remark = await PromptRemarkAsync("重命名表情", parsed.Remark, "例如：微笑");
             if (remark is null)
             {
                 return null;
@@ -439,9 +439,9 @@ namespace GalExcleTools
             RequestDelayedRefresh();
             ShowFloatingTip(
                 InfoBarSeverity.Success,
-                "表情备注已保存",
+                "表情已重命名",
                 Path.GetFileName(updatedPath ?? facePath),
-                logMessage: $"已设置表情备注：{Path.GetFileName(facePath)}");
+                logMessage: $"已重命名表情：{Path.GetFileName(facePath)}");
             return updatedPath;
         }
 
@@ -536,7 +536,7 @@ namespace GalExcleTools
             var restoreHorizontalOffset = CharacterDetailScrollViewer.HorizontalOffset;
             var restoreVerticalOffset = CharacterDetailScrollViewer.VerticalOffset;
             var parsed = CharacterLayerAssetService.ParseFileName(adornPath, CharacterLayerKind.Adorn, string.Empty);
-            var remark = await PromptRemarkAsync("设置装饰备注", parsed.Remark, "例如：帽子");
+            var remark = await PromptRemarkAsync("重命名装饰", parsed.Remark, "例如：帽子");
             if (remark is null)
             {
                 return null;
@@ -583,9 +583,9 @@ namespace GalExcleTools
             RequestDelayedRefresh();
             ShowFloatingTip(
                 InfoBarSeverity.Success,
-                "装饰备注已保存",
+                "装饰已重命名",
                 Path.GetFileName(updatedPath ?? adornPath),
-                logMessage: $"已设置装饰备注：{Path.GetFileName(adornPath)}");
+                logMessage: $"已重命名装饰：{Path.GetFileName(adornPath)}");
             return updatedPath;
         }
 

@@ -1739,6 +1739,7 @@
                                 PointerReleased="CharacterPreviewSurface_PointerReleased"
                                 PointerCaptureLost="CharacterPreviewSurface_PointerCaptureLost"
                                 PointerWheelChanged="CharacterPreviewSurface_PointerWheelChanged"
+                                SizeChanged="CharacterPreviewSurface_SizeChanged"
                                 DoubleTapped="CharacterPreviewSurface_DoubleTapped"
                                 RightTapped="CharacterPreviewSurface_RightTapped"
                                 KeyDown="CharacterPreviewSurface_KeyDown">
@@ -1786,6 +1787,16 @@
                                             <controls:SettingRowButton
                                                 x:Name="CharacterColorButton"
                                                 Click="EditCharacterColorButton_Click" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="预览" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:SettingRowButton
+                                                x:Name="CharacterPreviewRangeRow"
+                                                Label="查看范围"
+                                                Value="默认" />
                                         </StackPanel>
                                     </Border>
 
@@ -2021,11 +2032,21 @@
                                             <controls:SettingRowButton x:Name="BackgroundImageViewerFormatRow" Label="格式" IsReadOnly="True" />
                                             <controls:SettingRowButton x:Name="BackgroundImageViewerFileSizeRow" Label="文件大小" IsReadOnly="True" />
                                             <controls:SettingRowButton x:Name="BackgroundImageViewerModifiedRow" Label="修改时间" IsReadOnly="True" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border
+                                        x:Name="BackgroundImageViewerPreviewCard"
+                                        Style="{StaticResource PanelBorderStyle}"
+                                        Visibility="Collapsed">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="预览" Style="{StaticResource SectionTitleStyle}" />
                                             <controls:SettingRowButton
-                                                x:Name="BackgroundImageViewerRemarkRow"
-                                                Label="备注"
-                                                Click="BackgroundImageViewerRemarkButton_Click"
-                                                ToolTipService.ToolTip="点击修改备注：会重命名文件，并同步章节里的素材指纹。" />
+                                                x:Name="BackgroundImageViewerSetPreviewButton"
+                                                Label="选择当前作为预览"
+                                                Value="写入小预览"
+                                                Click="BackgroundImageViewerSetPreviewButton_Click"
+                                                ToolTipService.ToolTip="把当前图层复制为小预览，然后返回立绘预览页。" />
                                         </StackPanel>
                                     </Border>
 
@@ -2041,6 +2062,12 @@
                                     <Border Style="{StaticResource PanelBorderStyle}">
                                         <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:SettingRowButton
+                                                x:Name="BackgroundImageViewerRenameButton"
+                                                Label="重命名"
+                                                Value="点击重命名"
+                                                Click="BackgroundImageViewerRemarkButton_Click"
+                                                ToolTipService.ToolTip="重命名当前素材文件，并同步章节里的素材指纹。" />
                                             <controls:SettingRowButton
                                                 x:Name="BackgroundImageViewerReplaceButton"
                                                 Label="替换素材"

@@ -91,6 +91,17 @@ if ($xaml -notmatch 'x:Name="PortraitNormalizePage"' -or
     $xaml -notmatch 'ApplyAllRequested="PortraitNormalizePage_ApplyAllRequested"') {
     Add-Issue 'Portrait normalization must be a full page with separate current/all buttons.'
 }
+if ($xaml -notmatch 'x:Name="BackgroundImageViewerRenameButton"' -or
+    $xaml -notmatch 'x:Name="BackgroundImageViewerPreviewCard"' -or
+    $xaml -notmatch 'x:Name="BackgroundImageViewerSetPreviewButton"' -or
+    $xaml -notmatch 'x:Name="CharacterPreviewRangeRow"') {
+    Add-Issue 'Viewer must provide rename, current-as-preview and character preview range.'
+}
+if ($detail -notmatch 'CharacterPreviewRange' -or
+    $detail -notmatch 'ApplyCharacterPreviewRange' -or
+    ($viewers -notmatch '0\.1, 32')) {
+    Add-Issue 'Character preview range and 3200% viewer zoom must be wired.'
+}
 if ($settingRow -notmatch 'ValueSwatch' -or
     $detail -notmatch 'CharacterColorButton.ValueSwatch' -or
     $detail -notmatch 'UpdateCharacterLayerButtonValue') {
