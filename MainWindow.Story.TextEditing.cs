@@ -239,9 +239,7 @@ public sealed partial class MainWindow
 
         var content = new StackPanel
         {
-            Spacing = 10,
-            // 说明文字删掉后仍留个上限：以后谁再往这里塞长句，也不会把弹窗撑宽。
-            MaxWidth = 420
+            Spacing = 10
         };
         content.Children.Add(input);
         content.Children.Add(list);
