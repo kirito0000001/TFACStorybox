@@ -278,7 +278,7 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 背景图卡片底部的标题带。差分组合在右下角多一个「N 张」角标；
+        /// 图集/立绘图层卡片底部的标题带。差分组合在右下角多一个「N 张」角标；
         /// 普通单张不截断备注，也不加角标。
         /// </summary>
         private static Border CreateBackgroundCardTitleBand(AssetVariantGroup group, double titleFontSize)

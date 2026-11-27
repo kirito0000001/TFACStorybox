@@ -402,9 +402,8 @@ namespace GalExcleTools
         private void CharacterVfxButton_Click(object sender, RoutedEventArgs e) => OpenCharacterLayerBrowse(CharacterLayerKind.Vfx);
 
         /// <summary>
-        /// 进入某个图层的浏览层：卡片网格复用背景图那套（缩略图、点击查看、右键菜单），
-        /// 卡片内容由 <see cref="CreateCharacterImageLayerCard"/> 生成 —— 与原来展开器里是**同一批卡片**，
-        /// 所以交互（查看 / 改备注 / 替换 / 删除 / 设置预览）一行都不用重写。
+        /// 进入某个图层的浏览层：坐标、缩略图与差分折叠都复用背景图那套。
+        /// 折叠时按备注里的 - 生成组卡；右上角设置切到「逐张」后才恢复单张右键。
         /// </summary>
         private void OpenCharacterLayerBrowse(CharacterLayerKind layerKind)
         {
@@ -438,10 +437,17 @@ namespace GalExcleTools
             CharacterDetailPage.Visibility = Visibility.Collapsed;
             var cardWidth = ComputeBackgroundCardWidth(AssetBrowserHost);
             var usePortraitCard = IsCharacterLayerAssetEditable(layerKind);
-            var cards = imagePaths
-                .Select(path => (object)(usePortraitCard
-                    ? CreateCharacterPortraitLayerCard(cardWidth, path, layerKind)
-                    : CreateCharacterImageLayerCard(path, layerKind)))
+            var groups = usePortraitCard
+                ? (IsVariantsExpanded(PortraitLayerVariantCategoryKey)
+                    ? imagePaths.Select(AssetVariantGroup.Single).ToList()
+                    : AssetVariantGroupingService.BuildGroups(
+                        imagePaths,
+                        path => CharacterLayerAssetService.ParseFileName(path, layerKind, string.Empty).Remark))
+                : imagePaths.Select(AssetVariantGroup.Single).ToList();
+            var cards = groups
+                .Select(group => (object)(usePortraitCard
+                    ? CreateCharacterPortraitLayerCard(cardWidth, group, layerKind)
+                    : CreateCharacterImageLayerCard(group.CoverPath, layerKind)))
                 .ToList();
             if (usePortraitCard)
             {
@@ -524,9 +530,10 @@ namespace GalExcleTools
         /// </summary>
         private Button CreateCharacterPortraitLayerCard(
             double cardWidth,
-            string imagePath,
+            AssetVariantGroup group,
             CharacterLayerKind layerKind)
         {
+            var imagePath = group.CoverPath;
             var cardHeight = Math.Round(cardWidth * 2);
             var titleFontSize = cardWidth < 230 ? 13 : 14;
             var preview = new Image
@@ -541,17 +548,43 @@ namespace GalExcleTools
                 Height = Math.Max(1, cardHeight - 16)
             };
             content.Children.Add(preview);
-            content.Children.Add(CreateBackgroundCardTitleBand(
-                AssetVariantGroup.Single(imagePath),
-                titleFontSize));
+            content.Children.Add(CreateBackgroundCardTitleBand(group, titleFontSize));
 
             var warningMessage = GetCharacterLayerPortraitPreviewWarningMessage(imagePath, layerKind);
             var cardContent = warningMessage is null
                 ? (UIElement)content
                 : CreateWarningBadgeOverlay(content, warningMessage, topRight: true);
-            var card = CardShell.CreateBackgroundCard(cardWidth, cardHeight, imagePath, cardContent);
+            var card = CardShell.CreateBackgroundCard(cardWidth, cardHeight, group, cardContent);
             card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             card.VerticalContentAlignment = VerticalAlignment.Stretch;
+
+            if (group.IsVariantGroup && !IsVariantsExpanded(PortraitLayerVariantCategoryKey))
+            {
+                // 组卡只做入口：右键只有「查看差分 / 展开所有差分」，
+                // 不在组卡上暴露移动/删除/替换 —— 展开后再逐张操作。
+                AttachVariantCardInteractions(
+                    card,
+                    group,
+                    path => ShowCharacterLayerViewerPage(path, layerKind),
+                    PortraitLayerVariantCategoryKey);
+            }
+            else
+            {
+                AttachCharacterLayerCardInteractions(card, imagePath, layerKind);
+            }
+
+            _ = ThumbnailFactory.LoadThumbnailFromFileAsync(
+                preview,
+                imagePath,
+                Math.Max(1, (int)Math.Ceiling(cardWidth * 2)));
+            return card;
+        }
+
+        private void AttachCharacterLayerCardInteractions(
+            Button card,
+            string imagePath,
+            CharacterLayerKind layerKind)
+        {
             card.Click += async (_, _) =>
             {
                 if (await TryCompleteMoveBackgroundImageAsync(imagePath))
@@ -567,11 +600,6 @@ namespace GalExcleTools
             card.RightTapped += Card_RightTapped;
             card.ContextFlyout = CreateCharacterLayerMenu(imagePath, layerKind, () => card);
             ToolTipService.SetToolTip(card, Path.GetFileNameWithoutExtension(imagePath));
-            _ = ThumbnailFactory.LoadThumbnailFromFileAsync(
-                preview,
-                imagePath,
-                Math.Max(1, (int)Math.Ceiling(cardWidth * 2)));
-            return card;
         }
 
         private GridViewItem CreateCharacterImageLayerCard(string imagePath, CharacterLayerKind layerKind)

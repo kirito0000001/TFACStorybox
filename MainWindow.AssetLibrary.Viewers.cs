@@ -486,6 +486,42 @@ namespace GalExcleTools
         }
 
         /// <summary>
+        /// 立绘图层查看器的翻页范围。折叠时按组卡顺序把组员连续展开，
+        /// 并把底栏写成「JK · 第 1 / 3 张」；展开后回到整个图层目录。
+        /// </summary>
+        private (IReadOnlyList<string> Paths, int Index, string? GroupLabel) GetCharacterLayerViewerNavigationState(
+            CharacterLayerKind layerKind,
+            string currentPath)
+        {
+            if (_currentCharacter is null)
+            {
+                return ([], -1, null);
+            }
+
+            var layerPaths = CharacterLayerAssetService.GetLayerPaths(_currentCharacter, layerKind);
+            if (IsVariantsExpanded(PortraitLayerVariantCategoryKey))
+            {
+                return (layerPaths, layerPaths.FindIndex(path => PathsEqual(path, currentPath)), null);
+            }
+
+            var groups = AssetVariantGroupingService.BuildGroups(
+                layerPaths,
+                path => CharacterLayerAssetService.ParseFileName(path, layerKind, string.Empty).Remark);
+            var navigationPaths = groups.SelectMany(group => group.Paths).ToList();
+            var group = groups.FirstOrDefault(item =>
+                item.IsVariantGroup &&
+                item.Paths.Any(path => PathsEqual(path, currentPath)));
+            var groupIndex = group is null ? -1 : FindPathIndex(group.Paths, currentPath);
+            var groupLabel = group is not null && groupIndex >= 0
+                ? $"{group.Key} · 第 {groupIndex + 1} / {group.Paths.Count} 张"
+                : null;
+            return (
+                navigationPaths,
+                navigationPaths.FindIndex(path => PathsEqual(path, currentPath)),
+                groupLabel);
+        }
+
+        /// <summary>
         /// 查看器的前后翻页范围。
         ///
         /// 折叠模式按**卡片顺序**展开组员：同一组的多张连续排列；组末的下一张进入下一张卡，
@@ -496,8 +532,7 @@ namespace GalExcleTools
         {
             if (_viewingCharacterLayer is { } layer && _currentCharacter is not null)
             {
-                var layerPaths = CharacterLayerAssetService.GetLayerPaths(_currentCharacter, layer.Kind);
-                return (layerPaths, layerPaths.FindIndex(path => PathsEqual(path, layer.Path)), null);
+                return GetCharacterLayerViewerNavigationState(layer.Kind, layer.Path);
             }
 
             if (_viewingBackgroundImagePath is { } imagePath)
@@ -954,8 +989,7 @@ namespace GalExcleTools
                 return;
             }
 
-            var orderedPaths = CharacterLayerAssetService.GetLayerPaths(_currentCharacter, layerKind);
-            var currentIndex = orderedPaths.FindIndex(path => PathsEqual(path, currentPath));
+            var (orderedPaths, currentIndex, _) = GetCharacterLayerViewerNavigationState(layerKind, currentPath);
             if (currentIndex < 0)
             {
                 return;

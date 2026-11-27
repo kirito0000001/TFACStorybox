@@ -1261,7 +1261,7 @@
                                                 OnContent="逐张"
                                                 Toggled="ExpandAllVariantsToggleSwitch_Toggled" />
                                             <TextBlock
-                                                Text="关闭时按备注里的 - 分组折叠（如 街道-白天 / 街道-晚上）；打开后按文件逐张显示，恢复原来的右键和上一张/下一张。"
+                                                Text="关闭时按备注里的 - 分组折叠（如 街道-白天 / 街道-晚上，立绘如 JK-十指交叉）；打开后按文件逐张显示，恢复原来的右键和上一张/下一张。"
                                                 Style="{StaticResource SubtleTextStyle}"
                                                 TextWrapping="Wrap" />
                                         </StackPanel>

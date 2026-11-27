@@ -19,9 +19,29 @@ public sealed partial class MainWindow
     private readonly HashSet<string> _expandedVariantCategories = new(StringComparer.OrdinalIgnoreCase);
     private bool _isApplyingVariantViewMode;
 
+    /// <summary>立绘图层共用一个折叠开关：进入服装/表情/装饰任一层，右上角都显示同一个「展开所有差分」。</summary>
+    private const string PortraitLayerVariantCategoryKey = "portraits";
+
     private static bool IsVariantGroupingSupported(string? categoryKey)
     {
-        return categoryKey is "backgrounds" or "props" or "music" or "ambient" or "soundeffects" or "videos";
+        return categoryKey is "backgrounds" or "props" or "music" or "ambient" or "soundeffects" or "videos" or PortraitLayerVariantCategoryKey;
+    }
+
+    /// <summary>设置开关与分组逻辑用的当前分类键；图层浏览层映射到立绘共用的 portraits。</summary>
+    private string? GetActiveVariantCategoryKey()
+    {
+        return GetCurrentCharacterLayerBrowseKind() is not null &&
+            BackgroundImageViewerPage.Visibility != Visibility.Visible
+            ? PortraitLayerVariantCategoryKey
+            : _currentAssetCategoryKey;
+    }
+
+    private bool IsCurrentPortraitLayerGrid()
+    {
+        return _currentAssetLibrary is not null &&
+            !_isAssetCategoryLayerOpen &&
+            GetCurrentCharacterLayerBrowseKind() is not null &&
+            BackgroundImageViewerPage.Visibility != Visibility.Visible;
     }
 
     private bool IsVariantsExpanded(string? categoryKey)
@@ -31,12 +51,13 @@ public sealed partial class MainWindow
 
     private void ExpandAllVariantsToggleSwitch_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_isApplyingVariantViewMode || _currentAssetCategoryKey is null)
+        var categoryKey = GetActiveVariantCategoryKey();
+        if (_isApplyingVariantViewMode || categoryKey is null)
         {
             return;
         }
 
-        SetVariantsExpanded(_currentAssetCategoryKey, ExpandAllVariantsToggleSwitch.IsOn);
+        SetVariantsExpanded(categoryKey, ExpandAllVariantsToggleSwitch.IsOn);
     }
 
     /// <summary>
@@ -65,6 +86,25 @@ public sealed partial class MainWindow
 
         // 切换会整批换卡：未落地的“移动素材”必须作废。
         CancelMoveBackgroundImage();
+
+        // 立绘图层不是 CategoryItems，而是 LayerBrowse；不能走 RefreshCurrentAssetCategoryAsync，
+        // 否则会把底下的角色卡铺回来。直接按当前图层重铺。
+        if (GetCurrentCharacterLayerBrowseKind() is { } layerKind &&
+            string.Equals(categoryKey, PortraitLayerVariantCategoryKey, StringComparison.OrdinalIgnoreCase))
+        {
+            RefreshCharacterLayerBrowseIfActive(layerKind);
+            if (!string.IsNullOrWhiteSpace(anchorImagePath))
+            {
+                ScrollAssetBrowserCardIntoView(anchorImagePath);
+            }
+
+            AppendLog(
+                LogKind.User,
+                expanded
+                    ? $"已展开立绘图层差分：{GetCharacterLayerDisplayName(layerKind)}（逐张显示，恢复单张右键）。"
+                    : $"已折叠立绘图层差分：{GetCharacterLayerDisplayName(layerKind)}。");
+            return;
+        }
 
         if (_currentAssetLibrary is null ||
             AssetBrowserHost is null ||
@@ -99,7 +139,7 @@ public sealed partial class MainWindow
         _isApplyingVariantViewMode = true;
         try
         {
-            ExpandAllVariantsToggleSwitch.IsOn = IsVariantsExpanded(_currentAssetCategoryKey);
+            ExpandAllVariantsToggleSwitch.IsOn = IsVariantsExpanded(GetActiveVariantCategoryKey());
         }
         finally
         {
@@ -118,12 +158,15 @@ public sealed partial class MainWindow
             _isAssetCategoryLayerOpen &&
             !IsAssetDetailLayerOnTop;
 
+        var isPortraitLayerGrid = IsCurrentPortraitLayerGrid();
         var isVariantGrid =
             _currentAssetLibrary is not null &&
             !_isAssetCategoryLayerOpen &&
-            IsVariantGroupingSupported(_currentAssetCategoryKey) &&
-            !IsAssetDetailLayerOnTop &&
-            BackgroundImageViewerPage.Visibility != Visibility.Visible;
+            BackgroundImageViewerPage.Visibility != Visibility.Visible &&
+            (isPortraitLayerGrid ||
+                (IsVariantGroupingSupported(_currentAssetCategoryKey) &&
+                    !string.Equals(_currentAssetCategoryKey, PortraitLayerVariantCategoryKey, StringComparison.OrdinalIgnoreCase) &&
+                    !IsAssetDetailLayerOnTop));
 
         AssetLibraryPortraitPreviewSettingsSection.Visibility =
             isCategoryLanding ? Visibility.Visible : Visibility.Collapsed;

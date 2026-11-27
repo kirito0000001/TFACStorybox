@@ -38,13 +38,14 @@ $metadata = Read-Source 'Services\AssetMetadataService.cs'
 $tags = Read-Source 'MainWindow.AssetTags.cs'
 $variants = Read-Source 'MainWindow.AssetLibrary.Variants.cs'
 $browser = Read-Source 'MainWindow.AssetLibrary.Browser.cs'
+$detail = Read-Source 'MainWindow.AssetLibrary.CharacterDetail.cs'
 $utilities = Read-Source 'MainWindow.AssetLibrary.Utilities.cs'
 $viewers = Read-Source 'MainWindow.AssetLibrary.Viewers.cs'
 $video = Read-Source 'MainWindow.AssetLibrary.Video.cs'
 $audio = Read-Source 'MainWindow.AssetLibraryAudio.cs'
 $xaml = Read-Source 'MainWindow.xaml'
 
-# 1) 差分：文件名 '-' 规则，泛化到除立绘外的文件分类。
+# 1) 差分：文件名 '-' 规则，泛化到背景、音频、视频和立绘图层。
 if ($grouping -notmatch "remark\[index\] == '-'" -or $grouping -notmatch "remark\[index\] == '－'") {
     Add-Issue 'Variant grouping must recognize both half-width and full-width hyphen separators.'
 }
@@ -77,8 +78,15 @@ if ($viewers -notmatch 'GetImageSetVariantCategoryKey' -or
     Add-Issue 'Background/prop viewer navigation must use the shared variant group.'
 }
 if ($variants -notmatch '_expandedVariantCategories' -or
-    $variants -notmatch '"backgrounds" or "props" or "music" or "ambient" or "soundeffects" or "videos"') {
-    Add-Issue 'Variant expansion state must be session-scoped per supported category.'
+    $variants -notmatch '"backgrounds" or "props" or "music" or "ambient" or "soundeffects" or "videos" or PortraitLayerVariantCategoryKey' -or
+    $variants -notmatch 'PortraitLayerVariantCategoryKey' -or
+    $variants -notmatch 'IsCurrentPortraitLayerGrid') {
+    Add-Issue 'Variant expansion state must be session-scoped per supported category, including portrait layers.'
+}
+if ($detail -notmatch 'AssetVariantGroupingService\.BuildGroups' -or
+    $detail -notmatch 'AttachVariantCardInteractions' -or
+    $detail -notmatch 'PortraitLayerVariantCategoryKey') {
+    Add-Issue 'Portrait layer cards must reuse background-style variant grouping and group-card interactions.'
 }
 
 # 2) 标签元数据：一份文件、路径键、无索引、无 group/variant，丢失条目可保留。
