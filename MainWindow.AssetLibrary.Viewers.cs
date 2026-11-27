@@ -127,6 +127,13 @@ namespace GalExcleTools
             ShowBackgroundImageViewerLayer();
             SetAssetLibraryPath(layerPath);
             SetAssetLibraryUpEnabled(true);
+            // 查看器也是返回栈的一层：关闭/上一层统一走弹栈，不再靠 Close 里猜来源。
+            PushAssetLayerEntry(new AssetLibraryLayerEntry(
+                AssetLibraryLayerKind.CharacterLayerDetail,
+                Character: _currentCharacter,
+                LayerKind: layerKind,
+                ImagePath: layerPath),
+                replaceSameKind: true);
             UpdateBackgroundImageViewerNavigation();
             BackgroundImageViewerInfoPanel.Visibility = Visibility.Visible;
             BackgroundImageViewerReferencesCard.Visibility = Visibility.Collapsed;
@@ -136,7 +143,7 @@ namespace GalExcleTools
             AppendLog(LogKind.User, $"打开{GetCharacterLayerDisplayName(layerKind)}查看：{Path.GetFileName(layerPath)}");
         }
 
-        private async void ShowCharacterCompositeViewerPage()
+        private async Task ShowCharacterCompositeViewerPageAsync()
         {
             if (_currentCharacter is null ||
                 string.IsNullOrWhiteSpace(_selectedCharacterClothPath) ||
@@ -167,6 +174,10 @@ namespace GalExcleTools
             ShowBackgroundImageViewerLayer();
             SetAssetLibraryPath(_currentCharacter.Path);
             SetAssetLibraryUpEnabled(true);
+            PushAssetLayerEntry(new AssetLibraryLayerEntry(
+                AssetLibraryLayerKind.CharacterCompositeDetail,
+                Character: _currentCharacter),
+                replaceSameKind: true);
             UpdateBackgroundImageViewerNavigation();
             // 合成预览不是"一个文件"，右栏没有可显示的信息与引用。
             BackgroundImageViewerInfoPanel.Visibility = Visibility.Collapsed;
@@ -290,11 +301,10 @@ namespace GalExcleTools
             var closingLayer = _viewingCharacterLayer;
             var closingComposite = _isViewingCharacterComposite;
             var lastImagePath = _viewingBackgroundImagePath ?? closingLayer?.Path;
-            var returnToLayerBrowse =
-                closingLayer is not null &&
-                _currentCharacter is not null &&
-                _currentAssetLayerStackTop is { Kind: AssetLibraryLayerKind.LayerBrowse, LayerKind: { } browseKind } &&
-                browseKind == closingLayer.Kind;
+            var closingViewerLayer = _currentAssetLayerStackTop?.Kind is
+                AssetLibraryLayerKind.BackgroundDetail or
+                AssetLibraryLayerKind.CharacterLayerDetail or
+                AssetLibraryLayerKind.CharacterCompositeDetail;
             _viewingBackgroundImagePath = null;
             _viewingCharacterLayer = null;
             _isViewingCharacterComposite = false;
@@ -303,12 +313,10 @@ namespace GalExcleTools
             ResetBackgroundImageViewerTransform();
             BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
 
-            if (closingLayer is not null && returnToLayerBrowse)
+            // 查看器本身在返回栈里，关闭 = 弹一层。背景、立绘单层、立绘合成同一条路。
+            if (closingViewerLayer)
             {
-                // 从图层网格点进来的单图查看：关闭回图层网格，不能跳回角色详情。
-                CharacterDetailPage.Visibility = Visibility.Collapsed;
-                ShowCharacterLayerBrowse(closingLayer.Kind, pushLayer: false);
-                UpdateAssetLibraryImportAvailability();
+                await GoBackOneAssetLayerAsync();
                 if (!string.IsNullOrWhiteSpace(lastImagePath))
                 {
                     ScrollAssetBrowserCardIntoView(lastImagePath);
@@ -317,9 +325,9 @@ namespace GalExcleTools
                 return;
             }
 
+            // 兜底：老状态没有查看器栈项时，仍按角色详情收。
             if ((closingLayer is not null || closingComposite) && _currentCharacter is not null)
             {
-                // 从角色详情（旧隐藏网格/合成图）打开：回角色详情。
                 CharacterDetailPage.Visibility = Visibility.Visible;
                 SetAssetLibraryPath(_currentCharacter.Path);
                 UpdateAssetLibraryImportAvailability();
@@ -327,12 +335,7 @@ namespace GalExcleTools
                 return;
             }
 
-            // 背景图/道具图片：弹掉查看层，回到原来的网格（不是回分类卡列表）。
-            if (_assetLayerStack.Count > 0 && _assetLayerStack[^1].Kind == AssetLibraryLayerKind.BackgroundDetail)
-            {
-                await GoBackOneAssetLayerAsync();
-            }
-            else if (_currentAssetLibrary is not null)
+            if (_currentAssetLibrary is not null)
             {
                 FillAssetBrowserWithCategories(_currentAssetLibrary);
             }

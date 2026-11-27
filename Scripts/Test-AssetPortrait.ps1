@@ -89,11 +89,12 @@ if ($detail -match 'CharacterDetailInfoBar' -or
     $xaml -match 'x:Name="CharacterDetailInfoBar"') {
     Add-Issue 'Character detail must use component tips instead of the old status InfoBar.'
 }
-if ($viewers -notmatch 'returnToLayerBrowse' -or
-    $viewers -notmatch 'ShowCharacterLayerBrowse\(closingLayer\.Kind, pushLayer: false\)' -or
+if ($viewers -notmatch 'AssetLibraryLayerKind\.CharacterLayerDetail' -or
+    $viewers -notmatch 'closingViewerLayer' -or
+    $viewers -notmatch 'GoBackOneAssetLayerAsync' -or
     $viewers -notmatch 'SetAssetLibraryPath\(layerPath\)' -or
     $browser -notmatch '/select') {
-    Add-Issue 'Layer viewer must return to the layer grid and path bar must point at the file.'
+    Add-Issue 'Layer viewer must be a return-stack layer, pop on close, and point the path bar at the file.'
 }
 
 if ($issues.Count -gt 0) {

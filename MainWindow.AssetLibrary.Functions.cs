@@ -75,6 +75,7 @@ public sealed partial class MainWindow
             replaceSameKind: true);
 
         FunctionDetailPage.Visibility = Visibility.Visible;
+        UpdateAssetLibraryImportAvailability();
         if (!_suppressAssetLayerPush)
         {
             PlayLayerSlide(FunctionDetailPage, forward: true);
