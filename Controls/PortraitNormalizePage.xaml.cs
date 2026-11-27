@@ -54,11 +54,11 @@ public sealed partial class PortraitNormalizePage : UserControl
 
     public event EventHandler? CancelRequested;
 
-    public string ImagePath { get; private set; } = string.Empty;
+    internal string ImagePath { get; private set; } = string.Empty;
 
-    public CharacterLayerKind LayerKind { get; private set; }
+    internal CharacterLayerKind LayerKind { get; private set; }
 
-    public void Load(
+    internal void Load(
         string imagePath,
         int sourceWidth,
         int sourceHeight,
@@ -89,7 +89,7 @@ public sealed partial class PortraitNormalizePage : UserControl
         DrawGuides();
     }
 
-    public PortraitNormalizeTransform ReadTransform()
+    internal PortraitNormalizeTransform ReadTransform()
     {
         var preset = (PresetBox.SelectedItem as ComboBoxItem)?.Tag as PortraitCanvasGuidePreset
             ?? PortraitCanvasGuidePresets.Default;
