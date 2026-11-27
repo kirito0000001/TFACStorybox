@@ -10,6 +10,10 @@
             Key="Z"
             Modifiers="Control"
             Invoked="UndoAccelerator_Invoked" />
+        <KeyboardAccelerator
+            Key="S"
+            Modifiers="Control"
+            Invoked="SaveAccelerator_Invoked" />
     </UserControl.KeyboardAccelerators>
 
     <Grid ColumnSpacing="14">
@@ -149,14 +153,6 @@
                                 VerticalAlignment="Center" />
                         </Grid>
 
-                        <Border
-                            Padding="8"
-                            CornerRadius="6"
-                            Background="{ThemeResource LayerFillColorDefaultBrush}">
-                            <TextBlock
-                                Text="拖动定位；滚轮缩放；双击复位。蓝色竖线是角色中线。头、上身、下身、脚部是四块参考区，脚部框上下沿就是脚的最小/最大值。"
-                                Style="{StaticResource SubtleTextStyle}" />
-                        </Border>
                     </StackPanel>
                 </Border>
             </ScrollViewer>

@@ -122,6 +122,7 @@ if ($normalizeService -notmatch '5282' -or
     $normalizeDialog -notmatch 'SetReferenceOptions' -or
     $normalizeDialog -notmatch 'ReferenceOpacitySlider_ValueChanged' -or
     $normalizeDialog -notmatch 'UndoAccelerator_Invoked' -or
+    $normalizeDialog -notmatch 'SaveAccelerator_Invoked' -or
     $normalizeDialog -notmatch 'SaveCheckpointRequested' -or
     $normalizeDialog -notmatch '头部' -or
     $normalizeDialog -notmatch '脚部（最小/最大）' -or

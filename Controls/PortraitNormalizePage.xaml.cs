@@ -481,6 +481,12 @@ public sealed partial class PortraitNormalizePage : UserControl
         SaveCheckpointRequested?.Invoke(this, EventArgs.Empty);
     }
 
+    private void SaveAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        SaveCheckpointRequested?.Invoke(this, EventArgs.Empty);
+        args.Handled = true;
+    }
+
     private void UndoAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
         if (_savedTransform is not { } saved)
