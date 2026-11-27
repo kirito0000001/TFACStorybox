@@ -250,6 +250,55 @@ internal sealed class CharacterLayerAssetService
         }
     }
 
+    /// <summary>
+    /// 服装替换/删除后把表情与装饰的可用范围里的旧哈希迁到新哈希。
+    ///
+    /// 范围是按**服装内容哈希**记的（这样重命名、重排都不会失效），所以替换服装文件
+    /// 必须同步改哈希；不迁的话，所有「只适用于这套衣服」的表情和装饰会集体失效。
+    /// <paramref name="newHash"/> 为空表示这一套服装被删了，只移除旧哈希。
+    /// 返回本次改动的条目数。
+    /// </summary>
+    public int MigrateCostumeHash(CharacterInfo character, string oldHash, string? newHash)
+    {
+        if (string.IsNullOrWhiteSpace(oldHash))
+        {
+            return 0;
+        }
+
+        var changedCount = 0;
+        foreach (var layerKind in new[] { CharacterLayerKind.Face, CharacterLayerKind.Adorn })
+        {
+            var folderPath = GetCharacterFolderPath(character, layerKind);
+            var meta = ReadScopeMeta(folderPath, layerKind);
+            var changed = false;
+            foreach (var entry in meta.Entries.Values)
+            {
+                var removed = entry.CostumeHashes.RemoveAll(
+                    hash => string.Equals(hash, oldHash, StringComparison.OrdinalIgnoreCase));
+                if (removed == 0)
+                {
+                    continue;
+                }
+
+                if (!string.IsNullOrWhiteSpace(newHash) &&
+                    !entry.CostumeHashes.Contains(newHash, StringComparer.OrdinalIgnoreCase))
+                {
+                    entry.CostumeHashes.Add(newHash);
+                }
+
+                changed = true;
+                changedCount++;
+            }
+
+            if (changed)
+            {
+                WriteScopeMeta(folderPath, layerKind, meta);
+            }
+        }
+
+        return changedCount;
+    }
+
     public void RemapScopeMeta(
         string folderPath,
         CharacterLayerKind layerKind,

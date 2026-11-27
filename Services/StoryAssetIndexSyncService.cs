@@ -95,7 +95,8 @@ internal sealed class StoryAssetIndexSyncService
         IReadOnlyDictionary<int, string> oldLabels,
         IReadOnlyDictionary<int, string> newLabels,
         int assetCount,
-        IProgress<AssetIndexSyncProgress>? progress)
+        IProgress<AssetIndexSyncProgress>? progress,
+        int? deletedAssetIndex = null)
     {
         var assetLabel = $"{character.Name} {layerDisplayName}";
         var fieldPrefix = GetStoryLayerFieldPrefix(layerKind);
@@ -108,14 +109,14 @@ internal sealed class StoryAssetIndexSyncService
                 var changed = false;
                 if (StoryCharacterMatches(rowContext.Row.Get("TalkChar"), character))
                 {
-                    changed |= TryRecordStoryLayerRemap(rowContext, assetLabel, GetStoryLayerColumn(0, fieldPrefix), layerKind, indexRemap, oldLabels, newLabels, assetCount);
+                    changed |= TryRecordStoryLayerRemap(rowContext, assetLabel, GetStoryLayerColumn(0, fieldPrefix), layerKind, indexRemap, oldLabels, newLabels, assetCount, deletedAssetIndex);
                 }
 
                 for (var slotIndex = 1; slotIndex <= 5; slotIndex++)
                 {
                     if (StoryCharacterMatches(rowContext.Row.Get(GetStoryCharacterColumn(slotIndex)), character))
                     {
-                        changed |= TryRecordStoryLayerRemap(rowContext, assetLabel, GetStoryLayerColumn(slotIndex, fieldPrefix), layerKind, indexRemap, oldLabels, newLabels, assetCount);
+                        changed |= TryRecordStoryLayerRemap(rowContext, assetLabel, GetStoryLayerColumn(slotIndex, fieldPrefix), layerKind, indexRemap, oldLabels, newLabels, assetCount, deletedAssetIndex);
                     }
                 }
 
@@ -363,6 +364,104 @@ internal sealed class StoryAssetIndexSyncService
         return references;
     }
 
+    /// <summary>角色被哪些句子引用（六个位：说话人 + 1~5 号位）。只读。</summary>
+    public List<StoryAssetReference> CollectCharacterReferences(
+        AssetLibraryInfo assetLibrary,
+        CharacterInfo character)
+    {
+        return CollectCharacterRows(
+            assetLibrary,
+            character,
+            "Body",
+            (_, _, _) => true);
+    }
+
+    /// <summary>
+    /// 角色的某个图层被哪些句子引用。
+    /// 服装/表情/滤镜是 0 起下标，装饰在剧情里是 1 起（0 = 无装饰），这里统一换算好。
+    /// </summary>
+    public List<StoryAssetReference> CollectCharacterLayerReferences(
+        AssetLibraryInfo assetLibrary,
+        CharacterInfo character,
+        CharacterLayerKind layerKind,
+        int assetIndex)
+    {
+        if (assetIndex < 0)
+        {
+            return [];
+        }
+
+        var fieldPrefix = GetStoryLayerFieldPrefix(layerKind);
+        return CollectCharacterRows(
+            assetLibrary,
+            character,
+            fieldPrefix,
+            (row, _, layerColumn) =>
+            {
+                var storyIndex = ParseInt(row.Get(layerColumn));
+                return layerKind == CharacterLayerKind.Adorn
+                    ? storyIndex > 0 && storyIndex - 1 == assetIndex
+                    : storyIndex == assetIndex;
+            });
+    }
+
+    private List<StoryAssetReference> CollectCharacterRows(
+        AssetLibraryInfo assetLibrary,
+        CharacterInfo character,
+        string fieldPrefix,
+        Func<StoryRow, int, string, bool> matchesLayer)
+    {
+        var references = new List<StoryAssetReference>();
+        foreach (var csvFile in GetRelatedStoryCsvFiles(assetLibrary))
+        {
+            if (!_storyDocumentRepository.Exists(csvFile.Chapter))
+            {
+                continue;
+            }
+
+            StoryDocument document;
+            try
+            {
+                document = _storyDocumentRepository.Load(csvFile.Chapter);
+            }
+            catch
+            {
+                continue;
+            }
+
+            for (var rowIndex = 0; rowIndex < document.Rows.Count; rowIndex++)
+            {
+                var row = document.Rows[rowIndex];
+                var matched = false;
+                for (var slotIndex = 0; slotIndex <= 5 && !matched; slotIndex++)
+                {
+                    var characterValue = row.Get(GetStoryCharacterColumn(slotIndex));
+                    if (!StoryCharacterMatches(characterValue, character))
+                    {
+                        continue;
+                    }
+
+                    var layerColumn = GetStoryLayerColumn(slotIndex, fieldPrefix);
+                    matched = matchesLayer(row, slotIndex, layerColumn);
+                }
+
+                if (!matched)
+                {
+                    continue;
+                }
+
+                references.Add(new StoryAssetReference(
+                    csvFile.Project,
+                    csvFile.Chapter,
+                    rowIndex,
+                    row.Get("Name"),
+                    BuildReferenceSnippet(row.Get("Tesxt"))));
+            }
+        }
+
+        return references;
+    }
+
     /// <summary>特殊音效引用：在每句的 <c>Custom</c> 函数串里找 <c>Scene_n</c>。</summary>
     public List<StoryAssetReference> CollectSoundEffectReferences(
         AssetLibraryInfo assetLibrary,
@@ -563,7 +662,8 @@ internal sealed class StoryAssetIndexSyncService
         IReadOnlyDictionary<int, int> indexRemap,
         IReadOnlyDictionary<int, string> oldLabels,
         IReadOnlyDictionary<int, string> newLabels,
-        int assetCount)
+        int assetCount,
+        int? deletedAssetIndex = null)
     {
         var storyIndex = ParseInt(rowContext.Row.Get(columnName));
         if (layerKind == CharacterLayerKind.Adorn)
@@ -574,6 +674,11 @@ internal sealed class StoryAssetIndexSyncService
             }
 
             var oldAssetIndex = storyIndex - 1;
+            if (deletedAssetIndex is not null && oldAssetIndex == deletedAssetIndex.Value)
+            {
+                return ResetDeletedStoryLayerReference(rowContext, assetLabel, columnName, storyIndex, oldAssetIndex, oldLabels);
+            }
+
             return TryRecordStoryIndexRemap(
                 rowContext,
                 assetLabel,
@@ -589,8 +694,36 @@ internal sealed class StoryAssetIndexSyncService
                 validStoryIndexOffset: 1) || AddWarning(rowContext, warning);
         }
 
+        if (deletedAssetIndex is not null && storyIndex == deletedAssetIndex.Value && storyIndex != 0)
+        {
+            return ResetDeletedStoryLayerReference(rowContext, assetLabel, columnName, storyIndex, storyIndex, oldLabels);
+        }
+
         return TryRecordStoryIndexRemap(rowContext, assetLabel, columnName, storyIndex, storyIndex, indexRemap, oldLabels, newLabels, assetCount, out var directWarning) ||
             AddWarning(rowContext, directWarning);
+    }
+
+    /// <summary>
+    /// 被删除的那一张自己：所有引用重置为 0。
+    /// 服装/表情的 0 是列表第一张（剧情没有“空身体/空表情”），装饰的 0 是“无装饰”。
+    /// 留着旧号会静默指到后面补位上来的另一张，比归零更难发现。
+    /// </summary>
+    private static bool ResetDeletedStoryLayerReference(
+        StoryIndexRowContext rowContext,
+        string assetLabel,
+        string columnName,
+        int oldStoryValue,
+        int oldAssetIndex,
+        IReadOnlyDictionary<int, string> oldLabels)
+    {
+        rowContext.Row.Set(columnName, "0");
+        rowContext.Changes.Add(rowContext.CreateChange(
+            columnName,
+            oldStoryValue.ToString(),
+            "0",
+            FormatAssetIndexLabel(oldStoryValue, oldLabels.TryGetValue(oldAssetIndex, out var oldLabel) ? oldLabel : string.Empty),
+            "0 / 已删除"));
+        return true;
     }
 
     private static bool TryRecordStoryIndexRemap(

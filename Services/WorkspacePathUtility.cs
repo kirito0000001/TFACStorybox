@@ -24,6 +24,7 @@ internal static class WorkspacePathUtility
     private const string FunctionFolderName = "函数";
     private const string FunctionIndexFileName = "functions.json";
     private const string AssetMetadataFileName = "asset-metadata.json";
+    private const string PortraitOriginalsFolderName = "PortraitOriginals";
     private const string CharacterFilterFolderName = "角色滤镜";
     private const string CharacterFilterIndexFileName = "vfx-filters.json";
     private const string VideoFolderName = "视频";
@@ -82,6 +83,40 @@ internal static class WorkspacePathUtility
     public static string GetCharacterPortraitPreviewMetaPath(CharacterInfo character)
     {
         return Path.Combine(GetCharacterPortraitPreviewFolderPath(character), "portrait-preview.meta.json");
+    }
+
+    /// <summary>
+    /// 立绘图层的「初始版」备份根目录。
+    ///
+    /// 放在素材库自己的 Tools 下，不跟着角色目录走 —— 角色目录里放备份会被同步/枚举当成素材。
+    /// 刻意不用 BGM 那种 <c>素材库/../Tools</c>：同一个根目录下第二个素材库会串备份。
+    /// </summary>
+    public static string GetCharacterLayerOriginalsRootPath(AssetLibraryInfo assetLibrary)
+    {
+        return Path.Combine(assetLibrary.Path, ToolsFolderName, PortraitOriginalsFolderName);
+    }
+
+    public static string GetCharacterLayerOriginalsFolderPath(
+        AssetLibraryInfo assetLibrary,
+        CharacterInfo character,
+        CharacterLayerKind layerKind)
+    {
+        var characterCode = TextUtility.SanitizeCharacterFolderName(character.Code);
+        return Path.Combine(
+            GetCharacterLayerOriginalsRootPath(assetLibrary),
+            characterCode,
+            CharacterLayerAssetService.GetFolderName(layerKind));
+    }
+
+    public static string GetCharacterLayerOriginalPath(
+        AssetLibraryInfo assetLibrary,
+        CharacterInfo character,
+        CharacterLayerKind layerKind,
+        string layerPath)
+    {
+        return Path.Combine(
+            GetCharacterLayerOriginalsFolderPath(assetLibrary, character, layerKind),
+            Path.GetFileName(layerPath));
     }
 
     public static string GetBackgroundFolderPath(AssetLibraryInfo assetLibrary)

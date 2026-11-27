@@ -66,12 +66,13 @@ namespace GalExcleTools
             IReadOnlyDictionary<int, int> indexRemap,
             IReadOnlyDictionary<int, string> oldLabels,
             IReadOnlyDictionary<int, string> newLabels,
-            int assetCount)
+            int assetCount,
+            int? deletedAssetIndex = null)
         {
             var assetLabel = $"{character.Name} {GetCharacterLayerDisplayName(layerKind)}";
             var result = await ShowAssetIndexSyncProgressDialogAsync(
                 $"{assetLabel}索引同步",
-                progress => Task.Run(() => _storyAssetIndexSyncService.SyncCharacterLayerIndexes(assetLibrary, character, layerKind, GetCharacterLayerDisplayName(layerKind), indexRemap, oldLabels, newLabels, assetCount, progress)));
+                progress => Task.Run(() => _storyAssetIndexSyncService.SyncCharacterLayerIndexes(assetLibrary, character, layerKind, GetCharacterLayerDisplayName(layerKind), indexRemap, oldLabels, newLabels, assetCount, progress, deletedAssetIndex)));
             RefreshOpenStoryRowsAfterIndexSync(result.ChangedCsvPaths);
             await ShowAssetIndexSyncResultDialogAsync(result);
             return result;

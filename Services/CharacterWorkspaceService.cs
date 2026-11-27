@@ -154,6 +154,18 @@ internal sealed class CharacterWorkspaceService
         return ReadCharacterInfo(newPath);
     }
 
+    /// <summary>删除整个角色目录（调用方负责先确认引用与备份清理）。</summary>
+    public void DeleteCharacter(CharacterInfo character)
+    {
+        if (!Directory.Exists(character.Path))
+        {
+            throw new DirectoryNotFoundException(character.Path);
+        }
+
+        Directory.Delete(character.Path, recursive: true);
+        InvalidateCharacterCache();
+    }
+
     public void EnsureCharacterSubfolders(string characterPath)
     {
         var character = new CharacterInfo(string.Empty, string.Empty, string.Empty, characterPath);
