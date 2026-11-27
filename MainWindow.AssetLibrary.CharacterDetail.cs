@@ -575,13 +575,25 @@ namespace GalExcleTools
             var contentWidth = Math.Max(1, cardWidth - 16);
             var contentHeight = Math.Max(1, cardHeight - 16);
             var titleFontSize = cardWidth < 230 ? 13 : 14;
-            var preview = new Image
+
+            // Image 的 UniformToFill 在 WinUI 里实际按左上角锚点裁，宽画布的立绘会只剩右边一条。
+            // 用 ImageBrush 才能显式把 AlignmentX/Y 都设成 Center。
+            var previewBitmap = new BitmapImage
+            {
+                DecodePixelWidth = Math.Max(1, (int)Math.Ceiling(cardWidth * 2))
+            };
+            previewBitmap.UriSource = new Uri(imagePath);
+            var previewHost = new Border
             {
                 Width = contentWidth,
                 Height = contentHeight,
-                Stretch = Stretch.UniformToFill,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
+                Background = new ImageBrush
+                {
+                    ImageSource = previewBitmap,
+                    Stretch = Stretch.UniformToFill,
+                    AlignmentX = AlignmentX.Center,
+                    AlignmentY = AlignmentY.Center
+                }
             };
             var content = new Grid
             {
@@ -594,7 +606,7 @@ namespace GalExcleTools
                     Rect = new Windows.Foundation.Rect(0, 0, contentWidth, contentHeight)
                 }
             };
-            content.Children.Add(preview);
+            content.Children.Add(previewHost);
             content.Children.Add(CreateBackgroundCardTitleBand(group, titleFontSize));
 
             var warningMessage = GetCharacterLayerPortraitPreviewWarningMessage(imagePath, layerKind);
@@ -620,10 +632,6 @@ namespace GalExcleTools
                 AttachCharacterLayerCardInteractions(card, imagePath, layerKind);
             }
 
-            _ = ThumbnailFactory.LoadThumbnailFromFileAsync(
-                preview,
-                imagePath,
-                Math.Max(1, (int)Math.Ceiling(cardWidth * 2)));
             return card;
         }
 

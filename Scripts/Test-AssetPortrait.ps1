@@ -54,6 +54,11 @@ if ($detail -notmatch 'ComputeBackgroundCardWidth\(AssetBrowserHost\)' -or
     $detail -notmatch 'CreateBackgroundCardTitleBand') {
     Add-Issue 'Portrait layer cards must use the background-style 1:2 card at five columns.'
 }
+if ($detail -notmatch 'ImageBrush' -or
+    $detail -notmatch 'AlignmentX = AlignmentX\.Center' -or
+    $detail -notmatch 'AlignmentY = AlignmentY\.Center') {
+    Add-Issue 'Portrait layer card images must center-crop via ImageBrush instead of Image anchor.'
+}
 if ($detail -notmatch 'ConfigureMoveAsset' -or
     $detail -notmatch '移动素材') {
     Add-Issue 'Layer browse must expose the shared move-asset flow.'
