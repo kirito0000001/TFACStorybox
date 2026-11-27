@@ -144,6 +144,13 @@ namespace GalExcleTools
             var available = browser.CardsHost.ActualWidth;
             if (double.IsNaN(available) || available <= 0)
             {
+                // 卡片区被详情/图层页藏起来时 ActualWidth 可能是 0；外层浏览器还有真实宽度，
+                // 用外层宽度算，否则第一次进立绘图层会按 1120 兜底、只排出一排小卡。
+                available = browser.ActualWidth;
+            }
+
+            if (double.IsNaN(available) || available <= 0)
+            {
                 // 第一次填充时布局可能还没量出来：用一个常见宽度兜底，下次重铺会按真实宽度算。
                 available = 1120;
             }

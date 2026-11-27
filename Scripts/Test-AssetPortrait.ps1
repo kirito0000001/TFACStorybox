@@ -42,9 +42,16 @@ if ($portrait -notmatch 'BackupCharacterLayerOriginal' -or
     Add-Issue 'Portrait replacement must keep an original and expose restore/reference support.'
 }
 if ($detail -notmatch 'CreateAddCharacterCard' -or
-    $detail -notmatch 'CreateAddCharacterLayerCard' -or
     $browser -notmatch 'DeleteCharacterAsync') {
-    Add-Issue 'Portrait category must expose create/delete character and layer import entry points.'
+    Add-Issue 'Portrait category must expose create/delete character entry points.'
+}
+if ($detail -match 'CreateAddCharacterLayerCard') {
+    Add-Issue 'Portrait layer browse must not render the add-card placeholder; import stays in the path bar/drag.'
+}
+if ($detail -notmatch 'ComputeBackgroundCardWidth\(AssetBrowserHost\)' -or
+    $detail -notmatch 'cardHeight = Math\.Round\(cardWidth \* 2\)' -or
+    $detail -notmatch 'CreateBackgroundCardTitleBand') {
+    Add-Issue 'Portrait layer cards must use the background-style 1:2 card at five columns.'
 }
 if ($detail -notmatch 'ConfigureMoveAsset' -or
     $detail -notmatch '移动素材') {

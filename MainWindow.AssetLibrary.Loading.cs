@@ -545,7 +545,7 @@ namespace GalExcleTools
                 : null;
         }
 
-        private UIElement CreateWarningBadgeOverlay(UIElement content, string message)
+        private UIElement CreateWarningBadgeOverlay(UIElement content, string message, bool topRight = false)
         {
             var badge = new Button
             {
@@ -553,8 +553,8 @@ namespace GalExcleTools
                 Height = 26,
                 Padding = new Thickness(0),
                 HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Bottom,
-                Margin = new Thickness(0, 0, 6, 6),
+                VerticalAlignment = topRight ? VerticalAlignment.Top : VerticalAlignment.Bottom,
+                Margin = topRight ? new Thickness(0, 6, 6, 0) : new Thickness(0, 0, 6, 6),
                 Background = new SolidColorBrush(Microsoft.UI.Colors.Gold),
                 BorderBrush = new SolidColorBrush(Microsoft.UI.Colors.DarkGoldenrod),
                 BorderThickness = new Thickness(1),

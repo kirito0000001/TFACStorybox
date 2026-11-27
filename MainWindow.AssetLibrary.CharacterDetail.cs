@@ -436,12 +436,15 @@ namespace GalExcleTools
             }
 
             CharacterDetailPage.Visibility = Visibility.Collapsed;
+            var cardWidth = ComputeBackgroundCardWidth(AssetBrowserHost);
+            var usePortraitCard = IsCharacterLayerAssetEditable(layerKind);
             var cards = imagePaths
-                .Select(path => (object)CreateCharacterImageLayerCard(path, layerKind))
+                .Select(path => (object)(usePortraitCard
+                    ? CreateCharacterPortraitLayerCard(cardWidth, path, layerKind)
+                    : CreateCharacterImageLayerCard(path, layerKind)))
                 .ToList();
-            if (IsCharacterLayerAssetEditable(layerKind))
+            if (usePortraitCard)
             {
-                cards.Add(CreateAddCharacterLayerCard(layerKind));
                 ConfigureMoveAsset(
                     () => CharacterLayerAssetService.GetLayerPaths(character, layerKind).Cast<object>().ToList(),
                     items => ApplyCharacterLayerOrderAsync(layerKind, items.Cast<string>().ToList()));
@@ -515,22 +518,59 @@ namespace GalExcleTools
             return card;
         }
 
-        /// <summary>图层浏览层的“加号”卡：和音频/函数分类的占位卡一样，点开选文件导入。</summary>
-        private Button CreateAddCharacterLayerCard(CharacterLayerKind layerKind)
+        /// <summary>
+        /// 立绘图层卡：和背景图卡同一套外壳与标题带，只是比例改成 2160×4320（1:2）。
+        /// 卡宽仍按浏览器可用宽度排 5 列，高度严格 ×2。
+        /// </summary>
+        private Button CreateCharacterPortraitLayerCard(
+            double cardWidth,
+            string imagePath,
+            CharacterLayerKind layerKind)
         {
-            var content = new FontIcon
+            var cardHeight = Math.Round(cardWidth * 2);
+            var titleFontSize = cardWidth < 230 ? 13 : 14;
+            var preview = new Image
             {
-                FontSize = 20,
-                Glyph = "\uE710",
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
+                Stretch = Stretch.UniformToFill,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch
             };
-            var card = CardShell.CreateFlatCard(null, content);
-            card.HorizontalContentAlignment = HorizontalAlignment.Center;
-            ToolTipService.SetToolTip(card, $"导入{GetCharacterLayerDisplayName(layerKind)}");
-            card.Click += async (_, _) => await PickAndImportCharacterLayerAsync(
-                layerKind,
-                $"导入{GetCharacterLayerDisplayName(layerKind)}失败。");
+            var content = new Grid
+            {
+                Width = Math.Max(1, cardWidth - 16),
+                Height = Math.Max(1, cardHeight - 16)
+            };
+            content.Children.Add(preview);
+            content.Children.Add(CreateBackgroundCardTitleBand(
+                AssetVariantGroup.Single(imagePath),
+                titleFontSize));
+
+            var warningMessage = GetCharacterLayerPortraitPreviewWarningMessage(imagePath, layerKind);
+            var cardContent = warningMessage is null
+                ? (UIElement)content
+                : CreateWarningBadgeOverlay(content, warningMessage, topRight: true);
+            var card = CardShell.CreateBackgroundCard(cardWidth, cardHeight, imagePath, cardContent);
+            card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            card.VerticalContentAlignment = VerticalAlignment.Stretch;
+            card.Click += async (_, _) =>
+            {
+                if (await TryCompleteMoveBackgroundImageAsync(imagePath))
+                {
+                    return;
+                }
+
+                PlaySelectionSound();
+                ShowCharacterLayerViewerPage(imagePath, layerKind);
+            };
+            card.PointerMoved += Card_PointerMoved;
+            card.ContextRequested += Card_ContextRequested;
+            card.RightTapped += Card_RightTapped;
+            card.ContextFlyout = CreateCharacterLayerMenu(imagePath, layerKind, () => card);
+            ToolTipService.SetToolTip(card, Path.GetFileNameWithoutExtension(imagePath));
+            _ = ThumbnailFactory.LoadThumbnailFromFileAsync(
+                preview,
+                imagePath,
+                Math.Max(1, (int)Math.Ceiling(cardWidth * 2)));
             return card;
         }
 
