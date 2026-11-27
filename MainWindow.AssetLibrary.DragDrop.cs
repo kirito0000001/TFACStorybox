@@ -264,49 +264,15 @@ namespace GalExcleTools
             }
 
             var orderedPaths = GetOrderedExistingTaggedPaths(gridView);
+            clearDraggingItem();
             if (orderedPaths.Count == 0)
             {
-                clearDraggingItem();
                 return;
             }
 
-            var indexRemap = BuildAssetIndexRemap(orderedPaths, path => CharacterLayerAssetService.GetIndex(path, layerKind));
-            var assetLabels = StoryAssetIndexSyncService.BuildLabelMaps(orderedPaths, path => CharacterLayerAssetService.GetIndex(path, layerKind));
-            beginNormalize();
-            try
-            {
-                var entries = orderedPaths
-                    .Select(path => CharacterLayerAssetService.ParseFileName(path, layerKind, string.Empty))
-                    .ToList();
-                _characterLayerAssetService.RenameEntriesAndScopeMeta(entries, layerKind, characterCodeSelector?.Invoke(_currentCharacter));
-            }
-            finally
-            {
-                endNormalize();
-            }
-
-            if (_currentAssetLibrary is not null)
-            {
-                var syncResult = await SyncStoryCharacterLayerIndexesWithProgressAsync(
-                    _currentAssetLibrary,
-                    _currentCharacter,
-                    layerKind,
-                    indexRemap,
-                    assetLabels.OldLabels,
-                    assetLabels.NewLabels,
-                    orderedPaths.Count);
-                if (syncResult.ChangedCsvCount > 0)
-                {
-                    AppendLog(LogKind.Info, $"已同步 {syncResult.ChangedCsvCount} 个章节 CSV 的{logLabel}索引。");
-                }
-
-                TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
-            }
-
-            ReloadCharacterDetailLayersPreservingScroll();
-            RequestDelayedRefresh();
-            AppendLog(LogKind.User, $"已调整{logLabel}顺序并触发自动命名。");
-            clearDraggingItem();
+            // 旧隐藏网格还保留着，但落位链统一走新事务：索引同步、原始版迁移、
+            // 小预览重映射都在 ApplyCharacterLayerOrderAsync 里只写一份。
+            await ApplyCharacterLayerOrderAsync(layerKind, orderedPaths);
         }
 
         private static void CharacterLayerDropZone_DragEnterOrOver(FrameworkElement? draggingItem, DragEventArgs e)
