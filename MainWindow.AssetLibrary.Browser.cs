@@ -254,7 +254,7 @@ public sealed partial class MainWindow
         {
             AppendLog(
                 LogKind.Info,
-                $"[素材库] 分类 {key}：卡片 {AssetBrowserHost.CardsHost.Items.Count} 张，网格 {AssetBrowserHost.CardsHost.Visibility}，筛选 {(_assetFilterText.Length > 0 || _selectedAssetFilterTags.Count > 0 ? "开" : "关")}");
+                $"[素材库] 分类 {key}：卡片 {AssetBrowserHost.CardsHost.Items.Count} 张，网格 {AssetBrowserHost.CardsHost.Visibility}，视口 {AssetBrowserHost.ViewportWidth:0}×{AssetBrowserHost.ViewportHeight:0}，偏移 {AssetBrowserHost.VerticalScrollOffset:0}/{AssetBrowserHost.ScrollableHeight:0}，详情 {BgmDetailPage.Visibility}/{BackgroundImageViewerPage.Visibility}/{VideoDetailPage.Visibility}/{FunctionDetailPage.Visibility}/{CharacterDetailPage.Visibility}，筛选 {(_assetFilterText.Length > 0 || _selectedAssetFilterTags.Count > 0 ? "开" : "关")}");
         }
 
         // 前进一层：整片内容从右侧滑入。放在 switch 之后 ——
@@ -839,6 +839,15 @@ public sealed partial class MainWindow
     {
         // 从查看器/详情返回时卡片区可能被藏起来了。这里不恢复的话，「返回上一页」会只剩
         // 一条路径栏、下面一片空白（2026-11-24 用户反馈）。每个分类进入时都走这里，最稳。
+        //
+        // 慢回调可能在分类已经恢复后才把某个详情页重新显示出来，盖住卡片区。
+        // 分类层是“底层”，进入它时把所有上层详情一起收掉，不能只依赖返回栈。
+        CharacterDetailPage.Visibility = Visibility.Collapsed;
+        BgmDetailPage.Visibility = Visibility.Collapsed;
+        BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
+        VideoDetailPage.Visibility = Visibility.Collapsed;
+        FunctionDetailPage.Visibility = Visibility.Collapsed;
+        StopVideoPlayback();
         AssetBrowserHost?.SetCardsVisible(true);
         EnsureAssetBrowserHandlers();
     }
@@ -922,6 +931,13 @@ public sealed partial class MainWindow
         bool IsNewFunction = false);
 
     private readonly List<AssetLibraryLayerEntry> _assetLayerStack = [];
+
+    /// <summary>
+    /// 素材库导航版本。用于丢弃“切走后才慢吞吞回来的”详情/恢复任务：
+    /// 每次真正换页/回放一层都 +1，异步详情在 await 回来时对不上就自己退出，
+    /// 否则慢的 AudioDetail 恢复会把刚恢复好的分类网格重新盖住（空白界面）。
+    /// </summary>
+    private int _assetLibraryNavigationVersion;
 
     // 切到别的模块（项目/设置/同步）再切回素材库时，恢复上次的库 + 层 + 卡片滚动位置。
     // 和返回栈共用同一份 AssetLibraryLayerEntry，不另造导航状态。
@@ -1087,6 +1103,7 @@ public sealed partial class MainWindow
         }
 
         var replayWatch = Stopwatch.StartNew();
+        var navigationVersion = ++_assetLibraryNavigationVersion;
         _suppressAssetLayerPush = true;
         try
         {
@@ -1121,6 +1138,11 @@ public sealed partial class MainWindow
             if (entry.Kind != AssetLibraryLayerKind.FunctionDetail)
             {
                 FunctionDetailPage.Visibility = Visibility.Collapsed;
+            }
+
+            if (navigationVersion != _assetLibraryNavigationVersion)
+            {
+                return;
             }
 
             switch (entry.Kind)
@@ -1161,6 +1183,11 @@ public sealed partial class MainWindow
         finally
         {
             _suppressAssetLayerPush = false;
+        }
+
+        if (navigationVersion != _assetLibraryNavigationVersion)
+        {
+            return;
         }
 
         // 回来是"向左滑入"，方向和前进相反。

@@ -43,6 +43,9 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
+        /// <summary>最近一次打开 BGM 详情的请求号；连续上一首/下一首时旧请求要作废。</summary>
+        private int _bgmDetailRequest;
+
         // GetAudioGridView 已删：它返回的是 XAML 里那三张旧音频网格（已随整段 Expander 删除），
         // 留着会直接编译失败。新骨架的音频卡片在 AssetBrowser 的网格里，不需要这个查找。
 
@@ -91,6 +94,8 @@ namespace GalExcleTools
                 return;
             }
 
+            var navigationVersion = _assetLibraryNavigationVersion;
+            var detailRequest = ++_bgmDetailRequest;
             _playingMusicPath = path;
             _playingAudioKind = kind;
             BgmDetailTitleText.Text = Path.GetFileNameWithoutExtension(path);
@@ -99,6 +104,13 @@ namespace GalExcleTools
             RefreshAssetTagStrip(BgmTagStrip, path);
 
             await ReloadBgmPlayerSourceAsync(path);
+            if (navigationVersion != _assetLibraryNavigationVersion ||
+                detailRequest != _bgmDetailRequest)
+            {
+                // 切走/切到别的曲目后才慢吞吞回来的旧请求：不要关卡片区、不要盖详情。
+                return;
+            }
+
             AttachBgmMediaHandlers();
 
             var folderPath = GetAudioFolderPath(_currentAssetLibrary, kind);
@@ -122,6 +134,12 @@ namespace GalExcleTools
             UpdateBgmAdjacentButtons();
             UpdateBgmPlaybackUi();
             await LoadBgmDetailAsync(path);
+            if (navigationVersion != _assetLibraryNavigationVersion ||
+                detailRequest != _bgmDetailRequest)
+            {
+                return;
+            }
+
             AppendLog(LogKind.User, $"打开{AudioAssetService.GetDisplayName(kind)}详情：{Path.GetFileName(path)}");
         }
 

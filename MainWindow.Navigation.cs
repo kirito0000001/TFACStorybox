@@ -94,6 +94,7 @@ namespace GalExcleTools
         private void ShowAssetLibraryPage()
         {
             // 离开素材库：上一轮没落地的"移动素材"不能带出去。
+            _assetLibraryNavigationVersion++;
             CancelMoveBackgroundImage();
             ClearRememberedAssetLibrarySession();
             ResetCreateAssetLibraryForm();
@@ -120,6 +121,7 @@ namespace GalExcleTools
 
         private void ShowAssetLibraryDetailPage(AssetLibraryInfo assetLibrary, bool restoreSession = false)
         {
+            _assetLibraryNavigationVersion++;
             var openWatch = Stopwatch.StartNew();
             var cancellationToken = ResetAssetLibraryLoadCancellation();
             _currentAssetLibrary = assetLibrary;

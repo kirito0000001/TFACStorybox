@@ -46,6 +46,7 @@ public sealed partial class MainWindow
             return;
         }
 
+        var navigationVersion = _assetLibraryNavigationVersion;
         _playingVideoPath = videoPath;
         // 视频自带声轨（另抽的那条是给引擎用的），素材库的 BGM 不该同时响。
         StopAssetLibraryBgmPlayback();
@@ -60,6 +61,10 @@ public sealed partial class MainWindow
         AttachVideoMediaHandlers();
         _videoPlayer.Source = MediaSource.CreateFromStorageFile(file);
         await ConfigureVideoAudioPlaybackAsync(videoPath);
+        if (navigationVersion != _assetLibraryNavigationVersion)
+        {
+            return;
+        }
 
         var folderPath = GetVideoFolderPath(_currentAssetLibrary);
         AssetBrowserHost?.SetCardsVisible(false);

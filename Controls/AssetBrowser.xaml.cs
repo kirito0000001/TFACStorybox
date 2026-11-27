@@ -109,6 +109,13 @@ public sealed partial class AssetBrowser : UserControl
     /// <summary>当前纵向滚动位置；切模块再回来时由窗口保存/恢复。</summary>
     public double VerticalScrollOffset => GetVerticalScrollOffset();
 
+    /// <summary>卡片网格当前可滚动高度（排查“有卡片但一片空白”用）。</summary>
+    public double ScrollableHeight => FindDescendant<ScrollViewer>(CardGrid)?.ScrollableHeight ?? 0;
+
+    public double ViewportWidth => CardGrid.ActualWidth;
+
+    public double ViewportHeight => CardGrid.ActualHeight;
+
     /// <summary>恢复纵向滚动位置；和 SetCards 内部一样等一帧布局后再落。</summary>
     public void RestoreScrollOffset(double offset)
     {
