@@ -165,8 +165,18 @@ public sealed partial class MainWindow
         }
 
         var library = _currentAssetLibrary;
-        var references = await Task.Run(() =>
-            _storyAssetIndexSyncService.CollectCharacterReferences(library, character));
+        List<StoryAssetReference> references;
+        try
+        {
+            references = await Task.Run(() =>
+                _storyAssetIndexSyncService.CollectCharacterReferences(library, character));
+        }
+        catch (Exception error)
+        {
+            references = [];
+            AppendLog(LogKind.Warning, $"统计角色引用失败：{character.Name}（{character.Code}）", error);
+        }
+
         var referenceWarning = references.Count == 0
             ? string.Empty
             : $"\n\n有 {references.Count} 处剧情引用这个角色。删除后这些位会变成空角色，章节可能无法正常预览。";
@@ -327,12 +337,22 @@ public sealed partial class MainWindow
             return false;
         }
 
-        var references = await Task.Run(() =>
-            _storyAssetIndexSyncService.CollectCharacterLayerReferences(
-                library,
-                character,
-                layerKind,
-                deletedIndex));
+        List<StoryAssetReference> references;
+        try
+        {
+            references = await Task.Run(() =>
+                _storyAssetIndexSyncService.CollectCharacterLayerReferences(
+                    library,
+                    character,
+                    layerKind,
+                    deletedIndex));
+        }
+        catch (Exception error)
+        {
+            references = [];
+            AppendLog(LogKind.Warning, $"统计{GetCharacterLayerDisplayName(layerKind)}引用失败：{Path.GetFileName(layerPath)}", error);
+        }
+
         var displayName = GetCharacterLayerDisplayName(layerKind);
         var resetHint = deletedIndex == 0 && layerKind != CharacterLayerKind.Adorn
             ? "这张是 0 号：被引用的句子会落到补位上来的新第一张（剧情没有空服装/空表情）。"
