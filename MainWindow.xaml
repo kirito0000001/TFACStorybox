@@ -2077,7 +2077,7 @@
                                                 Label="查找引用"
                                                 Value="点击扫描"
                                                 Click="BackgroundImageViewerFindReferencesButton_Click"
-                                                ToolTipService.ToolTip="扫描剧情里引用了这张背景的句子；只在点击时扫描，不再自动跑。" />
+                                                ToolTipService.ToolTip="扫描剧情里引用了这张素材的句子；只在点击时扫描，不再自动跑。" />
                                             <controls:SettingRowButton
                                                 x:Name="BackgroundImageViewerDeleteButton"
                                                 Label="删除"
