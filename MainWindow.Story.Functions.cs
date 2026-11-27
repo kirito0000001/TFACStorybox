@@ -817,6 +817,93 @@ namespace GalExcleTools
             return selected is int index ? index : null;
         }
 
+        /// <summary>
+        /// 基础素材里的常驻「特殊音效」：选一个音效，给当前句补/换一次
+        /// 「播放一次性特殊音效」函数（值 = 代号_下标）。
+        ///
+        /// 只留一条：已经有 <c>Scene_n</c> 时替换第一条，并删掉多余的同名函数；
+        /// 没有就追加。选音效走和「更换背景 / BGM / 环境音」同一个带搜索的素材弹窗。
+        /// </summary>
+        private async Task ChooseStorySoundEffectFunctionAsync()
+        {
+            if (!CanEditStoryData() || _currentStoryDocumentPath is null || _storyRows.Count == 0)
+            {
+                return;
+            }
+
+            var function = GetStoryFunctions().FirstOrDefault(item =>
+                StoryFunctionService.ResolveKind(item) == FunctionKind.AssetIndex &&
+                StoryFunctionService.IsSoundEffectFunctionTemplate(item));
+            if (function is null)
+            {
+                ShowStoryStatus(
+                    InfoBarSeverity.Warning,
+                    "没有特殊音效函数",
+                    "素材库里找不到「播放一次性特殊音效」函数卡。");
+                return;
+            }
+
+            var choices = GetStorySoundEffectChoices();
+            if (choices.Count == 0)
+            {
+                ShowStoryStatus(InfoBarSeverity.Warning, "没有特殊音效", "当前素材库里还没有导入特殊音效。");
+                return;
+            }
+
+            var indicator = function.Indicator.Trim();
+            var row = _storyRows[_currentStoryRowIndex];
+            var values = StoryFunctionService.SplitFunctionValues(row.Get("Custom")).ToList();
+            var existingIndex = -1;
+            var currentIndex = -1;
+            for (var index = 0; index < values.Count; index++)
+            {
+                if (StoryFunctionService.TryParseSoundEffectIndex(values[index], out var parsed, indicator))
+                {
+                    existingIndex = index;
+                    currentIndex = parsed;
+                    break;
+                }
+            }
+
+            var selected = await _storyDialogService.SelectAssetChoiceAsync(
+                "特殊音效",
+                choices,
+                currentIndex);
+            if (selected is null || selected.IsAction)
+            {
+                return;
+            }
+
+            var newValue = $"{indicator}_{selected.Index}";
+            CaptureStoryUndoState("设置特殊音效");
+
+            if (existingIndex >= 0)
+            {
+                values[existingIndex] = newValue;
+                // 手工 / 旧数据里可能有多条，只留第一条。
+                for (var index = values.Count - 1; index > existingIndex; index--)
+                {
+                    if (StoryFunctionService.TryParseSoundEffectIndex(values[index], out _, indicator))
+                    {
+                        values.RemoveAt(index);
+                    }
+                }
+            }
+            else
+            {
+                values.Add(newValue);
+            }
+
+            row.Set("Custom", string.Join("/", values));
+            QueueCurrentStoryDocumentSave();
+            RefreshCurrentStoryFunctionStateAfterEdit();
+            ShowStoryStatus(
+                InfoBarSeverity.Success,
+                "特殊音效已设置",
+                $"{selected.Index}: {selected.Name}");
+            await ApplyCurrentStoryRowMediaAndFunctionAsync();
+        }
+
         private async Task<int?> ChooseStorySoundEffectIndexAsync(string title)
         {
             if (_currentStoryAssetLibrary is null)

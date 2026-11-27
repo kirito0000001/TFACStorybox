@@ -554,6 +554,7 @@ namespace GalExcleTools
                 () => ChooseStoryAssetIndexAsync("更换背景图", "BGindex", GetStoryBackgroundChoices()),
                 () => ChooseStoryAssetIndexAsync("更换BGM", "BGM", GetStoryBgmChoices(), BuildStopBgmActionRow()),
                 () => ChooseStoryAssetIndexAsync("更换环境音", "Scene", GetStorySceneChoices()),
+                () => ChooseStorySoundEffectFunctionAsync(),
                 ChooseStoryFunctionAsync,
                 ShowCurrentStoryChoicesAsync,
                 RemoveStoryFunctionAsync,

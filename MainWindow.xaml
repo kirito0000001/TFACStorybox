@@ -634,6 +634,7 @@
                                         <Button Content="更换背景图" Tag="BGindex" Height="36" HorizontalAlignment="Stretch" Click="StoryAssetChangeButton_Click" Command="{Binding ChangeBackgroundCommand}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" />
                                         <Button Content="更换BGM" Tag="BGM" Height="36" HorizontalAlignment="Stretch" Click="StoryAssetChangeButton_Click" Command="{Binding ChangeBgmCommand}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" />
                                         <Button Content="更换环境音" Tag="Scene" Height="36" HorizontalAlignment="Stretch" Click="StoryAssetChangeButton_Click" Command="{Binding ChangeSceneCommand}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" />
+                                        <Button Content="特殊音效" Height="36" HorizontalAlignment="Stretch" Click="StoryAssetChangeButton_Click" Command="{Binding ChangeSoundEffectCommand}" />
                                             </StackPanel>
                                         </Expander>
                                         <Expander Header="函数" FontSize="13" Style="{StaticResource StoryInspectorExpanderStyle}">

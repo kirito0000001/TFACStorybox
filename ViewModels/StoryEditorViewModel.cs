@@ -80,6 +80,7 @@ internal sealed class StoryEditorViewModel : ObservableObject
         ChangeBackgroundCommand = new AsyncRelayCommand(() => Task.CompletedTask);
         ChangeBgmCommand = new AsyncRelayCommand(() => Task.CompletedTask);
         ChangeSceneCommand = new AsyncRelayCommand(() => Task.CompletedTask);
+        ChangeSoundEffectCommand = new AsyncRelayCommand(() => Task.CompletedTask);
         ChooseFunctionCommand = new AsyncRelayCommand(() => Task.CompletedTask);
         ViewChoicesCommand = new AsyncRelayCommand(() => Task.CompletedTask);
         RemoveFunctionCommand = new AsyncRelayCommand(() => Task.CompletedTask);
@@ -139,6 +140,9 @@ internal sealed class StoryEditorViewModel : ObservableObject
     public AsyncRelayCommand ChangeBgmCommand { get; private set; }
 
     public AsyncRelayCommand ChangeSceneCommand { get; private set; }
+
+    /// <summary>基础素材里的常驻「特殊音效」：选一个音效，补/换当前句的音效函数。</summary>
+    public AsyncRelayCommand ChangeSoundEffectCommand { get; private set; }
 
     public AsyncRelayCommand ChooseFunctionCommand { get; private set; }
 
@@ -618,6 +622,7 @@ internal sealed class StoryEditorViewModel : ObservableObject
         Func<Task> changeBackground,
         Func<Task> changeBgm,
         Func<Task> changeScene,
+        Func<Task> changeSoundEffect,
         Func<Task> chooseFunction,
         Func<Task> viewChoices,
         Func<Task> removeFunction,
@@ -641,6 +646,7 @@ internal sealed class StoryEditorViewModel : ObservableObject
         ChangeBackgroundCommand = new AsyncRelayCommand(changeBackground, () => Rows.Count > 0 && DocumentPath is not null && !IsDebugModeEnabled);
         ChangeBgmCommand = new AsyncRelayCommand(changeBgm, () => Rows.Count > 0 && DocumentPath is not null && !IsDebugModeEnabled);
         ChangeSceneCommand = new AsyncRelayCommand(changeScene, () => Rows.Count > 0 && DocumentPath is not null && !IsDebugModeEnabled);
+        ChangeSoundEffectCommand = new AsyncRelayCommand(changeSoundEffect, () => Rows.Count > 0 && DocumentPath is not null && !IsDebugModeEnabled);
         ChooseFunctionCommand = new AsyncRelayCommand(chooseFunction, () => Rows.Count > 0 && DocumentPath is not null && !IsDebugModeEnabled);
         ViewChoicesCommand = new AsyncRelayCommand(viewChoices, () => Rows.Count > 0 && HasCurrentChoices);
         RemoveFunctionCommand = new AsyncRelayCommand(removeFunction, () => Rows.Count > 0 && HasMultipleCurrentFunctions && !IsDebugModeEnabled);
@@ -651,6 +657,7 @@ internal sealed class StoryEditorViewModel : ObservableObject
                      ChangeBackgroundCommand,
                      ChangeBgmCommand,
                      ChangeSceneCommand,
+                     ChangeSoundEffectCommand,
                      ChooseFunctionCommand,
                      ViewChoicesCommand,
                      RemoveFunctionCommand
@@ -673,6 +680,7 @@ internal sealed class StoryEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(ChangeBackgroundCommand));
         OnPropertyChanged(nameof(ChangeBgmCommand));
         OnPropertyChanged(nameof(ChangeSceneCommand));
+        OnPropertyChanged(nameof(ChangeSoundEffectCommand));
         OnPropertyChanged(nameof(ChooseFunctionCommand));
         OnPropertyChanged(nameof(ViewChoicesCommand));
         OnPropertyChanged(nameof(RemoveFunctionCommand));
@@ -698,6 +706,7 @@ internal sealed class StoryEditorViewModel : ObservableObject
         ChangeBackgroundCommand.NotifyCanExecuteChanged();
         ChangeBgmCommand.NotifyCanExecuteChanged();
         ChangeSceneCommand.NotifyCanExecuteChanged();
+        ChangeSoundEffectCommand.NotifyCanExecuteChanged();
         ChooseFunctionCommand.NotifyCanExecuteChanged();
         ViewChoicesCommand.NotifyCanExecuteChanged();
         RemoveFunctionCommand.NotifyCanExecuteChanged();
