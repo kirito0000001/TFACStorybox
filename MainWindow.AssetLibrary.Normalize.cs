@@ -26,6 +26,7 @@ public sealed partial class MainWindow
     private CharacterInfo? _portraitNormalizeCharacter;
     private CharacterLayerKind _portraitNormalizeLayerKind;
     private string? _portraitNormalizePath;
+    private bool _portraitNormalizeApplying;
 
     private async Task UpdatePortraitNormalizeButtonAsync()
     {
@@ -153,21 +154,31 @@ public sealed partial class MainWindow
 
     private async Task ApplyPortraitNormalizePageAsync(bool applyAll)
     {
-        if (_portraitNormalizeCharacter is not { } character || _portraitNormalizePath is not { } imagePath)
+        if (_portraitNormalizeApplying ||
+            _portraitNormalizeCharacter is not { } character ||
+            _portraitNormalizePath is not { } imagePath)
         {
             return;
         }
 
-        var transform = PortraitNormalizePage.ReadTransform();
-        var applied = await ApplyPortraitNormalizationAsync(
-            character,
-            _portraitNormalizeLayerKind,
-            imagePath,
-            transform,
-            applyAll);
-        if (applied)
+        _portraitNormalizeApplying = true;
+        try
         {
-            await GoBackOneAssetLayerAsync();
+            var transform = PortraitNormalizePage.ReadTransform();
+            var applied = await ApplyPortraitNormalizationAsync(
+                character,
+                _portraitNormalizeLayerKind,
+                imagePath,
+                transform,
+                applyAll);
+            if (applied)
+            {
+                await GoBackOneAssetLayerAsync();
+            }
+        }
+        finally
+        {
+            _portraitNormalizeApplying = false;
         }
     }
 

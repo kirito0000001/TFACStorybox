@@ -79,6 +79,28 @@
                             Label="参考图像"
                             Value="未选择" />
 
+                        <TextBlock Text="参考图透明度" FontWeight="SemiBold" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Slider
+                                x:Name="ReferenceOpacitySlider"
+                                Minimum="0"
+                                Maximum="1"
+                                StepFrequency="0.01"
+                                Value="0.3"
+                                ValueChanged="ReferenceOpacitySlider_ValueChanged" />
+                            <TextBlock
+                                x:Name="ReferenceOpacityText"
+                                Grid.Column="1"
+                                MinWidth="44"
+                                TextAlignment="Right"
+                                VerticalAlignment="Center"
+                                Text="30%" />
+                        </Grid>
+
                         <controls:SettingRowButton
                             x:Name="ViewRangeRow"
                             Label="查看范围"
@@ -103,9 +125,7 @@
                                 Grid.Column="1"
                                 Minimum="0.05"
                                 Maximum="4"
-                                StepFrequency="0.05"
-                                TickFrequency="0.05"
-                                SnapsTo="Ticks"
+                                StepFrequency="0.01"
                                 Value="1" />
                             <Button
                                 Grid.Column="2"

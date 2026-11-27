@@ -110,7 +110,8 @@ if ($normalizeService -notmatch '5282' -or
     $normalizeDialogXaml -notmatch 'x:Name="PresetRow"' -or
     $normalizeDialogXaml -notmatch 'x:Name="ReferenceRow"' -or
     $normalizeDialogXaml -notmatch 'x:Name="ViewRangeRow"' -or
-    $normalizeDialogXaml -notmatch 'StepFrequency="0.05"' -or
+    $normalizeDialogXaml -notmatch 'x:Name="ReferenceOpacitySlider"' -or
+    $normalizeDialogXaml -notmatch 'StepFrequency="0.01"' -or
     $normalizeDialogXaml -notmatch 'ComponentTextButton' -or
     $normalizeDialogXaml -notmatch '应用整个角色' -or
     $normalizeDialog -notmatch 'PointerMoved' -or
@@ -118,6 +119,7 @@ if ($normalizeService -notmatch '5282' -or
     $normalizeDialog -notmatch 'ResetView' -or
     $normalizeDialog -notmatch 'ZoomOutButton_Click' -or
     $normalizeDialog -notmatch 'SetReferenceOptions' -or
+    $normalizeDialog -notmatch 'ReferenceOpacitySlider_ValueChanged' -or
     $normalizeDialog -notmatch '头部' -or
     $normalizeDialog -notmatch '脚部（最小/最大）' -or
     $normalize -notmatch 'ShowPortraitNormalizePageAsync' -or

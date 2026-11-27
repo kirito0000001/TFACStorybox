@@ -134,6 +134,18 @@ public sealed partial class PortraitNormalizePage : UserControl
     {
         _selectedPreset = preset;
         PresetRow.Value = preset.DisplayName;
+        ApplyCameraMode();
+    }
+
+    private void ReferenceOpacitySlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (ReferenceImage is null || ReferenceOpacityText is null)
+        {
+            return;
+        }
+
+        ReferenceImage.Opacity = e.NewValue;
+        ReferenceOpacityText.Text = $"{e.NewValue * 100:0}%";
     }
 
     private void SetReferenceOptions(IReadOnlyList<PortraitReferenceOption> options)
