@@ -113,7 +113,8 @@ public sealed partial class MainWindow
             size.Value.Width,
             size.Value.Height,
             layerKind,
-            profile);
+            profile,
+            CollectPortraitReferenceOptions(character, imagePath));
 
         CollapseAssetDetailLayers();
         AssetBrowserHost?.SetCardsVisible(false);
@@ -260,6 +261,29 @@ public sealed partial class MainWindow
                 $"规整立绘图片失败：{Path.GetFileName(currentPath)}");
             return false;
         }
+    }
+
+    private List<PortraitReferenceOption> CollectPortraitReferenceOptions(
+        CharacterInfo character,
+        string currentPath)
+    {
+        var options = new List<PortraitReferenceOption>();
+        foreach (var kind in new[] { CharacterLayerKind.Cloth, CharacterLayerKind.Face, CharacterLayerKind.Adorn })
+        {
+            foreach (var path in CharacterLayerAssetService.GetLayerPaths(character, kind))
+            {
+                if (PathsEqual(path, currentPath))
+                {
+                    continue;
+                }
+
+                options.Add(new PortraitReferenceOption(
+                    $"{GetCharacterLayerDisplayName(kind)} · {Path.GetFileName(path)}",
+                    path));
+            }
+        }
+
+        return options;
     }
 
     private List<(CharacterLayerKind Kind, string Path)> CollectPortraitNormalizeTargets(

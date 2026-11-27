@@ -108,13 +108,16 @@ if ($normalizeService -notmatch '5282' -or
     $normalizeService -notmatch 'HeadCount' -or
     $normalizeDialogXaml -notmatch 'Slider' -or
     $normalizeDialogXaml -notmatch 'x:Name="PresetRow"' -or
+    $normalizeDialogXaml -notmatch 'x:Name="ReferenceRow"' -or
     $normalizeDialogXaml -notmatch 'StepFrequency="0.05"' -or
     $normalizeDialogXaml -notmatch 'ComponentTextButton' -or
     $normalizeDialogXaml -notmatch '应用整个角色' -or
+    $normalizeDialogXaml -notmatch 'CameraBodyButton_Click' -or
     $normalizeDialog -notmatch 'PointerMoved' -or
     $normalizeDialog -notmatch 'PointerWheelChanged' -or
     $normalizeDialog -notmatch 'ResetView' -or
     $normalizeDialog -notmatch 'ZoomOutButton_Click' -or
+    $normalizeDialog -notmatch 'SetReferenceOptions' -or
     $normalizeDialog -notmatch '头部' -or
     $normalizeDialog -notmatch '脚部（最小/最大）' -or
     $normalize -notmatch 'ShowPortraitNormalizePageAsync' -or

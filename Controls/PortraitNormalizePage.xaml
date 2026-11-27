@@ -12,13 +12,18 @@
         </Grid.ColumnDefinitions>
 
         <Border Style="{StaticResource PanelBorderStyle}" Padding="10">
-            <Grid>
-                <Viewbox
-                    MaxWidth="900"
-                    MaxHeight="760"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center"
-                    Stretch="Uniform">
+            <Grid
+                x:Name="ViewportHost"
+                SizeChanged="ViewportHost_SizeChanged">
+                <Grid
+                    x:Name="CameraRoot"
+                    Width="5282"
+                    Height="4500"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Top">
+                    <Grid.RenderTransform>
+                        <CompositeTransform x:Name="CameraTransform" />
+                    </Grid.RenderTransform>
                     <Border
                         Width="5282"
                         Height="4500"
@@ -32,6 +37,14 @@
                                 Stretch="Fill"
                                 HorizontalAlignment="Left"
                                 VerticalAlignment="Top" />
+                            <Image
+                                x:Name="ReferenceImage"
+                                Width="5282"
+                                Height="4500"
+                                Stretch="Uniform"
+                                Opacity="0.3"
+                                IsHitTestVisible="False"
+                                Visibility="Collapsed" />
                             <Canvas
                                 x:Name="GuideLayer"
                                 Width="5282"
@@ -39,7 +52,7 @@
                                 IsHitTestVisible="False" />
                         </Canvas>
                     </Border>
-                </Viewbox>
+                </Grid>
             </Grid>
         </Border>
 
@@ -61,6 +74,38 @@
                             x:Name="PresetRow"
                             Label="参考体型"
                             Value="青少年（6.5 头身）" />
+                        <controls:SettingRowButton
+                            x:Name="ReferenceRow"
+                            Label="参考图像"
+                            Value="未选择" />
+
+                        <TextBlock Text="查看范围" FontWeight="SemiBold" />
+                        <Grid ColumnSpacing="6" RowSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <controls:ComponentTextButton
+                                Text="默认"
+                                Click="CameraFullButton_Click" />
+                            <controls:ComponentTextButton
+                                Grid.Column="1"
+                                Text="全身框"
+                                Click="CameraBodyButton_Click" />
+                            <controls:ComponentTextButton
+                                Grid.Row="1"
+                                Text="上半身框"
+                                Click="CameraUpperButton_Click" />
+                            <controls:ComponentTextButton
+                                Grid.Row="1"
+                                Grid.Column="1"
+                                Text="头部框"
+                                Click="CameraHeadButton_Click" />
+                        </Grid>
 
                         <TextBlock Text="缩放" FontWeight="SemiBold" />
                         <Grid ColumnSpacing="6">

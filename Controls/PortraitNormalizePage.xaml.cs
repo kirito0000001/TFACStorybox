@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using GalExcleTools.Services;
 using Microsoft.UI.Xaml;
@@ -11,12 +12,22 @@ using Microsoft.UI.Xaml.Shapes;
 
 namespace GalExcleTools.Controls;
 
+internal sealed record PortraitReferenceOption(string Label, string Path);
+
 /// <summary>
 /// 立绘规整独立页：和角色详情同级的整页，而不是弹窗。
 /// 左画布、右参数，后续加更多参考块/批量操作不用再挤弹窗宽度。
 /// </summary>
 public sealed partial class PortraitNormalizePage : UserControl
 {
+    private enum CameraMode
+    {
+        Full,
+        Body,
+        Upper,
+        Head
+    }
+
     private int _sourceWidth = 1;
     private int _sourceHeight = 1;
     private double _baseScale = 1;
@@ -25,6 +36,7 @@ public sealed partial class PortraitNormalizePage : UserControl
     private double _offsetY;
     private bool _dragging;
     private bool _updatingZoom;
+    private CameraMode _cameraMode = CameraMode.Full;
     private PortraitCanvasGuidePreset _selectedPreset = PortraitCanvasGuidePresets.Default;
     private Windows.Foundation.Point _dragStart;
     private double _dragOffsetX;
@@ -71,7 +83,8 @@ public sealed partial class PortraitNormalizePage : UserControl
         int sourceWidth,
         int sourceHeight,
         CharacterLayerKind layerKind,
-        CharacterPortraitCanvasProfile? profile)
+        CharacterPortraitCanvasProfile? profile,
+        IReadOnlyList<PortraitReferenceOption> referenceOptions)
     {
         ImagePath = imagePath;
         LayerKind = layerKind;
@@ -91,9 +104,11 @@ public sealed partial class PortraitNormalizePage : UserControl
         FileNameText.Text = System.IO.Path.GetFileName(imagePath);
 
         SetSelectedPreset(PortraitCanvasGuidePresets.Find(profile?.ReferencePreset));
+        SetReferenceOptions(referenceOptions);
         _dragging = false;
         ApplyTransform();
         DrawGuides();
+        SetCameraMode(CameraMode.Full);
     }
 
     internal PortraitNormalizeTransform ReadTransform()
@@ -118,6 +133,149 @@ public sealed partial class PortraitNormalizePage : UserControl
     {
         _selectedPreset = preset;
         PresetRow.Value = preset.DisplayName;
+    }
+
+    private void SetReferenceOptions(IReadOnlyList<PortraitReferenceOption> options)
+    {
+        ReferenceImage.Source = null;
+        ReferenceImage.Visibility = Visibility.Collapsed;
+        var menu = new MenuFlyout();
+        if (options.Count == 0)
+        {
+            ReferenceRow.Value = "当前角色没有其他图层";
+            ReferenceRow.IsReadOnly = true;
+            ReferenceRow.Flyout = null;
+            return;
+        }
+
+        var clearItem = new MenuFlyoutItem { Text = "无参考图", Tag = null };
+        clearItem.Click += ReferenceMenuItem_Click;
+        menu.Items.Add(clearItem);
+        foreach (var option in options)
+        {
+            var item = new MenuFlyoutItem
+            {
+                Text = option.Label,
+                Tag = option
+            };
+            item.Click += ReferenceMenuItem_Click;
+            menu.Items.Add(item);
+        }
+
+        ReferenceRow.IsReadOnly = false;
+        ReferenceRow.Flyout = menu;
+        ReferenceRow.Value = "未选择";
+    }
+
+    private void ReferenceMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not MenuFlyoutItem item)
+        {
+            return;
+        }
+
+        if (item.Tag is not PortraitReferenceOption option)
+        {
+            ReferenceImage.Source = null;
+            ReferenceImage.Visibility = Visibility.Collapsed;
+            ReferenceRow.Value = "未选择";
+            return;
+        }
+
+        var bitmap = new BitmapImage
+        {
+            DecodePixelWidth = 1600,
+            UriSource = new Uri(option.Path)
+        };
+        ReferenceImage.Source = bitmap;
+        ReferenceImage.Visibility = Visibility.Visible;
+        ReferenceRow.Value = option.Label;
+    }
+
+    private void ViewportHost_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        ViewportHost.Clip = new RectangleGeometry
+        {
+            Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height)
+        };
+        ApplyCameraMode();
+    }
+
+    private void CameraFullButton_Click(object sender, RoutedEventArgs e)
+    {
+        SetCameraMode(CameraMode.Full);
+    }
+
+    private void CameraBodyButton_Click(object sender, RoutedEventArgs e)
+    {
+        SetCameraMode(CameraMode.Body);
+    }
+
+    private void CameraUpperButton_Click(object sender, RoutedEventArgs e)
+    {
+        SetCameraMode(CameraMode.Upper);
+    }
+
+    private void CameraHeadButton_Click(object sender, RoutedEventArgs e)
+    {
+        SetCameraMode(CameraMode.Head);
+    }
+
+    private void SetCameraMode(CameraMode mode)
+    {
+        _cameraMode = mode;
+        ApplyCameraMode();
+    }
+
+    private void ApplyCameraMode()
+    {
+        var viewportWidth = ViewportHost.ActualWidth;
+        var viewportHeight = ViewportHost.ActualHeight;
+        if (viewportWidth < 1 || viewportHeight < 1)
+        {
+            return;
+        }
+
+        var rect = GetCameraRect(_cameraMode);
+        var margin = _cameraMode == CameraMode.Full ? 0.98 : 0.88;
+        var scale = Math.Min(viewportWidth / rect.Width, viewportHeight / rect.Height) * margin;
+        CameraTransform.ScaleX = scale;
+        CameraTransform.ScaleY = scale;
+        CameraTransform.TranslateX = (viewportWidth - rect.Width * scale) / 2 - rect.Left * scale;
+        CameraTransform.TranslateY = (viewportHeight - rect.Height * scale) / 2 - rect.Top * scale;
+    }
+
+    private (double Left, double Top, double Width, double Height) GetCameraRect(CameraMode mode)
+    {
+        if (mode == CameraMode.Full)
+        {
+            return (0, 0, PortraitCanvasSpec.Width, PortraitCanvasSpec.Height);
+        }
+
+        var preset = _selectedPreset;
+        var bodyHeight = preset.FootBottom - preset.HeadTop;
+        var headHeight = bodyHeight / preset.HeadCount;
+        var headWidth = headHeight * 0.78;
+        var torsoBottom = preset.HeadTop + bodyHeight * 0.46;
+        var torsoHalf = bodyHeight * 0.16;
+        return mode switch
+        {
+            CameraMode.Head => (
+                PortraitCanvasSpec.CenterX - headWidth / 2,
+                preset.HeadTop,
+                headWidth,
+                headHeight),
+            CameraMode.Upper => (
+                PortraitCanvasSpec.CenterX - torsoHalf,
+                preset.HeadTop,
+                torsoHalf * 2,
+                torsoBottom - preset.HeadTop),
+            _ => (
+                PortraitCanvasSpec.CenterX - torsoHalf,
+                preset.HeadTop,
+                torsoHalf * 2,
+                preset.FootBottom - preset.HeadTop)
+        };
     }
 
     private void ZoomSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
@@ -194,6 +352,7 @@ public sealed partial class PortraitNormalizePage : UserControl
         _offsetX = 0;
         _offsetY = 0;
         ApplyTransform();
+        SetCameraMode(CameraMode.Full);
     }
 
     private void ZoomOutButton_Click(object sender, RoutedEventArgs e)
