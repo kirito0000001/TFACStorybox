@@ -345,29 +345,6 @@ namespace GalExcleTools
             RunCharacterDetailLoad(LoadCharacterImageLayerAsync(gridView, folderPath, layerKind, GetCharacterDetailLoadToken()));
         }
 
-        /// <summary>
-        /// 服装行显示“当前这套”，不是目录里有几套 —— 用户选衣服时看的是现在穿哪套。
-        /// 表情/装饰仍保留数量。
-        /// </summary>
-        private void UpdateCharacterClothButtonValue()
-        {
-            if (CharacterClothButton is null)
-            {
-                return;
-            }
-
-            if (string.IsNullOrWhiteSpace(_selectedCharacterClothPath))
-            {
-                CharacterClothButton.Value = "未选择";
-                ToolTipService.SetToolTip(CharacterClothButton, "当前没有选中的服装。");
-                return;
-            }
-
-            var fileName = Path.GetFileNameWithoutExtension(_selectedCharacterClothPath);
-            CharacterClothButton.Value = fileName;
-            ToolTipService.SetToolTip(CharacterClothButton, fileName);
-        }
-
         private void UpdateCharacterLayerExpanderHeader(CharacterLayerKind layerKind, int count)
         {
             // 展开器已折叠（下一轮删），这里同步更新的是**按钮**上的文字。
@@ -375,21 +352,58 @@ namespace GalExcleTools
             {
                 case CharacterLayerKind.Cloth:
                     CharacterClothButton.Label = "服装 DN_Cloth";
-                    UpdateCharacterClothButtonValue();
                     break;
                 case CharacterLayerKind.Face:
                     CharacterFaceButton.Label = "表情 FC_Face";
-                CharacterFaceButton.Value = $"{count} 项";
                     break;
                 case CharacterLayerKind.Adorn:
                     CharacterAdornButton.Label = "装饰 AD_Adorn";
-                CharacterAdornButton.Value = $"{count} 项";
                     break;
                 case CharacterLayerKind.Vfx:
                     CharacterVfxButton.Label = "VFX 滤镜";
-                CharacterVfxButton.Value = $"{count} 项";
                     break;
             }
+
+            UpdateCharacterLayerButtonValue(layerKind);
+        }
+
+        /// <summary>
+        /// 四个图层行都显示“当前选中的值”，不是目录数量 —— 用户看的是现在穿着哪套、哪个表情。
+        /// </summary>
+        private void UpdateCharacterLayerButtonValue(CharacterLayerKind layerKind)
+        {
+            var button = layerKind switch
+            {
+                CharacterLayerKind.Cloth => CharacterClothButton,
+                CharacterLayerKind.Face => CharacterFaceButton,
+                CharacterLayerKind.Adorn => CharacterAdornButton,
+                CharacterLayerKind.Vfx => CharacterVfxButton,
+                _ => null
+            };
+            if (button is null)
+            {
+                return;
+            }
+
+            var path = GetSelectedCharacterLayerPath(layerKind);
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                button.Value = "未选择";
+                ToolTipService.SetToolTip(button, "当前没有选中的图层。");
+                return;
+            }
+
+            var fileName = Path.GetFileNameWithoutExtension(path);
+            button.Value = fileName;
+            ToolTipService.SetToolTip(button, fileName);
+        }
+
+        private void UpdateCharacterLayerButtonValues()
+        {
+            UpdateCharacterLayerButtonValue(CharacterLayerKind.Cloth);
+            UpdateCharacterLayerButtonValue(CharacterLayerKind.Face);
+            UpdateCharacterLayerButtonValue(CharacterLayerKind.Adorn);
+            UpdateCharacterLayerButtonValue(CharacterLayerKind.Vfx);
         }
 
         private GridView GetCharacterLayerGridView(CharacterLayerKind layerKind)
@@ -558,17 +572,27 @@ namespace GalExcleTools
         {
             var imagePath = group.CoverPath;
             var cardHeight = Math.Round(cardWidth * 2);
+            var contentWidth = Math.Max(1, cardWidth - 16);
+            var contentHeight = Math.Max(1, cardHeight - 16);
             var titleFontSize = cardWidth < 230 ? 13 : 14;
             var preview = new Image
             {
+                Width = contentWidth,
+                Height = contentHeight,
                 Stretch = Stretch.UniformToFill,
-                HorizontalAlignment = HorizontalAlignment.Stretch,
-                VerticalAlignment = VerticalAlignment.Stretch
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
             };
             var content = new Grid
             {
-                Width = Math.Max(1, cardWidth - 16),
-                Height = Math.Max(1, cardHeight - 16)
+                Width = contentWidth,
+                Height = contentHeight,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Clip = new RectangleGeometry
+                {
+                    Rect = new Windows.Foundation.Rect(0, 0, contentWidth, contentHeight)
+                }
             };
             content.Children.Add(preview);
             content.Children.Add(CreateBackgroundCardTitleBand(group, titleFontSize));
@@ -779,6 +803,7 @@ namespace GalExcleTools
                 async (_, _) =>
                 {
                     _selectedCharacterVfxPath = vfxPath;
+                    UpdateCharacterLayerButtonValue(CharacterLayerKind.Vfx);
                     await UpdateCharacterLayerPreviewAsync();
                 });
         }
@@ -801,12 +826,15 @@ namespace GalExcleTools
                     break;
             }
 
+            UpdateCharacterLayerButtonValue(layerKind);
             if (layerKind == CharacterLayerKind.Cloth && _currentCharacter is not null)
             {
                 _selectedCharacterFacePath = ResolveSelectedCharacterLayerPath(_selectedCharacterFacePath, GetCharacterDetailLayerPaths(CharacterLayerKind.Face));
                 _selectedCharacterAdornPath = ResolveSelectedCharacterLayerPath(_selectedCharacterAdornPath, GetCharacterDetailLayerPaths(CharacterLayerKind.Adorn));
                 _selectedCharacterVfxPath = ResolveSelectedCharacterLayerPath(_selectedCharacterVfxPath, GetCharacterDetailLayerPaths(CharacterLayerKind.Vfx));
-                UpdateCharacterClothButtonValue();
+                UpdateCharacterLayerButtonValue(CharacterLayerKind.Face);
+                UpdateCharacterLayerButtonValue(CharacterLayerKind.Adorn);
+                UpdateCharacterLayerButtonValue(CharacterLayerKind.Vfx);
             }
         }
 
@@ -1073,6 +1101,7 @@ namespace GalExcleTools
             _selectedCharacterFacePath = null;
             _selectedCharacterAdornPath = null;
             _selectedCharacterVfxPath = null;
+            UpdateCharacterLayerButtonValues();
             _ = UpdateCharacterLayerPreviewAsync();
         }
 

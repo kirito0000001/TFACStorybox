@@ -76,8 +76,8 @@ if ($sync -notmatch 'ResetDeletedStoryLayerReference' -or
 }
 if ($settingRow -notmatch 'ValueSwatch' -or
     $detail -notmatch 'CharacterColorButton.ValueSwatch' -or
-    $detail -notmatch 'UpdateCharacterClothButtonValue') {
-    Add-Issue 'Character detail must render the color swatch and the current cloth value.'
+    $detail -notmatch 'UpdateCharacterLayerButtonValue') {
+    Add-Issue 'Character detail must render the color swatch and the current layer values.'
 }
 if ($detail -match 'CharacterDetailInfoBar' -or
     $xaml -match 'x:Name="CharacterDetailInfoBar"') {

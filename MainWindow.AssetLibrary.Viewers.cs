@@ -220,7 +220,6 @@ namespace GalExcleTools
             {
                 case CharacterLayerKind.Cloth:
                     _selectedCharacterClothPath = layerPath;
-                    UpdateCharacterClothButtonValue();
                     break;
                 case CharacterLayerKind.Face:
                     _selectedCharacterFacePath = layerPath;
@@ -229,6 +228,8 @@ namespace GalExcleTools
                     _selectedCharacterAdornPath = layerPath;
                     break;
             }
+
+            UpdateCharacterLayerButtonValue(layerKind);
         }
 
         private void UpdateCharacterLayerViewerTitle(CharacterLayerKind layerKind, string layerPath)
