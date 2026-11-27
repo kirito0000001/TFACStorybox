@@ -21,6 +21,7 @@ $portrait = Read-Source 'MainWindow.AssetLibrary.Portrait.cs'
 $detail = Read-Source 'MainWindow.AssetLibrary.CharacterDetail.cs'
 $browser = Read-Source 'MainWindow.AssetLibrary.Browser.cs'
 $references = Read-Source 'MainWindow.AssetLibrary.References.cs'
+$utilities = Read-Source 'MainWindow.AssetLibrary.Utilities.cs'
 $sync = Read-Source 'Services\StoryAssetIndexSyncService.cs'
 $editor = Read-Source 'Views\EditorDialogContentFactory.cs'
 $xaml = Read-Source 'MainWindow.xaml'
@@ -50,6 +51,7 @@ if ($detail -notmatch 'ConfigureMoveAsset' -or
     Add-Issue 'Layer browse must expose the shared move-asset flow.'
 }
 if ($browser -notmatch 'GetCurrentCharacterLayerBrowseKind' -or
+    $utilities -notmatch 'GetCurrentCharacterLayerBrowseKind' -or
     $references -notmatch 'RefreshCharacterLayerReferencesAsync') {
     Add-Issue 'Layer browse import/reference lookup is not wired.'
 }
