@@ -55,9 +55,10 @@ if ($detail -match 'CreateAddCharacterLayerCard') {
     Add-Issue 'Portrait layer browse must not render the add-card placeholder; import stays in the path bar/drag.'
 }
 if ($detail -notmatch 'ComputeBackgroundCardWidth\(AssetBrowserHost\)' -or
-    $detail -notmatch 'PortraitCanvasHeight / PortraitCanvasWidth' -or
+    $detail -notmatch 'cardHeight = Math\.Round\(cardWidth \* 2\)' -or
+    $detail -notmatch 'DecodePixelWidth = 1080' -or
     $detail -notmatch 'CreateBackgroundCardTitleBand') {
-    Add-Issue 'Portrait layer cards must use the background-style 5282×4500 card at five columns.'
+    Add-Issue 'Portrait layer cards must use the 1:2 card at five columns with a 1080px preview.'
 }
 if ($detail -notmatch 'ImageBrush' -or
     $detail -notmatch 'AlignmentX = AlignmentX\.Center' -or

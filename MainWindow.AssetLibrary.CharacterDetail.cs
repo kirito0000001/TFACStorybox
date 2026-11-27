@@ -44,10 +44,6 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
-        /// <summary>立绘素材的统一画布；服装/表情/装饰最终都应以这个尺寸输出。</summary>
-        private const double PortraitCanvasWidth = 5282d;
-        private const double PortraitCanvasHeight = 4500d;
-
         private async Task CreateCharacterAsync()
         {
             if (_currentAssetLibrary is null)
@@ -562,8 +558,9 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 立绘图层卡：和背景图卡同一套外壳与标题带，比例跟随统一画布 5282×4500。
-        /// 卡宽仍按浏览器可用宽度排 5 列。
+        /// 立绘图层卡：和背景图卡同一套外壳与标题带。
+        /// 卡片仍用 1:2 竖卡把人物放大看清；5282×4500 只是素材输出画布，
+        /// 不要求卡片把整张宽画布完整展示。
         /// </summary>
         private Button CreateCharacterPortraitLayerCard(
             double cardWidth,
@@ -571,7 +568,7 @@ namespace GalExcleTools
             CharacterLayerKind layerKind)
         {
             var imagePath = group.CoverPath;
-            var cardHeight = Math.Round(cardWidth * PortraitCanvasHeight / PortraitCanvasWidth);
+            var cardHeight = Math.Round(cardWidth * 2);
             var contentWidth = Math.Max(1, cardWidth - 16);
             var contentHeight = Math.Max(1, cardHeight - 16);
             var titleFontSize = cardWidth < 230 ? 13 : 14;
@@ -580,7 +577,8 @@ namespace GalExcleTools
             // 用 ImageBrush 才能显式把 AlignmentX/Y 都设成 Center。
             var previewBitmap = new BitmapImage
             {
-                DecodePixelWidth = Math.Max(1, (int)Math.Ceiling(cardWidth * 2))
+                // 卡片只是浏览缩略图，1080 宽解码足够；详情/合成预览仍走原分辨率。
+                DecodePixelWidth = 1080
             };
             previewBitmap.UriSource = new Uri(imagePath);
             var previewHost = new Border
