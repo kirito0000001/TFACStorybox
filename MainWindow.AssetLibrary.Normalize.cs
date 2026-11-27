@@ -243,6 +243,37 @@ public sealed partial class MainWindow
             return false;
         }
 
+        var rollbackFolder = Path.Combine(
+            Path.GetTempPath(),
+            "GalExcleTools",
+            "PortraitNormalizeRollback",
+            Guid.NewGuid().ToString("N"));
+        var rollbackFiles = new List<(string Target, string Backup)>();
+        try
+        {
+            Directory.CreateDirectory(rollbackFolder);
+            for (var index = 0; index < targets.Count; index++)
+            {
+                var target = targets[index];
+                var backupPath = Path.Combine(
+                    rollbackFolder,
+                    $"{index:D3}_{Path.GetFileName(target.Path)}");
+                File.Copy(target.Path, backupPath, overwrite: true);
+                rollbackFiles.Add((target.Path, backupPath));
+            }
+        }
+        catch (Exception error)
+        {
+            DeleteRollbackFolder(rollbackFolder);
+            ShowFloatingTip(
+                InfoBarSeverity.Error,
+                "规整未开始",
+                "创建回滚备份失败，原文件未改动。",
+                error,
+                "创建立绘规整回滚备份失败。");
+            return false;
+        }
+
         ShowGlobalProgress("规整立绘图片", $"{targets.Count} 张");
         var completed = 0;
         try
@@ -296,6 +327,7 @@ public sealed partial class MainWindow
             UpdateCharacterLayerRestoreButton();
             await UpdatePortraitNormalizeButtonAsync();
             RequestDelayedRefresh();
+            DeleteRollbackFolder(rollbackFolder);
             CompleteGlobalProgress("立绘已规整", $"{completed} 张");
             _ = HideGlobalProgressAfterDelayAsync();
             ShowFloatingTip(
@@ -306,21 +338,77 @@ public sealed partial class MainWindow
         }
         catch (OperationCanceledException)
         {
-            CompleteGlobalProgress("已取消", $"{completed} 张已完成");
+            var restored = RestoreRollback(rollbackFiles, out var rollbackError);
+            DeleteRollbackFolder(rollbackFolder);
+            CompleteGlobalProgress(restored ? "已取消并还原" : "取消后还原失败", $"{completed} 张已处理");
             _ = HideGlobalProgressAfterDelayAsync();
+            if (!restored)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    "回滚失败",
+                    "部分文件可能仍处于中间状态。",
+                    rollbackError,
+                    "立绘规整取消后回滚失败。");
+            }
+
             return false;
         }
         catch (Exception error)
         {
-            CompleteGlobalProgress("规整失败", $"{completed} 张已完成");
+            var restored = RestoreRollback(rollbackFiles, out var rollbackError);
+            DeleteRollbackFolder(rollbackFolder);
+            CompleteGlobalProgress(restored ? "规整失败，已回滚" : "规整失败，回滚失败", $"{completed} 张已处理");
             _ = HideGlobalProgressAfterDelayAsync();
             ShowFloatingTip(
                 InfoBarSeverity.Error,
-                "规整图片失败",
-                "错误详情已复制到剪贴板，并写入 Log。",
-                error,
+                restored ? "规整失败，已还原" : "规整失败，回滚失败",
+                restored
+                    ? "本次已处理的所有图层都已恢复。"
+                    : "部分文件可能仍处于中间状态。",
+                restored ? error : rollbackError ?? error,
                 $"规整立绘图片失败：{Path.GetFileName(currentPath)}");
             return false;
+        }
+    }
+
+    private static bool RestoreRollback(
+        List<(string Target, string Backup)> rollbackFiles,
+        out Exception? error)
+    {
+        error = null;
+        var success = true;
+        foreach (var (target, backup) in rollbackFiles)
+        {
+            try
+            {
+                if (File.Exists(backup))
+                {
+                    File.Copy(backup, target, overwrite: true);
+                }
+            }
+            catch (Exception exception)
+            {
+                success = false;
+                error = exception;
+            }
+        }
+
+        return success;
+    }
+
+    private static void DeleteRollbackFolder(string folderPath)
+    {
+        try
+        {
+            if (Directory.Exists(folderPath))
+            {
+                Directory.Delete(folderPath, recursive: true);
+            }
+        }
+        catch
+        {
+            // 临时目录清理失败不影响主流程。
         }
     }
 
