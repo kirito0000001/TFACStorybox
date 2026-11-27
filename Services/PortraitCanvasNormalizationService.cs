@@ -128,14 +128,16 @@ internal sealed class PortraitCanvasNormalizationService
 
             var boundsX = (uint)Math.Floor(sourceX);
             var boundsY = (uint)Math.Floor(sourceY);
+            var boundsWidth = (uint)Math.Max(1, Math.Min(decoder.PixelWidth - boundsX, Math.Ceiling(sourceW)));
+            var boundsHeight = (uint)Math.Max(1, Math.Min(decoder.PixelHeight - boundsY, Math.Ceiling(sourceH)));
             var transform = new BitmapTransform
             {
                 Bounds = new BitmapBounds
                 {
                     X = boundsX,
                     Y = boundsY,
-                    Width = (uint)Math.Max(1, Math.Min(decoder.PixelWidth - boundsX, Math.Ceiling(sourceW))),
-                    Height = (uint)Math.Max(1, Math.Min(decoder.PixelHeight - boundsY, Math.Ceiling(sourceH)))
+                    Width = boundsWidth,
+                    Height = boundsHeight
                 },
                 ScaledWidth = (uint)targetWidth,
                 ScaledHeight = (uint)targetHeight,
@@ -150,7 +152,12 @@ internal sealed class PortraitCanvasNormalizationService
                 ColorManagementMode.ColorManageToSRgb);
             cancellationToken.ThrowIfCancellationRequested();
 
-            var pixels = pixelData.DetachPixelData();
+            var pixels = EnsurePixelSize(
+                pixelData.DetachPixelData(),
+                targetWidth,
+                targetHeight,
+                (int)boundsWidth,
+                (int)boundsHeight);
             var sourceStride = targetWidth * 4;
             var targetStride = PortraitCanvasSpec.Width * 4;
             var copyWidth = Math.Min(targetWidth, PortraitCanvasSpec.Width - targetLeft);
@@ -165,6 +172,99 @@ internal sealed class PortraitCanvasNormalizationService
         // 目标可能就是源文件：先释放源流，再把临时 PNG 搬过去。
         sourceStream.Dispose();
         await WritePngAsync(targetPath, canvasPixels, cancellationToken);
+    }
+
+    /// <summary>
+    /// WIC 在同时给 Bounds + ScaledWidth/Height 时，不同版本返回的缓冲尺寸并不总是一致：
+    /// 有的按 Bounds 返回、有的按 Scaled 返回。这里统一成目标像素尺寸，
+    /// 避免 BlockCopy 时读越界。绝大多数情况下长度已经正确，不会走重采样。
+    /// </summary>
+    private static byte[] EnsurePixelSize(
+        byte[] pixels,
+        int targetWidth,
+        int targetHeight,
+        int boundsWidth,
+        int boundsHeight)
+    {
+        var expected = targetWidth * targetHeight * 4;
+        if (pixels.Length == expected)
+        {
+            return pixels;
+        }
+
+        int sourceWidth;
+        int sourceHeight;
+        if (pixels.Length == boundsWidth * boundsHeight * 4)
+        {
+            sourceWidth = boundsWidth;
+            sourceHeight = boundsHeight;
+        }
+        else if (pixels.Length % (targetWidth * 4) == 0)
+        {
+            sourceWidth = targetWidth;
+            sourceHeight = pixels.Length / (targetWidth * 4);
+        }
+        else if (boundsWidth > 0 && pixels.Length % (boundsWidth * 4) == 0)
+        {
+            sourceWidth = boundsWidth;
+            sourceHeight = pixels.Length / (sourceWidth * 4);
+        }
+        else
+        {
+            throw new InvalidOperationException(
+                $"像素缓冲长度异常：{pixels.Length}，目标 {targetWidth}×{targetHeight}，Bounds {boundsWidth}×{boundsHeight}。");
+        }
+
+        if (sourceWidth <= 0 || sourceHeight <= 0)
+        {
+            throw new InvalidOperationException("像素缓冲尺寸异常。");
+        }
+
+        return ResizeBilinear(pixels, sourceWidth, sourceHeight, targetWidth, targetHeight);
+    }
+
+    private static byte[] ResizeBilinear(
+        byte[] source,
+        int sourceWidth,
+        int sourceHeight,
+        int targetWidth,
+        int targetHeight)
+    {
+        var target = new byte[targetWidth * targetHeight * 4];
+        var sourceStride = sourceWidth * 4;
+        var targetStride = targetWidth * 4;
+
+        for (var y = 0; y < targetHeight; y++)
+        {
+            var sourceY = (y + 0.5) * sourceHeight / targetHeight - 0.5;
+            var y0 = Math.Clamp((int)Math.Floor(sourceY), 0, sourceHeight - 1);
+            var y1 = Math.Min(y0 + 1, sourceHeight - 1);
+            var fy = Math.Clamp(sourceY - y0, 0, 1);
+
+            for (var x = 0; x < targetWidth; x++)
+            {
+                var sourceX = (x + 0.5) * sourceWidth / targetWidth - 0.5;
+                var x0 = Math.Clamp((int)Math.Floor(sourceX), 0, sourceWidth - 1);
+                var x1 = Math.Min(x0 + 1, sourceWidth - 1);
+                var fx = Math.Clamp(sourceX - x0, 0, 1);
+
+                var p00 = y0 * sourceStride + x0 * 4;
+                var p10 = y0 * sourceStride + x1 * 4;
+                var p01 = y1 * sourceStride + x0 * 4;
+                var p11 = y1 * sourceStride + x1 * 4;
+                var targetOffset = y * targetStride + x * 4;
+
+                for (var channel = 0; channel < 4; channel++)
+                {
+                    var top = source[p00 + channel] * (1 - fx) + source[p10 + channel] * fx;
+                    var bottom = source[p01 + channel] * (1 - fx) + source[p11 + channel] * fx;
+                    var value = top * (1 - fy) + bottom * fy;
+                    target[targetOffset + channel] = (byte)Math.Clamp((int)Math.Round(value), 0, 255);
+                }
+            }
+        }
+
+        return target;
     }
 
     private static async Task WritePngAsync(string targetPath, byte[] pixels, CancellationToken cancellationToken)
