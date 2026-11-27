@@ -209,7 +209,7 @@ public sealed partial class MainWindow
         }
 
         _assetLayerStack.RemoveAll(entry =>
-            entry.Kind == AssetLibraryLayerKind.CharacterDetail &&
+            (entry.Kind is AssetLibraryLayerKind.CharacterDetail or AssetLibraryLayerKind.LayerBrowse) &&
             entry.Character is { } layerCharacter &&
             PathsEqual(layerCharacter.Path, character.Path));
         TouchAssetLibraryLastEditedAt(library);
