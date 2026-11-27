@@ -357,6 +357,11 @@ namespace GalExcleTools
             var updatedPath = updatedIndex >= 0
                 ? CharacterLayerAssetService.GetTargetPath(updatedEntries, updatedIndex, CharacterLayerKind.Cloth, _currentCharacter.Code)
                 : null;
+            if (updatedPath is not null)
+            {
+                RenameCharacterLayerOriginal(CharacterLayerKind.Cloth, clothPath, updatedPath);
+            }
+
             ReloadCharacterDetailLayersPreservingScroll(restoreHorizontalOffset, restoreVerticalOffset);
             RequestDelayedRefresh();
             ShowFloatingTip(
@@ -367,43 +372,9 @@ namespace GalExcleTools
             return updatedPath;
         }
 
-        private async Task<bool> DeleteCharacterClothAsync(string clothPath)
+        private Task<bool> DeleteCharacterClothAsync(string clothPath)
         {
-            if (_currentCharacter is null || !File.Exists(clothPath))
-            {
-                return false;
-            }
-
-            var confirmed = await ConfirmDeleteAsync("删除服装", $"确定删除 {Path.GetFileName(clothPath)} 吗？");
-            if (!confirmed)
-            {
-                return false;
-            }
-
-            _isNormalizingCharacterClothes = true;
-            try
-            {
-                var entries = _characterLayerAssetService.DeleteFileAndCreateRemainingEntries(
-                    clothPath,
-                    CharacterLayerAssetService.GetCharacterFolderPath(_currentCharacter, CharacterLayerKind.Cloth),
-                    CharacterLayerKind.Cloth,
-                    string.Empty);
-                _characterLayerAssetService.RenameEntries(entries, CharacterLayerKind.Cloth, _currentCharacter.Code);
-            }
-            finally
-            {
-                _isNormalizingCharacterClothes = false;
-            }
-
-            if (_currentAssetLibrary is not null)
-            {
-                TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
-            }
-
-            ReloadCharacterDetailLayersPreservingScroll();
-            RequestDelayedRefresh();
-            ShowFloatingTip(InfoBarSeverity.Success, "服装已删除", Path.GetFileName(clothPath), logMessage: $"已删除服装：{Path.GetFileName(clothPath)}");
-            return true;
+            return DeleteCharacterLayerAsync(CharacterLayerKind.Cloth, clothPath);
         }
 
         private async Task<string?> SetCharacterFaceRemarkAsync(string facePath)
@@ -449,6 +420,11 @@ namespace GalExcleTools
             var updatedPath = updatedIndex >= 0
                 ? CharacterLayerAssetService.GetTargetPath(updatedEntries, updatedIndex, CharacterLayerKind.Face)
                 : null;
+            if (updatedPath is not null)
+            {
+                RenameCharacterLayerOriginal(CharacterLayerKind.Face, facePath, updatedPath);
+            }
+
             ReloadCharacterDetailLayersPreservingScroll(restoreHorizontalOffset, restoreVerticalOffset);
             RequestDelayedRefresh();
             ShowFloatingTip(
@@ -459,46 +435,9 @@ namespace GalExcleTools
             return updatedPath;
         }
 
-        private async Task<bool> DeleteCharacterFaceAsync(string facePath)
+        private Task<bool> DeleteCharacterFaceAsync(string facePath)
         {
-            if (_currentCharacter is null || !File.Exists(facePath))
-            {
-                return false;
-            }
-
-            var confirmed = await ConfirmDeleteAsync("删除表情", $"确定删除 {Path.GetFileName(facePath)} 吗？");
-            if (!confirmed)
-            {
-                return false;
-            }
-
-            var faceFolderPath = CharacterLayerAssetService.GetCharacterFolderPath(_currentCharacter, CharacterLayerKind.Face);
-            _characterLayerAssetService.RemoveScopeEntry(faceFolderPath, CharacterLayerKind.Face, Path.GetFileName(facePath));
-
-            _isNormalizingCharacterFaces = true;
-            try
-            {
-                var entries = _characterLayerAssetService.DeleteFileAndCreateRemainingEntries(
-                    facePath,
-                    faceFolderPath,
-                    CharacterLayerKind.Face,
-                    string.Empty);
-                _characterLayerAssetService.RenameEntriesAndScopeMeta(entries, CharacterLayerKind.Face);
-            }
-            finally
-            {
-                _isNormalizingCharacterFaces = false;
-            }
-
-            if (_currentAssetLibrary is not null)
-            {
-                TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
-            }
-
-            ReloadCharacterDetailLayersPreservingScroll();
-            RequestDelayedRefresh();
-            ShowFloatingTip(InfoBarSeverity.Success, "表情已删除", Path.GetFileName(facePath), logMessage: $"已删除表情：{Path.GetFileName(facePath)}");
-            return true;
+            return DeleteCharacterLayerAsync(CharacterLayerKind.Face, facePath);
         }
 
         private async Task SetCharacterFaceAvailabilityAsync(string facePath)
@@ -620,6 +559,11 @@ namespace GalExcleTools
             var updatedPath = updatedIndex >= 0
                 ? CharacterLayerAssetService.GetTargetPath(updatedEntries, updatedIndex, CharacterLayerKind.Adorn)
                 : null;
+            if (updatedPath is not null)
+            {
+                RenameCharacterLayerOriginal(CharacterLayerKind.Adorn, adornPath, updatedPath);
+            }
+
             ReloadCharacterDetailLayersPreservingScroll(restoreHorizontalOffset, restoreVerticalOffset);
             RequestDelayedRefresh();
             ShowFloatingTip(
@@ -630,46 +574,9 @@ namespace GalExcleTools
             return updatedPath;
         }
 
-        private async Task<bool> DeleteCharacterAdornAsync(string adornPath)
+        private Task<bool> DeleteCharacterAdornAsync(string adornPath)
         {
-            if (_currentCharacter is null || !File.Exists(adornPath))
-            {
-                return false;
-            }
-
-            var confirmed = await ConfirmDeleteAsync("删除装饰", $"确定删除 {Path.GetFileName(adornPath)} 吗？");
-            if (!confirmed)
-            {
-                return false;
-            }
-
-            var adornFolderPath = CharacterLayerAssetService.GetCharacterFolderPath(_currentCharacter, CharacterLayerKind.Adorn);
-            _characterLayerAssetService.RemoveScopeEntry(adornFolderPath, CharacterLayerKind.Adorn, Path.GetFileName(adornPath));
-
-            _isNormalizingCharacterAdorns = true;
-            try
-            {
-                var entries = _characterLayerAssetService.DeleteFileAndCreateRemainingEntries(
-                    adornPath,
-                    adornFolderPath,
-                    CharacterLayerKind.Adorn,
-                    string.Empty);
-                _characterLayerAssetService.RenameEntriesAndScopeMeta(entries, CharacterLayerKind.Adorn);
-            }
-            finally
-            {
-                _isNormalizingCharacterAdorns = false;
-            }
-
-            if (_currentAssetLibrary is not null)
-            {
-                TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
-            }
-
-            ReloadCharacterDetailLayersPreservingScroll();
-            RequestDelayedRefresh();
-            ShowFloatingTip(InfoBarSeverity.Success, "装饰已删除", Path.GetFileName(adornPath), logMessage: $"已删除装饰：{Path.GetFileName(adornPath)}");
-            return true;
+            return DeleteCharacterLayerAsync(CharacterLayerKind.Adorn, adornPath);
         }
 
         private async Task<bool> ReplaceCharacterLayerAsync(CharacterLayerKind layerKind, string layerPath)
@@ -698,9 +605,46 @@ namespace GalExcleTools
                     return false;
                 }
 
+                if (PathsEqual(sourcePath, layerPath))
+                {
+                    ShowFloatingTip(
+                        InfoBarSeverity.Informational,
+                        "没有替换",
+                        "选择的是当前文件本身。");
+                    return false;
+                }
+
+                if (!BackupCharacterLayerOriginal(layerKind, layerPath))
+                {
+                    ShowFloatingTip(
+                        InfoBarSeverity.Warning,
+                        $"{displayName}未替换",
+                        "初始文件备份失败，已中止（原文件未改动）。",
+                        logMessage: $"替换{displayName}失败：初始文件备份失败 {Path.GetFileName(layerPath)}");
+                    return false;
+                }
+
+                var oldCostumeHash = layerKind == CharacterLayerKind.Cloth
+                    ? ComputeFileHash(layerPath)
+                    : null;
                 var restoreHorizontalOffset = CharacterDetailScrollViewer.HorizontalOffset;
                 var restoreVerticalOffset = CharacterDetailScrollViewer.VerticalOffset;
                 File.Copy(sourcePath, layerPath, overwrite: true);
+                var newCostumeHash = layerKind == CharacterLayerKind.Cloth
+                    ? ComputeFileHash(layerPath)
+                    : null;
+
+                if (oldCostumeHash is not null && newCostumeHash is not null)
+                {
+                    var migrated = _characterLayerAssetService.MigrateCostumeHash(
+                        _currentCharacter,
+                        oldCostumeHash,
+                        newCostumeHash);
+                    if (migrated > 0)
+                    {
+                        AppendLog(LogKind.Info, $"服装替换后已迁移 {migrated} 条表情/装饰可用范围。");
+                    }
+                }
 
                 if (_currentAssetLibrary is not null)
                 {
@@ -710,6 +654,9 @@ namespace GalExcleTools
                 SetSelectedCharacterLayer(layerKind, layerPath);
                 ReloadCharacterDetailLayersPreservingScroll(restoreHorizontalOffset, restoreVerticalOffset);
                 await UpdateCharacterLayerPreviewAsync();
+                RefreshCharacterLayerBrowseIfActive(layerKind);
+                UpdateCharacterLayerRestoreButton();
+                ResetBackgroundReferencesUi(IsCharacterLayerAssetEditable(layerKind));
                 RequestDelayedRefresh();
 
                 if (_viewingCharacterLayer is { } viewingLayer &&

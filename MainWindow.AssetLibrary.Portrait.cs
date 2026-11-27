@@ -1,0 +1,578 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using GalExcleTools.Services;
+using GalExcleTools.Views;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using static GalExcleTools.Services.FileSystemUtility;
+using static GalExcleTools.Services.WorkspacePathUtility;
+
+namespace GalExcleTools;
+
+/// <summary>
+/// 立绘图层的编辑事务：排序、删除、替换/还原带来的原始版、小预览与可用范围收尾。
+///
+/// 【为什么集中在这里】这些动作都会同时动「文件 + 两类旁挂元数据 + 剧情索引」。
+/// 以前删图层只重命名、不碰剧情；替换服装只覆盖文件、不迁范围哈希。
+/// 现在所有入口都走这里，避免再出现“某个菜单少做了一步”。
+/// </summary>
+public sealed partial class MainWindow
+{
+    // ---------------- 原始版（替换前的初始文件） ----------------
+
+    private string? GetCharacterLayerOriginalPath(CharacterLayerKind layerKind, string layerPath)
+    {
+        if (_currentAssetLibrary is null || _currentCharacter is null)
+        {
+            return null;
+        }
+
+        return WorkspacePathUtility.GetCharacterLayerOriginalPath(
+            _currentAssetLibrary,
+            _currentCharacter,
+            layerKind,
+            layerPath);
+    }
+
+    private bool HasCharacterLayerOriginal(CharacterLayerKind layerKind, string layerPath)
+    {
+        var originalPath = GetCharacterLayerOriginalPath(layerKind, layerPath);
+        return originalPath is not null && File.Exists(originalPath);
+    }
+
+    /// <summary>替换前保存第一版；已有第一版就不覆盖（和 BGM 的“最初版”口径一致）。</summary>
+    private bool BackupCharacterLayerOriginal(CharacterLayerKind layerKind, string layerPath)
+    {
+        var originalPath = GetCharacterLayerOriginalPath(layerKind, layerPath);
+        if (originalPath is null)
+        {
+            return false;
+        }
+
+        if (File.Exists(originalPath))
+        {
+            return true;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(originalPath)!);
+            File.Copy(layerPath, originalPath, overwrite: false);
+            return true;
+        }
+        catch (Exception error)
+        {
+            AppendLog(LogKind.Warning, $"备份{GetCharacterLayerDisplayName(layerKind)}初始文件失败：{Path.GetFileName(layerPath)}", error);
+            return false;
+        }
+    }
+
+    private void RenameCharacterLayerOriginal(CharacterLayerKind layerKind, string oldPath, string newPath)
+    {
+        if (PathsEqual(oldPath, newPath))
+        {
+            return;
+        }
+
+        var oldOriginalPath = GetCharacterLayerOriginalPath(layerKind, oldPath);
+        var newOriginalPath = GetCharacterLayerOriginalPath(layerKind, newPath);
+        if (oldOriginalPath is null || newOriginalPath is null || !File.Exists(oldOriginalPath))
+        {
+            return;
+        }
+
+        try
+        {
+            if (File.Exists(newOriginalPath))
+            {
+                File.Delete(oldOriginalPath);
+                return;
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(newOriginalPath)!);
+            File.Move(oldOriginalPath, newOriginalPath);
+        }
+        catch (Exception error)
+        {
+            AppendLog(LogKind.Warning, $"迁移{GetCharacterLayerDisplayName(layerKind)}初始文件失败：{Path.GetFileName(oldPath)}", error);
+        }
+    }
+
+    private void MigrateCharacterLayerOriginalsByPosition(
+        CharacterLayerKind layerKind,
+        IReadOnlyList<string> beforePaths,
+        IReadOnlyList<string> afterPaths)
+    {
+        var count = Math.Min(beforePaths.Count, afterPaths.Count);
+        for (var index = 0; index < count; index++)
+        {
+            RenameCharacterLayerOriginal(layerKind, beforePaths[index], afterPaths[index]);
+        }
+    }
+
+    private void DeleteCharacterLayerOriginal(CharacterLayerKind layerKind, string layerPath)
+    {
+        var originalPath = GetCharacterLayerOriginalPath(layerKind, layerPath);
+        if (originalPath is null || !File.Exists(originalPath))
+        {
+            return;
+        }
+
+        try
+        {
+            File.Delete(originalPath);
+        }
+        catch (Exception error)
+        {
+            AppendLog(LogKind.Warning, $"删除{GetCharacterLayerDisplayName(layerKind)}初始文件失败：{Path.GetFileName(layerPath)}", error);
+        }
+    }
+
+    private void DeleteCharacterOriginals(CharacterInfo character)
+    {
+        if (_currentAssetLibrary is null)
+        {
+            return;
+        }
+
+        var characterCode = TextUtility.SanitizeCharacterFolderName(character.Code);
+        var folderPath = Path.Combine(GetCharacterLayerOriginalsRootPath(_currentAssetLibrary), characterCode);
+        if (!Directory.Exists(folderPath))
+        {
+            return;
+        }
+
+        try
+        {
+            Directory.Delete(folderPath, recursive: true);
+        }
+        catch (Exception error)
+        {
+            AppendLog(LogKind.Warning, $"清理角色初始文件目录失败：{folderPath}", error);
+        }
+    }
+
+    // ---------------- 角色 ----------------
+
+    private async Task DeleteCharacterAsync(CharacterInfo character)
+    {
+        if (_currentAssetLibrary is null || !Directory.Exists(character.Path))
+        {
+            return;
+        }
+
+        var library = _currentAssetLibrary;
+        var references = await Task.Run(() =>
+            _storyAssetIndexSyncService.CollectCharacterReferences(library, character));
+        var referenceWarning = references.Count == 0
+            ? string.Empty
+            : $"\n\n有 {references.Count} 处剧情引用这个角色。删除后这些位会变成空角色，章节可能无法正常预览。";
+        var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
+            "删除角色",
+            $"确定删除角色“{character.Name}（{character.Code}）”吗？整个角色目录和所有图层都会被删除，且不可撤销。{referenceWarning}",
+            "删除角色",
+            "取消",
+            PrimaryButtonStyle: CreateDestructivePrimaryButtonStyle()));
+        if (!confirmed ||
+            _currentAssetLibrary is null ||
+            !PathsEqual(_currentAssetLibrary.Path, library.Path))
+        {
+            return;
+        }
+
+        try
+        {
+            _characterWorkspaceService.DeleteCharacter(character);
+        }
+        catch (Exception error)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Error,
+                "删除角色失败",
+                "错误详情已复制到剪贴板，并写入 Log。",
+                error,
+                $"删除角色失败：{character.Name}（{character.Code}）");
+            return;
+        }
+
+        DeleteCharacterOriginals(character);
+        if (_currentCharacter is not null && PathsEqual(_currentCharacter.Path, character.Path))
+        {
+            _characterDetailLoadCancellation?.Cancel();
+            CharacterDetailPage.Visibility = Visibility.Collapsed;
+            _currentCharacter = null;
+            ClearCharacterDetailPreview();
+            UpdateAssetLibraryImportAvailability();
+        }
+
+        _assetLayerStack.RemoveAll(entry =>
+            entry.Kind == AssetLibraryLayerKind.CharacterDetail &&
+            entry.Character is { } layerCharacter &&
+            PathsEqual(layerCharacter.Path, character.Path));
+        TouchAssetLibraryLastEditedAt(library);
+        RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
+        RequestDelayedRefresh();
+        ShowFloatingTip(
+            InfoBarSeverity.Success,
+            "角色已删除",
+            $"{character.Name}（{character.Code}）",
+            logMessage: $"已删除角色：{character.Name}（{character.Code}）");
+    }
+
+    // ---------------- 排序 ----------------
+
+    /// <summary>
+    /// 图层顺序落地：位置映射 → 重命名 → 原始版迁移 → 同步剧情索引 → 重铺。
+    /// 和背景图/音频同一条链；装饰的 1 起下标由索引同步服务自己换算。
+    /// </summary>
+    private async Task ApplyCharacterLayerOrderAsync(
+        CharacterLayerKind layerKind,
+        IReadOnlyList<string> orderedPaths)
+    {
+        if (_currentAssetLibrary is null ||
+            _currentCharacter is null ||
+            !IsCharacterLayerAssetEditable(layerKind) ||
+            orderedPaths.Count == 0)
+        {
+            return;
+        }
+
+        var character = _currentCharacter;
+        var library = _currentAssetLibrary;
+        var beforeOrderedPaths = CharacterLayerAssetService.GetLayerPaths(character, layerKind);
+        var indexRemap = BuildPositionalAssetIndexRemap(beforeOrderedPaths, orderedPaths);
+        var oldLabels = BuildPositionalLabelMaps(beforeOrderedPaths, orderedPaths).OldLabels;
+        LogAssetIndexRemapEvidence($"{character.Name} {GetCharacterLayerDisplayName(layerKind)}", beforeOrderedPaths, orderedPaths);
+
+        var entries = orderedPaths
+            .Select(path => CharacterLayerAssetService.ParseFileName(path, layerKind, string.Empty))
+            .ToList();
+        SetCharacterLayerNormalizing(layerKind, true);
+        try
+        {
+            _characterLayerAssetService.RenameEntriesAndScopeMeta(
+                entries,
+                layerKind,
+                layerKind == CharacterLayerKind.Cloth ? character.Code : null);
+        }
+        finally
+        {
+            SetCharacterLayerNormalizing(layerKind, false);
+        }
+
+        var finalOrderedPaths = CharacterLayerAssetService.GetLayerPaths(character, layerKind);
+        for (var index = 0; index < Math.Min(orderedPaths.Count, finalOrderedPaths.Count); index++)
+        {
+            RenameCharacterLayerOriginal(layerKind, orderedPaths[index], finalOrderedPaths[index]);
+        }
+
+        var newLabels = finalOrderedPaths
+            .Select((path, index) => (index, Name: Path.GetFileNameWithoutExtension(path)))
+            .ToDictionary(item => item.index, item => item.Name);
+
+        await SyncStoryCharacterLayerIndexesWithProgressAsync(
+            library,
+            character,
+            layerKind,
+            indexRemap,
+            oldLabels,
+            newLabels,
+            beforeOrderedPaths.Count);
+
+        ResolveCharacterLayerSelection(layerKind, finalOrderedPaths);
+        TouchAssetLibraryLastEditedAt(library);
+        if (CharacterDetailPage.Visibility == Visibility.Visible)
+        {
+            ReloadCharacterDetailLayersPreservingScroll();
+        }
+
+        RefreshCharacterLayerBrowseIfActive(layerKind);
+        RequestDelayedRefresh();
+        if (indexRemap.Count > 0)
+        {
+            AppendLog(LogKind.User, $"已调整{GetCharacterLayerDisplayName(layerKind)}顺序并同步剧情索引。");
+        }
+    }
+
+    // ---------------- 删除 ----------------
+
+    private async Task<bool> DeleteCharacterLayerAsync(CharacterLayerKind layerKind, string layerPath)
+    {
+        if (_currentAssetLibrary is null ||
+            _currentCharacter is null ||
+            !IsCharacterLayerAssetEditable(layerKind) ||
+            !File.Exists(layerPath))
+        {
+            return false;
+        }
+
+        var character = _currentCharacter;
+        var library = _currentAssetLibrary;
+        var folderPath = CharacterLayerAssetService.GetCharacterFolderPath(character, layerKind);
+        var beforeOrderedPaths = CharacterLayerAssetService.GetLayerPaths(character, layerKind);
+        var deletedIndex = FindPathIndex(beforeOrderedPaths, layerPath);
+        if (deletedIndex < 0)
+        {
+            return false;
+        }
+
+        var references = await Task.Run(() =>
+            _storyAssetIndexSyncService.CollectCharacterLayerReferences(
+                library,
+                character,
+                layerKind,
+                deletedIndex));
+        var displayName = GetCharacterLayerDisplayName(layerKind);
+        var resetHint = deletedIndex == 0 && layerKind != CharacterLayerKind.Adorn
+            ? "这张是 0 号：被引用的句子会落到补位上来的新第一张（剧情没有空服装/空表情）。"
+            : "删除后这些句子会重置为 0（服装/表情=列表第一张，装饰=无装饰）。";
+        var referenceWarning = references.Count == 0
+            ? string.Empty
+            : $"\n\n有 {references.Count} 处剧情引用这一张。{resetHint}其余句子的编号会自动迁移。";
+        var folderName = Path.GetFileNameWithoutExtension(layerPath);
+        var confirmed = await ConfirmDeleteAsync(
+            $"删除{displayName}",
+            $"确定删除 {folderName} 吗？{referenceWarning}");
+        if (!confirmed)
+        {
+            return false;
+        }
+
+        if (_currentCharacter is null || !PathsEqual(_currentCharacter.Path, character.Path))
+        {
+            return false;
+        }
+
+        var oldCostumeHash = layerKind == CharacterLayerKind.Cloth ? ComputeFileHash(layerPath) : null;
+        SetCharacterLayerNormalizing(layerKind, true);
+        try
+        {
+            if (layerKind is CharacterLayerKind.Face or CharacterLayerKind.Adorn)
+            {
+                _characterLayerAssetService.RemoveScopeEntry(folderPath, layerKind, Path.GetFileName(layerPath));
+            }
+
+            // 小预览先摘掉：否则重编号后旧 key 可能和新 key 撞上，预览会串到别的图层。
+            _characterLayerAssetService.RemovePortraitPreview(character, Path.GetFileName(layerPath));
+            DeleteCharacterLayerOriginal(layerKind, layerPath);
+            var entries = _characterLayerAssetService.DeleteFileAndCreateRemainingEntries(
+                layerPath,
+                folderPath,
+                layerKind,
+                string.Empty);
+            _characterLayerAssetService.RenameEntriesAndScopeMeta(
+                entries,
+                layerKind,
+                layerKind == CharacterLayerKind.Cloth ? character.Code : null);
+        }
+        finally
+        {
+            SetCharacterLayerNormalizing(layerKind, false);
+        }
+
+        if (layerKind == CharacterLayerKind.Cloth && oldCostumeHash is not null)
+        {
+            var migrated = _characterLayerAssetService.MigrateCostumeHash(character, oldCostumeHash, newHash: null);
+            if (migrated > 0)
+            {
+                AppendLog(LogKind.Info, $"已清理 {migrated} 条引用这套服装的表情/装饰可用范围。");
+            }
+        }
+
+        var finalOrderedPaths = CharacterLayerAssetService.GetLayerPaths(character, layerKind);
+        for (var oldIndex = 0; oldIndex < beforeOrderedPaths.Count; oldIndex++)
+        {
+            if (oldIndex == deletedIndex)
+            {
+                continue;
+            }
+
+            var newIndex = oldIndex < deletedIndex ? oldIndex : oldIndex - 1;
+            if (newIndex >= 0 && newIndex < finalOrderedPaths.Count)
+            {
+                RenameCharacterLayerOriginal(layerKind, beforeOrderedPaths[oldIndex], finalOrderedPaths[newIndex]);
+            }
+        }
+
+        var indexRemap = BuildPositionalAssetIndexRemap(beforeOrderedPaths, finalOrderedPaths);
+        var oldLabels = BuildPositionalLabelMaps(beforeOrderedPaths, finalOrderedPaths).OldLabels;
+        var newLabels = finalOrderedPaths
+            .Select((path, index) => (index, Name: Path.GetFileNameWithoutExtension(path)))
+            .ToDictionary(item => item.index, item => item.Name);
+
+        await SyncStoryCharacterLayerIndexesWithProgressAsync(
+            library,
+            character,
+            layerKind,
+            indexRemap,
+            oldLabels,
+            newLabels,
+            beforeOrderedPaths.Count,
+            deletedAssetIndex: deletedIndex);
+
+        ResolveCharacterLayerSelection(layerKind, finalOrderedPaths);
+        TouchAssetLibraryLastEditedAt(library);
+        ReloadCharacterDetailLayersPreservingScroll();
+        RefreshCharacterLayerBrowseIfActive(layerKind);
+        UpdateCharacterLayerRestoreButton();
+        RequestDelayedRefresh();
+        ShowFloatingTip(
+            InfoBarSeverity.Success,
+            $"{displayName}已删除",
+            folderName,
+            logMessage: $"已删除{displayName}：{folderName}");
+        return true;
+    }
+
+    // ---------------- 替换 / 还原 ----------------
+
+    private void UpdateCharacterLayerRestoreButton()
+    {
+        if (BackgroundImageViewerRestoreButton is null)
+        {
+            return;
+        }
+
+        if (_viewingCharacterLayer is not { } layer)
+        {
+            BackgroundImageViewerRestoreButton.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var hasOriginal = HasCharacterLayerOriginal(layer.Kind, layer.Path);
+        BackgroundImageViewerRestoreButton.Visibility = Visibility.Visible;
+        BackgroundImageViewerRestoreButton.Value = hasOriginal ? "可还原" : "无初始文件";
+        BackgroundImageViewerRestoreButton.IsReadOnly = !hasOriginal;
+    }
+
+    private async void BackgroundImageViewerRestoreButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_viewingCharacterLayer is { } layer)
+        {
+            await RestoreCharacterLayerAsync(layer.Kind, layer.Path);
+        }
+    }
+
+    private async Task<bool> RestoreCharacterLayerAsync(CharacterLayerKind layerKind, string layerPath)
+    {
+        if (_currentAssetLibrary is null || _currentCharacter is null || !File.Exists(layerPath))
+        {
+            return false;
+        }
+
+        var originalPath = GetCharacterLayerOriginalPath(layerKind, layerPath);
+        if (originalPath is null || !File.Exists(originalPath))
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "没有初始文件",
+                "这条素材还没有替换过，不需要还原。");
+            return false;
+        }
+
+        var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
+            $"还原{GetCharacterLayerDisplayName(layerKind)}",
+            $"用初始文件覆盖 {Path.GetFileName(layerPath)} 吗？当前替换后的内容会丢失。",
+            "还原",
+            "取消"));
+        if (!confirmed)
+        {
+            return false;
+        }
+
+        var currentCostumeHash = layerKind == CharacterLayerKind.Cloth ? ComputeFileHash(layerPath) : null;
+        var originalCostumeHash = layerKind == CharacterLayerKind.Cloth ? ComputeFileHash(originalPath) : null;
+        try
+        {
+            File.Copy(originalPath, layerPath, overwrite: true);
+        }
+        catch (Exception error)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Error,
+                "还原失败",
+                "错误详情已复制到剪贴板，并写入 Log。",
+                error,
+                $"还原{GetCharacterLayerDisplayName(layerKind)}失败：{Path.GetFileName(layerPath)}");
+            return false;
+        }
+
+        if (layerKind == CharacterLayerKind.Cloth &&
+            currentCostumeHash is not null &&
+            originalCostumeHash is not null)
+        {
+            _characterLayerAssetService.MigrateCostumeHash(_currentCharacter, currentCostumeHash, originalCostumeHash);
+        }
+
+        DeleteCharacterLayerOriginal(layerKind, layerPath);
+        TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
+        ReloadCharacterDetailLayersPreservingScroll();
+        RefreshCharacterLayerBrowseIfActive(layerKind);
+        UpdateCharacterLayerRestoreButton();
+        ResetBackgroundReferencesUi(IsCharacterLayerAssetEditable(layerKind));
+        if (_viewingCharacterLayer is { } viewingLayer &&
+            viewingLayer.Kind == layerKind &&
+            PathsEqual(viewingLayer.Path, layerPath))
+        {
+            await ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, layerPath);
+            _ = RefreshBackgroundImageViewerInfoAsync();
+        }
+
+        RequestDelayedRefresh();
+        ShowFloatingTip(
+            InfoBarSeverity.Success,
+            "已还原初始文件",
+            Path.GetFileName(layerPath),
+            logMessage: $"已还原{GetCharacterLayerDisplayName(layerKind)}初始文件：{Path.GetFileName(layerPath)}");
+        return true;
+    }
+
+    private void ResolveCharacterLayerSelection(
+        CharacterLayerKind layerKind,
+        IReadOnlyList<string> orderedPaths)
+    {
+        var resolved = ResolveSelectedCharacterLayerPath(GetSelectedCharacterLayerPath(layerKind), orderedPaths);
+        switch (layerKind)
+        {
+            case CharacterLayerKind.Cloth:
+                _selectedCharacterClothPath = resolved;
+                if (resolved is not null)
+                {
+                    SetSelectedCharacterLayer(layerKind, resolved);
+                }
+                else
+                {
+                    _selectedCharacterFacePath = null;
+                    _selectedCharacterAdornPath = null;
+                    _selectedCharacterVfxPath = null;
+                }
+
+                break;
+            case CharacterLayerKind.Face:
+                _selectedCharacterFacePath = resolved;
+                break;
+            case CharacterLayerKind.Adorn:
+                _selectedCharacterAdornPath = resolved;
+                break;
+        }
+    }
+
+    private void SetCharacterLayerNormalizing(CharacterLayerKind layerKind, bool value)
+    {
+        switch (layerKind)
+        {
+            case CharacterLayerKind.Cloth:
+                _isNormalizingCharacterClothes = value;
+                break;
+            case CharacterLayerKind.Face:
+                _isNormalizingCharacterFaces = value;
+                break;
+            case CharacterLayerKind.Adorn:
+                _isNormalizingCharacterAdorns = value;
+                break;
+        }
+    }
+}

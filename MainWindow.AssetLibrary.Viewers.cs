@@ -52,6 +52,11 @@ namespace GalExcleTools
             _viewingBackgroundImagePath = imagePath;
             _viewingCharacterLayer = null;
             _isViewingCharacterComposite = false;
+            if (BackgroundImageViewerRestoreButton is not null)
+            {
+                BackgroundImageViewerRestoreButton.Visibility = Visibility.Collapsed;
+            }
+
             BackgroundImageViewerTabTitleText.Text = Path.GetFileNameWithoutExtension(imagePath);
             BackgroundImageViewerTagCard.Visibility = Visibility.Visible;
             RefreshAssetTagStrip(BackgroundImageViewerTagStrip, imagePath);
@@ -108,10 +113,11 @@ namespace GalExcleTools
             _viewingCharacterLayer = new CharacterLayerViewerState(layerKind, layerPath);
             _isViewingCharacterComposite = false;
             BackgroundImageViewerTagCard.Visibility = Visibility.Collapsed;
-            ResetBackgroundReferencesUi(false);
+            ResetBackgroundReferencesUi(IsCharacterLayerAssetEditable(layerKind));
             SetSelectedCharacterLayerPath(layerKind, layerPath);
             UpdateCharacterLayerViewerTitle(layerKind, layerPath);
             SetBackgroundImageViewerEditingEnabled(true);
+            UpdateCharacterLayerRestoreButton();
             ResetBackgroundImageViewerTransform();
             ClearBackgroundImageViewerLayerImages();
             _ = ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, layerPath);
@@ -123,6 +129,7 @@ namespace GalExcleTools
             BackgroundImageViewerReferencesCard.Visibility = Visibility.Collapsed;
             _ = RefreshBackgroundImageViewerInfoAsync();
             BackgroundImageViewerPage.Focus(FocusState.Programmatic);
+            UpdateAssetLibraryImportAvailability();
             AppendLog(LogKind.User, $"打开{GetCharacterLayerDisplayName(layerKind)}查看：{Path.GetFileName(layerPath)}");
         }
 
@@ -144,6 +151,11 @@ namespace GalExcleTools
             _isViewingCharacterComposite = true;
             BackgroundImageViewerTagCard.Visibility = Visibility.Collapsed;
             ResetBackgroundReferencesUi(false);
+            if (BackgroundImageViewerRestoreButton is not null)
+            {
+                BackgroundImageViewerRestoreButton.Visibility = Visibility.Collapsed;
+            }
+
             BackgroundImageViewerTabTitleText.Text = $"{_currentCharacter.Name} / 分层预览";
             SetBackgroundImageViewerEditingEnabled(false);
             ResetBackgroundImageViewerTransform();
@@ -283,6 +295,7 @@ namespace GalExcleTools
             {
                 // 立绘的单层/合成查看：回角色详情（这一层不进返回栈）。
                 CharacterDetailPage.Visibility = Visibility.Visible;
+                UpdateAssetLibraryImportAvailability();
                 CharacterPreviewSurface.Focus(FocusState.Programmatic);
                 return;
             }

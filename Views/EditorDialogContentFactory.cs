@@ -138,9 +138,10 @@ internal sealed class CharacterEditorDialogContent
         };
         _codeBox = new TextBox
         {
-            Header = "英文代号",
+            Header = character is null ? "英文代号" : "英文代号（创建后不可修改）",
             Text = character?.Code ?? string.Empty,
-            PlaceholderText = "例如：Mio"
+            PlaceholderText = "例如：Mio",
+            IsReadOnly = character is not null
         };
         _colorBox = new TextBox
         {

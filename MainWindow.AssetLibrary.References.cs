@@ -19,6 +19,7 @@ public sealed partial class MainWindow
 {
     private int _bgmReferencesRequest;
     private int _videoReferencesRequest;
+    private int _characterLayerReferencesRequest;
 
     // ---------------- BGM / 环境音 / 特殊音效 ----------------
 
@@ -233,6 +234,7 @@ public sealed partial class MainWindow
     private void ResetBackgroundReferencesUi(bool showFindButton)
     {
         _backgroundImageViewerReferencesRequest++;
+        _characterLayerReferencesRequest++;
         BackgroundImageViewerReferencesCard.Visibility = Visibility.Collapsed;
         BackgroundImageViewerReferencesPanel.Children.Clear();
         BackgroundImageViewerReferencesSummaryRow.Value = "—";
@@ -244,6 +246,107 @@ public sealed partial class MainWindow
 
     private async void BackgroundImageViewerFindReferencesButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_viewingCharacterLayer is not null)
+        {
+            await RefreshCharacterLayerReferencesAsync();
+            return;
+        }
+
         await RefreshBackgroundImageViewerReferencesAsync();
+    }
+
+    /// <summary>
+    /// 立绘图层的引用：按当前角色的六个位（说话人 + 1~5 号位）扫对应图层列。
+    /// 只读、只点按钮才跑；和 BGM/视频的「查找引用」同一套交互。
+    /// </summary>
+    private async Task RefreshCharacterLayerReferencesAsync()
+    {
+        var request = ++_characterLayerReferencesRequest;
+        BackgroundImageViewerReferencesCard.Visibility = Visibility.Visible;
+        BackgroundImageViewerReferencesPanel.Children.Clear();
+        BackgroundImageViewerReferencesSummaryRow.Value = "扫描中…";
+        BackgroundImageViewerFindReferencesButton.Value = "扫描中…";
+        BackgroundImageViewerFindReferencesButton.IsReadOnly = true;
+
+        var library = _currentAssetLibrary;
+        var character = _currentCharacter;
+        var viewingLayer = _viewingCharacterLayer;
+        if (library is null ||
+            character is null ||
+            viewingLayer is null ||
+            !IsCharacterLayerAssetEditable(viewingLayer.Kind))
+        {
+            BackgroundImageViewerReferencesCard.Visibility = Visibility.Collapsed;
+            BackgroundImageViewerFindReferencesButton.Value = "不可用";
+            BackgroundImageViewerFindReferencesButton.IsReadOnly = false;
+            return;
+        }
+
+        var orderedPaths = CharacterLayerAssetService.GetLayerPaths(character, viewingLayer.Kind);
+        var assetIndex = FindPathIndex(orderedPaths, viewingLayer.Path);
+        if (assetIndex < 0)
+        {
+            BackgroundImageViewerReferencesSummaryRow.Value = "—";
+            BackgroundImageViewerFindReferencesButton.Value = "—";
+            BackgroundImageViewerFindReferencesButton.IsReadOnly = false;
+            return;
+        }
+
+        List<StoryAssetReference> references;
+        try
+        {
+            references = await Task.Run(() =>
+                _storyAssetIndexSyncService.CollectCharacterLayerReferences(
+                    library,
+                    character,
+                    viewingLayer.Kind,
+                    assetIndex));
+        }
+        catch (Exception error)
+        {
+            if (request == _characterLayerReferencesRequest)
+            {
+                BackgroundImageViewerReferencesSummaryRow.Value = "扫描失败";
+                BackgroundImageViewerFindReferencesButton.Value = "扫描失败";
+                BackgroundImageViewerFindReferencesButton.IsReadOnly = false;
+            }
+
+            AppendLog(LogKind.Warning, $"查找{GetCharacterLayerDisplayName(viewingLayer.Kind)}引用失败：{Path.GetFileName(viewingLayer.Path)}", error);
+            return;
+        }
+
+        if (request != _characterLayerReferencesRequest ||
+            _currentCharacter is null ||
+            !PathsEqual(_currentCharacter.Path, character.Path) ||
+            _viewingCharacterLayer is not { } currentLayer ||
+            currentLayer.Kind != viewingLayer.Kind ||
+            !PathsEqual(currentLayer.Path, viewingLayer.Path))
+        {
+            return;
+        }
+
+        BackgroundImageViewerReferencesSummaryRow.Value = references.Count == 0
+            ? "没有章节使用"
+            : $"{references.Count} 处";
+        BackgroundImageViewerFindReferencesButton.Value = references.Count == 0
+            ? "没有引用"
+            : $"{references.Count} 处";
+        BackgroundImageViewerFindReferencesButton.IsReadOnly = false;
+
+        const int maxReferenceButtons = 50;
+        foreach (var reference in references.Take(maxReferenceButtons))
+        {
+            BackgroundImageViewerReferencesPanel.Children.Add(CreateAssetReferenceButton(reference));
+        }
+
+        if (references.Count > maxReferenceButtons)
+        {
+            BackgroundImageViewerReferencesPanel.Children.Add(new TextBlock
+            {
+                Text = $"还有 {references.Count - maxReferenceButtons} 处未列出…",
+                FontSize = 12,
+                Opacity = 0.7
+            });
+        }
     }
 }

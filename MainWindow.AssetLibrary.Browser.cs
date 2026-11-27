@@ -250,7 +250,7 @@ public sealed partial class MainWindow
         // 卡片已经铺好，再收掉上层详情（BGM 释放播放器可能慢，不能挡在铺卡之前）。
         CollapseAssetDetailLayers();
 
-        // 进入分类后决定路径栏的「导入」要不要露出来（分类层与函数/滤镜/立绘都没有）。
+        // 进入分类后决定路径栏的「导入」要不要露出来（立绘要再进具体图层才露）。
         UpdateAssetLibraryImportAvailability();
         UpdateAssetLibraryFilterAvailability();
         if (AssetBrowserHost is not null)
@@ -388,10 +388,12 @@ public sealed partial class MainWindow
                 ShowCharacterDetailPage(character);
             };
             card.ContextFlyout = GridViewItemFactory.CreateMenu(
-                GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameCharacterAsync(character)));
+                GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameCharacterAsync(character)),
+                GridViewItemFactory.CreateMenuItem("删除角色", async (_, _) => await DeleteCharacterAsync(character)));
             cards.Add(card);
         }
 
+        cards.Add(CreateAddCharacterCard());
         browser.SetCards(cards);
     }
 
@@ -746,7 +748,15 @@ public sealed partial class MainWindow
     /// <summary>路径栏「导入」只在支持导入的分类里出现；分类层一律藏掉。</summary>
     private void UpdateAssetLibraryImportAvailability()
     {
-        var visible = !_isAssetCategoryLayerOpen && IsAssetCategoryImportSupported(_currentAssetCategoryKey);
+        // 立绘不按整个分类导入：只有进到某一层（服装/表情/装饰）才露导入。
+        // 图层查看器盖着时也算“不在浏览层”，否则导入按钮会压在看图上。
+        var layerBrowseKind = _viewingCharacterLayer is null
+            ? GetCurrentCharacterLayerBrowseKind()
+            : null;
+        var visible = layerBrowseKind is not null ||
+            (!_isAssetCategoryLayerOpen &&
+                _viewingCharacterLayer is null &&
+                IsAssetCategoryImportSupported(_currentAssetCategoryKey));
         AssetLibraryPathBar?.SetImportVisible(visible);
     }
 
@@ -763,6 +773,25 @@ public sealed partial class MainWindow
     {
         if (_currentAssetLibrary is null || _currentAssetCategoryKey is null)
         {
+            return;
+        }
+
+        if (GetCurrentCharacterLayerBrowseKind() is { } layerBrowseKind)
+        {
+            if (filePaths is null)
+            {
+                await PickAndImportCharacterLayerAsync(
+                    layerBrowseKind,
+                    $"导入{GetCharacterLayerDisplayName(layerBrowseKind)}失败。");
+            }
+            else
+            {
+                await ImportCharacterLayerFilesAsync(
+                    layerBrowseKind,
+                    filePaths,
+                    $"导入{GetCharacterLayerDisplayName(layerBrowseKind)}失败。");
+            }
+
             return;
         }
 
@@ -1055,6 +1084,10 @@ public sealed partial class MainWindow
     private bool _suppressAssetLayerPush;
 
     private bool CanPopAssetLayer => _assetLayerStack.Count > 1;
+
+    /// <summary>当前栈顶层；空栈返回 null。图层浏览层的导入/移动判断都靠它。</summary>
+    private AssetLibraryLayerEntry? _currentAssetLayerStackTop =>
+        _assetLayerStack.Count == 0 ? null : _assetLayerStack[^1];
 
     /// <summary>
     /// 栈顶是不是"盖在卡片区上面的详情 / 查看器层"。

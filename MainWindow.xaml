@@ -2066,6 +2066,13 @@
                                                 Click="BackgroundImageViewerReplaceButton_Click"
                                                 ToolTipService.ToolTip="用新图覆盖当前素材，文件名与编号不变。" />
                                             <controls:SettingRowButton
+                                                x:Name="BackgroundImageViewerRestoreButton"
+                                                Label="还原初始文件"
+                                                Value="无初始文件"
+                                                Visibility="Collapsed"
+                                                Click="BackgroundImageViewerRestoreButton_Click"
+                                                ToolTipService.ToolTip="只在第一次替换前保存的初始版；还原会用初始版覆盖当前文件。" />
+                                            <controls:SettingRowButton
                                                 x:Name="BackgroundImageViewerFindReferencesButton"
                                                 Label="查找引用"
                                                 Value="点击扫描"

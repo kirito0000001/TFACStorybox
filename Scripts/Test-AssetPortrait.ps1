@@ -1,0 +1,74 @@
+$ErrorActionPreference = 'Stop'
+
+$root = Split-Path -Parent $PSScriptRoot
+$issues = [System.Collections.Generic.List[string]]::new()
+
+function Add-Issue([string]$message) {
+    $issues.Add($message)
+}
+
+function Read-Source([string]$relativePath) {
+    $path = Join-Path $root $relativePath
+    if (-not (Test-Path -LiteralPath $path)) {
+        Add-Issue "Missing file: $relativePath"
+        return ''
+    }
+
+    return Get-Content -Raw -Encoding UTF8 -LiteralPath $path
+}
+
+$portrait = Read-Source 'MainWindow.AssetLibrary.Portrait.cs'
+$detail = Read-Source 'MainWindow.AssetLibrary.CharacterDetail.cs'
+$browser = Read-Source 'MainWindow.AssetLibrary.Browser.cs'
+$references = Read-Source 'MainWindow.AssetLibrary.References.cs'
+$sync = Read-Source 'Services\StoryAssetIndexSyncService.cs'
+$editor = Read-Source 'Views\EditorDialogContentFactory.cs'
+$xaml = Read-Source 'MainWindow.xaml'
+
+if ($portrait -notmatch 'ApplyCharacterLayerOrderAsync' -or
+    $portrait -notmatch 'SyncStoryCharacterLayerIndexesWithProgressAsync') {
+    Add-Issue 'Reordering portrait layers must sync story layer indexes.'
+}
+if ($portrait -notmatch 'DeleteCharacterLayerAsync' -or
+    $portrait -notmatch 'deletedAssetIndex' -or
+    $portrait -notmatch 'RemovePortraitPreview' -or
+    $portrait -notmatch 'MigrateCostumeHash') {
+    Add-Issue 'Deleting a portrait layer must remove preview metadata and sync story indexes.'
+}
+if ($portrait -notmatch 'BackupCharacterLayerOriginal' -or
+    $portrait -notmatch 'RestoreCharacterLayerAsync' -or
+    $sync -notmatch 'CollectCharacterLayerReferences') {
+    Add-Issue 'Portrait replacement must keep an original and expose restore/reference support.'
+}
+if ($detail -notmatch 'CreateAddCharacterCard' -or
+    $detail -notmatch 'CreateAddCharacterLayerCard' -or
+    $browser -notmatch 'DeleteCharacterAsync') {
+    Add-Issue 'Portrait category must expose create/delete character and layer import entry points.'
+}
+if ($detail -notmatch 'ConfigureMoveAsset' -or
+    $detail -notmatch '移动素材') {
+    Add-Issue 'Layer browse must expose the shared move-asset flow.'
+}
+if ($browser -notmatch 'GetCurrentCharacterLayerBrowseKind' -or
+    $references -notmatch 'RefreshCharacterLayerReferencesAsync') {
+    Add-Issue 'Layer browse import/reference lookup is not wired.'
+}
+if ($editor -notmatch 'IsReadOnly\s*=\s*character\s+is\s+not\s+null') {
+    Add-Issue 'Character English code must be read-only after creation.'
+}
+if ($xaml -notmatch 'x:Name="BackgroundImageViewerRestoreButton"' -or
+    $xaml -notmatch 'BackgroundImageViewerRestoreButton_Click') {
+    Add-Issue 'The restore-original action is missing from the layer viewer operation card.'
+}
+if ($sync -notmatch 'ResetDeletedStoryLayerReference' -or
+    $sync -notmatch 'CollectCharacterReferences') {
+    Add-Issue 'Story index service must support character references and deleted-layer reset.'
+}
+
+if ($issues.Count -gt 0) {
+    $issues | ForEach-Object { Write-Host "  · $_" -ForegroundColor Red }
+    Write-Error "$($issues.Count) portrait asset checks failed."
+    exit 1
+}
+
+Write-Host 'Portrait asset checks passed.'

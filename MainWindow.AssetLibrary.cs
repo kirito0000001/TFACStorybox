@@ -631,6 +631,72 @@ namespace GalExcleTools
                 character => character.Code);
         }
 
+        /// <summary>图层浏览层的导入入口（路径栏 / 加号卡 / 拖入共用）。</summary>
+        private async Task PickAndImportCharacterLayerAsync(CharacterLayerKind layerKind, string errorMessage)
+        {
+            if (_currentCharacter is null)
+            {
+                return;
+            }
+
+            PlayPositiveSound();
+            var picker = new FileOpenPicker
+            {
+                SuggestedStartLocation = PickerLocationId.PicturesLibrary
+            };
+            foreach (var extension in ImageSetService.Extensions)
+            {
+                picker.FileTypeFilter.Add(extension);
+            }
+
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+            var selectedFiles = await picker.PickMultipleFilesAsync();
+            if (selectedFiles.Count == 0)
+            {
+                return;
+            }
+
+            await ImportCharacterLayerFilesAsync(
+                layerKind,
+                selectedFiles.Select(file => file.Path),
+                errorMessage);
+        }
+
+        /// <summary>把文件导入指定图层；调用方只负责选路径，这套分发和提示只写一份。</summary>
+        private async Task<int> ImportCharacterLayerFilesAsync(
+            CharacterLayerKind layerKind,
+            IEnumerable<string> sourcePaths,
+            string errorMessage)
+        {
+            var displayName = GetCharacterLayerDisplayName(layerKind);
+            try
+            {
+                var importedCount = layerKind switch
+                {
+                    CharacterLayerKind.Cloth => await ImportCharacterClothesAsync(sourcePaths),
+                    CharacterLayerKind.Face => await ImportCharacterFacesAsync(sourcePaths),
+                    CharacterLayerKind.Adorn => await ImportCharacterAdornsAsync(sourcePaths),
+                    _ => 0
+                };
+                ShowFloatingTip(
+                    importedCount > 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
+                    importedCount > 0 ? $"{displayName}已导入" : $"没有导入{displayName}",
+                    importedCount > 0 ? $"已导入 {importedCount} 个文件。" : "选择的文件没有可导入内容。",
+                    logMessage: $"导入{displayName}：{importedCount} 个文件。");
+                return importedCount;
+            }
+            catch (Exception ex)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    $"{displayName}导入失败",
+                    "错误详情已复制到剪贴板，并写入 Log。",
+                    ex,
+                    errorMessage);
+                return 0;
+            }
+        }
+
         private async void AddCharacterFacesButton_Click(object sender, RoutedEventArgs e)
         {
             await PickAndImportCharacterLayerAsync(ImportCharacterFacesAsync, "表情", "导入表情失败。");
@@ -751,6 +817,7 @@ namespace GalExcleTools
             }
 
             ReloadCharacterDetailLayersPreservingScroll();
+            RefreshCharacterLayerBrowseIfActive(layerKind);
             RequestDelayedRefresh();
             return Task.FromResult(importedCount);
         }

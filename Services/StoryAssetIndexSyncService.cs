@@ -722,7 +722,7 @@ internal sealed class StoryAssetIndexSyncService
             oldStoryValue.ToString(),
             "0",
             FormatAssetIndexLabel(oldStoryValue, oldLabels.TryGetValue(oldAssetIndex, out var oldLabel) ? oldLabel : string.Empty),
-            "0 / 已删除"));
+            $"0 / {assetLabel}已删除"));
         return true;
     }
 

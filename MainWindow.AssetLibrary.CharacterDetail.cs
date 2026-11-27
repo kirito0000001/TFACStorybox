@@ -88,6 +88,15 @@ namespace GalExcleTools
                 return;
             }
 
+            if (!string.Equals(character.Code, input.Code, StringComparison.OrdinalIgnoreCase))
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "英文代号不能修改",
+                    "代号被剧情、Unreal 路径和图层文件名同时引用，创建后保持只读；请只改显示名或代表色。");
+                return;
+            }
+
             CharacterInfo updatedCharacter;
             try
             {
@@ -108,7 +117,8 @@ namespace GalExcleTools
             RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
             if (_currentCharacter is not null && PathsEqual(_currentCharacter.Path, character.Path))
             {
-                ShowCharacterDetailPage(updatedCharacter);
+                // 改名不是“再进一次详情”：替换栈顶，否则返回会回放旧名字/旧路径。
+                ShowCharacterDetailPage(updatedCharacter, replaceCurrentLayer: true);
             }
             AppendLog(LogKind.User, $"重命名角色：{input.Name}（{input.Code}）");
             await Task.CompletedTask;
@@ -141,7 +151,7 @@ namespace GalExcleTools
         /// <summary>打开详情前的分类目录，收起时用它还原路径栏。</summary>
         private string _characterDetailReturnPath = string.Empty;
 
-        private void ShowCharacterDetailPage(CharacterInfo character)
+        private void ShowCharacterDetailPage(CharacterInfo character, bool replaceCurrentLayer = false)
         {
             _currentCharacter = character;
             var cancellationToken = ResetCharacterDetailLoadCancellation();
@@ -158,9 +168,11 @@ namespace GalExcleTools
             // 压栈（回放上一层时不压）。
             PushAssetLayerEntry(new AssetLibraryLayerEntry(
                 AssetLibraryLayerKind.CharacterDetail,
-                Character: character));
+                Character: character),
+                replaceSameKind: replaceCurrentLayer);
 
             CharacterDetailPage.Visibility = Visibility.Visible;
+            UpdateAssetLibraryImportAvailability();
             if (!_suppressAssetLayerPush)
             {
                 PlayCharacterDetailEntrance();
@@ -177,12 +189,27 @@ namespace GalExcleTools
             var adornFolderPath = CharacterLayerAssetService.GetCharacterFolderPath(character, CharacterLayerKind.Adorn);
             var vfxFolderPath = CharacterLayerAssetService.GetCharacterFolderPath(character, CharacterLayerKind.Vfx);
 
+            var beforeClothPaths = CharacterLayerAssetService.GetLayerPaths(clothFolderPath, CharacterLayerKind.Cloth);
+            var beforeFacePaths = CharacterLayerAssetService.GetLayerPaths(faceFolderPath, CharacterLayerKind.Face);
+            var beforeAdornPaths = CharacterLayerAssetService.GetLayerPaths(adornFolderPath, CharacterLayerKind.Adorn);
             _characterLayerAssetService.NormalizeFiles(clothFolderPath, CharacterLayerKind.Cloth, CharacterLayerAssetService.GetDefaultScope(0), character.Code);
             var costumeCount = CharacterLayerAssetService.GetImagePaths(clothFolderPath).Count;
             var defaultCostumeScope = CharacterLayerAssetService.GetDefaultScope(costumeCount);
             _characterLayerAssetService.NormalizeFiles(faceFolderPath, CharacterLayerKind.Face, defaultCostumeScope);
             _characterLayerAssetService.NormalizeFiles(adornFolderPath, CharacterLayerKind.Adorn, defaultCostumeScope);
             _characterLayerAssetService.NormalizeFiles(vfxFolderPath, CharacterLayerKind.Vfx, "ALL");
+            MigrateCharacterLayerOriginalsByPosition(
+                CharacterLayerKind.Cloth,
+                beforeClothPaths,
+                CharacterLayerAssetService.GetLayerPaths(clothFolderPath, CharacterLayerKind.Cloth));
+            MigrateCharacterLayerOriginalsByPosition(
+                CharacterLayerKind.Face,
+                beforeFacePaths,
+                CharacterLayerAssetService.GetLayerPaths(faceFolderPath, CharacterLayerKind.Face));
+            MigrateCharacterLayerOriginalsByPosition(
+                CharacterLayerKind.Adorn,
+                beforeAdornPaths,
+                CharacterLayerAssetService.GetLayerPaths(adornFolderPath, CharacterLayerKind.Adorn));
 
             var clothPaths = CharacterLayerAssetService.GetLayerPaths(character, CharacterLayerKind.Cloth);
             var facePaths = CharacterLayerAssetService.GetLayerPaths(character, CharacterLayerKind.Face);
@@ -381,89 +408,150 @@ namespace GalExcleTools
         /// </summary>
         private void OpenCharacterLayerBrowse(CharacterLayerKind layerKind)
         {
+            ShowCharacterLayerBrowse(layerKind, pushLayer: true);
+        }
+
+        /// <summary>
+        /// 图层浏览层：进入时压栈，编辑完只重铺。
+        /// 重铺走 <paramref name="pushLayer"/> = false，不能借 Open 再压一层。
+        /// </summary>
+        private void ShowCharacterLayerBrowse(CharacterLayerKind layerKind, bool pushLayer)
+        {
             if (_currentCharacter is null || AssetBrowserHost is null)
             {
                 return;
             }
 
-            var folderPath = CharacterLayerAssetService.GetCharacterFolderPath(_currentCharacter, layerKind);
+            var character = _currentCharacter;
+            var folderPath = CharacterLayerAssetService.GetCharacterFolderPath(character, layerKind);
             Directory.CreateDirectory(folderPath);
             var imagePaths = CharacterLayerAssetService.GetImagePaths(folderPath);
-
-            PushAssetLayerEntry(new AssetLibraryLayerEntry(
-                AssetLibraryLayerKind.LayerBrowse,
-                Character: _currentCharacter,
-                LayerKind: layerKind));
+            if (pushLayer)
+            {
+                CancelMoveBackgroundImage();
+                PushAssetLayerEntry(new AssetLibraryLayerEntry(
+                    AssetLibraryLayerKind.LayerBrowse,
+                    Character: character,
+                    LayerKind: layerKind));
+            }
 
             CharacterDetailPage.Visibility = Visibility.Collapsed;
-            AssetBrowserHost.SetCards(imagePaths.Select(path => CreateCharacterImageLayerCard(path, layerKind)));
+            var cards = imagePaths
+                .Select(path => (object)CreateCharacterImageLayerCard(path, layerKind))
+                .ToList();
+            if (IsCharacterLayerAssetEditable(layerKind))
+            {
+                cards.Add(CreateAddCharacterLayerCard(layerKind));
+                ConfigureMoveAsset(
+                    () => CharacterLayerAssetService.GetLayerPaths(character, layerKind).Cast<object>().ToList(),
+                    items => ApplyCharacterLayerOrderAsync(layerKind, items.Cast<string>().ToList()));
+            }
+
+            AssetBrowserHost.SetCards(cards, preserveScroll: !pushLayer);
             AssetBrowserHost.SetCardsVisible(true);
             SetAssetLibraryPath(folderPath);
             SetAssetLibraryUpEnabled(true);
-            if (!_suppressAssetLayerPush)
+            UpdateAssetLibraryImportAvailability();
+            if (pushLayer)
             {
-                PlayLayerSlide(AssetBrowserHost, forward: true);
+                if (!_suppressAssetLayerPush)
+                {
+                    PlayLayerSlide(AssetBrowserHost, forward: true);
+                }
+
+                AppendLog(LogKind.User, $"查看图层：{layerKind}（{imagePaths.Count} 项）");
+            }
+        }
+
+        /// <summary>当前正开着的图层浏览层；不是 LayerBrowse 或已切角色时返回 null。</summary>
+        private CharacterLayerKind? GetCurrentCharacterLayerBrowseKind()
+        {
+            if (_currentAssetLayerStackTop is not { Kind: AssetLibraryLayerKind.LayerBrowse, LayerKind: { } layerKind } ||
+                _currentCharacter is null)
+            {
+                return null;
             }
 
-            AppendLog(LogKind.User, $"查看图层：{layerKind}（{imagePaths.Count} 项）");
+            return IsCharacterLayerAssetEditable(layerKind) ? layerKind : null;
+        }
+
+        /// <summary>编辑完只在“还停在这一层”时重铺，别把别的页面盖掉。</summary>
+        private void RefreshCharacterLayerBrowseIfActive(CharacterLayerKind layerKind)
+        {
+            if (BackgroundImageViewerPage.Visibility == Visibility.Visible)
+            {
+                return;
+            }
+
+            if (_currentAssetLayerStackTop is { Kind: AssetLibraryLayerKind.LayerBrowse, LayerKind: { } currentKind } &&
+                currentKind == layerKind &&
+                _currentCharacter is not null)
+            {
+                ShowCharacterLayerBrowse(layerKind, pushLayer: false);
+            }
+        }
+
+        private static bool IsCharacterLayerAssetEditable(CharacterLayerKind layerKind)
+        {
+            return layerKind is CharacterLayerKind.Cloth or CharacterLayerKind.Face or CharacterLayerKind.Adorn;
+        }
+
+        /// <summary>立绘分类的“新建角色”卡（旧入口随旧网格删除后补回）。</summary>
+        private Button CreateAddCharacterCard()
+        {
+            var content = new FontIcon
+            {
+                FontSize = 20,
+                Glyph = "\uE710",
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var card = CardShell.CreateFlatCard(null, content);
+            card.HorizontalContentAlignment = HorizontalAlignment.Center;
+            ToolTipService.SetToolTip(card, "新建角色");
+            card.Click += async (_, _) => await CreateCharacterAsync();
+            return card;
+        }
+
+        /// <summary>图层浏览层的“加号”卡：和音频/函数分类的占位卡一样，点开选文件导入。</summary>
+        private Button CreateAddCharacterLayerCard(CharacterLayerKind layerKind)
+        {
+            var content = new FontIcon
+            {
+                FontSize = 20,
+                Glyph = "\uE710",
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var card = CardShell.CreateFlatCard(null, content);
+            card.HorizontalContentAlignment = HorizontalAlignment.Center;
+            ToolTipService.SetToolTip(card, $"导入{GetCharacterLayerDisplayName(layerKind)}");
+            card.Click += async (_, _) => await PickAndImportCharacterLayerAsync(
+                layerKind,
+                $"导入{GetCharacterLayerDisplayName(layerKind)}失败。");
+            return card;
         }
 
         private GridViewItem CreateCharacterImageLayerCard(string imagePath, CharacterLayerKind layerKind)
         {
-            TappedEventHandler? tappedHandler = (_, args) =>
+            FrameworkElement? sourceCard = null;
+            TappedEventHandler? tappedHandler = async (_, args) =>
             {
                 PlaySelectionSound();
+                if (await TryCompleteMoveBackgroundImageAsync(imagePath))
+                {
+                    args.Handled = true;
+                    return;
+                }
+
                 ShowCharacterLayerViewerPage(imagePath, layerKind);
                 args.Handled = true;
             };
             MenuFlyout? contextFlyout = null;
 
-            if (layerKind == CharacterLayerKind.Cloth)
+            if (IsCharacterLayerAssetEditable(layerKind))
             {
-                contextFlyout = GridViewItemFactory.CreateMenu(
-                    GridViewItemFactory.CreateMenuItem("设置备注", async (_, _) => await SetCharacterClothRemarkAsync(imagePath)),
-                    GridViewItemFactory.CreateMenuItem("设置预览", async (_, _) => await SetCharacterPortraitPreviewAsync(CharacterLayerKind.Cloth, imagePath)),
-                    GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceCharacterLayerAsync(CharacterLayerKind.Cloth, imagePath)),
-                    GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteCharacterClothAsync(imagePath)));
-            }
-            else if (layerKind is CharacterLayerKind.Face or CharacterLayerKind.Adorn)
-            {
-                contextFlyout = GridViewItemFactory.CreateMenu(
-                    GridViewItemFactory.CreateMenuItem("设置备注", async (_, _) =>
-                    {
-                        if (layerKind == CharacterLayerKind.Face)
-                        {
-                            await SetCharacterFaceRemarkAsync(imagePath);
-                        }
-                        else
-                        {
-                            await SetCharacterAdornRemarkAsync(imagePath);
-                        }
-                    }),
-                    GridViewItemFactory.CreateMenuItem("设置预览", async (_, _) => await SetCharacterPortraitPreviewAsync(layerKind, imagePath)),
-                    GridViewItemFactory.CreateMenuItem("可用范围", async (_, _) =>
-                    {
-                        if (layerKind == CharacterLayerKind.Face)
-                        {
-                            await SetCharacterFaceAvailabilityAsync(imagePath);
-                        }
-                        else
-                        {
-                            await SetCharacterAdornAvailabilityAsync(imagePath);
-                        }
-                    }),
-                    GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceCharacterLayerAsync(layerKind, imagePath)),
-                    GridViewItemFactory.CreateMenuItem("删除", async (_, _) =>
-                    {
-                        if (layerKind == CharacterLayerKind.Face)
-                        {
-                            await DeleteCharacterFaceAsync(imagePath);
-                        }
-                        else
-                        {
-                            await DeleteCharacterAdornAsync(imagePath);
-                        }
-                    }));
+                contextFlyout = CreateCharacterLayerMenu(imagePath, layerKind, () => sourceCard);
             }
             else
             {
@@ -482,7 +570,7 @@ namespace GalExcleTools
                 ? content
                 : CreateWarningBadgeOverlay(content, warningMessage);
 
-            return AssetCardFactory.CreateCard(
+            var card = AssetCardFactory.CreateCard(
                 190,
                 190,
                 cardContent,
@@ -491,6 +579,72 @@ namespace GalExcleTools
                 contextFlyout,
                 marginRight: 16,
                 marginBottom: 16);
+            sourceCard = card;
+            if (IsCharacterLayerAssetEditable(layerKind))
+            {
+                card.PointerMoved += Card_PointerMoved;
+                card.ContextRequested += Card_ContextRequested;
+                card.RightTapped += Card_RightTapped;
+            }
+
+            return card;
+        }
+
+        private MenuFlyout CreateCharacterLayerMenu(
+            string imagePath,
+            CharacterLayerKind layerKind,
+            Func<FrameworkElement?> getSourceCard)
+        {
+            var menuItems = new List<MenuFlyoutItem>
+            {
+                GridViewItemFactory.CreateMenuItem("设置备注", async (_, _) =>
+                {
+                    switch (layerKind)
+                    {
+                        case CharacterLayerKind.Cloth:
+                            await SetCharacterClothRemarkAsync(imagePath);
+                            break;
+                        case CharacterLayerKind.Face:
+                            await SetCharacterFaceRemarkAsync(imagePath);
+                            break;
+                        case CharacterLayerKind.Adorn:
+                            await SetCharacterAdornRemarkAsync(imagePath);
+                            break;
+                    }
+                }),
+                GridViewItemFactory.CreateMenuItem("设置预览", async (_, _) =>
+                    await SetCharacterPortraitPreviewAsync(layerKind, imagePath))
+            };
+
+            if (layerKind is CharacterLayerKind.Face or CharacterLayerKind.Adorn)
+            {
+                menuItems.Add(GridViewItemFactory.CreateMenuItem("可用范围", async (_, _) =>
+                {
+                    if (layerKind == CharacterLayerKind.Face)
+                    {
+                        await SetCharacterFaceAvailabilityAsync(imagePath);
+                    }
+                    else
+                    {
+                        await SetCharacterAdornAvailabilityAsync(imagePath);
+                    }
+                }));
+            }
+
+            menuItems.Add(GridViewItemFactory.CreateMenuItem("移动素材", (_, _) =>
+                BeginMoveBackgroundImage(imagePath, getSourceCard())));
+            menuItems.Add(GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) =>
+                await ReplaceCharacterLayerAsync(layerKind, imagePath)));
+            menuItems.Add(GridViewItemFactory.CreateMenuItem("还原初始文件", async (_, _) =>
+                await RestoreCharacterLayerAsync(layerKind, imagePath)));
+            menuItems.Add(GridViewItemFactory.CreateMenuItem("查找引用", async (_, _) =>
+            {
+                ShowCharacterLayerViewerPage(imagePath, layerKind);
+                await RefreshCharacterLayerReferencesAsync();
+            }));
+            menuItems.Add(GridViewItemFactory.CreateMenuItem("删除", async (_, _) =>
+                await DeleteCharacterLayerAsync(layerKind, imagePath)));
+            return GridViewItemFactory.CreateMenu(menuItems.ToArray());
         }
 
         private async Task LoadCharacterVfxLayerAsync(string folderPath, CancellationToken cancellationToken, bool forcePopulateCards = false)
@@ -816,7 +970,7 @@ namespace GalExcleTools
             var nextIndex = currentIndex < 0
                 ? 0
                 : (currentIndex + direction + characters.Count) % characters.Count;
-            ShowCharacterDetailPage(characters[nextIndex]);
+            ShowCharacterDetailPage(characters[nextIndex], replaceCurrentLayer: true);
         }
 
         private void ClearCharacterDetailPreview()
@@ -914,6 +1068,8 @@ namespace GalExcleTools
                 CharacterNameButton.Value = name;
             CharacterCodeButton.Label = "英文代号";
                 CharacterCodeButton.Value = code;
+            CharacterCodeButton.IsReadOnly = true;
+            ToolTipService.SetToolTip(CharacterCodeButton, "英文代号被剧情、Unreal 路径和图层文件名同时引用，创建后保持只读。");
             CharacterColorButton.Label = "代表色";
                 CharacterColorButton.Value = colorHex;
         }
@@ -927,9 +1083,12 @@ namespace GalExcleTools
             await EditCharacterFieldAsync("修改名称", "名称", _currentCharacter?.Name, value => (value, null, null));
         }
 
-        private async void EditCharacterCodeButton_Click(object sender, RoutedEventArgs e)
+        private void EditCharacterCodeButton_Click(object sender, RoutedEventArgs e)
         {
-            await EditCharacterFieldAsync("修改英文代号", "英文代号", _currentCharacter?.Code, value => (null, value, null));
+            ShowFloatingTip(
+                InfoBarSeverity.Informational,
+                "英文代号只读",
+                "代号被剧情、Unreal 路径和图层文件名同时引用；需要换代号请新建角色后迁移素材。");
         }
 
         private async void EditCharacterColorButton_Click(object sender, RoutedEventArgs e)

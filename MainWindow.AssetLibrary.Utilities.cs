@@ -449,13 +449,15 @@ namespace GalExcleTools
 
         /// <summary>
         /// 拖文件到卡片区：只在支持导入的分类里接受（背景图 / 道具图片 / 音频三类）。
-        /// 分类层、函数、滤镜、立绘一律不接受 —— 免得松手后什么都没发生还以为是程序卡了。
+        /// 分类层、函数、滤镜不接；立绘只在进入具体图层后接（按图层分发）。
+        /// 免得松手后什么都没发生还以为是程序卡了。
         /// </summary>
         private void AssetBrowserCardsHost_DragOver(object sender, DragEventArgs e)
         {
             if (_currentAssetLibrary is null ||
                 _isAssetCategoryLayerOpen ||
-                !IsAssetCategoryImportSupported(_currentAssetCategoryKey) ||
+                (GetCurrentCharacterLayerBrowseKind() is null &&
+                    !IsAssetCategoryImportSupported(_currentAssetCategoryKey)) ||
                 !e.DataView.Contains(StandardDataFormats.StorageItems))
             {
                 e.AcceptedOperation = DataPackageOperation.None;
