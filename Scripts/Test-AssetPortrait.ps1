@@ -107,11 +107,14 @@ if ($normalizeService -notmatch '5282' -or
     $normalizeService -notmatch 'FootBottom' -or
     $normalizeService -notmatch 'HeadCount' -or
     $normalizeDialogXaml -notmatch 'Slider' -or
-    $normalizeDialogXaml -notmatch 'x:Name="PresetBox"' -or
+    $normalizeDialogXaml -notmatch 'x:Name="PresetRow"' -or
+    $normalizeDialogXaml -notmatch 'StepFrequency="0.05"' -or
+    $normalizeDialogXaml -notmatch 'ComponentTextButton' -or
     $normalizeDialogXaml -notmatch '应用整个角色' -or
     $normalizeDialog -notmatch 'PointerMoved' -or
     $normalizeDialog -notmatch 'PointerWheelChanged' -or
     $normalizeDialog -notmatch 'ResetView' -or
+    $normalizeDialog -notmatch 'ZoomOutButton_Click' -or
     $normalizeDialog -notmatch '头部' -or
     $normalizeDialog -notmatch '脚部（最小/最大）' -or
     $normalize -notmatch 'ShowPortraitNormalizePageAsync' -or
@@ -120,7 +123,7 @@ if ($normalizeService -notmatch '5282' -or
     $normalize -notmatch 'CollectPortraitNormalizeTargets' -or
     $characterService -notmatch 'GetPortraitCanvasProfile' -or
     $xaml -notmatch 'x:Name="BackgroundImageViewerNormalizeButton"') {
-    Add-Issue 'Portrait normalization must provide 5282×4500 editor, head-count regions, wheel/reset, all-layer button and profile persistence.'
+    Add-Issue 'Portrait normalization must provide 5282×4500 editor, head-count regions, wheel/reset, stepper, component buttons and profile persistence.'
 }
 if ($viewers -notmatch 'AssetLibraryLayerKind\.CharacterLayerDetail' -or
     $viewers -notmatch 'closingViewerLayer' -or

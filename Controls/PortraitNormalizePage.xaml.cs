@@ -25,6 +25,7 @@ public sealed partial class PortraitNormalizePage : UserControl
     private double _offsetY;
     private bool _dragging;
     private bool _updatingZoom;
+    private PortraitCanvasGuidePreset _selectedPreset = PortraitCanvasGuidePresets.Default;
     private Windows.Foundation.Point _dragStart;
     private double _dragOffsetX;
     private double _dragOffsetY;
@@ -32,16 +33,20 @@ public sealed partial class PortraitNormalizePage : UserControl
     public PortraitNormalizePage()
     {
         InitializeComponent();
+        var presetMenu = new MenuFlyout();
         foreach (var preset in PortraitCanvasGuidePresets.All)
         {
-            PresetBox.Items.Add(new ComboBoxItem
+            var item = new MenuFlyoutItem
             {
-                Content = preset.DisplayName,
+                Text = preset.DisplayName,
                 Tag = preset
-            });
+            };
+            item.Click += PresetMenuItem_Click;
+            presetMenu.Items.Add(item);
         }
 
-        PresetBox.SelectedItem = FindPresetItem(PortraitCanvasGuidePresets.Default);
+        PresetRow.Flyout = presetMenu;
+        SetSelectedPreset(PortraitCanvasGuidePresets.Default);
         PreviewImage.PointerPressed += Image_PointerPressed;
         PreviewImage.PointerMoved += Image_PointerMoved;
         PreviewImage.PointerReleased += Image_PointerReleased;
@@ -49,7 +54,6 @@ public sealed partial class PortraitNormalizePage : UserControl
         PreviewImage.PointerWheelChanged += Image_PointerWheelChanged;
         PreviewImage.DoubleTapped += (_, _) => ResetView();
         ZoomSlider.ValueChanged += ZoomSlider_ValueChanged;
-        PresetBox.SelectionChanged += (_, _) => DrawGuides();
     }
 
     public event EventHandler? ApplyCurrentRequested;
@@ -86,8 +90,7 @@ public sealed partial class PortraitNormalizePage : UserControl
         PreviewImage.Source = bitmap;
         FileNameText.Text = System.IO.Path.GetFileName(imagePath);
 
-        PresetBox.SelectedItem = FindPresetItem(
-            PortraitCanvasGuidePresets.Find(profile?.ReferencePreset));
+        SetSelectedPreset(PortraitCanvasGuidePresets.Find(profile?.ReferencePreset));
         _dragging = false;
         ApplyTransform();
         DrawGuides();
@@ -95,28 +98,26 @@ public sealed partial class PortraitNormalizePage : UserControl
 
     internal PortraitNormalizeTransform ReadTransform()
     {
-        var preset = (PresetBox.SelectedItem as ComboBoxItem)?.Tag as PortraitCanvasGuidePreset
-            ?? PortraitCanvasGuidePresets.Default;
         return new PortraitNormalizeTransform(
             _zoom,
             _offsetX,
             _offsetY,
-            preset.Id);
+            _selectedPreset.Id);
     }
 
-    private ComboBoxItem? FindPresetItem(PortraitCanvasGuidePreset preset)
+    private void PresetMenuItem_Click(object sender, RoutedEventArgs e)
     {
-        foreach (var item in PresetBox.Items)
+        if (sender is MenuFlyoutItem { Tag: PortraitCanvasGuidePreset preset })
         {
-            if (item is ComboBoxItem comboItem &&
-                comboItem.Tag is PortraitCanvasGuidePreset candidate &&
-                string.Equals(candidate.Id, preset.Id, StringComparison.OrdinalIgnoreCase))
-            {
-                return comboItem;
-            }
+            SetSelectedPreset(preset);
+            DrawGuides();
         }
+    }
 
-        return null;
+    private void SetSelectedPreset(PortraitCanvasGuidePreset preset)
+    {
+        _selectedPreset = preset;
+        PresetRow.Value = preset.DisplayName;
     }
 
     private void ZoomSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
@@ -195,6 +196,36 @@ public sealed partial class PortraitNormalizePage : UserControl
         ApplyTransform();
     }
 
+    private void ZoomOutButton_Click(object sender, RoutedEventArgs e)
+    {
+        StepZoom(-0.05);
+    }
+
+    private void ZoomInButton_Click(object sender, RoutedEventArgs e)
+    {
+        StepZoom(0.05);
+    }
+
+    private void StepZoom(double delta)
+    {
+        var oldWidth = _sourceWidth * _baseScale * _zoom;
+        var oldHeight = _sourceHeight * _baseScale * _zoom;
+        var centerX = _offsetX + oldWidth / 2;
+        var centerY = _offsetY + oldHeight / 2;
+        var newZoom = Math.Clamp(_zoom + delta, 0.05, 4);
+        if (Math.Abs(newZoom - _zoom) < 0.0001)
+        {
+            return;
+        }
+
+        _zoom = newZoom;
+        var newWidth = _sourceWidth * _baseScale * _zoom;
+        var newHeight = _sourceHeight * _baseScale * _zoom;
+        _offsetX = centerX - newWidth / 2;
+        _offsetY = centerY - newHeight / 2;
+        ApplyTransform();
+    }
+
     private void Image_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
         _dragging = PreviewImage.CapturePointer(e.Pointer);
@@ -249,8 +280,7 @@ public sealed partial class PortraitNormalizePage : UserControl
     private void DrawGuides()
     {
         GuideLayer.Children.Clear();
-        var preset = (PresetBox.SelectedItem as ComboBoxItem)?.Tag as PortraitCanvasGuidePreset
-            ?? PortraitCanvasGuidePresets.Default;
+        var preset = _selectedPreset;
 
         var bodyHeight = preset.FootBottom - preset.HeadTop;
         // 头身比是年龄档位的核心：年龄越小头身数越少，头在整体里占比越大。

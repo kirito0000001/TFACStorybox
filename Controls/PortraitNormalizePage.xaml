@@ -2,7 +2,8 @@
 <UserControl
     x:Class="GalExcleTools.Controls.PortraitNormalizePage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:GalExcleTools.Controls">
 
     <Grid ColumnSpacing="14">
         <Grid.ColumnDefinitions>
@@ -56,25 +57,46 @@
                             x:Name="FileNameText"
                             Style="{StaticResource SubtleTextStyle}" />
 
-                        <TextBlock Text="参考体型" FontWeight="SemiBold" />
-                        <ComboBox x:Name="PresetBox" Width="300" />
+                        <controls:SettingRowButton
+                            x:Name="PresetRow"
+                            Label="参考体型"
+                            Value="青少年（6.5 头身）" />
 
                         <TextBlock Text="缩放" FontWeight="SemiBold" />
-                        <Grid ColumnSpacing="8">
+                        <Grid ColumnSpacing="6">
                             <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
+                            <Button
+                                Content="−"
+                                Width="32"
+                                Height="32"
+                                Padding="0"
+                                Click="ZoomOutButton_Click" />
                             <Slider
                                 x:Name="ZoomSlider"
+                                Grid.Column="1"
                                 Minimum="0.05"
                                 Maximum="4"
-                                StepFrequency="0.01"
+                                StepFrequency="0.05"
+                                TickFrequency="0.05"
+                                SnapsTo="Ticks"
                                 Value="1" />
+                            <Button
+                                Grid.Column="2"
+                                Content="+"
+                                Width="32"
+                                Height="32"
+                                Padding="0"
+                                Click="ZoomInButton_Click" />
                             <TextBlock
                                 x:Name="ZoomText"
-                                Grid.Column="1"
-                                MinWidth="54"
+                                Grid.Column="3"
+                                MinWidth="48"
+                                TextAlignment="Right"
                                 VerticalAlignment="Center" />
                         </Grid>
 
@@ -91,18 +113,14 @@
             </ScrollViewer>
 
             <StackPanel Grid.Row="1" Spacing="8">
-                <Button
-                    Content="应用当前图片"
-                    Style="{StaticResource AccentButtonStyle}"
-                    HorizontalAlignment="Stretch"
+                <controls:ComponentTextButton
+                    Text="应用当前图片"
                     Click="ApplyCurrentButton_Click" />
-                <Button
-                    Content="应用整个角色"
-                    HorizontalAlignment="Stretch"
+                <controls:ComponentTextButton
+                    Text="应用整个角色"
                     Click="ApplyAllButton_Click" />
-                <Button
-                    Content="取消"
-                    HorizontalAlignment="Stretch"
+                <controls:ComponentTextButton
+                    Text="取消"
                     Click="CancelButton_Click" />
             </StackPanel>
         </Grid>
