@@ -467,7 +467,8 @@ namespace GalExcleTools
         private CharacterLayerKind? GetCurrentCharacterLayerBrowseKind()
         {
             if (_currentAssetLayerStackTop is not { Kind: AssetLibraryLayerKind.LayerBrowse, LayerKind: { } layerKind } ||
-                _currentCharacter is null)
+                _currentCharacter is null ||
+                CharacterDetailPage.Visibility == Visibility.Visible)
             {
                 return null;
             }
@@ -478,7 +479,8 @@ namespace GalExcleTools
         /// <summary>编辑完只在“还停在这一层”时重铺，别把别的页面盖掉。</summary>
         private void RefreshCharacterLayerBrowseIfActive(CharacterLayerKind layerKind)
         {
-            if (BackgroundImageViewerPage.Visibility == Visibility.Visible)
+            if (BackgroundImageViewerPage.Visibility == Visibility.Visible ||
+                CharacterDetailPage.Visibility == Visibility.Visible)
             {
                 return;
             }

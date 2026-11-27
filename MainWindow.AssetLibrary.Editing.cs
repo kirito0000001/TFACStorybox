@@ -360,6 +360,11 @@ namespace GalExcleTools
             if (updatedPath is not null)
             {
                 RenameCharacterLayerOriginal(CharacterLayerKind.Cloth, clothPath, updatedPath);
+                if (GetSelectedCharacterLayerPath(CharacterLayerKind.Cloth) is { } selectedCloth &&
+                    PathsEqual(selectedCloth, clothPath))
+                {
+                    SetSelectedCharacterLayer(CharacterLayerKind.Cloth, updatedPath);
+                }
             }
 
             ReloadCharacterDetailLayersPreservingScroll(restoreHorizontalOffset, restoreVerticalOffset);
@@ -423,6 +428,11 @@ namespace GalExcleTools
             if (updatedPath is not null)
             {
                 RenameCharacterLayerOriginal(CharacterLayerKind.Face, facePath, updatedPath);
+                if (GetSelectedCharacterLayerPath(CharacterLayerKind.Face) is { } selectedFace &&
+                    PathsEqual(selectedFace, facePath))
+                {
+                    SetSelectedCharacterLayer(CharacterLayerKind.Face, updatedPath);
+                }
             }
 
             ReloadCharacterDetailLayersPreservingScroll(restoreHorizontalOffset, restoreVerticalOffset);
@@ -562,6 +572,11 @@ namespace GalExcleTools
             if (updatedPath is not null)
             {
                 RenameCharacterLayerOriginal(CharacterLayerKind.Adorn, adornPath, updatedPath);
+                if (GetSelectedCharacterLayerPath(CharacterLayerKind.Adorn) is { } selectedAdorn &&
+                    PathsEqual(selectedAdorn, adornPath))
+                {
+                    SetSelectedCharacterLayer(CharacterLayerKind.Adorn, updatedPath);
+                }
             }
 
             ReloadCharacterDetailLayersPreservingScroll(restoreHorizontalOffset, restoreVerticalOffset);

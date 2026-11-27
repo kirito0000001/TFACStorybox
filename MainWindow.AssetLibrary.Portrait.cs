@@ -242,6 +242,10 @@ public sealed partial class MainWindow
 
         var character = _currentCharacter;
         var library = _currentAssetLibrary;
+        var selectedOldPath = GetSelectedCharacterLayerPath(layerKind);
+        var selectedNewIndex = string.IsNullOrWhiteSpace(selectedOldPath)
+            ? -1
+            : FindPathIndex(orderedPaths, selectedOldPath);
         var beforeOrderedPaths = CharacterLayerAssetService.GetLayerPaths(character, layerKind);
         var indexRemap = BuildPositionalAssetIndexRemap(beforeOrderedPaths, orderedPaths);
         var oldLabels = BuildPositionalLabelMaps(beforeOrderedPaths, orderedPaths).OldLabels;
@@ -282,7 +286,7 @@ public sealed partial class MainWindow
             newLabels,
             beforeOrderedPaths.Count);
 
-        ResolveCharacterLayerSelection(layerKind, finalOrderedPaths);
+        SelectCharacterLayerAt(layerKind, finalOrderedPaths, selectedNewIndex);
         TouchAssetLibraryLastEditedAt(library);
         if (CharacterDetailPage.Visibility == Visibility.Visible)
         {
@@ -314,6 +318,10 @@ public sealed partial class MainWindow
         var folderPath = CharacterLayerAssetService.GetCharacterFolderPath(character, layerKind);
         var beforeOrderedPaths = CharacterLayerAssetService.GetLayerPaths(character, layerKind);
         var deletedIndex = FindPathIndex(beforeOrderedPaths, layerPath);
+        var selectedOldPath = GetSelectedCharacterLayerPath(layerKind);
+        var selectedOldIndex = string.IsNullOrWhiteSpace(selectedOldPath)
+            ? -1
+            : FindPathIndex(beforeOrderedPaths, selectedOldPath);
         if (deletedIndex < 0)
         {
             return false;
@@ -413,7 +421,10 @@ public sealed partial class MainWindow
             beforeOrderedPaths.Count,
             deletedAssetIndex: deletedIndex);
 
-        ResolveCharacterLayerSelection(layerKind, finalOrderedPaths);
+        var selectedNewIndex = selectedOldIndex < 0 || selectedOldIndex == deletedIndex
+            ? -1
+            : selectedOldIndex < deletedIndex ? selectedOldIndex : selectedOldIndex - 1;
+        SelectCharacterLayerAt(layerKind, finalOrderedPaths, selectedNewIndex);
         TouchAssetLibraryLastEditedAt(library);
         ReloadCharacterDetailLayersPreservingScroll();
         RefreshCharacterLayerBrowseIfActive(layerKind);
@@ -530,32 +541,30 @@ public sealed partial class MainWindow
         return true;
     }
 
-    private void ResolveCharacterLayerSelection(
+    private void SelectCharacterLayerAt(
         CharacterLayerKind layerKind,
-        IReadOnlyList<string> orderedPaths)
+        IReadOnlyList<string> orderedPaths,
+        int index)
     {
-        var resolved = ResolveSelectedCharacterLayerPath(GetSelectedCharacterLayerPath(layerKind), orderedPaths);
+        if (index >= 0 && index < orderedPaths.Count)
+        {
+            SetSelectedCharacterLayer(layerKind, orderedPaths[index]);
+            return;
+        }
+
         switch (layerKind)
         {
             case CharacterLayerKind.Cloth:
-                _selectedCharacterClothPath = resolved;
-                if (resolved is not null)
-                {
-                    SetSelectedCharacterLayer(layerKind, resolved);
-                }
-                else
-                {
-                    _selectedCharacterFacePath = null;
-                    _selectedCharacterAdornPath = null;
-                    _selectedCharacterVfxPath = null;
-                }
-
+                _selectedCharacterClothPath = null;
+                _selectedCharacterFacePath = null;
+                _selectedCharacterAdornPath = null;
+                _selectedCharacterVfxPath = null;
                 break;
             case CharacterLayerKind.Face:
-                _selectedCharacterFacePath = resolved;
+                _selectedCharacterFacePath = null;
                 break;
             case CharacterLayerKind.Adorn:
-                _selectedCharacterAdornPath = resolved;
+                _selectedCharacterAdornPath = null;
                 break;
         }
     }

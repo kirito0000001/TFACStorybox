@@ -433,7 +433,7 @@ internal sealed class StoryAssetIndexSyncService
             {
                 var row = document.Rows[rowIndex];
                 var matched = false;
-                for (var slotIndex = 0; slotIndex <= 5 && !matched; slotIndex++)
+                for (var slotIndex = 0; slotIndex <= 5; slotIndex++)
                 {
                     var characterValue = row.Get(GetStoryCharacterColumn(slotIndex));
                     if (!StoryCharacterMatches(characterValue, character))
@@ -441,8 +441,10 @@ internal sealed class StoryAssetIndexSyncService
                         continue;
                     }
 
+                    // 同一个角色可能同时出现在好几个位；某一位的图层不匹配，
+                    // 不能因此跳过后面的位（否则引用统计会漏）。
                     var layerColumn = GetStoryLayerColumn(slotIndex, fieldPrefix);
-                    matched = matchesLayer(row, slotIndex, layerColumn);
+                    matched |= matchesLayer(row, slotIndex, layerColumn);
                 }
 
                 if (!matched)
