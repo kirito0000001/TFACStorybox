@@ -247,6 +247,9 @@ public sealed partial class MainWindow
                 break;
         }
 
+        // 卡片已经铺好，再收掉上层详情（BGM 释放播放器可能慢，不能挡在铺卡之前）。
+        CollapseAssetDetailLayers();
+
         // 进入分类后决定路径栏的「导入」要不要露出来（分类层与函数/滤镜/立绘都没有）。
         UpdateAssetLibraryImportAvailability();
         UpdateAssetLibraryFilterAvailability();
@@ -722,6 +725,11 @@ public sealed partial class MainWindow
         var setCardsWatch = Stopwatch.StartNew();
         AssetBrowserHost.SetCards(categoryCards, preserveScroll: false);
         AppendLog(LogKind.Info, $"[性能] 分类卡：构建 {buildMilliseconds} ms / SetCards {setCardsWatch.ElapsedMilliseconds} ms（{categoryCards.Count} 张）");
+        if (!IsAssetDetailLayerOnTop)
+        {
+            CollapseAssetDetailLayers();
+        }
+
         // 回到分类层：只翻层标志，**不清 key**（清了会让功能路径的重铺变成 no-op）。
         _isAssetCategoryLayerOpen = true;
         UpdateAssetLibraryImportAvailability();
@@ -840,16 +848,24 @@ public sealed partial class MainWindow
         // 从查看器/详情返回时卡片区可能被藏起来了。这里不恢复的话，「返回上一页」会只剩
         // 一条路径栏、下面一片空白（2026-11-24 用户反馈）。每个分类进入时都走这里，最稳。
         //
-        // 慢回调可能在分类已经恢复后才把某个详情页重新显示出来，盖住卡片区。
-        // 分类层是“底层”，进入它时把所有上层详情一起收掉，不能只依赖返回栈。
+        // ⚠️ 不在这里收详情页：BGM 详情 Collapsed 会同步释放 MediaPlayer，偶尔卡住几百毫秒到几秒。
+        // 先让新分类的卡片铺好，再 CollapseAssetDetailLayers 收上层，期间用户看到的是旧详情而不是空白。
+        AssetBrowserHost?.SetCardsVisible(true);
+        EnsureAssetBrowserHandlers();
+    }
+
+    /// <summary>分类页铺好之后收掉所有上层详情。放在填充之后，避免先藏卡片、后卡在释放播放器上。</summary>
+    private void CollapseAssetDetailLayers()
+    {
         CharacterDetailPage.Visibility = Visibility.Collapsed;
         BgmDetailPage.Visibility = Visibility.Collapsed;
         BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
         VideoDetailPage.Visibility = Visibility.Collapsed;
         FunctionDetailPage.Visibility = Visibility.Collapsed;
         StopVideoPlayback();
-        AssetBrowserHost?.SetCardsVisible(true);
-        EnsureAssetBrowserHandlers();
+        _viewingBackgroundImagePath = null;
+        _viewingCharacterLayer = null;
+        _isViewingCharacterComposite = false;
     }
 
     /// <summary>退回分类层（路径栏的「上一层」与左侧返回箭头都走这里；已在分类层时等于重铺一次）。</summary>
@@ -1110,34 +1126,42 @@ public sealed partial class MainWindow
             // 先把"上一层可能盖着的东西"收掉，再由目标层自己决定显示什么。
             // 2026-11-09 用户报的退出 BUG 就在这里：从角色详情退回分类/立绘列表时，
             // 目标层只把卡片打开，**没有人把详情面板收起来**，于是它继续盖在最上面。
-            if (entry.Kind != AssetLibraryLayerKind.CharacterDetail)
+            //
+            // 目标是分类层时例外：等新卡片铺完再收详情（CollapseAssetDetailLayers）。
+            // BGM 详情 Collapsed 会同步释放 MediaPlayer，偶尔卡住几秒；先收会留下空白。
+            var targetIsCategory =
+                entry.Kind is AssetLibraryLayerKind.Categories or AssetLibraryLayerKind.CategoryItems;
+            if (!targetIsCategory)
             {
-                CharacterDetailPage.Visibility = Visibility.Collapsed;
-            }
+                if (entry.Kind != AssetLibraryLayerKind.CharacterDetail)
+                {
+                    CharacterDetailPage.Visibility = Visibility.Collapsed;
+                }
 
-            if (entry.Kind != AssetLibraryLayerKind.AudioDetail)
-            {
-                BgmDetailPage.Visibility = Visibility.Collapsed;
-            }
+                if (entry.Kind != AssetLibraryLayerKind.AudioDetail)
+                {
+                    BgmDetailPage.Visibility = Visibility.Collapsed;
+                }
 
-            // 图片查看也是"层"：回到别的层时必须把它收起来，否则它会一直盖在最上面。
-            if (entry.Kind != AssetLibraryLayerKind.BackgroundDetail)
-            {
-                BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
-                _viewingBackgroundImagePath = null;
-                _viewingCharacterLayer = null;
-                _isViewingCharacterComposite = false;
-            }
+                // 图片查看也是"层"：回到别的层时必须把它收起来，否则它会一直盖在最上面。
+                if (entry.Kind != AssetLibraryLayerKind.BackgroundDetail)
+                {
+                    BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
+                    _viewingBackgroundImagePath = null;
+                    _viewingCharacterLayer = null;
+                    _isViewingCharacterComposite = false;
+                }
 
-            if (entry.Kind != AssetLibraryLayerKind.VideoDetail)
-            {
-                VideoDetailPage.Visibility = Visibility.Collapsed;
-                StopVideoPlayback();
-            }
+                if (entry.Kind != AssetLibraryLayerKind.VideoDetail)
+                {
+                    VideoDetailPage.Visibility = Visibility.Collapsed;
+                    StopVideoPlayback();
+                }
 
-            if (entry.Kind != AssetLibraryLayerKind.FunctionDetail)
-            {
-                FunctionDetailPage.Visibility = Visibility.Collapsed;
+                if (entry.Kind != AssetLibraryLayerKind.FunctionDetail)
+                {
+                    FunctionDetailPage.Visibility = Visibility.Collapsed;
+                }
             }
 
             if (navigationVersion != _assetLibraryNavigationVersion)
