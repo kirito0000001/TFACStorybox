@@ -29,8 +29,14 @@ if ($code -notmatch 'ApplyFilter[\s\S]*?DisplayName\.Contains[\s\S]*?Value\.Cont
 if ($code -notmatch 'ApplyStorySpeakerSelection[\s\S]*?CaptureStoryRowUndoState[\s\S]*?ScheduleStoryRowSave') {
     $issues.Add('Applying a speaker must capture undo before writing and save the row.')
 }
-if ($code -notmatch '点一下角色直接使用') {
-    $issues.Add('The picker must explain that one click applies and typed names need the apply button.')
+if ($code -notmatch 'PlaceholderText = "输入以搜索或新建名称"') {
+    $issues.Add('The speaker picker input must use the search-or-new-name placeholder.')
+}
+if ($code -notmatch 'PlaceholderText = "输入以搜索或新建名称"[\s\S]*?Text = string\.Empty') {
+    $issues.Add('The speaker picker input must start empty instead of prefilled with the current speaker.')
+}
+if ($code -match '点一下角色直接使用|content\.Children\.Add\(hint\)') {
+    $issues.Add('The long hint under the speaker input must stay removed: it widens the dialog.')
 }
 
 if ($issues.Count -gt 0) {

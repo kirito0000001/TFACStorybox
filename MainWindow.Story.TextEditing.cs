@@ -6,7 +6,6 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 
 namespace GalExcleTools;
 
@@ -178,8 +177,9 @@ public sealed partial class MainWindow
 
         var input = new TextBox
         {
-            PlaceholderText = "输入说话人名字（留空 = 旁白）",
-            Text = _storyEditorViewModel.SpeakerText ?? string.Empty
+            PlaceholderText = "输入以搜索或新建名称",
+            // 打开时留空：这里先是搜索框，不是"当前值编辑器"。
+            Text = string.Empty
         };
 
         var list = new ListView
@@ -190,14 +190,6 @@ public sealed partial class MainWindow
             IsItemClickEnabled = true,
             ItemsSource = _storySpeakerNameSuggestions,
             ItemTemplate = Application.Current.Resources["StorySpeakerSuggestionTemplate"] as DataTemplate
-        };
-
-        var hint = new TextBlock
-        {
-            Text = "点一下角色直接使用；要写自定义名字就在上面输入，再点「应用」。",
-            FontSize = 12,
-            TextWrapping = TextWrapping.Wrap,
-            Foreground = Application.Current.Resources["TextFillColorSecondaryBrush"] as Brush
         };
 
         void ApplyFilter()
@@ -245,9 +237,13 @@ public sealed partial class MainWindow
             }),
             handledEventsToo: true);
 
-        var content = new StackPanel { Spacing = 10 };
+        var content = new StackPanel
+        {
+            Spacing = 10,
+            // 说明文字删掉后仍留个上限：以后谁再往这里塞长句，也不会把弹窗撑宽。
+            MaxWidth = 420
+        };
         content.Children.Add(input);
-        content.Children.Add(hint);
         content.Children.Add(list);
 
         var result = await ToolboxDialog.ShowWithResultAsync(
