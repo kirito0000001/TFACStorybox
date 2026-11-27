@@ -5,6 +5,13 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:GalExcleTools.Controls">
 
+    <UserControl.KeyboardAccelerators>
+        <KeyboardAccelerator
+            Key="Z"
+            Modifiers="Control"
+            Invoked="UndoAccelerator_Invoked" />
+    </UserControl.KeyboardAccelerators>
+
     <Grid ColumnSpacing="14">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
@@ -154,17 +161,35 @@
                 </Border>
             </ScrollViewer>
 
-            <StackPanel Grid.Row="1" Spacing="8">
-                <controls:ComponentTextButton
-                    Text="应用当前图片"
-                    Click="ApplyCurrentButton_Click" />
-                <controls:ComponentTextButton
-                    Text="应用整个角色"
-                    Click="ApplyAllButton_Click" />
-                <controls:ComponentTextButton
-                    Text="取消"
-                    Click="CancelButton_Click" />
-            </StackPanel>
+            <Border
+                Grid.Row="1"
+                Style="{StaticResource PanelBorderStyle}"
+                Padding="12">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
+                    <controls:SettingRowButton
+                        x:Name="SaveCheckpointRow"
+                        Label="保存标签坐标"
+                        Value="未保存"
+                        ToolTipService.ToolTip="保存当前缩放和位置；保存后按 Ctrl+Z 可恢复。"
+                        Click="SaveCheckpointRow_Click" />
+                    <controls:SettingRowButton
+                        x:Name="ApplyCurrentRow"
+                        Label="应用当前图片"
+                        Value="输出 5282 × 4500"
+                        Click="ApplyCurrentButton_Click" />
+                    <controls:SettingRowButton
+                        x:Name="ApplyAllRow"
+                        Label="应用整个角色"
+                        Value="同角色全部图层"
+                        Click="ApplyAllButton_Click" />
+                    <controls:SettingRowButton
+                        x:Name="CancelRow"
+                        Label="取消"
+                        Value="返回查看器"
+                        Click="CancelButton_Click" />
+                </StackPanel>
+            </Border>
         </Grid>
     </Grid>
 </UserControl>

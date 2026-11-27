@@ -38,6 +38,7 @@ public sealed partial class PortraitNormalizePage : UserControl
     private bool _updatingZoom;
     private CameraMode _cameraMode = CameraMode.Full;
     private PortraitCanvasGuidePreset _selectedPreset = PortraitCanvasGuidePresets.Default;
+    private PortraitNormalizeTransform? _savedTransform;
     private Windows.Foundation.Point _dragStart;
     private double _dragOffsetX;
     private double _dragOffsetY;
@@ -73,6 +74,8 @@ public sealed partial class PortraitNormalizePage : UserControl
 
     public event EventHandler? ApplyAllRequested;
 
+    public event EventHandler? SaveCheckpointRequested;
+
     public event EventHandler? CancelRequested;
 
     internal string ImagePath { get; private set; } = string.Empty;
@@ -85,7 +88,9 @@ public sealed partial class PortraitNormalizePage : UserControl
         int sourceHeight,
         CharacterLayerKind layerKind,
         CharacterPortraitCanvasProfile? profile,
-        IReadOnlyList<PortraitReferenceOption> referenceOptions)
+        IReadOnlyList<PortraitReferenceOption> referenceOptions,
+        bool hasCheckpoint,
+        DateTime? checkpointSavedAt)
     {
         ImagePath = imagePath;
         LayerKind = layerKind;
@@ -110,6 +115,23 @@ public sealed partial class PortraitNormalizePage : UserControl
         ApplyTransform();
         DrawGuides();
         SetCameraMode(CameraMode.Full);
+        _savedTransform = hasCheckpoint
+            ? new PortraitNormalizeTransform(_zoom, _offsetX, _offsetY, _selectedPreset.Id)
+            : null;
+        SetCheckpointStatus(checkpointSavedAt);
+    }
+
+    internal void MarkCheckpointSaved(DateTime savedAt)
+    {
+        _savedTransform = ReadTransform();
+        SetCheckpointStatus(savedAt);
+    }
+
+    private void SetCheckpointStatus(DateTime? savedAt)
+    {
+        SaveCheckpointRow.Value = savedAt is { } time
+            ? $"已保存 {time:MM-dd HH:mm}"
+            : "未保存";
     }
 
     internal PortraitNormalizeTransform ReadTransform()
@@ -452,6 +474,27 @@ public sealed partial class PortraitNormalizePage : UserControl
         PreviewImage.ReleasePointerCapture(e.Pointer);
         _dragging = false;
         e.Handled = true;
+    }
+
+    private void SaveCheckpointRow_Click(object sender, RoutedEventArgs e)
+    {
+        SaveCheckpointRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void UndoAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (_savedTransform is not { } saved)
+        {
+            return;
+        }
+
+        _zoom = saved.Scale;
+        _offsetX = saved.OffsetX;
+        _offsetY = saved.OffsetY;
+        SetSelectedPreset(PortraitCanvasGuidePresets.Find(saved.ReferencePreset));
+        ApplyTransform();
+        DrawGuides();
+        args.Handled = true;
     }
 
     private void ApplyCurrentButton_Click(object sender, RoutedEventArgs e)

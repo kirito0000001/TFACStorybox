@@ -2151,6 +2151,7 @@
                     <controls:PortraitNormalizePage
                         x:Name="PortraitNormalizePage"
                         Visibility="Collapsed"
+                        SaveCheckpointRequested="PortraitNormalizePage_SaveCheckpointRequested"
                         ApplyCurrentRequested="PortraitNormalizePage_ApplyCurrentRequested"
                         ApplyAllRequested="PortraitNormalizePage_ApplyAllRequested"
                         CancelRequested="PortraitNormalizePage_CancelRequested" />

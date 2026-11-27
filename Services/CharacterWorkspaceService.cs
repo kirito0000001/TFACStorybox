@@ -200,15 +200,78 @@ internal sealed class CharacterWorkspaceService
 
     public void SavePortraitCanvasProfile(CharacterInfo character, CharacterPortraitCanvasProfile profile)
     {
-        var metaPath = Path.Combine(character.Path, CharacterMetaFileName);
-        var meta = ReadCharacterMeta(character.Path) ?? new CharacterMeta
+        var meta = ReadOrCreateCharacterMeta(character);
+        meta.PortraitCanvas = profile;
+        WriteCharacterMetaFile(character.Path, meta);
+    }
+
+    public CharacterPortraitCheckpoint? GetPortraitCheckpoint(CharacterInfo character, string imagePath)
+    {
+        var meta = ReadCharacterMeta(character.Path);
+        var key = GetPortraitCheckpointKey(character, imagePath);
+        return meta?.PortraitCheckpoints is { } checkpoints &&
+            checkpoints.TryGetValue(key, out var checkpoint)
+                ? checkpoint
+                : null;
+    }
+
+    public void SavePortraitCheckpoint(
+        CharacterInfo character,
+        string imagePath,
+        CharacterPortraitCheckpoint checkpoint)
+    {
+        var meta = ReadOrCreateCharacterMeta(character);
+        meta.PortraitCheckpoints ??= new Dictionary<string, CharacterPortraitCheckpoint>(StringComparer.OrdinalIgnoreCase);
+        meta.PortraitCheckpoints[GetPortraitCheckpointKey(character, imagePath)] = checkpoint;
+        WriteCharacterMetaFile(character.Path, meta);
+    }
+
+    public void ClearPortraitCheckpoints(CharacterInfo character, IReadOnlyList<string> imagePaths)
+    {
+        if (imagePaths.Count == 0)
+        {
+            return;
+        }
+
+        var meta = ReadCharacterMeta(character.Path);
+        if (meta?.PortraitCheckpoints is not { } checkpoints)
+        {
+            return;
+        }
+
+        var removed = false;
+        foreach (var imagePath in imagePaths)
+        {
+            removed |= checkpoints.Remove(GetPortraitCheckpointKey(character, imagePath));
+        }
+
+        if (removed)
+        {
+            WriteCharacterMetaFile(character.Path, meta);
+        }
+    }
+
+    private CharacterMeta ReadOrCreateCharacterMeta(CharacterInfo character)
+    {
+        return ReadCharacterMeta(character.Path) ?? new CharacterMeta
         {
             Name = character.Name,
             Code = character.Code,
             ColorHex = character.ColorHex
         };
-        meta.PortraitCanvas = profile;
-        File.WriteAllText(metaPath, JsonSerializer.Serialize(meta, _jsonOptions));
+    }
+
+    private static string GetPortraitCheckpointKey(CharacterInfo character, string imagePath)
+    {
+        var relativePath = Path.GetRelativePath(character.Path, imagePath);
+        return relativePath.Replace('\\', '/');
+    }
+
+    private void WriteCharacterMetaFile(string characterPath, CharacterMeta meta)
+    {
+        File.WriteAllText(
+            Path.Combine(characterPath, CharacterMetaFileName),
+            JsonSerializer.Serialize(meta, _jsonOptions));
         InvalidateCharacterCache();
     }
 
@@ -232,14 +295,15 @@ internal sealed class CharacterWorkspaceService
 
     private void WriteCharacterMeta(string characterPath, CharacterEditorInput input)
     {
-        // 改名/改色不能把已经保存的画布变换冲掉。
-        var existingProfile = ReadCharacterMeta(characterPath)?.PortraitCanvas;
+        // 改名/改色不能把已经保存的画布变换和检查点冲掉。
+        var existingMeta = ReadCharacterMeta(characterPath);
         var meta = new CharacterMeta
         {
             Name = input.Name,
             Code = input.Code,
             ColorHex = input.ColorHex,
-            PortraitCanvas = existingProfile
+            PortraitCanvas = existingMeta?.PortraitCanvas,
+            PortraitCheckpoints = existingMeta?.PortraitCheckpoints
         };
         File.WriteAllText(Path.Combine(characterPath, CharacterMetaFileName), JsonSerializer.Serialize(meta, _jsonOptions));
         // 名字 / 代号 / 颜色写过了 —— 目录 mtime 这一条兜不住（改的是文件不是目录），

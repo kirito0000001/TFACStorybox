@@ -234,6 +234,12 @@ internal sealed class CharacterMeta
     /// 没有写过时代表还没规整过。
     /// </summary>
     public CharacterPortraitCanvasProfile? PortraitCanvas { get; set; }
+
+    /// <summary>
+    /// 规整编辑器里按「保存标签坐标」留下的检查点，按图层相对路径存。
+    /// 和应用后的 PortraitCanvas 分开，避免把未应用的调整当成正式变换。
+    /// </summary>
+    public Dictionary<string, CharacterPortraitCheckpoint>? PortraitCheckpoints { get; set; }
 }
 
 internal sealed class CharacterPortraitCanvasProfile
@@ -246,6 +252,19 @@ internal sealed class CharacterPortraitCanvasProfile
     public double OffsetY { get; set; }
 
     public string ReferencePreset { get; set; } = PortraitCanvasGuidePresets.Default.Id;
+}
+
+internal sealed class CharacterPortraitCheckpoint
+{
+    public double Scale { get; set; } = 1;
+
+    public double OffsetX { get; set; }
+
+    public double OffsetY { get; set; }
+
+    public string ReferencePreset { get; set; } = PortraitCanvasGuidePresets.Default.Id;
+
+    public DateTime SavedAt { get; set; }
 }
 
 internal sealed class AssetLibraryMeta

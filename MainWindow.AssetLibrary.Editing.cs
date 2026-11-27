@@ -666,6 +666,11 @@ namespace GalExcleTools
                     TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
                 }
 
+                if (_currentCharacter is not null)
+                {
+                    _characterWorkspaceService.ClearPortraitCheckpoints(_currentCharacter, [layerPath]);
+                }
+
                 SetSelectedCharacterLayer(layerKind, layerPath);
                 ReloadCharacterDetailLayersPreservingScroll(restoreHorizontalOffset, restoreVerticalOffset);
                 await UpdateCharacterLayerPreviewAsync();

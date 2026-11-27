@@ -396,6 +396,7 @@ public sealed partial class MainWindow
             // 小预览先摘掉：否则重编号后旧 key 可能和新 key 撞上，预览会串到别的图层。
             _characterLayerAssetService.RemovePortraitPreview(character, Path.GetFileName(layerPath));
             DeleteCharacterLayerOriginal(layerKind, layerPath);
+            _characterWorkspaceService.ClearPortraitCheckpoints(character, [layerPath]);
             _characterLayerAssetService.RenameEntriesAndScopeMeta(
                 entries,
                 layerKind,
@@ -550,6 +551,7 @@ public sealed partial class MainWindow
         }
 
         DeleteCharacterLayerOriginal(layerKind, layerPath);
+        _characterWorkspaceService.ClearPortraitCheckpoints(character, [layerPath]);
         TouchAssetLibraryLastEditedAt(library);
         ReloadCharacterDetailLayersPreservingScroll();
         RefreshCharacterLayerBrowseIfActive(layerKind);

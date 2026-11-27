@@ -91,12 +91,24 @@ public sealed partial class MainWindow
         }
 
         var character = _currentCharacter;
+        var checkpoint = _characterWorkspaceService.GetPortraitCheckpoint(character, imagePath);
         var profile = _characterWorkspaceService.GetPortraitCanvasProfile(character);
-        // 已经 5282×4500 的文件视为“已规整过”；再打开用恒等变换，避免重复套缩放/偏移。
-        if (profile is not null &&
+        if (checkpoint is not null)
+        {
+            // 上次未应用的调整优先恢复，程序意外关闭也能接上。
+            profile = new CharacterPortraitCanvasProfile
+            {
+                Scale = checkpoint.Scale,
+                OffsetX = checkpoint.OffsetX,
+                OffsetY = checkpoint.OffsetY,
+                ReferencePreset = checkpoint.ReferencePreset
+            };
+        }
+        else if (profile is not null &&
             size.Value.Width == PortraitCanvasSpec.Width &&
             size.Value.Height == PortraitCanvasSpec.Height)
         {
+            // 已经 5282×4500 的文件视为“已规整过”；再打开用恒等变换，避免重复套缩放/偏移。
             profile = new CharacterPortraitCanvasProfile
             {
                 Scale = 1,
@@ -115,7 +127,9 @@ public sealed partial class MainWindow
             size.Value.Height,
             layerKind,
             profile,
-            CollectPortraitReferenceOptions(character, imagePath));
+            CollectPortraitReferenceOptions(character, imagePath),
+            checkpoint is not null,
+            checkpoint?.SavedAt);
 
         CollapseAssetDetailLayers();
         AssetBrowserHost?.SetCardsVisible(false);
@@ -135,6 +149,39 @@ public sealed partial class MainWindow
         }
 
         AppendLog(LogKind.User, $"打开立绘规整：{Path.GetFileName(imagePath)}");
+    }
+
+    private void PortraitNormalizePage_SaveCheckpointRequested(object? sender, EventArgs e)
+    {
+        if (_portraitNormalizeCharacter is not { } character || _portraitNormalizePath is not { } imagePath)
+        {
+            return;
+        }
+
+        try
+        {
+            var transform = PortraitNormalizePage.ReadTransform();
+            var savedAt = DateTime.Now;
+            _characterWorkspaceService.SavePortraitCheckpoint(character, imagePath, new CharacterPortraitCheckpoint
+            {
+                Scale = transform.Scale,
+                OffsetX = transform.OffsetX,
+                OffsetY = transform.OffsetY,
+                ReferencePreset = transform.ReferencePreset,
+                SavedAt = savedAt
+            });
+            PortraitNormalizePage.MarkCheckpointSaved(savedAt);
+            ShowFloatingTip(InfoBarSeverity.Success, "标签坐标已保存", "按 Ctrl+Z 可回到保存时的位置和缩放。");
+        }
+        catch (Exception error)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Error,
+                "保存标签坐标失败",
+                "错误详情已复制到剪贴板，并写入 Log。",
+                error,
+                $"保存立绘标签坐标失败：{Path.GetFileName(imagePath)}");
+        }
     }
 
     private async void PortraitNormalizePage_CancelRequested(object? sender, EventArgs e)
@@ -228,6 +275,9 @@ public sealed partial class MainWindow
                     $"{completed} / {targets.Count}");
             }
 
+            _characterWorkspaceService.ClearPortraitCheckpoints(
+                character,
+                targets.Select(target => target.Path).ToList());
             _characterWorkspaceService.SavePortraitCanvasProfile(character, new CharacterPortraitCanvasProfile
             {
                 Scale = transform.Scale,

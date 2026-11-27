@@ -112,7 +112,7 @@ if ($normalizeService -notmatch '5282' -or
     $normalizeDialogXaml -notmatch 'x:Name="ViewRangeRow"' -or
     $normalizeDialogXaml -notmatch 'x:Name="ReferenceOpacitySlider"' -or
     $normalizeDialogXaml -notmatch 'StepFrequency="0.0005"' -or
-    $normalizeDialogXaml -notmatch 'ComponentTextButton' -or
+    $normalizeDialogXaml -notmatch 'x:Name="SaveCheckpointRow"' -or
     $normalizeDialogXaml -notmatch '应用整个角色' -or
     $normalizeDialog -notmatch 'PointerMoved' -or
     $normalizeDialog -notmatch 'PointerWheelChanged' -or
@@ -121,6 +121,8 @@ if ($normalizeService -notmatch '5282' -or
     $normalizeDialog -notmatch 'StepZoom\(-0\.0005\)' -or
     $normalizeDialog -notmatch 'SetReferenceOptions' -or
     $normalizeDialog -notmatch 'ReferenceOpacitySlider_ValueChanged' -or
+    $normalizeDialog -notmatch 'UndoAccelerator_Invoked' -or
+    $normalizeDialog -notmatch 'SaveCheckpointRequested' -or
     $normalizeDialog -notmatch '头部' -or
     $normalizeDialog -notmatch '脚部（最小/最大）' -or
     $normalize -notmatch 'ShowPortraitNormalizePageAsync' -or
@@ -128,6 +130,8 @@ if ($normalizeService -notmatch '5282' -or
     $normalize -notmatch 'SavePortraitCanvasProfile' -or
     $normalize -notmatch 'CollectPortraitNormalizeTargets' -or
     $characterService -notmatch 'GetPortraitCanvasProfile' -or
+    $characterService -notmatch 'SavePortraitCheckpoint' -or
+    $characterService -notmatch 'ClearPortraitCheckpoints' -or
     $xaml -notmatch 'x:Name="BackgroundImageViewerNormalizeButton"') {
     Add-Issue 'Portrait normalization must provide 5282×4500 editor, head-count regions, wheel/reset, stepper, component buttons and profile persistence.'
 }
