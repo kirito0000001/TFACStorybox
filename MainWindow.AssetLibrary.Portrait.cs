@@ -554,6 +554,7 @@ public sealed partial class MainWindow
         ReloadCharacterDetailLayersPreservingScroll();
         RefreshCharacterLayerBrowseIfActive(layerKind);
         UpdateCharacterLayerRestoreButton();
+        _ = UpdatePortraitNormalizeButtonAsync();
         ResetBackgroundReferencesUi(IsCharacterLayerAssetEditable(layerKind));
         if (_viewingCharacterLayer is { } viewingLayer &&
             viewingLayer.Kind == layerKind &&

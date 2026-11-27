@@ -671,6 +671,7 @@ namespace GalExcleTools
                 await UpdateCharacterLayerPreviewAsync();
                 RefreshCharacterLayerBrowseIfActive(layerKind);
                 UpdateCharacterLayerRestoreButton();
+                _ = UpdatePortraitNormalizeButtonAsync();
                 ResetBackgroundReferencesUi(IsCharacterLayerAssetEditable(layerKind));
                 RequestDelayedRefresh();
 

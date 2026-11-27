@@ -178,35 +178,68 @@ internal sealed class CharacterWorkspaceService
 
     public CharacterInfo ReadCharacterInfo(string characterPath)
     {
+        var meta = ReadCharacterMeta(characterPath);
         var metaPath = Path.Combine(characterPath, CharacterMetaFileName);
-        if (File.Exists(metaPath))
+        if (meta is not null && File.Exists(metaPath))
         {
-            try
-            {
-                var meta = JsonSerializer.Deserialize<CharacterMeta>(File.ReadAllText(metaPath));
-                return new CharacterInfo(
-                    string.IsNullOrWhiteSpace(meta?.Name) ? Path.GetFileName(characterPath) : meta.Name!,
-                    string.IsNullOrWhiteSpace(meta?.Code) ? Path.GetFileName(characterPath) : meta.Code!,
-                    ColorUtility.NormalizeLegacyCharacterColor(meta?.ColorHex),
-                    characterPath);
-            }
-            catch
-            {
-                // Fall through to folder-derived defaults.
-            }
+            return new CharacterInfo(
+                string.IsNullOrWhiteSpace(meta.Name) ? Path.GetFileName(characterPath) : meta.Name!,
+                string.IsNullOrWhiteSpace(meta.Code) ? Path.GetFileName(characterPath) : meta.Code!,
+                ColorUtility.NormalizeLegacyCharacterColor(meta.ColorHex),
+                characterPath);
         }
 
         var fallbackCode = Path.GetFileName(characterPath);
         return new CharacterInfo(fallbackCode, fallbackCode, ColorUtility.DefaultCharacterColorHex, characterPath);
     }
 
+    public CharacterPortraitCanvasProfile? GetPortraitCanvasProfile(CharacterInfo character)
+    {
+        return ReadCharacterMeta(character.Path)?.PortraitCanvas;
+    }
+
+    public void SavePortraitCanvasProfile(CharacterInfo character, CharacterPortraitCanvasProfile profile)
+    {
+        var metaPath = Path.Combine(character.Path, CharacterMetaFileName);
+        var meta = ReadCharacterMeta(character.Path) ?? new CharacterMeta
+        {
+            Name = character.Name,
+            Code = character.Code,
+            ColorHex = character.ColorHex
+        };
+        meta.PortraitCanvas = profile;
+        File.WriteAllText(metaPath, JsonSerializer.Serialize(meta, _jsonOptions));
+        InvalidateCharacterCache();
+    }
+
+    private CharacterMeta? ReadCharacterMeta(string characterPath)
+    {
+        var metaPath = Path.Combine(characterPath, CharacterMetaFileName);
+        if (!File.Exists(metaPath))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<CharacterMeta>(File.ReadAllText(metaPath));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private void WriteCharacterMeta(string characterPath, CharacterEditorInput input)
     {
+        // 改名/改色不能把已经保存的画布变换冲掉。
+        var existingProfile = ReadCharacterMeta(characterPath)?.PortraitCanvas;
         var meta = new CharacterMeta
         {
             Name = input.Name,
             Code = input.Code,
-            ColorHex = input.ColorHex
+            ColorHex = input.ColorHex,
+            PortraitCanvas = existingProfile
         };
         File.WriteAllText(Path.Combine(characterPath, CharacterMetaFileName), JsonSerializer.Serialize(meta, _jsonOptions));
         // 名字 / 代号 / 颜色写过了 —— 目录 mtime 这一条兜不住（改的是文件不是目录），

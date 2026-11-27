@@ -57,6 +57,11 @@ namespace GalExcleTools
                 BackgroundImageViewerRestoreButton.Visibility = Visibility.Collapsed;
             }
 
+            if (BackgroundImageViewerNormalizeButton is not null)
+            {
+                BackgroundImageViewerNormalizeButton.Visibility = Visibility.Collapsed;
+            }
+
             BackgroundImageViewerTabTitleText.Text = Path.GetFileNameWithoutExtension(imagePath);
             BackgroundImageViewerTagCard.Visibility = Visibility.Visible;
             RefreshAssetTagStrip(BackgroundImageViewerTagStrip, imagePath);
@@ -119,6 +124,7 @@ namespace GalExcleTools
             UpdateCharacterLayerViewerTitle(layerKind, layerPath);
             SetBackgroundImageViewerEditingEnabled(true);
             UpdateCharacterLayerRestoreButton();
+            _ = UpdatePortraitNormalizeButtonAsync();
             ResetBackgroundImageViewerTransform();
             ClearBackgroundImageViewerLayerImages();
             _ = ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, layerPath);
@@ -164,6 +170,11 @@ namespace GalExcleTools
             if (BackgroundImageViewerRestoreButton is not null)
             {
                 BackgroundImageViewerRestoreButton.Visibility = Visibility.Collapsed;
+            }
+
+            if (BackgroundImageViewerNormalizeButton is not null)
+            {
+                BackgroundImageViewerNormalizeButton.Visibility = Visibility.Collapsed;
             }
 
             BackgroundImageViewerTabTitleText.Text = $"{_currentCharacter.Name} / 分层预览";

@@ -2048,6 +2048,13 @@
                                                 Click="BackgroundImageViewerReplaceButton_Click"
                                                 ToolTipService.ToolTip="用新图覆盖当前素材，文件名与编号不变。" />
                                             <controls:SettingRowButton
+                                                x:Name="BackgroundImageViewerNormalizeButton"
+                                                Label="规整图片"
+                                                Value="检查中…"
+                                                Visibility="Collapsed"
+                                                Click="BackgroundImageViewerNormalizeButton_Click"
+                                                ToolTipService.ToolTip="按 5282×4500 画布重新输出，可拖动和缩放定位。" />
+                                            <controls:SettingRowButton
                                                 x:Name="BackgroundImageViewerRestoreButton"
                                                 Label="还原初始文件"
                                                 Value="无初始文件"

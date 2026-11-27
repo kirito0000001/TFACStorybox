@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using GalExcleTools.Services;
 
 namespace GalExcleTools;
 
@@ -227,6 +228,24 @@ internal sealed class CharacterMeta
     public string? Code { get; set; }
 
     public string? ColorHex { get; set; }
+
+    /// <summary>
+    /// 立绘统一画布变换。服装、表情、装饰共用这一组参数；
+    /// 没有写过时代表还没规整过。
+    /// </summary>
+    public CharacterPortraitCanvasProfile? PortraitCanvas { get; set; }
+}
+
+internal sealed class CharacterPortraitCanvasProfile
+{
+    /// <summary>在“源图先按宽度贴到 5282”的基础上的额外缩放。</summary>
+    public double Scale { get; set; } = 1;
+
+    public double OffsetX { get; set; }
+
+    public double OffsetY { get; set; }
+
+    public string ReferencePreset { get; set; } = PortraitCanvasGuidePresets.Default.Id;
 }
 
 internal sealed class AssetLibraryMeta

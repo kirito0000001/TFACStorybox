@@ -26,6 +26,10 @@ $utilities = Read-Source 'MainWindow.AssetLibrary.Utilities.cs'
 $sync = Read-Source 'Services\StoryAssetIndexSyncService.cs'
 $editor = Read-Source 'Views\EditorDialogContentFactory.cs'
 $settingRow = Read-Source 'Controls\SettingRowButton.cs'
+$normalize = Read-Source 'MainWindow.AssetLibrary.Normalize.cs'
+$normalizeDialog = Read-Source 'Views\PortraitNormalizeDialogContent.cs'
+$normalizeService = Read-Source 'Services\PortraitCanvasNormalizationService.cs'
+$characterService = Read-Source 'Services\CharacterWorkspaceService.cs'
 $xaml = Read-Source 'MainWindow.xaml'
 
 if ($portrait -notmatch 'ApplyCharacterLayerOrderAsync' -or
@@ -88,6 +92,17 @@ if ($settingRow -notmatch 'ValueSwatch' -or
 if ($detail -match 'CharacterDetailInfoBar' -or
     $xaml -match 'x:Name="CharacterDetailInfoBar"') {
     Add-Issue 'Character detail must use component tips instead of the old status InfoBar.'
+}
+if ($normalizeService -notmatch '5282' -or
+    $normalizeService -notmatch '4500' -or
+    $normalizeService -notmatch 'PortraitCanvasGuidePresets' -or
+    $normalizeDialog -notmatch 'Slider' -or
+    $normalizeDialog -notmatch 'PointerMoved' -or
+    $normalize -notmatch 'SavePortraitCanvasProfile' -or
+    $normalize -notmatch 'CollectPortraitNormalizeTargets' -or
+    $characterService -notmatch 'GetPortraitCanvasProfile' -or
+    $xaml -notmatch 'x:Name="BackgroundImageViewerNormalizeButton"') {
+    Add-Issue 'Portrait normalization must provide 5282×4500 editor, guides, slider, all-layer output and profile persistence.'
 }
 if ($viewers -notmatch 'AssetLibraryLayerKind\.CharacterLayerDetail' -or
     $viewers -notmatch 'closingViewerLayer' -or
