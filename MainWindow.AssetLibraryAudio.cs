@@ -113,10 +113,9 @@ namespace GalExcleTools
 
             AttachBgmMediaHandlers();
 
-            var folderPath = GetAudioFolderPath(_currentAssetLibrary, kind);
             AssetBrowserHost?.SetCardsVisible(false);
-            // 路径栏指向**目录**：点「在资源管理器打开」时才有东西可开（原来给的是文件路径）。
-            SetAssetLibraryPath(folderPath);
+            // 路径栏定位到文件；「在资源管理器打开」会 /select 这一条。
+            SetAssetLibraryPath(path);
             SetAssetLibraryUpEnabled(true);
             // 上一曲/下一曲只替换栈顶：连点之后「上一层」直接回列表，而不是一首首退。
             PushAssetLayerEntry(new AssetLibraryLayerEntry(
@@ -126,6 +125,7 @@ namespace GalExcleTools
                 replaceSameKind: true);
 
             BgmDetailPage.Visibility = Visibility.Visible;
+            UpdateAssetLibraryImportAvailability();
             if (!_suppressAssetLayerPush)
             {
                 PlayLayerSlide(BgmDetailPage, forward: true);

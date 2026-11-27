@@ -55,6 +55,7 @@ public sealed partial class PathBar : UserControl
         if (PathText is not null)
         {
             PathText.Text = path ?? string.Empty;
+            ToolTipService.SetToolTip(PathText, path ?? string.Empty);
         }
     }
 

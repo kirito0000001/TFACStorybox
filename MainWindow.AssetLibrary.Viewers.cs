@@ -68,7 +68,7 @@ namespace GalExcleTools
 
             // 不换页：查看器和角色详情同一种「层」，盖在卡片区上，顶部路径栏与设置始终在。
             ShowBackgroundImageViewerLayer();
-            SetAssetLibraryPath(Path.GetDirectoryName(imagePath) ?? _currentAssetLibraryPath);
+            SetAssetLibraryPath(imagePath);
             SetAssetLibraryUpEnabled(true);
 
             // 入返回栈：关闭时弹栈回背景图/道具图片网格，并记住是哪一张（用来滚回可见位置）。
@@ -100,6 +100,7 @@ namespace GalExcleTools
             CharacterDetailPage.Visibility = Visibility.Collapsed;
             BgmDetailPage.Visibility = Visibility.Collapsed;
             BackgroundImageViewerPage.Visibility = Visibility.Visible;
+            UpdateAssetLibraryImportAvailability();
         }
 
         private void ShowCharacterLayerViewerPage(string layerPath, CharacterLayerKind layerKind)
@@ -124,6 +125,8 @@ namespace GalExcleTools
             _ = UpdateCharacterLayerPreviewAsync();
 
             ShowBackgroundImageViewerLayer();
+            SetAssetLibraryPath(layerPath);
+            SetAssetLibraryUpEnabled(true);
             UpdateBackgroundImageViewerNavigation();
             BackgroundImageViewerInfoPanel.Visibility = Visibility.Visible;
             BackgroundImageViewerReferencesCard.Visibility = Visibility.Collapsed;
@@ -162,6 +165,8 @@ namespace GalExcleTools
             await LoadCharacterCompositeViewerImagesAsync();
 
             ShowBackgroundImageViewerLayer();
+            SetAssetLibraryPath(_currentCharacter.Path);
+            SetAssetLibraryUpEnabled(true);
             UpdateBackgroundImageViewerNavigation();
             // 合成预览不是"一个文件"，右栏没有可显示的信息与引用。
             BackgroundImageViewerInfoPanel.Visibility = Visibility.Collapsed;
@@ -282,9 +287,14 @@ namespace GalExcleTools
             // 让还在路上的详情/引用请求作废，别把结果写回已经关掉的界面。
             _backgroundImageViewerInfoRequest++;
             _backgroundImageViewerReferencesRequest++;
-            var shouldReturnToCharacterDetail =
-                (_viewingCharacterLayer is not null || _isViewingCharacterComposite) && _currentCharacter is not null;
-            var lastImagePath = _viewingBackgroundImagePath;
+            var closingLayer = _viewingCharacterLayer;
+            var closingComposite = _isViewingCharacterComposite;
+            var lastImagePath = _viewingBackgroundImagePath ?? closingLayer?.Path;
+            var returnToLayerBrowse =
+                closingLayer is not null &&
+                _currentCharacter is not null &&
+                _currentAssetLayerStackTop is { Kind: AssetLibraryLayerKind.LayerBrowse, LayerKind: { } browseKind } &&
+                browseKind == closingLayer.Kind;
             _viewingBackgroundImagePath = null;
             _viewingCharacterLayer = null;
             _isViewingCharacterComposite = false;
@@ -293,10 +303,25 @@ namespace GalExcleTools
             ResetBackgroundImageViewerTransform();
             BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
 
-            if (shouldReturnToCharacterDetail)
+            if (closingLayer is not null && returnToLayerBrowse)
             {
-                // 立绘的单层/合成查看：回角色详情（这一层不进返回栈）。
+                // 从图层网格点进来的单图查看：关闭回图层网格，不能跳回角色详情。
+                CharacterDetailPage.Visibility = Visibility.Collapsed;
+                ShowCharacterLayerBrowse(closingLayer.Kind, pushLayer: false);
+                UpdateAssetLibraryImportAvailability();
+                if (!string.IsNullOrWhiteSpace(lastImagePath))
+                {
+                    ScrollAssetBrowserCardIntoView(lastImagePath);
+                }
+
+                return;
+            }
+
+            if ((closingLayer is not null || closingComposite) && _currentCharacter is not null)
+            {
+                // 从角色详情（旧隐藏网格/合成图）打开：回角色详情。
                 CharacterDetailPage.Visibility = Visibility.Visible;
+                SetAssetLibraryPath(_currentCharacter.Path);
                 UpdateAssetLibraryImportAvailability();
                 CharacterPreviewSurface.Focus(FocusState.Programmatic);
                 return;

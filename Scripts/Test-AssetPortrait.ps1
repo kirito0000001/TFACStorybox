@@ -20,6 +20,7 @@ function Read-Source([string]$relativePath) {
 $portrait = Read-Source 'MainWindow.AssetLibrary.Portrait.cs'
 $detail = Read-Source 'MainWindow.AssetLibrary.CharacterDetail.cs'
 $browser = Read-Source 'MainWindow.AssetLibrary.Browser.cs'
+$viewers = Read-Source 'MainWindow.AssetLibrary.Viewers.cs'
 $references = Read-Source 'MainWindow.AssetLibrary.References.cs'
 $utilities = Read-Source 'MainWindow.AssetLibrary.Utilities.cs'
 $sync = Read-Source 'Services\StoryAssetIndexSyncService.cs'
@@ -87,6 +88,12 @@ if ($settingRow -notmatch 'ValueSwatch' -or
 if ($detail -match 'CharacterDetailInfoBar' -or
     $xaml -match 'x:Name="CharacterDetailInfoBar"') {
     Add-Issue 'Character detail must use component tips instead of the old status InfoBar.'
+}
+if ($viewers -notmatch 'returnToLayerBrowse' -or
+    $viewers -notmatch 'ShowCharacterLayerBrowse\(closingLayer\.Kind, pushLayer: false\)' -or
+    $viewers -notmatch 'SetAssetLibraryPath\(layerPath\)' -or
+    $browser -notmatch '/select') {
+    Add-Issue 'Layer viewer must return to the layer grid and path bar must point at the file.'
 }
 
 if ($issues.Count -gt 0) {

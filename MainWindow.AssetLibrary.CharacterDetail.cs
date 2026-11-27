@@ -148,9 +148,6 @@ namespace GalExcleTools
             return input;
         }
 
-        /// <summary>打开详情前的分类目录，收起时用它还原路径栏。</summary>
-        private string _characterDetailReturnPath = string.Empty;
-
         private void ShowCharacterDetailPage(CharacterInfo character, bool replaceCurrentLayer = false)
         {
             _currentCharacter = character;
@@ -160,11 +157,10 @@ namespace GalExcleTools
 
             // 不再切页面：详情作为子面板盖在卡片区上，外层（元数据条 / 路径栏 / 状态栏）不动。
             // 这样从分类 → 立绘 → 角色 一路点下去是连续的，不会像换了个软件。
-            _characterDetailReturnPath = _currentAssetLibrary is null
-                ? string.Empty
-                : GetCharacterFolderPath(_currentAssetLibrary);
             AssetBrowserHost?.SetCardsVisible(false);
-            SetAssetLibraryPath($"{_characterDetailReturnPath}\\{character.Name}（{character.Code}）");
+            // 路径栏指向真实角色目录（不是“名字（代号）”的展示串），
+            // 否则「在资源管理器打开」会指向一个不存在的路径。
+            SetAssetLibraryPath(character.Path);
             // 压栈（回放上一层时不压）。
             PushAssetLayerEntry(new AssetLibraryLayerEntry(
                 AssetLibraryLayerKind.CharacterDetail,

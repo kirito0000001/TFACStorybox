@@ -66,14 +66,14 @@ public sealed partial class MainWindow
             return;
         }
 
-        var folderPath = GetVideoFolderPath(_currentAssetLibrary);
         AssetBrowserHost?.SetCardsVisible(false);
-        SetAssetLibraryPath(folderPath);
+        SetAssetLibraryPath(videoPath);
         SetAssetLibraryUpEnabled(true);
         PushAssetLayerEntry(
             new AssetLibraryLayerEntry(AssetLibraryLayerKind.VideoDetail, VideoPath: videoPath),
             replaceSameKind: true);
         VideoDetailPage.Visibility = Visibility.Visible;
+        UpdateAssetLibraryImportAvailability();
         if (!_suppressAssetLayerPush)
         {
             PlayLayerSlide(VideoDetailPage, forward: true);

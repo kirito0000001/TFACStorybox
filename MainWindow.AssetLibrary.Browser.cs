@@ -749,14 +749,20 @@ public sealed partial class MainWindow
     private void UpdateAssetLibraryImportAvailability()
     {
         // 立绘不按整个分类导入：只有进到某一层（服装/表情/装饰）才露导入。
-        // 图层查看器盖着时也算“不在浏览层”，否则导入按钮会压在看图上。
+        // 任何详情/查看器盖着时都不露导入，避免路径已经指到文件还在导入。
+        var detailOpen =
+            BackgroundImageViewerPage.Visibility == Visibility.Visible ||
+            BgmDetailPage.Visibility == Visibility.Visible ||
+            VideoDetailPage.Visibility == Visibility.Visible ||
+            FunctionDetailPage.Visibility == Visibility.Visible ||
+            CharacterDetailPage.Visibility == Visibility.Visible;
         var layerBrowseKind = _viewingCharacterLayer is null
             ? GetCurrentCharacterLayerBrowseKind()
             : null;
-        var visible = layerBrowseKind is not null ||
-            (!_isAssetCategoryLayerOpen &&
-                _viewingCharacterLayer is null &&
-                IsAssetCategoryImportSupported(_currentAssetCategoryKey));
+        var visible = !detailOpen &&
+            (layerBrowseKind is not null ||
+                (!_isAssetCategoryLayerOpen &&
+                    IsAssetCategoryImportSupported(_currentAssetCategoryKey)));
         AssetLibraryPathBar?.SetImportVisible(visible);
     }
 
@@ -1301,13 +1307,16 @@ public sealed partial class MainWindow
         cardsHost.RightTapped += AssetBrowserCardsHost_RightTapped;
     }
 
-    /// <summary>路径栏文字（页面级 PathBar）。</summary>
-    /// <summary>路径栏当前指向的目录（"在资源管理器打开"用它）。</summary>
+    /// <summary>路径栏当前指向的目录或文件（"在资源管理器打开/定位"用它）。</summary>
     private string _currentAssetLibraryPath = string.Empty;
 
     private void SetAssetLibraryPath(string path)
     {
         AssetLibraryPathBar?.SetPath(path);
+        AssetLibraryPathBar?.SetOpenFolderToolTip(
+            File.Exists(path)
+                ? "在资源管理器中定位文件"
+                : "在资源管理器中打开文件夹");
         _currentAssetLibraryPath = path;
     }
 
@@ -1327,15 +1336,15 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 在资源管理器里打开路径栏当前指向的目录。
-    /// 详情打开时路径指向角色文件夹，所以同一个按钮也顺带能开角色的目录。
+    /// 路径栏指向目录时打开目录；指向文件时在资源管理器里选中这个文件。
     /// </summary>
     private void AssetBrowser_OpenFolderRequested(object? sender, EventArgs e)
     {
         var path = _currentAssetLibraryPath;
-        if (path.Length == 0 || !Directory.Exists(path))
+        var isFile = File.Exists(path);
+        if (path.Length == 0 || (!isFile && !Directory.Exists(path)))
         {
-            ShowFloatingTip(InfoBarSeverity.Warning, "目录不存在", path);
+            ShowFloatingTip(InfoBarSeverity.Warning, "路径不存在", path);
             return;
         }
 
@@ -1344,7 +1353,7 @@ public sealed partial class MainWindow
             Process.Start(new ProcessStartInfo
             {
                 FileName = "explorer.exe",
-                Arguments = $"\"{path}\"",
+                Arguments = isFile ? $"/select,\"{path}\"" : $"\"{path}\"",
                 UseShellExecute = true
             });
         }
