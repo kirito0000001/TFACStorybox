@@ -369,7 +369,10 @@ public sealed partial class MainWindow
             return false;
         }
 
-        if (_currentCharacter is null || !PathsEqual(_currentCharacter.Path, character.Path))
+        if (_currentAssetLibrary is null ||
+            !PathsEqual(_currentAssetLibrary.Path, library.Path) ||
+            _currentCharacter is null ||
+            !PathsEqual(_currentCharacter.Path, character.Path))
         {
             return false;
         }
@@ -494,6 +497,8 @@ public sealed partial class MainWindow
             return false;
         }
 
+        var library = _currentAssetLibrary;
+        var character = _currentCharacter;
         var originalPath = GetCharacterLayerOriginalPath(layerKind, layerPath);
         if (originalPath is null || !File.Exists(originalPath))
         {
@@ -509,7 +514,11 @@ public sealed partial class MainWindow
             $"用初始文件覆盖 {Path.GetFileName(layerPath)} 吗？当前替换后的内容会丢失。",
             "还原",
             "取消"));
-        if (!confirmed)
+        if (!confirmed ||
+            _currentAssetLibrary is null ||
+            !PathsEqual(_currentAssetLibrary.Path, library.Path) ||
+            _currentCharacter is null ||
+            !PathsEqual(_currentCharacter.Path, character.Path))
         {
             return false;
         }
@@ -535,11 +544,11 @@ public sealed partial class MainWindow
             currentCostumeHash is not null &&
             originalCostumeHash is not null)
         {
-            _characterLayerAssetService.MigrateCostumeHash(_currentCharacter, currentCostumeHash, originalCostumeHash);
+            _characterLayerAssetService.MigrateCostumeHash(character, currentCostumeHash, originalCostumeHash);
         }
 
         DeleteCharacterLayerOriginal(layerKind, layerPath);
-        TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
+        TouchAssetLibraryLastEditedAt(library);
         ReloadCharacterDetailLayersPreservingScroll();
         RefreshCharacterLayerBrowseIfActive(layerKind);
         UpdateCharacterLayerRestoreButton();
