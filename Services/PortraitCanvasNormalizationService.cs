@@ -152,7 +152,7 @@ internal sealed class PortraitCanvasNormalizationService
             {
                 var targetOffset = (targetTop + row) * targetStride + targetLeft * 4;
                 var sourceOffset = row * sourceStride;
-                Buffer.BlockCopy(pixels, sourceOffset, canvasPixels, targetOffset, copyWidth * 4);
+                System.Buffer.BlockCopy(pixels, sourceOffset, canvasPixels, targetOffset, copyWidth * 4);
             }
         }
 
