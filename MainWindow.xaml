@@ -1707,26 +1707,8 @@
 
                     <Grid
                         x:Name="CharacterDetailPage"
-                        Visibility="Collapsed"
-                        RowSpacing="14">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-
-                        <!--
-                            顶部路径栏统一成 Controls/PathBar：和素材浏览器同一套（40×40 图标按钮 +
-                            圆角 6 的路径框）。原来这里是 36×36 的返回键 + 一个描边胶囊，
-                            切页面时两套风格并排出现（用户 2026-11-06）。
-                            角色详情没有"上一层"，按钮在代码里隐藏。
-                        -->
-                        <InfoBar
-                            x:Name="CharacterDetailInfoBar"
-                            IsOpen="False"
-                            IsClosable="True" />
-
-                        <Grid Grid.Row="1" ColumnSpacing="14">
+                        Visibility="Collapsed">
+                        <Grid ColumnSpacing="14">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="420" />

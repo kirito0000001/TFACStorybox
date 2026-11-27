@@ -119,6 +119,17 @@ public sealed class SettingRowButton : Button
         VerticalAlignment = VerticalAlignment.Center
     };
 
+    private readonly Border _valueSwatch = new()
+    {
+        Width = 48,
+        Height = 22,
+        CornerRadius = new CornerRadius(4),
+        BorderThickness = new Thickness(1),
+        HorizontalAlignment = HorizontalAlignment.Right,
+        VerticalAlignment = VerticalAlignment.Center,
+        Visibility = Visibility.Collapsed
+    };
+
     public SettingRowButton()
     {
         // 整行铺满 + 与列表卡片一致的圆角描边。**不设 Background**：
@@ -134,6 +145,7 @@ public sealed class SettingRowButton : Button
             brush is Brush stroke)
         {
             BorderBrush = stroke;
+            _valueSwatch.BorderBrush = stroke;
         }
 
         BuildContent();
@@ -163,6 +175,16 @@ public sealed class SettingRowButton : Button
         typeof(SettingRowButton),
         new PropertyMetadata(null, OnValueForegroundChanged));
 
+    /// <summary>
+    /// 右侧值改成一块纯色色块（代表色这类值不要显示十六进制文本）。
+    /// 设了它就隐藏 <see cref="Value"/> 文本；传 null 恢复文字。
+    /// </summary>
+    public static readonly DependencyProperty ValueSwatchProperty = DependencyProperty.Register(
+        nameof(ValueSwatch),
+        typeof(Brush),
+        typeof(SettingRowButton),
+        new PropertyMetadata(null, OnValueSwatchChanged));
+
     /// <summary>只读：压暗且不可点。用于"这条信息不能改"的行。</summary>
     public bool IsReadOnly
     {
@@ -177,14 +199,23 @@ public sealed class SettingRowButton : Button
         set => SetValue(ValueForegroundProperty, value);
     }
 
+    /// <summary>右侧色块画刷；非 null 时替代文字值。</summary>
+    public Brush? ValueSwatch
+    {
+        get => GetValue(ValueSwatchProperty) as Brush;
+        set => SetValue(ValueSwatchProperty, value);
+    }
+
     private void BuildContent()
     {
         var grid = new Grid { ColumnSpacing = 12 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetColumn(_valueText, 1);
+        Grid.SetColumn(_valueSwatch, 1);
         grid.Children.Add(_labelText);
         grid.Children.Add(_valueText);
+        grid.Children.Add(_valueSwatch);
         Content = grid;
     }
 
@@ -206,6 +237,19 @@ public sealed class SettingRowButton : Button
         {
             button._valueText.Foreground = e.NewValue as Brush;
         }
+    }
+
+    private static void OnValueSwatchChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is not SettingRowButton button)
+        {
+            return;
+        }
+
+        var swatch = e.NewValue as Brush;
+        button._valueSwatch.Background = swatch;
+        button._valueSwatch.Visibility = swatch is null ? Visibility.Collapsed : Visibility.Visible;
+        button._valueText.Visibility = swatch is null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private static void OnReadOnlyChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)

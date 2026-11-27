@@ -592,22 +592,7 @@ namespace GalExcleTools
 
         private async Task ShowPortraitPreviewWarningAsync(string message)
         {
-            var targetInfoBar = CharacterDetailPage.Visibility == Visibility.Visible
-                ? CharacterDetailInfoBar
-                : null;
-            if (targetInfoBar is not null)
-            {
-                targetInfoBar.Severity = InfoBarSeverity.Warning;
-                targetInfoBar.Title = "缺少小预览";
-                targetInfoBar.Message = message;
-                targetInfoBar.IsOpen = true;
-            }
-            else
-            {
-                AssetLibraryDetailStatusText.Text = message;
-            }
-
-            AppendLog(LogKind.Warning, message);
+            ShowFloatingTip(InfoBarSeverity.Warning, "缺少小预览", message);
             await _dialogService.ShowAsync(new DialogRequest(
                 "缺少小预览",
                 message,

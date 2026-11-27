@@ -139,10 +139,10 @@ namespace GalExcleTools
                 string.IsNullOrWhiteSpace(_selectedCharacterClothPath) ||
                 !File.Exists(_selectedCharacterClothPath))
             {
-                CharacterDetailInfoBar.Severity = InfoBarSeverity.Warning;
-                CharacterDetailInfoBar.Title = "无法查看立绘";
-                CharacterDetailInfoBar.Message = "当前角色还没有可查看的服装图层。";
-                CharacterDetailInfoBar.IsOpen = true;
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "无法查看立绘",
+                    "当前角色还没有可查看的服装图层。");
                 return;
             }
 
@@ -220,6 +220,7 @@ namespace GalExcleTools
             {
                 case CharacterLayerKind.Cloth:
                     _selectedCharacterClothPath = layerPath;
+                    UpdateCharacterClothButtonValue();
                     break;
                 case CharacterLayerKind.Face:
                     _selectedCharacterFacePath = layerPath;

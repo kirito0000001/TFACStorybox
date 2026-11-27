@@ -984,11 +984,12 @@ namespace GalExcleTools
             }
             catch (Exception ex)
             {
-                AppendLog(LogKind.Error, "角色分层内容加载失败。", ex);
-                CharacterDetailInfoBar.Severity = InfoBarSeverity.Error;
-                CharacterDetailInfoBar.Title = "角色分层加载失败";
-                CharacterDetailInfoBar.Message = ex.Message;
-                CharacterDetailInfoBar.IsOpen = true;
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    "角色分层加载失败",
+                    ex.Message,
+                    ex,
+                    "角色分层内容加载失败。");
             }
         }
 

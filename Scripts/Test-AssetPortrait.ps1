@@ -24,6 +24,7 @@ $references = Read-Source 'MainWindow.AssetLibrary.References.cs'
 $utilities = Read-Source 'MainWindow.AssetLibrary.Utilities.cs'
 $sync = Read-Source 'Services\StoryAssetIndexSyncService.cs'
 $editor = Read-Source 'Views\EditorDialogContentFactory.cs'
+$settingRow = Read-Source 'Controls\SettingRowButton.cs'
 $xaml = Read-Source 'MainWindow.xaml'
 
 if ($portrait -notmatch 'ApplyCharacterLayerOrderAsync' -or
@@ -72,6 +73,15 @@ if ($xaml -notmatch 'x:Name="BackgroundImageViewerRestoreButton"' -or
 if ($sync -notmatch 'ResetDeletedStoryLayerReference' -or
     $sync -notmatch 'CollectCharacterReferences') {
     Add-Issue 'Story index service must support character references and deleted-layer reset.'
+}
+if ($settingRow -notmatch 'ValueSwatch' -or
+    $detail -notmatch 'CharacterColorButton.ValueSwatch' -or
+    $detail -notmatch 'UpdateCharacterClothButtonValue') {
+    Add-Issue 'Character detail must render the color swatch and the current cloth value.'
+}
+if ($detail -match 'CharacterDetailInfoBar' -or
+    $xaml -match 'x:Name="CharacterDetailInfoBar"') {
+    Add-Issue 'Character detail must use component tips instead of the old status InfoBar.'
 }
 
 if ($issues.Count -gt 0) {

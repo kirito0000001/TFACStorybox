@@ -345,6 +345,29 @@ namespace GalExcleTools
             RunCharacterDetailLoad(LoadCharacterImageLayerAsync(gridView, folderPath, layerKind, GetCharacterDetailLoadToken()));
         }
 
+        /// <summary>
+        /// 服装行显示“当前这套”，不是目录里有几套 —— 用户选衣服时看的是现在穿哪套。
+        /// 表情/装饰仍保留数量。
+        /// </summary>
+        private void UpdateCharacterClothButtonValue()
+        {
+            if (CharacterClothButton is null)
+            {
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(_selectedCharacterClothPath))
+            {
+                CharacterClothButton.Value = "未选择";
+                ToolTipService.SetToolTip(CharacterClothButton, "当前没有选中的服装。");
+                return;
+            }
+
+            var fileName = Path.GetFileNameWithoutExtension(_selectedCharacterClothPath);
+            CharacterClothButton.Value = fileName;
+            ToolTipService.SetToolTip(CharacterClothButton, fileName);
+        }
+
         private void UpdateCharacterLayerExpanderHeader(CharacterLayerKind layerKind, int count)
         {
             // 展开器已折叠（下一轮删），这里同步更新的是**按钮**上的文字。
@@ -352,7 +375,7 @@ namespace GalExcleTools
             {
                 case CharacterLayerKind.Cloth:
                     CharacterClothButton.Label = "服装 DN_Cloth";
-                CharacterClothButton.Value = $"{count} 项";
+                    UpdateCharacterClothButtonValue();
                     break;
                 case CharacterLayerKind.Face:
                     CharacterFaceButton.Label = "表情 FC_Face";
@@ -783,6 +806,7 @@ namespace GalExcleTools
                 _selectedCharacterFacePath = ResolveSelectedCharacterLayerPath(_selectedCharacterFacePath, GetCharacterDetailLayerPaths(CharacterLayerKind.Face));
                 _selectedCharacterAdornPath = ResolveSelectedCharacterLayerPath(_selectedCharacterAdornPath, GetCharacterDetailLayerPaths(CharacterLayerKind.Adorn));
                 _selectedCharacterVfxPath = ResolveSelectedCharacterLayerPath(_selectedCharacterVfxPath, GetCharacterDetailLayerPaths(CharacterLayerKind.Vfx));
+                UpdateCharacterClothButtonValue();
             }
         }
 
@@ -1015,10 +1039,10 @@ namespace GalExcleTools
 
         private void ShowCharacterDetailLayerChangedStatus(CharacterLayerKind layerKind, int index, string path)
         {
-            CharacterDetailInfoBar.Severity = InfoBarSeverity.Success;
-            CharacterDetailInfoBar.Title = $"已更换{GetCharacterLayerDisplayName(layerKind)}";
-            CharacterDetailInfoBar.Message = $"{Path.GetFileNameWithoutExtension(path)}（索引 {Math.Max(0, index)}）";
-            CharacterDetailInfoBar.IsOpen = true;
+            ShowFloatingTip(
+                InfoBarSeverity.Success,
+                $"已更换{GetCharacterLayerDisplayName(layerKind)}",
+                $"{Path.GetFileNameWithoutExtension(path)}（索引 {Math.Max(0, index)}）");
         }
 
         private void CycleCharacterDetailCharacter(int direction)
@@ -1142,6 +1166,9 @@ namespace GalExcleTools
             ToolTipService.SetToolTip(CharacterCodeButton, "英文代号被剧情、Unreal 路径和图层文件名同时引用，创建后保持只读。");
             CharacterColorButton.Label = "代表色";
                 CharacterColorButton.Value = colorHex;
+            CharacterColorButton.ValueSwatch = new SolidColorBrush(
+                ParseColor(colorHex, Windows.UI.Color.FromArgb(255, 0, 0x8F, 0x8D)));
+            ToolTipService.SetToolTip(CharacterColorButton, $"代表色 {colorHex}，点击修改");
         }
 
         /// <summary>

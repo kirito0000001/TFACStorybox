@@ -731,10 +731,10 @@ namespace GalExcleTools
                 TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
             }
 
-            CharacterDetailInfoBar.Severity = InfoBarSeverity.Success;
-            CharacterDetailInfoBar.Title = "已设置小预览";
-            CharacterDetailInfoBar.Message = $"{Path.GetFileNameWithoutExtension(layerPath)} <- {Path.GetFileName(sourcePath)}";
-            CharacterDetailInfoBar.IsOpen = true;
+            ShowFloatingTip(
+                InfoBarSeverity.Success,
+                "已设置小预览",
+                $"{Path.GetFileNameWithoutExtension(layerPath)} <- {Path.GetFileName(sourcePath)}");
             ReloadCharacterDetailLayersPreservingScroll();
             if (_currentAssetLibrary is not null)
             {
