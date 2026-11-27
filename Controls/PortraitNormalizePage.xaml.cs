@@ -359,7 +359,7 @@ public sealed partial class PortraitNormalizePage : UserControl
             return;
         }
 
-        ZoomAt(point.Position, delta > 0 ? 1.005 : 1d / 1.005);
+        ZoomAt(point.Position, delta > 0 ? 1.02 : 1d / 1.02);
         e.Handled = true;
     }
 
