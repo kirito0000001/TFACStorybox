@@ -2044,9 +2044,9 @@
                                             <controls:SettingRowButton
                                                 x:Name="BackgroundImageViewerSetPreviewButton"
                                                 Label="选择当前作为预览"
-                                                Value="写入小预览"
+                                                Value="返回预览页"
                                                 Click="BackgroundImageViewerSetPreviewButton_Click"
-                                                ToolTipService.ToolTip="把当前图层复制为小预览，然后返回立绘预览页。" />
+                                                ToolTipService.ToolTip="把当前图层设为立绘预览的选中层，并直接返回预览页。" />
                                         </StackPanel>
                                     </Border>
 

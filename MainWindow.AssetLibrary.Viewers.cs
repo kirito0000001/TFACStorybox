@@ -1062,20 +1062,13 @@ namespace GalExcleTools
 
             try
             {
-                _characterLayerAssetService.SetPortraitPreview(
-                    character,
-                    Path.GetFileName(layer.Path),
-                    layer.Path);
-                if (_currentAssetLibrary is not null)
-                {
-                    TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
-                }
-
+                SetSelectedCharacterLayer(layer.Kind, layer.Path);
+                await UpdateCharacterLayerPreviewAsync();
                 ShowFloatingTip(
                     InfoBarSeverity.Success,
-                    "已设为预览",
+                    "已切换预览",
                     Path.GetFileName(layer.Path),
-                    logMessage: $"已将{GetCharacterLayerDisplayName(layer.Kind)}设为预览：{Path.GetFileName(layer.Path)}");
+                    logMessage: $"预览切换到{GetCharacterLayerDisplayName(layer.Kind)}：{Path.GetFileName(layer.Path)}");
                 await ReturnToCharacterPreviewAsync(character);
             }
             catch (Exception error)
