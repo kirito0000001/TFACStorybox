@@ -80,7 +80,7 @@ public sealed partial class PortraitNormalizePage : UserControl
         };
         bitmap.UriSource = new Uri(imagePath);
         PreviewImage.Source = bitmap;
-        FileNameText.Text = Path.GetFileName(imagePath);
+        FileNameText.Text = System.IO.Path.GetFileName(imagePath);
 
         PresetBox.SelectedItem = FindPresetItem(
             PortraitCanvasGuidePresets.Find(profile?.ReferencePreset));
