@@ -139,8 +139,6 @@ internal sealed class PortraitCanvasNormalizationService
                     Width = boundsWidth,
                     Height = boundsHeight
                 },
-                ScaledWidth = (uint)targetWidth,
-                ScaledHeight = (uint)targetHeight,
                 InterpolationMode = BitmapInterpolationMode.Fant
             };
 
@@ -175,9 +173,9 @@ internal sealed class PortraitCanvasNormalizationService
     }
 
     /// <summary>
-    /// WIC 在同时给 Bounds + ScaledWidth/Height 时，不同版本返回的缓冲尺寸并不总是一致：
-    /// 有的按 Bounds 返回、有的按 Scaled 返回。这里统一成目标像素尺寸，
-    /// 避免 BlockCopy 时读越界。绝大多数情况下长度已经正确，不会走重采样。
+    /// 这里只用 Bounds 取裁剪后的源像素，缩放统一由本方法按目标尺寸补齐。
+    /// 这样避免 WIC 对 Bounds + ScaledWidth/Height 组合的版本差异，也避免
+    /// BlockCopy 时按目标宽高读到更短的缓冲。
     /// </summary>
     private static byte[] EnsurePixelSize(
         byte[] pixels,
