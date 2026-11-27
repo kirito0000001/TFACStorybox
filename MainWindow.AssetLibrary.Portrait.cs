@@ -381,6 +381,13 @@ public sealed partial class MainWindow
         SetCharacterLayerNormalizing(layerKind, true);
         try
         {
+            var entries = _characterLayerAssetService.DeleteFileAndCreateRemainingEntries(
+                layerPath,
+                folderPath,
+                layerKind,
+                string.Empty);
+
+            // 文件删成功后再清旁挂数据：万一文件被占用，原图和范围/预览都还在。
             if (layerKind is CharacterLayerKind.Face or CharacterLayerKind.Adorn)
             {
                 _characterLayerAssetService.RemoveScopeEntry(folderPath, layerKind, Path.GetFileName(layerPath));
@@ -389,11 +396,6 @@ public sealed partial class MainWindow
             // 小预览先摘掉：否则重编号后旧 key 可能和新 key 撞上，预览会串到别的图层。
             _characterLayerAssetService.RemovePortraitPreview(character, Path.GetFileName(layerPath));
             DeleteCharacterLayerOriginal(layerKind, layerPath);
-            var entries = _characterLayerAssetService.DeleteFileAndCreateRemainingEntries(
-                layerPath,
-                folderPath,
-                layerKind,
-                string.Empty);
             _characterLayerAssetService.RenameEntriesAndScopeMeta(
                 entries,
                 layerKind,
