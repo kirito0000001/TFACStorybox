@@ -20,6 +20,8 @@ internal sealed record PortraitReferenceOption(string Label, string Path);
 /// </summary>
 public sealed partial class PortraitNormalizePage : UserControl
 {
+    private const double NudgeStep = 5;
+
     private enum CameraMode
     {
         Full,
@@ -479,6 +481,62 @@ public sealed partial class PortraitNormalizePage : UserControl
     private void SaveCheckpointRow_Click(object sender, RoutedEventArgs e)
     {
         SaveCheckpointRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void NudgeUpButton_Click(object sender, RoutedEventArgs e)
+    {
+        Nudge(0, -NudgeStep);
+    }
+
+    private void NudgeDownButton_Click(object sender, RoutedEventArgs e)
+    {
+        Nudge(0, NudgeStep);
+    }
+
+    private void NudgeLeftButton_Click(object sender, RoutedEventArgs e)
+    {
+        Nudge(-NudgeStep, 0);
+    }
+
+    private void NudgeRightButton_Click(object sender, RoutedEventArgs e)
+    {
+        Nudge(NudgeStep, 0);
+    }
+
+    private void NudgeAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        // 滑条/输入框自己要用方向键时不要抢。
+        if (FocusManager.GetFocusedElement(XamlRoot) is Slider or ComboBox or TextBox)
+        {
+            return;
+        }
+
+        switch (sender.Key)
+        {
+            case Windows.System.VirtualKey.Left:
+                Nudge(-NudgeStep, 0);
+                break;
+            case Windows.System.VirtualKey.Right:
+                Nudge(NudgeStep, 0);
+                break;
+            case Windows.System.VirtualKey.Up:
+                Nudge(0, -NudgeStep);
+                break;
+            case Windows.System.VirtualKey.Down:
+                Nudge(0, NudgeStep);
+                break;
+            default:
+                return;
+        }
+
+        args.Handled = true;
+    }
+
+    private void Nudge(double dx, double dy)
+    {
+        _offsetX += dx;
+        _offsetY += dy;
+        ApplyTransform();
     }
 
     private void SaveAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)

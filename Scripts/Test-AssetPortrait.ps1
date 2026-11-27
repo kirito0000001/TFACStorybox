@@ -119,6 +119,9 @@ if ($normalizeService -notmatch '5282' -or
     $normalizeDialog -notmatch 'ResetView' -or
     $normalizeDialog -notmatch 'ZoomOutButton_Click' -or
     $normalizeDialog -notmatch 'StepZoom\(-0\.0005\)' -or
+    $normalizeDialog -notmatch 'NudgeStep' -or
+    $normalizeDialog -notmatch 'NudgeAccelerator_Invoked' -or
+    $normalizeDialogXaml -notmatch 'NudgeUpButton_Click' -or
     $normalizeDialog -notmatch 'SetReferenceOptions' -or
     $normalizeDialog -notmatch 'ReferenceOpacitySlider_ValueChanged' -or
     $normalizeDialog -notmatch 'UndoAccelerator_Invoked' -or
