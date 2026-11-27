@@ -17,39 +17,33 @@ internal static class PortraitCanvasSpec
     public const int Width = 5282;
     public const int Height = 4500;
 
-    /// <summary>游戏构图建议：竖中线、默认脚线、脚线容差带。</summary>
+    /// <summary>角色竖中线；现在只保留这一条对齐线。</summary>
     public const double CenterX = 2641;
-    public const double FootLine = 4340;
-    public const double FootBandTop = 4237;
-    public const double FootBandBottom = 4425;
 }
 
 /// <summary>
-/// 参考身高档位。坐标来自游戏 PBD 的 3750×5313 画布，按 4500/5313 换算到我们的 5282×4500。
+/// 参考体型区域。不是具体角色身高，而是给“小学生 / 初中生 / 青少年 / 成年人 / 老年人”这种人形尺寸用的落位框。
+/// 框的上下沿来自目标画布比例；横向只做宽度提示，定位依据仍是竖中线。
 /// </summary>
 internal sealed record PortraitCanvasGuidePreset(
     string Id,
     string DisplayName,
-    double HeadY,
-    double FootY);
+    double HeadTop,
+    double FootBottom,
+    double HalfWidth);
 
 internal static class PortraitCanvasGuidePresets
 {
     public static IReadOnlyList<PortraitCanvasGuidePreset> All { get; } =
     [
-        new("jie", "杰（高个男）", 678, 4279),
-        new("yuma", "雄真（高个男）", 668, 4237),
-        new("daimu", "大梦（中个男）", 855, 4316),
-        new("eiya", "卫哉（中个男）", 1095, 4292),
-        new("egin", "惠凪（高个女）", 1207, 4336),
-        new("nayuka", "那优花（高个女）", 1204, 4318),
-        new("tsukimi", "月望（高个女）", 1250, 4371),
-        new("ririko", "莉々子（中个女）", 1287, 4374),
-        new("miku", "美玖（中个女）", 1302, 4335),
-        new("anzu", "杏珠（矮个女）", 1452, 4318)
+        new("child", "小学生", 1600, 4340, 450),
+        new("junior", "初中生", 1300, 4340, 520),
+        new("teen", "青少年", 1050, 4340, 620),
+        new("adult", "成年人", 850, 4340, 680),
+        new("senior", "老年人", 1100, 4340, 580)
     ];
 
-    public static PortraitCanvasGuidePreset Default => All[4];
+    public static PortraitCanvasGuidePreset Default => All[2];
 
     public static PortraitCanvasGuidePreset Find(string? id)
     {

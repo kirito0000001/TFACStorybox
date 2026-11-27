@@ -152,11 +152,11 @@ internal sealed class PortraitNormalizeDialogContent
                 },
                 new TextBlock
                 {
-                    Text = "拖动图片定位，滑条缩放。参考线按游戏构图换算。",
+                    Text = "拖动图片定位，滑条缩放。参考区域只按体型给出落位范围，竖中线是唯一对齐线。",
                     TextWrapping = TextWrapping.Wrap,
                     Opacity = 0.75
                 },
-                new TextBlock { Text = "参考身高", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
+                new TextBlock { Text = "参考体型", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
                 _presetBox,
                 new TextBlock { Text = "缩放", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold },
                 zoomPanel,
@@ -167,7 +167,7 @@ internal sealed class PortraitNormalizeDialogContent
                     Background = new SolidColorBrush(Windows.UI.Color.FromArgb(40, 255, 255, 255)),
                     Child = new TextBlock
                     {
-                        Text = "中线 X=2641\n脚线 Y=4340（容差带 4237–4425）",
+                        Text = "角色中线 X=2641\n彩色框是体型落位区域，不再画头线/脚线。",
                         FontSize = 12,
                         Opacity = 0.78,
                         TextWrapping = TextWrapping.Wrap
@@ -312,14 +312,41 @@ internal sealed class PortraitNormalizeDialogContent
         var preset = (_presetBox.SelectedItem as ComboBoxItem)?.Tag as PortraitCanvasGuidePreset
             ?? PortraitCanvasGuidePresets.Default;
 
-        AddVerticalLine(PortraitCanvasSpec.CenterX, Windows.UI.Color.FromArgb(180, 78, 145, 215));
-        AddHorizontalBand(PortraitCanvasSpec.FootBandTop, PortraitCanvasSpec.FootBandBottom, Windows.UI.Color.FromArgb(42, 255, 90, 90));
-        AddHorizontalLine(PortraitCanvasSpec.FootLine, Windows.UI.Color.FromArgb(230, 255, 100, 100));
-        AddHorizontalLine(preset.FootY, Windows.UI.Color.FromArgb(200, 255, 145, 100));
-        AddHorizontalLine(preset.HeadY, Windows.UI.Color.FromArgb(220, 255, 205, 90));
+        var left = Math.Clamp(
+            PortraitCanvasSpec.CenterX - preset.HalfWidth,
+            0,
+            PortraitCanvasSpec.Width - 1);
+        var right = Math.Clamp(
+            PortraitCanvasSpec.CenterX + preset.HalfWidth,
+            left + 1,
+            PortraitCanvasSpec.Width);
+        var top = Math.Clamp(
+            preset.HeadTop,
+            0,
+            PortraitCanvasSpec.Height - 1);
+        var bottom = Math.Clamp(
+            preset.FootBottom,
+            top + 1,
+            PortraitCanvasSpec.Height);
 
-        AddLabel(80, Math.Max(10, preset.HeadY - 80), $"头顶 {preset.HeadY:0}", Windows.UI.Color.FromArgb(255, 255, 215, 120));
-        AddLabel(80, preset.FootY + 20, $"脚底 {preset.FootY:0}", Windows.UI.Color.FromArgb(255, 255, 150, 130));
+        var region = new Rectangle
+        {
+            Width = right - left,
+            Height = bottom - top,
+            Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(34, 255, 205, 90)),
+            Stroke = new SolidColorBrush(Windows.UI.Color.FromArgb(190, 255, 205, 90)),
+            StrokeThickness = 6
+        };
+        Canvas.SetLeft(region, left);
+        Canvas.SetTop(region, top);
+        _guideLayer.Children.Add(region);
+
+        AddVerticalLine(PortraitCanvasSpec.CenterX, Windows.UI.Color.FromArgb(190, 78, 145, 215));
+        AddLabel(
+            left + 24,
+            top + 24,
+            $"{preset.DisplayName}参考区",
+            Windows.UI.Color.FromArgb(255, 255, 215, 120));
     }
 
     private void AddVerticalLine(double x, Windows.UI.Color color)
@@ -333,32 +360,6 @@ internal sealed class PortraitNormalizeDialogContent
         Canvas.SetLeft(line, x - 3);
         Canvas.SetTop(line, 0);
         _guideLayer.Children.Add(line);
-    }
-
-    private void AddHorizontalLine(double y, Windows.UI.Color color)
-    {
-        var line = new Rectangle
-        {
-            Width = PortraitCanvasSpec.Width,
-            Height = 4,
-            Fill = new SolidColorBrush(color)
-        };
-        Canvas.SetLeft(line, 0);
-        Canvas.SetTop(line, y - 2);
-        _guideLayer.Children.Add(line);
-    }
-
-    private void AddHorizontalBand(double top, double bottom, Windows.UI.Color color)
-    {
-        var band = new Rectangle
-        {
-            Width = PortraitCanvasSpec.Width,
-            Height = Math.Max(1, bottom - top),
-            Fill = new SolidColorBrush(color)
-        };
-        Canvas.SetLeft(band, 0);
-        Canvas.SetTop(band, top);
-        _guideLayer.Children.Add(band);
     }
 
     private void AddLabel(double x, double y, string text, Windows.UI.Color color)

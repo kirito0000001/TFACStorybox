@@ -96,13 +96,17 @@ if ($detail -match 'CharacterDetailInfoBar' -or
 if ($normalizeService -notmatch '5282' -or
     $normalizeService -notmatch '4500' -or
     $normalizeService -notmatch 'PortraitCanvasGuidePresets' -or
+    $normalizeService -notmatch '小学生' -or
+    $normalizeService -notmatch 'FootBottom' -or
+    $normalizeService -notmatch 'HalfWidth' -or
     $normalizeDialog -notmatch 'Slider' -or
     $normalizeDialog -notmatch 'PointerMoved' -or
+    $normalizeDialog -notmatch '参考区' -or
     $normalize -notmatch 'SavePortraitCanvasProfile' -or
     $normalize -notmatch 'CollectPortraitNormalizeTargets' -or
     $characterService -notmatch 'GetPortraitCanvasProfile' -or
     $xaml -notmatch 'x:Name="BackgroundImageViewerNormalizeButton"') {
-    Add-Issue 'Portrait normalization must provide 5282×4500 editor, guides, slider, all-layer output and profile persistence.'
+    Add-Issue 'Portrait normalization must provide 5282×4500 editor, size regions, slider, all-layer output and profile persistence.'
 }
 if ($viewers -notmatch 'AssetLibraryLayerKind\.CharacterLayerDetail' -or
     $viewers -notmatch 'closingViewerLayer' -or
