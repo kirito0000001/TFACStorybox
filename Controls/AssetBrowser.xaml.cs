@@ -143,11 +143,20 @@ public sealed partial class AssetBrowser : UserControl
             }
 
             CardGrid.UpdateLayout();
-            scrollViewer.ChangeView(null, offset, null, true);
+            // 重铺/筛选后卡片变少时，旧偏移可能落在内容高度之外；不夹一下会只剩一片空白。
+            scrollViewer.ChangeView(
+                null,
+                Math.Clamp(offset, 0, Math.Max(0, scrollViewer.ScrollableHeight)),
+                null,
+                true);
             DispatcherQueue.TryEnqueue(() =>
             {
                 CardGrid.UpdateLayout();
-                scrollViewer.ChangeView(null, offset, null, true);
+                scrollViewer.ChangeView(
+                    null,
+                    Math.Clamp(offset, 0, Math.Max(0, scrollViewer.ScrollableHeight)),
+                    null,
+                    true);
             });
         });
     }

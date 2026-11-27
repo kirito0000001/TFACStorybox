@@ -250,6 +250,12 @@ public sealed partial class MainWindow
         // 进入分类后决定路径栏的「导入」要不要露出来（分类层与函数/滤镜/立绘都没有）。
         UpdateAssetLibraryImportAvailability();
         UpdateAssetLibraryFilterAvailability();
+        if (AssetBrowserHost is not null)
+        {
+            AppendLog(
+                LogKind.Info,
+                $"[素材库] 分类 {key}：卡片 {AssetBrowserHost.CardsHost.Items.Count} 张，网格 {AssetBrowserHost.CardsHost.Visibility}，筛选 {(_assetFilterText.Length > 0 || _selectedAssetFilterTags.Count > 0 ? "开" : "关")}");
+        }
 
         // 前进一层：整片内容从右侧滑入。放在 switch 之后 ——
         // 在填充之前播的话，动画跑的是空卡片。
@@ -277,6 +283,13 @@ public sealed partial class MainWindow
         if (AssetBrowserHost is null || _currentAssetLibrary is null)
         {
             return;
+        }
+
+        // 分类网格的刷新（导入/标签/重排后的延迟刷新）也必须保证卡片区是露出来的；
+        // 详情/查看器还盖在上面时不能抢显示，否则会重叠。
+        if (!_isAssetCategoryLayerOpen && !IsAssetDetailLayerOnTop)
+        {
+            ShowAssetBrowserLayer();
         }
 
         // 停在分类层时重铺分类卡（计数会跟着变）；进在某个分类里时重铺那个分类的素材卡。
