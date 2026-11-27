@@ -168,6 +168,7 @@ namespace GalExcleTools
                 replaceSameKind: replaceCurrentLayer);
 
             CharacterDetailPage.Visibility = Visibility.Visible;
+            PortraitNormalizePage.Visibility = Visibility.Collapsed;
             UpdateAssetLibraryImportAvailability();
             if (!_suppressAssetLayerPush)
             {
@@ -468,6 +469,7 @@ namespace GalExcleTools
             }
 
             CharacterDetailPage.Visibility = Visibility.Collapsed;
+            PortraitNormalizePage.Visibility = Visibility.Collapsed;
             var cardWidth = ComputeBackgroundCardWidth(AssetBrowserHost);
             var usePortraitCard = IsCharacterLayerAssetEditable(layerKind);
             var groups = usePortraitCard

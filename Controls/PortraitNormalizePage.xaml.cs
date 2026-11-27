@@ -1,0 +1,301 @@
+using System;
+using System.IO;
+using GalExcleTools.Services;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Shapes;
+
+namespace GalExcleTools.Controls;
+
+/// <summary>
+/// 立绘规整独立页：和角色详情同级的整页，而不是弹窗。
+/// 左画布、右参数，后续加更多参考块/批量操作不用再挤弹窗宽度。
+/// </summary>
+public sealed partial class PortraitNormalizePage : UserControl
+{
+    private int _sourceWidth = 1;
+    private int _sourceHeight = 1;
+    private double _baseScale = 1;
+    private double _zoom = 1;
+    private double _offsetX;
+    private double _offsetY;
+    private bool _dragging;
+    private bool _updatingZoom;
+    private Windows.Foundation.Point _dragStart;
+    private double _dragOffsetX;
+    private double _dragOffsetY;
+
+    public PortraitNormalizePage()
+    {
+        InitializeComponent();
+        foreach (var preset in PortraitCanvasGuidePresets.All)
+        {
+            PresetBox.Items.Add(new ComboBoxItem
+            {
+                Content = preset.DisplayName,
+                Tag = preset
+            });
+        }
+
+        PresetBox.SelectedItem = FindPresetItem(PortraitCanvasGuidePresets.Default);
+        PreviewImage.PointerPressed += Image_PointerPressed;
+        PreviewImage.PointerMoved += Image_PointerMoved;
+        PreviewImage.PointerReleased += Image_PointerReleased;
+        PreviewImage.PointerCaptureLost += (_, _) => _dragging = false;
+        ZoomSlider.ValueChanged += ZoomSlider_ValueChanged;
+        PresetBox.SelectionChanged += (_, _) => DrawGuides();
+    }
+
+    public event EventHandler? ApplyRequested;
+
+    public event EventHandler? CancelRequested;
+
+    public string ImagePath { get; private set; } = string.Empty;
+
+    public CharacterLayerKind LayerKind { get; private set; }
+
+    public void Load(
+        string imagePath,
+        int sourceWidth,
+        int sourceHeight,
+        CharacterLayerKind layerKind,
+        CharacterPortraitCanvasProfile? profile)
+    {
+        ImagePath = imagePath;
+        LayerKind = layerKind;
+        _sourceWidth = Math.Max(1, sourceWidth);
+        _sourceHeight = Math.Max(1, sourceHeight);
+        _baseScale = (double)PortraitCanvasSpec.Width / _sourceWidth;
+        _zoom = Math.Clamp(profile?.Scale ?? 1, 0.05, 4);
+        _offsetX = profile?.OffsetX ?? 0;
+        _offsetY = profile?.OffsetY ?? 0;
+
+        var bitmap = new BitmapImage
+        {
+            DecodePixelWidth = 1600
+        };
+        bitmap.UriSource = new Uri(imagePath);
+        PreviewImage.Source = bitmap;
+        FileNameText.Text = Path.GetFileName(imagePath);
+
+        PresetBox.SelectedItem = FindPresetItem(
+            PortraitCanvasGuidePresets.Find(profile?.ReferencePreset));
+        ApplyAllBox.IsChecked = true;
+        ApplyTransform();
+        DrawGuides();
+    }
+
+    public PortraitNormalizeTransform ReadTransform()
+    {
+        var preset = (PresetBox.SelectedItem as ComboBoxItem)?.Tag as PortraitCanvasGuidePreset
+            ?? PortraitCanvasGuidePresets.Default;
+        return new PortraitNormalizeTransform(
+            _zoom,
+            _offsetX,
+            _offsetY,
+            preset.Id,
+            ApplyAllBox.IsChecked == true);
+    }
+
+    private ComboBoxItem? FindPresetItem(PortraitCanvasGuidePreset preset)
+    {
+        foreach (var item in PresetBox.Items)
+        {
+            if (item is ComboBoxItem comboItem &&
+                comboItem.Tag is PortraitCanvasGuidePreset candidate &&
+                string.Equals(candidate.Id, preset.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                return comboItem;
+            }
+        }
+
+        return null;
+    }
+
+    private void ZoomSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (_updatingZoom)
+        {
+            return;
+        }
+
+        var oldWidth = _sourceWidth * _baseScale * _zoom;
+        var oldHeight = _sourceHeight * _baseScale * _zoom;
+        var centerX = _offsetX + oldWidth / 2;
+        var centerY = _offsetY + oldHeight / 2;
+        _zoom = Math.Clamp(e.NewValue, 0.05, 4);
+        var newWidth = _sourceWidth * _baseScale * _zoom;
+        var newHeight = _sourceHeight * _baseScale * _zoom;
+        _offsetX = centerX - newWidth / 2;
+        _offsetY = centerY - newHeight / 2;
+        ApplyTransform();
+    }
+
+    private void ApplyTransform()
+    {
+        var displayWidth = _sourceWidth * _baseScale * _zoom;
+        var displayHeight = _sourceHeight * _baseScale * _zoom;
+        PreviewImage.Width = displayWidth;
+        PreviewImage.Height = displayHeight;
+        Canvas.SetLeft(PreviewImage, _offsetX);
+        Canvas.SetTop(PreviewImage, _offsetY);
+        ZoomText.Text = $"{_zoom * 100:0}%";
+        _updatingZoom = true;
+        try
+        {
+            ZoomSlider.Value = _zoom;
+        }
+        finally
+        {
+            _updatingZoom = false;
+        }
+    }
+
+    private void Image_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        _dragging = PreviewImage.CapturePointer(e.Pointer);
+        var point = e.GetCurrentPoint(PreviewCanvas);
+        _dragStart = point.Position;
+        _dragOffsetX = _offsetX;
+        _dragOffsetY = _offsetY;
+        e.Handled = true;
+    }
+
+    private void Image_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_dragging)
+        {
+            return;
+        }
+
+        var point = e.GetCurrentPoint(PreviewCanvas);
+        _offsetX = _dragOffsetX + (point.Position.X - _dragStart.X);
+        _offsetY = _dragOffsetY + (point.Position.Y - _dragStart.Y);
+        ApplyTransform();
+        e.Handled = true;
+    }
+
+    private void Image_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_dragging)
+        {
+            return;
+        }
+
+        PreviewImage.ReleasePointerCapture(e.Pointer);
+        _dragging = false;
+        e.Handled = true;
+    }
+
+    private void ApplyButton_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void CancelButton_Click(object sender, RoutedEventArgs e)
+    {
+        CancelRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void DrawGuides()
+    {
+        GuideLayer.Children.Clear();
+        var preset = (PresetBox.SelectedItem as ComboBoxItem)?.Tag as PortraitCanvasGuidePreset
+            ?? PortraitCanvasGuidePresets.Default;
+
+        var bodyHeight = preset.FootBottom - preset.HeadTop;
+        var headSize = bodyHeight * 0.16;
+        var torsoBottom = preset.HeadTop + bodyHeight * 0.52;
+        var footMin = preset.FootBottom - bodyHeight * 0.055;
+        var footMax = preset.FootBottom + 40;
+
+        var headLeft = PortraitCanvasSpec.CenterX - headSize / 2;
+        var torsoHalf = bodyHeight * 0.17;
+        var legsHalf = bodyHeight * 0.13;
+        var feetHalf = bodyHeight * 0.10;
+
+        AddBox(
+            "头部",
+            headLeft,
+            preset.HeadTop,
+            headSize,
+            headSize,
+            Windows.UI.Color.FromArgb(32, 255, 205, 90),
+            Windows.UI.Color.FromArgb(210, 255, 205, 90));
+        AddBox(
+            "上身",
+            PortraitCanvasSpec.CenterX - torsoHalf,
+            preset.HeadTop + headSize,
+            torsoHalf * 2,
+            Math.Max(1, torsoBottom - (preset.HeadTop + headSize)),
+            Windows.UI.Color.FromArgb(26, 78, 145, 215),
+            Windows.UI.Color.FromArgb(180, 78, 145, 215));
+        AddBox(
+            "下身",
+            PortraitCanvasSpec.CenterX - legsHalf,
+            torsoBottom,
+            legsHalf * 2,
+            Math.Max(1, footMin - torsoBottom),
+            Windows.UI.Color.FromArgb(24, 90, 200, 130),
+            Windows.UI.Color.FromArgb(170, 90, 200, 130));
+        AddBox(
+            "脚部（最小/最大）",
+            PortraitCanvasSpec.CenterX - feetHalf,
+            footMin,
+            feetHalf * 2,
+            Math.Max(1, footMax - footMin),
+            Windows.UI.Color.FromArgb(32, 255, 100, 100),
+            Windows.UI.Color.FromArgb(200, 255, 100, 100));
+
+        AddVerticalLine(PortraitCanvasSpec.CenterX, Windows.UI.Color.FromArgb(200, 78, 145, 215));
+    }
+
+    private void AddBox(
+        string label,
+        double left,
+        double top,
+        double width,
+        double height,
+        Windows.UI.Color fill,
+        Windows.UI.Color stroke)
+    {
+        var box = new Rectangle
+        {
+            Width = Math.Max(1, width),
+            Height = Math.Max(1, height),
+            Fill = new SolidColorBrush(fill),
+            Stroke = new SolidColorBrush(stroke),
+            StrokeThickness = 5
+        };
+        Canvas.SetLeft(box, left);
+        Canvas.SetTop(box, top);
+        GuideLayer.Children.Add(box);
+
+        var text = new TextBlock
+        {
+            Text = label,
+            FontSize = 58,
+            Foreground = new SolidColorBrush(stroke)
+        };
+        Canvas.SetLeft(text, left + 18);
+        Canvas.SetTop(text, top + 18);
+        GuideLayer.Children.Add(text);
+    }
+
+    private void AddVerticalLine(double x, Windows.UI.Color color)
+    {
+        var line = new Rectangle
+        {
+            Width = 6,
+            Height = PortraitCanvasSpec.Height,
+            Fill = new SolidColorBrush(color)
+        };
+        Canvas.SetLeft(line, x - 3);
+        Canvas.SetTop(line, 0);
+        GuideLayer.Children.Add(line);
+    }
+}

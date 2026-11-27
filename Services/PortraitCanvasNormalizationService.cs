@@ -32,6 +32,13 @@ internal sealed record PortraitCanvasGuidePreset(
     double FootBottom,
     double HalfWidth);
 
+internal sealed record PortraitNormalizeTransform(
+    double Scale,
+    double OffsetX,
+    double OffsetY,
+    string ReferencePreset,
+    bool ApplyAll);
+
 internal static class PortraitCanvasGuidePresets
 {
     public static IReadOnlyList<PortraitCanvasGuidePreset> All { get; } =

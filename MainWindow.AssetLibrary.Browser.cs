@@ -755,7 +755,8 @@ public sealed partial class MainWindow
             BgmDetailPage.Visibility == Visibility.Visible ||
             VideoDetailPage.Visibility == Visibility.Visible ||
             FunctionDetailPage.Visibility == Visibility.Visible ||
-            CharacterDetailPage.Visibility == Visibility.Visible;
+            CharacterDetailPage.Visibility == Visibility.Visible ||
+            PortraitNormalizePage.Visibility == Visibility.Visible;
         var layerBrowseKind = _viewingCharacterLayer is null
             ? GetCurrentCharacterLayerBrowseKind()
             : null;
@@ -897,6 +898,7 @@ public sealed partial class MainWindow
         BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
         VideoDetailPage.Visibility = Visibility.Collapsed;
         FunctionDetailPage.Visibility = Visibility.Collapsed;
+        PortraitNormalizePage.Visibility = Visibility.Collapsed;
         StopVideoPlayback();
         _viewingBackgroundImagePath = null;
         _viewingCharacterLayer = null;
@@ -967,6 +969,9 @@ public sealed partial class MainWindow
 
         /// <summary>立绘合成预览：从角色详情进入，关闭回角色详情。</summary>
         CharacterCompositeDetail,
+
+        /// <summary>立绘规整整页：不是弹窗，关闭回来源查看器。</summary>
+        PortraitNormalize,
 
         /// <summary>视频详情：库内播放层（2026-11-24）。</summary>
         VideoDetail,
@@ -1257,6 +1262,14 @@ public sealed partial class MainWindow
                     await ShowCharacterCompositeViewerPageAsync();
                     break;
 
+                case AssetLibraryLayerKind.PortraitNormalize
+                    when entry.Character is { } normalizeCharacter &&
+                        entry.LayerKind is { } normalizeKind &&
+                        entry.ImagePath is { } normalizePath:
+                    _currentCharacter = normalizeCharacter;
+                    await ShowPortraitNormalizePageAsync(normalizePath, normalizeKind);
+                    break;
+
                 case AssetLibraryLayerKind.VideoDetail when entry.VideoPath is { } videoPath:
                     await ShowVideoDetailPageAsync(videoPath);
                     break;
@@ -1285,6 +1298,7 @@ public sealed partial class MainWindow
                 AssetLibraryLayerKind.BackgroundDetail => (FrameworkElement)BackgroundImageViewerPage,
                 AssetLibraryLayerKind.CharacterLayerDetail => (FrameworkElement)BackgroundImageViewerPage,
                 AssetLibraryLayerKind.CharacterCompositeDetail => (FrameworkElement)BackgroundImageViewerPage,
+                AssetLibraryLayerKind.PortraitNormalize => PortraitNormalizePage,
                 AssetLibraryLayerKind.VideoDetail => (FrameworkElement)VideoDetailPage,
                 AssetLibraryLayerKind.FunctionDetail => (FrameworkElement)FunctionDetailPage,
                 _ => (FrameworkElement)AssetBrowserHost,

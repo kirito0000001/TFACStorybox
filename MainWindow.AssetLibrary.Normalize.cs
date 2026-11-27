@@ -3,8 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using GalExcleTools.Controls;
 using GalExcleTools.Services;
-using GalExcleTools.Views;
 using static GalExcleTools.Services.FileSystemUtility;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -14,7 +14,8 @@ namespace GalExcleTools;
 /// <summary>
 /// 立绘「规整图片」：把当前图层（或同角色全部图层）按 5282×4500 画布重新输出。
 ///
-/// 画布变换会写进 character.json：
+/// 编辑器是独立页（PortraitNormalizePage），不是弹窗；关闭/上一层走统一层栈。
+/// 画布变换写进 character.json：
 ///   Scale / OffsetX / OffsetY / ReferencePreset
 /// 以后新增单个服装、表情或装饰时，可以沿用同一组参考，避免和旧图层错位。
 /// </summary>
@@ -22,6 +23,9 @@ public sealed partial class MainWindow
 {
     private readonly PortraitCanvasNormalizationService _portraitCanvasNormalizationService = new();
     private int _portraitNormalizeRequest;
+    private CharacterInfo? _portraitNormalizeCharacter;
+    private CharacterLayerKind _portraitNormalizeLayerKind;
+    private string? _portraitNormalizePath;
 
     private async Task UpdatePortraitNormalizeButtonAsync()
     {
@@ -63,22 +67,31 @@ public sealed partial class MainWindow
 
     private async void BackgroundImageViewerNormalizeButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_currentAssetLibrary is null || _currentCharacter is null || _viewingCharacterLayer is not { } viewingLayer)
+        if (_currentCharacter is null || _viewingCharacterLayer is not { } viewingLayer)
         {
             return;
         }
 
-        var size = await ReadImagePixelSizeAsync(viewingLayer.Path);
+        await ShowPortraitNormalizePageAsync(viewingLayer.Path, viewingLayer.Kind);
+    }
+
+    private async Task ShowPortraitNormalizePageAsync(string imagePath, CharacterLayerKind layerKind)
+    {
+        if (_currentCharacter is null || _currentAssetLibrary is null || !File.Exists(imagePath))
+        {
+            return;
+        }
+
+        var size = await ReadImagePixelSizeAsync(imagePath);
         if (size is null)
         {
-            ShowFloatingTip(InfoBarSeverity.Warning, "无法读取图片", Path.GetFileName(viewingLayer.Path));
+            ShowFloatingTip(InfoBarSeverity.Warning, "无法读取图片", Path.GetFileName(imagePath));
             return;
         }
 
         var character = _currentCharacter;
         var profile = _characterWorkspaceService.GetPortraitCanvasProfile(character);
-        // 已经是目标尺寸的图视为“已经规整过”：再次打开用恒等变换，
-        // 避免把上次的缩放/偏移重复套一遍。只有非目标尺寸才沿用角色变换。
+        // 已经 5282×4500 的文件视为“已规整过”；再打开用恒等变换，避免重复套缩放/偏移。
         if (profile is not null &&
             size.Value.Width == PortraitCanvasSpec.Width &&
             size.Value.Height == PortraitCanvasSpec.Height)
@@ -92,35 +105,71 @@ public sealed partial class MainWindow
             };
         }
 
-        var content = new PortraitNormalizeDialogContent(
-            viewingLayer.Path,
+        _portraitNormalizeCharacter = character;
+        _portraitNormalizeLayerKind = layerKind;
+        _portraitNormalizePath = imagePath;
+        PortraitNormalizePage.Load(
+            imagePath,
             size.Value.Width,
             size.Value.Height,
+            layerKind,
             profile);
-        var result = await _dialogService.ShowContentAsync(new ContentDialogRequest(
-            "规整图片",
-            content.Content,
-            "应用",
-            "取消",
-            DefaultButton: ContentDialogButton.Primary,
-            PrimarySound: DialogSoundIntent.Positive,
-            CloseSound: DialogSoundIntent.Negative,
-            ConfigureDialog: dialog =>
-            {
-                dialog.MinWidth = 1000;
-                dialog.MaxWidth = 1080;
-                dialog.MaxHeight = 780;
-            }));
-        if (result != DialogResultKind.Primary)
+
+        CollapseAssetDetailLayers();
+        AssetBrowserHost?.SetCardsVisible(false);
+        PortraitNormalizePage.Visibility = Visibility.Visible;
+        SetAssetLibraryPath(imagePath);
+        SetAssetLibraryUpEnabled(true);
+        PushAssetLayerEntry(new AssetLibraryLayerEntry(
+            AssetLibraryLayerKind.PortraitNormalize,
+            Character: character,
+            LayerKind: layerKind,
+            ImagePath: imagePath),
+            replaceSameKind: true);
+        UpdateAssetLibraryImportAvailability();
+        if (!_suppressAssetLayerPush)
+        {
+            PlayLayerSlide(PortraitNormalizePage, forward: true);
+        }
+
+        AppendLog(LogKind.User, $"打开立绘规整：{Path.GetFileName(imagePath)}");
+    }
+
+    private async void PortraitNormalizePage_CancelRequested(object? sender, EventArgs e)
+    {
+        await GoBackOneAssetLayerAsync();
+    }
+
+    private async void PortraitNormalizePage_ApplyRequested(object? sender, EventArgs e)
+    {
+        if (_portraitNormalizeCharacter is not { } character || _portraitNormalizePath is not { } imagePath)
         {
             return;
         }
 
-        var transform = content.ReadTransform();
-        var targets = CollectPortraitNormalizeTargets(character, viewingLayer, transform.ApplyAll);
+        var transform = PortraitNormalizePage.ReadTransform();
+        var applied = await ApplyPortraitNormalizationAsync(
+            character,
+            _portraitNormalizeLayerKind,
+            imagePath,
+            transform);
+        if (applied)
+        {
+            await GoBackOneAssetLayerAsync();
+        }
+    }
+
+    private async Task<bool> ApplyPortraitNormalizationAsync(
+        CharacterInfo character,
+        CharacterLayerKind currentKind,
+        string currentPath,
+        PortraitNormalizeTransform transform)
+    {
+        var currentLayer = new CharacterLayerViewerState(currentKind, currentPath);
+        var targets = CollectPortraitNormalizeTargets(character, currentLayer, transform.ApplyAll);
         if (targets.Count == 0)
         {
-            return;
+            return false;
         }
 
         ShowGlobalProgress("规整立绘图片", $"{targets.Count} 张");
@@ -163,18 +212,15 @@ public sealed partial class MainWindow
                 ReferencePreset = transform.ReferencePreset
             });
 
-            TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
-            ReloadCharacterDetailLayersPreservingScroll();
-            RefreshCharacterLayerBrowseIfActive(viewingLayer.Kind);
-            if (_viewingCharacterLayer is { } currentLayer &&
-                PathsEqual(currentLayer.Path, viewingLayer.Path))
+            if (_currentAssetLibrary is not null)
             {
-                await ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, viewingLayer.Path);
-                _ = RefreshBackgroundImageViewerInfoAsync();
+                TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
             }
 
-            _ = UpdatePortraitNormalizeButtonAsync();
+            ReloadCharacterDetailLayersPreservingScroll();
+            RefreshCharacterLayerBrowseIfActive(currentKind);
             UpdateCharacterLayerRestoreButton();
+            await UpdatePortraitNormalizeButtonAsync();
             RequestDelayedRefresh();
             CompleteGlobalProgress("立绘已规整", $"{completed} 张");
             _ = HideGlobalProgressAfterDelayAsync();
@@ -182,11 +228,13 @@ public sealed partial class MainWindow
                 InfoBarSeverity.Success,
                 "立绘已规整",
                 $"已输出 {completed} 张 {PortraitCanvasSpec.Width}×{PortraitCanvasSpec.Height} 图片。");
+            return true;
         }
         catch (OperationCanceledException)
         {
             CompleteGlobalProgress("已取消", $"{completed} 张已完成");
             _ = HideGlobalProgressAfterDelayAsync();
+            return false;
         }
         catch (Exception error)
         {
@@ -197,7 +245,8 @@ public sealed partial class MainWindow
                 "规整图片失败",
                 "错误详情已复制到剪贴板，并写入 Log。",
                 error,
-                $"规整立绘图片失败：{Path.GetFileName(viewingLayer.Path)}");
+                $"规整立绘图片失败：{Path.GetFileName(currentPath)}");
+            return false;
         }
     }
 

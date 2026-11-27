@@ -2148,6 +2148,12 @@
                         </Border>
                     </Grid>
 
+                    <controls:PortraitNormalizePage
+                        x:Name="PortraitNormalizePage"
+                        Visibility="Collapsed"
+                        ApplyRequested="PortraitNormalizePage_ApplyRequested"
+                        CancelRequested="PortraitNormalizePage_CancelRequested" />
+
                     </Grid>
                 </Grid>
 

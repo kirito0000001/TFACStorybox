@@ -27,7 +27,8 @@ $sync = Read-Source 'Services\StoryAssetIndexSyncService.cs'
 $editor = Read-Source 'Views\EditorDialogContentFactory.cs'
 $settingRow = Read-Source 'Controls\SettingRowButton.cs'
 $normalize = Read-Source 'MainWindow.AssetLibrary.Normalize.cs'
-$normalizeDialog = Read-Source 'Views\PortraitNormalizeDialogContent.cs'
+$normalizeDialog = Read-Source 'Controls\PortraitNormalizePage.xaml.cs'
+$normalizeDialogXaml = Read-Source 'Controls\PortraitNormalizePage.xaml'
 $normalizeService = Read-Source 'Services\PortraitCanvasNormalizationService.cs'
 $characterService = Read-Source 'Services\CharacterWorkspaceService.cs'
 $xaml = Read-Source 'MainWindow.xaml'
@@ -85,6 +86,10 @@ if ($sync -notmatch 'ResetDeletedStoryLayerReference' -or
     $sync -notmatch 'CollectCharacterReferences') {
     Add-Issue 'Story index service must support character references and deleted-layer reset.'
 }
+if ($xaml -notmatch 'x:Name="PortraitNormalizePage"' -or
+    $xaml -notmatch 'ApplyRequested="PortraitNormalizePage_ApplyRequested"') {
+    Add-Issue 'Portrait normalization must be a full page, not a dialog.'
+}
 if ($settingRow -notmatch 'ValueSwatch' -or
     $detail -notmatch 'CharacterColorButton.ValueSwatch' -or
     $detail -notmatch 'UpdateCharacterLayerButtonValue') {
@@ -100,9 +105,12 @@ if ($normalizeService -notmatch '5282' -or
     $normalizeService -notmatch '小学生' -or
     $normalizeService -notmatch 'FootBottom' -or
     $normalizeService -notmatch 'HalfWidth' -or
-    $normalizeDialog -notmatch 'Slider' -or
+    $normalizeDialogXaml -notmatch 'Slider' -or
+    $normalizeDialogXaml -notmatch 'x:Name="PresetBox"' -or
     $normalizeDialog -notmatch 'PointerMoved' -or
-    $normalizeDialog -notmatch '参考区' -or
+    $normalizeDialog -notmatch '头部' -or
+    $normalizeDialog -notmatch '脚部（最小/最大）' -or
+    $normalize -notmatch 'ShowPortraitNormalizePageAsync' -or
     $normalize -notmatch 'SavePortraitCanvasProfile' -or
     $normalize -notmatch 'CollectPortraitNormalizeTargets' -or
     $characterService -notmatch 'GetPortraitCanvasProfile' -or

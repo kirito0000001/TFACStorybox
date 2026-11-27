@@ -104,6 +104,7 @@ namespace GalExcleTools
             AssetBrowserHost?.SetCardsVisible(false);
             CharacterDetailPage.Visibility = Visibility.Collapsed;
             BgmDetailPage.Visibility = Visibility.Collapsed;
+            PortraitNormalizePage.Visibility = Visibility.Collapsed;
             BackgroundImageViewerPage.Visibility = Visibility.Visible;
             UpdateAssetLibraryImportAvailability();
         }
