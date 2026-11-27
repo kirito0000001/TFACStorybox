@@ -79,33 +79,10 @@
                             Label="参考图像"
                             Value="未选择" />
 
-                        <TextBlock Text="查看范围" FontWeight="SemiBold" />
-                        <Grid ColumnSpacing="6" RowSpacing="6">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <controls:ComponentTextButton
-                                Text="默认"
-                                Click="CameraFullButton_Click" />
-                            <controls:ComponentTextButton
-                                Grid.Column="1"
-                                Text="全身框"
-                                Click="CameraBodyButton_Click" />
-                            <controls:ComponentTextButton
-                                Grid.Row="1"
-                                Text="上半身框"
-                                Click="CameraUpperButton_Click" />
-                            <controls:ComponentTextButton
-                                Grid.Row="1"
-                                Grid.Column="1"
-                                Text="头部框"
-                                Click="CameraHeadButton_Click" />
-                        </Grid>
+                        <controls:SettingRowButton
+                            x:Name="ViewRangeRow"
+                            Label="查看范围"
+                            Value="默认" />
 
                         <TextBlock Text="缩放" FontWeight="SemiBold" />
                         <Grid ColumnSpacing="6">

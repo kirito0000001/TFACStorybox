@@ -59,6 +59,7 @@ public sealed partial class PortraitNormalizePage : UserControl
 
         PresetRow.Flyout = presetMenu;
         SetSelectedPreset(PortraitCanvasGuidePresets.Default);
+        BuildViewRangeMenu();
         PreviewImage.PointerPressed += Image_PointerPressed;
         PreviewImage.PointerMoved += Image_PointerMoved;
         PreviewImage.PointerReleased += Image_PointerReleased;
@@ -201,29 +202,49 @@ public sealed partial class PortraitNormalizePage : UserControl
         ApplyCameraMode();
     }
 
-    private void CameraFullButton_Click(object sender, RoutedEventArgs e)
+    private void BuildViewRangeMenu()
     {
-        SetCameraMode(CameraMode.Full);
+        var menu = new MenuFlyout();
+        var modes = new[]
+        {
+            (CameraMode.Full, "默认"),
+            (CameraMode.Body, "全身框"),
+            (CameraMode.Upper, "上半身框"),
+            (CameraMode.Head, "头部框")
+        };
+        foreach (var (mode, label) in modes)
+        {
+            var item = new MenuFlyoutItem
+            {
+                Text = label,
+                Tag = mode
+            };
+            item.Click += ViewRangeMenuItem_Click;
+            menu.Items.Add(item);
+        }
+
+        ViewRangeRow.Flyout = menu;
+        ViewRangeRow.Value = "默认";
     }
 
-    private void CameraBodyButton_Click(object sender, RoutedEventArgs e)
+    private void ViewRangeMenuItem_Click(object sender, RoutedEventArgs e)
     {
-        SetCameraMode(CameraMode.Body);
-    }
-
-    private void CameraUpperButton_Click(object sender, RoutedEventArgs e)
-    {
-        SetCameraMode(CameraMode.Upper);
-    }
-
-    private void CameraHeadButton_Click(object sender, RoutedEventArgs e)
-    {
-        SetCameraMode(CameraMode.Head);
+        if (sender is MenuFlyoutItem { Tag: CameraMode mode })
+        {
+            SetCameraMode(mode);
+        }
     }
 
     private void SetCameraMode(CameraMode mode)
     {
         _cameraMode = mode;
+        ViewRangeRow.Value = mode switch
+        {
+            CameraMode.Body => "全身框",
+            CameraMode.Upper => "上半身框",
+            CameraMode.Head => "头部框",
+            _ => "默认"
+        };
         ApplyCameraMode();
     }
 
