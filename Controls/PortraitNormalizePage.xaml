@@ -125,7 +125,7 @@
                                 Grid.Column="1"
                                 Minimum="0.05"
                                 Maximum="4"
-                                StepFrequency="0.01"
+                                StepFrequency="0.0005"
                                 Value="1" />
                             <Button
                                 Grid.Column="2"
@@ -137,7 +137,7 @@
                             <TextBlock
                                 x:Name="ZoomText"
                                 Grid.Column="3"
-                                MinWidth="48"
+                                MinWidth="64"
                                 TextAlignment="Right"
                                 VerticalAlignment="Center" />
                         </Grid>

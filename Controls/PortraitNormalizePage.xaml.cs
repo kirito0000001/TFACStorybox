@@ -338,7 +338,7 @@ public sealed partial class PortraitNormalizePage : UserControl
         PreviewImage.Height = displayHeight;
         Canvas.SetLeft(PreviewImage, _offsetX);
         Canvas.SetTop(PreviewImage, _offsetY);
-        ZoomText.Text = $"{_zoom * 100:0}%";
+        ZoomText.Text = $"{_zoom * 100:0.##}%";
         _updatingZoom = true;
         try
         {
@@ -359,7 +359,7 @@ public sealed partial class PortraitNormalizePage : UserControl
             return;
         }
 
-        ZoomAt(point.Position, delta > 0 ? 1.1 : 1d / 1.1);
+        ZoomAt(point.Position, delta > 0 ? 1.005 : 1d / 1.005);
         e.Handled = true;
     }
 
@@ -390,12 +390,12 @@ public sealed partial class PortraitNormalizePage : UserControl
 
     private void ZoomOutButton_Click(object sender, RoutedEventArgs e)
     {
-        StepZoom(-0.05);
+        StepZoom(-0.0005);
     }
 
     private void ZoomInButton_Click(object sender, RoutedEventArgs e)
     {
-        StepZoom(0.05);
+        StepZoom(0.0005);
     }
 
     private void StepZoom(double delta)
