@@ -325,35 +325,9 @@ namespace GalExcleTools
 
             var displayName = GetCharacterLayerDisplayName(layerKind);
             var parsed = CharacterLayerAssetService.ParseFileName(layerPath, layerKind, string.Empty);
-            var (initialEnglish, initialChinese) = AudioAssetService.SplitRemarkParts(parsed.Remark);
-            var englishBox = new TextBox
-            {
-                Text = initialEnglish,
-                PlaceholderText = "例如：JK",
-                MinWidth = 320
-            };
-            var chineseBox = new TextBox
-            {
-                Text = initialChinese,
-                PlaceholderText = "例如：十指交叉",
-                MinWidth = 320
-            };
-            var preview = new TextBlock
-            {
-                TextWrapping = TextWrapping.Wrap,
-                FontSize = 12,
-                Opacity = 0.72
-            };
 
-            void UpdatePreview()
+            string BuildPreview(string remark)
             {
-                var remark = AudioAssetService.ComposeRemark(englishBox.Text, chineseBox.Text);
-                if (string.IsNullOrWhiteSpace(remark))
-                {
-                    preview.Text = "文件名：英文或中文至少填一项";
-                    return;
-                }
-
                 try
                 {
                     var folderPath = CharacterLayerAssetService.GetCharacterFolderPath(_currentCharacter, layerKind);
@@ -371,8 +345,7 @@ namespace GalExcleTools
                             index,
                             layerKind,
                             layerKind == CharacterLayerKind.Cloth ? _currentCharacter.Code : null);
-                        preview.Text = $"文件名：{Path.GetFileName(targetPath)}";
-                        return;
+                        return Path.GetFileName(targetPath);
                     }
                 }
                 catch
@@ -380,32 +353,18 @@ namespace GalExcleTools
                     // 预览失败不影响输入。
                 }
 
-                preview.Text = $"文件名：{Path.GetFileNameWithoutExtension(layerPath)}_{remark}{Path.GetExtension(layerPath)}";
+                return $"{Path.GetFileNameWithoutExtension(layerPath)}_{remark}{Path.GetExtension(layerPath)}";
             }
 
-            englishBox.TextChanged += (_, _) => UpdatePreview();
-            chineseBox.TextChanged += (_, _) => UpdatePreview();
-            UpdatePreview();
-
-            var form = Controls.ToolboxDialog.BuildForm(
-                Controls.ToolboxDialog.BuildField("英文", englishBox, "拼在文件名里，建议只用英文字母 / 数字。"),
-                Controls.ToolboxDialog.BuildField("中文", chineseBox, "显示为卡片标题；留空则只显示英文。"),
-                preview);
-            var applied = await Controls.ToolboxDialog.ShowAsync(
+            var remarkInput = await TwoPartRemarkDialog.ShowAsync(
                 RootGrid.XamlRoot,
                 $"重命名{displayName}",
-                form,
-                "保存",
-                "取消");
-            if (!applied)
-            {
-                return null;
-            }
-
-            var remarkInput = AudioAssetService.ComposeRemark(englishBox.Text, chineseBox.Text);
+                parsed.Remark,
+                BuildPreview,
+                "例如：JK",
+                "例如：十指交叉");
             if (string.IsNullOrWhiteSpace(remarkInput))
             {
-                ShowFloatingTip(InfoBarSeverity.Warning, "名字不能为空", "英文或中文至少填一个。");
                 return null;
             }
 
@@ -887,59 +846,14 @@ namespace GalExcleTools
 
             var displayName = AudioAssetService.GetDisplayName(kind);
             var parsed = AudioAssetService.ParseFileName(kind, musicPath);
-            var (currentChinese, currentEnglish) = AudioAssetService.SplitRemarkParts(parsed.Remark);
             var baseCode = AudioAssetService.GetBaseCode(musicPath);
-
-            var englishBox = new TextBox
-            {
-                Text = currentEnglish,
-                PlaceholderText = "例如：GetMoney",
-                MinWidth = 320
-            };
-            var chineseBox = new TextBox
-            {
-                Text = currentChinese,
-                PlaceholderText = "例如：收银",
-                MinWidth = 320
-            };
-            var preview = new TextBlock
-            {
-                TextWrapping = TextWrapping.Wrap,
-                FontSize = 12,
-                Opacity = 0.72
-            };
-
-            void UpdatePreview()
-            {
-                var remark = AudioAssetService.ComposeRemark(chineseBox.Text, englishBox.Text);
-                preview.Text = string.IsNullOrWhiteSpace(remark)
-                    ? $"文件名：{baseCode}.wav"
-                    : $"文件名：{baseCode}_{remark}.wav";
-            }
-
-            englishBox.TextChanged += (_, _) => UpdatePreview();
-            chineseBox.TextChanged += (_, _) => UpdatePreview();
-            UpdatePreview();
-
-            var form = Controls.ToolboxDialog.BuildForm(
-                Controls.ToolboxDialog.BuildField("英文", englishBox, "拼在文件名里，建议只用英文字母 / 数字。"),
-                Controls.ToolboxDialog.BuildField("中文", chineseBox, "显示为卡片标题；留空则只显示英文。"),
-                preview);
-            var applied = await Controls.ToolboxDialog.ShowAsync(
+            var remarkInput = await TwoPartRemarkDialog.ShowAsync(
                 RootGrid.XamlRoot,
                 $"重命名{displayName}",
-                form,
-                "保存",
-                "取消");
-            if (!applied)
-            {
-                return null;
-            }
-
-            var remarkInput = AudioAssetService.ComposeRemark(chineseBox.Text, englishBox.Text);
+                parsed.Remark,
+                remark => $"{baseCode}_{remark}.wav");
             if (string.IsNullOrWhiteSpace(remarkInput))
             {
-                ShowFloatingTip(InfoBarSeverity.Warning, "名字不能为空", "英文或中文至少填一个。");
                 return null;
             }
 

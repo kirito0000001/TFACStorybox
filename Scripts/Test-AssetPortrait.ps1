@@ -22,6 +22,7 @@ $detail = Read-Source 'MainWindow.AssetLibrary.CharacterDetail.cs'
 $browser = Read-Source 'MainWindow.AssetLibrary.Browser.cs'
 $viewers = Read-Source 'MainWindow.AssetLibrary.Viewers.cs'
 $editing = Read-Source 'MainWindow.AssetLibrary.Editing.cs'
+$twoPartRemarkDialog = Read-Source 'Views\TwoPartRemarkDialog.cs'
 $references = Read-Source 'MainWindow.AssetLibrary.References.cs'
 $utilities = Read-Source 'MainWindow.AssetLibrary.Utilities.cs'
 $sync = Read-Source 'Services\StoryAssetIndexSyncService.cs'
@@ -105,10 +106,13 @@ if ($detail -notmatch 'isFace' -or
     Add-Issue 'Face layer cards must be square and crop to their real alpha bounds in card preview only.'
 }
 if ($editing -notmatch 'RenameCharacterLayerWithDialogAsync' -or
-    $editing -notmatch 'AudioAssetService\.ComposeRemark' -or
-    $editing -notmatch 'AudioAssetService\.SplitRemarkParts' -or
-    $editing -notmatch 'ToolboxDialog') {
-    Add-Issue 'Portrait rename must reuse the two-field English/Chinese dialog.'
+    $editing -notmatch 'TwoPartRemarkDialog\.ShowAsync' -or
+    $twoPartRemarkDialog -notmatch 'SplitRemarkParts' -or
+    $twoPartRemarkDialog -notmatch 'ComposeRemark' -or
+    $twoPartRemarkDialog -notmatch 'chineseBox' -or
+    $twoPartRemarkDialog -notmatch 'englishBox' -or
+    $twoPartRemarkDialog -notmatch 'ToolboxDialog') {
+    Add-Issue 'Audio and portrait rename must share the two-field English/Chinese dialog.'
 }
 if ($detail -notmatch 'CharacterPreviewRange' -or
     $detail -notmatch 'ApplyCharacterPreviewRange' -or
