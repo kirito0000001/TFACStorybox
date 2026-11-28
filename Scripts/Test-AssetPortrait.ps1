@@ -21,6 +21,7 @@ $portrait = Read-Source 'MainWindow.AssetLibrary.Portrait.cs'
 $detail = Read-Source 'MainWindow.AssetLibrary.CharacterDetail.cs'
 $browser = Read-Source 'MainWindow.AssetLibrary.Browser.cs'
 $viewers = Read-Source 'MainWindow.AssetLibrary.Viewers.cs'
+$editing = Read-Source 'MainWindow.AssetLibrary.Editing.cs'
 $references = Read-Source 'MainWindow.AssetLibrary.References.cs'
 $utilities = Read-Source 'MainWindow.AssetLibrary.Utilities.cs'
 $sync = Read-Source 'Services\StoryAssetIndexSyncService.cs'
@@ -102,6 +103,12 @@ if ($detail -notmatch 'isFace' -or
     $detail -notmatch 'ReadOpaqueBoundsAsync' -or
     $detail -notmatch 'cardWidth \* 2') {
     Add-Issue 'Face layer cards must be square and crop to their real alpha bounds in card preview only.'
+}
+if ($editing -notmatch 'RenameCharacterLayerWithDialogAsync' -or
+    $editing -notmatch 'ComposePortraitRenameRemark' -or
+    $editing -notmatch 'SplitPortraitRenameRemark' -or
+    $editing -notmatch 'ToolboxDialog') {
+    Add-Issue 'Portrait rename must reuse the two-field English/Chinese dialog.'
 }
 if ($detail -notmatch 'CharacterPreviewRange' -or
     $detail -notmatch 'ApplyCharacterPreviewRange' -or

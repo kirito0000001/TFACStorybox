@@ -865,21 +865,8 @@ namespace GalExcleTools
         {
             var menuItems = new List<MenuFlyoutItem>
             {
-                GridViewItemFactory.CreateMenuItem("设置备注", async (_, _) =>
-                {
-                    switch (layerKind)
-                    {
-                        case CharacterLayerKind.Cloth:
-                            await SetCharacterClothRemarkAsync(imagePath);
-                            break;
-                        case CharacterLayerKind.Face:
-                            await SetCharacterFaceRemarkAsync(imagePath);
-                            break;
-                        case CharacterLayerKind.Adorn:
-                            await SetCharacterAdornRemarkAsync(imagePath);
-                            break;
-                    }
-                }),
+                GridViewItemFactory.CreateMenuItem("重命名", async (_, _) =>
+                    await RenameCharacterLayerWithDialogAsync(layerKind, imagePath)),
                 GridViewItemFactory.CreateMenuItem("设置预览", async (_, _) =>
                     await SetCharacterPortraitPreviewAsync(layerKind, imagePath))
             };

@@ -314,7 +314,147 @@ namespace GalExcleTools
                 PrimaryButtonStyle: CreateDestructivePrimaryButtonStyle()));
         }
 
-        private async Task<string?> SetCharacterClothRemarkAsync(string clothPath)
+        private async Task<string?> RenameCharacterLayerWithDialogAsync(
+            CharacterLayerKind layerKind,
+            string layerPath)
+        {
+            if (_currentCharacter is null || !File.Exists(layerPath))
+            {
+                return null;
+            }
+
+            var displayName = GetCharacterLayerDisplayName(layerKind);
+            var parsed = CharacterLayerAssetService.ParseFileName(layerPath, layerKind, string.Empty);
+            var (initialEnglish, initialChinese) = SplitPortraitRenameRemark(parsed.Remark);
+            var englishBox = new TextBox
+            {
+                Text = initialEnglish,
+                PlaceholderText = "例如：JK",
+                MinWidth = 320
+            };
+            var chineseBox = new TextBox
+            {
+                Text = initialChinese,
+                PlaceholderText = "例如：十指交叉",
+                MinWidth = 320
+            };
+            var preview = new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 12,
+                Opacity = 0.72
+            };
+
+            void UpdatePreview()
+            {
+                var remark = ComposePortraitRenameRemark(englishBox.Text, chineseBox.Text);
+                if (string.IsNullOrWhiteSpace(remark))
+                {
+                    preview.Text = "文件名：英文或中文至少填一项";
+                    return;
+                }
+
+                try
+                {
+                    var folderPath = CharacterLayerAssetService.GetCharacterFolderPath(_currentCharacter, layerKind);
+                    var entries = _characterLayerAssetService.CreateRemarkEntries(
+                        folderPath,
+                        layerPath,
+                        layerKind,
+                        string.Empty,
+                        remark);
+                    var index = _characterLayerAssetService.FindEntryIndex(entries, layerPath);
+                    if (index >= 0)
+                    {
+                        var targetPath = CharacterLayerAssetService.GetTargetPath(
+                            entries,
+                            index,
+                            layerKind,
+                            layerKind == CharacterLayerKind.Cloth ? _currentCharacter.Code : null);
+                        preview.Text = $"文件名：{Path.GetFileName(targetPath)}";
+                        return;
+                    }
+                }
+                catch
+                {
+                    // 预览失败不影响输入。
+                }
+
+                preview.Text = $"文件名：{Path.GetFileNameWithoutExtension(layerPath)}_{remark}{Path.GetExtension(layerPath)}";
+            }
+
+            englishBox.TextChanged += (_, _) => UpdatePreview();
+            chineseBox.TextChanged += (_, _) => UpdatePreview();
+            UpdatePreview();
+
+            var form = Controls.ToolboxDialog.BuildForm(
+                Controls.ToolboxDialog.BuildField("英文", englishBox, "拼在文件名里，建议只用英文字母 / 数字。"),
+                Controls.ToolboxDialog.BuildField("中文", chineseBox, "显示为卡片标题；留空则只显示英文。"),
+                preview);
+            var applied = await Controls.ToolboxDialog.ShowAsync(
+                RootGrid.XamlRoot,
+                $"重命名{displayName}",
+                form,
+                "保存",
+                "取消");
+            if (!applied)
+            {
+                return null;
+            }
+
+            var remarkInput = ComposePortraitRenameRemark(englishBox.Text, chineseBox.Text);
+            if (string.IsNullOrWhiteSpace(remarkInput))
+            {
+                ShowFloatingTip(InfoBarSeverity.Warning, "名字不能为空", "英文或中文至少填一个。");
+                return null;
+            }
+
+            return layerKind switch
+            {
+                CharacterLayerKind.Cloth => await SetCharacterClothRemarkAsync(layerPath, remarkInput),
+                CharacterLayerKind.Face => await SetCharacterFaceRemarkAsync(layerPath, remarkInput),
+                CharacterLayerKind.Adorn => await SetCharacterAdornRemarkAsync(layerPath, remarkInput),
+                _ => null
+            };
+        }
+
+        private static (string English, string Chinese) SplitPortraitRenameRemark(string remark)
+        {
+            var separatorIndex = -1;
+            for (var index = 0; index < remark.Length; index++)
+            {
+                if (remark[index] is '-' or '－')
+                {
+                    separatorIndex = index;
+                    break;
+                }
+            }
+
+            if (separatorIndex > 0 && separatorIndex < remark.Length - 1)
+            {
+                return (
+                    remark[..separatorIndex].Trim(),
+                    remark[(separatorIndex + 1)..].Trim());
+            }
+
+            var hasCjk = remark.Any(ch => ch >= '\u4e00' && ch <= '\u9fff');
+            return hasCjk ? (string.Empty, remark.Trim()) : (remark.Trim(), string.Empty);
+        }
+
+        private static string ComposePortraitRenameRemark(string? english, string? chinese)
+        {
+            var cleanEnglish = (english ?? string.Empty).Trim();
+            var cleanChinese = (chinese ?? string.Empty).Trim();
+            if (cleanEnglish.Length > 0 && cleanChinese.Length > 0)
+            {
+                // 立绘差分靠 - 分组，不能换成音频的括号格式。
+                return $"{cleanEnglish}-{cleanChinese}";
+            }
+
+            return cleanEnglish.Length > 0 ? cleanEnglish : cleanChinese;
+        }
+
+        private async Task<string?> SetCharacterClothRemarkAsync(string clothPath, string? remarkOverride = null)
         {
             if (_currentCharacter is null || !File.Exists(clothPath))
             {
@@ -324,7 +464,7 @@ namespace GalExcleTools
             var restoreHorizontalOffset = CharacterDetailScrollViewer.HorizontalOffset;
             var restoreVerticalOffset = CharacterDetailScrollViewer.VerticalOffset;
             var parsed = CharacterLayerAssetService.ParseFileName(clothPath, CharacterLayerKind.Cloth, string.Empty);
-            var remark = await PromptRemarkAsync("重命名服装", parsed.Remark, "例如：校服");
+            var remark = remarkOverride ?? await PromptRemarkAsync("重命名服装", parsed.Remark, "例如：校服");
             if (remark is null)
             {
                 return null;
@@ -382,7 +522,7 @@ namespace GalExcleTools
             return DeleteCharacterLayerAsync(CharacterLayerKind.Cloth, clothPath);
         }
 
-        private async Task<string?> SetCharacterFaceRemarkAsync(string facePath)
+        private async Task<string?> SetCharacterFaceRemarkAsync(string facePath, string? remarkOverride = null)
         {
             if (_currentCharacter is null || !File.Exists(facePath))
             {
@@ -392,7 +532,7 @@ namespace GalExcleTools
             var restoreHorizontalOffset = CharacterDetailScrollViewer.HorizontalOffset;
             var restoreVerticalOffset = CharacterDetailScrollViewer.VerticalOffset;
             var parsed = CharacterLayerAssetService.ParseFileName(facePath, CharacterLayerKind.Face, string.Empty);
-            var remark = await PromptRemarkAsync("重命名表情", parsed.Remark, "例如：微笑");
+            var remark = remarkOverride ?? await PromptRemarkAsync("重命名表情", parsed.Remark, "例如：微笑");
             if (remark is null)
             {
                 return null;
@@ -526,7 +666,7 @@ namespace GalExcleTools
                 logMessage: $"已设置{logLabel}可用范围：{layerFileName}");
         }
 
-        private async Task<string?> SetCharacterAdornRemarkAsync(string adornPath)
+        private async Task<string?> SetCharacterAdornRemarkAsync(string adornPath, string? remarkOverride = null)
         {
             if (_currentCharacter is null || !File.Exists(adornPath))
             {
@@ -536,7 +676,7 @@ namespace GalExcleTools
             var restoreHorizontalOffset = CharacterDetailScrollViewer.HorizontalOffset;
             var restoreVerticalOffset = CharacterDetailScrollViewer.VerticalOffset;
             var parsed = CharacterLayerAssetService.ParseFileName(adornPath, CharacterLayerKind.Adorn, string.Empty);
-            var remark = await PromptRemarkAsync("重命名装饰", parsed.Remark, "例如：帽子");
+            var remark = remarkOverride ?? await PromptRemarkAsync("重命名装饰", parsed.Remark, "例如：帽子");
             if (remark is null)
             {
                 return null;

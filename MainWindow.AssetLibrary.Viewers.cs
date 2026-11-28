@@ -273,13 +273,7 @@ namespace GalExcleTools
 
         private async Task SetViewingCharacterLayerRemarkAsync(CharacterLayerKind layerKind, string layerPath)
         {
-            var updatedPath = layerKind switch
-            {
-                CharacterLayerKind.Cloth => await SetCharacterClothRemarkAsync(layerPath),
-                CharacterLayerKind.Face => await SetCharacterFaceRemarkAsync(layerPath),
-                CharacterLayerKind.Adorn => await SetCharacterAdornRemarkAsync(layerPath),
-                _ => null
-            };
+            var updatedPath = await RenameCharacterLayerWithDialogAsync(layerKind, layerPath);
 
             if (string.IsNullOrWhiteSpace(updatedPath) || !File.Exists(updatedPath))
             {
