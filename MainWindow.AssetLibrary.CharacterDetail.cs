@@ -575,31 +575,65 @@ namespace GalExcleTools
             CharacterLayerKind layerKind)
         {
             var imagePath = group.CoverPath;
-            var cardHeight = Math.Round(cardWidth * 2);
+            var isFace = layerKind == CharacterLayerKind.Face;
+            var cardHeight = Math.Round(isFace ? cardWidth : cardWidth * 2);
             var contentWidth = Math.Max(1, cardWidth - 16);
             var contentHeight = Math.Max(1, cardHeight - 16);
             var titleFontSize = cardWidth < 230 ? 13 : 14;
 
-            // Image 的 UniformToFill 在 WinUI 里实际按左上角锚点裁，宽画布的立绘会只剩右边一条。
-            // 用 ImageBrush 才能显式把 AlignmentX/Y 都设成 Center。
             var previewBitmap = new BitmapImage
             {
                 // 卡片只是浏览缩略图，1080 宽解码足够；详情/合成预览仍走原分辨率。
                 DecodePixelWidth = 1080
             };
             previewBitmap.UriSource = new Uri(imagePath);
-            var previewHost = new Border
+
+            UIElement previewHost;
+            Image? faceImage = null;
+            if (isFace)
             {
-                Width = contentWidth,
-                Height = contentHeight,
-                Background = new ImageBrush
+                // 表情素材整张画布只有中间一小块，方形卡里按 alpha 实际范围裁切，
+                // 只影响卡片显示，不改文件本身。
+                faceImage = new Image
                 {
-                    ImageSource = previewBitmap,
-                    Stretch = Stretch.UniformToFill,
-                    AlignmentX = AlignmentX.Center,
-                    AlignmentY = AlignmentY.Center
-                }
-            };
+                    Source = previewBitmap,
+                    Width = contentWidth,
+                    Height = contentHeight,
+                    Stretch = Stretch.UniformToFill
+                };
+                var host = new Canvas
+                {
+                    Width = contentWidth,
+                    Height = contentHeight,
+                    Clip = new RectangleGeometry
+                    {
+                        Rect = new Windows.Foundation.Rect(0, 0, contentWidth, contentHeight)
+                    }
+                };
+                Canvas.SetLeft(faceImage, 0);
+                Canvas.SetTop(faceImage, 0);
+                host.Children.Add(faceImage);
+                previewHost = host;
+                _ = ApplyFaceCardCropAsync(faceImage, imagePath, contentWidth, contentHeight);
+            }
+            else
+            {
+                // Image 的 UniformToFill 在 WinUI 里实际按左上角锚点裁，宽画布的立绘会只剩右边一条。
+                // 用 ImageBrush 才能显式把 AlignmentX/Y 都设成 Center。
+                previewHost = new Border
+                {
+                    Width = contentWidth,
+                    Height = contentHeight,
+                    Background = new ImageBrush
+                    {
+                        ImageSource = previewBitmap,
+                        Stretch = Stretch.UniformToFill,
+                        AlignmentX = AlignmentX.Center,
+                        AlignmentY = AlignmentY.Center
+                    }
+                };
+            }
+
             var content = new Grid
             {
                 Width = contentWidth,
@@ -638,6 +672,107 @@ namespace GalExcleTools
             }
 
             return card;
+        }
+
+        private async Task ApplyFaceCardCropAsync(
+            Image cardImage,
+            string imagePath,
+            double contentWidth,
+            double contentHeight)
+        {
+            var bounds = await ReadOpaqueBoundsAsync(imagePath);
+            if (bounds is not { } value ||
+                value.Right <= value.Left ||
+                value.Bottom <= value.Top)
+            {
+                return;
+            }
+
+            var boundsWidth = value.Right - value.Left;
+            var boundsHeight = value.Bottom - value.Top;
+            var padX = boundsWidth * 0.08;
+            var padY = boundsHeight * 0.08;
+            var left = Math.Max(0, value.Left - padX);
+            var top = Math.Max(0, value.Top - padY);
+            var right = Math.Min(1, value.Right + padX);
+            var bottom = Math.Min(1, value.Bottom + padY);
+            var cropWidth = Math.Max(0.001, right - left);
+            var cropHeight = Math.Max(0.001, bottom - top);
+            var sourceWidth = value.SourceWidth;
+            var sourceHeight = value.SourceHeight;
+            var scale = Math.Max(
+                contentWidth / (cropWidth * sourceWidth),
+                contentHeight / (cropHeight * sourceHeight));
+
+            cardImage.Stretch = Stretch.Fill;
+            cardImage.Width = sourceWidth * scale;
+            cardImage.Height = sourceHeight * scale;
+            Canvas.SetLeft(cardImage, -left * sourceWidth * scale);
+            Canvas.SetTop(cardImage, -top * sourceHeight * scale);
+        }
+
+        private static async Task<(int SourceWidth, int SourceHeight, double Left, double Top, double Right, double Bottom)?>
+            ReadOpaqueBoundsAsync(string imagePath)
+        {
+            try
+            {
+                var file = await StorageFile.GetFileFromPathAsync(imagePath);
+                using var stream = await file.OpenReadAsync();
+                var decoder = await BitmapDecoder.CreateAsync(stream);
+                var sourceWidth = (int)decoder.PixelWidth;
+                var sourceHeight = (int)decoder.PixelHeight;
+                var sampleWidth = Math.Min(512, sourceWidth);
+                var sampleHeight = Math.Max(1, (int)Math.Round(sourceHeight * (double)sampleWidth / sourceWidth));
+                var transform = new BitmapTransform
+                {
+                    ScaledWidth = (uint)sampleWidth,
+                    ScaledHeight = (uint)sampleHeight
+                };
+                var data = await decoder.GetPixelDataAsync(
+                    BitmapPixelFormat.Bgra8,
+                    BitmapAlphaMode.Premultiplied,
+                    transform,
+                    ExifOrientationMode.RespectExifOrientation,
+                    ColorManagementMode.ColorManageToSRgb);
+                var pixels = data.DetachPixelData();
+                var stride = sampleWidth * 4;
+                var minX = sampleWidth;
+                var minY = sampleHeight;
+                var maxX = -1;
+                var maxY = -1;
+                for (var y = 0; y < sampleHeight; y++)
+                {
+                    for (var x = 0; x < sampleWidth; x++)
+                    {
+                        if (pixels[y * stride + x * 4 + 3] <= 8)
+                        {
+                            continue;
+                        }
+
+                        minX = Math.Min(minX, x);
+                        minY = Math.Min(minY, y);
+                        maxX = Math.Max(maxX, x);
+                        maxY = Math.Max(maxY, y);
+                    }
+                }
+
+                if (maxX < minX || maxY < minY)
+                {
+                    return null;
+                }
+
+                return (
+                    sourceWidth,
+                    sourceHeight,
+                    minX / (double)sampleWidth,
+                    minY / (double)sampleHeight,
+                    (maxX + 1) / (double)sampleWidth,
+                    (maxY + 1) / (double)sampleHeight);
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         private void AttachCharacterLayerCardInteractions(
