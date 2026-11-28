@@ -325,7 +325,7 @@ namespace GalExcleTools
 
             var displayName = GetCharacterLayerDisplayName(layerKind);
             var parsed = CharacterLayerAssetService.ParseFileName(layerPath, layerKind, string.Empty);
-            var (initialEnglish, initialChinese) = SplitPortraitRenameRemark(parsed.Remark);
+            var (initialEnglish, initialChinese) = AudioAssetService.SplitRemarkParts(parsed.Remark);
             var englishBox = new TextBox
             {
                 Text = initialEnglish,
@@ -347,7 +347,7 @@ namespace GalExcleTools
 
             void UpdatePreview()
             {
-                var remark = ComposePortraitRenameRemark(englishBox.Text, chineseBox.Text);
+                var remark = AudioAssetService.ComposeRemark(englishBox.Text, chineseBox.Text);
                 if (string.IsNullOrWhiteSpace(remark))
                 {
                     preview.Text = "文件名：英文或中文至少填一项";
@@ -402,7 +402,7 @@ namespace GalExcleTools
                 return null;
             }
 
-            var remarkInput = ComposePortraitRenameRemark(englishBox.Text, chineseBox.Text);
+            var remarkInput = AudioAssetService.ComposeRemark(englishBox.Text, chineseBox.Text);
             if (string.IsNullOrWhiteSpace(remarkInput))
             {
                 ShowFloatingTip(InfoBarSeverity.Warning, "名字不能为空", "英文或中文至少填一个。");
@@ -416,40 +416,6 @@ namespace GalExcleTools
                 CharacterLayerKind.Adorn => await SetCharacterAdornRemarkAsync(layerPath, remarkInput),
                 _ => null
             };
-        }
-
-        private static (string English, string Chinese) SplitPortraitRenameRemark(string remark)
-        {
-            // 新名字统一走音频的「英文（中文）」规则；
-            // 旧立绘名里的 JK-十指交叉 先兼容拆一次，保存后自然迁到新格式。
-            if (remark.Contains('（') || remark.Contains('('))
-            {
-                return AudioAssetService.SplitRemarkParts(remark);
-            }
-
-            var separatorIndex = -1;
-            for (var index = 0; index < remark.Length; index++)
-            {
-                if (remark[index] is '-' or '－')
-                {
-                    separatorIndex = index;
-                    break;
-                }
-            }
-
-            if (separatorIndex > 0 && separatorIndex < remark.Length - 1)
-            {
-                return (
-                    remark[..separatorIndex].Trim(),
-                    remark[(separatorIndex + 1)..].Trim());
-            }
-
-            return AudioAssetService.SplitRemarkParts(remark);
-        }
-
-        private static string ComposePortraitRenameRemark(string? english, string? chinese)
-        {
-            return AudioAssetService.ComposeRemark(english, chinese);
         }
 
         private async Task<string?> SetCharacterClothRemarkAsync(string clothPath, string? remarkOverride = null)

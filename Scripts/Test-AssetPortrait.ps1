@@ -105,9 +105,8 @@ if ($detail -notmatch 'isFace' -or
     Add-Issue 'Face layer cards must be square and crop to their real alpha bounds in card preview only.'
 }
 if ($editing -notmatch 'RenameCharacterLayerWithDialogAsync' -or
-    $editing -notmatch 'ComposePortraitRenameRemark' -or
-    $editing -notmatch 'SplitPortraitRenameRemark' -or
     $editing -notmatch 'AudioAssetService\.ComposeRemark' -or
+    $editing -notmatch 'AudioAssetService\.SplitRemarkParts' -or
     $editing -notmatch 'ToolboxDialog') {
     Add-Issue 'Portrait rename must reuse the two-field English/Chinese dialog.'
 }
