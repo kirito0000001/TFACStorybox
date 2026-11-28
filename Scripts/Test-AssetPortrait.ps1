@@ -119,6 +119,9 @@ if ($detail -notmatch 'CharacterPreviewRange' -or
     ($viewers -notmatch '0\.1, 32')) {
     Add-Issue 'Character preview range and 3200% viewer zoom must be wired.'
 }
+if ($viewers -notmatch 'SetAssetLibraryPath\(updatedPath\)') {
+    Add-Issue 'Viewer renames must refresh the path bar to the renamed file.'
+}
 if ($settingRow -notmatch 'ValueSwatch' -or
     $detail -notmatch 'CharacterColorButton.ValueSwatch' -or
     $detail -notmatch 'UpdateCharacterLayerButtonValue') {

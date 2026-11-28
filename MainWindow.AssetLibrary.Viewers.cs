@@ -282,6 +282,7 @@ namespace GalExcleTools
 
             _viewingCharacterLayer = new CharacterLayerViewerState(layerKind, updatedPath);
             SetSelectedCharacterLayerPath(layerKind, updatedPath);
+            SetAssetLibraryPath(updatedPath);
             UpdateCharacterLayerViewerTitle(layerKind, updatedPath);
             await ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, updatedPath);
             _ = RefreshBackgroundImageViewerInfoAsync();
@@ -1115,6 +1116,7 @@ namespace GalExcleTools
             }
 
             _viewingBackgroundImagePath = updatedPath;
+            SetAssetLibraryPath(updatedPath);
             BackgroundImageViewerTabTitleText.Text = Path.GetFileNameWithoutExtension(updatedPath);
             RefreshAssetTagStrip(BackgroundImageViewerTagStrip, updatedPath);
             await ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, updatedPath);
