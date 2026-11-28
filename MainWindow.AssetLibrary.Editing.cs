@@ -420,6 +420,13 @@ namespace GalExcleTools
 
         private static (string English, string Chinese) SplitPortraitRenameRemark(string remark)
         {
+            // 新名字统一走音频的「英文（中文）」规则；
+            // 旧立绘名里的 JK-十指交叉 先兼容拆一次，保存后自然迁到新格式。
+            if (remark.Contains('（') || remark.Contains('('))
+            {
+                return AudioAssetService.SplitRemarkParts(remark);
+            }
+
             var separatorIndex = -1;
             for (var index = 0; index < remark.Length; index++)
             {
@@ -437,21 +444,12 @@ namespace GalExcleTools
                     remark[(separatorIndex + 1)..].Trim());
             }
 
-            var hasCjk = remark.Any(ch => ch >= '\u4e00' && ch <= '\u9fff');
-            return hasCjk ? (string.Empty, remark.Trim()) : (remark.Trim(), string.Empty);
+            return AudioAssetService.SplitRemarkParts(remark);
         }
 
         private static string ComposePortraitRenameRemark(string? english, string? chinese)
         {
-            var cleanEnglish = (english ?? string.Empty).Trim();
-            var cleanChinese = (chinese ?? string.Empty).Trim();
-            if (cleanEnglish.Length > 0 && cleanChinese.Length > 0)
-            {
-                // 立绘差分靠 - 分组，不能换成音频的括号格式。
-                return $"{cleanEnglish}-{cleanChinese}";
-            }
-
-            return cleanEnglish.Length > 0 ? cleanEnglish : cleanChinese;
+            return AudioAssetService.ComposeRemark(english, chinese);
         }
 
         private async Task<string?> SetCharacterClothRemarkAsync(string clothPath, string? remarkOverride = null)
