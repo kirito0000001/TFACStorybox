@@ -700,15 +700,18 @@ namespace GalExcleTools
             var cropHeight = Math.Max(0.001, bottom - top);
             var sourceWidth = value.SourceWidth;
             var sourceHeight = value.SourceHeight;
-            var scale = Math.Max(
+            // 方形卡里完整放下表情，不能按 max 填满，否则会把外眼角/嘴裁掉。
+            var scale = Math.Min(
                 contentWidth / (cropWidth * sourceWidth),
-                contentHeight / (cropHeight * sourceHeight));
+                contentHeight / (cropHeight * sourceHeight)) * 0.94;
+            var cropDisplayWidth = cropWidth * sourceWidth * scale;
+            var cropDisplayHeight = cropHeight * sourceHeight * scale;
 
             cardImage.Stretch = Stretch.Fill;
             cardImage.Width = sourceWidth * scale;
             cardImage.Height = sourceHeight * scale;
-            Canvas.SetLeft(cardImage, -left * sourceWidth * scale);
-            Canvas.SetTop(cardImage, -top * sourceHeight * scale);
+            Canvas.SetLeft(cardImage, (contentWidth - cropDisplayWidth) / 2 - left * sourceWidth * scale);
+            Canvas.SetTop(cardImage, (contentHeight - cropDisplayHeight) / 2 - top * sourceHeight * scale);
         }
 
         private static async Task<(int SourceWidth, int SourceHeight, double Left, double Top, double Right, double Bottom)?>
