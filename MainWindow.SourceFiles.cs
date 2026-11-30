@@ -120,6 +120,12 @@ public sealed partial class MainWindow
 
         var cards = new List<object>();
 
+        // 分类卡宽度按卡片区可用宽度算（一行 5 个且铺满）。
+        // 拿不到宽度时 ComputeFlatCardWidth 会退回默认值，不会算出 0。
+        var flatCardWidth = CardShell.ComputeFlatCardWidth(
+            AssetBrowserHost.CardsHost.ActualWidth,
+            columns: 5);
+
         // 分类 = 清单内的用途目录 **+ 磁盘上实际存在的其它目录**。
         //
         // 【为什么要有后半句】有些初始文件不属于任何素材分类：
@@ -159,8 +165,9 @@ public sealed partial class MainWindow
                 }
             };
 
+            // 宽度按卡片区可用宽度算：一行 5 个**且**铺满，不写死。
             var key = folderName;
-            var card = CardShell.CreateFlatCard(key, content);
+            var card = CardShell.CreateFlatCard(key, content, flatCardWidth);
             card.Click += (_, _) => OpenSourceFileCategory(folderName);
             cards.Add(card);
         }

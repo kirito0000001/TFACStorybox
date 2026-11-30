@@ -129,6 +129,10 @@ public sealed partial class MainWindow
     private List<object> BuildAssetCategoryCards(AssetLibraryInfo assetLibrary)
     {
         var cards = new List<object>();
+        // 分类卡宽度按可用宽度算：一行 5 个且铺满（和源文件分区同一套）。
+        var flatCardWidth = CardShell.ComputeFlatCardWidth(
+            AssetBrowserHost?.CardsHost.ActualWidth ?? 0,
+            columns: 5);
         foreach (var entry in BuildAssetCategoryEntries(assetLibrary))
         {
             var content = new StackPanel
@@ -142,7 +146,7 @@ public sealed partial class MainWindow
                 }
             };
 
-            var card = CardShell.CreateFlatCard(entry.Key, content);
+            var card = CardShell.CreateFlatCard(entry.Key, content, flatCardWidth);
             var key = entry.Key;
             card.Click += async (_, _) => await OpenAssetCategoryAsync(key);
             if (entry.SupportsTags)
