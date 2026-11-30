@@ -10,7 +10,15 @@ namespace GalExcleTools.Services;
 
 internal sealed class ProjectWorkspaceService
 {
-    private const string ProjectFolderPrefix = "项目-";
+    // 项目文件夹**不再加前缀**（2026-11-30）。
+    //
+    // 原来是「项目-xxx」配「素材库-yyy」成对出现，前缀用来区分这两类目录。
+    // 项目自包含改造之后素材库这个实体没有了，前缀也就没有对照物，
+    // 只剩一层噪音 —— 文件夹名直接用项目名。
+    //
+    // 老工作区里叫「项目-xxx」的目录**照样能用**：项目是按
+    // `Tools/project.meta.json` 认的，跟目录名无关。
+    private const string ProjectFolderPrefix = "";
     private const string AssetLibraryFolderPrefix = "素材库-";
     private const string ToolsFolderName = "Tools";
     // 分类文件夹名（背景图 / 道具图片 / 立绘 …）不在这里各留一份常量：

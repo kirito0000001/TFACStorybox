@@ -257,8 +257,8 @@ if (Test-Path -LiteralPath $assemblyPath) {
             $imported = $importMethod.Invoke(
                 $projectService,
                 @($importRoot, $packagePath, $null, [System.Threading.CancellationToken]::None))
-            if ((Split-Path -Leaf $imported.Path) -ne '项目-测试项目') {
-                throw "没有上层目录的包应当落到 项目-{项目名}，实际是 $($imported.Path)"
+            if ((Split-Path -Leaf $imported.Path) -ne '测试项目') {
+                throw "没有上层目录的包应当直接落到 {项目名}（2026-11-30 起不再加 项目- 前缀），实际是 $($imported.Path)"
             }
             if (-not (Test-Path -LiteralPath (Join-Path $imported.Path 'Chapters\WHK-M1-00\story.document.json'))) {
                 throw '导入应当把剧情文档铺出来。'
