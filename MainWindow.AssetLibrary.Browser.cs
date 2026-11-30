@@ -765,6 +765,16 @@ public sealed partial class MainWindow
                 (!_isAssetCategoryLayerOpen &&
                     IsAssetCategoryImportSupported(_currentAssetCategoryKey)));
         AssetLibraryPathBar?.SetImportVisible(visible);
+
+        // 「图集」只在表情图层浏览层出现：表情是一张张同画布的小脸片，
+        // 打图集之后才能一张贴图切 N 个 sprite。
+        var atlasVisible = !detailOpen && layerBrowseKind == CharacterLayerKind.Face;
+        AssetLibraryPathBar?.SetAtlasVisible(atlasVisible);
+    }
+
+    private async void AssetLibraryPathBar_AtlasRequested(object? sender, EventArgs e)
+    {
+        await PackCurrentFaceLayerAtlasAsync();
     }
 
     private async void AssetLibraryPathBar_ImportRequested(object? sender, EventArgs e)
@@ -1334,6 +1344,8 @@ public sealed partial class MainWindow
         AssetLibraryPathBar.OpenFolderRequested += AssetBrowser_OpenFolderRequested;
         AssetLibraryPathBar.ImportRequested -= AssetLibraryPathBar_ImportRequested;
         AssetLibraryPathBar.ImportRequested += AssetLibraryPathBar_ImportRequested;
+        AssetLibraryPathBar.AtlasRequested -= AssetLibraryPathBar_AtlasRequested;
+        AssetLibraryPathBar.AtlasRequested += AssetLibraryPathBar_AtlasRequested;
 
         // 拖入导入：接在卡片网格上（GridView 的 DragOver/Drop 会从子项冒泡上来）。
         var cardsHost = AssetBrowserHost.CardsHost;

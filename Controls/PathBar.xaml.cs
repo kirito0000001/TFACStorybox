@@ -49,6 +49,9 @@ public sealed partial class PathBar : UserControl
     /// <summary>路径栏的「导入」：只在支持导入的分类里显示，按当前分类分发。</summary>
     public event EventHandler? ImportRequested;
 
+    /// <summary>路径栏的「图集」：只在表情图层浏览层显示。</summary>
+    public event EventHandler? AtlasRequested;
+
     /// <summary>路径栏上那行字。</summary>
     public void SetPath(string path)
     {
@@ -111,6 +114,15 @@ public sealed partial class PathBar : UserControl
         }
     }
 
+    /// <summary>「图集」只在表情图层浏览层出现。</summary>
+    public void SetAtlasVisible(bool visible)
+    {
+        if (AtlasButton is not null)
+        {
+            AtlasButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
     private void BackButton_Click(object sender, RoutedEventArgs e)
         => BackRequested?.Invoke(this, EventArgs.Empty);
 
@@ -122,4 +134,7 @@ public sealed partial class PathBar : UserControl
 
     private void ImportButton_Click(object sender, RoutedEventArgs e)
         => ImportRequested?.Invoke(this, EventArgs.Empty);
+
+    private void AtlasButton_Click(object sender, RoutedEventArgs e)
+        => AtlasRequested?.Invoke(this, EventArgs.Empty);
 }

@@ -31,5 +31,12 @@ Desktop.ini
 # 复现：把 zip 里的 bin/*.exe 与 bin/*.dll 摊平到 Tools/Audio/ffmpeg/。
 Tools/Audio/ffmpeg/
 
+# 图集打包用的内置 Python（36 MB embeddable 解释器 + Pillow）。**不提交，但必须留在工作目录里**：
+#   · csproj 把 Tools\** 当 Content 复制到输出目录，文件不在就打包少这一块，
+#     客户端一点「打包图集」就报「找不到能用的 Python」；
+#   · 它是可再生的 —— 从源工具箱 CrossingVoidZDTool 的 Tools/Atlas/python/ 整个目录拷过来即可。
+# 复现：cp -r <CrossingVoidZDTool>/Tools/Atlas/python Tools/Atlas/python
+Tools/Atlas/python/
+
 # 出包产物（v<版本> 目录、zip、分卷、程序目录）：只在本地，绝不入库
 artifacts/

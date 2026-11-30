@@ -17,6 +17,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <Button
@@ -81,6 +82,23 @@
                 Click="OpenFolderButton_Click"
                 ToolTipService.ToolTip="在资源管理器里打开">
                 <FontIcon FontSize="16" Glyph="&#xE8DA;" />
+            </Button>
+
+            <!--
+                图集：只在表情图层浏览层出现。立绘表情是一张张同画布的小脸片，
+                打图集之后一张贴图切 N 个 sprite，和背景图/道具那边逐张导入不同。
+            -->
+            <Button
+                x:Name="AtlasButton"
+                Grid.Column="5"
+                Width="40"
+                Height="40"
+                Padding="0"
+                CornerRadius="6"
+                Click="AtlasButton_Click"
+                Visibility="Collapsed"
+                ToolTipService.ToolTip="把这一层打成图集">
+                <FontIcon FontSize="16" Glyph="&#xE8B7;" />
             </Button>
         </Grid>
     </Border>
