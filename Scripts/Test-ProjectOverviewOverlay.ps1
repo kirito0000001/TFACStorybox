@@ -61,21 +61,32 @@ if ($workbench -notmatch 'ProjectDetailPage\.Visibility\s*=\s*Visibility\.Collap
     Add-Issue 'CloseProjectOverviewOverlay must collapse the overlay.'
 }
 
-# 5) 关掉覆盖层**不碰门禁**。
+# 5) 关掉覆盖层要把左栏重新锁上。
 #
-# 【这条改过】原来要求"关掉覆盖层要重新锁上左栏"，那是旧口径。
-# 用户 2026-11-30 明确：列表只是"换个项目"的入口，看一眼列表不代表放弃当前项目。
+# 【这条改回来了】2026-11-30 第一轮我按"看一眼列表不算放弃项目"取消了锁，
+# 用户第二轮明确：「回到首页时，下方的锁没了」—— 要锁。
+# 和"点分区1 不该丢项目"不冲突：分区1 现在直接显示项目概览，不回列表。
 $closeIndex = $workbench.IndexOf('private void CloseProjectOverviewOverlay')
 if ($closeIndex -ge 0) {
     $closeBody = $workbench.Substring($closeIndex, [Math]::Min(1200, $workbench.Length - $closeIndex))
-    if ($closeBody -match 'SetNavigationHasProject\(false\)') {
-        Add-Issue 'Closing the overlay must not lock the navigation (merely looking at the list is not abandoning the project).'
+    if ($closeBody -notmatch 'SetNavigationHasProject\(false\)') {
+        Add-Issue 'Returning to the project list must lock the navigation again.'
     }
 }
 
-# 6) 覆盖层要有底，否则下面的列表会从缝隙里透出来看不清。
-if ($xaml -notmatch 'x:Name="ProjectDetailPage"[\s\S]{0,300}?Background=') {
+# 6) 覆盖层要有底，**而且必须是不透明的**。
+#
+# 【这条是踩出来的】原来用 LayerFillColorDefaultBrush —— 那是 WinUI 的半透明层色
+# （给"浮在内容上的卡片层"用的），于是下面的项目卡直接透上来，
+# 和「项目数据」面板叠在一起（2026-11-30 用户截图）。
+if ($xaml -notmatch 'x:Name="ProjectDetailPage"[\s\S]{0,400}?Background=') {
     Add-Issue 'The project overview overlay needs a Background so the list underneath does not show through.'
+}
+if ($xaml -match 'x:Name="ProjectDetailPage"[\s\S]{0,400}?LayerFillColorDefaultBrush') {
+    Add-Issue 'The project overview overlay must use an opaque brush (LayerFillColorDefaultBrush is translucent — the cards behind bleed through).'
+}
+if ($xaml -notmatch 'x:Name="ProjectDetailPage"[\s\S]{0,400}?SolidBackgroundFillColorBaseBrush') {
+    Add-Issue 'The project overview overlay should use SolidBackgroundFillColorBaseBrush (opaque, matches the window background).'
 }
 
 # 7) 覆盖层必须铺满整页。

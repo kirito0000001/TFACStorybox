@@ -87,15 +87,14 @@ $navigation = Read-Source 'MainWindow.Navigation.cs'
 if ($workbench -notmatch 'SetNavigationHasProject\(true\)') {
     Add-Issue 'Opening a project must unlock the navigation (SetNavigationHasProject(true)).'
 }
-# 门禁按「有没有项目」决定，不按「是不是在列表页」。
+# 列表页 = 当前没有在做某个项目 → 左栏后半段锁上。
 #
-# 2026-11-30 用户报：点分区1 会跑回项目列表，选中的项目像丢了、还得再点一次。
-# 根因就是这里原来无条件 SetNavigationHasProject(false)。
-if ($navigation -notmatch 'SetNavigationHasProject\(\s*\r?\n?\s*_currentProject is not null') {
-    Add-Issue 'The gate must follow whether a project is selected, not whether the list page is shown (see user report 2026-11-30).'
-}
-if ($navigation -match 'ResetCreateProjectForm\(\);\s*\r?\n\s*_currentAssetLibrary = null;\s*\r?\n\s*SetNavigationHasProject\(false\);') {
-    Add-Issue 'Showing the project list must not unconditionally lock the navigation.'
+# 2026-11-30 两轮口径：
+#   · 点分区1 不再回列表（走 ShowProjectOverviewPage 直接显示项目），所以「点了分区1
+#     就把选中的项目丢掉」这个报障已经不会发生；
+#   · 反过来，真的点了「返回」到首页时，下面的锁要回来（用户第二轮反馈）。
+if ($navigation -notmatch 'SetNavigationHasProject\(false\)') {
+    Add-Issue 'Showing the project list must lock the navigation again.'
 }
 
 # 8) 被拦下时要把选中项拨回去，否则左栏状态和正文对不上。

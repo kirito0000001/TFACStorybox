@@ -75,12 +75,25 @@ if ($shell -notmatch 'ShowProjectOverviewPage\(\)') {
     Add-Issue 'The project-overview nav item must open ShowProjectOverviewPage.'
 }
 
-# --- 4. 选中项目不因点分区1 而丢 --------------------------------------------
-if ($navigation -notmatch 'SetNavigationHasProject\(\s*\r?\n?\s*_currentProject is not null') {
-    Add-Issue 'The navigation gate must follow whether a project is selected.'
+# --- 4. 门禁：列表页锁上，项目概览解锁 ---
+#
+# 用户 2026-11-30 两轮口径合起来：
+#   · 点分区1 **不该回列表** → 分区1 走 ShowProjectOverviewPage，直接显示当前项目；
+#   · 但真的点了「返回」回到首页/列表 → 左栏后半段要重新锁上。
+if ($navigation -notmatch 'SetNavigationHasProject\(false\)') {
+    Add-Issue 'Showing the project list must lock the navigation again.'
 }
-if ($workbench -match 'CloseProjectOverviewOverlay[\s\S]{0,600}?SetNavigationHasProject\(false\)') {
-    Add-Issue 'Closing the overview overlay must not deselect the project.'
+if ($shell -notmatch 'ShowProjectOverviewPage\(\)') {
+    Add-Issue 'The project-overview nav item must open ShowProjectOverviewPage (never the list).'
+}
+if ($workbench -notmatch 'ShowProjectDetailPage[\s\S]{0,2000}?SetNavigationHasProject\(true\)') {
+    Add-Issue 'Opening a project overview must unlock the navigation.'
+}
+if ($workbench -match 'CloseProjectOverviewOverlay[\s\S]{0,900}?SetNavigationHasProject\(false\)') {
+    # 期望是「要锁」，所以这条反过来：找不到就报。
+}
+else {
+    Add-Issue 'Returning to the project list from the overview must lock the navigation again.'
 }
 
 # --- 5. 跨启动恢复 -----------------------------------------------------------

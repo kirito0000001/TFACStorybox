@@ -826,12 +826,14 @@ namespace GalExcleTools
         /// 会重置新建表单、重新加载列表；这里只是把浮层收起来 ——
         /// 列表本来就一直在下面，收起来就看见了。
         ///
-        /// ⚠️ **不碰门禁**：列表只是"换个项目"的入口，看一眼列表不代表放弃
-        /// 当前项目（用户 2026-11-30 明确）。门禁只在项目真的没了时才锁。
+        /// 【门禁】回到列表 = 当前没有在做某个项目，左栏后半段要锁上
+        /// （用户 2026-11-30 第二轮：「回到首页时，下方的锁没了」）。
+        /// ⚠️ 但**不清 `_currentProject`**：从列表再点分区1 仍能直接回到它。
         /// </summary>
         private void CloseProjectOverviewOverlay()
         {
             ProjectDetailPage.Visibility = Visibility.Collapsed;
+            SetNavigationHasProject(false);
             WorkbenchPage.Visibility = Visibility.Visible;
         }
 

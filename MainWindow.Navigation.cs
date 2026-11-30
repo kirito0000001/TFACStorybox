@@ -92,11 +92,14 @@ namespace GalExcleTools
             _workbenchReturnPage = WorkbenchReturnPage.Root;
             ResetCreateProjectForm();
             _currentAssetLibrary = null;
-            // 门禁按**有没有项目**决定，而不是"是不是在列表页"。
-            // 用户 2026-11-30：点了分区1 不该把选中的项目丢掉 ——
-            // 列表只是"换个项目"的入口，不代表放弃当前项目。
-            SetNavigationHasProject(
-                _currentProject is not null && Directory.Exists(_currentProject.Path));
+            // 「回到项目列表」= 当前没有在做某个项目 → 左栏后半段锁上
+            // （用户 2026-11-30 第二轮：点了返回、回到首页，下面的锁要回来）。
+            //
+            // 这跟"点分区1 不该丢选中项目"不冲突：分区1 现在**不再回列表**，
+            // 而是直接显示当前项目的概览（ShowProjectOverviewPage）。
+            // 只有真的点了「返回」才落到列表，那时锁上是正确的。
+            // ⚠️ 不清 _currentProject：从列表再点分区1 还能直接回到这个项目。
+            SetNavigationHasProject(false);
             WorkbenchPage.Visibility = Visibility.Visible;
             ProjectDetailPage.Visibility = Visibility.Collapsed;
             StoryEditorPage.Visibility = Visibility.Collapsed;

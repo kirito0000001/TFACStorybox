@@ -179,13 +179,23 @@
                         Grid.RowSpan 铺满整页 —— 不写的话默认只占第 0 行（标题行高度），
                         内容会被压成一条。
                     -->
+                    <!--
+                        项目概览的**覆盖式详情**（施工计划第 5 步）。
+                        它嵌在 WorkbenchPage 里、盖在项目卡列表上，所以必须：
+                          · Grid.RowSpan 铺满整页（不然只占标题行高度）；
+                          · 底板用**不透明**的 SolidBackgroundFillColorBaseBrush。
+                            ⚠️ 原来写的是 LayerFillColorDefaultBrush —— 那是**半透明**层色
+                            （WinUI 里给"浮在内容上的卡片层"用的），
+                            结果下面的项目卡直接透过面板显出来（2026-11-30 用户截图：
+                            项目卡的封面和「项目数据」面板叠在一起）。
+                    -->
                     <Grid
                         x:Name="ProjectDetailPage"
                         Grid.Row="0"
                         Grid.RowSpan="4"
                         Visibility="Collapsed"
                         Padding="20"
-                        Background="{ThemeResource LayerFillColorDefaultBrush}"
+                        Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
                         RowSpacing="14">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
