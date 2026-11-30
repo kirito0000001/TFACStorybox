@@ -398,8 +398,23 @@ namespace GalExcleTools
                 : Windows.UI.Color.FromArgb(0x40, 0x00, 0x00, 0x00);
         }
 
-        private async void ShellNavigation_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+        /// <summary>
+        /// 「显示源文件的自动归档」开关（设计 §9.7）。
+        ///
+        /// 打开/关闭只影响**可见性**：那里始终只读（不提供改名/移动/删除），
+        /// 打开只是为了能翻一眼工具收走的旧版本。
+        /// </summary>
+        private void ShowSourceArchiveToggleSwitch_Toggled(object sender, RoutedEventArgs e)
         {
+            SaveAppSettings();
+            // 正停在源文件分区就立刻重铺，省得用户以为开关没生效。
+            if (_browsingSourceFiles)
+            {
+                FillSourceFileFolder();
+            }
+        }
+
+        private async void ShellNavigation_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)        {
             if (args.SelectedItemContainer?.Tag is not string tag)
             {
                 return;

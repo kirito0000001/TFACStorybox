@@ -2656,6 +2656,18 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
+                                <TextBlock Text="显示源文件的「自动归档」" VerticalAlignment="Center" />
+                                <ToggleSwitch
+                                    Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    IsOn="{Binding Settings.ShowSourceArchive, Mode=TwoWay}"
+                                    Toggled="ShowSourceArchiveToggleSwitch_Toggled" />
+                            </Grid>
+                            <Grid MinHeight="44" ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
                                 <TextBlock Text="夜晚模式" VerticalAlignment="Center" />
                                 <ToggleSwitch
                                     Grid.Column="1"

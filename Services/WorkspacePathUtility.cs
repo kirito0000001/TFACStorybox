@@ -177,14 +177,14 @@ internal static class WorkspacePathUtility
     public static string GetCharacterLayerOriginalsRootPath(AssetLibraryInfo assetLibrary)
     {
         return assetLibrary.IsProjectScoped
-            ? GetProjectSourceFileCategoryFolderPath(assetLibrary.ProjectPath!, CharacterFolderName)
+            ? GetProjectSourceArchiveCategoryFolderPath(assetLibrary.ProjectPath!, CharacterFolderName)
             : Path.Combine(assetLibrary.Path, ToolsFolderName, PortraitOriginalsFolderName);
     }
 
     /// <summary>按项目直接取立绘原始版根（迁移动作与 Diff 用）。</summary>
     public static string GetProjectPortraitOriginalsRootPath(ProjectInfo project)
     {
-        return GetProjectSourceFileCategoryFolderPath(project, CharacterFolderName);
+        return GetProjectSourceArchiveCategoryFolderPath(project, CharacterFolderName);
     }
 
     public static string GetCharacterLayerOriginalsFolderPath(
@@ -348,7 +348,7 @@ internal static class WorkspacePathUtility
         // 它不属于任何**素材分类**（语音在 Voice/ 下，不在 Assets 里），
         // 所以源文件区允许出现清单外的目录（分类卡会把它也列出来）。
         var root = Directory.Exists(GetProjectAssetsFolderPath(project))
-            ? GetProjectSourceFileCategoryFolderPath(project, "语音")
+            ? GetProjectSourceArchiveCategoryFolderPath(project, "语音")
             : Path.Combine(project.Path, ToolsFolderName, VoiceOriginalsFolderName);
         return Path.Combine(root, TextUtility.SanitizeCharacterFolderName(chapterCode));
     }
@@ -444,6 +444,32 @@ internal static class WorkspacePathUtility
         return Path.Combine(
             Path.Combine(projectRootPath, AssetsFolderName, SourceFileFolderName),
             categoryFolderName);
+    }
+
+    /// <summary>工具自动归档的目录名（替换前的版本），默认隐藏，见设计 §9.7。</summary>
+    public const string SourceArchiveFolderName = "自动归档";
+
+    /// <summary>
+    /// **工具自动归档**的分类目录：<c>&lt;项目&gt;/Assets/源文件/自动归档/&lt;分类&gt;</c>。
+    ///
+    /// 【为什么和人工整理的源文件分开】用户 2026-11-30：
+    /// 「这个非常对，平时默认看不到，因为这个是不允许更改的」——
+    /// 人工放的是"要用的原始件"，这里放的是"工具替换前留下的旧版本"，
+    /// 两者混在一起就分不清哪些能改、哪些不能动。
+    ///
+    /// 目录隔离而不是建清单：清单要跟磁盘同步，挪一下就对不上了（漂移）。
+    /// </summary>
+    public static string GetProjectSourceArchiveCategoryFolderPath(ProjectInfo project, string categoryFolderName)
+    {
+        return Path.Combine(
+            GetProjectSourceArchiveRootPath(project),
+            categoryFolderName);
+    }
+
+    /// <summary>自动归档的根：<c>&lt;项目&gt;/Assets/源文件/自动归档</c>。</summary>
+    public static string GetProjectSourceArchiveRootPath(ProjectInfo project)
+    {
+        return Path.Combine(GetProjectSourceFileFolderPath(project), SourceArchiveFolderName);
     }
 
     /// <summary>展开成磁盘绝对路径（给"确保目录存在"用）。</summary>

@@ -56,7 +56,13 @@ internal sealed class AppSettings
     public bool LogErrors { get; set; } = true;
 
     public bool UiSoundEnabled { get; set; }
-
+    /// <summary>
+    /// 源文件分区里要不要显示「自动归档」目录（设计 §9.7）。
+    ///
+    /// 默认关：那里是工具替换/规整时自动收的旧版本，**只读**、不该参与日常整理，
+    /// 平时看不见才不会被误当成可编辑的目录。要看的时候在整体设置里打开。
+    /// </summary>
+    public bool ShowSourceArchive { get; set; }
     /// <summary>音频合成器各通道音量；老存档没有这一段时用默认值。</summary>
     public VoiceMixerSettings Mixer { get; set; } = new();
 

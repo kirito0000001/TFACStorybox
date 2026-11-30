@@ -174,7 +174,7 @@ public sealed partial class MainWindow
                      .OrderBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase))
         {
             var name = Path.GetFileName(directory);
-            if (IsSourceFolderHidden(name))
+            if (IsSourceFolderHidden(name, IsSourceArchiveVisible))
             {
                 continue;
             }
@@ -206,7 +206,7 @@ public sealed partial class MainWindow
 
         // 新建入口放在最后一张，和项目列表的「新建项目」卡同一个套路 ——
         // 比藏进右键菜单好找。到深度上限就不出现（不是禁用，是根本不给建）。
-        if (SourceFileCurrentDepth < SourceFileMaxDepth)
+        if (SourceFileCurrentDepth < SourceFileMaxDepth && !IsInsideArchive(currentPath))
         {
             cards.Add(CreateSourceNewFolderCard());
         }
@@ -242,14 +242,27 @@ public sealed partial class MainWindow
     }
 
     /// <summary>这张文件夹卡要不要隐藏（自动归档默认不可见）。</summary>
-    private static bool IsSourceFolderHidden(string folderName)
+    private static bool IsSourceFolderHidden(string folderName, bool showArchive)
     {
         return string.Equals(folderName, SourceArchiveFolderName, StringComparison.OrdinalIgnoreCase)
-               && !IsSourceArchiveVisible;
+               && !showArchive;
     }
 
-    /// <summary>自动归档是否可见（设计 §9.7：默认藏，设置里能打开）。</summary>
-    private static bool IsSourceArchiveVisible { get; set; }
+    /// <summary>自动归档是否可见（设计 §9.7：默认藏，整体设置里能打开）。</summary>
+    private bool IsSourceArchiveVisible => _appSettings.ShowSourceArchive;
+
+    /// <summary>这个路径是不是在「自动归档」里 —— 里面的东西**只读**。</summary>
+    private bool IsInsideArchive(string path)
+    {
+        if (_currentProject is null)
+        {
+            return false;
+        }
+
+        var archiveRoot = GetProjectSourceArchiveRootPath(_currentProject)
+            .TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return Path.GetFullPath(path).StartsWith(archiveRoot, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>路径栏显示「面包屑」，但「打开文件夹」要拿真实绝对路径。</summary>
     private void SetAssetLibraryPathCore(string absolutePath)
@@ -369,13 +382,18 @@ public sealed partial class MainWindow
         card.VerticalContentAlignment = VerticalAlignment.Stretch;
         card.Click += (_, _) => EnterSourceFolder(name);
 
-        card.ContextFlyout = GridViewItemFactory.CreateMenu(
-            GridViewItemFactory.CreateMenuItem("打开", (_, _) => EnterSourceFolder(name)),
-            GridViewItemFactory.CreateMenuItem("新建子文件夹", async (_, _) => await CreateSourceFolderAsync(name)),
-            GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameSourceFolderAsync(name, directoryPath)),
-            GridViewItemFactory.CreateMenuItem("移动到…", async (_, _) => await MoveSourceEntryAsync(directoryPath, isDirectory: true)),
-            GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(directoryPath)),
-            GridViewItemFactory.CreateMenuItem("删除文件夹", async (_, _) => await DeleteSourceFolderAsync(name, directoryPath)));
+        // 自动归档里的目录同样只读：能进、能定位，不能改名/移动/删除/新建。
+        card.ContextFlyout = IsInsideArchive(directoryPath)
+            ? GridViewItemFactory.CreateMenu(
+                GridViewItemFactory.CreateMenuItem("打开", (_, _) => EnterSourceFolder(name)),
+                GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(directoryPath)))
+            : GridViewItemFactory.CreateMenu(
+                GridViewItemFactory.CreateMenuItem("打开", (_, _) => EnterSourceFolder(name)),
+                GridViewItemFactory.CreateMenuItem("新建子文件夹", async (_, _) => await CreateSourceFolderAsync(name)),
+                GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameSourceFolderAsync(name, directoryPath)),
+                GridViewItemFactory.CreateMenuItem("移动到…", async (_, _) => await MoveSourceEntryAsync(directoryPath, isDirectory: true)),
+                GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(directoryPath)),
+                GridViewItemFactory.CreateMenuItem("删除文件夹", async (_, _) => await DeleteSourceFolderAsync(name, directoryPath)));
 
         ToolTipService.SetToolTip(card, directoryPath);
         return card;
@@ -450,12 +468,17 @@ public sealed partial class MainWindow
 
         card.Click += async (_, _) => await OpenSourceFileAsync(path);
 
-        card.ContextFlyout = GridViewItemFactory.CreateMenu(
-            GridViewItemFactory.CreateMenuItem("打开", async (_, _) => await OpenSourceFileAsync(path)),
-            GridViewItemFactory.CreateMenuItem("移动到…", async (_, _) => await MoveSourceEntryAsync(path, isDirectory: false)),
-            GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(path)),
-            GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameSourceFileAsync(path)),
-            GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteSourceFileAsync(path)));
+        // 自动归档里的文件**只读**（设计 §9.7）：只给「打开 / 在资源管理器里显示」。
+        card.ContextFlyout = IsInsideArchive(path)
+            ? GridViewItemFactory.CreateMenu(
+                GridViewItemFactory.CreateMenuItem("打开", async (_, _) => await OpenSourceFileAsync(path)),
+                GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(path)))
+            : GridViewItemFactory.CreateMenu(
+                GridViewItemFactory.CreateMenuItem("打开", async (_, _) => await OpenSourceFileAsync(path)),
+                GridViewItemFactory.CreateMenuItem("移动到…", async (_, _) => await MoveSourceEntryAsync(path, isDirectory: false)),
+                GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(path)),
+                GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameSourceFileAsync(path)),
+                GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteSourceFileAsync(path)));
 
         ToolTipService.SetToolTip(card, path);
         return card;
@@ -713,7 +736,7 @@ public sealed partial class MainWindow
             var relative = Path.GetRelativePath(root, directory).Replace(Path.DirectorySeparatorChar, '/');
 
             // 隐藏目录及其子孙都不进候选。
-            if (relative.Split('/').Any(IsSourceFolderHidden))
+            if (relative.Split('/').Any(part => IsSourceFolderHidden(part, IsSourceArchiveVisible)))
             {
                 continue;
             }

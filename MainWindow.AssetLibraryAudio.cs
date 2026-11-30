@@ -1312,7 +1312,7 @@ namespace GalExcleTools
             // 【2026-11-30 改】原来放 Derived/Originals —— 那是"删掉不损失"的可丢弃区，
             // 而初始文件丢了就再也回不到上一版，属于"再也做不出来"，所以搬进源文件分区。
             var root = _currentAssetLibrary.IsProjectScoped
-                ? WorkspacePathUtility.GetProjectSourceFileCategoryFolderPath(
+                ? WorkspacePathUtility.GetProjectSourceArchiveCategoryFolderPath(
                     _currentAssetLibrary.ProjectPath!,
                     kindName)
                 : Path.Combine(_currentAssetLibrary.DerivedDataRoot, "BgmOriginals", kindName);

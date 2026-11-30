@@ -1168,7 +1168,7 @@ public sealed partial class MainWindow
         // 【2026-11-30 改】原来放 Derived/Originals —— 那是可丢弃区，
         // 而初始文件丢了就回不到上一版，属于"再也做不出来"，所以搬进源文件分区。
         var root = _currentAssetLibrary.IsProjectScoped
-            ? WorkspacePathUtility.GetProjectSourceFileCategoryFolderPath(
+            ? WorkspacePathUtility.GetProjectSourceArchiveCategoryFolderPath(
                 _currentAssetLibrary.ProjectPath!,
                 "视频")
             : Path.Combine(_currentAssetLibrary.DerivedDataRoot, "VideoOriginals");
@@ -1220,7 +1220,7 @@ public sealed partial class MainWindow
         // 老素材库 = 素材库/../Tools/VideoAudioOriginals。
         var root = _currentAssetLibrary.IsProjectScoped
             ? Path.Combine(
-                WorkspacePathUtility.GetProjectSourceFileCategoryFolderPath(
+                WorkspacePathUtility.GetProjectSourceArchiveCategoryFolderPath(
                     _currentAssetLibrary.ProjectPath!,
                     "视频"),
                 "VideoAudio")
