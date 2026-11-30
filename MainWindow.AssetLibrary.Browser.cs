@@ -206,15 +206,6 @@ public sealed partial class MainWindow
             return;
         }
 
-        // 【源文件分流】同一套壳（PathBar + 浏览器）同时服务素材和源文件。
-        // 停在源文件分区时，分类卡是「背景图/立绘/…」这些**用途目录**，
-        // 点进去要铺的是源文件，不是素材卡片。只在这里分一次流，别处一行没动。
-        if (_browsingSourceFiles)
-        {
-            OpenSourceFileCategory(key);
-            return;
-        }
-
         var openWatch = Stopwatch.StartNew();
         // 新进一个分类：从顶部开始；回放上一层（从查看器/详情返回）时保留原位。
         if (!_suppressAssetLayerPush)
@@ -831,14 +822,6 @@ public sealed partial class MainWindow
     /// </summary>
     private void FillAssetBrowserWithCategories(AssetLibraryInfo assetLibrary)
     {
-        // 【源文件分流】从用途目录退回分类卡层时也走源文件那套
-        // （源文件的分类卡不是素材分类卡，数量口径完全不同）。
-        if (_browsingSourceFiles)
-        {
-            FillSourceFileCategories(assetLibrary);
-            return;
-        }
-
         // 回到分类层 = 离开素材网格：未落地的移动取消，搜索/标签筛选也收起。
         CancelMoveBackgroundImage();
         ResetAssetFilterForLanding();
@@ -1534,6 +1517,14 @@ public sealed partial class MainWindow
         // 之前两个按钮都接 ReturnToAssetCategoryLayer，等于重复。
         // 左侧「返回」= 离开这个库，回素材库列表。
 
+        // 源文件分区复用同一个路径栏：源文件的层级是自己管的，不走素材层栈。
+        // 「返回」= 回上一级；在根目录时回项目概览。
+        if (_browsingSourceFiles)
+        {
+            LeaveSourceFolderOrPage();
+            return;
+        }
+
         // 章节卡页（第 6 步）复用同一个路径栏：这时「返回」应该回项目概览，
         // 而不是把用户甩到素材库列表 —— 那和他是从「剧情」进来的完全对不上。
         if (_chapterBrowserMode is not null)
@@ -1584,6 +1575,19 @@ public sealed partial class MainWindow
 
     private async void AssetBrowser_UpRequested(object? sender, EventArgs e)
     {
+        // 源文件分区：层级自己管，不走素材层栈。
+        if (_browsingSourceFiles)
+        {
+            if (!string.IsNullOrEmpty(_sourceRelativePath))
+            {
+                var slash = _sourceRelativePath.LastIndexOf('/');
+                _sourceRelativePath = slash < 0 ? string.Empty : _sourceRelativePath[..slash];
+                FillSourceFileFolder();
+            }
+
+            return;
+        }
+
         // 查看器开着时，「上一层」= 关查看器并回刚才那个网格（带滚动定位）。
         // 不能直接走通用弹栈：查看器关闭要清状态、还要滚回那张卡，走两套会打架。
         if (BackgroundImageViewerPage.Visibility == Visibility.Visible)

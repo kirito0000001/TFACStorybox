@@ -13,28 +13,53 @@ using static GalExcleTools.Services.WorkspacePathUtility;
 namespace GalExcleTools;
 
 /// <summary>
-/// 源文件分区（设计 §8，用户 2026-11-30 晚定）。
+/// 源文件分区（设计 §8 / §9，用户 2026-11-30 定）。
 ///
-/// 【它是什么】按**素材用途**分目录的原始件：`Assets/源文件/背景图/`、`/立绘/` …
-/// 分类名直接复用 <see cref="AssetLibraryCategoryFolderNames"/>（和素材同一份唯一清单）。
+/// 【它是什么】项目的原始材料仓库：`Assets/源文件/` 下按 7 大类 + 固定二层组织，
+/// 第三层起用户自己建文件夹，最多 5 层。
 ///
-/// 【为什么不做账本】用户：「那就不做对照功能了，还容易漂移」。
-/// 账本要维护「素材路径 ↔ 源文件路径」，素材一重排就得跟着搬，搬漏就是错关联。
-/// 不做账本 = 没有可漂移的状态。
+/// 【不做账本】用户：「只要是在素材库的一律都算作使用」——
+/// 不追踪使用状态、不建清单。重复问题交给「查重」（手动、按内容哈希比）。
 ///
 /// 【为什么复用素材页那套壳】设计 §3.0：除第一分区外一律用「路径栏 + 卡片网格」。
-/// 所以这里不新造页面，直接借 <c>AssetLibraryDetailPage</c>（PathBar + AssetBrowser），
-/// 和章节卡页（<see cref="ShowChapterBrowser"/>）是同一个做法。
-///
-/// 【和素材页怎么区分】一个 <see cref="_browsingSourceFiles"/> 开关：
-/// 打开时，分类点击走源文件那套填充；关掉就完全是素材页的行为。
-/// 只有两处入口看它（见 <see cref="OpenAssetCategoryAsync"/> 与
-/// <see cref="FillAssetBrowserWithCategories"/> 开头的分流），其余代码一行没动。
+/// 所以借 <c>AssetLibraryDetailPage</c>（PathBar + AssetBrowser），
+/// 但**目录导航自己维护**（`_sourceRelativePath` + 层级）——
+/// 素材那套两层层栈不支持任意深度。
 /// </summary>
 public sealed partial class MainWindow
 {
     /// <summary>当前是不是停在「源文件」分区。素材页/章节卡页进入时必须关掉。</summary>
     private bool _browsingSourceFiles;
+
+    /// <summary>当前目录，相对 <c>Assets/源文件</c>；空串 = 根。</summary>
+    private string _sourceRelativePath = string.Empty;
+
+    /// <summary>目录深度上限：**含第一层**（外部实践建议 4~5 层封顶）。</summary>
+    private const int SourceFileMaxDepth = 5;
+
+    /// <summary>
+    /// 固定结构：7 大类 + 各自的固定二层（设计 §9.2 / §9.3）。
+    ///
+    /// 【为什么固定】用户：「二层也要固定好，真正可以自由发挥的只有层末尾」——
+    /// 固定二层等于一张"该有的东西"清单，哪格是空的就说明项目还缺它。
+    ///
+    /// 【立绘为什么没有二层】用户：「立绘直接收录源文件，不需要二层，
+    /// 因为分层其实和素材功能重复了」—— 分层结构在素材区已经有了，
+    /// 源文件这边再按阶段分一遍是重复。所以立绘的文件直接放在 `立绘/` 下。
+    /// </summary>
+    private static readonly (string Name, string[] Children)[] SourceFileTaxonomy =
+    [
+        ("图像与影像", ["背景", "事件CG", "道具图", "参考图", "视频"]),
+        ("立绘", []),
+        ("音频", ["BGM", "环境音", "音效", "语音", "试音"]),
+        ("界面与包装", ["UI", "Logo与标题", "项目ICON", "宣传与发行"]),
+        ("文档与设定", ["企划与设计", "剧本", "设定", "对照表", "合同与授权"]),
+        ("工程与备份", ["程序源码", "配置与数据", "字体", "插件与工具", "虚幻工程备份"]),
+        ("暂存", ["收件箱"])
+    ];
+
+    /// <summary>工具自动归档的目录名（替换前的版本）。默认隐藏，见设计 §9.7。</summary>
+    private const string SourceArchiveFolderName = "自动归档";
 
     /// <summary>能内置预览的图片格式（其余走程序链接）。</summary>
     private static readonly string[] SourceImageExtensions =
@@ -48,8 +73,21 @@ public sealed partial class MainWindow
         ".wav", ".mp3", ".ogg", ".flac", ".m4a", ".aac"
     ];
 
+    /// <summary>源文件根目录。</summary>
+    private string SourceFileRoot => GetProjectSourceFileFolderPath(_currentProject!);
+
+    /// <summary>当前目录的绝对路径。</summary>
+    private string SourceFileCurrentPath =>
+        string.IsNullOrEmpty(_sourceRelativePath)
+            ? SourceFileRoot
+            : Path.Combine(SourceFileRoot, _sourceRelativePath.Replace('/', Path.DirectorySeparatorChar));
+
+    /// <summary>当前目录的层级（根 = 1）。</summary>
+    private int SourceFileCurrentDepth =>
+        string.IsNullOrEmpty(_sourceRelativePath) ? 1 : _sourceRelativePath.Split('/').Length + 1;
+
     /// <summary>源文件根目录的假素材库：只是为了让路径栏和浏览器有东西可用。</summary>
-    private static AssetLibraryInfo BuildSourceFileLibrary(ProjectInfo project)
+    private AssetLibraryInfo BuildSourceFileLibrary(ProjectInfo project)
     {
         return new AssetLibraryInfo(
             Name: $"{project.Name} · 源文件",
@@ -60,7 +98,7 @@ public sealed partial class MainWindow
             LastEditedAt: project.LastEditedAt);
     }
 
-    /// <summary>打开源文件分区（左栏入口 → 分类卡页）。</summary>
+    /// <summary>打开源文件分区（左栏入口 → 根目录）。</summary>
     private void ShowSourceFilesPage()
     {
         if (_currentProject is null || AssetBrowserHost is null)
@@ -68,15 +106,14 @@ public sealed partial class MainWindow
             return;
         }
 
-        // 进源文件分区：章节卡页那套状态全部作废。
         _chapterBrowserMode = null;
         _browsingSourceFiles = true;
         _workbenchReturnPage = WorkbenchReturnPage.ChapterBrowser;
+        _sourceRelativePath = string.Empty;
 
         ResetAssetLayerStack();
         _currentAssetCategoryKey = null;
         _isAssetCategoryLayerOpen = true;
-        // 用「源文件根目录」当这一层的库：分类卡就是从它下面列子目录。
         _currentAssetLibrary = BuildSourceFileLibrary(_currentProject);
 
         WorkbenchPage.Visibility = Visibility.Collapsed;
@@ -94,7 +131,9 @@ public sealed partial class MainWindow
         SettingsPage.Visibility = Visibility.Collapsed;
 
         ShowAssetBrowserLayer();
-        FillSourceFileCategories(_currentAssetLibrary);
+        // 路径栏事件只挂一次；源文件页不走素材分类填充，所以这里自己挂。
+        EnsureAssetBrowserHandlers();
+        FillSourceFileFolder();
 
         // 源文件不导入素材：路径栏的「导入」收掉。
         UpdateAssetLibraryImportAvailability();
@@ -102,136 +141,205 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 源文件的分类卡层：一卡一个用途目录，显示目录里有几个文件。
+    /// 铺当前目录：文件夹卡在前、文件卡在后（设计 §9.8）。
     ///
-    /// 【为什么不复用 BuildAssetCategoryCards】那一份是按素材语义算的
-    /// （「3 个角色」「待迁移」…），套到源文件上会显示错的数量。
+    /// 第一次进根目录时会按 <see cref="SourceFileTaxonomy"/> 把固定结构补出来，
+    /// 这样"哪些格子是空的"一眼可见 —— 那就是它还缺的东西。
     /// </summary>
-    private void FillSourceFileCategories(AssetLibraryInfo library)
+    private void FillSourceFileFolder()
     {
-        if (AssetBrowserHost is null)
+        if (_currentAssetLibrary is null || AssetBrowserHost is null)
         {
             return;
         }
 
-        SetAssetLibraryPath(library.Path);
-        SetAssetLibraryUpEnabled(false);
+        EnsureSourceFileTaxonomyFolders();
+
+        var currentPath = SourceFileCurrentPath;
+        if (!Directory.Exists(currentPath))
+        {
+            Directory.CreateDirectory(currentPath);
+        }
+
+        SetAssetLibraryPathCore(currentPath);
+        // 「上一层」在根目录禁用。
+        SetAssetLibraryUpEnabled(!string.IsNullOrEmpty(_sourceRelativePath));
         AssetBrowserHost.SetCardsVisible(true);
+        AssetBrowserHost.ResetScroll();
 
         var cards = new List<object>();
 
-        // 分类 = 清单内的用途目录 **+ 磁盘上实际存在的其它目录**。
-        //
-        // 【为什么要有后半句】有些初始文件不属于任何素材分类：
-        // 语音在项目根 <c>Voice/</c> 下（不在 Assets 里），所以它的原始版落在
-        // <c>源文件/语音</c>；视频的音轨落在 <c>源文件/视频/VideoAudio</c>。
-        // 只列清单会有文件却看不见 —— 这个分区本质是"文件仓库"，看得见比整齐重要。
-        var folderNames = new List<string>(AssetLibraryCategoryFolderNames);
-        if (Directory.Exists(library.Path))
+        // ---- 文件夹在前 ----
+        foreach (var directory in Directory.EnumerateDirectories(currentPath)
+                     .OrderBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase))
         {
-            foreach (var existing in Directory.EnumerateDirectories(library.Path))
+            var name = Path.GetFileName(directory);
+            if (IsSourceFolderHidden(name))
             {
-                var name = Path.GetFileName(existing);
-                if (!folderNames.Contains(name, StringComparer.OrdinalIgnoreCase))
-                {
-                    folderNames.Add(name);
-                }
+                continue;
             }
+
+            cards.Add(CreateSourceFolderCard(name, directory));
         }
 
-        foreach (var folderName in folderNames)
-        {
-            var folderPath = Path.Combine(library.Path, folderName);
-            // 递归数：立绘原始版是 立绘/角色/图层/文件 这样的多层结构，
-            // 只数顶层会显示成"空"，看起来像没搬过来。
-            var count = Directory.Exists(folderPath)
-                ? Directory.EnumerateFiles(folderPath, "*", SearchOption.AllDirectories).Count()
-                : 0;
-
-            var content = new StackPanel
-            {
-                Spacing = 2,
-                VerticalAlignment = VerticalAlignment.Center,
-                Children =
-                {
-                    CardShell.CreateTitle(folderName),
-                    CardShell.CreateSubtitle(count == 0 ? "空" : $"{count} 个文件")
-                }
-            };
-
-            var key = folderName;
-            var card = CardShell.CreateFlatCard(key, content);
-            card.Click += (_, _) => OpenSourceFileCategory(folderName);
-            cards.Add(card);
-        }
-
-        AssetBrowserHost.SetCards(cards, preserveScroll: false);
-    }
-
-    /// <summary>进某个用途目录：压栈 + 铺文件卡。</summary>
-    private void OpenSourceFileCategory(string folderName)
-    {
-        if (_currentAssetLibrary is null || AssetBrowserHost is null)
-        {
-            return;
-        }
-
-        AssetBrowserHost.ResetScroll();
-        _currentAssetCategoryKey = folderName;
-        _isAssetCategoryLayerOpen = false;
-        PushAssetLayerEntry(new AssetLibraryLayerEntry(
-            AssetLibraryLayerKind.CategoryItems,
-            CategoryKey: folderName));
-
-        ShowAssetBrowserLayer();
-        FillSourceFileItems(folderName);
-    }
-
-    /// <summary>铺某个用途目录里的文件卡。</summary>
-    private void FillSourceFileItems(string folderName)
-    {
-        if (_currentAssetLibrary is null || AssetBrowserHost is null)
-        {
-            return;
-        }
-
-        var folderPath = Path.Combine(_currentAssetLibrary.Path, folderName);
-        SetAssetLibraryPath(folderPath);
-        SetAssetLibraryUpEnabled(true);
-        AssetBrowserHost.SetCardsVisible(true);
-
-        var files = Directory.Exists(folderPath)
-            ? Directory.EnumerateFiles(folderPath, "*", SearchOption.AllDirectories)
-                .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
-                .ToList()
-            : [];
-
-        var cards = new List<object>(files.Count);
-        foreach (var file in files)
+        // ---- 文件在后 ----
+        foreach (var file in Directory.EnumerateFiles(currentPath)
+                     .OrderBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase))
         {
             cards.Add(CreateSourceFileCard(file));
         }
 
-        AssetBrowserHost.SetCards(cards, preserveScroll: false);
-
-        if (files.Count == 0)
+        if (cards.Count == 0)
         {
-            // 空目录也给一句话，不然只剩一片空白会让人以为坏了。
-            AssetBrowserHost.SetCards(
-                [
-                    CardShell.CreateFlatCard(
-                        null,
-                        new StackPanel
-                        {
-                            Spacing = 4,
-                            Children =
-                            {
-                                CardShell.CreateTitle($"{folderName} · 还没有源文件", null, 14),
-                                CardShell.CreateSubtitle("把原始件放到这个目录里就会出现在这里")
-                            }
-                        })
-                ]);
+            cards.Add(CardShell.CreateFlatCard(
+                null,
+                new StackPanel
+                {
+                    Spacing = 4,
+                    Children =
+                    {
+                        CardShell.CreateTitle("这个目录还是空的", null, 14),
+                        CardShell.CreateSubtitle("把原始件放进来，或者在这里新建文件夹")
+                    }
+                }));
         }
+
+        AssetBrowserHost.SetCards(cards, preserveScroll: false);
+    }
+
+    /// <summary>
+    /// 按固定结构补目录。只建**固定的那两层**，自由层不碰。
+    ///
+    /// 幂等：已经存在就跳过，所以每次进分区都能安全调用。
+    /// </summary>
+    private void EnsureSourceFileTaxonomyFolders()
+    {
+        try
+        {
+            var root = SourceFileRoot;
+            Directory.CreateDirectory(root);
+            foreach (var (name, children) in SourceFileTaxonomy)
+            {
+                var categoryPath = Path.Combine(root, name);
+                Directory.CreateDirectory(categoryPath);
+                foreach (var child in children)
+                {
+                    Directory.CreateDirectory(Path.Combine(categoryPath, child));
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            AppendLog(LogKind.Warning, "创建源文件目录结构失败。", error);
+        }
+    }
+
+    /// <summary>这张文件夹卡要不要隐藏（自动归档默认不可见）。</summary>
+    private static bool IsSourceFolderHidden(string folderName)
+    {
+        return string.Equals(folderName, SourceArchiveFolderName, StringComparison.OrdinalIgnoreCase)
+               && !IsSourceArchiveVisible;
+    }
+
+    /// <summary>自动归档是否可见（设计 §9.7：默认藏，设置里能打开）。</summary>
+    private static bool IsSourceArchiveVisible { get; set; }
+
+    /// <summary>路径栏显示「面包屑」，但「打开文件夹」要拿真实绝对路径。</summary>
+    private void SetAssetLibraryPathCore(string absolutePath)
+    {
+        AssetLibraryPathBar?.SetPath(BuildSourceBreadcrumb());
+        AssetLibraryPathBar?.SetOpenFolderToolTip("在资源管理器中打开文件夹");
+        _currentAssetLibraryPath = absolutePath;
+    }
+
+    /// <summary>面包屑：`源文件 / 音频 / BGM`（根目录只有 `源文件`）。</summary>
+    private string BuildSourceBreadcrumb()
+    {
+        if (string.IsNullOrEmpty(_sourceRelativePath))
+        {
+            return "源文件";
+        }
+
+        return "源文件 / " + _sourceRelativePath.Replace("/", " / ");
+    }
+
+    /// <summary>进入某个子目录。</summary>
+    private void EnterSourceFolder(string folderName)    {
+        var next = string.IsNullOrEmpty(_sourceRelativePath)
+            ? folderName
+            : $"{_sourceRelativePath}/{folderName}";
+
+        _sourceRelativePath = next;
+        FillSourceFileFolder();
+    }
+
+    /// <summary>返回上一级；已在根目录时回项目概览。</summary>
+    private void LeaveSourceFolderOrPage()
+    {
+        if (string.IsNullOrEmpty(_sourceRelativePath))
+        {
+            _browsingSourceFiles = false;
+            if (_currentProject is not null)
+            {
+                ShowProjectDetailPage(_projectWorkspaceService.ReadProjectInfo(_currentProject.Path));
+            }
+
+            return;
+        }
+
+        var slash = _sourceRelativePath.LastIndexOf('/');
+        _sourceRelativePath = slash < 0 ? string.Empty : _sourceRelativePath[..slash];
+        FillSourceFileFolder();
+    }
+
+    /// <summary>文件夹卡：图标 + 名字 + 内含项数（只数当前层，避免大目录卡顿）。</summary>
+    private Button CreateSourceFolderCard(string name, string directoryPath)
+    {
+        var childCount = 0;
+        try
+        {
+            childCount = Directory.EnumerateFileSystemEntries(directoryPath).Count();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // 目录读不了：数量显示 0，不打断整张网格。
+        }
+
+        var content = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };
+        var text = new StackPanel
+        {
+            Spacing = 2,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 48, 0),
+            Children =
+            {
+                CardShell.CreateTitle(name, null, 14),
+                CardShell.CreateSubtitle(childCount == 0 ? "空" : $"{childCount} 项")
+            }
+        };
+        content.Children.Add(text);
+        content.Children.Add(new FontIcon
+        {
+            Glyph = "\uE8B7", // 文件夹
+            FontSize = 14,
+            Opacity = 0.6,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 6, 0, 0)
+        });
+
+        var card = CardShell.CreateFlatCard(directoryPath, content);
+        // 和文件卡同一个道理：内容要撑满，右上角那块才是卡片右上角。
+        card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        card.VerticalContentAlignment = VerticalAlignment.Stretch;
+        card.Click += (_, _) => EnterSourceFolder(name);
+
+        card.ContextFlyout = GridViewItemFactory.CreateMenu(
+            GridViewItemFactory.CreateMenuItem("打开", (_, _) => EnterSourceFolder(name)),
+            GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(directoryPath)));
+
+        ToolTipService.SetToolTip(card, directoryPath);
+        return card;
     }
 
     /// <summary>
@@ -464,12 +572,12 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>重铺当前用途目录（改名/删除之后）。</summary>
+    /// <summary>重铺当前目录（改名/删除之后）。</summary>
     private void RefreshCurrentSourceFileFolder()
     {
-        if (_browsingSourceFiles && !string.IsNullOrWhiteSpace(_currentAssetCategoryKey))
+        if (_browsingSourceFiles)
         {
-            FillSourceFileItems(_currentAssetCategoryKey);
+            FillSourceFileFolder();
         }
     }
 

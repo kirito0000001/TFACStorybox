@@ -55,16 +55,25 @@ if ($xaml -match 'x:Name="SourceFilesNavItem"[\s\S]{0,300}?Symbol="([A-Za-z]+)"'
     }
 }
 
-# --- 2. 分类清单复用，但源文件本身不许进清单 ---
+# --- 2. 结构：7 大类 + 固定二层（设计 §9.2/§9.3）---
+#
+# 口径在 2026-11-30 三改：§8 是"复用素材的 10 个分类"，§9 定成
+# 7 个固定大类 + 固定二层（立绘无二层）。这里校验新口径。
+foreach ($category in @('图像与影像', '立绘', '音频', '界面与包装', '文档与设定', '工程与备份', '暂存')) {
+    if ($sourcePage -notmatch [regex]::Escape($category)) {
+        Add-Issue "源文件分区缺少固定大类：$category（设计 §9.2）"
+    }
+}
+if ($sourcePage -notmatch '\(\s*"立绘",\s*\[\]\s*\)') {
+    Add-Issue '「立绘」必须没有固定二层（用户：立绘直接收录源文件，分层和素材功能重复）。'
+}
+if ($sourcePage -notmatch 'SourceFileMaxDepth\s*=\s*5') {
+    Add-Issue '目录深度上限应为 5 层（含第一层，设计 §9.4）。'
+}
 if ($paths -notmatch 'ProjectIconFolderName') {
     Add-Issue 'Asset category list should still be the single source of truth.'
 }
-if ($sourcePage -notmatch 'AssetLibraryCategoryFolderNames') {
-    Add-Issue 'Source-file categories must reuse WorkspacePathUtility.AssetLibraryCategoryFolderNames.'
-}
-# 只看**清单本体**：从属性声明到它自己的 ];
-# 注意要锚在声明上（"AssetLibraryCategoryFolderNames { get; }"），
-# 光找第一次出现会撞到前面的注释。
+# 源文件**自己**不许进素材分类清单（否则会变成素材分类、还进净素材统计）。
 $listStart = $paths.IndexOf('AssetLibraryCategoryFolderNames { get; }')
 if ($listStart -ge 0) {
     $listEnd = $paths.IndexOf('];', $listStart)
@@ -74,6 +83,9 @@ if ($listStart -ge 0) {
             Add-Issue '「源文件」must NOT be in AssetLibraryCategoryFolderNames (else it becomes an asset category and lands in net-asset size).'
         }
     }
+}
+if ($sourcePage -notmatch '"自动归档"') {
+    Add-Issue '源文件分区需要「自动归档」目录（工具备份的替换前版本，设计 §9.7）。'
 }
 
 # --- 3. 不做账本 ---
