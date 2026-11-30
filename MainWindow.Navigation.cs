@@ -403,70 +403,99 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 退场动画：**入场怎么进来的，就怎么退回去**（向左滑出 + 淡出），
-        /// 动画结束才调 <paramref name="onCompleted"/>（通常是把页面收起）。
+        /// 项目详情的入场：**背景（头图）只淡入、不动**，右栏滑入。
         ///
-        /// 【为什么要有】入场有动画、退场直接消失，观感上像"点了一下就没了"，
-        /// 用户 2026-11-30 报的就是这个。
-        ///
-        /// ⚠️ 收起动作**必须放在 Completed 里**：先 Collapsed 再 Begin，
-        /// WinUI 不会为一个已隐藏的元素播动画，用户只会看到瞬间消失。
+        /// 【为什么分开】整页一起滑的话，铺满整页的头图会跟着平移 ——
+        /// 用户看到的就是"图从左边偏过来"（2026-11-30：「头图是居中开始，
+        /// 我看到有点偏，可能是左轴心」）。背景层就该原地淡入。
         /// </summary>
-        private static void PlayPageExit(FrameworkElement page, Action? onCompleted)
+        private static void PlayDetailEntrance(FrameworkElement backdrop, FrameworkElement panel)
         {
-            if (page.Visibility != Visibility.Visible)
-            {
-                // 本来就不在屏幕上：没有可播的东西，直接收尾。
-                onCompleted?.Invoke();
-                return;
-            }
+            PlayFade(backdrop, 0, 1, PageEntranceDuration, null);
+            PlaySlideFade(panel, PageEntranceOffsetX, 0, 0.82, 1, PageEntranceDuration, EasingMode.EaseOut, null);
+        }
 
-            page.Transitions = null;
-            page.Resources.Remove("PageExitStoryboard");
+        /// <summary>项目详情的退场：背景淡出、右栏滑出，全部完成后再收起整页。</summary>
+        private static void PlayDetailExit(FrameworkElement backdrop, FrameworkElement panel, Action onCompleted)
+        {
+            // 收起只挂在背景层的淡出上：它是整页的父级，
+            // 它结束时右栏（同为 PageEntranceDuration）也已经走完。
+            PlayFade(backdrop, 1, 0, PageEntranceDuration, onCompleted);
+            PlaySlideFade(panel, 0, PageEntranceOffsetX, 1, 0.82, PageEntranceDuration, EasingMode.EaseIn, null);
+        }
 
-            if (page.RenderTransform is not TranslateTransform transform)
-            {
-                transform = new TranslateTransform();
-                page.RenderTransform = transform;
-            }
-
-            transform.X = 0;
-            transform.Y = 0;
-            page.Opacity = 1;
-
-            var easing = new CubicEase { EasingMode = EasingMode.EaseIn };
-
-            var slideAnimation = new DoubleAnimation
-            {
-                To = PageEntranceOffsetX,
-                Duration = PageEntranceDuration,
-                EasingFunction = easing
-            };
-            Storyboard.SetTarget(slideAnimation, transform);
-            Storyboard.SetTargetProperty(slideAnimation, nameof(TranslateTransform.X));
-
-            var fadeAnimation = new DoubleAnimation
-            {
-                To = 0,
-                Duration = PageEntranceDuration,
-                EasingFunction = easing
-            };
-            Storyboard.SetTarget(fadeAnimation, page);
-            Storyboard.SetTargetProperty(fadeAnimation, nameof(UIElement.Opacity));
+        /// <summary>纯淡入淡出，不动位置。</summary>
+        private static void PlayFade(FrameworkElement element, double from, double to, TimeSpan duration, Action? onCompleted)
+        {
+            element.Opacity = from;
 
             var storyboard = new Storyboard();
-            storyboard.Children.Add(slideAnimation);
-            storyboard.Children.Add(fadeAnimation);
-            storyboard.Completed += (_, _) =>
+            var fade = new DoubleAnimation
             {
-                // 复位：下次入场从干净状态开始，不然会带着上一次的位移/透明度。
-                transform.X = 0;
-                transform.Y = 0;
-                page.Opacity = 1;
-                page.Resources.Remove("PageExitStoryboard");
-                onCompleted?.Invoke();
+                From = from,
+                To = to,
+                Duration = duration,
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
             };
-            page.Resources["PageExitStoryboard"] = storyboard;
+            Storyboard.SetTarget(fade, element);
+            Storyboard.SetTargetProperty(fade, nameof(UIElement.Opacity));
+            storyboard.Children.Add(fade);
+
+            if (onCompleted is not null)
+            {
+                storyboard.Completed += (_, _) =>
+                {
+                    element.Opacity = 1;
+                    onCompleted();
+                };
+            }
+
+            storyboard.Begin();
+        }
+
+        /// <summary>横向滑动 + 透明度一起变。</summary>
+        private static void PlaySlideFade(
+            FrameworkElement element,
+            double fromX,
+            double toX,
+            double fromOpacity,
+            double toOpacity,
+            TimeSpan duration,
+            EasingMode easingMode,
+            Action? onCompleted)
+        {
+            if (element.RenderTransform is not TranslateTransform transform)
+            {
+                transform = new TranslateTransform();
+                element.RenderTransform = transform;
+            }
+
+            transform.X = fromX;
+            element.Opacity = fromOpacity;
+
+            var easing = new CubicEase { EasingMode = easingMode };
+            var storyboard = new Storyboard();
+
+            var slide = new DoubleAnimation { From = fromX, To = toX, Duration = duration, EasingFunction = easing };
+            Storyboard.SetTarget(slide, transform);
+            Storyboard.SetTargetProperty(slide, nameof(TranslateTransform.X));
+
+            var fade = new DoubleAnimation { From = fromOpacity, To = toOpacity, Duration = duration, EasingFunction = easing };
+            Storyboard.SetTarget(fade, element);
+            Storyboard.SetTargetProperty(fade, nameof(UIElement.Opacity));
+
+            storyboard.Children.Add(slide);
+            storyboard.Children.Add(fade);
+            if (onCompleted is not null)
+            {
+                storyboard.Completed += (_, _) =>
+                {
+                    // 不在这里复位位移/透明度：动画下一次开始时会自己把起点设好。
+                    // 在这里复位的话，退场结束的瞬间元素会"跳回原位"再消失。
+                    onCompleted();
+                };
+            }
+
             storyboard.Begin();
         }
 
