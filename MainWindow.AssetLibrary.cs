@@ -215,6 +215,18 @@ namespace GalExcleTools
             ProjectWorkspaceService.EnsureAssetLibraryCategoryFolders(assetLibraryPath);
         }
 
+        /// <summary>
+        /// 补齐分类目录（认新结构）。
+        ///
+        /// 两个重载并存是刻意的：新建素材库那条路手上只有路径；
+        /// 打开素材页那条路有完整的 <see cref="AssetLibraryInfo"/>，
+        /// 必须用它才能判断素材在项目里还是在老素材库目录下。
+        /// </summary>
+        private static void EnsureAssetLibraryCategoryFolders(AssetLibraryInfo assetLibrary)
+        {
+            ProjectWorkspaceService.EnsureAssetLibraryCategoryFolders(assetLibrary);
+        }
+
         private void ShowCreateProjectError(string message)
         {
             CreateProjectInfoBar.Title = "无法创建项目";

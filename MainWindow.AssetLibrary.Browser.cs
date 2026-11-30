@@ -1392,6 +1392,15 @@ public sealed partial class MainWindow
             return;
         }
 
+        // 项目自包含：素材是项目的一部分，没有"库列表"可以回。
+        // 这时「返回」回项目概览；否则会重新进同一次 ShowAssetLibraryDetailPage，
+        // 看起来像按了没反应。
+        if (_currentAssetLibrary?.IsProjectScoped == true && _currentProject is not null)
+        {
+            ShowProjectDetailPage(_projectWorkspaceService.ReadProjectInfo(_currentProject.Path));
+            return;
+        }
+
         ShowAssetLibraryPage();
     }
 

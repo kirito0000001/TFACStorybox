@@ -742,6 +742,21 @@ internal sealed class ProjectWorkspaceService
         }
     }
 
+    /// <summary>
+    /// 同上，但**认新结构**：已归项目的素材库分类目录在
+    /// <c>&lt;项目&gt;/Assets/&lt;分类&gt;</c>。
+    ///
+    /// 调用点如果只传 <c>assetLibrary.Path</c>，项目自包含之后那个路径是
+    /// **项目根**，会在根下建出九个分类文件夹 —— 位置全错。所以一律走这个重载。
+    /// </summary>
+    public static void EnsureAssetLibraryCategoryFolders(AssetLibraryInfo assetLibrary)
+    {
+        foreach (var folderPath in WorkspacePathUtility.GetAssetLibraryCategoryFolderPaths(assetLibrary))
+        {
+            Directory.CreateDirectory(folderPath);
+        }
+    }
+
     private static string GetUniqueDirectoryPath(string parentPath, string folderName)
     {
         var candidatePath = Path.Combine(parentPath, folderName);

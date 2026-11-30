@@ -107,6 +107,18 @@ namespace GalExcleTools
             ClearRememberedAssetLibrarySession();
             ResetCreateAssetLibraryForm();
             _currentAssetLibrary = null;
+
+            // 【项目自包含】素材就在项目里，没有"素材库列表"这一层了。
+            // 直接进当前项目的素材分类卡；否则删掉老素材库目录后这里会是一片空白，
+            // 而素材其实好好躺在 <项目>/Assets 下 —— 那是最容易让人以为"数据没了"的假象。
+            if (_currentProject is not null &&
+                Directory.Exists(WorkspacePathUtility.GetProjectAssetsFolderPath(_currentProject)))
+            {
+                ShowAssetLibraryDetailPage(
+                    ProjectWorkspaceService.BuildSelfContainedAssetLibrary(_currentProject));
+                return;
+            }
+
             WorkbenchPage.Visibility = Visibility.Collapsed;
             ProjectDetailPage.Visibility = Visibility.Collapsed;
             StoryEditorPage.Visibility = Visibility.Collapsed;
@@ -140,7 +152,9 @@ namespace GalExcleTools
             }
 
             var prepareMilliseconds = openWatch.ElapsedMilliseconds;
-            EnsureAssetLibraryCategoryFolders(assetLibrary.Path);
+            // ⚠️ 传**整个 AssetLibraryInfo**而不是 .Path：项目自包含之后 Path 是项目根，
+            // 传路径会在项目根下建出九个分类文件夹（位置全错）。
+            EnsureAssetLibraryCategoryFolders(assetLibrary);
             // 默认素材（黑白透明三张背景 + BGM/环境音的 SoundAir）缺了就在这里补齐。
             // 幂等：已有就一个字节都不动，所以每次打开都调也没关系。
             DefaultAssetService.EnsureDefaults(assetLibrary);

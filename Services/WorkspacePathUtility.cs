@@ -389,6 +389,26 @@ internal static class WorkspacePathUtility
         return result;
     }
 
+    /// <summary>
+    /// 同上，但**认新结构**：素材库已归项目时，分类目录在
+    /// <c>&lt;项目&gt;/Assets/&lt;分类&gt;</c>，而不是 <c>&lt;素材库&gt;/&lt;分类&gt;</c>。
+    ///
+    /// 【为什么必须有这个重载】旧版只吃一个路径，调用点传的是
+    /// <c>assetLibrary.Path</c>。项目自包含之后那个 Path 指向**项目根**，
+    /// 于是「补齐分类目录」会在项目根下建出「背景图」「音乐」等九个文件夹
+    /// —— 位置全错，而且建的目录不会被任何代码读到。
+    /// </summary>
+    public static IReadOnlyList<string> GetAssetLibraryCategoryFolderPaths(AssetLibraryInfo assetLibrary)
+    {
+        var result = new List<string>(AssetLibraryCategoryFolderNames.Count);
+        foreach (var folderName in AssetLibraryCategoryFolderNames)
+        {
+            result.Add(ResolveAssetCategoryFolder(assetLibrary, folderName));
+        }
+
+        return result;
+    }
+
     // ==================== 新结构 getter（第 1 步只新增，不改老调用点） ====================
 
     /// <summary>新结构的素材根：<c>&lt;项目&gt;/Assets</c>。</summary>

@@ -35,8 +35,8 @@ Require-Pattern `
 
 Require-Pattern `
     (Join-Path $root 'MainWindow.UnrealSync.Runner.cs') `
-    'BuildUnrealSyncChangePlan[\s\S]*?EnsureAssetLibraryCategoryFolders\(context\.AssetLibrary\.Path\)[\s\S]*?new ImageSetSyncInput' `
-    'Building the sync plan must top up the toolbox-side category folders before reading them.'
+    'BuildUnrealSyncChangePlan[\s\S]*?EnsureAssetLibraryCategoryFolders\(context\.AssetLibrary\)[\s\S]*?new ImageSetSyncInput' `
+    'Building the sync plan must top up the toolbox-side category folders before reading them (pass the AssetLibraryInfo, not its Path: after the project-self-contained migration the Path is the project root).'
 
 foreach ($service in @('Services\ImageSetService.cs', 'Services\AudioAssetService.cs')) {
     Require-Pattern `
@@ -96,8 +96,14 @@ if (Test-Path -LiteralPath $assemblyPath) {
         [string]$tempLibrary = Join-Path $env:TEMP ('gal-library-' + [guid]::NewGuid().ToString('N'))
         try {
             $projectServiceType = $assembly.GetType('GalExcleTools.Services.ProjectWorkspaceService', $true)
-            [void]$projectServiceType.GetMethod('EnsureAssetLibraryCategoryFolders').Invoke($null, @($tempLibrary))
-            foreach ($folderPath in @($utilityType.GetMethod('GetAssetLibraryCategoryFolderPaths').Invoke($null, @($tempLibrary)))) {
+            # 指定参数类型：这个方法有两个重载（string 路径 / AssetLibraryInfo），
+            # 只给方法名会 Ambiguous match。
+            [void]$projectServiceType.
+                GetMethod('EnsureAssetLibraryCategoryFolders', [type[]]@([string])).
+                Invoke($null, @([string]$tempLibrary))
+            foreach ($folderPath in @($utilityType.
+                    GetMethod('GetAssetLibraryCategoryFolderPaths', [type[]]@([string])).
+                    Invoke($null, @([string]$tempLibrary)))) {
                 if (-not (Test-Path -LiteralPath $folderPath)) {
                     throw "补齐分类目录之后仍然缺：$folderPath"
                 }

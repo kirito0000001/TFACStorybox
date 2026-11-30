@@ -264,7 +264,9 @@ namespace GalExcleTools
             // 「找不到路径 …\素材库-白恋-…\道具图片」就是这么来的 —— 道具图片是新增分类，
             // 当时建目录的清单里漏了它，检测差异走到这里直接抛。
             // 放在这里是因为"检测差异"和"完整同步"两条路都从这里读素材库（各自唯一的那次）。
-            ProjectWorkspaceService.EnsureAssetLibraryCategoryFolders(context.AssetLibrary.Path);
+            // ⚠️ 传整个 AssetLibraryInfo：项目自包含之后 .Path 是项目根，
+            // 传路径会在根下建出九个分类文件夹（位置全错）。
+            ProjectWorkspaceService.EnsureAssetLibraryCategoryFolders(context.AssetLibrary);
 
             var characters = GetCharactersForAssetLibrary(context.AssetLibrary);
             var allStoryTables = BuildStoryTableSyncEntries(context);
