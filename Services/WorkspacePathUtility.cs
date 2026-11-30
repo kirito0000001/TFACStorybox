@@ -37,6 +37,15 @@ internal static class WorkspacePathUtility
     private const string CharacterFilterFolderName = "角色滤镜";
     private const string CharacterFilterIndexFileName = "vfx-filters.json";
     private const string VideoFolderName = "视频";
+
+    /// <summary>
+    /// 项目图标分类的目录名（<c>&lt;项目&gt;/Assets/项目图标</c>）。
+    ///
+    /// 【为什么它是一个素材分类】用户 2026-11-30：「项目头图和 ICON 存放的位置，
+    /// 这个也算是项目的素材」—— 它们会被打进游戏、要跟着导出走、要能在素材页看见，
+    /// 那么就不该躲在 <c>Tools/</c> 里当工具私有数据。
+    /// </summary>
+    private const string ProjectIconFolderName = "项目图标";
     private const string ChaptersFolderName = "Chapters";
     private const string UnrealBackupsFolderName = "UnrealBackups";
 
@@ -395,8 +404,23 @@ internal static class WorkspacePathUtility
         SoundEffectFolderName,
         FunctionFolderName,
         CharacterFilterFolderName,
-        VideoFolderName
+        VideoFolderName,
+        ProjectIconFolderName
     ];
+
+    /// <summary>
+    /// 项目图标的目录：<c>&lt;项目&gt;/Assets/项目图标</c>（头图 + ICON 都放这里）。
+    /// </summary>
+    public static string GetProjectIconFolderPath(ProjectInfo project)
+    {
+        return GetProjectIconFolderPath(project.Path);
+    }
+
+    /// <summary>同上，手上只有项目根路径时用。</summary>
+    public static string GetProjectIconFolderPath(string projectRootPath)
+    {
+        return Path.Combine(projectRootPath, AssetsFolderName, ProjectIconFolderName);
+    }
 
     /// <summary>展开成磁盘绝对路径（给"确保目录存在"用）。</summary>
     public static IReadOnlyList<string> GetAssetLibraryCategoryFolderPaths(string assetLibraryPath)

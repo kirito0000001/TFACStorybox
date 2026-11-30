@@ -2155,18 +2155,14 @@ namespace GalExcleTools
         /// <summary>
         /// 章节操作的状态提示。
         ///
-        /// 【为什么同时飘轻提示】2026-11-30 起项目详情页改成了占位，章节操作
-        /// （新建/删除/修复/导入导出）大多从「剧情」分区的章节卡页触发 ——
-        /// 那时 <c>ChapterInfoBar</c> 在另一个看不见的页面上，只写它等于没提示。
-        /// 两处都写：停在详情页时看 InfoBar，在别处时看轻提示。
+        /// 【为什么只剩轻提示】原来还会写项目详情页上的 <c>ChapterInfoBar</c>，
+        /// 但章节操作全部从「剧情 / 语音 / 本地化」的章节卡页触发，
+        /// 那时详情页根本不在屏幕上，写它等于没写（2026-11-30 用户问「什么玩意要用」，
+        /// 查下来 47 个调用点没有任何一个会让人真的看到那条 InfoBar）。
+        /// 现在统一只走轻提示 —— 它是全窗口浮层，在哪一页都看得见。
         /// </summary>
         private void ShowChapterStatus(InfoBarSeverity severity, string title, string message)
         {
-            ChapterInfoBar.Severity = severity;
-            ChapterInfoBar.Title = title;
-            ChapterInfoBar.Message = message;
-            ChapterInfoBar.IsOpen = true;
-
             ShowFloatingTip(severity, title, message);
         }
 

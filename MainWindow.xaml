@@ -302,20 +302,6 @@
                                         </StackPanel>
                                     </Border>
 
-                                    <Border Style="{StaticResource PanelBorderStyle}">
-                                        <StackPanel Padding="12" Spacing="8">
-                                            <TextBlock Text="提示" Style="{StaticResource SectionTitleStyle}" />
-                                            <!--
-                                                章节操作（新建/删除/修复/导入导出）的状态提示仍然写这里。
-                                                这些操作现在大多从「剧情」分区的章节卡触发，详情页不一定可见，
-                                                所以 ShowChapterStatus 会**同时**飘一条轻提示。
-                                            -->
-                                            <InfoBar
-                                                x:Name="ChapterInfoBar"
-                                                IsOpen="False"
-                                                IsClosable="True" />
-                                        </StackPanel>
-                                    </Border>
                                 </StackPanel>
                             </ScrollViewer>
                         </Grid>

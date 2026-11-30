@@ -79,7 +79,6 @@ namespace GalExcleTools
             }
 
             _isCreatingChapter = true;
-            ChapterInfoBar.IsOpen = false;
             try
             {
                 await CreateChapterAsync();
@@ -128,7 +127,6 @@ namespace GalExcleTools
 
         private async Task EditChapterFromUiAsync(ChapterInfo chapter)
         {
-            ChapterInfoBar.IsOpen = false;
             try
             {
                 await EditChapterAsync(chapter);
@@ -180,7 +178,6 @@ namespace GalExcleTools
 
         private async Task DeleteChapterFromUiAsync(ChapterInfo chapter)
         {
-            ChapterInfoBar.IsOpen = false;
             try
             {
                 await DeleteChapterAsync(chapter);
@@ -214,7 +211,6 @@ namespace GalExcleTools
 
         private async Task BackupChapterFromUiAsync(ChapterInfo chapter)
         {
-            ChapterInfoBar.IsOpen = false;
             try
             {
                 var note = await ShowBackupNoteDialogAsync("备份章节", $"{chapter.Name}（{chapter.Code}）");
@@ -239,7 +235,6 @@ namespace GalExcleTools
 
         private async Task RestoreChapterFromUiAsync(ChapterInfo chapter)
         {
-            ChapterInfoBar.IsOpen = false;
             try
             {
                 if (_currentProject is null)
@@ -275,7 +270,6 @@ namespace GalExcleTools
 
         private async Task RepairChapterIndexesFromUiAsync(ChapterInfo chapter)
         {
-            ChapterInfoBar.IsOpen = false;
             try
             {
                 var project = FindProjectForChapter(chapter);
@@ -407,8 +401,6 @@ namespace GalExcleTools
 
             try
             {
-                ChapterInfoBar.IsOpen = false;
-
                 // ① 先把还没落盘的编辑写下去。导出的可能正是**当前打开的这一章**，
                 //    而自动保存有 900ms debounce —— 不 flush 的话包里会少最后一拍。
                 //    这一步必须在生成包**之前**：包直接搬磁盘上那份文档。
@@ -498,8 +490,6 @@ namespace GalExcleTools
 
             try
             {
-                ChapterInfoBar.IsOpen = false;
-
                 var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
                 picker.FileTypeFilter.Add(".zip");
                 InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));

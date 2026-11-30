@@ -44,7 +44,6 @@ namespace GalExcleTools
     {
         private async void OpenStoryEditorFromUi(ChapterInfo chapter)
         {
-            ChapterInfoBar.IsOpen = false;
             try
             {
                 await ShowStoryEditorPageAsync(chapter);

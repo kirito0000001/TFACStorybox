@@ -170,7 +170,7 @@ public sealed partial class MainWindow
     private static readonly string[] KnownAssetCategoryKeys =
     [
         "backgrounds", "props", "portraits", "music", "ambient",
-        "soundeffects", "videos", "functions", "filters"
+        "soundeffects", "videos", "functions", "filters", "projecticons"
     ];
 
     private static bool IsKnownAssetCategoryKey(string? key)
@@ -264,6 +264,10 @@ public sealed partial class MainWindow
             case "videos" when AssetBrowserHost is not null:
                 ShowAssetBrowserLayer();
                 await FillAssetBrowserWithVideosAsync(AssetBrowserHost, _currentAssetLibrary);
+                break;
+            case "projecticons" when AssetBrowserHost is not null:
+                ShowAssetBrowserLayer();
+                FillAssetBrowserWithProjectIcons(AssetBrowserHost, _currentAssetLibrary);
                 break;
             default:
                 AssetLibraryStatusText.Text = "这个分类还没迁移到新骨架。";
@@ -484,8 +488,104 @@ public sealed partial class MainWindow
     ///
     /// 顺序由每条的 <c>Order</c> 元数据维护（拖动式「移动素材」），卡片点击进函数详情页。
     /// </summary>
-    private void FillAssetBrowserWithFunctions(Controls.AssetBrowser browser, AssetLibraryInfo assetLibrary)
+    /// <summary>
+    /// 项目图标分类：头图与 ICON（用户 2026-11-30：「这个也算是项目的素材」）。
+    ///
+    /// 目录是 <c>&lt;项目&gt;/Assets/项目图标</c>，和其它分类同一套规则：
+    /// 只读自己这个目录、不扫别的域、不写盘（契约见 <see cref="OpenAssetCategoryAsync"/>）。
+    /// 这里只做「看」——更换入口在项目详情页的「操作」里。
+    /// </summary>
+    private void FillAssetBrowserWithProjectIcons(Controls.AssetBrowser browser, AssetLibraryInfo assetLibrary)
     {
+        var folderPath = GetProjectIconFolderPath(assetLibrary.Path);
+        SetAssetLibraryPath(folderPath);
+        SetAssetLibraryUpEnabled(true);
+
+        var images = Directory.Exists(folderPath)
+            ? Directory.EnumerateFiles(folderPath)
+                .Where(path => path.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+                               || path.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
+                               || path.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)
+                               || path.EndsWith(".webp", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+                .ToList()
+            : [];
+
+        var cards = new List<object>();
+        foreach (var path in images)
+        {
+            cards.Add(CreateProjectIconCard(path));
+        }
+
+        if (cards.Count == 0)
+        {
+            cards.Add(CardShell.CreateFlatCard(
+                null,
+                new StackPanel
+                {
+                    Spacing = 4,
+                    Children =
+                    {
+                        CardShell.CreateTitle("还没有头图和 ICON", null, 14),
+                        CardShell.CreateSubtitle("到项目详情的「操作」里更换")
+                    }
+                }));
+        }
+
+        browser.SetCards(cards);
+    }
+
+    /// <summary>项目图标卡：缩略图 + 文件名，点开看大图。</summary>
+    private Button CreateProjectIconCard(string path)
+    {
+        var preview = new Image
+        {
+            Width = 140,
+            Height = 140,
+            Stretch = Stretch.UniformToFill
+        };
+        _ = ThumbnailFactory.LoadThumbnailFromFileAsync(preview, path, ProjectThumbnailDecodePixelWidth);
+
+        var content = new StackPanel
+        {
+            Spacing = 4,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                preview,
+                CardShell.CreateTitle(Path.GetFileNameWithoutExtension(path), null, 14)
+            }
+        };
+
+        var card = CardShell.CreateImageCard(path, content);
+        card.Click += async (_, _) => await ShowProjectIconPreviewAsync(path);
+        return card;
+    }
+
+    /// <summary>看一眼大图。图标分类不做详情页，弹窗够用。</summary>
+    private async Task ShowProjectIconPreviewAsync(string path)
+    {
+        var image = new Image
+        {
+            Stretch = Stretch.Uniform,
+            MaxHeight = 560
+        };
+        _ = ThumbnailFactory.LoadThumbnailFromFileAsync(image, path);
+
+        await _dialogService.ShowContentAsync(new ContentDialogRequest(
+            Path.GetFileName(path),
+            new ScrollViewer
+            {
+                Content = image,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            },
+            string.Empty,
+            "关闭"));
+    }
+
+    private void FillAssetBrowserWithFunctions(Controls.AssetBrowser browser, AssetLibraryInfo assetLibrary)    {
         var folderPath = GetFunctionFolderPath(assetLibrary);
         SetAssetLibraryPath(folderPath);
         // 和其他分类保持一致：进入分类一定在 Categories 之上，上一层的回退由中央的

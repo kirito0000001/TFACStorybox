@@ -70,7 +70,7 @@ internal sealed class ProjectWorkspaceService
         var toolsPath = Path.Combine(projectPath, ToolsFolderName);
         var metaPath = Path.Combine(toolsPath, ProjectMetaFileName);
         var meta = ReadJson<ProjectMeta>(metaPath) ?? new ProjectMeta();
-        var thumbnailPath = ResolveThumbnailPath(toolsPath, meta.ThumbnailFileName);
+        var thumbnailPath = ResolveProjectImagePath(projectPath, meta.ThumbnailFileName);
 
         return new ProjectInfo(
             string.IsNullOrWhiteSpace(meta.ProjectName) ? projectName : meta.ProjectName,
@@ -82,7 +82,7 @@ internal sealed class ProjectWorkspaceService
             meta.AssetLibraryFolderName,
             meta.LastEditedAt == default ? Directory.GetLastWriteTime(projectPath) : meta.LastEditedAt)
         {
-            IconPath = ResolveThumbnailPath(toolsPath, meta.IconFileName),
+            IconPath = ResolveProjectImagePath(projectPath, meta.IconFileName),
             Intro = meta.Intro,
             Credits = meta.Credits,
             Platform = meta.Platform
@@ -98,9 +98,7 @@ internal sealed class ProjectWorkspaceService
     /// </summary>
     public ProjectInfo UpdateProjectImage(ProjectInfo project, string sourcePath, bool isIcon)
     {
-        var toolsPath = Path.Combine(project.Path, ToolsFolderName);
-        Directory.CreateDirectory(toolsPath);
-        var fileName = CopyImageToTools(sourcePath, toolsPath, isIcon ? "icon" : "thumbnail");
+        var fileName = CopyImageToProjectIcons(project, sourcePath, isIcon ? "icon" : "thumbnail");
         WriteProjectMeta(project.Path, meta =>
         {
             if (isIcon)
@@ -203,7 +201,7 @@ internal sealed class ProjectWorkspaceService
     {
         var toolsPath = Path.Combine(project.Path, ToolsFolderName);
         var meta = ReadJson<ProjectMeta>(Path.Combine(toolsPath, ProjectMetaFileName)) ?? new ProjectMeta();
-        var thumbnailPath = ResolveThumbnailPath(toolsPath, meta.ThumbnailFileName);
+        var thumbnailPath = ResolveProjectImagePath(project.Path, meta.ThumbnailFileName);
 
         return new AssetLibraryInfo(
             // 展示名沿用项目名：新结构下没有独立的库名了。
@@ -1012,6 +1010,43 @@ internal sealed class ProjectWorkspaceService
     private static string? CopyThumbnailToTools(string? sourcePath, string toolsPath)
     {
         return CopyImageToTools(sourcePath, toolsPath, "thumbnail");
+    }
+
+    /// <summary>
+    /// 项目头图 / ICON 的落盘位置：<c>&lt;项目&gt;/Assets/项目图标</c>。
+    ///
+    /// 【为什么不在 Tools 下】用户 2026-11-30：「这个也算是项目的素材」——
+    /// 它们要进游戏、要跟着导出走、要能在素材页看见，所以是素材，不是工具私有数据。
+    ///
+    /// 【不做旧位置兜底】用户明确：别做兼容。老项目里 <c>Tools/thumbnail.*</c>
+    /// 不再被读取，需要的话重新选一次图即可。
+    /// </summary>
+    private static string? CopyImageToProjectIcons(ProjectInfo project, string? sourcePath, string baseName)
+    {
+        if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
+        {
+            return null;
+        }
+
+        var iconFolder = WorkspacePathUtility.GetProjectIconFolderPath(project);
+        Directory.CreateDirectory(iconFolder);
+
+        var extension = Path.GetExtension(sourcePath);
+        var fileName = $"{baseName}{extension}";
+        File.Copy(sourcePath, Path.Combine(iconFolder, fileName), overwrite: true);
+        return fileName;
+    }
+
+    /// <summary>在 <c>Assets/项目图标</c> 里找头图 / ICON；不存在返回 null。</summary>
+    private static string? ResolveProjectImagePath(string projectPath, string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            return null;
+        }
+
+        var path = Path.Combine(projectPath, WorkspacePathUtility.AssetsFolderNamePublic, "项目图标", fileName);
+        return File.Exists(path) ? path : null;
     }
 
     /// <summary>
