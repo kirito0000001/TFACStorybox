@@ -235,63 +235,62 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 一张源文件卡：**格式徽标** + 文件名。
+    /// 一张源文件卡：**通用扁卡** + 右上角一行「• 格式」，格式用专属颜色。
     ///
-    /// 【为什么这么排】照 Apple HIG 的文档图标三要素（背景填充 + 中心图像 + 文字）：
-    /// 图片能出缩略图就出图；出不了的（psd/clip/ai）用深底 + 大写扩展名，
-    /// 让它在很小的尺寸下也认得出是什么格式。
+    /// 【为什么不用带图卡】原来复用了 190×220 的图卡，非图片文件没有缩略图，
+    /// 只能在中间摆一个大写的扩展名 —— 格式成了主角、文件名被挤没，
+    /// 用户「好抽象」「占空间」。
+    ///
+    /// 【为什么只染文字、不铺底色】用户明确：只有文字的覆盖，颜色给文字，
+    /// 盖一块色块反而难看。所以角标就是一个彩色 TextBlock，没有背景没有边框。
     /// </summary>
     private Button CreateSourceFileCard(string path)
     {
         var extension = Path.GetExtension(path).TrimStart('.').ToUpperInvariant();
-        var isImage = SourceImageExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
-
-        var body = new Grid { Width = 140, Height = 140 };
-        if (isImage)
+        if (string.IsNullOrEmpty(extension))
         {
-            var preview = new Image { Stretch = Stretch.UniformToFill };
-            _ = ThumbnailFactory.LoadThumbnailFromFileAsync(preview, path, ProjectThumbnailDecodePixelWidth);
-            body.Children.Add(preview);
-        }
-        else
-        {
-            // 出不了缩略图的格式：深底 + 大写扩展名。
-            //
-            // ⚠️ 底色**不能**直接 Application.Current.Resources["..."] 取 ——
-            // WinUI 的主题画刷是按 XamlRoot 放的，Application 级字典里常常没有，
-            // 那样会在运行期抛 KeyNotFound。这里逐个试，取不到就不铺底色（文字照样看得见）。
-            body.Children.Add(new Border
-            {
-                Background = TryFindThemeBrush(
-                    "ControlFillColorSecondaryBrush",
-                    "LayerFillColorDefaultBrush",
-                    "SolidBackgroundFillColorSecondaryBrush"),
-                CornerRadius = new CornerRadius(4)
-            });
-            body.Children.Add(new TextBlock
-            {
-                Text = string.IsNullOrEmpty(extension) ? "FILE" : extension,
-                FontSize = 22,
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Opacity = 0.85
-            });
+            extension = "FILE";
         }
 
-        var content = new StackPanel
+        long size = 0;
+        try
         {
-            Spacing = 4,
-            HorizontalAlignment = HorizontalAlignment.Center,
+            size = new FileInfo(path).Length;
+        }
+        catch (IOException)
+        {
+            // 文件刚好被删/占用：大小留空，不为它让整张卡失败。
+        }
+
+        // 右边留出角标的位置，否则长文件名会从角标底下穿过去。
+        var textStack = new StackPanel
+        {
+            Spacing = 2,
             VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 56, 0),
             Children =
             {
-                body,
-                CardShell.CreateTitle(Path.GetFileNameWithoutExtension(path), null, 13)
+                CardShell.CreateTitle(Path.GetFileNameWithoutExtension(path), null, 14),
+                CardShell.CreateSubtitle(size > 0 ? FileSystemUtility.FormatFileSize(size) : "—")
             }
         };
 
-        var card = CardShell.CreateImageCard(path, content);
+        var badge = new TextBlock
+        {
+            Text = $"• {extension}",
+            FontSize = 11,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(GetSourceFormatColor(extension)),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 6, 0, 0)
+        };
+
+        var content = new Grid();
+        content.Children.Add(textStack);
+        content.Children.Add(badge);
+
+        var card = CardShell.CreateFlatCard(path, content);
         card.Click += async (_, _) => await OpenSourceFileAsync(path);
 
         card.ContextFlyout = GridViewItemFactory.CreateMenu(
@@ -302,6 +301,41 @@ public sealed partial class MainWindow
 
         ToolTipService.SetToolTip(card, path);
         return card;
+    }
+
+    /// <summary>
+    /// 格式 → 角标颜色。同类归一个色系，认色比认字快。
+    ///
+    /// 颜色只用在这里（一行小字），不染卡片底色 —— 用户 2026-11-30 明确。
+    /// 取的是 ColorUtility 里那套十六进制解析，别在别处另造一套。
+    /// </summary>
+    private static Windows.UI.Color GetSourceFormatColor(string extension)
+    {
+        // 兜底：和次级文字同色系的中性灰，认不出来也不突兀。
+        var fallback = ColorUtility.ParseColor("#8C8C8C", Microsoft.UI.Colors.Gray);
+
+        return extension switch
+        {
+            // 音频
+            "WAV" or "MP3" or "OGG" or "FLAC" or "M4A" or "AAC"
+                => ColorUtility.ParseColor("#5BC08A", fallback),
+            // 位图
+            "PNG" or "JPG" or "JPEG" or "WEBP" or "BMP" or "GIF" or "TGA" or "TIF" or "TIFF"
+                => ColorUtility.ParseColor("#4FB3D9", fallback),
+            // 分层工程
+            "PSD" or "PSB" => ColorUtility.ParseColor("#5B8DEF", fallback),
+            "CLIP" => ColorUtility.ParseColor("#A97BE0", fallback),
+            // 矢量
+            "AI" or "SVG" or "EPS" => ColorUtility.ParseColor("#E0A25B", fallback),
+            // 文档
+            "PDF" or "DOC" or "DOCX" or "TXT" or "MD"
+                => ColorUtility.ParseColor("#D98C8C", fallback),
+            // 视频 / 压缩包
+            "MP4" or "MOV" or "AVI" or "MKV"
+                => ColorUtility.ParseColor("#7FC26B", fallback),
+            "ZIP" or "RAR" or "7Z" => ColorUtility.ParseColor("#B0A36B", fallback),
+            _ => fallback
+        };
     }
 
     /// <summary>
@@ -429,27 +463,4 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>
-    /// 按 key 顺序找一个主题画刷，取不到返回 null。
-    ///
-    /// 【为什么不用索引器】主题画刷是按 XamlRoot 分发的，Application 级资源字典里
-    /// 不一定有；直接索引会在运行期抛 KeyNotFound，而不是给个 null 让你兜底。
-    /// </summary>
-    private static Brush? TryFindThemeBrush(params string[] keys)
-    {
-        if (Application.Current?.Resources is not { } resources)
-        {
-            return null;
-        }
-
-        foreach (var key in keys)
-        {
-            if (resources.TryGetValue(key, out var value) && value is Brush brush)
-            {
-                return brush;
-            }
-        }
-
-        return null;
-    }
 }
