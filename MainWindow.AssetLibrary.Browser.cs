@@ -1479,26 +1479,6 @@ public sealed partial class MainWindow
     }
 
     /// <summary>事件只挂一次：先 -= 再 += 是幂等的（这个入口会被反复走到）。</summary>
-    /// <summary>
-    /// 🔎 临时诊断：把卡片区真实宽度写进日志。**定完分类卡宽度常数就删。**
-    ///
-    /// 只在宽度真的变了才记，避免拖动窗口时刷屏。
-    /// </summary>
-    private void CardsHost_DiagnosticSizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        var width = e.NewSize.Width;
-        if (Math.Abs(width - _diagnosticLastCardsWidth) < 0.5)
-        {
-            return;
-        }
-
-        _diagnosticLastCardsWidth = width;
-        AppendLog(LogKind.Info, $"[诊断] 卡片区宽度 = {width:F1}（高度 {e.NewSize.Height:F1}）");
-    }
-
-    /// <summary>🔎 临时诊断用：上一次记下来的卡片区宽度（去重用）。</summary>
-    private double _diagnosticLastCardsWidth;
-
     private void EnsureAssetBrowserHandlers()    {
         if (AssetBrowserHost is null)
         {
@@ -1508,18 +1488,6 @@ public sealed partial class MainWindow
         // 路径栏已经提升到页面级（AssetLibraryPathBar），事件也挂它。
         AssetLibraryPathBar.BackRequested -= AssetBrowser_BackRequested;
         AssetLibraryPathBar.BackRequested += AssetBrowser_BackRequested;
-
-        // 🔎【临时诊断，定完常数就删】卡片区到底有多宽。
-        //
-        // 为什么要它：分类卡的宽度是写死的（CardShell.FlatCardWidth），
-        // "一行几个"取决于卡片区可用宽度，而这个值在填充那一刻还没量出来
-        // （ActualWidth = 0），只能靠 SizeChanged 拿到真实值。
-        // 有了这条日志，就不用再靠"改常数 → 编译 → 看几个"一轮轮猜。
-        if (AssetBrowserHost.CardsHost is { } diagnosticCardsHost)
-        {
-            diagnosticCardsHost.SizeChanged -= CardsHost_DiagnosticSizeChanged;
-            diagnosticCardsHost.SizeChanged += CardsHost_DiagnosticSizeChanged;
-        }
         AssetLibraryPathBar.UpRequested -= AssetBrowser_UpRequested;
         AssetLibraryPathBar.UpRequested += AssetBrowser_UpRequested;
         AssetLibraryPathBar.OpenFolderRequested -= AssetBrowser_OpenFolderRequested;
