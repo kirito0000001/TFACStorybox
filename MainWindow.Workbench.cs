@@ -599,7 +599,10 @@ namespace GalExcleTools
             LoadProjectTextPanels(project);
             ProjectDetailInfoText.Text = CreateProjectDetailInfoText(project, CountProjectStoryCharacters());
 
-            WorkbenchPage.Visibility = Visibility.Collapsed;
+            // 第一分区是「项目卡列表 + 覆盖式详情」（施工计划第 5 步，
+            // 照参考项目 CharacterDesk 的形状）：详情**浮在列表上面**，
+            // 关掉就回到列表 —— 不切页，所以列表的滚动位置和选中感都还在。
+            // ⚠️ 所以这里**不能**再把 WorkbenchPage 隐藏掉。
             ProjectDetailPage.Visibility = Visibility.Visible;
             StoryEditorPage.Visibility = Visibility.Collapsed;
             AssetLibraryPage.Visibility = Visibility.Collapsed;
@@ -627,7 +630,24 @@ namespace GalExcleTools
         private void CloseProjectDetailButton_Click(object sender, RoutedEventArgs e)
         {
             PlayNegativeSound();
-            ShowWorkbenchPage();
+            // 覆盖式详情：关掉 = 回到下面的项目卡列表，**不重载列表**
+            // （重载会把滚动位置冲掉，而且没有必要 —— 数据没变）。
+            CloseProjectOverviewOverlay();
+        }
+
+        /// <summary>
+        /// 关掉项目概览的覆盖层，回到项目卡列表。
+        ///
+        /// 和 <see cref="ShowWorkbenchPage"/> 的区别：那个是「回到工作台根」，
+        /// 会重置新建表单、重新加载列表；这里只是把浮层收起来 ——
+        /// 列表本来就一直在下面，收起来就看见了。
+        /// </summary>
+        private void CloseProjectOverviewOverlay()
+        {
+            ProjectDetailPage.Visibility = Visibility.Collapsed;
+            // 覆盖层收掉 = 当前不再"在做某个项目"：左栏后半段重新锁上。
+            SetNavigationHasProject(false);
+            WorkbenchPage.Visibility = Visibility.Visible;
         }
 
         private async void SaveProjectInlineSettingsButton_Click(object sender, RoutedEventArgs e)
