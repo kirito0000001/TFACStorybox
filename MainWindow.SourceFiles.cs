@@ -204,6 +204,13 @@ public sealed partial class MainWindow
                 }));
         }
 
+        // 新建入口放在最后一张，和项目列表的「新建项目」卡同一个套路 ——
+        // 比藏进右键菜单好找。到深度上限就不出现（不是禁用，是根本不给建）。
+        if (SourceFileCurrentDepth < SourceFileMaxDepth)
+        {
+            cards.Add(CreateSourceNewFolderCard());
+        }
+
         AssetBrowserHost.SetCards(cards, preserveScroll: false);
     }
 
@@ -261,6 +268,34 @@ public sealed partial class MainWindow
         }
 
         return "源文件 / " + _sourceRelativePath.Replace("/", " / ");
+    }
+
+    /// <summary>「新建文件夹」入口卡：和项目列表的「新建项目」卡同一个形状。</summary>
+    private Button CreateSourceNewFolderCard()
+    {
+        var content = new StackPanel
+        {
+            Spacing = 4,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new FontIcon
+                {
+                    Glyph = "\uE8F4", // 新建文件夹
+                    FontSize = 16,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                },
+                CardShell.CreateSubtitle("新建文件夹")
+            }
+        };
+
+        var card = CardShell.CreateFlatCard(null, content);
+        card.HorizontalContentAlignment = HorizontalAlignment.Center;
+        card.VerticalContentAlignment = VerticalAlignment.Center;
+        card.Click += async (_, _) => await CreateSourceFolderAsync();
+        ToolTipService.SetToolTip(card, "在当前目录新建一个文件夹");
+        return card;
     }
 
     /// <summary>进入某个子目录。</summary>
@@ -336,7 +371,10 @@ public sealed partial class MainWindow
 
         card.ContextFlyout = GridViewItemFactory.CreateMenu(
             GridViewItemFactory.CreateMenuItem("打开", (_, _) => EnterSourceFolder(name)),
-            GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(directoryPath)));
+            GridViewItemFactory.CreateMenuItem("新建子文件夹", async (_, _) => await CreateSourceFolderAsync(name)),
+            GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameSourceFolderAsync(name, directoryPath)),
+            GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(directoryPath)),
+            GridViewItemFactory.CreateMenuItem("删除文件夹", async (_, _) => await DeleteSourceFolderAsync(name, directoryPath)));
 
         ToolTipService.SetToolTip(card, directoryPath);
         return card;
@@ -578,6 +616,147 @@ public sealed partial class MainWindow
         if (_browsingSourceFiles)
         {
             FillSourceFileFolder();
+        }
+    }
+
+    // ---------------- 文件夹操作（设计 §9.8） ----------------
+
+    /// <summary>
+    /// 新建文件夹。
+    ///
+    /// 深度上限按 <see cref="SourceFileMaxDepth"/>（含第一层）：到了上限就**不让建**，
+    /// 并说明原因 —— 那份 9 层深的网盘目录就是没有上限的下场。
+    /// </summary>
+    private async Task CreateSourceFolderAsync(string? parentFolderName = null)
+    {
+        if (_currentProject is null)
+        {
+            return;
+        }
+
+        // 从某张文件夹卡的右键进来时，父目录是那张卡；否则是当前目录。
+        var parentPath = parentFolderName is null
+            ? SourceFileCurrentPath
+            : Path.Combine(SourceFileCurrentPath, parentFolderName);
+
+        var parentDepth = parentFolderName is null
+            ? SourceFileCurrentDepth
+            : SourceFileCurrentDepth + 1;
+
+        if (parentDepth >= SourceFileMaxDepth)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "目录太深了",
+                $"最多 {SourceFileMaxDepth} 层（含「源文件」这一层）。再深的目录找东西反而更慢。");
+            return;
+        }
+
+        var name = await _dialogService.PromptTextAsync(new TextInputDialogRequest(
+            "新建文件夹",
+            "文件夹名",
+            string.Empty,
+            "例如：2026-03-28 补录"));
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+
+        if (!ValidateCardName(name, "文件夹名"))
+        {
+            return;
+        }
+
+        try
+        {
+            var target = Path.Combine(parentPath, name.Trim());
+            if (Directory.Exists(target))
+            {
+                ShowFloatingTip(InfoBarSeverity.Warning, "同名文件夹已存在", name.Trim());
+                return;
+            }
+
+            Directory.CreateDirectory(target);
+            FillSourceFileFolder();
+            ShowFloatingTip(InfoBarSeverity.Success, "文件夹已创建", name.Trim());
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ShowFloatingTip(InfoBarSeverity.Error, "新建文件夹失败", "详情已写入 Log。", error, "新建源文件文件夹失败");
+        }
+    }
+
+    /// <summary>重命名文件夹。整个目录跟着改名，里面的东西不动。</summary>
+    private async Task RenameSourceFolderAsync(string name, string directoryPath)
+    {
+        var input = await _dialogService.PromptTextAsync(new TextInputDialogRequest(
+            "重命名文件夹",
+            $"当前名称：{name}",
+            name));
+        if (string.IsNullOrWhiteSpace(input) || string.Equals(input.Trim(), name, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (!ValidateCardName(input, "文件夹名"))
+        {
+            return;
+        }
+
+        try
+        {
+            var parent = Path.GetDirectoryName(directoryPath)!;
+            var target = Path.Combine(parent, input.Trim());
+            if (Directory.Exists(target))
+            {
+                ShowFloatingTip(InfoBarSeverity.Warning, "同名文件夹已存在", input.Trim());
+                return;
+            }
+
+            Directory.Move(directoryPath, target);
+            FillSourceFileFolder();
+            ShowFloatingTip(InfoBarSeverity.Success, "已重命名", input.Trim());
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ShowFloatingTip(InfoBarSeverity.Error, "重命名失败", "详情已写入 Log。", error, "重命名源文件文件夹失败");
+        }
+    }
+
+    /// <summary>
+    /// 删除文件夹（连带里面的东西）。确认框里写明**有多少项**，
+    /// 不然「删除文件夹」这四个字看着像只删空目录。
+    /// </summary>
+    private async Task DeleteSourceFolderAsync(string name, string directoryPath)
+    {
+        var itemCount = 0;
+        try
+        {
+            itemCount = Directory.EnumerateFileSystemEntries(directoryPath, "*", SearchOption.AllDirectories).Count();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // 数不出来就按 0 报，确认框里少一个数字不影响判断。
+        }
+
+        var confirmed = await ShowDeleteConfirmDialogAsync(
+            "删除文件夹",
+            $"确定删除「{name}」吗？\n\n"
+            + $"这里面有 {itemCount} 个文件/子目录，会**一起删掉**，不可撤销。");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        try
+        {
+            Directory.Delete(directoryPath, recursive: true);
+            FillSourceFileFolder();
+            ShowFloatingTip(InfoBarSeverity.Success, "文件夹已删除", name);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ShowFloatingTip(InfoBarSeverity.Error, "删除失败", "详情已写入 Log。", error, "删除源文件文件夹失败");
         }
     }
 

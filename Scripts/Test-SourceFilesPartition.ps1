@@ -88,6 +88,32 @@ if ($sourcePage -notmatch '"自动归档"') {
     Add-Issue '源文件分区需要「自动归档」目录（工具备份的替换前版本，设计 §9.7）。'
 }
 
+# --- 3. 文件夹操作（设计 §9.8：新建 / 重命名 / 删除 / 深度上限）---
+foreach ($method in @('CreateSourceFolderAsync', 'RenameSourceFolderAsync', 'DeleteSourceFolderAsync')) {
+    if ($sourcePage -notmatch $method) {
+        Add-Issue "源文件分区缺少文件夹操作：$method（设计 §9.8）"
+    }
+}
+# 建目录时必须校验深度上限，否则就是那份 9 层网盘目录。
+$createIndex = $sourcePage.IndexOf('private async Task CreateSourceFolderAsync')
+if ($createIndex -ge 0) {
+    $createBody = $sourcePage.Substring($createIndex, [Math]::Min(1200, $sourcePage.Length - $createIndex))
+    if ($createBody -notmatch 'SourceFileMaxDepth') {
+        Add-Issue '新建文件夹必须校验深度上限（SourceFileMaxDepth）。'
+    }
+}
+# 删除文件夹要把「连里面的东西一起删」写进确认框 —— 不能只写"删除文件夹"。
+$deleteIndex = $sourcePage.IndexOf('private async Task DeleteSourceFolderAsync')
+if ($deleteIndex -ge 0) {
+    $deleteBody = $sourcePage.Substring($deleteIndex, [Math]::Min(1400, $sourcePage.Length - $deleteIndex))
+    if ($deleteBody -notmatch 'recursive:\s*true') {
+        Add-Issue '删除文件夹要递归删除（Directory.Delete recursive: true）。'
+    }
+    if ($deleteBody -notmatch 'ShowDeleteConfirmDialogAsync') {
+        Add-Issue '删除文件夹必须走既有确认弹窗。'
+    }
+}
+
 # --- 3. 不做账本 ---
 if ($sourcePage -match 'source-ledger|SourceLedger') {
     Add-Issue 'No source ledger — user cancelled it (容易漂移).'
