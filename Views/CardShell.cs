@@ -22,7 +22,17 @@ namespace GalExcleTools.Views;
 /// </summary>
 internal static class CardShell
 {
-    public const double FlatCardWidth = 280;
+    /// <summary>
+    /// 扁卡（分类卡 / 动作卡）的尺寸。
+    ///
+    /// 宽度 2026-11-30 从 280 收到 220：用户要「一行正好放下 5 个」。
+    /// 加上 <see cref="CardGap"/> 后每张占 232，5 张 = 1160 —— 在 125% 缩放的
+    /// 1920 宽窗口里可用宽度约 1186，正好 5 个。
+    ///
+    /// ⚠️ 这是**写死**的宽度，换分辨率/缩放时每行个数会变（100% 下能放 7 个）。
+    /// 要"永远 5 个"得像项目卡那样按可用宽度算，那是另一件事，需要时再做。
+    /// </summary>
+    public const double FlatCardWidth = 220;
     public const double FlatCardHeight = 76;
     public const double ImageCardWidth = 190;
     public const double ImageCardHeight = 220;
