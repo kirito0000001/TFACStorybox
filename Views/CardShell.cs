@@ -31,15 +31,20 @@ internal static class CardShell
     /// 【一行放几个 / 右边为什么有空隙】换行只按"放得下几个"算，剩下的就是余量，
     /// 它不是 bug、也不是 padding（CardGrid 右边只留 16）。
     ///
-    /// 【这台机器的实测】**245 → 一行 5 个**；268 和 280 → 4 个。
-    /// 也就是可用宽度在 1285~1400 之间，5 个的上限在 245~267 之间。
-    /// 想再宽就得精确量一次卡片区宽度（在 CardGrid.SizeChanged 里打日志），
-    /// 而不是继续猜常量。
+    /// 【实测数据（2026-11-30，诊断日志 CardGrid.SizeChanged）】
+    /// 卡片区宽度 = **1431.2**（高度 644 那一档，就是源文件页那一版）。
+    ///
+    /// 【有效行距 = 卡宽 + 20，不是 +12】除了卡片自己的 12 右边距，
+    /// GridView 的项还多占约 8。按 +20 算，之前的两个观测点都对上了：
+    ///   245 → 5 个（5×265 = 1325 ≤ 1431）
+    ///   268 → 4 个（5×288 = 1440 &gt; 1431）
+    /// 所以 5 个的上限 = 1431.2 / 5 - 20 = 266.2，取 **265**。
+    /// 余量约 6px —— 基本铺满。
     ///
     /// 【试过但没用的做法，别再试】按 <c>CardsHost.ActualWidth</c> 算列宽：
     /// 填充那一刻那个值还是 0（布局还没量出来），每次都退回兜底值，等于没改。
     /// </summary>
-    public static readonly double FlatCardWidth = 245;
+    public static readonly double FlatCardWidth = 265;
     public const double FlatCardHeight = 76;
     public const double ImageCardWidth = 190;
     public const double ImageCardHeight = 220;
