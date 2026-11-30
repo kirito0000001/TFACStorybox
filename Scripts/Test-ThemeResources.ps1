@@ -41,7 +41,7 @@ Require-Pattern $settingsPath `
     'The brush override must be applied before the element theme is switched.'
 
 Require-Pattern (Join-Path $root 'MainWindow.xaml.cs') `
-    'Settings\.Load\(\);[\s\S]*?ApplyThemeSettings\(\);[\s\S]*?ShowWorkbenchPage\(\);' `
+    'Settings\.Load\(\);[\s\S]*?ApplyThemeSettings\(\);[\s\S]*?RestoreStartupLocation\(\);' `
     'The theme must be applied after settings load and before the first page is built.'
 
 if ($issues.Count -gt 0) {

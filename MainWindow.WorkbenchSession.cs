@@ -58,35 +58,6 @@ namespace GalExcleTools
             }
         }
 
-        private void RestoreRememberedWorkbenchPage()
-        {
-            switch (_workbenchReturnPage)
-            {
-                case WorkbenchReturnPage.StoryEditor when RestoreStoryEditorSession():
-                    return;
-                case WorkbenchReturnPage.ProjectTextTool
-                    when _currentProject is not null &&
-                         _selectedTextToolChapter is not null &&
-                         Directory.Exists(_currentProject.Path):
-                    OpenProjectTextTool(_projectTextToolMode, _selectedTextToolChapter);
-                    return;
-                case WorkbenchReturnPage.ProjectDetail
-                    when _currentProject is not null && Directory.Exists(_currentProject.Path):
-                    ShowProjectDetailPage(_projectWorkspaceService.ReadProjectInfo(_currentProject.Path));
-                    return;
-                // 章节卡页：切模块再回来时回到原来那个分区（剧情/语音/本地化）。
-                case WorkbenchReturnPage.ChapterBrowser
-                    when _currentProject is not null &&
-                         Directory.Exists(_currentProject.Path) &&
-                         _chapterBrowserMode is { } chapterMode:
-                    ShowChapterBrowser(chapterMode);
-                    return;
-                default:
-                    ShowWorkbenchPage();
-                    return;
-            }
-        }
-
         private bool RestoreStoryEditorSession()
         {
             if (_currentProject is null ||

@@ -58,6 +58,12 @@ namespace GalExcleTools
         };
         private readonly AppSettingsService _appSettingsService = new();
         private readonly ProjectWorkspaceService _projectWorkspaceService = new();
+
+        /// <summary>
+        /// 项目级浏览位置（各分区上次停在哪）。落 <c>&lt;项目&gt;/Tools/last-view.json</c>。
+        /// 状态分层的「项目设置」那一层，见 <see cref="ProjectViewState"/>。
+        /// </summary>
+        private readonly ProjectViewStateService _projectViewStateService = new();
         private readonly ProjectRootMigrationService _projectRootMigrationService = new();
         private readonly AudioAssetService _audioAssetService = new();
         private readonly ImageSetService _imageSetService = new();
@@ -665,7 +671,9 @@ namespace GalExcleTools
                 AppendLog(LogKind.Info, "程序启动，已检查整体项目目录。");
             }
 
-            ShowWorkbenchPage();
+            // 启动落点：恢复上次的项目与分区；没有就回项目列表。
+            // （原来固定 ShowWorkbenchPage()，于是每次开机都得重新点一次项目。）
+            RestoreStartupLocation();
 
             // 目录不可用：直接把人送到能改路径的那一页。
             // 停在空工作台上只会让人以为「项目都没了」，还得自己找设置入口。

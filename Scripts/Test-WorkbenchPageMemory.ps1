@@ -45,8 +45,16 @@ Reject-Pattern `
 
 Require-Pattern `
     $settingsPath `
-    'async\s+void\s+ShellNavigation_SelectionChanged[\s\S]*?PrepareWorkbenchSessionForModuleChangeAsync[\s\S]*?RestoreRememberedWorkbenchPage' `
-    'Shell navigation must preserve the project session before leaving and restore it on return.'
+    'async\s+void\s+ShellNavigation_SelectionChanged[\s\S]*?PrepareWorkbenchSessionForModuleChangeAsync[\s\S]*?OpenStoryModuleEntry' `
+    'Shell navigation must preserve the project session before leaving; the story entry must restore the editor session when one is open.'
+
+# 左栏每一项去**自己的页面**，不许"回到工作台里上次停的地方"。
+#
+# 2026-11-30 用户报的正是这个：点分区1 会跑回项目列表，选中的项目像丢了。
+Reject-Pattern `
+    $settingsPath `
+    'RestoreRememberedWorkbenchPage' `
+    'Shell navigation must not restore a generic "last page" — each nav item owns its page (see ShowProjectOverviewPage).'
 
 Require-Pattern `
     $settingsPath `

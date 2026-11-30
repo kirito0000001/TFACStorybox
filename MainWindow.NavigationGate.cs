@@ -167,16 +167,28 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 左栏「剧情」的入口：先铺章节卡（第 6 步）。
+    /// 左栏「剧情」的入口。
     ///
-    /// 点卡片才进编辑器 —— 用户 2026-11-30 定「章节以后还会扩展，
-    /// 有主线有支线，乱七八糟的分类」，所以需要一个能承载分类的中间层。
+    /// 【两条路】
+    /// <list type="bullet">
+    /// <item>刚才就在剧情编辑器里（切到别的分区又回来）→ **原样恢复编辑器**，
+    ///   连撤销栈和当前行都不丢。这是 2026-11-09 的既有约定，
+    ///   <c>Scripts/Test-WorkbenchPageMemory.ps1</c> 会盯着。</item>
+    /// <item>其余情况（刚进项目、从素材/语音切过来）→ 先铺章节卡，点卡片再进。</item>
+    /// </list>
     /// </summary>
-    private void OpenStoryEntryPoint()
+    private void OpenStoryModuleEntry()
     {
         if (_currentProject is null)
         {
             RestoreShellSelectionToCurrent();
+            return;
+        }
+
+        if (_workbenchReturnPage == WorkbenchReturnPage.StoryEditor &&
+            _currentStoryChapter is not null &&
+            RestoreStoryEditorSession())
+        {
             return;
         }
 

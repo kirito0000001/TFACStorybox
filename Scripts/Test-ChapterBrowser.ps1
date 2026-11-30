@@ -72,7 +72,7 @@ if ($chapter -notmatch 'OrderBy\(chapter => chapter\.Code\)') {
 }
 
 # 7) 左栏三项都要接到章节卡页上。
-foreach ($method in @('OpenStoryEntryPoint', 'OpenProjectTextToolFromNavigation')) {
+foreach ($method in @('OpenStoryModuleEntry', 'OpenProjectTextToolFromNavigation')) {
     if ($gate -notmatch $method) {
         Add-Issue "Navigation gate must expose $method."
     }

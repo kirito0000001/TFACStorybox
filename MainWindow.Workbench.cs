@@ -590,6 +590,10 @@ namespace GalExcleTools
             _currentProject = project;
             // 有了项目：左栏后半段（素材/剧情/语音/本地化/同步）解锁。
             SetNavigationHasProject(true);
+            // 记住「我在做哪个项目」：重启后直接回到这里，不用重新点。
+            RememberLastOpenedProject(project);
+            // 换项目 = 浏览位置缓存作废，避免读到上一个项目的位置。
+            _projectViewStateService.Invalidate();
             Directory.CreateDirectory(GetChaptersFolderPath(project));
             ProjectDetailTabTitleText.Text = $"{project.Name} / {project.Code}";
             ProjectDetailInfoText.Text = CreateProjectDetailInfoText(project);
@@ -647,12 +651,13 @@ namespace GalExcleTools
         /// 和 <see cref="ShowWorkbenchPage"/> 的区别：那个是「回到工作台根」，
         /// 会重置新建表单、重新加载列表；这里只是把浮层收起来 ——
         /// 列表本来就一直在下面，收起来就看见了。
+        ///
+        /// ⚠️ **不碰门禁**：列表只是"换个项目"的入口，看一眼列表不代表放弃
+        /// 当前项目（用户 2026-11-30 明确）。门禁只在项目真的没了时才锁。
         /// </summary>
         private void CloseProjectOverviewOverlay()
         {
             ProjectDetailPage.Visibility = Visibility.Collapsed;
-            // 覆盖层收掉 = 当前不再"在做某个项目"：左栏后半段重新锁上。
-            SetNavigationHasProject(false);
             WorkbenchPage.Visibility = Visibility.Visible;
         }
 

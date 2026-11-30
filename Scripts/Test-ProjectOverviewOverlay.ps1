@@ -61,9 +61,16 @@ if ($workbench -notmatch 'ProjectDetailPage\.Visibility\s*=\s*Visibility\.Collap
     Add-Issue 'CloseProjectOverviewOverlay must collapse the overlay.'
 }
 
-# 5) 关掉覆盖层要重新锁上左栏（没有项目在做）。
-if ($workbench -notmatch 'SetNavigationHasProject\(false\)') {
-    Add-Issue 'Closing the overlay must lock the navigation again.'
+# 5) 关掉覆盖层**不碰门禁**。
+#
+# 【这条改过】原来要求"关掉覆盖层要重新锁上左栏"，那是旧口径。
+# 用户 2026-11-30 明确：列表只是"换个项目"的入口，看一眼列表不代表放弃当前项目。
+$closeIndex = $workbench.IndexOf('private void CloseProjectOverviewOverlay')
+if ($closeIndex -ge 0) {
+    $closeBody = $workbench.Substring($closeIndex, [Math]::Min(1200, $workbench.Length - $closeIndex))
+    if ($closeBody -match 'SetNavigationHasProject\(false\)') {
+        Add-Issue 'Closing the overlay must not lock the navigation (merely looking at the list is not abandoning the project).'
+    }
 }
 
 # 6) 覆盖层要有底，否则下面的列表会从缝隙里透出来看不清。

@@ -415,6 +415,8 @@ namespace GalExcleTools
             if (module is not null)
             {
                 _applicationViewModel.SelectedModule = module.Key;
+                // 记住"我在哪个分区"：重启后回到这里，而不是永远回项目概览。
+                RememberLastModule(module.Key);
             }
 
             // 离开素材库模块前记住库/层/滚动位置；项目、设置、同步都用同一份。
@@ -477,8 +479,6 @@ namespace GalExcleTools
             }
 
             // 「剧情」先落在章节卡列表，再由用户点章节进编辑器（第 6 步）。
-            // 在章节卡页做好之前，暂时沿用原来的「打开当前章节」行为，
-            // 保证这一提交本身是可用的。
             if (module?.Key == ToolboxModuleKey.StoryEditor)
             {
                 if (!CanEnterModule(ToolboxModuleKey.StoryEditor))
@@ -492,7 +492,7 @@ namespace GalExcleTools
                 {
                     return;
                 }
-                OpenStoryEntryPoint();
+                OpenStoryModuleEntry();
                 return;
             }
 
@@ -539,7 +539,9 @@ namespace GalExcleTools
                 return;
             }
 
-            RestoreRememberedWorkbenchPage();
+            // 左栏「项目概览」= 它自己的页面（有项目看概览，没有看列表），
+            // 不是"回到工作台里上次停的地方"。见 ShowProjectOverviewPage 的注释。
+            ShowProjectOverviewPage();
         }
 
     }

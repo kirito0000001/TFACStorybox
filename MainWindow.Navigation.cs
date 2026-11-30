@@ -64,16 +64,39 @@ namespace GalExcleTools
                 PrimarySound: DialogSoundIntent.None));
         }
 
+        /// <summary>
+        /// 左栏「项目概览」的入口。
+        ///
+        /// 【为什么单独一个方法】左栏每一项都应该去**它自己的页面**，
+        /// 而不是"回到工作台里上次停的地方"。原来这里走
+        /// <see cref="RestoreRememberedWorkbenchPage"/>，于是一直显示的是
+        /// 上一次在项目里待的页面；而回到了 Root 之后就变成项目列表，
+        /// 看起来像"点分区1 把选中的项目丢了"。
+        ///
+        /// 【现在的行为】有当前项目 → 直接显示它的概览；没有 → 项目列表。
+        /// 列表随时可以从概览的「返回」进去，不必占着分区1 的入口。
+        /// </summary>
+        private void ShowProjectOverviewPage()
+        {
+            if (_currentProject is not null && Directory.Exists(_currentProject.Path))
+            {
+                ShowProjectDetailPage(_projectWorkspaceService.ReadProjectInfo(_currentProject.Path));
+                return;
+            }
+
+            ShowWorkbenchPage();
+        }
+
         private void ShowWorkbenchPage()
         {
             _workbenchReturnPage = WorkbenchReturnPage.Root;
             ResetCreateProjectForm();
             _currentAssetLibrary = null;
-            // 回到项目列表 = 此刻没有"正在做的项目"：左栏后半段重新锁上
-            // （用户 2026-11-30：没选项目根本进不去）。
-            // ⚠️ **不动 _currentProject 字段**：原代码在列表页刻意留着它，
-            // 换成清空会影响"继续上次编辑"那类逻辑。门禁只看标志。
-            SetNavigationHasProject(false);
+            // 门禁按**有没有项目**决定，而不是"是不是在列表页"。
+            // 用户 2026-11-30：点了分区1 不该把选中的项目丢掉 ——
+            // 列表只是"换个项目"的入口，不代表放弃当前项目。
+            SetNavigationHasProject(
+                _currentProject is not null && Directory.Exists(_currentProject.Path));
             WorkbenchPage.Visibility = Visibility.Visible;
             ProjectDetailPage.Visibility = Visibility.Collapsed;
             StoryEditorPage.Visibility = Visibility.Collapsed;
