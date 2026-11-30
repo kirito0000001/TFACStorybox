@@ -13,7 +13,10 @@ namespace GalExcleTools
             Root,
             ProjectDetail,
             StoryEditor,
-            ProjectTextTool
+            ProjectTextTool,
+
+            /// <summary>章节卡页（剧情/语音/本地化的中间层，项目自包含改造第 6 步）。</summary>
+            ChapterBrowser
         }
 
         private WorkbenchReturnPage _workbenchReturnPage = WorkbenchReturnPage.Root;
@@ -70,6 +73,13 @@ namespace GalExcleTools
                 case WorkbenchReturnPage.ProjectDetail
                     when _currentProject is not null && Directory.Exists(_currentProject.Path):
                     ShowProjectDetailPage(_projectWorkspaceService.ReadProjectInfo(_currentProject.Path));
+                    return;
+                // 章节卡页：切模块再回来时回到原来那个分区（剧情/语音/本地化）。
+                case WorkbenchReturnPage.ChapterBrowser
+                    when _currentProject is not null &&
+                         Directory.Exists(_currentProject.Path) &&
+                         _chapterBrowserMode is { } chapterMode:
+                    ShowChapterBrowser(chapterMode);
                     return;
                 default:
                     ShowWorkbenchPage();

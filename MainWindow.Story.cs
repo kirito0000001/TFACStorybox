@@ -126,6 +126,9 @@ namespace GalExcleTools
             ProjectDetailPage.Visibility = Visibility.Collapsed;
             StopAssetLibraryBgmBeforeStoryEditor();
             StoryEditorPage.Visibility = Visibility.Visible;
+            // 进了编辑器就不再是「停在章节卡页」：清掉模式，
+            // 免得之后再回到素材页时「返回」被误判（第 6 步引入的分派）。
+            _chapterBrowserMode = null;
             AssetLibraryPage.Visibility = Visibility.Collapsed;
             AssetLibraryDetailPage.Visibility = Visibility.Collapsed;
             CharacterDetailPage.Visibility = Visibility.Collapsed;

@@ -167,37 +167,28 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 左栏「剧情」的入口。
+    /// 左栏「剧情」的入口：先铺章节卡（第 6 步）。
     ///
-    /// 【现状】章节卡页（施工计划第 6 步）还没做，所以先沿用原来的行为：
-    /// 有当前章节就直接进编辑器；没有就回项目概览让人先挑章节。
-    ///
-    /// 第 6 步做完之后，这里改成「先铺章节卡，点卡片再进来」。
+    /// 点卡片才进编辑器 —— 用户 2026-11-30 定「章节以后还会扩展，
+    /// 有主线有支线，乱七八糟的分类」，所以需要一个能承载分类的中间层。
     /// </summary>
     private void OpenStoryEntryPoint()
     {
-        if (_currentStoryChapter is not null)
-        {
-            OpenStoryEditorFromUi(_currentStoryChapter);
-            return;
-        }
-
         if (_currentProject is null)
         {
             RestoreShellSelectionToCurrent();
             return;
         }
 
-        ShowProjectDetailPage(_currentProject);
-        AppendLog(LogKind.Info, "请先选择一个章节，再进入剧情编辑。");
+        ShowChapterBrowser(ChapterBrowserMode.Story);
     }
 
     /// <summary>
-    /// 左栏「语音 / 本地化」的入口：同一个页面，不同 mode。
+    /// 左栏「语音 / 本地化」的入口：先铺章节卡，点卡片再进对应 mode 的文本工具页。
     ///
-    /// 【为什么不新建页面】两者现在就是 <c>ProjectTextToolPage</c>，
-    /// 靠 <see cref="ProjectTextToolMode"/> 区分（MainWindow.Workbench.TextTool.cs:66）。
-    /// 拆成左栏两项 = 两个入口指向同一页，新代码接近于零。
+    /// 【为什么也走章节卡】两者都是「按章节」维护的数据，
+    /// 进页面第一件事本来就是选章节；把它提到卡片层就不用进页面再选。
+    /// 页面内部那个「切换章节/语言」按钮保留 —— 就近切换比回左栏点更方便。
     /// </summary>
     private void OpenProjectTextToolFromNavigation(ProjectTextToolMode mode)
     {
@@ -207,17 +198,8 @@ public sealed partial class MainWindow
             return;
         }
 
-        // 需要先有章节：没有就回项目概览，让用户先建/选章节。
-        if (_currentStoryChapter is null && _selectedTextToolChapter is null)
-        {
-            ShowProjectDetailPage(_currentProject);
-            AppendLog(LogKind.Info, mode == ProjectTextToolMode.Voice
-                ? "请先选择一个章节，再进入语音页。"
-                : "请先选择一个章节，再进入本地化页。");
-            return;
-        }
-
-        var chapter = _selectedTextToolChapter ?? _currentStoryChapter!;
-        OpenProjectTextTool(mode, chapter);
+        ShowChapterBrowser(mode == ProjectTextToolMode.Voice
+            ? ChapterBrowserMode.Voice
+            : ChapterBrowserMode.Localization);
     }
 }

@@ -70,6 +70,8 @@ namespace GalExcleTools
                 ProjectTextToolBackButton,
                 fromStoryEditor ? "返回剧情编辑器（回到刚才那一句）" : "返回项目");
             ProjectTextToolPage.Visibility = Visibility.Visible;
+            // 同上：进了文本工具页就不算"停在章节卡页"了。
+            _chapterBrowserMode = null;
             ProjectDetailPage.Visibility = Visibility.Collapsed;
             StoryEditorPage.Visibility = Visibility.Collapsed;
             AssetLibraryPage.Visibility = Visibility.Collapsed;

@@ -1383,6 +1383,15 @@ public sealed partial class MainWindow
         //   右键「上一层」= 只在当前库里往上退一级。
         // 之前两个按钮都接 ReturnToAssetCategoryLayer，等于重复。
         // 左侧「返回」= 离开这个库，回素材库列表。
+
+        // 章节卡页（第 6 步）复用同一个路径栏：这时「返回」应该回项目概览，
+        // 而不是把用户甩到素材库列表 —— 那和他是从「剧情」进来的完全对不上。
+        if (_chapterBrowserMode is not null)
+        {
+            BackToProjectOverviewFromChapterBrowser();
+            return;
+        }
+
         ShowAssetLibraryPage();
     }
 

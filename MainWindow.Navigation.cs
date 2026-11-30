@@ -101,6 +101,9 @@ namespace GalExcleTools
             // 离开素材库：上一轮没落地的"移动素材"不能带出去。
             _assetLibraryNavigationVersion++;
             CancelMoveBackgroundImage();
+            // 从章节卡页切到素材页：章节卡模式必须清掉，
+            // 否则素材页的「返回」会被误判成章节卡的返回（见 AssetBrowser_BackRequested）。
+            _chapterBrowserMode = null;
             ClearRememberedAssetLibrarySession();
             ResetCreateAssetLibraryForm();
             _currentAssetLibrary = null;
