@@ -278,7 +278,7 @@ public sealed partial class MainWindow
         var badge = new TextBlock
         {
             Text = $"• {extension}",
-            FontSize = 11,
+            FontSize = 10,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             Foreground = new SolidColorBrush(GetSourceFormatColor(extension)),
             HorizontalAlignment = HorizontalAlignment.Right,
@@ -286,11 +286,21 @@ public sealed partial class MainWindow
             Margin = new Thickness(0, 6, 0, 0)
         };
 
-        var content = new Grid();
+        var content = new Grid
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
         content.Children.Add(textStack);
         content.Children.Add(badge);
 
         var card = CardShell.CreateFlatCard(path, content);
+        // ⚠️ 卡片的样式默认 HorizontalContentAlignment=Left，内容格只会和文字一样宽，
+        // 角标的 Right/Top 就变成"文字右边/内容上边"，而不是卡片右上角（2026-11-30 用户截图）。
+        // 必须把内容撑满，角标才是真的贴右上角。
+        card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        card.VerticalContentAlignment = VerticalAlignment.Stretch;
+
         card.Click += async (_, _) => await OpenSourceFileAsync(path);
 
         card.ContextFlyout = GridViewItemFactory.CreateMenu(
