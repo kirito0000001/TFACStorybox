@@ -194,7 +194,7 @@
                         Grid.Row="0"
                         Grid.RowSpan="4"
                         Visibility="Collapsed"
-                        Padding="20"
+                        Padding="0"
                         Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
                         RowSpacing="14">
                         <Grid.RowDefinitions>
@@ -221,27 +221,27 @@
                             <!--
                                 左：大版图（用户 2026-11-30）。
                                   · 顶栏已删，**这张图本身就是返回按钮**（点一下回项目列表）；
-                                  · 图底下原来那行中文项目名去掉，名字在右栏「中文代号」里。
+                                  · 图底下原来那行中文项目名去掉，名字在右栏「中文代号」里；
+                                  · **不套 Border/不加页面内边距**：原来是「页面 Padding=20 + 面板 1px 描边
+                                    + 圆角」三层叠在封面外围，看着像一圈空档（用户截图）。现在封面
+                                    直接贴住窗口左/上/下边，整块就是图。
                             -->
-                            <Border Style="{StaticResource PanelBorderStyle}">
-                                <Grid
-                                    x:Name="ProjectDetailCoverSurface"
-                                    Background="Transparent"
-                                    Tapped="ProjectDetailCoverSurface_Tapped"
-                                    ToolTipService.ToolTip="点击返回项目列表">
-                                    <Image
-                                        x:Name="ProjectDetailCoverImage"
-                                        HorizontalAlignment="Center"
-                                        VerticalAlignment="Center"
-                                        Stretch="UniformToFill" />
-                                </Grid>
-                            </Border>
+                            <Grid
+                                x:Name="ProjectDetailCoverSurface"
+                                Background="Transparent"
+                                Tapped="ProjectDetailCoverSurface_Tapped"
+                                ToolTipService.ToolTip="点击返回项目列表">
+                                <Image
+                                    x:Name="ProjectDetailCoverImage"
+                                    Stretch="UniformToFill" />
+                            </Grid>
 
                             <!-- 右：信息栏 -->
                             <ScrollViewer
                                 x:Name="ProjectDetailScrollViewer"
                                 Grid.Column="1"
                                 Width="494"
+                                Margin="0,20,20,20"
                                 VerticalScrollBarVisibility="Auto">
                                 <StackPanel Spacing="10">
                                     <Border Style="{StaticResource PanelBorderStyle}">
