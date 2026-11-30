@@ -299,6 +299,12 @@
                                                 Value="勾选内容…"
                                                 Click="ProjectDetailExportRow_Click"
                                                 ToolTipService.ToolTip="按分类勾选要带走的内容，打包成 zip；上次的勾选会记住。" />
+                                            <controls:SettingRowButton
+                                                x:Name="ProjectDetailImportRow"
+                                                Label="导入项目"
+                                                Value="选择包…"
+                                                Click="ProjectDetailImportRow_Click"
+                                                ToolTipService.ToolTip="识别包 → 勾选内容 → 替换或合并。同名项目就地导入，不新建。" />
                                         </StackPanel>
                                     </Border>
 

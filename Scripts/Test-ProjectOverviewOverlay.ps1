@@ -182,6 +182,33 @@ if ($workbench -notmatch 'ExportProjectWithSelectionAsync') {
     Add-Issue 'Export must go through the selection tree (ExportProjectWithSelectionAsync).'
 }
 
+# --- 导入：识别 → 勾选 → 替换/合并，且**先写后删**（用户 2026-11-30） ---
+if ($xaml -notmatch 'x:Name="ProjectDetailImportRow"') {
+    Add-Issue 'The 操作 card must offer "导入项目".'
+}
+$importService = Read-Source 'Services\ProjectPackageImportService.cs'
+if ($importService -notmatch 'ProjectPackageInspection Inspect') {
+    Add-Issue 'Import must inspect the package first (manifest + grouped entries).'
+}
+if ($importService -notmatch 'ReplaceMode|replaceMode') {
+    Add-Issue 'Import must support the replace/merge switch.'
+}
+# 关键安全顺序：写入必须排在删除之前。用户明确「等到完全替换完成才会删除其他的」。
+$writeIdx = $importService.IndexOf('正在写入…')
+$deleteIdx = $importService.IndexOf('DeleteFilesOutsidePackage(')
+if ($writeIdx -lt 0 -or $deleteIdx -lt 0) {
+    Add-Issue 'Import must write the package content first and delete leftovers afterwards.'
+}
+elseif ($deleteIdx -lt $writeIdx) {
+    Add-Issue 'Import must NOT delete before writing — an interrupted replace would leave the project gutted.'
+}
+if ($importService -match 'DeleteFilesUnderScope') {
+    Add-Issue 'The old "delete first" helper must stay deleted.'
+}
+if ($importService -notmatch '没有删除任何文件') {
+    Add-Issue 'Verification failure must abort without deleting anything.'
+}
+
 # 10) 打开详情页不许同步扫盘 / 同步读全项目文本（用户报的卡顿根因）。
 $workbench = Read-Source 'MainWindow.Workbench.cs'
 $showIdx = $workbench.IndexOf('private void ShowProjectDetailPage')

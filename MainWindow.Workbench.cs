@@ -87,6 +87,9 @@ namespace GalExcleTools
         /// </summary>
         private PackageSelectionService? _currentProjectPackageService;
 
+        /// <summary>项目包导入服务（同样懒建）。</summary>
+        private ProjectPackageImportService? _projectImportService;
+
         /// <summary>上次排布用的卡宽，用来判断窗口尺寸变化是否需要重排。</summary>
         private double _projectCardWidthForLayout;
 
@@ -671,6 +674,156 @@ namespace GalExcleTools
 
             PlaySelectionSound();
             await ExportProjectWithSelectionAsync(_currentProject);
+        }
+
+        /// <summary>
+        /// 导入项目（识别 → 勾选 → 替换/合并）。
+        ///
+        /// 【用户 2026-11-30】同名项目**就地导入，不新建**；替换 = 按包镜像，
+        /// 要保留目标里的东西就走合并。
+        /// </summary>
+        private async Task ImportProjectFromUiAsync()
+        {
+            _projectImportService ??= new ProjectPackageImportService();
+            var service = _projectImportService;
+
+            // ---- 1. 选包 ----
+            var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
+            picker.FileTypeFilter.Add(".zip");
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+            var packageFile = await picker.PickSingleFileAsync();
+            if (packageFile is null || string.IsNullOrWhiteSpace(packageFile.Path))
+            {
+                return;
+            }
+
+            // ---- 2. 识别 ----
+            ProjectPackageInspection inspection;
+            try
+            {
+                inspection = await Task.Run(() => service.Inspect(packageFile.Path));
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                ShowFloatingTip(InfoBarSeverity.Error, "读不了这个包", error.Message, error, "导入项目：读取包失败");
+                return;
+            }
+
+            if (inspection.Groups.Count == 0)
+            {
+                ShowFloatingTip(InfoBarSeverity.Warning, "这个包里没有内容", Path.GetFileName(packageFile.Path));
+                return;
+            }
+
+            if (!inspection.LooksLikeProjectPackage)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "这不是项目包",
+                    "包里没有项目清单，也没有 Tools/project.meta.json。");
+                return;
+            }
+
+            // ---- 3. 找同名项目（不新建）----
+            var manifest = inspection.Manifest;
+            var targetProject = manifest is null
+                ? _currentProject
+                : GetProjects().FirstOrDefault(project =>
+                    string.Equals(project.FolderName, manifest.FolderName, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(project.Name, manifest.Name, StringComparison.OrdinalIgnoreCase));
+
+            if (targetProject is null)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "找不到对应项目",
+                    manifest is null
+                        ? "这个包没有清单，请先打开要导入的项目，再从这里导入。"
+                        : $"工作区里没有名为「{manifest.Name}」的项目。导入是就地合并/替换，不会新建项目。");
+                return;
+            }
+
+            // ---- 4. 勾选 + 替换/合并 ----
+            var result = new ProjectImportResult();
+            var content = ProjectImportView.Build(inspection, targetProject.Name, result);
+            var confirmed = await Controls.ToolboxDialog.ShowAsync(
+                RootGrid.XamlRoot,
+                $"导入项目：{Path.GetFileName(packageFile.Path)}",
+                content,
+                "开始导入",
+                "取消");
+            if (!confirmed)
+            {
+                return;
+            }
+
+            var checkedKeys = result.GetCheckedKeys();
+            if (checkedKeys.Count == 0)
+            {
+                ShowFloatingTip(InfoBarSeverity.Warning, "没有勾选内容", "至少勾一项才能导入。");
+                return;
+            }
+
+            var replaceMode = result.ReplaceMode;
+
+            // ---- 5. 替换模式再确认一次（它会删文件）----
+            if (replaceMode)
+            {
+                var confirmReplace = await _dialogService.ConfirmAsync(new DialogRequest(
+                    "确认替换",
+                    $"将把「{targetProject.Name}」勾选范围内改成包里的内容：\n"
+                    + "· 包里没有的文件**会被删除**；\n"
+                    + "· 删除放在所有内容都写完并校验通过之后才做，中途中断不会丢数据。\n\n"
+                    + "要保留目标里的内容请改用「合并」。确定替换吗？",
+                    "替换",
+                    "取消"));
+                if (!confirmReplace)
+                {
+                    return;
+                }
+            }
+
+            // ---- 6. 执行 ----
+            ShowGlobalProgress(replaceMode ? "正在替换项目" : "正在合并项目", targetProject.Name);
+            try
+            {
+                var progress = new Progress<ProjectPackageImportProgress>(update =>
+                    UpdateGlobalProgress(update.Message, update.Percent, update.Detail));
+                var importResult = await service.ImportAsync(
+                    packageFile.Path,
+                    targetProject.Path,
+                    checkedKeys,
+                    replaceMode,
+                    progress,
+                    GetGlobalProgressCancellationToken());
+
+                CompleteGlobalProgress("导入完成", importResult.Summary);
+                await HideGlobalProgressAfterDelayAsync(900);
+
+                // 数据变了：重读项目、刷新列表与详情。
+                var refreshed = _projectWorkspaceService.ReadProjectInfo(targetProject.Path);
+                LoadProjects();
+                if (_currentProject is not null &&
+                    string.Equals(_currentProject.Path, refreshed.Path, StringComparison.OrdinalIgnoreCase))
+                {
+                    _projectSizeCache.Remove(refreshed.Path);
+                    ShowProjectDetailPage(refreshed);
+                }
+
+                AppendLog(LogKind.User, $"导入项目：{Path.GetFileName(packageFile.Path)} → {refreshed.Name}（{importResult.Summary}）");
+            }
+            catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
+            {
+                CompleteGlobalProgress("导入失败", error.Message);
+                ShowFloatingTip(InfoBarSeverity.Error, "导入项目失败", error.Message, error, "导入项目失败");
+            }
+        }
+
+        /// <summary>导入项目。</summary>
+        private async void ProjectDetailImportRow_Click(object sender, RoutedEventArgs e)
+        {
+            PlaySelectionSound();
+            await ImportProjectFromUiAsync();
         }
 
         private async Task ExportProjectFromUiAsync(ProjectInfo project)
