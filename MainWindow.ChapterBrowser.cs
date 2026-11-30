@@ -74,6 +74,9 @@ public sealed partial class MainWindow
         ShowAssetBrowserLayer();
 
         FillChapterBrowser(mode);
+        // 章节卡页不导入素材：把路径栏的「导入」收掉。
+        // 不刷新的话，从素材页切过来时那个按钮还留着 —— 点了也只会静默无操作。
+        UpdateAssetLibraryImportAvailability();
         PlayPageEntrance(AssetLibraryDetailPage);
     }
 
