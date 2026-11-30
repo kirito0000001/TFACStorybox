@@ -1812,7 +1812,15 @@ namespace GalExcleTools
             }
 
             var service = new PymssDenoiseService();
-            var workDir = Path.Combine(_currentProject.Path, WorkspacePathUtility.ToolsFolderName, "VoiceDenoise", "work");
+            // 去噪的中间工作目录**必须在系统临时目录**，不能放在项目里：
+            //   · 放项目里意味着中途崩溃会留下垃圾文件；
+            //   · 而且会被备份 / 导出打包进去（设计 §9.5）。
+            // 用 GUID 子目录，和另外 11 处临时目录保持同一套写法。
+            var workDir = Path.Combine(
+                Path.GetTempPath(),
+                "GalExcleTools",
+                "VoiceDenoise",
+                Guid.NewGuid().ToString("N"));
             var done = 0;
             var failed = 0;
             var denoisedPaths = new List<string>();
@@ -1838,20 +1846,31 @@ namespace GalExcleTools
             }
 
             ReportDenoise();
-            var batch = await service.DenoiseBatchAsync(
-                cliPath, modelDir, ffmpegPath, pending, workDir,
-                (value, detail) =>
-                {
-                    batchProgress = Math.Clamp(value, 0d, 1d);
-                    batchDetail = detail;
-                    ReportDenoise();
-                },
-                phase =>
-                {
-                    phaseText = phase;
-                    ReportDenoise();
-                },
-                GetGlobalProgressCancellationToken());
+            // 用完就把临时工作目录删掉：以前它在项目里、从来不清理，
+            // 换个 GUID 子目录之后如果不清，系统临时区会一直涨。
+            PymssDenoiseService.DenoiseBatchResult batch;
+            try
+            {
+                batch = await service.DenoiseBatchAsync(
+                    cliPath, modelDir, ffmpegPath, pending, workDir,
+                    (value, detail) =>
+                    {
+                        batchProgress = Math.Clamp(value, 0d, 1d);
+                        batchDetail = detail;
+                        ReportDenoise();
+                    },
+                    phase =>
+                    {
+                        phaseText = phase;
+                        ReportDenoise();
+                    },
+                    GetGlobalProgressCancellationToken());
+            }
+            finally
+            {
+                // 复用立绘规整那边同一个清理写法（临时目录清理失败不影响主流程）。
+                DeleteRollbackFolder(workDir);
+            }
 
             foreach (var file in batch.Succeeded)
             {

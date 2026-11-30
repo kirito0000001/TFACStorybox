@@ -24,6 +24,9 @@ internal static class WorkspacePathUtility
     private const string FunctionFolderName = "函数";
     private const string FunctionIndexFileName = "functions.json";
     private const string AssetMetadataFileName = "asset-metadata.json";
+
+    /// <summary>源文件账本文件名（设计 §6.0）：记录「素材 ↔ 源文件」的归属。</summary>
+    private const string SourceLedgerFileName = "source-ledger.json";
     private const string PortraitOriginalsFolderName = "PortraitOriginals";
     private const string CharacterFilterFolderName = "角色滤镜";
     private const string CharacterFilterIndexFileName = "vfx-filters.json";
@@ -39,6 +42,58 @@ internal static class WorkspacePathUtility
     /// 旧的 <c>AudioBackups</c>（时间戳目录，每次规整复制一整章）已废弃，目录里有历史文件可直接删。
     /// </summary>
     private const string VoiceOriginalsFolderName = "VoiceOriginals";
+
+    // ================= 项目自包含改造：新结构 =================
+    //
+    // 设计见 Docs/2026-11-30-项目自包含改造-设计.md。
+    //
+    // 这一步（施工计划第 1 步）**只新增定义，不改任何现有调用点** ——
+    // 现有 getter 全都还指向老结构（素材库目录 / 项目 Tools），
+    // 保证老数据照常能打开。后续步骤再逐个把调用点搬过来。
+    //
+    // 分区口径（设计 §二）：
+    //   Tools/    工具箱私有：不进素材枚举、不同步
+    //   Assets/   素材（原素材库九个分类 + 源文件）
+    //   Derived/  可丢弃的派生数据：删掉不损失任何东西
+    //
+    // 【硬规则】Assets/ 下每个分类的目录名仍然是
+    // <see cref="AssetLibraryCategoryFolderNames"/> 那份唯一清单，只换父目录。
+
+    /// <summary>项目自包含改造后的素材根：<c>&lt;项目&gt;/Assets</c>。</summary>
+    private const string AssetsFolderName = "Assets";
+
+    /// <summary>可丢弃派生数据的根：<c>&lt;项目&gt;/Derived</c>。</summary>
+    private const string DerivedFolderName = "Derived";
+
+    /// <summary>
+    /// 源文件分类的目录名。
+    ///
+    /// 【它不是普通素材分类】它是「各种程序出来的文件 + 只有的原件」，
+    /// 永远不进素材枚举、永不参与同步，和分类目录同一层只是为了让用户一眼找得到。
+    /// 口径见设计 §2.2：一个素材只存一份最原始的东西
+    /// （有工程文件就留工程文件，只有原件就留原件）。
+    /// </summary>
+    private const string SourceFileFolderName = "源文件";
+
+    // Derived 下的子目录名。全部是「删掉不损失任何东西」的数据。
+
+    /// <summary>加工前的单份副本，永不覆盖。<c>Derived/Originals</c>。</summary>
+    private const string DerivedOriginalsFolderName = "Originals";
+
+    /// <summary>时间戳快照，可多份、可整份删。<c>Derived/Snapshots</c>。</summary>
+    private const string DerivedSnapshotsFolderName = "Snapshots";
+
+    /// <summary>响度缓存。<c>Derived/Loudness</c>。</summary>
+    private const string DerivedLoudnessFolderName = "Loudness";
+
+    /// <summary>语音去噪标记。<c>Derived/Denoise</c>。</summary>
+    private const string DerivedDenoiseFolderName = "Denoise";
+
+    /// <summary>同步用的索引表缓存。<c>Derived/UnrealIndexTables</c>。</summary>
+    private const string DerivedUnrealIndexTablesFolderName = "UnrealIndexTables";
+
+    /// <summary>图集产物。<c>Derived/Atlas</c>。</summary>
+    private const string DerivedAtlasFolderName = "Atlas";
 
     public static string GetFolderBackupsPath(string folderPath, string backupsFolderName)
     {
@@ -265,8 +320,127 @@ internal static class WorkspacePathUtility
         return result;
     }
 
+    // ==================== 新结构 getter（第 1 步只新增，不改老调用点） ====================
+
+    /// <summary>新结构的素材根：<c>&lt;项目&gt;/Assets</c>。</summary>
+    public static string GetProjectAssetsFolderPath(ProjectInfo project)
+    {
+        return Path.Combine(project.Path, AssetsFolderName);
+    }
+
+    /// <summary>新结构下一个素材分类的目录：<c>&lt;项目&gt;/Assets/背景图</c> 等。</summary>
+    public static string GetProjectAssetCategoryFolderPath(ProjectInfo project, string categoryFolderName)
+    {
+        return Path.Combine(GetProjectAssetsFolderPath(project), categoryFolderName);
+    }
+
+    /// <summary>源文件目录：<c>&lt;项目&gt;/Assets/源文件</c>。不进枚举、不同步。</summary>
+    public static string GetProjectSourceFileFolderPath(ProjectInfo project)
+    {
+        return Path.Combine(GetProjectAssetsFolderPath(project), SourceFileFolderName);
+    }
+
+    /// <summary>可丢弃派生数据的根：<c>&lt;项目&gt;/Derived</c>。</summary>
+    public static string GetProjectDerivedFolderPath(ProjectInfo project)
+    {
+        return Path.Combine(project.Path, DerivedFolderName);
+    }
+
+    /// <summary><c>&lt;项目&gt;/Derived/Originals</c> —— 加工前的单份副本。</summary>
+    public static string GetProjectDerivedOriginalsFolderPath(ProjectInfo project)
+    {
+        return Path.Combine(GetProjectDerivedFolderPath(project), DerivedOriginalsFolderName);
+    }
+
+    /// <summary><c>&lt;项目&gt;/Derived/Snapshots</c> —— 时间戳快照。</summary>
+    public static string GetProjectDerivedSnapshotsFolderPath(ProjectInfo project)
+    {
+        return Path.Combine(GetProjectDerivedFolderPath(project), DerivedSnapshotsFolderName);
+    }
+
+    /// <summary><c>&lt;项目&gt;/Derived/Loudness</c> —— 响度缓存。</summary>
+    public static string GetProjectDerivedLoudnessFolderPath(ProjectInfo project)
+    {
+        return Path.Combine(GetProjectDerivedFolderPath(project), DerivedLoudnessFolderName);
+    }
+
+    /// <summary><c>&lt;项目&gt;/Derived/Denoise</c> —— 语音去噪标记。</summary>
+    public static string GetProjectDerivedDenoiseFolderPath(ProjectInfo project)
+    {
+        return Path.Combine(GetProjectDerivedFolderPath(project), DerivedDenoiseFolderName);
+    }
+
+    /// <summary><c>&lt;项目&gt;/Derived/UnrealIndexTables</c> —— 同步用的索引表缓存。</summary>
+    public static string GetProjectDerivedUnrealIndexTablesFolderPath(ProjectInfo project)
+    {
+        return Path.Combine(GetProjectDerivedFolderPath(project), DerivedUnrealIndexTablesFolderName);
+    }
+
+    /// <summary><c>&lt;项目&gt;/Derived/Atlas</c> —— 图集产物。</summary>
+    public static string GetProjectDerivedAtlasFolderPath(ProjectInfo project)
+    {
+        return Path.Combine(GetProjectDerivedFolderPath(project), DerivedAtlasFolderName);
+    }
+
+    /// <summary>
+    /// 某个分类在 <c>Derived/Originals</c> 下的原始版目录
+    /// （按设计 §4.5 的表分组，不按素材分类名，因为语音不在 Assets 里）。
+    /// </summary>
+    public static string GetProjectDerivedOriginalCategoryPath(ProjectInfo project, string originalsCategoryName)
+    {
+        return Path.Combine(GetProjectDerivedOriginalsFolderPath(project), originalsCategoryName);
+    }
+
+    /// <summary>
+    /// 新结构下的源文件账本：<c>&lt;项目&gt;/Tools/source-ledger.json</c>。
+    /// 记录「素材 ↔ 源文件」的归属（设计 §6.0）。
+    /// </summary>
+    public static string GetProjectSourceLedgerPath(ProjectInfo project)
+    {
+        return Path.Combine(project.Path, ToolsFolderName, SourceLedgerFileName);
+    }
+
+    /// <summary>新结构下统一命名的同步状态文件。</summary>
+    public static string GetProjectSyncStatePath(ProjectInfo project)
+    {
+        return Path.Combine(project.Path, ToolsFolderName, "sync-state.json");
+    }
+
+    /// <summary>旧结构下的同步状态文件（迁移期兼容读）。</summary>
+    public static string GetLegacyProjectSyncStatePath(ProjectInfo project)
+    {
+        return Path.Combine(project.Path, ToolsFolderName, "unreal-sync-state.json");
+    }
+
+    /// <summary>新结构的素材索引（备注 + 标签），原 <c>asset-metadata.json</c>。</summary>
+    public static string GetProjectAssetIndexPath(ProjectInfo project)
+    {
+        return Path.Combine(project.Path, ToolsFolderName, "asset-index.json");
+    }
+
+    /// <summary>旧结构的素材索引文件名（迁移期兼容读）。</summary>
+    public static string GetLegacyProjectAssetIndexPath(ProjectInfo project)
+    {
+        return Path.Combine(project.Path, ToolsFolderName, AssetMetadataFileName);
+    }
+
+    /// <summary>当前项目是否已经迁到新结构（由 project.meta.json 里的 SchemaVersion 决定）。</summary>
+    /// <remarks>
+    /// 第 1 步还不实现真正的判断逻辑，留给第 3 步的解析器用；
+    /// 这里先把「老结构 = 有素材库文件夹名」这条口径记下来，
+    /// 免得第 3 步各处再各写一遍。
+    /// </remarks>
+    public static bool IsLegacyLayout(string? assetLibraryFolderName)
+    {
+        return !string.IsNullOrWhiteSpace(assetLibraryFolderName);
+    }
+
     // GetUnrealBackupFolder 已删除（2026-10-12）：同步前的回退点从 zip 备份
     // 改成了全量本地提交，UnrealBackups 这个落点不再使用。
+    //
+    // 2026-11-30 复核：zip 式虚幻备份在 2026-10-12 就已删干净，
+    // 同步前做的是「全量本地 git 提交」（UnrealSyncGitCommitService）。
+    // 用户确认保留（配合 GitHub 使用，不是备份功能），所以这里只留这段说明。
 
     public static string GetUnrealSyncStatePath(UnrealSyncContext context)
     {

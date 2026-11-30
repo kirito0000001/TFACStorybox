@@ -538,8 +538,8 @@ internal sealed class VoiceDenoiseCacheService
 
     private static List<Entry> Load(ProjectInfo project, string chapterCode)
     {
-        var path = GetPath(project, chapterCode);
-        if (!File.Exists(path))
+        var path = ResolveExistingPath(project, chapterCode);
+        if (path is null)
         {
             return [];
         }
@@ -554,6 +554,31 @@ internal sealed class VoiceDenoiseCacheService
         }
     }
 
+    /// <summary>
+    /// 读的时候**先新后旧**。
+    ///
+    /// 【为什么必须兼容读】这个文件记的是「哪些语音已经去噪过」。丢了不会损坏文件，
+    /// 但**所有语音会被重新去噪一遍** —— 一条一两分钟，一整章几十条就是几个小时。
+    /// 施工计划第 1 步只把写入搬到新路径，还没迁数据，
+    /// 这时候如果只认新路径，用户已有的去噪标记会集体"消失"（设计 §9.4 ②）。
+    /// </summary>
+    private static string? ResolveExistingPath(ProjectInfo project, string chapterCode)
+    {
+        var newPath = GetPath(project, chapterCode);
+        if (File.Exists(newPath))
+        {
+            return newPath;
+        }
+
+        var legacyPath = GetLegacyPath(project, chapterCode);
+        return File.Exists(legacyPath) ? legacyPath : null;
+    }
+
+    /// <summary>新落点：<c>&lt;项目&gt;/Derived/Denoise/{章节}.json</c>（可丢弃的派生数据）。</summary>
     private static string GetPath(ProjectInfo project, string chapterCode) =>
+        Path.Combine(WorkspacePathUtility.GetProjectDerivedDenoiseFolderPath(project), chapterCode + ".json");
+
+    /// <summary>老落点：<c>&lt;项目&gt;/Tools/VoiceDenoise/{章节}.json</c>。只在兼容读时出现。</summary>
+    private static string GetLegacyPath(ProjectInfo project, string chapterCode) =>
         Path.Combine(project.Path, WorkspacePathUtility.ToolsFolderName, "VoiceDenoise", chapterCode + ".json");
 }
