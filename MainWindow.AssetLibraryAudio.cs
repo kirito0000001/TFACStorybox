@@ -2152,12 +2152,22 @@ namespace GalExcleTools
             return StoryRowInspectorService.ResolveAssetIndex(rawIndex, assetCount);
         }
 
+        /// <summary>
+        /// 章节操作的状态提示。
+        ///
+        /// 【为什么同时飘轻提示】2026-11-30 起项目详情页改成了占位，章节操作
+        /// （新建/删除/修复/导入导出）大多从「剧情」分区的章节卡页触发 ——
+        /// 那时 <c>ChapterInfoBar</c> 在另一个看不见的页面上，只写它等于没提示。
+        /// 两处都写：停在详情页时看 InfoBar，在别处时看轻提示。
+        /// </summary>
         private void ShowChapterStatus(InfoBarSeverity severity, string title, string message)
         {
             ChapterInfoBar.Severity = severity;
             ChapterInfoBar.Title = title;
             ChapterInfoBar.Message = message;
             ChapterInfoBar.IsOpen = true;
+
+            ShowFloatingTip(severity, title, message);
         }
 
     }

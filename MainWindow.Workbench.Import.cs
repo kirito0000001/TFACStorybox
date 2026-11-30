@@ -248,65 +248,6 @@ namespace GalExcleTools
             }
         }
 
-        private void ChaptersGridView_DragOver(object sender, DragEventArgs e)
-        {
-            if (_currentProject is null)
-            {
-                return;
-            }
-
-            if (e.DataView.Contains(StandardDataFormats.StorageItems))
-            {
-                e.AcceptedOperation = DataPackageOperation.Copy;
-                e.DragUIOverride.Caption = "导入章节 CSV";
-                e.DragUIOverride.IsCaptionVisible = true;
-            }
-        }
-
-        private async void ChaptersGridView_Drop(object sender, DragEventArgs e)
-        {
-            if (_currentProject is null)
-            {
-                ShowChapterStatus(InfoBarSeverity.Warning, "无法导入 CSV", "请先打开一个项目。");
-                return;
-            }
-
-            if (!e.DataView.Contains(StandardDataFormats.StorageItems))
-            {
-                return;
-            }
-
-            try
-            {
-                var items = await e.DataView.GetStorageItemsAsync();
-                var csvPaths = items
-                    .OfType<StorageFile>()
-                    .Select(file => file.Path)
-                    .Where(path => string.Equals(Path.GetExtension(path), ".csv", StringComparison.OrdinalIgnoreCase))
-                    .ToList();
-
-                if (csvPaths.Count == 0)
-                {
-                    ShowChapterStatus(InfoBarSeverity.Warning, "没有可导入的 CSV", "请把 .csv 文件拖到章节区域。");
-                    return;
-                }
-
-                var importedCount = 0;
-                foreach (var csvPath in csvPaths)
-                {
-                    importedCount += await ImportChapterCsvAsync(csvPath) ? 1 : 0;
-                }
-
-                LoadChapters(_currentProject);
-                ShowChapterStatus(InfoBarSeverity.Success, "CSV 已导入", $"已导入 {importedCount} 个章节。导入表会保留原始索引，打开后可逐句检查素材对应关系。");
-            }
-            catch (Exception ex)
-            {
-                ShowChapterStatus(InfoBarSeverity.Error, "导入 CSV 失败", ex.Message);
-                AppendLog(LogKind.Error, "拖入导入章节 CSV 失败。", ex);
-            }
-        }
-
         private async Task<bool> ImportChapterCsvAsync(string sourceCsvPath)
         {
             if (_currentProject is null || !File.Exists(sourceCsvPath))

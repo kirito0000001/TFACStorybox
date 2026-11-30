@@ -252,70 +252,28 @@
                                     </StackPanel>
                                 </Border>
 
+                                <!--
+                                    项目详情**占位**（用户 2026-11-30：详情内容后面重新设计，
+                                    先占位）。原来这里是「章节 / 文本语音 / 文本本地化」三块卡片区，
+                                    它们已经归左栏的「剧情 / 语音 / 本地化」三个分区（章节卡页）管，
+                                    留在这里就是重复的旧入口。
+                                -->
                                 <Border Style="{StaticResource PanelBorderStyle}">
                                     <StackPanel Padding="18" Spacing="12">
-                                        <Grid ColumnSpacing="10">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Spacing="4">
-                                                <TextBlock Text="章节" Style="{StaticResource SectionTitleStyle}" />
-                                                <TextBlock Text="每一卡代表一个章节，包含相连的数个小节，创建时需要选择关联的素材库。" Style="{StaticResource SubtleTextStyle}" />
-                                            </StackPanel>
-                                            <Button Grid.Column="1" Content="新建章节" Click="AddChapterButton_Click" />
-                                        </Grid>
+                                        <TextBlock Text="项目详情" Style="{StaticResource SectionTitleStyle}" />
+                                        <TextBlock
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            TextWrapping="Wrap"
+                                            Text="这里会做成项目的整体概览。目前是占位，内容待设计。" />
+                                        <!--
+                                            章节操作（新建/删除/修复/导入导出）的状态提示仍然写这里。
+                                            这些操作现在大多从「剧情」分区的章节卡触发，详情页不一定可见，
+                                            所以 ShowChapterStatus 会**同时**飘一条轻提示。
+                                        -->
                                         <InfoBar
                                             x:Name="ChapterInfoBar"
                                             IsOpen="False"
                                             IsClosable="True" />
-                                        <GridView
-                                            x:Name="ChaptersGridView"
-                                            AllowDrop="True"
-                                            DragOver="ChaptersGridView_DragOver"
-                                            Drop="ChaptersGridView_Drop"
-                                            HorizontalAlignment="Stretch"
-                                            SelectionMode="None" />
-                                    </StackPanel>
-                                </Border>
-
-                                <Border Style="{StaticResource PanelBorderStyle}">
-                                    <StackPanel Padding="18" Spacing="12">
-                                        <Grid ColumnSpacing="10">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Spacing="4">
-                                                <TextBlock Text="文本语音" Style="{StaticResource SectionTitleStyle}" />
-                                                <TextBlock x:Name="ProjectVoiceSummaryText" Style="{StaticResource SubtleTextStyle}" />
-                                            </StackPanel>
-                                        </Grid>
-                                        <GridView
-                                            x:Name="ProjectVoiceCardsGridView"
-                                            MaxWidth="980"
-                                            HorizontalAlignment="Left"
-                                            SelectionMode="None" />
-                                    </StackPanel>
-                                </Border>
-
-                                <Border Style="{StaticResource PanelBorderStyle}">
-                                    <StackPanel Padding="18" Spacing="12">
-                                        <Grid ColumnSpacing="10">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Spacing="4">
-                                                <TextBlock Text="文本本地化" Style="{StaticResource SectionTitleStyle}" />
-                                                <TextBlock x:Name="ProjectLocalizationSummaryText" Style="{StaticResource SubtleTextStyle}" />
-                                            </StackPanel>
-                                        </Grid>
-                                        <GridView
-                                            x:Name="ProjectLocalizationCardsGridView"
-                                            MaxWidth="980"
-                                            HorizontalAlignment="Left"
-                                            SelectionMode="None" />
                                     </StackPanel>
                                 </Border>
                             </StackPanel>

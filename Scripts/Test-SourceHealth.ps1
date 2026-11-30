@@ -264,8 +264,6 @@ Require-SourcePattern "MainWindow.xaml" 'StoryTransientTipsPanel' "The fixed sto
 Require-MethodPattern "MainWindow.Story.Sync.cs" "ShowStoryStatus" 'ShowFloatingTip\(severity, title, message, exception, logMessage\)' "Story status must go through the shared floating tip."
 Require-SourcePattern "MainWindow.Story.Sync.cs" 'ShowPersistentStoryStatus|_persistentStoryStatusTip' "The persistent story status bar must stay deleted." -NotMatch
 Require-SourcePattern "MainWindow.xaml" 'Height="36" ColumnSpacing="8"[\s\S]*?<ColumnDefinition Width="\*"\s*/>[\s\S]*?<ColumnDefinition Width="\*"\s*/>[\s\S]*?Content="上一句"[\s\S]*?Content="下一句"[\s\S]*?Height="36" ColumnSpacing="8"[\s\S]*?<ColumnDefinition Width="\*"\s*/>[\s\S]*?<ColumnDefinition Width="\*"\s*/>[\s\S]*?Content="左插入"[\s\S]*?Content="右插入"' "Story navigation and insertion commands must use stable equal-width pairs."
-Require-SourcePattern "MainWindow.xaml" 'x:Name="ChaptersGridView"[\s\S]*?HorizontalAlignment="Stretch"[\s\S]*?SelectionMode="None"' "Chapter cards must use the full available project-detail width."
-Require-SourcePattern "MainWindow.xaml" 'x:Name="ChaptersGridView"[\s\S]{0,320}?MaxWidth="980"' "Chapter cards must not be limited to the old three-column width." -NotMatch
 # 半透明底色 2026-10 起收进主题资源（App.xaml 的 StoryBarBackgroundBrush / StoryFieldBackgroundBrush），
 # XAML 里只引用资源键，不再写字面颜色。
 Require-SourcePattern "App.xaml" 'StoryBarBackgroundBrush" Color="#99FFFFFF"[\s\S]*?StoryFieldBackgroundBrush" Color="#66FFFFFF"' "The light-theme story dock brushes must keep their translucent colors."

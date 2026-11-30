@@ -65,11 +65,6 @@ namespace GalExcleTools
                 GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteChapterFromUiAsync(chapter))));
         }
 
-        private async void AddChapterButton_Click(object sender, RoutedEventArgs e)
-        {
-            await CreateChapterFromUiAsync();
-        }
-
         private async void AddChapterCard_Tapped(object sender, TappedRoutedEventArgs e)
         {
             e.Handled = true;

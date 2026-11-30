@@ -697,16 +697,19 @@ namespace GalExcleTools
             }
         }
 
+        /// <summary>
+        /// 章节增删改之后统一走这里。
+        ///
+        /// 【为什么不再是"铺章节卡"】项目详情页已经改成占位，章节卡归左栏
+        /// 「剧情 / 语音 / 本地化」三个分区的章节卡页（<see cref="ShowChapterBrowser"/>）。
+        /// 但各处（新建/删除/修复/导入导出章节）仍然会调这个方法，
+        /// 所以它现在做两件事：确保章节目录存在、正停在章节卡页时就地重铺。
+        /// </summary>
         private void LoadChapters(ProjectInfo project)
         {
-            List<ChapterInfo> chapters;
             try
             {
-                var chaptersFolderPath = GetChaptersFolderPath(project);
-                Directory.CreateDirectory(chaptersFolderPath);
-                chapters = _projectWorkspaceService.GetChapters(project)
-                    .OrderBy(chapter => chapter.Code)
-                    .ToList();
+                Directory.CreateDirectory(GetChaptersFolderPath(project));
             }
             catch (Exception ex)
             {
@@ -714,14 +717,16 @@ namespace GalExcleTools
                 return;
             }
 
-            ChaptersGridView.Items.Clear();
-            foreach (var chapter in chapters)
+            // 正停在章节卡页 → 就地重铺，否则删除章节后卡片还停在旧的上面。
+            if (_chapterBrowserMode is { } mode &&
+                _currentProject is not null &&
+                FileSystemUtility.PathsEqual(_currentProject.Path, project.Path) &&
+                AssetLibraryDetailPage.Visibility == Visibility.Visible)
             {
-                ChaptersGridView.Items.Add(CreateChapterCard(chapter));
+                FillChapterBrowser(mode);
             }
 
-            ChaptersGridView.Items.Add(CreateAddCard("新建章节", "创建故事章节", AddChapterCard_Tapped));
-            AppendLog(LogKind.Info, $"已加载章节卡：{chapters.Count} 个。");
+            AppendLog(LogKind.Info, "章节数据已刷新。");
         }
 
         private void LoadProjectTextPanels(ProjectInfo project)
@@ -743,55 +748,13 @@ namespace GalExcleTools
                 _selectedTextToolChapter = _selectedVoiceChapter;
             }
 
-            RefreshProjectTextEntryCards(chapters);
-        }
-
-        private void RefreshProjectTextEntryCards(IReadOnlyList<ChapterInfo> chapters)
-        {
-            ProjectVoiceCardsGridView.Items.Clear();
-            ProjectLocalizationCardsGridView.Items.Clear();
-            var textCount = _projectTextRows.Count;
-            ProjectVoiceSummaryText.Text = chapters.Count == 0
-                ? "新建章节后会同步生成语音入口卡。"
-                : $"已聚合 {chapters.Count} 个章节、{textCount} 行文本。点击卡片进入语音映射页面。";
-            ProjectLocalizationSummaryText.Text = chapters.Count == 0
-                ? "新建章节后会同步生成本地化入口卡。"
-                : $"当前语言 {_selectedLocalizationLanguage}，已聚合 {textCount} 行文本。点击卡片进入本地化页面。";
-
-            foreach (var chapter in chapters)
-            {
-                var chapterTextCount = _projectTextRows.Count(row => string.Equals(row.ChapterCode, chapter.Code, StringComparison.OrdinalIgnoreCase));
-                ProjectVoiceCardsGridView.Items.Add(CreateProjectTextEntryCard(
-                    chapter,
-                    "语音",
-                    $"{chapter.Code} | 文本 {chapterTextCount} 行",
-                    () => OpenProjectTextTool(ProjectTextToolMode.Voice, chapter)));
-                ProjectLocalizationCardsGridView.Items.Add(CreateProjectTextEntryCard(
-                    chapter,
-                    "本地化",
-                    $"{chapter.Code} | {_selectedLocalizationLanguage} | 文本 {chapterTextCount} 行",
-                    () => OpenProjectTextTool(ProjectTextToolMode.Localization, chapter)));
-            }
+            // 语音/本地化的入口卡已经收进「剧情 / 语音 / 本地化」三个分区的章节卡页，
+            // 详情页不再铺它们（2026-11-30）。这里只保留选中章节的兜底逻辑。
         }
 
         private int CountProjectStoryCharacters()
         {
             return ProjectTextDataService.CountStoryCharacters(_projectTextRows);
-        }
-
-        private GridViewItem CreateProjectTextEntryCard(ChapterInfo chapter, string titleSuffix, string subtitle, Action open)
-        {
-            return DashboardCardFactory.CreateInfoCard(
-                chapter,
-                null,
-                $"{chapter.Name} {titleSuffix}",
-                subtitle,
-                $"上次编辑时间 {chapter.LastEditedAt:yyyy-MM-dd HH:mm}",
-                (_, _) =>
-                {
-                    PlaySelectionSound();
-                    open();
-                });
         }
 
     }
