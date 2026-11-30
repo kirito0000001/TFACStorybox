@@ -355,6 +355,24 @@ internal static class WorkspacePathUtility
     }
 
     /// <summary>
+    /// 语音时间戳快照的父目录（<c>VoiceFormat</c> / <c>VoiceOrphans</c> 各一类）。
+    ///
+    /// 【新结构】<c>&lt;项目&gt;/Derived/Snapshots/&lt;类别&gt;</c>
+    /// （设计 §4.5 表 #2/#3：快照属于「可整份删掉」的派生数据）。
+    /// 【老结构】<c>&lt;项目&gt;/Tools/Backups/&lt;类别&gt;</c>。
+    ///
+    /// 【为什么要问】迁移把历史快照搬到了 Derived，但**新产生的快照**也必须
+    /// 落到同一处，否则时间一长就有两个快照目录，用户在哪个里找都找不到全部。
+    /// </summary>
+    public static string GetProjectVoiceSnapshotFolderPath(ProjectInfo project, string snapshotKind)
+    {
+        var root = Directory.Exists(GetProjectDerivedFolderPath(project))
+            ? GetProjectDerivedSnapshotsFolderPath(project)
+            : Path.Combine(project.Path, ToolsFolderName, "Backups");
+        return Path.Combine(root, snapshotKind);
+    }
+
+    /// <summary>
     /// 素材库的**分类文件夹名** —— 唯一清单。
     ///
     /// 【为什么要有这么一份】建目录（<c>ProjectWorkspaceService.EnsureAssetLibraryCategoryFolders</c>）
@@ -414,7 +432,13 @@ internal static class WorkspacePathUtility
     /// <summary>新结构的素材根：<c>&lt;项目&gt;/Assets</c>。</summary>
     public static string GetProjectAssetsFolderPath(ProjectInfo project)
     {
-        return Path.Combine(project.Path, AssetsFolderName);
+        return GetProjectAssetsFolderPath(project.Path);
+    }
+
+    /// <summary>按**项目根路径**取素材根，见 <see cref="GetProjectDerivedFolderPath(string)"/> 的说明。</summary>
+    public static string GetProjectAssetsFolderPath(string projectPath)
+    {
+        return Path.Combine(projectPath, AssetsFolderName);
     }
 
     /// <summary>新结构下一个素材分类的目录：<c>&lt;项目&gt;/Assets/背景图</c> 等。</summary>

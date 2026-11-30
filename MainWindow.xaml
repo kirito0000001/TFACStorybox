@@ -184,8 +184,16 @@
                             <Button Grid.Column="1" Content="刷新项目" Click="RefreshProjectsButton_Click" />
                         </Grid>
                     </Border>
+                    <!--
+                        项目概览的**覆盖式详情**（施工计划第 5 步）。
+                        它嵌在 WorkbenchPage 里、盖在项目卡列表上，所以必须
+                        Grid.RowSpan 铺满整页 —— 不写的话默认只占第 0 行（标题行高度），
+                        内容会被压成一条。
+                    -->
                     <Grid
                         x:Name="ProjectDetailPage"
+                        Grid.Row="0"
+                        Grid.RowSpan="4"
                         Visibility="Collapsed"
                         Padding="20"
                         Background="{ThemeResource LayerFillColorDefaultBrush}"

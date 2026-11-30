@@ -81,6 +81,38 @@ if ($csproj -notmatch 'Compile Remove="Tools\\MigrateRunner') {
     Add-Issue 'Main project must exclude Tools/MigrateRunner from compilation.'
 }
 
+# 10) BGM 响度缓存必须落在 Derived/Loudness 下**直接一层**。
+#
+# 【这条是补出来的】第一版迁移把它放进了 Derived/Loudness/Assets/，
+# 而 BgmLoudnessCacheService 找的是 Derived/Loudness/{类别}.json —— 对不上，
+# 表现为所有 BGM 检查结果要重量一遍（不丢数据，但白等）。
+if ($migration -match 'Add\(Path\.Combine\(rootTools, "BgmLoudness"\),\s*null,\s*"Loudness",\s*"Assets"\)') {
+    Add-Issue 'BgmLoudness must migrate straight into Derived/Loudness, not into an Assets subfolder.'
+}
+if ($migration -notmatch 'BgmLoudness') {
+    Add-Issue 'Migration must still handle the drift-zone BgmLoudness folder.'
+}
+
+# 11) 新产生的语音快照也要落到同一处。
+#
+# 【这条是补出来的】迁移把历史快照搬进了 Derived/Snapshots，
+# 但 VoiceTool 原来还往 Tools/Backups 写 —— 时间一长就有两个快照目录。
+$voiceTool = Read-Source 'MainWindow.VoiceTool.cs'
+if ($voiceTool -notmatch 'GetProjectVoiceSnapshotFolderPath') {
+    Add-Issue 'New voice snapshots must use GetProjectVoiceSnapshotFolderPath so they land next to the migrated ones.'
+}
+if ($voiceTool -match 'ToolsFolderName,\s*\r?\n\s*"Backups"') {
+    Add-Issue 'VoiceTool must not build Tools/Backups paths by hand any more.'
+}
+
+# 12) 标签键必须按新基准重写。
+#
+# 【这条是补出来的】标签键是相对素材库根的路径。迁移后基准变成项目根、
+# 素材在 Assets/ 下，原样拷贝会让所有键对不上 —— 表现就是「标签全没了」。
+if ($migration -notmatch 'RewriteAssetIndexKeys') {
+    Add-Issue 'Migration must rewrite asset-index keys (relative-path base changes from library root to project root).'
+}
+
 if ($issues.Count -gt 0) {
     $issues | ForEach-Object { Write-Host "  · $_" -ForegroundColor Red }
     Write-Error "$($issues.Count) 个检查未通过（明细见上面列出的条目）。"

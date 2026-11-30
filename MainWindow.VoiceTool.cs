@@ -826,10 +826,7 @@ namespace GalExcleTools
 
             // 备份目录：{项目}/Tools/Backups/VoiceOrphans/{章节}-{时间戳}/
             backupFolder = Path.Combine(
-                _currentProject.Path,
-                WorkspacePathUtility.ToolsFolderName,
-                "Backups",
-                "VoiceOrphans",
+                WorkspacePathUtility.GetProjectVoiceSnapshotFolderPath(_currentProject, "VoiceOrphans"),
                 $"{_selectedTextToolChapter.Code}-{DateTime.Now:yyyyMMdd-HHmmss}");
 
             var moved = 0;
@@ -1934,10 +1931,7 @@ namespace GalExcleTools
             }
 
             var backupFolder = Path.Combine(
-                _currentProject.Path,
-                WorkspacePathUtility.ToolsFolderName,
-                "Backups",
-                "VoiceFormat",
+                WorkspacePathUtility.GetProjectVoiceSnapshotFolderPath(_currentProject, "VoiceFormat"),
                 $"{chapterCode}-{DateTime.Now:yyyyMMdd-HHmmss}");
 
             _voiceStepBasePercent = 82;

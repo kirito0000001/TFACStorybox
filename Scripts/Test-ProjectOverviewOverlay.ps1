@@ -71,6 +71,26 @@ if ($xaml -notmatch 'x:Name="ProjectDetailPage"[\s\S]{0,300}?Background=') {
     Add-Issue 'The project overview overlay needs a Background so the list underneath does not show through.'
 }
 
+# 7) 覆盖层必须铺满整页。
+#
+# 【这条是补出来的】ProjectDetailPage 嵌在 WorkbenchPage（4 行）里，
+# 不写 Grid.RowSpan 就只占第 0 行（标题行的高度），内容会被压成一条。
+if ($xaml -notmatch 'x:Name="ProjectDetailPage"[\s\S]{0,400}?Grid\.RowSpan="4"') {
+    Add-Issue 'ProjectDetailPage must set Grid.RowSpan="4" (it is nested inside WorkbenchPage which has 4 rows).'
+}
+
+# 8) 打开详情时必须把**父级** WorkbenchPage 也打开。
+#
+# 【这条是补出来的】从「整体设置」这类会收起 WorkbenchPage 的页面回来时，
+# 父级还是 Collapsed 的话子元素根本不渲染 —— 整页空白。
+$showDetailIndex = $workbench.IndexOf('private void ShowProjectDetailPage')
+if ($showDetailIndex -ge 0) {
+    $showDetailBody = $workbench.Substring($showDetailIndex, [Math]::Min(4000, $workbench.Length - $showDetailIndex))
+    if ($showDetailBody -notmatch 'WorkbenchPage\.Visibility\s*=\s*Visibility\.Visible') {
+        Add-Issue 'ShowProjectDetailPage must make WorkbenchPage visible (the overlay is its child; a collapsed parent renders nothing).'
+    }
+}
+
 if ($issues.Count -gt 0) {
     $issues | ForEach-Object { Write-Host "  · $_" -ForegroundColor Red }
     Write-Error "$($issues.Count) 个检查未通过（明细见上面列出的条目）。"

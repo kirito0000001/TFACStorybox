@@ -280,17 +280,23 @@ namespace GalExcleTools
             var watch = Stopwatch.StartNew();
             try
             {
-                var bytes = await Task.Run(() => CountDirectoryBytes(assetLibrary.Path));
+                // 统计的应该是**素材**占多大，不是整个项目：
+                // 项目自包含之后 AssetLibrary.Path 就是项目根，直接统计它会把
+                // 语音、章节、派生数据全算进来（数字会大得莫名其妙）。
+                var measurePath = assetLibrary.IsProjectScoped
+                    ? WorkspacePathUtility.GetProjectAssetsFolderPath(assetLibrary.ProjectPath!)
+                    : assetLibrary.Path;
+                var bytes = await Task.Run(() => CountDirectoryBytes(measurePath));
                 if (ReferenceEquals(_currentAssetLibrary, assetLibrary))
                 {
                     AssetLibraryDiskUsageText.Text = $"当前占用：{FormatFileSize(bytes)}";
-                    AppendLog(LogKind.Info, $"[性能] 素材库占用统计：{watch.ElapsedMilliseconds} ms（{assetLibrary.Name}）");
+                    AppendLog(LogKind.Info, $"[性能] 素材占用统计：{watch.ElapsedMilliseconds} ms（{assetLibrary.Name}）");
                 }
             }
             catch (Exception error)
             {
                 AssetLibraryDiskUsageText.Text = "当前占用：统计失败";
-                AppendLog(LogKind.Warning, "统计素材库占用失败。", error);
+                AppendLog(LogKind.Warning, "统计素材占用失败。", error);
             }
         }
 

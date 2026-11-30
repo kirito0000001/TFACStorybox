@@ -334,7 +334,11 @@ internal sealed class ProjectSelfContainedMigrationService
 
             Add(Path.Combine(rootTools, "VideoOriginals"), null, "Originals", "Video");
             Add(Path.Combine(rootTools, "VideoAudioOriginals"), null, "Originals", "VideoAudio");
-            Add(Path.Combine(rootTools, "BgmLoudness"), null, "Loudness", "Assets");
+            // ⚠️ 直接落到 Derived/Loudness 下、**不要再套一层子目录**：
+            // BgmLoudnessCacheService.ResolveCacheFile 找的是
+            // `<项目>/Derived/Loudness/{类别}.json`。套一层 Assets/ 会让缓存集体失效
+            // （不丢数据，但所有 BGM 的检查结果都要重量一遍）。
+            Add(Path.Combine(rootTools, "BgmLoudness"), null, "Loudness");
         }
 
         return moves;
@@ -501,8 +505,13 @@ internal sealed class ProjectSelfContainedMigrationService
     /// 位置是**素材库**的 Tools 下（<c>AssetMetadataService</c> 的口径）。
     /// 新结构是项目级的 <c>Tools/asset-index.json</c>。
     ///
-    /// 【找不到就建空的】不能没有：代码按它读标签，缺文件会退化成"全部无标签"，
-    /// 虽然不报错，但用户会以为标签丢了。
+    /// 【键必须重写】标签文件的键是**相对素材库根**的路径
+    /// （<c>AssetMetadataService.GetAssetKey</c>：`GetRelativePath(assetLibrary.Path, assetPath)`）。
+    /// 迁移后基准变成**项目根**、素材又在 `Assets/` 下，
+    /// 键从 `背景图/BG00_x.png` 变成 `Assets/背景图/BG00_x.png`。
+    /// 原样拷过去的话所有键都对不上 —— 表现就是「标签全没了」。
+    ///
+    /// 【找不到就建空的】不能没有：代码按它读标签，缺文件会退化成"全部无标签"。
     /// </summary>
     private static void EnsureAssetIndex(string projectPath, string? assetLibraryPath)
     {
@@ -514,29 +523,38 @@ internal sealed class ProjectSelfContainedMigrationService
 
         Directory.CreateDirectory(Path.GetDirectoryName(indexTargetPath)!);
 
-        // 找老位置的标签文件：先项目内（老版本用过），再素材库。
-        var candidates = new List<string> { Path.Combine(projectPath, "Tools", "asset-metadata.json") };
+        // 老位置的标签文件：先项目内（键本来就是项目相对，不用改），再素材库（键要加 Assets/ 前缀）。
+        var candidates = new List<(string Path, bool NeedsAssetsPrefix)>
+        {
+            (Path.Combine(projectPath, "Tools", "asset-metadata.json"), false)
+        };
         if (!string.IsNullOrWhiteSpace(assetLibraryPath))
         {
-            candidates.Add(Path.Combine(assetLibraryPath, "Tools", "asset-metadata.json"));
+            candidates.Add((Path.Combine(assetLibraryPath, "Tools", "asset-metadata.json"), true));
         }
 
-        foreach (var candidate in candidates)
+        foreach (var (candidatePath, needsPrefix) in candidates)
         {
-            if (!File.Exists(candidate))
+            if (!File.Exists(candidatePath))
             {
                 continue;
             }
 
             try
             {
-                // 老文件已经是同一套结构（version/tags/assets），直接搬过去即可。
-                File.Copy(candidate, indexTargetPath, overwrite: true);
-                return;
+                var migrated = RewriteAssetIndexKeys(File.ReadAllText(candidatePath), needsPrefix);
+                if (migrated is not null)
+                {
+                    File.WriteAllText(
+                        indexTargetPath,
+                        migrated,
+                        new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                    return;
+                }
             }
-            catch (IOException)
+            catch (Exception error) when (error is IOException or JsonException)
             {
-                // 拷不过去就继续走「建空索引」，不让它挡住迁移。
+                // 老文件坏了就继续走「建空索引」，不让它挡住迁移。
             }
         }
 
@@ -546,6 +564,68 @@ internal sealed class ProjectSelfContainedMigrationService
                 new { version = 1, tags = new Dictionary<string, object>(), assets = new Dictionary<string, List<string>>() },
                 JsonOptions),
             new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+    }
+
+    /// <summary>
+    /// 把老标签文件转成新结构：<c>assets</c> 的键加上 <c>Assets/</c> 前缀（需要时）。
+    ///
+    /// 只动键，不动 tags 定义与值顺序。解析不了返回 null，由调用方回退到空索引。
+    /// </summary>
+    private static string? RewriteAssetIndexKeys(string json, bool needsAssetsPrefix)
+    {
+        using var document = JsonDocument.Parse(json);
+        var root = document.RootElement;
+
+        var version = root.TryGetProperty("version", out var versionElement) && versionElement.TryGetInt32(out var v)
+            ? v
+            : 1;
+
+        var tags = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        if (root.TryGetProperty("tags", out var tagsElement) && tagsElement.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var tag in tagsElement.EnumerateObject())
+            {
+                var color = tag.Value.ValueKind == JsonValueKind.Object &&
+                            tag.Value.TryGetProperty("color", out var colorElement) &&
+                            colorElement.ValueKind == JsonValueKind.String
+                    ? colorElement.GetString()
+                    : null;
+
+                tags[tag.Name] = color is null
+                    ? new Dictionary<string, object>()
+                    : new Dictionary<string, object> { ["color"] = color };
+            }
+        }
+
+        var assets = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        if (root.TryGetProperty("assets", out var assetsElement) && assetsElement.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var entry in assetsElement.EnumerateObject())
+            {
+                if (entry.Value.ValueKind != JsonValueKind.Array)
+                {
+                    continue;
+                }
+
+                var key = entry.Name.Replace('\\', '/');
+                if (needsAssetsPrefix &&
+                    !key.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase))
+                {
+                    key = "Assets/" + key;
+                }
+
+                var values = entry.Value
+                    .EnumerateArray()
+                    .Where(item => item.ValueKind == JsonValueKind.String)
+                    .Select(item => item.GetString()!)
+                    .ToList();
+                assets[key] = values;
+            }
+        }
+
+        return JsonSerializer.Serialize(
+            new { version, tags, assets },
+            JsonOptions);
     }
 
     /// <summary>

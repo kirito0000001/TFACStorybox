@@ -448,7 +448,15 @@ namespace GalExcleTools
             }
 
             var updatedPath = updatedIndex >= 0
-                ? CharacterLayerAssetService.GetTargetPath(updatedEntries, updatedIndex, layerKind)
+                ? CharacterLayerAssetService.GetTargetPath(
+                    updatedEntries,
+                    updatedIndex,
+                    layerKind,
+                    // ⚠️ 服装的文件名带角色代号前缀（`Wei_DN00_校服.png`），
+                    // 不传代号算出来的是 `DN00_校服.png` —— 和 RenameEntries 实际改出来的名字
+                    // 对不上，于是原始版会改到错误的名字、选中项也会指向不存在的路径。
+                    // 表情/装饰不带代号，传 null 与原实现一致。
+                    layerKind == CharacterLayerKind.Cloth ? _currentCharacter.Code : null)
                 : null;
             if (updatedPath is not null)
             {

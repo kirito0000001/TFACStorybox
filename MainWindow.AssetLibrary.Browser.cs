@@ -1047,6 +1047,16 @@ public sealed partial class MainWindow
     /// </summary>
     private async Task<bool> RestoreRememberedAssetLibraryAsync()
     {
+        // 项目自包含：素材就在项目里，不存在"某个独立素材库的会话"可恢复。
+        // 硬要恢复的话会拿回一个没有 ProjectPath 的老库对象，
+        // 于是 getter 全走老路径 —— 素材页会显示一份已经过时的素材。
+        if (_currentProject is not null &&
+            Directory.Exists(WorkspacePathUtility.GetProjectAssetsFolderPath(_currentProject)))
+        {
+            ClearRememberedAssetLibrarySession();
+            return false;
+        }
+
         if (_rememberedAssetLibrary is null || _rememberedAssetLayerStack.Count == 0)
         {
             return false;

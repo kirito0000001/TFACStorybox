@@ -792,8 +792,16 @@ namespace GalExcleTools
 
             // 素材库是从项目推导的（同步台不单独选它），拿不到就算了 ——
             // 检测会把这一项跳过，而不是报一条假的"目录不存在"。
-            var assetLibraryPath = ValidateUnrealSync(useUiValues: true).Context?.AssetLibrary.Path
-                ?? string.Empty;
+            //
+            // ⚠️ 项目自包含之后 AssetLibrary.Path 是**项目根**，直接传过去会让
+            // 「素材库目录存在」这项永远通过（项目根当然存在），失去检查意义。
+            // 这里改传真正的素材根 <项目>/Assets。
+            var syncAssetLibrary = ValidateUnrealSync(useUiValues: true).Context?.AssetLibrary;
+            var assetLibraryPath = syncAssetLibrary is null
+                ? string.Empty
+                : syncAssetLibrary.IsProjectScoped
+                    ? WorkspacePathUtility.GetProjectAssetsFolderPath(syncAssetLibrary.ProjectPath!)
+                    : syncAssetLibrary.Path;
 
             // 视频固定落 Content/Movies；预检会检查这个目录，缺了就自动建。
             try

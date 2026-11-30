@@ -85,22 +85,15 @@ internal static class PackageSelectionCatalog
     /// <summary>
     /// 素材分类在勾选树上的细分项（每个分类一行）。
     ///
-    /// 这里的目录名必须和 <see cref="Services.WorkspacePathUtility.AssetLibraryCategoryFolderNames"/>
-    /// 说同一件事 —— 但**不要**直接引用那个清单：那份是"素材库分类文件夹"的唯一真源，
-    /// 它里面没有 <c>源文件</c>，而导出界面需要把源文件单独拎出来。
+    /// 【从唯一清单推导，不手写】分类名只有一份真源
+    /// （<see cref="Services.WorkspacePathUtility.AssetLibraryCategoryFolderNames"/>）。
+    /// 这里原来手抄了九个中文名，加分类时会漂 ——
+    /// 那就正好是 2026-10-14「道具图片只加在读的那边」那类事故的重演。
     /// </summary>
     private static readonly (string Key, string Title, string FolderName)[] AssetSubCategories =
-    [
-        ("bg", "背景图", "背景图"),
-        ("props", "道具图片", "道具图片"),
-        ("music", "音乐", "音乐"),
-        ("ambient", "环境音", "环境音"),
-        ("soundeffects", "特殊音效", "特殊音效"),
-        ("videos", "视频", "视频"),
-        ("portraits", "立绘", "立绘"),
-        ("functions", "函数", "函数"),
-        ("filters", "角色滤镜", "角色滤镜")
-    ];
+        Services.WorkspacePathUtility.AssetLibraryCategoryFolderNames
+            .Select(folderName => ($"assets.{folderName}", folderName, folderName))
+            .ToArray();
 
     /// <summary>
     /// 全部可勾选项。

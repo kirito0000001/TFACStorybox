@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
 
+
 $root = Split-Path -Parent $PSScriptRoot
 $issues = [System.Collections.Generic.List[string]]::new()
 
@@ -176,6 +177,15 @@ if ($viewers -notmatch 'AssetLibraryLayerKind\.CharacterLayerDetail' -or
     $viewers -notmatch 'SetAssetLibraryPath\(layerPath\)' -or
     $browser -notmatch '/select') {
     Add-Issue 'Layer viewer must be a return-stack layer, pop on close, and point the path bar at the file.'
+}
+
+# 服装的文件名带角色代号前缀（Wei_DN00_校服.png）。
+#
+# 【这条是补出来的】三合一之后，取目标路径时漏传了 characterCode，
+# 算出来的是 DN00_校服.png —— 和 RenameEntries 实际改出来的名字对不上：
+# 原始版会被改到错误的名字，选中项也会指向不存在的路径。
+if ($editing -notmatch 'layerKind == CharacterLayerKind\.Cloth \? _currentCharacter\.Code : null') {
+    Add-Issue 'Cloth rename must pass the character code to GetTargetPath (cloth file names carry the code prefix).'
 }
 
 if ($issues.Count -gt 0) {

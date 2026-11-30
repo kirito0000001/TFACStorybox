@@ -602,7 +602,13 @@ namespace GalExcleTools
             // 第一分区是「项目卡列表 + 覆盖式详情」（施工计划第 5 步，
             // 照参考项目 CharacterDesk 的形状）：详情**浮在列表上面**，
             // 关掉就回到列表 —— 不切页，所以列表的滚动位置和选中感都还在。
-            // ⚠️ 所以这里**不能**再把 WorkbenchPage 隐藏掉。
+            //
+            // ⚠️ 两件事都必须做：
+            //   · ProjectDetailPage 是 WorkbenchPage 的**子元素**，父级 Collapsed 时它自己也看不见；
+            //     从「整体设置」这类会把 WorkbenchPage 收起来的页面回来时，
+            //     不把它重新打开就是一片空白。
+            //   · 不能反过来把 WorkbenchPage 收起来（那是改造前的切页写法）。
+            WorkbenchPage.Visibility = Visibility.Visible;
             ProjectDetailPage.Visibility = Visibility.Visible;
             StoryEditorPage.Visibility = Visibility.Collapsed;
             AssetLibraryPage.Visibility = Visibility.Collapsed;

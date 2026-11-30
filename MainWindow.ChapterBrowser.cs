@@ -48,6 +48,11 @@ public sealed partial class MainWindow
         ResetAssetLayerStack();
         _currentAssetCategoryKey = null;
         _isAssetCategoryLayerOpen = true;
+        // ⚠️ 必须清掉当前素材库：章节卡页复用的是素材浏览器，
+        // 若还留着上一次打开的库，一个延迟刷新（RequestDelayedRefresh）
+        // 就会按"当前分类"把素材分类卡铺上来，把章节卡盖掉。
+        // 置空后 RefreshCurrentAssetCategoryAsync 会直接 return。
+        _currentAssetLibrary = null;
 
         WorkbenchPage.Visibility = Visibility.Collapsed;
         ProjectDetailPage.Visibility = Visibility.Collapsed;

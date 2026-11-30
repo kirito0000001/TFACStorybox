@@ -48,10 +48,31 @@ internal sealed class BgmLoudnessCacheService
     private static string ResolveCacheFile(string assetLibraryOrProjectPath, string kindName)
     {
         var assetsFolderPath = Path.Combine(assetLibraryOrProjectPath, WorkspacePathUtility.AssetsFolderNamePublic);
-        var root = Directory.Exists(assetsFolderPath)
-            ? Path.Combine(assetLibraryOrProjectPath, WorkspacePathUtility.DerivedFolderNamePublic, "Loudness")
-            : Path.GetFullPath(Path.Combine(assetLibraryOrProjectPath, "..", "Tools", "BgmLoudness"));
-        return Path.Combine(root, kindName + ".json");
+        if (!Directory.Exists(assetsFolderPath))
+        {
+            // 老结构：素材库上一级的 Tools/BgmLoudness（与改造前逐字一致）。
+            var legacyRoot = Path.GetFullPath(
+                Path.Combine(assetLibraryOrProjectPath, "..", "Tools", "BgmLoudness"));
+            return Path.Combine(legacyRoot, kindName + ".json");
+        }
+
+        // 新结构：<项目>/Derived/Loudness/{类别}.json
+        var root = Path.Combine(
+            assetLibraryOrProjectPath,
+            WorkspacePathUtility.DerivedFolderNamePublic,
+            "Loudness");
+        var primary = Path.Combine(root, kindName + ".json");
+
+        // 兼容：2026-11-30 第一版迁移把它错落到 Loudness/Assets/ 下。
+        // 那份数据是好的，只是路径多了一层 —— 找个备选位置读回来，
+        // 免得已经量过的 BGM 全部重算（不丢数据，但白等）。
+        if (File.Exists(primary))
+        {
+            return primary;
+        }
+
+        var misplaced = Path.Combine(root, "Assets", kindName + ".json");
+        return File.Exists(misplaced) ? misplaced : primary;
     }
 
     public BgmLoudnessCacheDocument? Read(string assetLibraryPath, string kindName, double targetLufs)
