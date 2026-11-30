@@ -38,6 +38,20 @@ internal sealed class ProjectPackageImportService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packagePath);
 
+        // 加密容器不是 zip —— 先认出来，给调用方一个能区分的信号
+        // （报"包坏了"的话，用户会以为文件损坏，其实只是要密钥）。
+        var encryptor = new ExportEncryptionService();
+        if (encryptor.IsEncryptedPackage(packagePath))
+        {
+            var header = encryptor.TryReadHeader(packagePath)
+                ?? throw new InvalidDataException("这是加密包，但头部读不出来（文件可能损坏）。");
+            throw new EncryptedPackageException(
+                header.KdfId == ExportEncryptionService.KdfPbkdf2
+                    ? "这个包用口令加密，需要输入口令才能导入。"
+                    : "这个包用恢复码加密，需要输入恢复码才能导入。",
+                header);
+        }
+
         using var archive = ZipFile.OpenRead(packagePath);
 
         WorkspacePackageManifest? manifest = null;

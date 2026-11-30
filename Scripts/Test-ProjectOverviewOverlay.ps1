@@ -194,8 +194,12 @@ if ($importService -notmatch 'ReplaceMode|replaceMode') {
     Add-Issue 'Import must support the replace/merge switch.'
 }
 # 关键安全顺序：写入必须排在删除之前。用户明确「等到完全替换完成才会删除其他的」。
-$writeIdx = $importService.IndexOf('正在写入…')
-$deleteIdx = $importService.IndexOf('DeleteFilesOutsidePackage(')
+#
+# 【别锚在提示文案上】原来这里找的是 "正在写入…"，后来文案改成「正在比对并写入…」，
+# 断言就假失败了。改成看代码结构：File.Copy（真正写文件那步）必须在
+# DeleteFilesOutsidePackage 之前。
+$writeIdx = $importService.IndexOf('File.Copy(file, targetFile')
+$deleteIdx = $importService.IndexOf('DeleteFilesOutsidePackage(projectPath')
 if ($writeIdx -lt 0 -or $deleteIdx -lt 0) {
     Add-Issue 'Import must write the package content first and delete leftovers afterwards.'
 }

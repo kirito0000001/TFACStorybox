@@ -4,6 +4,8 @@ using System.Linq;
 using GalExcleTools.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Shapes;
 
 namespace GalExcleTools.Views;
 
@@ -64,13 +66,118 @@ internal static class PackageSelectionView
         panel.Children.Add(summary);
         result.Refresh(sizes);
 
+        // ---- 加密（用户 2026-11-30：可选开关，用于发给别人做备份件）----
+        panel.Children.Add(BuildEncryptionSection(result));
+
         return new ScrollViewer
         {
             Content = panel,
-            MaxHeight = 420,
+            MaxHeight = 560,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
         };
+    }
+
+    /// <summary>
+    /// 加密区块：开关 + 两种密钥模式。
+    ///
+    /// 【默认随机密钥】用户不用为备份件想口令，强度直接拉满；
+    /// 代价是要把恢复码/密钥文件单独送出去 —— 备份件的场景里本来就知道发给谁。
+    /// </summary>
+    private static UIElement BuildEncryptionSection(PackageSelectionResult result)
+    {
+        var section = new StackPanel { Spacing = 8, Margin = new Thickness(0, 12, 0, 0) };
+
+        section.Children.Add(new Rectangle
+        {
+            Height = 1,
+            Fill = new SolidColorBrush(Microsoft.UI.Colors.Gray),
+            Opacity = 0.3
+        });
+
+        var enable = new CheckBox
+        {
+            Content = "加密这个包",
+            IsChecked = false
+        };
+        section.Children.Add(enable);
+
+        var hint = new TextBlock
+        {
+            Opacity = 0.72,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Text = "加密后只有本工具能打开；密钥丢了就再也打不开，没有找回。"
+        };
+        section.Children.Add(hint);
+
+        var randomOption = new RadioButton
+        {
+            Content = "随机密钥（推荐）",
+            GroupName = "ExportKeyMode",
+            IsChecked = true
+        };
+        var passphraseOption = new RadioButton
+        {
+            Content = "自定义口令",
+            GroupName = "ExportKeyMode"
+        };
+
+        var modePanel = new StackPanel
+        {
+            Spacing = 4,
+            Margin = new Thickness(24, 0, 0, 0),
+            Visibility = Visibility.Collapsed,
+            Children = { randomOption, passphraseOption }
+        };
+        section.Children.Add(modePanel);
+
+        var passphraseBox = new PasswordBox
+        {
+            Header = $"口令（至少 {ExportEncryptionService.MinPassphraseLength} 个字符）",
+            Margin = new Thickness(24, 4, 0, 0),
+            Visibility = Visibility.Collapsed
+        };
+        section.Children.Add(passphraseBox);
+
+        var randomHint = new TextBlock
+        {
+            Opacity = 0.72,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(24, 0, 0, 0),
+            Visibility = Visibility.Collapsed,
+            Text = "导出完成后会显示恢复码，并可以保存成 .tfcakey 密钥文件。"
+        };
+        section.Children.Add(randomHint);
+
+        enable.Checked += (_, _) =>
+        {
+            modePanel.Visibility = Visibility.Visible;
+            result.Encryption.Enabled = true;
+            UpdateMode();
+        };
+        enable.Unchecked += (_, _) =>
+        {
+            modePanel.Visibility = Visibility.Collapsed;
+            passphraseBox.Visibility = Visibility.Collapsed;
+            randomHint.Visibility = Visibility.Collapsed;
+            result.Encryption.Enabled = false;
+        };
+
+        void UpdateMode()
+        {
+            var isPassphrase = passphraseOption.IsChecked == true;
+            passphraseBox.Visibility = isPassphrase ? Visibility.Visible : Visibility.Collapsed;
+            randomHint.Visibility = isPassphrase ? Visibility.Collapsed : Visibility.Visible;
+            result.Encryption.Mode = isPassphrase ? ExportKeyMode.Passphrase : ExportKeyMode.Random;
+        }
+
+        randomOption.Checked += (_, _) => UpdateMode();
+        passphraseOption.Checked += (_, _) => UpdateMode();
+        passphraseBox.PasswordChanged += (_, _) => result.Encryption.Passphrase = passphraseBox.Password;
+
+        return section;
     }
 
     private static UIElement BuildRowContent(
@@ -113,6 +220,9 @@ internal sealed class PackageSelectionResult
     private readonly Dictionary<string, bool> _checked = new(StringComparer.OrdinalIgnoreCase);
 
     private IReadOnlyList<PackageSelectionSize> _sizes = [];
+
+    /// <summary>加不加密、用哪种模式（不含密钥本身）。</summary>
+    public ExportEncryptionOptions Encryption { get; } = new();
 
     /// <summary>底部的汇总文案（「已选 6 项 · 3.52 GB」）。</summary>
     public TextBlock? SummaryText { get; set; }

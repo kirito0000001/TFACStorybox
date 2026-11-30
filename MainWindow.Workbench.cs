@@ -608,6 +608,25 @@ namespace GalExcleTools
                 return;
             }
 
+            // ---- 加密准备（用户 2026-11-30：可选，用于发给别人做备份件）----
+            ExportKeyMaterial? keyMaterial = null;
+            if (result.Encryption.Enabled)
+            {
+                keyMaterial = result.Encryption.Mode == ExportKeyMode.Passphrase
+                    ? ExportKeyMaterial.CreatePassphrase(result.Encryption.Passphrase)
+                    : ExportKeyMaterial.CreateRandom();
+
+                if (result.Encryption.Mode == ExportKeyMode.Passphrase &&
+                    result.Encryption.Passphrase.Trim().Length < ExportEncryptionService.MinPassphraseLength)
+                {
+                    ShowFloatingTip(
+                        InfoBarSeverity.Warning,
+                        "口令太短",
+                        $"至少 {ExportEncryptionService.MinPassphraseLength} 个字符。");
+                    return;
+                }
+            }
+
             var picker = new FileSavePicker
             {
                 SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
@@ -645,17 +664,28 @@ namespace GalExcleTools
                     checkedKeys,
                     exportFile.Path,
                     manifest,
+                    result.Encryption.Enabled ? result.Encryption : null,
+                    keyMaterial,
                     progress,
                     GetGlobalProgressCancellationToken());
 
-                CompleteGlobalProgress("项目已导出", Path.GetFileName(exportFile.Path));
+                CompleteGlobalProgress(
+                    keyMaterial is null ? "项目已导出" : "项目已导出（已加密）",
+                    Path.GetFileName(exportFile.Path));
                 await HideGlobalProgressAfterDelayAsync(900);
 
                 // 记住这次的勾选（持久记录：同一个项目下次默认还是这套）。
                 service.WriteCheckedKeys(project, checkedKeys);
                 AppendLog(
                     LogKind.User,
-                    $"导出项目：{Path.GetFileName(exportFile.Path)}（勾选 {checkedKeys.Count} 项）");
+                    $"导出项目：{Path.GetFileName(exportFile.Path)}"
+                    + $"（勾选 {checkedKeys.Count} 项{(keyMaterial is null ? string.Empty : "，已加密")}）");
+
+                // 随机密钥模式：把恢复码交给用户 —— 没有它这个包就打不开了。
+                if (keyMaterial is { IsPassphrase: false })
+                {
+                    await ShowExportRecoveryCodeAsync(project, exportFile.Path, keyMaterial);
+                }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
@@ -697,33 +727,85 @@ namespace GalExcleTools
                 return;
             }
 
-            // ---- 2. 识别 ----
-            ProjectPackageInspection inspection;
+            // ---- 1.5 加密包：先要密钥，解密到临时目录再走原流程 ----
+            //
+            // 老包（明文 zip）不走这里 —— 前 8 字节不是魔数就直接过，
+            // 所以这条改动对现有的包完全透明。
+            var sourcePath = packageFile.Path;
+            string? plainTempPath = null;
             try
             {
-                inspection = await Task.Run(() => service.Inspect(packageFile.Path));
+                if (ExportEncryption.IsEncryptedPackage(sourcePath))
+                {
+                    var header = ExportEncryption.TryReadHeader(sourcePath);
+                    if (header is null)
+                    {
+                        ShowFloatingTip(InfoBarSeverity.Error, "读不了加密包头部", "文件可能损坏。");
+                        return;
+                    }
+
+                    var key = await PromptForExportKeyAsync(header, Path.GetFileName(sourcePath));
+                    if (key is null)
+                    {
+                        return;
+                    }
+
+                    plainTempPath = await DecryptPackageToTempAsync(sourcePath, key);
+                }
+
+                var workingPath = plainTempPath ?? sourcePath;
+
+                // ---- 2. 识别 ----
+                ProjectPackageInspection inspection;
+                try
+                {
+                    inspection = await Task.Run(() => service.Inspect(workingPath));
+                }
+                catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+                {
+                    ShowFloatingTip(InfoBarSeverity.Error, "读不了这个包", error.Message, error, "导入项目：读取包失败");
+                    return;
+                }
+
+                if (inspection.Groups.Count == 0)
+                {
+                    ShowFloatingTip(InfoBarSeverity.Warning, "这个包里没有内容", Path.GetFileName(sourcePath));
+                    return;
+                }
+
+                if (!inspection.LooksLikeProjectPackage)
+                {
+                    ShowFloatingTip(
+                        InfoBarSeverity.Warning,
+                        "这不是项目包",
+                        "包里没有项目清单，也没有 Tools/project.meta.json。");
+                    return;
+                }
+
+                await RunProjectImportAsync(service, workingPath, sourcePath, inspection);
             }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
             {
-                ShowFloatingTip(InfoBarSeverity.Error, "读不了这个包", error.Message, error, "导入项目：读取包失败");
-                return;
+                ShowFloatingTip(InfoBarSeverity.Error, "导入项目失败", error.Message, error, "导入项目失败");
             }
-
-            if (inspection.Groups.Count == 0)
+            finally
             {
-                ShowFloatingTip(InfoBarSeverity.Warning, "这个包里没有内容", Path.GetFileName(packageFile.Path));
-                return;
+                // 明文临时包用完立刻删 —— 留着等于没加密。
+                TryDeletePlainTemp(plainTempPath);
             }
+        }
 
-            if (!inspection.LooksLikeProjectPackage)
-            {
-                ShowFloatingTip(
-                    InfoBarSeverity.Warning,
-                    "这不是项目包",
-                    "包里没有项目清单，也没有 Tools/project.meta.json。");
-                return;
-            }
-
+        /// <summary>
+        /// 导入的「勾选 → 替换/合并 → 执行」这一段。
+        /// 从 <see cref="ImportProjectFromUiAsync"/> 拆出来，是因为加密包要先解密
+        /// 拿到 <paramref name="workingPath"/>，两条路的后续完全一样。
+        /// </summary>
+        private async Task RunProjectImportAsync(
+            ProjectPackageImportService service,
+            string workingPath,
+            string sourcePath,
+            ProjectPackageInspection inspection)
+        {
             // ---- 3. 找同名项目（不新建）----
             var manifest = inspection.Manifest;
             var targetProject = manifest is null
@@ -748,7 +830,7 @@ namespace GalExcleTools
             var content = ProjectImportView.Build(inspection, targetProject.Name, result);
             var confirmed = await Controls.ToolboxDialog.ShowAsync(
                 RootGrid.XamlRoot,
-                $"导入项目：{Path.GetFileName(packageFile.Path)}",
+                $"导入项目：{Path.GetFileName(sourcePath)}",
                 content,
                 "开始导入",
                 "取消");
@@ -791,7 +873,7 @@ namespace GalExcleTools
                 var progress = new Progress<ProjectPackageImportProgress>(update =>
                     UpdateGlobalProgress(update.Message, update.Percent, update.Detail));
                 var importResult = await service.ImportAsync(
-                    packageFile.Path,
+                    workingPath,
                     targetProject.Path,
                     checkedKeys,
                     replaceMode,
@@ -811,7 +893,7 @@ namespace GalExcleTools
                     ShowProjectDetailPage(refreshed);
                 }
 
-                AppendLog(LogKind.User, $"导入项目：{Path.GetFileName(packageFile.Path)} → {refreshed.Name}（{importResult.Summary}）");
+                AppendLog(LogKind.User, $"导入项目：{Path.GetFileName(sourcePath)} → {refreshed.Name}（{importResult.Summary}）");
             }
             catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
             {

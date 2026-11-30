@@ -67,3 +67,16 @@ internal sealed record ProjectPackageImportResult(
 
 /// <summary>导入进度。</summary>
 internal sealed record ProjectPackageImportProgress(string Message, double Percent, string? Detail = null);
+
+/// <summary>
+/// 「这个包是加密的，得先给我密钥」。
+///
+/// 单独一个异常类型：调用方靠它区分「包坏了」和「包加密了」——
+/// 前者要报错，后者要弹密钥输入框。带 <see cref="Header"/> 是因为
+/// 界面要知道该问口令还是问恢复码。
+/// </summary>
+internal sealed class EncryptedPackageException(string message, Services.ExportPackageHeader header)
+    : Exception(message)
+{
+    public Services.ExportPackageHeader Header { get; } = header;
+}

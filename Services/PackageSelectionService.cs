@@ -221,6 +221,8 @@ internal sealed class PackageSelectionService
         IEnumerable<string> checkedKeys,
         string exportPath,
         WorkspacePackageManifest? manifest = null,
+        ExportEncryptionOptions? encryption = null,
+        ExportKeyMaterial? keyMaterial = null,
         IProgress<PackageSelectionProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
@@ -354,8 +356,32 @@ internal sealed class PackageSelectionService
             throw new IOException($"打包没有产出有效文件：{tempFullPath}");
         }
 
-        // 全部通过 → 原子替换目标文件（旧包在这一刻才被替换，失败时原样保留）。
-        File.Move(tempFullPath, exportFullPath, overwrite: true);
+        // 全部通过 → 落盘。
+        //
+        // 加密是**可选的外层**（用户 2026-11-30）：明文 zip 先按原样打好，
+        // 需要加密时再整体包一层容器。这样打包逻辑与加密逻辑互不干扰，
+        // 也保证「不加密」这条老路径一个字节都没变。
+        var shouldEncrypt = encryption is { Enabled: true } && keyMaterial is not null;
+        if (shouldEncrypt)
+        {
+            // 加密器自己也是"先写临时再原子替换"，所以这里直接让它写目标路径。
+            var encryptor = new ExportEncryptionService();
+            await encryptor.EncryptAsync(
+                tempFullPath,
+                exportFullPath,
+                encryption!,
+                keyMaterial!,
+                new Progress<EncryptionProgress>(update =>
+                    progress?.Report(new PackageSelectionProgress(update.Message, update.Percent))),
+                cancellationToken);
+
+            // 明文 zip **立刻删掉**：留在磁盘上就等于没加密。
+            TryDeleteTempFile(tempFullPath);
+        }
+        else
+        {
+            File.Move(tempFullPath, exportFullPath, overwrite: true);
+        }
 
         progress?.Report(new PackageSelectionProgress("打包完成。", 100, Path.GetFileName(exportFullPath)));
         return exportFullPath;
