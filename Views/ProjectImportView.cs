@@ -101,15 +101,12 @@ internal static class ProjectImportView
         // ---- 替换 / 合并 ----
         var modeSwitch = new ToggleSwitch
         {
-            Header = "替换",
-            OnContent = "替换（按包镜像，多余的删掉）",
-            OffContent = "合并（只补缺失，已存在的不动）",
+            Header = "导入模式",
+            OnContent = "替换（覆盖同名，并删掉包里没有的）",
+            OffContent = "合并（覆盖同名，不删除任何东西）",
             IsOn = false,
             Margin = new Thickness(0, 6, 0, 0)
         };
-        // ToggleSwitch 的 OffContent/OnContent 挂在开关两侧，窄容器里会挤；
-        // 这里用 Header 说明"这是什么开关"，两边短文案各一句。
-        modeSwitch.Header = "导入模式";
         modeSwitch.Toggled += (_, _) => result.ReplaceMode = modeSwitch.IsOn;
         result.ReplaceMode = modeSwitch.IsOn;
         panel.Children.Add(modeSwitch);
@@ -119,7 +116,8 @@ internal static class ProjectImportView
             Opacity = 0.72,
             FontSize = 12,
             TextWrapping = TextWrapping.Wrap,
-            Text = "替换会删掉勾选范围内、包里没有的文件；要保留目标里的内容请用合并。"
+            Text = "两种模式都会用包里的同名文件覆盖目标里的。"
+                   + "差别只在结尾：替换会删掉勾选范围内、包里没有的文件；合并什么都不删。"
         };
         panel.Children.Add(warning);
 

@@ -132,7 +132,9 @@ internal static class PackageSelectionCatalog
         foreach (var (key, title, folderName) in AssetSubCategories)
         {
             entries.Add(new PackageSelectionEntry(
-                $"assets.{key}",
+                // key 已经是 "assets.{分类名}"（见 AssetSubCategories 的投影），别再拼一次前缀
+                // —— 2026-11-30 拼成 "assets.assets.背景图"，导致勾了分类却打不进包。
+                key,
                 $"  素材 · {title}",
                 [$"Assets/{folderName}"],
                 DefaultChecked: true,

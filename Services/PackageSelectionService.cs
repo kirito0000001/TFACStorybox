@@ -95,7 +95,6 @@ internal sealed class PackageSelectionService
             ToolboxLog.Warn($"保存打包勾选状态失败：{path}", error);
         }
     }
-{
     /// <summary>
     /// 统计每一项的体积与文件数。
     ///

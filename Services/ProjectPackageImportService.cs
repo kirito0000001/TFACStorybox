@@ -12,12 +12,14 @@ namespace GalExcleTools.Services;
 /// <summary>
 /// 项目包导入：**识别 → 勾选 → 替换/合并**（用户 2026-11-30 定的流程）。
 ///
-/// 【两种模式的语义（用户明确）】
+/// 【两种模式的语义（用户 2026-11-30 定）】
 /// <list type="bullet">
-/// <item><b>替换</b>：完全按包的来 —— 勾选范围内，包里没有的文件**一律删掉**。</item>
-/// <item><b>合并</b>：只补目标里没有的文件，已存在的一律不动。</item>
+/// <item>两种模式**都覆盖同名文件** —— 包里的新版本替换目标里的旧的。</item>
+/// <item><b>替换</b>：勾选范围内，包里没有的文件**删掉**（让目标等于包）。</item>
+/// <item><b>合并</b>：不删任何东西，只做"同名覆盖 + 补新增"。</item>
 /// </list>
-/// 所以「想保留目标里的东西」就必须走合并；替换是"让目标等于包"。
+/// 所以两者唯一的差别是**删不删**，不是"动不动"。
+/// 想保留目标里有、包里没有的东西 → 合并；想让目标完全等于包 → 替换。
 ///
 /// 【安全顺序】替换会删数据，所以按「先解压到临时目录做完整校验 → 再删目标范围 → 最后落位」
 /// 走。任何一步失败都停在原地，目标是「宁可没导，也不要有半截」。
@@ -243,7 +245,6 @@ internal sealed class ProjectPackageImportService
             // 包里有哪些文件（相对项目根、正斜杠），删多余文件时要用。
             var packageRelativePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var written = 0;
-            var skipped = 0;
             var staged = 0;
             foreach (var file in Directory.EnumerateFiles(stagingRoot, "*", SearchOption.AllDirectories))
             {
@@ -259,14 +260,10 @@ internal sealed class ProjectPackageImportService
                     Directory.CreateDirectory(targetDirectory);
                 }
 
-                // 合并模式：已存在的**一律不动**（用户明确：要保留就走合并）。
-                if (!replaceMode && File.Exists(targetFile))
-                {
-                    skipped++;
-                    staged++;
-                    continue;
-                }
-
+                // 两种模式都**覆盖同名文件**（用户 2026-11-30 纠正：
+                // 合并就是"改了的东西替换旧的"，不是只补缺失）。
+                // 两者唯一的差别是**删不删**包里没有的文件：
+                //   合并 → 不删；替换 → 删。
                 File.Copy(file, targetFile, overwrite: true);
                 written++;
                 staged++;
@@ -291,9 +288,8 @@ internal sealed class ProjectPackageImportService
                     continue;
                 }
 
-                // 合并模式下已存在文件是被跳过的，不该拿来比大小 —— 只在替换模式做严格比对。
-                if (replaceMode &&
-                    new FileInfo(stagedFile).Length != new FileInfo(targetFile).Length)
+                // 两种模式都做了覆盖，所以都要比大小 —— 覆盖没成功必须停下。
+                if (new FileInfo(stagedFile).Length != new FileInfo(targetFile).Length)
                 {
                     failures.Add($"{relativePath} 大小不一致");
                 }

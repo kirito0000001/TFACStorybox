@@ -46,8 +46,8 @@ internal sealed record ProjectPackageImportResult(
     string ProjectPath)
 {
     public string Summary => WasReplaceMode
-        ? $"替换完成：写入 {WrittenFiles} 个文件，删除 {DeletedFiles} 个不在包内的文件"
-        : $"合并完成：写入 {WrittenFiles} 个文件（已存在的一律没动）";
+        ? $"替换完成：写入（覆盖）{WrittenFiles} 个文件，删除 {DeletedFiles} 个不在包内的文件"
+        : $"合并完成：写入（覆盖）{WrittenFiles} 个文件，没有删除任何东西";
 }
 
 /// <summary>导入进度。</summary>

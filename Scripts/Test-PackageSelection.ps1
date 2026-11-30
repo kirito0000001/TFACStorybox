@@ -91,6 +91,15 @@ if ($service -match 'Microsoft\.UI\.Xaml') {
     Add-Issue 'PackageSelectionService must stay UI-free (it is a Service, not a View).'
 }
 
+# 9) 分类 key 只能拼一次前缀。
+#
+# 【这条是模拟跑出来的真 bug】AssetSubCategories 的投影已经带了 "assets."，
+# BuildEntries 里又拼了一次 → "assets.assets.背景图"，
+# 结果勾了分类却打不进包（导出的 zip 里一个素材文件都没有）。
+if ($catalog -match '\$"assets\.\{key\}"') {
+    Add-Issue 'Sub-category key must not be prefixed twice (it already comes from AssetSubCategories as "assets.{folder}").'
+}
+
 if ($issues.Count -gt 0) {
     $issues | ForEach-Object { Write-Host "  · $_" -ForegroundColor Red }
     Write-Error "$($issues.Count) 个检查未通过（明细见上面列出的条目）。"

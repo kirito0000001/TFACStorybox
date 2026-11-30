@@ -772,9 +772,10 @@ namespace GalExcleTools
                 var confirmReplace = await _dialogService.ConfirmAsync(new DialogRequest(
                     "确认替换",
                     $"将把「{targetProject.Name}」勾选范围内改成包里的内容：\n"
+                    + "· 同名文件会被包里的覆盖；\n"
                     + "· 包里没有的文件**会被删除**；\n"
                     + "· 删除放在所有内容都写完并校验通过之后才做，中途中断不会丢数据。\n\n"
-                    + "要保留目标里的内容请改用「合并」。确定替换吗？",
+                    + "只想覆盖、不想删任何东西的话请改用「合并」。确定替换吗？",
                     "替换",
                     "取消"));
                 if (!confirmReplace)
