@@ -177,7 +177,7 @@ namespace GalExcleTools
                 Children =
                 {
                     capture,
-                    CardShell.CreateTitle(project.Name, null, 14)
+                    CreateCenteredCardTitle(project.Name)
                 }
             };
 
@@ -216,9 +216,11 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 「新建项目」卡：和项目卡同尺寸的 CardShell 壳，居中一个加号 + 一句说明。
-        /// 不复用素材库那个 <see cref="CreateAddCard"/>，因为那是旧的 260×318 GridViewItem 样式，
-        /// 和新的 Button 卡混在同一张网格里尺寸对不上。
+        /// 「新建项目」卡：和项目卡同尺寸的 CardShell 壳，居中一个大加号 + 「新建项目」。
+        ///
+        /// 【用户 2026-11-30】原先把「新建项目」放在副标题样式里（12 号），
+        /// 既太小又靠左；现在换成 16 号居中，加号也用 FontIcon 放到 36 号。
+        /// <see cref="SymbolIcon"/> 没有字号可调，只能用 FontIcon 才能把加号放大。
         /// </summary>
         private Button CreateProjectAddCard(double cardWidth)
         {
@@ -227,16 +229,25 @@ namespace GalExcleTools
 
             var content = new StackPanel
             {
-                Spacing = 6,
+                Spacing = 8,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 Children =
                 {
-                    new SymbolIcon(Symbol.Add)
+                    new FontIcon
                     {
+                        // Segoe 图标字体的「加号」。
+                        Glyph = "\uE710",
+                        FontSize = 36,
                         HorizontalAlignment = HorizontalAlignment.Center
                     },
-                    CardShell.CreateSubtitle("新建项目")
+                    new TextBlock
+                    {
+                        Text = "新建项目",
+                        FontSize = 16,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        TextAlignment = TextAlignment.Center
+                    }
                 }
             };
 
@@ -246,6 +257,10 @@ namespace GalExcleTools
                 new Thickness(8),
                 string.Empty,
                 content);
+            // CardButtonStyle 默认左对齐，加号卡要正中 —— 单独覆盖这一张。
+            card.HorizontalContentAlignment = HorizontalAlignment.Center;
+            card.VerticalContentAlignment = VerticalAlignment.Center;
+
             ToolTipService.SetToolTip(card, "创建项目文件夹");
             card.Click += (_, _) =>
             {
@@ -255,6 +270,20 @@ namespace GalExcleTools
             };
 
             return card;
+        }
+
+        /// <summary>
+        /// 卡片标题（居中版）。
+        ///
+        /// <see cref="CardShell.CreateTitle"/> 只管字号/省略，不设对齐；
+        /// 项目卡是「封面 + 名字」的竖排结构，名字居左会显得偏。
+        /// </summary>
+        private static TextBlock CreateCenteredCardTitle(string text)
+        {
+            var title = CardShell.CreateTitle(text, null, 14);
+            title.TextAlignment = TextAlignment.Center;
+            title.HorizontalAlignment = HorizontalAlignment.Stretch;
+            return title;
         }
 
         private void LoadAssetLibraries()

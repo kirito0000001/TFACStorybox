@@ -45,7 +45,8 @@ else {
         }
     }
 
-    if ($body -notmatch 'CardShell\.CreateTitle\(project\.Name') {
+    if ($body -notmatch 'CreateCenteredCardTitle\(project\.Name\)' -and
+        $body -notmatch 'CardShell\.CreateTitle\(project\.Name') {
         Add-Issue 'The project card caption must be the project name.'
     }
 }
@@ -71,6 +72,41 @@ if ($workbench -notmatch 'CreateProjectAddCard') {
 # 6) 窗口宽度变化要重排。
 if ($workbench -notmatch 'ProjectsScrollViewer_SizeChanged') {
     Add-Issue 'Project cards must reflow when the window width changes.'
+}
+
+# --- 2026-11-30 第二轮：排版 ---
+$xamlPage = Read-Source 'MainWindow.xaml'
+
+# 7) 页名是「项目选取」，不再是「项目工作台」。
+if ($xamlPage -notmatch 'Text="项目选取"') {
+    Add-Issue 'The workbench page title must read 「项目选取」.'
+}
+if ($xamlPage -match 'Text="项目工作台"') {
+    Add-Issue 'The old 「项目工作台」 title must be gone.'
+}
+
+# 8) 页头那句说明与右上角新建按钮都删掉（网格里已有「新建项目」卡）。
+if ($xamlPage -match '项目会关联一个素材库，故事填表时从该素材库读取索引。') {
+    Add-Issue 'The page-header description line must stay deleted.'
+}
+if ($xamlPage -match 'ShowCreateProjectPageButton_Click') {
+    Add-Issue 'The page-header "+" button must stay deleted (the grid already has a 新建项目 card).'
+}
+
+# 9) 项目名居中。
+if ($workbench -notmatch 'CreateCenteredCardTitle') {
+    Add-Issue 'The project name under the cover must be centered.'
+}
+if ($workbench -notmatch 'TextAlignment = TextAlignment\.Center') {
+    Add-Issue 'The card title must actually set TextAlignment.Center.'
+}
+
+# 10) 「新建项目」要够大且居中。
+if ($workbench -notmatch 'Glyph = "\\uE710"') {
+    Add-Issue 'The add card should use a FontIcon glyph so the plus can be sized up (SymbolIcon has no font size).'
+}
+if ($workbench -notmatch 'HorizontalContentAlignment = HorizontalAlignment\.Center') {
+    Add-Issue 'The add card content must be centered (CardButtonStyle defaults to left).'
 }
 
 if ($issues.Count -gt 0) {

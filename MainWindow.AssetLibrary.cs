@@ -42,11 +42,8 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
-        private void ShowCreateProjectPageButton_Click(object sender, RoutedEventArgs e)
-        {
-            ShowCreateProjectPage();
-            AppendLog(LogKind.User, "打开创建项目页面。");
-        }
+        // ShowCreateProjectPageButton_Click 已删（2026-11-30）：
+        // 页头右上角那个「+」去掉了，新建项目统一走网格里那张「新建项目」卡。
 
         private void ShowCreateAssetLibraryPageButton_Click(object sender, RoutedEventArgs e)
         {

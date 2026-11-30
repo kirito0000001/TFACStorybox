@@ -134,26 +134,15 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <Grid ColumnSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Spacing="6">
-                            <TextBlock Text="项目工作台" Style="{StaticResource PageTitleStyle}" />
-                            <TextBlock Text="项目会关联一个素材库，故事填表时从该素材库读取索引。" Style="{StaticResource SubtleTextStyle}" />
-                        </StackPanel>
-                        <Button
-                            Grid.Column="1"
-                            Width="40"
-                            Height="40"
-                            Padding="0"
-                            VerticalAlignment="Center"
-                            Click="ShowCreateProjectPageButton_Click"
-                            ToolTipService.ToolTip="创建项目">
-                            <SymbolIcon Symbol="Add" />
-                        </Button>
-                    </Grid>
+                    <!--
+                        页头（用户 2026-11-30）：
+                          · 页名从「项目工作台」改成「项目选取」；
+                          · 删掉那句「项目会关联一个素材库…」的说明；
+                          · 删掉右上角的新建按钮 —— 网格里已有一张「新建项目」卡，
+                            两个入口重复，而且页头那行还白占着高度。
+                        行高是 Auto，删完自动收起来，不用动 RowDefinitions。
+                    -->
+                    <TextBlock Text="项目选取" Style="{StaticResource PageTitleStyle}" />
 
                     <InfoBar
                         x:Name="UnrealSyncWorkbenchTipInfoBar"
