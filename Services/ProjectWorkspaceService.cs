@@ -116,7 +116,8 @@ internal sealed class ProjectWorkspaceService
         return ReadProjectInfo(project.Path);
     }
 
-    /// <summary>改项目介绍 / 制作人员 / 平台（长文本）。空串按"清空"处理。</summary>    public ProjectInfo UpdateProjectTexts(ProjectInfo project, string? intro, string? credits, string? platform)
+    /// <summary>改项目介绍 / 制作人员 / 平台（长文本）。空串按"清空"处理。</summary>
+    public ProjectInfo UpdateProjectTexts(ProjectInfo project, string? intro, string? credits, string? platform)
     {
         WriteProjectMeta(project.Path, meta =>
         {
