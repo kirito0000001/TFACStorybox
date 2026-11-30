@@ -81,7 +81,8 @@
                 </NavigationViewItem>
                 <NavigationViewItem x:Name="StoryNavItem" Content="剧情" Tag="Story">
                     <NavigationViewItem.Icon>
-                        <SymbolIcon Symbol="ReadingList" />
+                        <!-- Symbol 枚举里没有 ReadingList（WMC0055），用 Read 表达「剧情阅读/编辑」。 -->
+                        <SymbolIcon Symbol="Read" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem x:Name="VoiceNavItem" Content="语音" Tag="Voice">

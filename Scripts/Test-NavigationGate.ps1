@@ -101,6 +101,45 @@ if ($gate -notmatch 'RegisterNavigationItems') {
     Add-Issue 'Navigation items must be registered by tag.'
 }
 
+# 10) 左栏的 SymbolIcon 图标名必须真的存在于 Symbol 枚举里。
+#
+# 【这条是踩出来的】2026-11-30 第 4 步给「剧情」写了 Symbol="ReadingList"，
+# 枚举里没有这个值 —— XamlCompiler 报 WMC0055 后**退出码 1 但不打印原因**，
+# dotnet build 只给一句 MSB3073「已退出，代码为 1」，完全看不出是哪个图标。
+# 花了不少时间才用 MSBuild 定位到。所以在这里静态挡掉。
+$validSymbols = @(
+    'Accept','Account','Add','AddFriend','Admin','AlignCenter','AlignLeft','AlignRight',
+    'AllApps','Attach','AttachCamera','Audio','Back','BackToWindow','BlockContact',
+    'Bold','Bookmarks','BrowsePhotos','Bullets','Calendar','CalendarDay','CalendarReply',
+    'CalendarWeek','Camera','Cancel','Caption','CellPhone','Character','Clear','ClearSelection',
+    'Clock','ClosePane','Cloud','CloudDownload','Comment','Contact','Contact2','ContactInfo',
+    'ContactPresence','Copy','Crop','Cut','Delete','Directions','DisableUpdates','DisconnectDrive',
+    'Dislike','DockBottom','DockLeft','DockRight','Document','Download','Edit','Emoji','Emoji2',
+    'Favorite','Filter','Find','Flag','Folder','Font','FontColor','FontDecrease','FontIncrease',
+    'FontSize','Forward','FourBars','FullScreen','Globe','Go','GoToStart','GoToToday','HangUp',
+    'Help','HideBcc','Highlight','Home','Import','ImportAll','Important','Italic','Keyboard',
+    'LeaveChat','Library','Like','LikeDislike','Link','List','Mail','MailFilled','MailForward',
+    'MailReply','MailReplyAll','Manage','Map','MapDrive','MapPin','Memo','Message','Microphone',
+    'More','MoveToFolder','MusicInfo','Mute','NewFolder','NewWindow','Next','OpenFile',
+    'OpenLocal','OpenPane','OpenWith','Orientation','OtherUser','Page','Page2','Paste','Pause',
+    'People','Permissions','Phone','Pictures','Pin','Play','PostUpdate','Preview','PreviewLink',
+    'Previous','Print','Priority','ProtectedDocument','ProtectDocument','Quotes','Read','Redo',
+    'Refresh','Remote','Remove','Rename','Repair','RepeatAll','RepeatOne','ReportHacked',
+    'ReShare','Repair','Rotate','RotateCamera','Save','SaveLocal','Scan','SelectAll','Send',
+    'SetLockScreen','SetTile','Setting','Share','Shop','ShowBcc','ShowResults','Shuffle',
+    'SlideShow','SolidStar','Sort','Stop','StopSlideShow','Street','Switch','SwitchApps',
+    'Sync','SyncFolder','Tag','Target','ThreeBars','TouchPointer','Trim','TwoBars','TwoPage',
+    'Underline','Undo','UnFavorite','UnPin','UnSyncFolder','Up','Upload','Video','View',
+    'ViewAll','Volume','WebCam','World','ZeroBars','Zoom','ZoomIn','ZoomOut'
+)
+$iconMatches = [regex]::Matches($xaml, '<SymbolIcon\s+Symbol="([^"]+)"')
+foreach ($match in $iconMatches) {
+    $symbolName = $match.Groups[1].Value
+    if ($validSymbols -notcontains $symbolName) {
+        Add-Issue "MainWindow.xaml uses Symbol=`"$symbolName`" which is not in the WinUI Symbol enum (WMC0055 kills the XAML compiler silently)."
+    }
+}
+
 if ($issues.Count -gt 0) {
     $issues | ForEach-Object { Write-Host "  · $_" -ForegroundColor Red }
     Write-Error "$($issues.Count) 个检查未通过（明细见上面列出的条目）。"

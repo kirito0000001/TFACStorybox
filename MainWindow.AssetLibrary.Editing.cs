@@ -568,11 +568,6 @@ namespace GalExcleTools
             return DeleteCharacterLayerAsync(CharacterLayerKind.Adorn, adornPath);
         }
 
-        private Task<bool> DeleteCharacterAdornAsync(string adornPath)
-        {
-            return DeleteCharacterLayerAsync(CharacterLayerKind.Adorn, adornPath);
-        }
-
         private async Task<bool> ReplaceCharacterLayerAsync(CharacterLayerKind layerKind, string layerPath)
         {
             if (_currentCharacter is null || !File.Exists(layerPath))

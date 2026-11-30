@@ -64,6 +64,44 @@ should guide edits but should not be treated as user-facing product copy.
 - The source-health script must pass before reporting a XAML task complete. It checks strict UTF-8, XML well-formedness, likely mojibake in XAML/C# and Release build.
 - If the script flags mojibake in a touched area, restore from the last clean source and reapply the minimal patch.
 
+### MSB3073 / WMC0055: the XAML compiler fails silently (2026-11-30)
+
+**Symptom**: `dotnet build` reports only
+
+```text
+...Microsoft.UI.Xaml.Markup.Compiler.interop.targets(594,9): error MSB3073:
+命令"...XamlCompiler.exe" ... 已退出，代码为 1。
+```
+
+No file, no line, no reason. `output.json` may even show Pass1 completing
+successfully (that file can be a leftover from a previous run).
+
+**Cause in this case**: `MainWindow.xaml` used `<SymbolIcon Symbol="ReadingList" />`
+but `ReadingList` is **not** a member of the WinUI `Symbol` enum.
+The real diagnostic is `XamlCompiler error WMC0055`, which the .NET CLI path
+swallows.
+
+**How to see the real error**: build with full MSBuild, not `dotnet build`.
+This machine has no VS 2022; the installed one is **VS 18 Insiders**, and
+`vswhere -latest` does not match it, so search for the exe directly:
+
+```powershell
+& "C:\Program Files\Microsoft Visual Studio\18\Insiders\MSBuild\Current\Bin\MSBuild.exe" `
+    GalExcleTools.csproj /p:Configuration=Debug /p:Platform=x64 /v:m /nologo
+```
+
+That prints the actual `XamlCompiler error WMCxxxx` with file and line.
+
+**Rules that follow from this**:
+
+- Do not trust `dotnet build` for XAML changes. If it says MSB3073, rerun with
+  the MSBuild path above before changing any XAML.
+- Every `Symbol` value must exist in the WinUI enum. `Scripts/Test-NavigationGate.ps1`
+  now validates all `<SymbolIcon Symbol="..." />` against a whitelist and fails
+  with the offending name, so this class of error is caught statically.
+- Symptom "compiles before my change, fails after" is not proof when the baseline
+  itself is broken; verify against a clean checkout before bisecting.
+
 ## Packaging Rule
 
 - Use `Scripts/Package-App.ps1` for release packaging.

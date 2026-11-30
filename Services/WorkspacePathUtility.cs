@@ -412,13 +412,36 @@ internal static class WorkspacePathUtility
     /// <summary>可丢弃派生数据的根：<c>&lt;项目&gt;/Derived</c>。</summary>
     public static string GetProjectDerivedFolderPath(ProjectInfo project)
     {
-        return Path.Combine(project.Path, DerivedFolderName);
+        return GetProjectDerivedFolderPath(project.Path);
+    }
+
+    /// <summary>
+    /// 按**项目根路径**取 Derived 目录。
+    ///
+    /// 给「手上只有一串路径、没有 ProjectInfo」的场合用
+    /// （例如 AssetLibraryInfo 只带着 ProjectPath 字符串）。
+    /// </summary>
+    public static string GetProjectDerivedFolderPath(string projectPath)
+    {
+        return Path.Combine(projectPath, DerivedFolderName);
     }
 
     /// <summary><c>&lt;项目&gt;/Derived/Originals</c> —— 加工前的单份副本。</summary>
     public static string GetProjectDerivedOriginalsFolderPath(ProjectInfo project)
     {
-        return Path.Combine(GetProjectDerivedFolderPath(project), DerivedOriginalsFolderName);
+        return GetProjectDerivedOriginalsFolderPath(project.Path);
+    }
+
+    /// <summary>按项目根路径取 <c>Derived/Originals</c>，见上面那个重载的说明。</summary>
+    public static string GetProjectDerivedOriginalsFolderPath(string projectPath)
+    {
+        return Path.Combine(GetProjectDerivedFolderPath(projectPath), DerivedOriginalsFolderName);
+    }
+
+    /// <summary>按项目根路径取素材索引 <c>&lt;项目&gt;/Tools/asset-index.json</c>。</summary>
+    public static string GetProjectAssetIndexPath(string projectPath)
+    {
+        return Path.Combine(projectPath, ToolsFolderName, "asset-index.json");
     }
 
     /// <summary><c>&lt;项目&gt;/Derived/Snapshots</c> —— 时间戳快照。</summary>
