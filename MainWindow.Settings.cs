@@ -434,10 +434,30 @@ namespace GalExcleTools
                 return;
             }
 
+            if (module?.Key == ToolboxModuleKey.UnrealSync)
+            {
+                if (!CanEnterModule(ToolboxModuleKey.UnrealSync))
+                {
+                    RestoreShellSelectionToCurrent();
+                    return;
+                }
+
+                await PrepareWorkbenchSessionForModuleChangeAsync();
+                if (navigationRequestId != _shellNavigationRequestId)
+                {
+                    return;
+                }
+                ShowUnrealSyncPage();
+                return;
+            }
+
+            // 「素材」= 原来的素材库入口（合并成项目自包含之后不再是独立实体，
+            // 只是项目里的一批素材目录）。
             if (module?.Key == ToolboxModuleKey.AssetLibrary)
             {
-                if (_isChangingShellSelectionInternally)
+                if (!CanEnterModule(ToolboxModuleKey.AssetLibrary))
                 {
+                    RestoreShellSelectionToCurrent();
                     return;
                 }
 
@@ -456,14 +476,66 @@ namespace GalExcleTools
                 return;
             }
 
-            if (module?.Key == ToolboxModuleKey.UnrealSync)
+            // 「剧情」先落在章节卡列表，再由用户点章节进编辑器（第 6 步）。
+            // 在章节卡页做好之前，暂时沿用原来的「打开当前章节」行为，
+            // 保证这一提交本身是可用的。
+            if (module?.Key == ToolboxModuleKey.StoryEditor)
             {
+                if (!CanEnterModule(ToolboxModuleKey.StoryEditor))
+                {
+                    RestoreShellSelectionToCurrent();
+                    return;
+                }
+
                 await PrepareWorkbenchSessionForModuleChangeAsync();
                 if (navigationRequestId != _shellNavigationRequestId)
                 {
                     return;
                 }
-                ShowUnrealSyncPage();
+                OpenStoryEntryPoint();
+                return;
+            }
+
+            // 「语音」「本地化」共用 ProjectTextToolPage，只是 mode 不同。
+            if (module?.Key == ToolboxModuleKey.Voice)
+            {
+                if (!CanEnterModule(ToolboxModuleKey.Voice))
+                {
+                    RestoreShellSelectionToCurrent();
+                    return;
+                }
+
+                await PrepareWorkbenchSessionForModuleChangeAsync();
+                if (navigationRequestId != _shellNavigationRequestId)
+                {
+                    return;
+                }
+                OpenProjectTextToolFromNavigation(ProjectTextToolMode.Voice);
+                return;
+            }
+
+            if (module?.Key == ToolboxModuleKey.Localization)
+            {
+                if (!CanEnterModule(ToolboxModuleKey.Localization))
+                {
+                    RestoreShellSelectionToCurrent();
+                    return;
+                }
+
+                await PrepareWorkbenchSessionForModuleChangeAsync();
+                if (navigationRequestId != _shellNavigationRequestId)
+                {
+                    return;
+                }
+                OpenProjectTextToolFromNavigation(ProjectTextToolMode.Localization);
+                return;
+            }
+
+            // 「工具箱」本轮是占位：先给一句说明，不做假的可用按钮。
+            if (module?.Key == ToolboxModuleKey.Toolbox)
+            {
+                AppendLog(LogKind.Info, "工具箱还没有内容：立绘规整、图集暂时仍从素材页进入。");
+                RestoreShellSelectionToCurrent();
                 return;
             }
 

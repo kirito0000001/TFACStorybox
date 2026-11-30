@@ -58,16 +58,45 @@
                 <x:Double x:Key="NavigationViewItemOnLeftMinHeight">64</x:Double>
             </NavigationView.Resources>
             <NavigationView.MenuItems>
-                <NavigationViewItem x:Name="WorkbenchNavItem" Content="项目工作台" IsSelected="True" Tag="Workbench">
+                <!--
+                    左栏按「制作职能」分组（用户 2026-11-30 定，参考 CrossingVoidZDTool）。
+                    顺序 = 实际制作顺序：选项目 → 备素材 → 写剧情 → 配音 → 翻译 → 同步。
+                    「工具箱」与「整体设置」在 Footer，永远沉底。
+
+                    ⚠️ 没选项目时，除「项目概览」外的项一律禁用（不是点了再弹回来）——
+                    见 MainWindow.Navigation.cs 的 UpdateNavigationAvailability。
+                -->
+                <NavigationViewItem x:Name="WorkbenchNavItem" Content="项目概览" IsSelected="True" Tag="Workbench">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Library" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem x:Name="AssetLibraryNavItem" Content="素材库" Tag="AssetLibrary">
+
+                <NavigationViewItemHeader Content="制作" />
+
+                <NavigationViewItem x:Name="AssetLibraryNavItem" Content="素材" Tag="Assets">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Pictures" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem x:Name="StoryNavItem" Content="剧情" Tag="Story">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="ReadingList" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="VoiceNavItem" Content="语音" Tag="Voice">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="Microphone" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem x:Name="LocalizationNavItem" Content="本地化" Tag="Localization">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="Globe" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+
+                <NavigationViewItemHeader Content="整合" />
+
                 <NavigationViewItem x:Name="UnrealSyncNavItem" Content="虚幻同步台" Tag="UnrealSync">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Sync" />
@@ -75,6 +104,15 @@
                 </NavigationViewItem>
             </NavigationView.MenuItems>
             <NavigationView.FooterMenuItems>
+                <!--
+                    「工具箱」按用户口径先留占位：立绘规整、图集暂时仍从素材页进，
+                    等工具多了再往里收。留项而不是藏起来，是为了让位置先定下来。
+                -->
+                <NavigationViewItem x:Name="ToolboxNavItem" Content="工具箱" Tag="Toolbox">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="Repair" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItem x:Name="GlobalSettingsNavItem" Content="整体设置" Tag="Settings">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Setting" />

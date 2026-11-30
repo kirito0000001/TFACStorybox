@@ -605,6 +605,10 @@ namespace GalExcleTools
                 _projectWorkspaceService.ReadChapterInfo,
                 _storyDocumentRepository);
             DisableListItemEntranceTransitions();
+            // 左栏门禁：登记各项 + 初始状态（启动时还没有选中项目，
+            // 所以素材/剧情/语音/本地化/同步一律先禁用）。
+            RegisterNavigationItems();
+            UpdateNavigationAvailability();
             Activated += MainWindow_Activated;
             ApplyCustomTitleBar();
             ApplyWindowIcon();

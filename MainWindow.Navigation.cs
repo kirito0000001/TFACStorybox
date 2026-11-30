@@ -69,6 +69,11 @@ namespace GalExcleTools
             _workbenchReturnPage = WorkbenchReturnPage.Root;
             ResetCreateProjectForm();
             _currentAssetLibrary = null;
+            // 回到项目列表 = 此刻没有"正在做的项目"：左栏后半段重新锁上
+            // （用户 2026-11-30：没选项目根本进不去）。
+            // ⚠️ **不动 _currentProject 字段**：原代码在列表页刻意留着它，
+            // 换成清空会影响"继续上次编辑"那类逻辑。门禁只看标志。
+            SetNavigationHasProject(false);
             WorkbenchPage.Visibility = Visibility.Visible;
             ProjectDetailPage.Visibility = Visibility.Collapsed;
             StoryEditorPage.Visibility = Visibility.Collapsed;

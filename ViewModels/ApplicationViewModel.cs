@@ -36,13 +36,50 @@ internal sealed class ApplicationViewModel : ObservableObject
 
     public UpdateViewModel Update { get; }
 
+    /// <summary>
+    /// 左栏清单 —— 顺序就是**制作顺序**（用户 2026-11-30 定）：
+    /// 选项目 → 备素材 → 写剧情 → 配音 → 翻译 → 同步。
+    ///
+    /// Group / RequiresProject 决定界面怎么摆、什么时候禁用；
+    /// 加一项时在这里加一行，左栏与门禁会自动跟上。
+    /// </summary>
     public IReadOnlyList<ToolboxModuleDefinition> Modules { get; } =
     [
-        new(ToolboxModuleKey.Workbench, "Workbench", "项目工作台", ToolboxModuleCategory.Project, "项目、章节、文本与备份入口"),
-        new(ToolboxModuleKey.AssetLibrary, "AssetLibrary", "素材库", ToolboxModuleCategory.Asset, "背景、音频、角色与函数素材管理"),
-        new(ToolboxModuleKey.StoryEditor, "StoryEditor", "剧情编辑器", ToolboxModuleCategory.Story, "章节 CSV 和剧情播放预览"),
-        new(ToolboxModuleKey.UnrealSync, "UnrealSync", "虚幻同步台", ToolboxModuleCategory.Integration, "工具箱数据与 Unreal 资源同步"),
+        new(ToolboxModuleKey.Workbench, "Workbench", "项目概览", ToolboxModuleCategory.Project, "项目列表、项目介绍与整体统计")
+        {
+            Group = ToolboxModuleGroup.Overview,
+            RequiresProject = false
+        },
+        new(ToolboxModuleKey.AssetLibrary, "Assets", "素材", ToolboxModuleCategory.Asset, "背景、音频、视频、角色立绘与函数素材")
+        {
+            Group = ToolboxModuleGroup.Production
+        },
+        new(ToolboxModuleKey.StoryEditor, "Story", "剧情", ToolboxModuleCategory.Story, "章节正文与剧情编辑")
+        {
+            Group = ToolboxModuleGroup.Production
+        },
+        new(ToolboxModuleKey.Voice, "Voice", "语音", ToolboxModuleCategory.Story, "按章节维护配音映射")
+        {
+            Group = ToolboxModuleGroup.Production
+        },
+        new(ToolboxModuleKey.Localization, "Localization", "本地化", ToolboxModuleCategory.Story, "按章节维护目标语言文本")
+        {
+            Group = ToolboxModuleGroup.Production
+        },
+        new(ToolboxModuleKey.UnrealSync, "UnrealSync", "虚幻同步台", ToolboxModuleCategory.Integration, "工具箱数据与 Unreal 资源同步")
+        {
+            Group = ToolboxModuleGroup.Integration
+        },
+        new(ToolboxModuleKey.Toolbox, "Toolbox", "工具箱", ToolboxModuleCategory.Settings, "立绘规整、图集等加工工具（当前占位）")
+        {
+            Group = ToolboxModuleGroup.Footer,
+            RequiresProject = false
+        },
         new(ToolboxModuleKey.Settings, "Settings", "整体设置", ToolboxModuleCategory.Settings, "全局路径、辅助显示与工具箱偏好")
+        {
+            Group = ToolboxModuleGroup.Footer,
+            RequiresProject = false
+        }
     ];
 
     public ToolboxModuleKey SelectedModule
