@@ -25,12 +25,13 @@ internal static class CardShell
     /// <summary>
     /// 扁卡（分类卡 / 动作卡）的尺寸。
     ///
-    /// 2026-11-30：280 → 220 → **270**。
-    /// 220 太小（一行 5 张填不满、右边空一片，用户「有点奇怪」）；
-    /// 之后试过按可用宽度动态算，用户不要那套（「不做这种计算，单纯拉宽」）。
-    /// 所以就是一个写死的宽度：270 + 12 间距 = 282，一行 5 个 = 1410。
+    /// 2026-11-30 用户按观感手调：280 → 220 → 270 → **240**。
+    /// 用户明确不要「按可用宽度动态算」那套，所以这里就是一个写死的数。
+    ///
+    /// 【一行放几个由它决定】你那台（125% 缩放的 1920 窗口）：
+    /// 240 和 270 都是一行 4 个；想一行 5 个要把这个值压到 ≤ 222。
     /// </summary>
-    public static readonly double FlatCardWidth = 270;
+    public static readonly double FlatCardWidth = 240;
     public const double FlatCardHeight = 76;
     public const double ImageCardWidth = 190;
     public const double ImageCardHeight = 220;
