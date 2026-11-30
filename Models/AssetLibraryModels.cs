@@ -10,7 +10,45 @@ internal sealed record AssetLibraryInfo(
     string Path,
     string? ThumbnailPath,
     bool IsPortraitPreviewEnabled,
-    DateTime LastEditedAt);
+    DateTime LastEditedAt)
+{
+    /// <summary>
+    /// 这个素材库**归属的项目**路径（项目自包含改造）。
+    ///
+    /// 【为什么放在这里，而不是另开一个参数到处传】
+    /// 全项目有 100 多处用 <c>GetBackgroundFolderPath(assetLibrary)</c> 这类 getter
+    /// 拼素材路径。要切换到新结构 <c>&lt;项目&gt;/Assets/&lt;分类&gt;</c>，
+    /// 逐个调用点改是 100 多处改动；把「我属于哪个项目」挂在这个对象上，
+    /// 让 getter 自己决定走新结构还是老结构，**调用点一个都不用动**。
+    ///
+    /// 为空 = 老结构（独立素材库目录），此时 getter 行为与改造前完全一致。
+    /// 由 <see cref="Services.ProjectWorkspaceService"/> 在解析项目关联库时填上。
+    /// </summary>
+    public string? ProjectPath { get; init; }
+
+    /// <summary>
+    /// 是否已经迁到项目自包含结构（<c>&lt;项目&gt;/Assets</c>）。
+    /// 只看 <see cref="ProjectPath"/> 够了 —— 有归属项目就走新结构。
+    /// </summary>
+    public bool IsProjectScoped => !string.IsNullOrWhiteSpace(ProjectPath);
+
+    /// <summary>
+    /// 派生数据（响度缓存、原始版等）的落点依据。
+    ///
+    /// 【为什么要它】这些目录一直落在「素材库<em>上一级</em>的 Tools 下」
+    /// （<c>Path.Combine(library.Path, "..", "Tools", ...)</c>），
+    /// 同一个工作区根下第二个库会串在一起 —— 老问题，一直没修。
+    /// 迁到项目自包含之后它们该进 <c>&lt;项目&gt;/Derived</c>。
+    ///
+    /// 这里给出一个**统一的根**，让各处不要再自己拼 <c>".."</c>：
+    ///   · 已迁移 → <c>&lt;项目&gt;/Derived</c>
+    ///   · 未迁移 → <c>&lt;素材库&gt;/../Tools</c>（保持旧行为，一个字符都不变）
+    /// </summary>
+    public string DerivedDataRoot =>
+        IsProjectScoped
+            ? System.IO.Path.Combine(ProjectPath!, "Derived")
+            : System.IO.Path.GetFullPath(System.IO.Path.Combine(Path, "..", "Tools"));
+}
 
 /// <summary>
 /// 一个"图集"条目 —— 背景图和道具图片**共用**这个类型。

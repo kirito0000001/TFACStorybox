@@ -1163,7 +1163,10 @@ public sealed partial class MainWindow
             return null;
         }
 
-        var root = Path.GetFullPath(Path.Combine(_currentAssetLibrary.Path, "..", "Tools", "VideoOriginals"));
+        // 原始版：未迁移 = 素材库/../Tools/VideoOriginals，已迁移 = 项目/Derived/Originals/Video。
+        var root = _currentAssetLibrary.IsProjectScoped
+            ? Path.Combine(_currentAssetLibrary.DerivedDataRoot, "Originals", "Video")
+            : Path.Combine(_currentAssetLibrary.DerivedDataRoot, "VideoOriginals");
         return Path.Combine(root, Path.GetFileName(videoPath));
     }
 
@@ -1208,7 +1211,11 @@ public sealed partial class MainWindow
             return null;
         }
 
-        var root = Path.GetFullPath(Path.Combine(_currentAssetLibrary.Path, "..", "Tools", "VideoAudioOriginals"));
+        // 音轨原始版：未迁移 = 素材库/../Tools/VideoAudioOriginals，
+        // 已迁移 = 项目/Derived/Originals/VideoAudio。
+        var root = _currentAssetLibrary.IsProjectScoped
+            ? Path.Combine(_currentAssetLibrary.DerivedDataRoot, "Originals", "VideoAudio")
+            : Path.Combine(_currentAssetLibrary.DerivedDataRoot, "VideoAudioOriginals");
         return Path.Combine(root, Path.GetFileName(audioPath));
     }
 

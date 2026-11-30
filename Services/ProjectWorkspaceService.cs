@@ -92,12 +92,48 @@ internal sealed class ProjectWorkspaceService
             meta.LastEditedAt == default ? Directory.GetLastWriteTime(assetLibraryPath) : meta.LastEditedAt);
     }
 
+    /// <summary>
+    /// 找项目关联的素材库，并**给它打上归属项目**。
+    ///
+    /// 【为什么在这里打标】项目自包含改造（第 3 步）之后，素材实际住在
+    /// <c>&lt;项目&gt;/Assets/&lt;分类&gt;</c>，而素材库那套 getter 还是以
+    /// <see cref="AssetLibraryInfo"/> 为入口。把项目路径挂在对象上，
+    /// 让 getter 自己决定走新结构还是老结构 —— 调用点一个都不用改。
+    ///
+    /// 这里**同时支持两种布局**：
+    ///   · 已迁移：项目里已经有 <c>Assets/</c>，直接用项目路径；
+    ///   · 未迁移：项目里没有 <c>Assets/</c>，返回的库不带项目路径，
+    ///     getter 自动回退到老的「素材库目录」行为。
+    ///
+    /// 这一步不搬任何文件（施工计划第 3 步），迁移留给第 8 步。
+    /// </summary>
     public AssetLibraryInfo? ResolveProjectAssetLibrary(string projectRootPath, ProjectInfo project)
     {
-        return GetAssetLibraries(projectRootPath)
+        var library = GetAssetLibraries(projectRootPath)
             .FirstOrDefault(library =>
                 string.Equals(library.FolderName, project.AssetLibraryFolderName, StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(library.Name, project.AssetLibraryName, StringComparison.OrdinalIgnoreCase));
+
+        return library is null ? null : AttachProjectScope(library, project);
+    }
+
+    /// <summary>
+    /// 给素材库打上归属项目 —— **只在项目已经迁到新结构时才打**。
+    ///
+    /// 判据是「项目里有没有 <c>Assets/</c>」：这个目录只由迁移动作创建（第 8 步），
+    /// 所以它存在 = 已迁移。这样第 3 步上线后，老工作区行为完全不变。
+    /// </summary>
+    public static AssetLibraryInfo AttachProjectScope(AssetLibraryInfo library, ProjectInfo project)
+    {
+        if (library.IsProjectScoped)
+        {
+            return library;
+        }
+
+        var assetsFolderPath = WorkspacePathUtility.GetProjectAssetsFolderPath(project);
+        return Directory.Exists(assetsFolderPath)
+            ? library with { ProjectPath = project.Path }
+            : library;
     }
 
     public ChapterInfo ReadChapterInfo(string chapterPath)

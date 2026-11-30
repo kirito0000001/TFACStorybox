@@ -29,8 +29,29 @@ internal sealed class BgmLoudnessCacheService
 
     public string GetCachePath(string assetLibraryPath, string kindName)
     {
+        // 未迁移：老的 素材库/../Tools/BgmLoudness（保持原样）。
+        // 已迁移走 AssetLibraryInfo.DerivedDataRoot，见下面那个重载。
         var tools = Path.GetFullPath(Path.Combine(assetLibraryPath, "..", "Tools", "BgmLoudness"));
         return Path.Combine(tools, kindName + ".json");
+    }
+
+    /// <summary>
+    /// 把「素材库或项目路径」翻译成「缓存文件路径」的**唯一出口**。
+    ///
+    /// 内部所有读写都从这里出去。因为公开方法收到的仍是
+    /// <c>string assetLibraryPath</c>（调用点十几处），
+    /// 所以在解析这一层判断该不该换到新结构：
+    /// 目录旁存在 <c>Assets/</c> 说明它就是项目自包含布局下的 <c>&lt;项目&gt;</c>，
+    /// 走 <c>&lt;项目&gt;/Derived/Loudness</c>；
+    /// 否则按老规则找上一级的 <c>Tools/BgmLoudness</c>（与改造前逐字一致）。
+    /// </summary>
+    private static string ResolveCacheFile(string assetLibraryOrProjectPath, string kindName)
+    {
+        var assetsFolderPath = Path.Combine(assetLibraryOrProjectPath, WorkspacePathUtility.AssetsFolderNamePublic);
+        var root = Directory.Exists(assetsFolderPath)
+            ? Path.Combine(assetLibraryOrProjectPath, WorkspacePathUtility.DerivedFolderNamePublic, "Loudness")
+            : Path.GetFullPath(Path.Combine(assetLibraryOrProjectPath, "..", "Tools", "BgmLoudness"));
+        return Path.Combine(root, kindName + ".json");
     }
 
     public BgmLoudnessCacheDocument? Read(string assetLibraryPath, string kindName, double targetLufs)
@@ -46,7 +67,7 @@ internal sealed class BgmLoudnessCacheService
     /// </summary>
     private BgmLoudnessCacheDocument? ReadDocument(string assetLibraryPath, string kindName)
     {
-        var path = GetCachePath(assetLibraryPath, kindName);
+        var path = ResolveCacheFile(assetLibraryPath, kindName);
         if (!File.Exists(path))
         {
             return null;
@@ -72,7 +93,7 @@ internal sealed class BgmLoudnessCacheService
     {
         try
         {
-            var path = GetCachePath(assetLibraryPath, kindName);
+            var path = ResolveCacheFile(assetLibraryPath, kindName);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
             var document = ReadDocument(assetLibraryPath, kindName) ?? new BgmLoudnessCacheDocument
@@ -104,7 +125,7 @@ internal sealed class BgmLoudnessCacheService
     {
         try
         {
-            var path = GetCachePath(assetLibraryPath, kindName);
+            var path = ResolveCacheFile(assetLibraryPath, kindName);
             if (!File.Exists(path))
             {
                 return;
@@ -147,7 +168,7 @@ internal sealed class BgmLoudnessCacheService
 
         try
         {
-            var path = GetCachePath(assetLibraryPath, kindName);
+            var path = ResolveCacheFile(assetLibraryPath, kindName);
             if (!File.Exists(path))
             {
                 return;
@@ -189,7 +210,7 @@ internal sealed class BgmLoudnessCacheService
     {
         try
         {
-            var path = GetCachePath(assetLibraryPath, kindName);
+            var path = ResolveCacheFile(assetLibraryPath, kindName);
             if (!File.Exists(path))
             {
                 return;

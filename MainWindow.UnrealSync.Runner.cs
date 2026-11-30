@@ -268,7 +268,7 @@ namespace GalExcleTools
 
             var characters = GetCharactersForAssetLibrary(context.AssetLibrary);
             var allStoryTables = BuildStoryTableSyncEntries(context);
-            var assetIndexTableCacheFolder = Path.Combine(context.Project.Path, ToolsFolderName, UnrealAssetIndexTablesFolderName);
+            var assetIndexTableCacheFolder = WorkspacePathUtility.GetProjectDerivedUnrealIndexTablesFolderPath(context.Project);
 
             return _unrealSyncService.BuildChangePlan(
                 context,

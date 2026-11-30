@@ -66,6 +66,17 @@ internal static class WorkspacePathUtility
     private const string DerivedFolderName = "Derived";
 
     /// <summary>
+    /// 上面两个目录名的公开形态。
+    ///
+    /// 给「手上只有一串路径、没有 ProjectInfo」的场合用（比如响度缓存服务按路径定位）。
+    /// 公开而不是让各处再写一遍字面量 —— 改名时就这一处要改。
+    /// </summary>
+    public const string AssetsFolderNamePublic = AssetsFolderName;
+
+    /// <summary>见 <see cref="AssetsFolderNamePublic"/>。</summary>
+    public const string DerivedFolderNamePublic = DerivedFolderName;
+
+    /// <summary>
     /// 源文件分类的目录名。
     ///
     /// 【它不是普通素材分类】它是「各种程序出来的文件 + 只有的原件」，
@@ -143,12 +154,22 @@ internal static class WorkspacePathUtility
     /// <summary>
     /// 立绘图层的「初始版」备份根目录。
     ///
-    /// 放在素材库自己的 Tools 下，不跟着角色目录走 —— 角色目录里放备份会被同步/枚举当成素材。
-    /// 刻意不用 BGM 那种 <c>素材库/../Tools</c>：同一个根目录下第二个素材库会串备份。
+    /// 【新结构】<c>&lt;项目&gt;/Derived/Originals/Portrait</c>。
+    /// 老结构仍然是 <c>&lt;素材库&gt;/Tools/PortraitOriginals</c>（保持原样）。
+    ///
+    /// 不管哪种，它都**不在角色目录里**：角色目录里放备份会被同步/枚举当成素材。
     /// </summary>
     public static string GetCharacterLayerOriginalsRootPath(AssetLibraryInfo assetLibrary)
     {
-        return Path.Combine(assetLibrary.Path, ToolsFolderName, PortraitOriginalsFolderName);
+        return assetLibrary.IsProjectScoped
+            ? Path.Combine(GetProjectDerivedOriginalsFolderPath(assetLibrary.ProjectPath!), "Portrait")
+            : Path.Combine(assetLibrary.Path, ToolsFolderName, PortraitOriginalsFolderName);
+    }
+
+    /// <summary>按项目直接取立绘原始版根（迁移动作与 Diff 用）。</summary>
+    public static string GetProjectPortraitOriginalsRootPath(ProjectInfo project)
+    {
+        return Path.Combine(GetProjectDerivedOriginalsFolderPath(project), "Portrait");
     }
 
     public static string GetCharacterLayerOriginalsFolderPath(
@@ -174,34 +195,52 @@ internal static class WorkspacePathUtility
             Path.GetFileName(layerPath));
     }
 
+    // ==================== 素材分类目录：新结构优先，老结构回退 ====================
+    //
+    // 【这一步（施工计划第 3 步）的口径】
+    // 所有「某分类的目录」都从这里出去。判据只有一个：
+    //   · AssetLibraryInfo.ProjectPath 有值  → 项目自包含结构 <项目>/Assets/<分类>
+    //   · 为空                              → 老结构 <素材库>/<分类>
+    //
+    // 这样 100 多个调用点一个都不用改，而新老数据都能正确读。
+    // 第 9 步删兼容层时，只要让 ProjectPath 永远有值、再把老分支删掉即可。
+
+    /// <summary>解析一个素材分类的实际目录（新结构优先，老结构回退）。</summary>
+    private static string ResolveAssetCategoryFolder(AssetLibraryInfo assetLibrary, string categoryFolderName)
+    {
+        return assetLibrary.IsProjectScoped
+            ? Path.Combine(assetLibrary.ProjectPath!, AssetsFolderName, categoryFolderName)
+            : Path.Combine(assetLibrary.Path, categoryFolderName);
+    }
+
     public static string GetBackgroundFolderPath(AssetLibraryInfo assetLibrary)
     {
-        return Path.Combine(assetLibrary.Path, BackgroundFolderName);
+        return ResolveAssetCategoryFolder(assetLibrary, BackgroundFolderName);
     }
 
     public static string GetPropImageFolderPath(AssetLibraryInfo assetLibrary)
     {
-        return Path.Combine(assetLibrary.Path, PropImageFolderName);
+        return ResolveAssetCategoryFolder(assetLibrary, PropImageFolderName);
     }
 
     public static string GetMusicFolderPath(AssetLibraryInfo assetLibrary)
     {
-        return Path.Combine(assetLibrary.Path, MusicFolderName);
+        return ResolveAssetCategoryFolder(assetLibrary, MusicFolderName);
     }
 
     public static string GetAmbientSoundFolderPath(AssetLibraryInfo assetLibrary)
     {
-        return Path.Combine(assetLibrary.Path, AmbientSoundFolderName);
+        return ResolveAssetCategoryFolder(assetLibrary, AmbientSoundFolderName);
     }
 
     public static string GetSoundEffectFolderPath(AssetLibraryInfo assetLibrary)
     {
-        return Path.Combine(assetLibrary.Path, SoundEffectFolderName);
+        return ResolveAssetCategoryFolder(assetLibrary, SoundEffectFolderName);
     }
 
     public static string GetFunctionFolderPath(AssetLibraryInfo assetLibrary)
     {
-        return Path.Combine(assetLibrary.Path, FunctionFolderName);
+        return ResolveAssetCategoryFolder(assetLibrary, FunctionFolderName);
     }
 
     public static string GetFunctionIndexPath(AssetLibraryInfo assetLibrary)
@@ -210,22 +249,37 @@ internal static class WorkspacePathUtility
     }
 
     /// <summary>
-    /// 素材库的扁平标签元数据。放在 Tools 下：不会被素材枚举当成素材，
-    /// 又跟着素材库目录走，导出/备份时自然带上。
+    /// 素材的扁平标签元数据（备注 + 标签）。
+    ///
+    /// 新结构下它是**项目级**的 <c>&lt;项目&gt;/Tools/asset-index.json</c>
+    /// （原来放在素材库的 Tools 下，合并后素材库不再是独立实体）；
+    /// 老结构仍然读素材库自己的 <c>Tools/asset-metadata.json</c>。
     /// </summary>
     public static string GetAssetMetadataPath(AssetLibraryInfo assetLibrary)
     {
-        return Path.Combine(assetLibrary.Path, ToolsFolderName, AssetMetadataFileName);
+        return assetLibrary.IsProjectScoped
+            ? GetProjectAssetIndexPath(assetLibrary.ProjectPath!)
+            : Path.Combine(assetLibrary.Path, ToolsFolderName, AssetMetadataFileName);
     }
 
     public static string GetCharacterFilterFolderPath(AssetLibraryInfo assetLibrary)
     {
-        return Path.Combine(assetLibrary.Path, CharacterFilterFolderName);
+        return ResolveAssetCategoryFolder(assetLibrary, CharacterFilterFolderName);
     }
 
     public static string GetCharacterFilterIndexPath(AssetLibraryInfo assetLibrary)
     {
         return Path.Combine(GetCharacterFilterFolderPath(assetLibrary), CharacterFilterIndexFileName);
+    }
+
+    public static string GetCharacterFolderPath(AssetLibraryInfo assetLibrary)
+    {
+        return ResolveAssetCategoryFolder(assetLibrary, CharacterFolderName);
+    }
+
+    public static string GetVideoFolderPath(AssetLibraryInfo assetLibrary)
+    {
+        return ResolveAssetCategoryFolder(assetLibrary, VideoFolderName);
     }
 
     public static string GetAudioFolderPath(AssetLibraryInfo assetLibrary, AudioAssetKind kind)
@@ -239,25 +293,19 @@ internal static class WorkspacePathUtility
         };
     }
 
-    public static string GetCharacterFolderPath(AssetLibraryInfo assetLibrary)
-    {
-        return Path.Combine(assetLibrary.Path, CharacterFolderName);
-    }
-
-    public static string GetVideoFolderPath(AssetLibraryInfo assetLibrary)
-    {
-        return Path.Combine(assetLibrary.Path, VideoFolderName);
-    }
-
     /// <summary>
-    /// 语音页 DB 列的缓存目录：<c>{项目}/Tools/VoiceLoudness</c>。
+    /// 语音页 DB 列的缓存目录。
     ///
     /// 一章一个 json（按章节代号命名）。它是**可丢弃的派生数据** —— 删掉只会让下次进页面
     /// 重新量一遍，不影响任何项目内容；所以不放进 Voice/ 里，免得被当成素材同步出去。
+    ///
+    /// 【新结构】<c>&lt;项目&gt;/Derived/Loudness/Voice</c>；老结构 <c>{项目}/Tools/VoiceLoudness</c>。
     /// </summary>
     public static string GetProjectVoiceLoudnessFolderPath(ProjectInfo project)
     {
-        return Path.Combine(project.Path, ToolsFolderName, VoiceLoudnessFolderName);
+        return Directory.Exists(GetProjectDerivedFolderPath(project))
+            ? Path.Combine(GetProjectDerivedLoudnessFolderPath(project), "Voice")
+            : Path.Combine(project.Path, ToolsFolderName, VoiceLoudnessFolderName);
     }
 
     /// <summary>某一章的响度缓存文件路径。</summary>
@@ -269,20 +317,38 @@ internal static class WorkspacePathUtility
     }
 
     /// <summary>
-    /// 语音「原始版」的存放目录：<c>{项目}/Tools/VoiceOriginals/{章节}</c>。
+    /// 语音「原始版」的存放目录。
     ///
-    /// 为什么放 Tools 而不是 Voice 里：<b>它绝对不能参与同步</b>。
-    /// Voice 目录的枚举是 AllDirectories（见 <c>GetCurrentChapterVoiceFiles</c>），
-    /// 放进去会被当成一条语音一起检查、一起规整、一起同步进 Unreal —— 那就成灾难了。
-    /// Tools 是工具箱私有区，同步清单不认。
+    /// 【新结构】<c>&lt;项目&gt;/Derived/Originals/Voice/{章节}</c>
+    /// （设计 §4.5 表 #1：Originals 是单份、永不覆盖的，属于可丢弃派生区）。
+    /// 老结构仍是 <c>&lt;项目&gt;/Tools/VoiceOriginals/{章节}</c>。
+    ///
+    /// 为什么要问「迁没迁」：这一步（第 3 步）不搬数据，
+    /// 老工作区里原始版还在 Tools 下，路径必须照旧能找到 —— 否则
+    /// 「还原最初版」会集体失效，而且是静默的（文件不在就当没有原始版）。
     /// </summary>
     public static string GetProjectVoiceOriginalsFolderPath(ProjectInfo project, string chapterCode)
+    {
+        var root = Directory.Exists(GetProjectDerivedFolderPath(project))
+            ? Path.Combine(GetProjectDerivedOriginalsFolderPath(project), "Voice")
+            : Path.Combine(project.Path, ToolsFolderName, VoiceOriginalsFolderName);
+        return Path.Combine(root, TextUtility.SanitizeCharacterFolderName(chapterCode));
+    }
+
+    /// <summary>旧的语音原始版目录（迁移动作要按它找，兼容期之后删）。</summary>
+    public static string GetLegacyProjectVoiceOriginalsFolderPath(ProjectInfo project, string chapterCode)
     {
         return Path.Combine(
             project.Path,
             ToolsFolderName,
             VoiceOriginalsFolderName,
             TextUtility.SanitizeCharacterFolderName(chapterCode));
+    }
+
+    /// <summary>旧的语音响度缓存目录（迁移动作要按它找，兼容期之后删）。</summary>
+    public static string GetLegacyProjectVoiceLoudnessFolderPath(ProjectInfo project)
+    {
+        return Path.Combine(project.Path, ToolsFolderName, VoiceLoudnessFolderName);
     }
 
     /// <summary>

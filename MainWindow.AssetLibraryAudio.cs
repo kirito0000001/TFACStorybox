@@ -1305,8 +1305,13 @@ namespace GalExcleTools
             }
 
             var kindName = AudioAssetService.GetDisplayName(kind);
-            var root = Path.GetFullPath(
-                Path.Combine(_currentAssetLibrary.Path, "..", "Tools", "BgmOriginals", kindName));
+            // 原始版落在派生数据根下：
+            //   · 未迁移 → 素材库/../Tools/BgmOriginals/{类别}
+            //   · 已迁移 → 项目/Derived/Originals/{类别}
+            // 不要再各处拼 ".."，见 AssetLibraryInfo.DerivedDataRoot 与下面的子路径。
+            var root = _currentAssetLibrary.IsProjectScoped
+                ? Path.Combine(_currentAssetLibrary.DerivedDataRoot, "Originals", kindName)
+                : Path.Combine(_currentAssetLibrary.DerivedDataRoot, "BgmOriginals", kindName);
             return Path.Combine(root, Path.GetFileName(path));
         }
 
