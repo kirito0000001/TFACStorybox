@@ -36,6 +36,23 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
+    /// 忘掉「上次打开的项目」。
+    ///
+    /// 【什么时候用】项目被删掉之后：不清的话，下次启动会去恢复一个已经不存在的路径
+    /// （虽然有 Exists 判断兜底，但留一条死路径没有意义）。
+    /// </summary>
+    private void ForgetLastOpenedProject()
+    {
+        if (string.IsNullOrWhiteSpace(_appSettings.LastProjectPath))
+        {
+            return;
+        }
+
+        _appSettings.LastProjectPath = null;
+        SaveAppSettings();
+    }
+
+    /// <summary>
     /// 启动时恢复上次的项目。
     ///
     /// 【静默失败】路径不存在（项目被删、工作区换了）就当没这回事，

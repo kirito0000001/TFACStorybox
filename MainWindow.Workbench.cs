@@ -909,6 +909,36 @@ namespace GalExcleTools
             await ImportProjectFromUiAsync();
         }
 
+        /// <summary>
+        /// 删除当前项目（详情页「操作」里的危险行）。
+        ///
+        /// 【删完必须退回列表】详情页指向的文件夹已经被删了，留在这一页没有意义：
+        /// 大小统计、更换头图、导出全都会对着一个不存在的路径干活。
+        /// </summary>
+        private async void ProjectDetailDeleteRow_Click(object sender, RoutedEventArgs e)
+        {
+            if (_currentProject is null)
+            {
+                return;
+            }
+
+            var project = _currentProject;
+            PlayNegativeSound();
+
+            // 确认 + 删除 + 刷新列表，都走项目卡右键「删除」那条既有实现。
+            await DeleteProjectAsync(project);
+
+            // 删成功了才退（用户取消的话文件夹还在）。
+            if (Directory.Exists(project.Path))
+            {
+                return;
+            }
+
+            _currentProject = null;
+            ForgetLastOpenedProject();
+            CloseProjectOverviewOverlay();
+        }
+
         private async Task ExportProjectFromUiAsync(ProjectInfo project)
         {
             try

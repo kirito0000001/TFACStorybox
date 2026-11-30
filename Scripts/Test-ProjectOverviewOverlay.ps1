@@ -178,6 +178,25 @@ if ($xaml -notmatch 'x:Name="ProjectDetailExportRow"') {
     Add-Issue 'The 操作 card must offer "导出项目".'
 }
 
+# --- 危险操作行（2026-11-30 用户：删除项目要有红色染色）---
+if ($xaml -notmatch 'x:Name="ProjectDetailDeleteRow"') {
+    Add-Issue 'The 操作 card must offer "删除项目".'
+}
+if ($xaml -notmatch 'x:Name="ProjectDetailDeleteRow"[\s\S]{0,400}?IsDestructive="True"') {
+    Add-Issue 'The delete row must be marked IsDestructive so it renders in the critical colour.'
+}
+if ($workbench -notmatch 'ProjectDetailDeleteRow_Click') {
+    Add-Issue 'The delete row needs a click handler.'
+}
+# 删完必须退回列表，否则详情页会对着一个已经不存在的文件夹干活。
+$deleteIndex = $workbench.IndexOf('private async void ProjectDetailDeleteRow_Click')
+if ($deleteIndex -ge 0) {
+    $deleteBody = $workbench.Substring($deleteIndex, [Math]::Min(1500, $workbench.Length - $deleteIndex))
+    if ($deleteBody -notmatch 'CloseProjectOverviewOverlay\(\)') {
+        Add-Issue 'Deleting the current project must return to the project list (the folder is gone).'
+    }
+}
+
 # --- 导出：必须走勾选树，并且记住上次的勾选（用户 2026-11-30） ---
 $packageService = Read-Source 'Services\PackageSelectionService.cs'
 if ($packageService -notmatch 'ReadCheckedKeys' -or $packageService -notmatch 'WriteCheckedKeys') {

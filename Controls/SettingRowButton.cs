@@ -133,6 +133,11 @@ public sealed class SettingRowButton : Button
     /// <summary>内容格：多文本模式切换时改它的行列定义（见 <see cref="ApplyMultilineLayout"/>）。</summary>
     private Grid? _contentGrid;
 
+    /// <summary>染红之前的标签/值前景色，用于还原（危险行取消时）。</summary>
+    private Brush? _labelForegroundBeforeDanger;
+
+    private Brush? _valueForegroundBeforeDanger;
+
     public SettingRowButton()
     {
         // 整行铺满 + 与列表卡片一致的圆角描边。**不设 Background**：
@@ -193,6 +198,28 @@ public sealed class SettingRowButton : Button
     {
         get => (bool)GetValue(IsReadOnlyProperty);
         set => SetValue(IsReadOnlyProperty, value);
+    }
+
+    /// <summary>
+    /// **危险操作行**：整行文字染红。用于「删除项目」这类不可撤销的动作。
+    ///
+    /// 和 <see cref="ValueForeground"/> 的区别：那个只染**值**、给"判定值"用
+    /// （绿=达标 / 黄=警告 / 红=超限）；这一行整行都是危险动作，所以连 Label 一起染，
+    /// 让人在扫一眼的时候就避开它。
+    ///
+    /// 颜色取主题里的 <c>SystemFillColorCriticalBrush</c>，不写死 RGB。
+    /// </summary>
+    public static readonly DependencyProperty IsDestructiveProperty = DependencyProperty.Register(
+        nameof(IsDestructive),
+        typeof(bool),
+        typeof(SettingRowButton),
+        new PropertyMetadata(false, OnIsDestructiveChanged));
+
+    /// <summary>见 <see cref="IsDestructiveProperty"/>。</summary>
+    public bool IsDestructive
+    {
+        get => (bool)GetValue(IsDestructiveProperty);
+        set => SetValue(IsDestructiveProperty, value);
     }
 
     /// <summary>
@@ -311,6 +338,53 @@ public sealed class SettingRowButton : Button
         {
             button.ApplyMultilineLayout();
         }
+    }
+
+    /// <summary>
+    /// 危险行染红 / 还原。
+    ///
+    /// 取的是主题里的 <c>SystemFillColorCriticalBrush</c>；
+    /// 万一资源缺失（控件被拿到别的项目里用），就保持原样 —— 不写死红色。
+    /// </summary>
+    private static void OnIsDestructiveChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is not SettingRowButton button)
+        {
+            return;
+        }
+
+        if (button.IsDestructive)
+        {
+            var danger = TryGetThemeBrush("SystemFillColorCriticalBrush");
+            if (danger is null)
+            {
+                return;
+            }
+
+            button._labelForegroundBeforeDanger = button._labelText.Foreground;
+            button._valueForegroundBeforeDanger = button._valueText.Foreground;
+            button._labelText.Foreground = danger;
+            button._valueText.Foreground = danger;
+            return;
+        }
+
+        button._labelText.Foreground = button._labelForegroundBeforeDanger;
+        button._valueText.Foreground = button._valueForegroundBeforeDanger;
+        button._labelForegroundBeforeDanger = null;
+        button._valueForegroundBeforeDanger = null;
+    }
+
+    /// <summary>按 key 取主题画刷；取不到返回 null。</summary>
+    private static Brush? TryGetThemeBrush(string key)
+    {
+        if (Application.Current?.Resources is { } resources &&
+            resources.TryGetValue(key, out var value) &&
+            value is Brush brush)
+        {
+            return brush;
+        }
+
+        return null;
     }
 
     private void ApplyMultilineLayout()

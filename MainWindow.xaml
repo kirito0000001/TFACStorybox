@@ -318,6 +318,16 @@
                                             Value="选择包…"
                                             Click="ProjectDetailImportRow_Click"
                                             ToolTipService.ToolTip="识别包 → 勾选内容 → 替换或合并。同名项目就地导入，不新建。" />
+                                            <!--
+                                                危险操作行单独染红（IsDestructive）：整行走系统危险色，扫一眼就能避开。
+                                            -->
+                                            <controls:SettingRowButton
+                                                x:Name="ProjectDetailDeleteRow"
+                                                Label="删除项目"
+                                                Value="删除整个项目文件夹"
+                                                IsDestructive="True"
+                                                Click="ProjectDetailDeleteRow_Click"
+                                                ToolTipService.ToolTip="删除这个项目所在的整个文件夹，不可撤销。" />
                                     </StackPanel>
                                 </Border>
 
