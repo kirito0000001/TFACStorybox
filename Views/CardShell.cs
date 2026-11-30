@@ -23,14 +23,14 @@ namespace GalExcleTools.Views;
 internal static class CardShell
 {
     /// <summary>
-    /// 扁卡的默认宽度。**优先用 <see cref="ComputeFlatCardWidth"/> 按可用宽度算**，
-    /// 这个常量只在拿不到宽度时兜底。
+    /// 扁卡（分类卡 / 动作卡）的尺寸。
     ///
-    /// 2026-11-30：先是从 280 收到 220（为了让一行放下 5 个），
-    /// 结果在更宽的窗口里 5 张填不满、右边留一大片空白 —— 用户「有点奇怪」。
-    /// 写死宽度治不了这个：不同分辨率/缩放/窗口宽度下可用宽度差很多。
+    /// 2026-11-30：280 → 220 → **270**。
+    /// 220 太小（一行 5 张填不满、右边空一片，用户「有点奇怪」）；
+    /// 之后试过按可用宽度动态算，用户不要那套（「不做这种计算，单纯拉宽」）。
+    /// 所以就是一个写死的宽度：270 + 12 间距 = 282，一行 5 个 = 1410。
     /// </summary>
-    public const double FlatCardWidth = 220;
+    public static readonly double FlatCardWidth = 270;
     public const double FlatCardHeight = 76;
     public const double ImageCardWidth = 190;
     public const double ImageCardHeight = 220;
@@ -55,38 +55,6 @@ internal static class CardShell
     public static Button CreateFlatCard(object? tag = null, UIElement? content = null)
     {
         return CreateCardShell(FlatCardWidth, FlatCardHeight, new Thickness(FlatCardPaddingX, 0, FlatCardPaddingX, 0), tag, content);
-    }
-
-    /// <summary>指定宽度的扁卡（分类卡按可用宽度算出来的宽度用它）。</summary>
-    public static Button CreateFlatCard(object? tag, UIElement? content, double width)
-    {
-        var safeWidth = double.IsNaN(width) || width <= 0 ? FlatCardWidth : width;
-        return CreateCardShell(safeWidth, FlatCardHeight, new Thickness(FlatCardPaddingX, 0, FlatCardPaddingX, 0), tag, content);
-    }
-
-    /// <summary>
-    /// 按可用宽度算「一行正好 N 个」的扁卡宽度。
-    ///
-    /// 【为什么不写死】用户 2026-11-30：先是嫌卡片太大要一行 5 个，
-    /// 写死 220 之后在宽窗口里 5 张又填不满、右边留一大片空白 ——「有点奇怪」。
-    /// 可用宽度随分辨率/缩放/窗口宽度变，只有按它算才既「5 个」又「铺满」。
-    /// </summary>
-    /// <param name="availableWidth">卡片区的可用宽度（已经扣掉滚动条之前的值）。</param>
-    /// <param name="columns">目标列数。</param>
-    /// <param name="minWidth">下限，窗口很窄时别把卡压成一条。</param>
-    public static double ComputeFlatCardWidth(double availableWidth, int columns = 5, double minWidth = 180)
-    {
-        if (double.IsNaN(availableWidth) || availableWidth <= 0)
-        {
-            return FlatCardWidth;
-        }
-
-        // 每张卡自带 CardGap 的右边距，换行是按「卡宽 + 边距」算的。
-        // 再留一点余量：取整误差 + 滚动条占位，不扣的话"刚好整除"会把第 N+1 张挤到下一行。
-        const double wrapSlack = 24;
-        var usable = availableWidth - wrapSlack;
-        var width = Math.Floor(usable / Math.Max(1, columns)) - CardGap;
-        return Math.Max(minWidth, width);
     }
 
     /// <summary>190×220 带缩略图卡。</summary>
