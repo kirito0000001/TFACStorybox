@@ -8,6 +8,7 @@ using GalExcleTools.Services;
 using GalExcleTools.Views;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using static GalExcleTools.Services.FileSystemUtility;
 using static GalExcleTools.Services.WorkspacePathUtility;
 
