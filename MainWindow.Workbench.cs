@@ -82,6 +82,11 @@ namespace GalExcleTools
         /// <summary>项目名那一行的高度（含与封面之间的间距）。</summary>
         private const double ProjectCardCaptionHeight = 30;
 
+        /// <summary>
+        /// 勾选树导出服务。**懒建**：只有真的点导出才 new，平时不占资源。
+        /// </summary>
+        private PackageSelectionService? _currentProjectPackageService;
+
         /// <summary>上次排布用的卡宽，用来判断窗口尺寸变化是否需要重排。</summary>
         private double _projectCardWidthForLayout;
 
@@ -545,6 +550,127 @@ namespace GalExcleTools
                     ex,
                     "备份项目失败。");
             }
+        }
+
+        /// <summary>
+        /// 导出项目（勾选树版）。
+        ///
+        /// 【流程】统计体积 → 弹勾选树 → 选保存位置 → 按勾选打 zip → 记住这次的勾选。
+        /// 用户 2026-11-30：「导出之前我们已经设计过了」—— 勾选项清单就是
+        /// <see cref="PackageSelectionCatalog"/>，和导入共用同一份。
+        /// </summary>
+        private async Task ExportProjectWithSelectionAsync(ProjectInfo project)
+        {
+            if (_currentProjectPackageService is null)
+            {
+                _currentProjectPackageService = new PackageSelectionService();
+            }
+
+            var service = _currentProjectPackageService;
+
+            // 体积统计要扫盘，先给个提示；项目小的时侯几乎瞬间。
+            ShowFloatingTip(InfoBarSeverity.Informational, "正在统计体积", "统计完会弹出勾选项。");
+            IReadOnlyList<PackageSelectionSize> sizes;
+            try
+            {
+                sizes = await service.MeasureAsync(project.Path);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                ShowFloatingTip(InfoBarSeverity.Error, "统计体积失败", "详情已写入 Log。", error, "导出项目：统计体积失败");
+                return;
+            }
+
+            // 上次勾过就用上次的，否则用清单里的默认勾选。
+            var remembered = service.ReadCheckedKeys(project);
+            var initialKeys = remembered ?? PackageSelectionCatalog.DefaultExportKeys;
+            var result = new PackageSelectionResult();
+            var content = PackageSelectionView.Build(sizes, initialKeys, result);
+
+            var confirmed = await Controls.ToolboxDialog.ShowAsync(
+                RootGrid.XamlRoot,
+                $"导出项目：{project.Name}",
+                content,
+                "选择保存位置…",
+                "取消");
+            if (!confirmed)
+            {
+                return;
+            }
+
+            var checkedKeys = result.GetCheckedKeys();
+            if (checkedKeys.Count == 0)
+            {
+                ShowFloatingTip(InfoBarSeverity.Warning, "没有勾选内容", "至少勾一项才能导出。");
+                return;
+            }
+
+            var picker = new FileSavePicker
+            {
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                SuggestedFileName = $"{SanitizeBackupFileName(project.Name)}_{DateTime.Now:yyyyMMdd_HHmmss}"
+            };
+            picker.FileTypeChoices.Add("TFACStorybox 项目包", [".zip"]);
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+
+            var exportFile = await picker.PickSaveFileAsync();
+            if (exportFile is null || string.IsNullOrWhiteSpace(exportFile.Path))
+            {
+                return;
+            }
+
+            // 清单口径和既有导入一致：导入侧靠它判断"这是什么包"。
+            var manifest = new WorkspacePackageManifest
+            {
+                PackageType = WorkspacePackageManifest.ProjectPackageTypeValue,
+                PackageId = Guid.NewGuid().ToString("N"),
+                ExportedAt = DateTimeOffset.Now,
+                ToolVersion = AppVersionService.GetDisplayVersion(),
+                Name = project.Name,
+                Code = project.Code,
+                FolderName = project.FolderName,
+                ChapterCount = _projectWorkspaceService.GetChapters(project).Count
+            };
+
+            ShowGlobalProgress("正在导出项目", project.Name);
+            try
+            {
+                var progress = new Progress<PackageSelectionProgress>(update =>
+                    UpdateGlobalProgress(update.Message, update.Percent, update.Detail));
+                await service.CreatePackageAsync(
+                    project.Path,
+                    checkedKeys,
+                    exportFile.Path,
+                    manifest,
+                    progress,
+                    GetGlobalProgressCancellationToken());
+
+                CompleteGlobalProgress("项目已导出", Path.GetFileName(exportFile.Path));
+                await HideGlobalProgressAfterDelayAsync(900);
+
+                // 记住这次的勾选（持久记录：同一个项目下次默认还是这套）。
+                service.WriteCheckedKeys(project, checkedKeys);
+                AppendLog(
+                    LogKind.User,
+                    $"导出项目：{Path.GetFileName(exportFile.Path)}（勾选 {checkedKeys.Count} 项）");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                CompleteGlobalProgress("导出失败", error.Message);
+                ShowFloatingTip(InfoBarSeverity.Error, "导出项目失败", "详情已写入 Log。", error, "导出项目失败");
+            }
+        }
+
+        /// <summary>导出项目（勾选树版）。</summary>
+        private async void ProjectDetailExportRow_Click(object sender, RoutedEventArgs e)
+        {
+            if (_currentProject is null)
+            {
+                return;
+            }
+
+            PlaySelectionSound();
+            await ExportProjectWithSelectionAsync(_currentProject);
         }
 
         private async Task ExportProjectFromUiAsync(ProjectInfo project)

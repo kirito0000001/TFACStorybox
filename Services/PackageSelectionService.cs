@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -21,6 +24,77 @@ namespace GalExcleTools.Services;
 /// 而不是每项扫一次（那是 N 倍 IO）。
 /// </summary>
 internal sealed class PackageSelectionService
+{
+    /// <summary>清单序列化选项：和既有导出保持一致（缩进、中文不转义）。</summary>
+    private static readonly JsonSerializerOptions ManifestJsonOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    /// <summary>
+    /// 记住的勾选状态文件。<c>{ "keys": [...] }</c>。
+    /// </summary>
+    private sealed class SelectionState
+    {
+        public List<string> Keys { get; set; } = [];
+    }
+
+    private static readonly JsonSerializerOptions SelectionJsonOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    /// <summary>
+    /// 读这个项目上次的勾选；没存过返回 null（由调用方用默认勾选）。
+    ///
+    /// 【为什么要记住】用户 2026-11-30：「可以做成持久记录」。同一个项目
+    /// 每次导出/导入想勾的东西基本一样，不记住就得每次重勾一遍。
+    /// </summary>
+    public IReadOnlyList<string>? ReadCheckedKeys(ProjectInfo project)
+    {
+        var path = WorkspacePathUtility.GetProjectPackageSelectionPath(project);
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            var state = JsonSerializer.Deserialize<SelectionState>(File.ReadAllText(path), SelectionJsonOptions);
+            return state?.Keys is { Count: > 0 } keys ? keys : null;
+        }
+        catch (Exception error) when (error is IOException or JsonException)
+        {
+            // 记不住大不了用默认勾选，不打断导出/导入。
+            ToolboxLog.Warn($"读取打包勾选状态失败：{path}", error);
+            return null;
+        }
+    }
+
+    /// <summary>把这一轮的勾选记下来，下次同项目默认用它。</summary>
+    public void WriteCheckedKeys(ProjectInfo project, IEnumerable<string> keys)
+    {
+        var path = WorkspacePathUtility.GetProjectPackageSelectionPath(project);
+        try
+        {
+            var directory = Path.GetDirectoryName(path);
+            if (!string.IsNullOrWhiteSpace(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            File.WriteAllText(
+                path,
+                JsonSerializer.Serialize(new SelectionState { Keys = keys.ToList() }, SelectionJsonOptions),
+                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ToolboxLog.Warn($"保存打包勾选状态失败：{path}", error);
+        }
+    }
 {
     /// <summary>
     /// 统计每一项的体积与文件数。
@@ -147,6 +221,7 @@ internal sealed class PackageSelectionService
         string projectPath,
         IEnumerable<string> checkedKeys,
         string exportPath,
+        WorkspacePackageManifest? manifest = null,
         IProgress<PackageSelectionProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
@@ -213,6 +288,19 @@ internal sealed class PackageSelectionService
         await Task.Run(() =>
         {
             using var archive = ZipFile.Open(exportFullPath, ZipArchiveMode.Create);
+
+            // 清单放**第一个条目**：导入侧扫一下条目表就知道这是什么包、多大、谁导的，
+            // 不用解压。字段口径与既有导出完全一致（WorkspacePackageManifest）。
+            if (manifest is not null)
+            {
+                manifest.FileCount = files.Count;
+                manifest.TotalBytes = totalBytes;
+                var entry = archive.CreateEntry(WorkspacePackageManifest.FileName, CompressionLevel.NoCompression);
+                using var stream = entry.Open();
+                using var writer = new StreamWriter(stream, Encoding.UTF8);
+                writer.Write(JsonSerializer.Serialize(manifest, ManifestJsonOptions));
+            }
+
             long completedBytes = 0;
             for (var index = 0; index < files.Count; index++)
             {

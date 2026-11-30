@@ -166,6 +166,21 @@ if ($xaml -notmatch 'x:Name="ProjectDetailChangeCoverRow"') {
 if ($xaml -notmatch 'x:Name="ProjectDetailChangeIconRow"') {
     Add-Issue 'The 操作 card must offer "更换项目 ICON".'
 }
+if ($xaml -notmatch 'x:Name="ProjectDetailExportRow"') {
+    Add-Issue 'The 操作 card must offer "导出项目".'
+}
+
+# --- 导出：必须走勾选树，并且记住上次的勾选（用户 2026-11-30） ---
+$packageService = Read-Source 'Services\PackageSelectionService.cs'
+if ($packageService -notmatch 'ReadCheckedKeys' -or $packageService -notmatch 'WriteCheckedKeys') {
+    Add-Issue 'Package selection must be remembered per project (last checked keys).'
+}
+if ($packageService -notmatch 'WorkspacePackageManifest\.FileName') {
+    Add-Issue 'The exported package must carry package-manifest.json (the import side reads it to identify the package).'
+}
+if ($workbench -notmatch 'ExportProjectWithSelectionAsync') {
+    Add-Issue 'Export must go through the selection tree (ExportProjectWithSelectionAsync).'
+}
 
 # 10) 打开详情页不许同步扫盘 / 同步读全项目文本（用户报的卡顿根因）。
 $workbench = Read-Source 'MainWindow.Workbench.cs'

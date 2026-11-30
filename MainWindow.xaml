@@ -293,6 +293,12 @@
                                                 Value="选择新图片…"
                                                 Click="ProjectDetailChangeIconRow_Click"
                                                 ToolTipService.ToolTip="列表/标题用的小方图，和头图分开存。" />
+                                            <controls:SettingRowButton
+                                                x:Name="ProjectDetailExportRow"
+                                                Label="导出项目"
+                                                Value="勾选内容…"
+                                                Click="ProjectDetailExportRow_Click"
+                                                ToolTipService.ToolTip="按分类勾选要带走的内容，打包成 zip；上次的勾选会记住。" />
                                         </StackPanel>
                                     </Border>
 
