@@ -518,7 +518,11 @@ namespace GalExcleTools
             ProjectDetailNameTextBox.Text = updatedProject.Name;
             ProjectDetailCodeTextBox.Text = updatedProject.Code;
             ProjectDetailTabTitleText.Text = $"{updatedProject.Name} / {updatedProject.Code}";
-            ProjectDetailInfoText.Text = CreateProjectDetailInfoText(updatedProject);
+            // 详情页改成 SettingRowButton 的信息栏后，改名要顺手把这两行一起刷新，
+            // 否则改完名字右栏还显示旧值。
+            ProjectDetailCodeRow.Value = updatedProject.Code;
+            ProjectDetailNameRow.Value = updatedProject.Name;
+            ProjectDetailCoverTitleText.Text = updatedProject.Name;
             LoadChapters(updatedProject);
             if (chapterPrefixChanged)
             {

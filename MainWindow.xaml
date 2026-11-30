@@ -239,44 +239,96 @@
                             </ScrollViewer>
                         </Grid>
 
-                        <ScrollViewer
-                            x:Name="ProjectDetailScrollViewer"
-                            Grid.Row="1"
-                            VerticalScrollBarVisibility="Auto">
-                            <StackPanel Spacing="12">
-                                <Border Style="{StaticResource PanelBorderStyle}">
-                                    <StackPanel Padding="18" Spacing="8">
-                                        <TextBlock Text="项目数据" Style="{StaticResource SectionTitleStyle}" />
-                                        <TextBlock x:Name="ProjectDetailInfoText" Style="{StaticResource SubtleTextStyle}" />
-                                    </StackPanel>
-                                </Border>
+                        <!--
+                            详情正文（用户 2026-11-30）：左边一张大版图（Steam 那种），
+                            右边是经典信息栏。**照背景图详情页那套来**，不另造视觉：
+                              · 左：PanelBorderStyle 包画布，图居中 Uniform；
+                              · 右：宽 380 的 ScrollViewer + PanelBorderStyle 面板，
+                                行一律用 controls:SettingRowButton（Label 左 / Value 右），
+                                只读就加 IsReadOnly="True"。
+                            字段顺序按用户给的：英文代号 / 中文代号 / 上次修改时间 /
+                            完成度(占位) / 当前状态(占位) / 净素材大小 / 总大小。
+                        -->
+                        <Grid Grid.Row="1" ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
 
-                                <!--
-                                    项目详情**占位**（用户 2026-11-30：详情内容后面重新设计，
-                                    先占位）。原来这里是「章节 / 文本语音 / 文本本地化」三块卡片区，
-                                    它们已经归左栏的「剧情 / 语音 / 本地化」三个分区（章节卡页）管，
-                                    留在这里就是重复的旧入口。
-                                -->
-                                <Border Style="{StaticResource PanelBorderStyle}">
-                                    <StackPanel Padding="18" Spacing="12">
-                                        <TextBlock Text="项目详情" Style="{StaticResource SectionTitleStyle}" />
+                            <!-- 左：大版图 -->
+                            <Border Style="{StaticResource PanelBorderStyle}">
+                                <Grid Background="Transparent">
+                                    <Image
+                                        x:Name="ProjectDetailCoverImage"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Stretch="Uniform" />
+                                    <Border
+                                        VerticalAlignment="Bottom"
+                                        Padding="18,12"
+                                        Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                                        Opacity="0.88">
                                         <TextBlock
-                                            Style="{StaticResource SubtleTextStyle}"
-                                            TextWrapping="Wrap"
-                                            Text="这里会做成项目的整体概览。目前是占位，内容待设计。" />
-                                        <!--
-                                            章节操作（新建/删除/修复/导入导出）的状态提示仍然写这里。
-                                            这些操作现在大多从「剧情」分区的章节卡触发，详情页不一定可见，
-                                            所以 ShowChapterStatus 会**同时**飘一条轻提示。
-                                        -->
-                                        <InfoBar
-                                            x:Name="ChapterInfoBar"
-                                            IsOpen="False"
-                                            IsClosable="True" />
-                                    </StackPanel>
-                                </Border>
-                            </StackPanel>
-                        </ScrollViewer>
+                                            x:Name="ProjectDetailCoverTitleText"
+                                            FontSize="20"
+                                            FontWeight="SemiBold"
+                                            TextTrimming="CharacterEllipsis"
+                                            TextWrapping="NoWrap" />
+                                    </Border>
+                                </Grid>
+                            </Border>
+
+                            <!-- 右：信息栏 -->
+                            <ScrollViewer
+                                x:Name="ProjectDetailScrollViewer"
+                                Grid.Column="1"
+                                Width="380"
+                                VerticalScrollBarVisibility="Auto">
+                                <StackPanel Spacing="10">
+                                    <Border Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="项目信息" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:SettingRowButton x:Name="ProjectDetailCodeRow" Label="英文代号" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="ProjectDetailNameRow" Label="中文代号" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="ProjectDetailLastEditedRow" Label="上次修改时间" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="ProjectDetailCompletionRow" Label="完成度" IsReadOnly="True" />
+                                            <controls:SettingRowButton x:Name="ProjectDetailStatusRow" Label="当前状态" IsReadOnly="True" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="大小" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:SettingRowButton x:Name="ProjectDetailAssetSizeRow" Label="净素材大小" IsReadOnly="True" Value="统计中…" />
+                                            <controls:SettingRowButton x:Name="ProjectDetailTotalSizeRow" Label="总大小" IsReadOnly="True" Value="统计中…" />
+                                            <TextBlock
+                                                Style="{StaticResource SubtleTextStyle}"
+                                                TextWrapping="Wrap"
+                                                Text="净素材只算会进游戏的那部分（素材分类 + 语音），不含源文件、派生数据与工具缓存。" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="提示" Style="{StaticResource SectionTitleStyle}" />
+                                            <TextBlock
+                                                Style="{StaticResource SubtleTextStyle}"
+                                                TextWrapping="Wrap"
+                                                Text="项目概览的完整设计（进度、统计、快捷入口）还没定，这一版先把封面和真实信息立起来。" />
+                                            <!--
+                                                章节操作（新建/删除/修复/导入导出）的状态提示仍然写这里。
+                                                这些操作现在大多从「剧情」分区的章节卡触发，详情页不一定可见，
+                                                所以 ShowChapterStatus 会**同时**飘一条轻提示。
+                                            -->
+                                            <InfoBar
+                                                x:Name="ChapterInfoBar"
+                                                IsOpen="False"
+                                                IsClosable="True" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
 
                         <Border Grid.Row="2" Style="{StaticResource PanelBorderStyle}">
                             <ScrollViewer

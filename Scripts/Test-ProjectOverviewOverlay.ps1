@@ -109,6 +109,52 @@ if ($showDetailIndex -ge 0) {
     }
 }
 
+# 9) 详情页布局：左边大版图 + 右边经典信息栏，且**复用** SettingRowButton。
+#
+# 【用户 2026-11-30】「可以参考背景图的详情页，尽量少重新创造」。
+# 背景图查看器那套是：PanelBorderStyle 画布 + 宽 380 的右栏 + SettingRowButton 行。
+if ($xaml -notmatch 'x:Name="ProjectDetailCoverImage"') {
+    Add-Issue 'The project overview needs a big cover on the left (Steam-style).'
+}
+if ($xaml -notmatch 'x:Name="ProjectDetailScrollViewer"[\s\S]{0,400}?Width="380"') {
+    Add-Issue 'The right info column must be 380 wide, same as the background-image viewer.'
+}
+foreach ($row in @(
+        'ProjectDetailCodeRow', 'ProjectDetailNameRow', 'ProjectDetailLastEditedRow',
+        'ProjectDetailCompletionRow', 'ProjectDetailStatusRow',
+        'ProjectDetailAssetSizeRow', 'ProjectDetailTotalSizeRow')) {
+    if ($xaml -notmatch "x:Name=`"$row`"") {
+        Add-Issue "Project overview is missing the info row $row (use controls:SettingRowButton)."
+    }
+}
+if ($xaml -notmatch 'controls:SettingRowButton[\s\S]{0,200}?Label="英文代号"') {
+    Add-Issue 'Info rows must reuse controls:SettingRowButton instead of hand-rolled label/value blocks.'
+}
+# 英文代号在第一个，中文代号第二（用户给的顺序）。
+$codeIdx = $xaml.IndexOf('Label="英文代号"')
+$nameIdx = $xaml.IndexOf('Label="中文代号"')
+if ($codeIdx -lt 0 -or $nameIdx -lt 0 -or $codeIdx -gt $nameIdx) {
+    Add-Issue 'Info row order must be 英文代号 then 中文代号.'
+}
+
+# 10) 打开详情页不许同步扫盘 / 同步读全项目文本（用户报的卡顿根因）。
+$workbench = Read-Source 'MainWindow.Workbench.cs'
+$showIdx = $workbench.IndexOf('private void ShowProjectDetailPage')
+if ($showIdx -ge 0) {
+    $showBody = $workbench.Substring($showIdx, [Math]::Min(6000, $workbench.Length - $showIdx))
+    foreach ($slow in @('LoadProjectTextPanels', 'CountProjectStoryCharacters', 'CountDirectoryBytes\(')) {
+        if ($showBody -match $slow) {
+            Add-Issue "ShowProjectDetailPage must not do slow work synchronously (found $slow)."
+        }
+    }
+    if ($showBody -notmatch 'StartProjectDetailSizeStats') {
+        Add-Issue 'Size stats must be kicked off asynchronously.'
+    }
+}
+if ($workbench -match 'private void LoadProjectTextPanels') {
+    Add-Issue 'LoadProjectTextPanels must stay deleted from the detail path (it read every chapter on every open).'
+}
+
 if ($issues.Count -gt 0) {
     $issues | ForEach-Object { Write-Host "  · $_" -ForegroundColor Red }
     Write-Error "$($issues.Count) 个检查未通过（明细见上面列出的条目）。"

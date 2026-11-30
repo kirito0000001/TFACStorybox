@@ -286,6 +286,164 @@ namespace GalExcleTools
             return title;
         }
 
+        // ---------------- 项目详情：大小统计 ----------------
+
+        /// <summary>
+        /// 一次大小统计的结果。
+        /// </summary>
+        /// <param name="AssetBytes">净素材：会进游戏的那部分。</param>
+        /// <param name="TotalBytes">整个项目目录。</param>
+        private sealed record ProjectSizeStats(long AssetBytes, long TotalBytes);
+
+        /// <summary>
+        /// 按项目路径缓存统计结果。
+        ///
+        /// 扫 6 G 目录要几秒，但同一个项目连着打开好几次是常态（返回列表再进来）。
+        /// 缓存只活在本次运行里：素材变了下次启动会重算 —— 不做失效判断，
+        /// 因为"什么时候变了"这件事没有便宜的答案，而重算一次也就几秒。
+        /// </summary>
+        private readonly Dictionary<string, ProjectSizeStats> _projectSizeCache =
+            new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>统计请求序号：切到别的项目后，旧请求回来不要覆盖新界面。</summary>
+        private int _projectSizeStatsRequest;
+
+        /// <summary>
+        /// 开始统计（异步）。
+        ///
+        /// 【为什么必须异步】用户 2026-11-30：「每次打开详情页都要卡很久，我猜是在做大小统计」。
+        /// 猜对了一半 —— 真正卡的是原来那句同步的 <c>LoadProjectTextPanels</c>（读全项目文本），
+        /// 但大小统计同样是扫盘，一起丢后台。
+        ///
+        /// 【每次都重算，不靠缓存跳过】用户 2026-11-30 定的口径：
+        /// 后台跑 + 弹一条轻提示，这样
+        ///   · 详情页**秒开**；
+        ///   · 数字**不会过期**（素材随时在变）；
+        ///   · 不用额外做刷新按钮。
+        /// 缓存只用来在重算期间先顶上旧值，避免每次进来都闪一下「统计中…」。
+        /// </summary>
+        private void StartProjectDetailSizeStats(ProjectInfo project)
+        {
+            // 有上次的结果就先顶上，界面立刻有数（可能略旧，马上会被后台结果覆盖）。
+            if (_projectSizeCache.TryGetValue(project.Path, out var cached))
+            {
+                ApplyProjectSizeStats(cached);
+            }
+            else
+            {
+                ProjectDetailAssetSizeRow.Value = "统计中…";
+                ProjectDetailTotalSizeRow.Value = "统计中…";
+            }
+
+            ShowFloatingTip(
+                InfoBarSeverity.Informational,
+                "正在后台刷新数据",
+                "大小统计完成后会自动更新。");
+
+            var request = ++_projectSizeStatsRequest;
+            _ = LoadProjectSizeStatsAsync(project, request);
+        }
+
+        private async Task LoadProjectSizeStatsAsync(ProjectInfo project, int request)
+        {
+            ProjectSizeStats stats;
+            try
+            {
+                stats = await Task.Run(() =>
+                {
+                    var assetBytes = MeasureProjectAssetBytes(project);
+                    var totalBytes = FileSystemUtility.CountDirectoryBytes(project.Path);
+                    return new ProjectSizeStats(assetBytes, totalBytes);
+                });
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                if (request == _projectSizeStatsRequest)
+                {
+                    ProjectDetailAssetSizeRow.Value = "统计失败";
+                    ProjectDetailTotalSizeRow.Value = "统计失败";
+                }
+
+                AppendLog(LogKind.Warning, "统计项目大小失败。", error);
+                return;
+            }
+
+            // 已经切到别的项目 / 关掉了详情：这次结果作废，别覆盖新界面。
+            if (request != _projectSizeStatsRequest)
+            {
+                return;
+            }
+
+            _projectSizeCache[project.Path] = stats;
+            ApplyProjectSizeStats(stats);
+        }
+
+        private void ApplyProjectSizeStats(ProjectSizeStats stats)
+        {
+            ProjectDetailAssetSizeRow.Value = FileSystemUtility.FormatFileSize(stats.AssetBytes);
+            ProjectDetailTotalSizeRow.Value = FileSystemUtility.FormatFileSize(stats.TotalBytes);
+        }
+
+        /// <summary>
+        /// 净素材大小 = <c>Assets/</c> 下除「源文件」以外的分类 + <c>Voice/</c>。
+        ///
+        /// 【口径】用户 2026-11-30：「不包含源文件等其他非进入项目的素材」。
+        /// 所以：
+        ///   · <c>Assets/源文件</c> 不算（PSD 等原始件不进游戏）；
+        ///   · <c>Derived/</c> 不算（可丢弃的派生数据）；
+        ///   · <c>Tools/</c> 不算（工具箱自己的账）；
+        ///   · <c>Voice/</c> 算（配音是真正进游戏的素材，只是它不在 Assets 下）。
+        /// </summary>
+        private static long MeasureProjectAssetBytes(ProjectInfo project)
+        {
+            long total = 0;
+            var assetsRoot = WorkspacePathUtility.GetProjectAssetsFolderPath(project);
+            var sourceRoot = WorkspacePathUtility.GetProjectSourceFileFolderPath(project);
+
+            if (Directory.Exists(assetsRoot))
+            {
+                foreach (var categoryFolder in Directory.EnumerateDirectories(assetsRoot))
+                {
+                    if (FileSystemUtility.PathsEqual(categoryFolder, sourceRoot))
+                    {
+                        continue;
+                    }
+
+                    total += FileSystemUtility.CountDirectoryBytes(categoryFolder);
+                }
+
+                // Assets 根下直接放的文件（正常不会有，但别漏算）。
+                foreach (var file in Directory.EnumerateFiles(assetsRoot))
+                {
+                    try
+                    {
+                        total += new FileInfo(file).Length;
+                    }
+                    catch (IOException)
+                    {
+                        // 被占用/刚好删掉：跳过，不为一个文件让整次统计失败。
+                    }
+                }
+            }
+
+            var voiceRoot = WorkspacePathUtility.GetProjectVoiceFolderPath(project);
+            if (Directory.Exists(voiceRoot))
+            {
+                total += FileSystemUtility.CountDirectoryBytes(voiceRoot);
+            }
+
+            return total;
+        }
+
+        /// <summary>
+        /// 关掉详情 / 切项目时把未完成的统计作废。
+        /// 不改这个序号的话，旧请求回来会把新项目的数字盖上去。
+        /// </summary>
+        private void CancelProjectDetailSizeStats()
+        {
+            _projectSizeStatsRequest++;
+        }
+
         private void LoadAssetLibraries()
         {
             AssetLibrariesGridView.Items.Clear();
@@ -770,13 +928,41 @@ namespace GalExcleTools
             _projectViewStateService.Invalidate();
             Directory.CreateDirectory(GetChaptersFolderPath(project));
             ProjectDetailTabTitleText.Text = $"{project.Name} / {project.Code}";
-            ProjectDetailInfoText.Text = CreateProjectDetailInfoText(project);
             ProjectDetailNameTextBox.Text = project.Name;
             ProjectDetailCodeTextBox.Text = project.Code;
-            LoadChapters(project);
-            LoadProjectTextPanels(project);
-            ProjectDetailInfoText.Text = CreateProjectDetailInfoText(project, CountProjectStoryCharacters());
 
+            // ---- 信息栏（全部走现成字段，不做任何扫描）----
+            // 用户 2026-11-30 定的顺序：英文代号 → 中文代号 → 上次修改时间 →
+            // 完成度(占位) → 当前状态(占位) → 净素材大小 / 总大小（异步）。
+            ProjectDetailCodeRow.Value = project.Code;
+            ProjectDetailNameRow.Value = project.Name;
+            ProjectDetailLastEditedRow.Value = project.LastEditedAt.ToString("yyyy-MM-dd HH:mm");
+            // 完成度与当前状态先占位：口径还没定（制作中 / demo / 完结 / 已上线），
+            // 定之前不假装有数据。
+            ProjectDetailCompletionRow.Value = "—";
+            ProjectDetailStatusRow.Value = "制作中（占位）";
+
+            // ---- 封面 ----
+            if (string.IsNullOrWhiteSpace(project.ThumbnailPath))
+            {
+                ProjectDetailCoverImage.Source = ThumbnailFactory.CreateDefaultBitmap();
+            }
+            else
+            {
+                _ = ThumbnailFactory.LoadThumbnailFromFileAsync(
+                    ProjectDetailCoverImage,
+                    project.ThumbnailPath);
+            }
+
+            ProjectDetailCoverTitleText.Text = project.Name;
+
+            // ---- 大小：后台刷新 ----
+            // ⚠️ 这里**绝不能同步扫盘**：原来打开详情就同步读全项目文本 + 统计字数，
+            // 6 G 的工程要卡好几秒（用户 2026-11-30 报的"每次打开详情页都要卡很久"）。
+            // 现在把大小整体丢后台：详情页秒开，算完自动回填，还顺带弹一条轻提示。
+            StartProjectDetailSizeStats(project);
+
+            // ---- 页面可见性 ----
             // 第一分区是「项目卡列表 + 覆盖式详情」（施工计划第 5 步，
             // 照参考项目 CharacterDesk 的形状）：详情**浮在列表上面**，
             // 关掉就回到列表 —— 不切页，所以列表的滚动位置和选中感都还在。
@@ -803,13 +989,9 @@ namespace GalExcleTools
             ProjectDetailCloseButton.Focus(FocusState.Programmatic);
         }
 
-        private static string CreateProjectDetailInfoText(ProjectInfo project, int? storyCharacterCount = null)
-        {
-            var storyText = storyCharacterCount is null
-                ? string.Empty
-                : $" | 剧情总字数：{storyCharacterCount.Value:N0}";
-            return $"项目名字：{project.Name} | 英文代号：{project.Code} | 关联素材库：{project.AssetLibraryName} | 上次打开时间：{project.LastEditedAt:yyyy-MM-dd HH:mm}{storyText}";
-        }
+        // CreateProjectDetailInfoText 已删（2026-11-30）：
+        // 详情页原来把「名字 / 代号 / 素材库 / 上次打开 / 字数」拼成一行长文本，
+        // 现在换成右栏的 SettingRowButton 逐行显示，那一行拼接法没有用处了。
 
         private void CloseProjectDetailButton_Click(object sender, RoutedEventArgs e)
         {
@@ -833,6 +1015,9 @@ namespace GalExcleTools
         private void CloseProjectOverviewOverlay()
         {
             ProjectDetailPage.Visibility = Visibility.Collapsed;
+            // 未算完的大小统计作废：关掉页面再回来会重新发起，
+            // 旧请求回来不该覆盖新界面上的数字。
+            CancelProjectDetailSizeStats();
             SetNavigationHasProject(false);
             WorkbenchPage.Visibility = Visibility.Visible;
         }
@@ -905,33 +1090,6 @@ namespace GalExcleTools
             AppendLog(LogKind.Info, "章节数据已刷新。");
         }
 
-        private void LoadProjectTextPanels(ProjectInfo project)
-        {
-            var chapters = _projectWorkspaceService.GetChapters(project)
-                .OrderBy(chapter => chapter.Code, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            _projectTextRows.Clear();
-            _projectTextRows.AddRange(_projectTextDataService.LoadTextRows(project, chapters));
-            _projectVoiceMapState = _projectTextDataService.ReadVoiceMap(project);
-            _projectLocalizationState = _projectTextDataService.ReadLocalization(project);
-            if (_selectedVoiceChapter is null || !chapters.Any(chapter => PathsEqual(chapter.Path, _selectedVoiceChapter.Path)))
-            {
-                _selectedVoiceChapter = chapters.FirstOrDefault();
-            }
-
-            if (_selectedTextToolChapter is null || !chapters.Any(chapter => PathsEqual(chapter.Path, _selectedTextToolChapter.Path)))
-            {
-                _selectedTextToolChapter = _selectedVoiceChapter;
-            }
-
-            // 语音/本地化的入口卡已经收进「剧情 / 语音 / 本地化」三个分区的章节卡页，
-            // 详情页不再铺它们（2026-11-30）。这里只保留选中章节的兜底逻辑。
-        }
-
-        private int CountProjectStoryCharacters()
-        {
-            return ProjectTextDataService.CountStoryCharacters(_projectTextRows);
-        }
 
     }
 }
