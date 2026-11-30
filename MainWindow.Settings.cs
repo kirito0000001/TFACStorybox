@@ -531,6 +531,25 @@ namespace GalExcleTools
                 return;
             }
 
+            // 「源文件」：按素材用途分类的原始件（设计 §8）。
+            // 和其它分区同一个骨架：先过门禁，再切「工作台会话」，最后进页面。
+            if (module?.Key == ToolboxModuleKey.SourceFiles)
+            {
+                if (!CanEnterModule(ToolboxModuleKey.SourceFiles))
+                {
+                    RestoreShellSelectionToCurrent();
+                    return;
+                }
+
+                await PrepareWorkbenchSessionForModuleChangeAsync();
+                if (navigationRequestId != _shellNavigationRequestId)
+                {
+                    return;
+                }
+                ShowSourceFilesPage();
+                return;
+            }
+
             // 「工具箱」本轮是占位：先给一句说明，不做假的可用按钮。
             if (module?.Key == ToolboxModuleKey.Toolbox)
             {

@@ -100,6 +100,14 @@ if ($modules -notmatch 'ToolboxModuleKey\.SourceFiles') {
     Add-Issue 'ApplicationViewModel must list the SourceFiles module.'
 }
 
+# 【这条是踩出来的】左栏点击走 ShellNavigation_SelectionChanged 里的一串 if，
+# 启动恢复走 TryShowModule —— 两处都得有分支。
+# 只接了后者时：左栏选中变蓝，内容却还是上一页，看着像"点了没反应"。
+$settings = Read-Source 'MainWindow.Settings.cs'
+if ($settings -notmatch 'ToolboxModuleKey\.SourceFiles') {
+    Add-Issue 'ShellNavigation_SelectionChanged must handle ToolboxModuleKey.SourceFiles (otherwise clicking the item changes the highlight but not the page).'
+}
+
 # --- 6. 复用素材壳：两处分流 ---
 $browser = Read-Source 'MainWindow.AssetLibrary.Browser.cs'
 $diverts = ([regex]::Matches($browser, '_browsingSourceFiles')).Count
