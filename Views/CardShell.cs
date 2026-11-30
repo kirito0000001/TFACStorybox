@@ -25,14 +25,15 @@ internal static class CardShell
     /// <summary>
     /// 扁卡（分类卡 / 动作卡）的尺寸。
     ///
-    /// 2026-11-30 用户按观感手调：280 → 220 → 270 → 240 → **245**。
+    /// 2026-11-30 用户按观感手调：280 → 220 → 270 → 240 → 245 → **280**。
     /// 用户明确不要「按可用宽度动态算」那套，所以这里就是一个写死的数。
     ///
-    /// 【一行放几个由它决定】这台机器（125% 缩放、1920 窗口）实测：
-    /// 240 是 5 个、270 是 4 个，所以 5 个的上限在 248 附近 —— 245 是
-    /// 「还保持 5 个」前提下能给的接近上限的值。再宽就会掉成 4 个。
+    /// 【试过但没用的做法，别再试】按 <c>CardsHost.ActualWidth</c> 算列宽：
+    /// 填充那一刻那个值还是 0（布局还没量出来），每次都退回兜底值，等于没改。
+    /// 真要自适应，得让卡片不给宽度、交给 GridView 的换行去排，
+    /// 或者等布局量完再重铺 —— 那是另一档改动。
     /// </summary>
-    public static readonly double FlatCardWidth = 245;
+    public static readonly double FlatCardWidth = 280;
     public const double FlatCardHeight = 76;
     public const double ImageCardWidth = 190;
     public const double ImageCardHeight = 220;
