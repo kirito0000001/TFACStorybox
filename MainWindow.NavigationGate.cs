@@ -169,13 +169,10 @@ public sealed partial class MainWindow
     /// <summary>
     /// 左栏「剧情」的入口。
     ///
-    /// 【两条路】
-    /// <list type="bullet">
-    /// <item>刚才就在剧情编辑器里（切到别的分区又回来）→ **原样恢复编辑器**，
-    ///   连撤销栈和当前行都不丢。这是 2026-11-09 的既有约定，
-    ///   <c>Scripts/Test-WorkbenchPageMemory.ps1</c> 会盯着。</item>
-    /// <item>其余情况（刚进项目、从素材/语音切过来）→ 先铺章节卡，点卡片再进。</item>
-    /// </list>
+    /// 三级回退（用户 2026-11-30：各分区记自己的页面）：
+    /// 1. **会话内**刚才就在编辑器里 → 原样恢复（撤销栈和当前行都不丢）；
+    /// 2. **上次（含上次启动）编辑的是哪一章** → 直接打开它；
+    /// 3. 都没有 → 章节卡页。
     /// </summary>
     private void OpenStoryModuleEntry()
     {
@@ -192,15 +189,20 @@ public sealed partial class MainWindow
             return;
         }
 
+        if (FindChapterByCode(ReadProjectViewState().StoryChapterCode) is { } rememberedChapter)
+        {
+            OpenStoryEditorFromUi(rememberedChapter);
+            return;
+        }
+
         ShowChapterBrowser(ChapterBrowserMode.Story);
     }
 
     /// <summary>
-    /// 左栏「语音 / 本地化」的入口：先铺章节卡，点卡片再进对应 mode 的文本工具页。
+    /// 左栏「语音 / 本地化」的入口。
     ///
-    /// 【为什么也走章节卡】两者都是「按章节」维护的数据，
-    /// 进页面第一件事本来就是选章节；把它提到卡片层就不用进页面再选。
-    /// 页面内部那个「切换章节/语言」按钮保留 —— 就近切换比回左栏点更方便。
+    /// 同样三级：上次编辑的那一章 → 直接进；否则进章节卡页。
+    /// 两者共用 <c>ProjectTextToolPage</c>，只是 mode 不同。
     /// </summary>
     private void OpenProjectTextToolFromNavigation(ProjectTextToolMode mode)
     {
@@ -210,8 +212,22 @@ public sealed partial class MainWindow
             return;
         }
 
-        ShowChapterBrowser(mode == ProjectTextToolMode.Voice
-            ? ChapterBrowserMode.Voice
-            : ChapterBrowserMode.Localization);
+        var isVoice = mode == ProjectTextToolMode.Voice;
+        var state = ReadProjectViewState();
+        var chapterCode = isVoice ? state.VoiceChapterCode : state.LocalizationChapterCode;
+
+        // 本地化还要把上次的语种恢复回来，否则切到本地化会退回默认语言。
+        if (!isVoice && !string.IsNullOrWhiteSpace(state.LocalizationLanguage))
+        {
+            _selectedLocalizationLanguage = state.LocalizationLanguage;
+        }
+
+        if (FindChapterByCode(chapterCode) is { } rememberedChapter)
+        {
+            OpenProjectTextTool(mode, rememberedChapter);
+            return;
+        }
+
+        ShowChapterBrowser(isVoice ? ChapterBrowserMode.Voice : ChapterBrowserMode.Localization);
     }
 }

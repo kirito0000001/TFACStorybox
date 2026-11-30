@@ -71,6 +71,8 @@ namespace GalExcleTools
             _storyEditSaveTimer?.Stop();
             await _storySaveCoordinator.FlushAsync();
             _currentStoryChapter = chapter;
+            // 记下「剧情分区上次编辑的是哪一章」，下次从左栏进来直接打开它。
+            UpdateProjectViewState(state => state.StoryChapterCode = chapter.Code);
             _currentStoryAssetLibrary = ResolveProjectAssetLibrary(_currentProject);
             // 默认素材（黑白透明背景 + 两个「无声音」）必须齐：停 BGM / 停环境音靠它兜底，
             // 黑屏 / 纯色卡也靠背景那三张。只在空目录里补，已有素材的库不动（避免号整体后移）。

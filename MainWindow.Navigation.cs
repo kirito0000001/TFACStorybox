@@ -139,6 +139,15 @@ namespace GalExcleTools
             {
                 ShowAssetLibraryDetailPage(
                     ProjectWorkspaceService.BuildSelfContainedAssetLibrary(_currentProject));
+
+                // 恢复「素材分区上次停在哪个分类」（跟项目走，重启也在）。
+                // 分类被删/改名时找不到就停在分类卡首页。
+                var rememberedCategory = ReadProjectViewState().AssetCategoryKey;
+                if (IsKnownAssetCategoryKey(rememberedCategory))
+                {
+                    RunAssetLibraryLoad(OpenAssetCategoryAsync(rememberedCategory!));
+                }
+
                 return;
             }
 

@@ -160,6 +160,26 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
+    /// 合法的素材分类 key。
+    ///
+    /// 【为什么单独列一份】<see cref="OpenAssetCategoryAsync"/> 是一个 switch，
+    /// 外面需要「这个 key 还认不认」时没法从 switch 里问。
+    /// 恢复上次分类、筛掉已改名/已删的 key 都要用。
+    /// <c>Scripts/Test-AssetCategoryNavigation.ps1</c> 会核对它和 switch 是否一致。
+    /// </summary>
+    private static readonly string[] KnownAssetCategoryKeys =
+    [
+        "backgrounds", "props", "portraits", "music", "ambient",
+        "soundeffects", "videos", "functions", "filters"
+    ];
+
+    private static bool IsKnownAssetCategoryKey(string? key)
+    {
+        return !string.IsNullOrWhiteSpace(key) &&
+               KnownAssetCategoryKeys.Contains(key, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// 点分类卡 → 切到第二层。**目前只有背景图迁好了**，其余分类先给一句"还没迁移"的提示，
     /// 这样第一层可以先立起来看观感，而不会假装它们能用。
     /// </summary>
@@ -200,6 +220,9 @@ public sealed partial class MainWindow
         // （这个 key 在回到分类层时**不清空**，只把下面的层标志翻回分类层。）
         _currentAssetCategoryKey = key;
         _isAssetCategoryLayerOpen = false;
+        // 记住"素材分区上次停在哪个分类"：下次从别处切回来、甚至重启后，
+        // 直接回到这个分类而不是分类卡首页。
+        UpdateProjectViewState(state => state.AssetCategoryKey = key);
         PrepareAssetFilterForCategory(key);
         PushAssetLayerEntry(new AssetLibraryLayerEntry(AssetLibraryLayerKind.CategoryItems, CategoryKey: key));
 
@@ -1047,9 +1070,9 @@ public sealed partial class MainWindow
     /// </summary>
     private async Task<bool> RestoreRememberedAssetLibraryAsync()
     {
-        // 项目自包含：素材就在项目里，不存在"某个独立素材库的会话"可恢复。
-        // 硬要恢复的话会拿回一个没有 ProjectPath 的老库对象，
-        // 于是 getter 全走老路径 —— 素材页会显示一份已经过时的素材。
+        // 项目自包含：没有"某个独立素材库的会话"可恢复，但**分类位置要记住**。
+        // 之前这里直接 return false，等于把素材页的位置记忆整个关掉了（2026-11-30 修）。
+        // 现在走项目级的 last-view.json，由 ShowAssetLibraryPage 负责恢复分类。
         if (_currentProject is not null &&
             Directory.Exists(WorkspacePathUtility.GetProjectAssetsFolderPath(_currentProject)))
         {

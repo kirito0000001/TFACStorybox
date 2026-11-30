@@ -150,6 +150,42 @@ if ($browser -notmatch 'private bool IsAssetDetailLayerOnTop') {
     Add-Issue 'IsAssetDetailLayerOnTop guard was not found; category page cannot know whether a detail layer is covering the browser.'
 }
 
+# 分类 key 的白名单必须和 OpenAssetCategoryAsync 里的 switch 说同一件事。
+#
+# 【为什么查这个】恢复"上次停在哪个分类"要靠白名单先筛一遍（分类可能被改名/删掉）。
+# 只改 switch 不改白名单，恢复会指向一个不存在的分类；只改白名单不改 switch，
+# 点了会落到 default 只说一句"还没迁移"。
+if ($browser -notmatch 'KnownAssetCategoryKeys') {
+    Add-Issue 'KnownAssetCategoryKeys was not found; restoring the last asset category needs a validated key list.'
+}
+else {
+    $listMatch = [regex]::Match($browser, 'KnownAssetCategoryKeys\s*=\s*\[([\s\S]*?)\]')
+    if (-not $listMatch.Success) {
+        Add-Issue 'KnownAssetCategoryKeys must be an array initializer so the switch cases can be compared.'
+    }
+    else {
+        $listed = [regex]::Matches($listMatch.Groups[1].Value, '"([^"]+)"') |
+            ForEach-Object { $_.Groups[1].Value } |
+            Sort-Object
+        $switchBody = [regex]::Match($browser, 'private async Task OpenAssetCategoryAsync\(string key\)([\s\S]*?)private ')
+        if ($switchBody.Success) {
+            $cased = [regex]::Matches($switchBody.Groups[1].Value, 'case\s+"([^"]+)"') |
+                ForEach-Object { $_.Groups[1].Value } |
+                Sort-Object -Unique
+            $onlyListed = Compare-Object $listed $cased -PassThru |
+                Where-Object { $_ -notin $cased }
+            $onlyCased = Compare-Object $listed $cased -PassThru |
+                Where-Object { $_ -notin $listed }
+            if ($onlyListed) {
+                Add-Issue "KnownAssetCategoryKeys has keys the switch does not handle: $($onlyListed -join ', ')"
+            }
+            if ($onlyCased) {
+                Add-Issue "OpenAssetCategoryAsync handles keys missing from KnownAssetCategoryKeys: $($onlyCased -join ', ')"
+            }
+        }
+    }
+}
+
 if ($issues.Count -gt 0) {
     $issues | ForEach-Object { Write-Host "  · $_" -ForegroundColor Red }
     Write-Error "$($issues.Count) asset category navigation checks failed."

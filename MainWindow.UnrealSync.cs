@@ -141,19 +141,67 @@ namespace GalExcleTools
                 .FirstOrDefault(project => string.Equals(project.FolderName, folderName, StringComparison.OrdinalIgnoreCase));
         }
 
+        /// <summary>
+        /// 把选中项目的 Unreal 绑定铺到界面上。
+        ///
+        /// 【真源口径（用户 2026-11-30 定：收）】**以项目里的 project.meta.json 为准**。
+        /// <c>AppSettings</c> 里那三个 Unreal 路径只是「新建项目时的默认值 / 上次用过的值」，
+        /// 不再是权威来源。
+        ///
+        /// 【老项目怎么办】以前只写了全局设置、项目里那份是空的。
+        /// 这里遇到「项目绑定不完整 + 全局正好是这个项目」时，**把全局值写进项目**（认领），
+        /// 从此这个项目就有自己的绑定，全局那份退回"默认值"的角色。
+        /// 不认领的话，两条路径会永远各存一份、谁优先说不清。
+        /// </summary>
         private void ApplySelectedUnrealProjectBindingToUi()
         {
             var project = GetSelectedUnrealSyncProject();
-            var binding = project is null
-                ? new UnrealProjectBinding(_appSettings.UnrealEnginePath, _appSettings.UnrealProjectPath, _appSettings.UnrealContentFolderPath)
-                : _projectWorkspaceService.ReadProjectUnrealBinding(project);
-            if (project is not null &&
-                !binding.IsComplete &&
-                string.Equals(project.FolderName, _appSettings.UnrealToolProjectFolderName, StringComparison.OrdinalIgnoreCase))
+            if (project is null)
             {
-                binding = new UnrealProjectBinding(_appSettings.UnrealEnginePath, _appSettings.UnrealProjectPath, _appSettings.UnrealContentFolderPath);
+                // 没选项目：显示全局默认值（给新建项目用）。
+                var defaults = new UnrealProjectBinding(
+                    _appSettings.UnrealEnginePath,
+                    _appSettings.UnrealProjectPath,
+                    _appSettings.UnrealContentFolderPath);
+                ApplyBindingToPanel(defaults);
+                return;
             }
 
+            var binding = _projectWorkspaceService.ReadProjectUnrealBinding(project);
+            if (!binding.IsComplete &&
+                string.Equals(project.FolderName, _appSettings.UnrealToolProjectFolderName, StringComparison.OrdinalIgnoreCase))
+            {
+                // 认领：把全局那份搬进项目，让它成为唯一真源。
+                var adopted = new UnrealProjectBinding(
+                    _appSettings.UnrealEnginePath,
+                    _appSettings.UnrealProjectPath,
+                    _appSettings.UnrealContentFolderPath);
+                if (adopted.IsComplete)
+                {
+                    try
+                    {
+                        _projectWorkspaceService.SaveProjectUnrealBinding(
+                            project,
+                            adopted.EnginePath ?? string.Empty,
+                            adopted.ProjectPath ?? string.Empty,
+                            adopted.ContentFolderPath ?? string.Empty);
+                        binding = adopted;
+                        AppendLog(LogKind.Info, $"已把全局 Unreal 路径认领为项目绑定：{project.Name}");
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        // 写不进去就先用着，不挡住界面。
+                        AppendLog(LogKind.Warning, "项目 Unreal 绑定写入失败，本次先用全局默认值。", error);
+                        binding = adopted;
+                    }
+                }
+            }
+
+            ApplyBindingToPanel(binding);
+        }
+
+        private void ApplyBindingToPanel(UnrealProjectBinding binding)
+        {
             SyncPanel.EnginePath = binding.EnginePath ?? string.Empty;
             SyncPanel.ProjectPath = binding.ProjectPath ?? string.Empty;
             SyncPanel.TargetFolderText = binding.ContentFolderPath ?? string.Empty;

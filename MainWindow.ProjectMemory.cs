@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using GalExcleTools.Services;
 using GalExcleTools.ViewModels;
 using Microsoft.UI.Xaml;
@@ -208,6 +209,52 @@ public sealed partial class MainWindow
         if (!ReferenceEquals(ShellNavigation.SelectedItem, item))
         {
             SelectShellNavigationItem(item);
+        }
+    }
+
+    // ================= 项目级浏览位置（<项目>/Tools/last-view.json） =================
+    //
+    // 用户 2026-11-30：不同分区各记各的页面。这一层跟项目走，
+    // 换机器或把项目拷走，位置跟着走。
+
+    /// <summary>读当前项目的浏览位置；没有项目时给一份空的（调用方不用判空）。</summary>
+    private ProjectViewState ReadProjectViewState()
+    {
+        return _currentProject is null
+            ? new ProjectViewState()
+            : _projectViewStateService.Read(_currentProject);
+    }
+
+    /// <summary>改一处就落盘；没有项目时什么也不做。</summary>
+    private void UpdateProjectViewState(Action<ProjectViewState> mutate)
+    {
+        if (_currentProject is null)
+        {
+            return;
+        }
+
+        _projectViewStateService.Update(_currentProject, mutate);
+    }
+
+    /// <summary>
+    /// 按代号找章节。找不到（章节被删/改名）返回 null —— 调用方据此回退到章节卡。
+    /// </summary>
+    private ChapterInfo? FindChapterByCode(string? chapterCode)
+    {
+        if (_currentProject is null || string.IsNullOrWhiteSpace(chapterCode))
+        {
+            return null;
+        }
+
+        try
+        {
+            return _projectWorkspaceService.GetChapters(_currentProject)
+                .FirstOrDefault(chapter =>
+                    string.Equals(chapter.Code, chapterCode, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 }

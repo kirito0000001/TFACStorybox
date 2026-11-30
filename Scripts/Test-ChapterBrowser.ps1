@@ -80,8 +80,12 @@ foreach ($method in @('OpenStoryModuleEntry', 'OpenProjectTextToolFromNavigation
 if ($gate -notmatch 'ShowChapterBrowser\(ChapterBrowserMode\.Story\)') {
     Add-Issue 'The story entry must open the chapter browser.'
 }
-if ($gate -notmatch 'ShowChapterBrowser\(mode == ProjectTextToolMode\.Voice') {
+# 语音/本地化：有记住的章节就直接进那一章，没有才落到对应分区的章节卡。
+if ($gate -notmatch 'ShowChapterBrowser\(isVoice \? ChapterBrowserMode\.Voice : ChapterBrowserMode\.Localization\)') {
     Add-Issue 'Voice/localization entry must pick the chapter browser partition by mode.'
+}
+if ($gate -notmatch 'state\.VoiceChapterCode' -or $gate -notmatch 'state\.LocalizationChapterCode') {
+    Add-Issue 'Voice/localization entry must restore the remembered chapter when there is one.'
 }
 
 # 8) 新建章节卡只给剧情分区（语音/本地化的章节跟着剧情走）。
