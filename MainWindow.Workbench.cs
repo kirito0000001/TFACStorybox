@@ -927,13 +927,11 @@ namespace GalExcleTools
             // 换项目 = 浏览位置缓存作废，避免读到上一个项目的位置。
             _projectViewStateService.Invalidate();
             Directory.CreateDirectory(GetChaptersFolderPath(project));
-            ProjectDetailTabTitleText.Text = $"{project.Name} / {project.Code}";
-            ProjectDetailNameTextBox.Text = project.Name;
-            ProjectDetailCodeTextBox.Text = project.Code;
 
             // ---- 信息栏（全部走现成字段，不做任何扫描）----
             // 用户 2026-11-30 定的顺序：英文代号 → 中文代号 → 上次修改时间 →
-            // 完成度(占位) → 当前状态(占位) → 净素材大小 / 总大小（异步）。
+            // 完成度(占位) → 当前状态(占位) → 项目介绍 / 制作人员 / 平台 →
+            // 净素材大小 / 总大小（异步）。
             ProjectDetailCodeRow.Value = project.Code;
             ProjectDetailNameRow.Value = project.Name;
             ProjectDetailLastEditedRow.Value = project.LastEditedAt.ToString("yyyy-MM-dd HH:mm");
@@ -941,6 +939,10 @@ namespace GalExcleTools
             // 定之前不假装有数据。
             ProjectDetailCompletionRow.Value = "—";
             ProjectDetailStatusRow.Value = "制作中（占位）";
+            // 三段长文本走多文本模式；没填就显示「（未设置）」由控件兜底。
+            ProjectDetailIntroRow.Value = project.Intro ?? string.Empty;
+            ProjectDetailCreditsRow.Value = project.Credits ?? string.Empty;
+            ProjectDetailPlatformRow.Value = project.Platform ?? string.Empty;
 
             // ---- 封面 ----
             if (string.IsNullOrWhiteSpace(project.ThumbnailPath))
@@ -953,8 +955,6 @@ namespace GalExcleTools
                     ProjectDetailCoverImage,
                     project.ThumbnailPath);
             }
-
-            ProjectDetailCoverTitleText.Text = project.Name;
 
             // ---- 大小：后台刷新 ----
             // ⚠️ 这里**绝不能同步扫盘**：原来打开详情就同步读全项目文本 + 统计字数，
@@ -986,12 +986,84 @@ namespace GalExcleTools
             SyncPanel.Visibility = Visibility.Collapsed;
             SettingsPage.Visibility = Visibility.Collapsed;
             PlayPageEntrance(ProjectDetailPage);
-            ProjectDetailCloseButton.Focus(FocusState.Programmatic);
+            // 顶栏删了：焦点落在封面上（它就是返回按钮），键盘操作不至于没落点。
+            ProjectDetailCoverSurface.Focus(FocusState.Programmatic);
         }
 
         // CreateProjectDetailInfoText 已删（2026-11-30）：
         // 详情页原来把「名字 / 代号 / 素材库 / 上次打开 / 字数」拼成一行长文本，
         // 现在换成右栏的 SettingRowButton 逐行显示，那一行拼接法没有用处了。
+
+        /// <summary>
+        /// 左栏大版图 = 返回按钮（用户 2026-11-30：去掉旧版顶栏，图本身就是返回）。
+        /// </summary>
+        private void ProjectDetailCoverSurface_Tapped(object sender, TappedRoutedEventArgs e)
+        {
+            e.Handled = true;
+            CloseProjectDetailButton_Click(sender, e);
+        }
+
+        /// <summary>更换项目头图（详情页左边那张大版图）。</summary>
+        private async void ProjectDetailChangeCoverRow_Click(object sender, RoutedEventArgs e)
+        {
+            await ChangeProjectImageAsync(isIcon: false);
+        }
+
+        /// <summary>更换项目 ICON（列表/标题用的小方图，和头图分开存）。</summary>
+        private async void ProjectDetailChangeIconRow_Click(object sender, RoutedEventArgs e)
+        {
+            await ChangeProjectImageAsync(isIcon: true);
+        }
+
+        private async Task ChangeProjectImageAsync(bool isIcon)
+        {
+            if (_currentProject is null)
+            {
+                return;
+            }
+
+            PlaySelectionSound();
+            var selectedPath = await PickThumbnailPathAsync();
+            if (selectedPath is null)
+            {
+                return;
+            }
+
+            try
+            {
+                var updated = _projectWorkspaceService.UpdateProjectImage(_currentProject, selectedPath, isIcon);
+                var noun = isIcon ? "ICON" : "头图";
+                if (!isIcon)
+                {
+                    // 头图要就地刷新：重开详情页会闪，而且会打断用户。
+                    if (string.IsNullOrWhiteSpace(updated.ThumbnailPath))
+                    {
+                        ProjectDetailCoverImage.Source = ThumbnailFactory.CreateDefaultBitmap();
+                    }
+                    else
+                    {
+                        _ = ThumbnailFactory.LoadThumbnailFromFileAsync(
+                            ProjectDetailCoverImage,
+                            updated.ThumbnailPath);
+                    }
+                }
+
+                _currentProject = updated;
+                // 列表卡上的缩略图也要跟着换。
+                LoadProjects();
+                ShowFloatingTip(InfoBarSeverity.Success, $"已更换项目{noun}", Path.GetFileName(selectedPath));
+                AppendLog(LogKind.User, $"已更换项目{noun}：{Path.GetFileName(selectedPath)}");
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    "更换项目图片失败",
+                    "详情已写入 Log。",
+                    error,
+                    "更换项目图片失败");
+            }
+        }
 
         private void CloseProjectDetailButton_Click(object sender, RoutedEventArgs e)
         {
@@ -1022,41 +1094,9 @@ namespace GalExcleTools
             WorkbenchPage.Visibility = Visibility.Visible;
         }
 
-        private async void SaveProjectInlineSettingsButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_currentProject is null)
-            {
-                return;
-            }
-
-            PlayPositiveSound();
-            try
-            {
-                await SaveProjectSettingsAsync(
-                    _currentProject,
-                    ProjectDetailNameTextBox.Text.Trim(),
-                    ProjectDetailCodeTextBox.Text.Trim());
-            }
-            catch (Exception ex)
-            {
-                ShowChapterStatus(InfoBarSeverity.Error, "保存项目设置失败", ex.Message);
-                AppendLog(LogKind.Error, "保存项目设置失败。", ex);
-            }
-        }
-
-        private async void ProjectDetailChangeAssetLibraryButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_currentProject is null)
-            {
-                return;
-            }
-
-            await ChangeProjectAssetLibraryAsync(_currentProject);
-            if (Directory.Exists(_currentProject.Path))
-            {
-                ShowProjectDetailPage(_projectWorkspaceService.ReadProjectInfo(_currentProject.Path));
-            }
-        }
+        // SaveProjectInlineSettingsButton_Click 与 ProjectDetailChangeAssetLibraryButton_Click 已删
+        // （2026-11-30）：详情页底部那条编辑栏去掉了。改名走项目卡右键「重命名」，
+        // 改素材库走右键「更改目标素材库」—— 功能都还在，只是不再占着详情页底部。
 
         /// <summary>
         /// 章节增删改之后统一走这里。

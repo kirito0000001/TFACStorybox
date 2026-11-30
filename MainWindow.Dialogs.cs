@@ -515,14 +515,10 @@ namespace GalExcleTools
             }
 
             _currentProject = updatedProject;
-            ProjectDetailNameTextBox.Text = updatedProject.Name;
-            ProjectDetailCodeTextBox.Text = updatedProject.Code;
-            ProjectDetailTabTitleText.Text = $"{updatedProject.Name} / {updatedProject.Code}";
-            // 详情页改成 SettingRowButton 的信息栏后，改名要顺手把这两行一起刷新，
+            // 详情页改成右栏信息栏后，改名要顺手把这几个显示位一起刷新，
             // 否则改完名字右栏还显示旧值。
             ProjectDetailCodeRow.Value = updatedProject.Code;
             ProjectDetailNameRow.Value = updatedProject.Name;
-            ProjectDetailCoverTitleText.Text = updatedProject.Name;
             LoadChapters(updatedProject);
             if (chapterPrefixChanged)
             {

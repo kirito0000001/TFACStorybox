@@ -151,6 +151,18 @@ internal sealed class ProjectMeta
     /// 这个字段是给人看的留痕，以及给将来的二次结构升级留位。
     /// </summary>
     public int SchemaVersion { get; set; }
+
+    /// <summary>项目 ICON 的文件名（存 <c>Tools/</c> 下）。和 <see cref="ThumbnailFileName"/> 分开：头图是详情页大版图，ICON 是列表/标题用的小方图。</summary>
+    public string? IconFileName { get; set; }
+
+    /// <summary>项目介绍（长文本）。</summary>
+    public string? Intro { get; set; }
+
+    /// <summary>制作人员（长文本）。</summary>
+    public string? Credits { get; set; }
+
+    /// <summary>平台（长文本）。</summary>
+    public string? Platform { get; set; }
 }
 
 internal sealed class ChapterMeta

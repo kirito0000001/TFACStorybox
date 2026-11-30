@@ -198,46 +198,9 @@
                         Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
                         RowSpacing="14">
                         <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
+                            <!-- 只有正文一行：顶栏与底栏都去掉了（用户 2026-11-30）。 -->
                             <RowDefinition Height="*" />
-                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-
-                        <Grid ColumnSpacing="10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Button
-                                x:Name="ProjectDetailCloseButton"
-                                Width="36"
-                                Height="36"
-                                Padding="0"
-                                Click="CloseProjectDetailButton_Click"
-                                ToolTipService.ToolTip="返回项目工作台">
-                                <SymbolIcon Symbol="Back" />
-                            </Button>
-                            <ScrollViewer
-                                Grid.Column="1"
-                                HorizontalScrollBarVisibility="Auto"
-                                HorizontalScrollMode="Auto"
-                                VerticalScrollBarVisibility="Disabled"
-                                VerticalScrollMode="Disabled">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Border
-                                        Padding="14,8"
-                                        CornerRadius="6"
-                                        BorderThickness="1"
-                                        BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
-                                        Background="{ThemeResource AccentFillColorSecondaryBrush}">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <TextBlock Text="项目" />
-                                            <TextBlock x:Name="ProjectDetailTabTitleText" />
-                                        </StackPanel>
-                                    </Border>
-                                </StackPanel>
-                            </ScrollViewer>
-                        </Grid>
 
                         <!--
                             详情正文（用户 2026-11-30）：左边一张大版图（Steam 那种），
@@ -249,32 +212,28 @@
                             字段顺序按用户给的：英文代号 / 中文代号 / 上次修改时间 /
                             完成度(占位) / 当前状态(占位) / 净素材大小 / 总大小。
                         -->
-                        <Grid Grid.Row="1" ColumnSpacing="10">
+                        <Grid Grid.Row="0" ColumnSpacing="10">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
 
-                            <!-- 左：大版图 -->
+                            <!--
+                                左：大版图（用户 2026-11-30）。
+                                  · 顶栏已删，**这张图本身就是返回按钮**（点一下回项目列表）；
+                                  · 图底下原来那行中文项目名去掉，名字在右栏「中文代号」里。
+                            -->
                             <Border Style="{StaticResource PanelBorderStyle}">
-                                <Grid Background="Transparent">
+                                <Grid
+                                    x:Name="ProjectDetailCoverSurface"
+                                    Background="Transparent"
+                                    Tapped="ProjectDetailCoverSurface_Tapped"
+                                    ToolTipService.ToolTip="点击返回项目列表">
                                     <Image
                                         x:Name="ProjectDetailCoverImage"
                                         HorizontalAlignment="Center"
                                         VerticalAlignment="Center"
                                         Stretch="Uniform" />
-                                    <Border
-                                        VerticalAlignment="Bottom"
-                                        Padding="18,12"
-                                        Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
-                                        Opacity="0.88">
-                                        <TextBlock
-                                            x:Name="ProjectDetailCoverTitleText"
-                                            FontSize="20"
-                                            FontWeight="SemiBold"
-                                            TextTrimming="CharacterEllipsis"
-                                            TextWrapping="NoWrap" />
-                                    </Border>
                                 </Grid>
                             </Border>
 
@@ -282,7 +241,7 @@
                             <ScrollViewer
                                 x:Name="ProjectDetailScrollViewer"
                                 Grid.Column="1"
-                                Width="380"
+                                Width="494"
                                 VerticalScrollBarVisibility="Auto">
                                 <StackPanel Spacing="10">
                                     <Border Style="{StaticResource PanelBorderStyle}">
@@ -293,6 +252,13 @@
                                             <controls:SettingRowButton x:Name="ProjectDetailLastEditedRow" Label="上次修改时间" IsReadOnly="True" />
                                             <controls:SettingRowButton x:Name="ProjectDetailCompletionRow" Label="完成度" IsReadOnly="True" />
                                             <controls:SettingRowButton x:Name="ProjectDetailStatusRow" Label="当前状态" IsReadOnly="True" />
+                                            <!--
+                                                成段文字用 Multiline：标签在上、内容在下、自动换行。
+                                                默认模式的「值右对齐单行省略」会把整段话截成一行。
+                                            -->
+                                            <controls:SettingRowButton x:Name="ProjectDetailIntroRow" Label="项目介绍" IsReadOnly="True" Multiline="True" />
+                                            <controls:SettingRowButton x:Name="ProjectDetailCreditsRow" Label="制作人员" IsReadOnly="True" Multiline="True" />
+                                            <controls:SettingRowButton x:Name="ProjectDetailPlatformRow" Label="平台" IsReadOnly="True" Multiline="True" />
                                         </StackPanel>
                                     </Border>
 
@@ -305,6 +271,28 @@
                                                 Style="{StaticResource SubtleTextStyle}"
                                                 TextWrapping="Wrap"
                                                 Text="净素材只算会进游戏的那部分（素材分类 + 语音），不含源文件、派生数据与工具缓存。" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!--
+                                        操作（用户 2026-11-30）。导入/导出项目这一轮先不做，
+                                        等单独讨论完流程再加（它们涉及打包格式与覆盖策略）。
+                                    -->
+                                    <Border Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:SettingRowButton
+                                                x:Name="ProjectDetailChangeCoverRow"
+                                                Label="更换项目头图"
+                                                Value="选择新图片…"
+                                                Click="ProjectDetailChangeCoverRow_Click"
+                                                ToolTipService.ToolTip="详情页左边那张大版图；拷进项目 Tools 目录，换图直接覆盖。" />
+                                            <controls:SettingRowButton
+                                                x:Name="ProjectDetailChangeIconRow"
+                                                Label="更换项目 ICON"
+                                                Value="选择新图片…"
+                                                Click="ProjectDetailChangeIconRow_Click"
+                                                ToolTipService.ToolTip="列表/标题用的小方图，和头图分开存。" />
                                         </StackPanel>
                                     </Border>
 
@@ -330,26 +318,6 @@
                             </ScrollViewer>
                         </Grid>
 
-                        <Border Grid.Row="2" Style="{StaticResource PanelBorderStyle}">
-                            <ScrollViewer
-                                HorizontalScrollBarVisibility="Auto"
-                                HorizontalScrollMode="Auto"
-                                VerticalScrollBarVisibility="Disabled"
-                                VerticalScrollMode="Disabled">
-                                <StackPanel Padding="12" Orientation="Horizontal" Spacing="14">
-                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                        <TextBlock Text="名称" VerticalAlignment="Center" />
-                                        <TextBox x:Name="ProjectDetailNameTextBox" Width="150" />
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                        <TextBlock Text="英文代号" VerticalAlignment="Center" />
-                                        <TextBox x:Name="ProjectDetailCodeTextBox" Width="150" />
-                                    </StackPanel>
-                                    <Button Content="保存项目设置" Click="SaveProjectInlineSettingsButton_Click" />
-                                    <Button Content="更改目标素材库" Click="ProjectDetailChangeAssetLibraryButton_Click" />
-                                </StackPanel>
-                            </ScrollViewer>
-                        </Border>
                     </Grid>
                 </Grid>
 

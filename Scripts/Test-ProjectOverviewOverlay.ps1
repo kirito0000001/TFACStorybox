@@ -112,16 +112,17 @@ if ($showDetailIndex -ge 0) {
 # 9) 详情页布局：左边大版图 + 右边经典信息栏，且**复用** SettingRowButton。
 #
 # 【用户 2026-11-30】「可以参考背景图的详情页，尽量少重新创造」。
-# 背景图查看器那套是：PanelBorderStyle 画布 + 宽 380 的右栏 + SettingRowButton 行。
+# 背景图查看器那套是：PanelBorderStyle 画布 + 右栏 + SettingRowButton 行。
 if ($xaml -notmatch 'x:Name="ProjectDetailCoverImage"') {
     Add-Issue 'The project overview needs a big cover on the left (Steam-style).'
 }
-if ($xaml -notmatch 'x:Name="ProjectDetailScrollViewer"[\s\S]{0,400}?Width="380"') {
-    Add-Issue 'The right info column must be 380 wide, same as the background-image viewer.'
+if ($xaml -notmatch 'x:Name="ProjectDetailScrollViewer"[\s\S]{0,400}?Width="494"') {
+    Add-Issue 'The right info column must be widened to 494 (user: +0.3x over 380).'
 }
 foreach ($row in @(
         'ProjectDetailCodeRow', 'ProjectDetailNameRow', 'ProjectDetailLastEditedRow',
         'ProjectDetailCompletionRow', 'ProjectDetailStatusRow',
+        'ProjectDetailIntroRow', 'ProjectDetailCreditsRow', 'ProjectDetailPlatformRow',
         'ProjectDetailAssetSizeRow', 'ProjectDetailTotalSizeRow')) {
     if ($xaml -notmatch "x:Name=`"$row`"") {
         Add-Issue "Project overview is missing the info row $row (use controls:SettingRowButton)."
@@ -135,6 +136,35 @@ $codeIdx = $xaml.IndexOf('Label="英文代号"')
 $nameIdx = $xaml.IndexOf('Label="中文代号"')
 if ($codeIdx -lt 0 -or $nameIdx -lt 0 -or $codeIdx -gt $nameIdx) {
     Add-Issue 'Info row order must be 英文代号 then 中文代号.'
+}
+
+# --- 2026-11-30 第三轮：去掉顶栏/底栏，封面当返回，加长文本行与操作行 ---
+if ($xaml -match 'x:Name="ProjectDetailCloseButton"') {
+    Add-Issue 'The old top bar back button must stay deleted (the cover itself is the back button).'
+}
+if ($xaml -match 'x:Name="ProjectDetailTabTitleText"') {
+    Add-Issue 'The old cyan project tab must stay deleted.'
+}
+if ($xaml -match 'x:Name="ProjectDetailNameTextBox"') {
+    Add-Issue 'The old bottom edit bar must stay deleted.'
+}
+if ($xaml -match 'x:Name="ProjectDetailCoverTitleText"') {
+    Add-Issue 'The caption under the cover must stay deleted (the name lives in the 中文代号 row).'
+}
+if ($xaml -notmatch 'x:Name="ProjectDetailCoverSurface"[\s\S]{0,300}?Tapped="ProjectDetailCoverSurface_Tapped"') {
+    Add-Issue 'Tapping the cover must act as "back to the project list".'
+}
+# 项目介绍/制作人员/平台是成段文字，必须开多文本模式。
+foreach ($row in @('ProjectDetailIntroRow', 'ProjectDetailCreditsRow', 'ProjectDetailPlatformRow')) {
+    if ($xaml -notmatch "x:Name=`"$row`"[\s\S]{0,200}?Multiline=`"True`"") {
+        Add-Issue "$row must use Multiline (paragraph text gets truncated to one line otherwise)."
+    }
+}
+if ($xaml -notmatch 'x:Name="ProjectDetailChangeCoverRow"') {
+    Add-Issue 'The 操作 card must offer "更换项目头图".'
+}
+if ($xaml -notmatch 'x:Name="ProjectDetailChangeIconRow"') {
+    Add-Issue 'The 操作 card must offer "更换项目 ICON".'
 }
 
 # 10) 打开详情页不许同步扫盘 / 同步读全项目文本（用户报的卡顿根因）。

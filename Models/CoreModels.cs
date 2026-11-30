@@ -10,7 +10,26 @@ internal sealed record ProjectInfo(
     string? ThumbnailPath,
     string AssetLibraryName,
     string? AssetLibraryFolderName,
-    DateTime LastEditedAt);
+    DateTime LastEditedAt)
+{
+    /// <summary>
+    /// 项目 ICON 的绝对路径（和头图分开）。
+    ///
+    /// 【为什么两个图】头图是详情页左边那张大版图（Steam 那种封面）；
+    /// ICON 是以后用在列表缩略图/标题栏的小方图。两者用途不同，不能共用一个文件。
+    /// 为空表示还没设过。
+    /// </summary>
+    public string? IconPath { get; init; }
+
+    /// <summary>项目介绍（长文本，详情页右栏多行展示）。</summary>
+    public string? Intro { get; init; }
+
+    /// <summary>制作人员（长文本）。</summary>
+    public string? Credits { get; init; }
+
+    /// <summary>平台（长文本，例如「Windows / Android」）。</summary>
+    public string? Platform { get; init; }
+}
 
 internal sealed record ChapterInfo(
     string Name,

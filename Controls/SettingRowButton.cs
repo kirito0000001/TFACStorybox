@@ -130,6 +130,9 @@ public sealed class SettingRowButton : Button
         Visibility = Visibility.Collapsed
     };
 
+    /// <summary>内容格：多文本模式切换时改它的行列定义（见 <see cref="ApplyMultilineLayout"/>）。</summary>
+    private Grid? _contentGrid;
+
     public SettingRowButton()
     {
         // 整行铺满 + 与列表卡片一致的圆角描边。**不设 Background**：
@@ -192,6 +195,29 @@ public sealed class SettingRowButton : Button
         set => SetValue(IsReadOnlyProperty, value);
     }
 
+    /// <summary>
+    /// **多文本模式**：值换行显示、整行纵向排（标签在上、内容在下），并用等宽正文样式。
+    ///
+    /// 【什么时候用】项目介绍、制作人员、平台这类**成段文字**。
+    /// 默认的「标签左 / 值右单行省略」是给短事实值用的（尺寸、日期、文件名）——
+    /// 整段话塞进去会被截成一行，什么也看不见。
+    ///
+    /// 类注释里那条「长文本不要塞 Value」说的是不要塞进**默认模式的 Value**；
+    /// 打开这个开关就是正规做法。
+    /// </summary>
+    public static readonly DependencyProperty MultilineProperty = DependencyProperty.Register(
+        nameof(Multiline),
+        typeof(bool),
+        typeof(SettingRowButton),
+        new PropertyMetadata(false, OnMultilineChanged));
+
+    /// <summary>见 <see cref="MultilineProperty"/>。</summary>
+    public bool Multiline
+    {
+        get => (bool)GetValue(MultilineProperty);
+        set => SetValue(MultilineProperty, value);
+    }
+
     /// <summary>值文本的颜色。传 null 恢复主题默认。</summary>
     public Brush? ValueForeground
     {
@@ -217,6 +243,11 @@ public sealed class SettingRowButton : Button
         grid.Children.Add(_valueText);
         grid.Children.Add(_valueSwatch);
         Content = grid;
+        _contentGrid = grid;
+
+        // 构造完成后按当前 Multiline 值落一次布局（XAML 里设了 Multiline 时，
+        // 属性可能先于构造函数赋值，所以这里必须再算一遍）。
+        ApplyMultilineLayout();
     }
 
     private static void OnContentChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -266,5 +297,72 @@ public sealed class SettingRowButton : Button
         button.Opacity = readOnly ? 0.6 : 1;
         button.IsHitTestVisible = !readOnly;
         button.IsTabStop = !readOnly;
+    }
+
+    /// <summary>
+    /// 多文本模式切换：改布局（横/纵）+ 改值文本的换行与对齐。
+    ///
+    /// 布局用「一个 Grid、两套行列定义」而不是两套控件：切换时只改
+    /// RowDefinitions/ColumnDefinitions 与 Grid.Row/Column，不动视觉树。
+    /// </summary>
+    private static void OnMultilineChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is SettingRowButton button)
+        {
+            button.ApplyMultilineLayout();
+        }
+    }
+
+    private void ApplyMultilineLayout()
+    {
+        var multiline = Multiline;
+
+        // 值文本：单行省略 ↔ 整段换行
+        _valueText.TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        _valueText.TextTrimming = multiline ? TextTrimming.None : TextTrimming.CharacterEllipsis;
+        _valueText.TextAlignment = multiline ? TextAlignment.Left : TextAlignment.Right;
+        _valueText.HorizontalAlignment = multiline ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
+        _valueText.VerticalAlignment = multiline ? VerticalAlignment.Top : VerticalAlignment.Center;
+        _valueText.FontWeight = multiline ? FontWeights.Normal : FontWeights.SemiBold;
+        // 成段文字用正文行高，读起来不挤。
+        _valueText.LineHeight = multiline ? 20 : double.NaN;
+
+        if (_contentGrid is null)
+        {
+            return;
+        }
+
+        _contentGrid.ColumnDefinitions.Clear();
+        _contentGrid.RowDefinitions.Clear();
+        _contentGrid.ColumnSpacing = multiline ? 0 : 12;
+        _contentGrid.RowSpacing = multiline ? 4 : 0;
+
+        if (multiline)
+        {
+            _contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            _contentGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            _contentGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            _labelText.HorizontalAlignment = HorizontalAlignment.Left;
+            Grid.SetColumn(_labelText, 0);
+            Grid.SetRow(_labelText, 0);
+            Grid.SetColumn(_valueText, 0);
+            Grid.SetRow(_valueText, 1);
+            Grid.SetColumn(_valueSwatch, 0);
+            Grid.SetRow(_valueSwatch, 1);
+            return;
+        }
+
+        _contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _contentGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        _labelText.HorizontalAlignment = HorizontalAlignment.Left;
+        Grid.SetColumn(_labelText, 0);
+        Grid.SetRow(_labelText, 0);
+        Grid.SetColumn(_valueText, 1);
+        Grid.SetRow(_valueText, 0);
+        Grid.SetColumn(_valueSwatch, 1);
+        Grid.SetRow(_valueSwatch, 0);
     }
 }

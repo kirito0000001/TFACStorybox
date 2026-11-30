@@ -80,7 +80,56 @@ internal sealed class ProjectWorkspaceService
             thumbnailPath,
             string.IsNullOrWhiteSpace(meta.AssetLibraryName) ? "未关联素材库" : meta.AssetLibraryName,
             meta.AssetLibraryFolderName,
-            meta.LastEditedAt == default ? Directory.GetLastWriteTime(projectPath) : meta.LastEditedAt);
+            meta.LastEditedAt == default ? Directory.GetLastWriteTime(projectPath) : meta.LastEditedAt)
+        {
+            IconPath = ResolveThumbnailPath(toolsPath, meta.IconFileName),
+            Intro = meta.Intro,
+            Credits = meta.Credits,
+            Platform = meta.Platform
+        };
+    }
+
+    /// <summary>
+    /// 更换项目图片：<paramref name="isIcon"/> 为 true 换 ICON，否则换头图（大版图）。
+    ///
+    /// 【为什么要分开存文件名】两张图用途不同：
+    /// 头图是详情页左边的大版图，ICON 是列表/标题用的小方图。
+    /// 共用一个 <c>thumbnail</c> 文件名会互相覆盖。
+    /// </summary>
+    public ProjectInfo UpdateProjectImage(ProjectInfo project, string sourcePath, bool isIcon)
+    {
+        var toolsPath = Path.Combine(project.Path, ToolsFolderName);
+        Directory.CreateDirectory(toolsPath);
+        var fileName = CopyImageToTools(sourcePath, toolsPath, isIcon ? "icon" : "thumbnail");
+        WriteProjectMeta(project.Path, meta =>
+        {
+            if (isIcon)
+            {
+                meta.IconFileName = fileName;
+            }
+            else
+            {
+                meta.ThumbnailFileName = fileName;
+            }
+
+            meta.LastEditedAt = DateTime.Now;
+        });
+
+        return ReadProjectInfo(project.Path);
+    }
+
+    /// <summary>改项目介绍 / 制作人员 / 平台（长文本）。空串按"清空"处理。</summary>
+    public ProjectInfo UpdateProjectTexts(ProjectInfo project, string? intro, string? credits, string? platform)
+    {
+        WriteProjectMeta(project.Path, meta =>
+        {
+            meta.Intro = string.IsNullOrWhiteSpace(intro) ? null : intro.Trim();
+            meta.Credits = string.IsNullOrWhiteSpace(credits) ? null : credits.Trim();
+            meta.Platform = string.IsNullOrWhiteSpace(platform) ? null : platform.Trim();
+            meta.LastEditedAt = DateTime.Now;
+        });
+
+        return ReadProjectInfo(project.Path);
     }
 
     public AssetLibraryInfo ReadAssetLibraryInfo(string assetLibraryPath)
@@ -962,15 +1011,27 @@ internal sealed class ProjectWorkspaceService
 
     private static string? CopyThumbnailToTools(string? sourcePath, string toolsPath)
     {
+        return CopyImageToTools(sourcePath, toolsPath, "thumbnail");
+    }
+
+    /// <summary>
+    /// 把一张图拷进 <c>Tools/</c>，返回文件名；源路径无效时返回 null。
+    ///
+    /// <paramref name="baseName"/> 决定落盘名（<c>thumbnail{ext}</c> / <c>icon{ext}</c>）。
+    /// 用固定名而不是原名：项目图标不需要保留用户那边的文件名，
+    /// 固定名还能保证换图时直接覆盖、不留垃圾。
+    /// </summary>
+    private static string? CopyImageToTools(string? sourcePath, string toolsPath, string baseName)
+    {
         if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
         {
             return null;
         }
 
         var extension = Path.GetExtension(sourcePath);
-        var thumbnailFileName = $"thumbnail{extension}";
-        File.Copy(sourcePath, Path.Combine(toolsPath, thumbnailFileName), overwrite: true);
-        return thumbnailFileName;
+        var fileName = $"{baseName}{extension}";
+        File.Copy(sourcePath, Path.Combine(toolsPath, fileName), overwrite: true);
+        return fileName;
     }
 
     private static string? ResolveThumbnailPath(string toolsPath, string? thumbnailFileName)
