@@ -1336,6 +1336,8 @@ namespace GalExcleTools
             //   · 不能反过来把 WorkbenchPage 收起来（那是改造前的切页写法）。
             WorkbenchPage.Visibility = Visibility.Visible;
             ProjectDetailPage.Visibility = Visibility.Visible;
+            // 作废可能还在播的退场动画（令牌自增后，它的回调会自己放弃）。
+            _projectDetailCloseToken++;
             StoryEditorPage.Visibility = Visibility.Collapsed;
             AssetLibraryPage.Visibility = Visibility.Collapsed;
             AssetLibraryDetailPage.Visibility = Visibility.Collapsed;
@@ -1446,14 +1448,36 @@ namespace GalExcleTools
         /// （用户 2026-11-30 第二轮：「回到首页时，下方的锁没了」）。
         /// ⚠️ 但**不清 `_currentProject`**：从列表再点分区1 仍能直接回到它。
         /// </summary>
+        /// <summary>
+        /// 关闭动画的令牌。每次「打开」和「关闭」都让它自增，
+        /// 动画回调只认自己那一版 —— 否则：关闭途中又点开，
+        /// 迟到的 Completed 会把刚打开的面板又收起来。
+        /// </summary>
+        private int _projectDetailCloseToken;
+
         private void CloseProjectOverviewOverlay()
         {
-            ProjectDetailPage.Visibility = Visibility.Collapsed;
+            // 先自增令牌：这次关闭如果被打断，回调会发现自己已经过期。
+            var token = ++_projectDetailCloseToken;
+
             // 未算完的大小统计作废：关掉页面再回来会重新发起，
             // 旧请求回来不该覆盖新界面上的数字。
             CancelProjectDetailSizeStats();
             SetNavigationHasProject(false);
             WorkbenchPage.Visibility = Visibility.Visible;
+
+            // 用户 2026-11-30：进入有动画、退出没有 —— 现在补上退场。
+            // 收起动作放在回调里：先 Collapsed 的话动画根本不会播。
+            PlayPageExit(ProjectDetailPage, () =>
+            {
+                if (token != _projectDetailCloseToken)
+                {
+                    // 期间又被打开了，别收。
+                    return;
+                }
+
+                ProjectDetailPage.Visibility = Visibility.Collapsed;
+            });
         }
 
         // SaveProjectInlineSettingsButton_Click 与 ProjectDetailChangeAssetLibraryButton_Click 已删
