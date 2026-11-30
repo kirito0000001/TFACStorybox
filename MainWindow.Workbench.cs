@@ -60,16 +60,201 @@ namespace GalExcleTools
             return _projectWorkspaceService.GetProjects(_projectRootPath);
         }
 
+        /// <summary>项目卡目标列数：用户 2026-11-30「普通分辨率下一行放下三个」。</summary>
+        private const int ProjectCardColumns = 3;
+
+        /// <summary>卡宽下限：窗口再窄也别把封面压成缩略图。</summary>
+        private const double ProjectCardMinWidth = 260;
+
+        /// <summary>卡宽上限：宽屏上别让一张卡拉满整行。</summary>
+        private const double ProjectCardMaxWidth = 460;
+
+        /// <summary>
+        /// 换行余量：滚动条占位、取整误差、卡片自身 12 的右边距都会偷吃几像素。
+        /// 不扣这一截时"刚好整除"会把第三张挤到下一行
+        /// （背景图那边 2026-11-24 就踩过：算出来正好等于可用宽度，结果仍排少一列）。
+        /// </summary>
+        private const double ProjectGridWrapSlack = 32;
+
+        /// <summary>项目封面的解码宽度：卡最多 460 宽，854 够清楚又不至于按原图解码。</summary>
+        private const int ProjectThumbnailDecodePixelWidth = 854;
+
+        /// <summary>项目名那一行的高度（含与封面之间的间距）。</summary>
+        private const double ProjectCardCaptionHeight = 30;
+
+        /// <summary>上次排布用的卡宽，用来判断窗口尺寸变化是否需要重排。</summary>
+        private double _projectCardWidthForLayout;
+
         private void LoadProjects()
         {
             ProjectsGridView.Items.Clear();
 
+            var cardWidth = ComputeProjectCardWidth();
+            _projectCardWidthForLayout = cardWidth;
+
             foreach (var project in GetProjects())
             {
-                ProjectsGridView.Items.Add(CreateProjectCard(project));
+                ProjectsGridView.Items.Add(CreateProjectCard(project, cardWidth));
             }
 
-            ProjectsGridView.Items.Add(CreateAddCard("新建项目", "创建项目文件夹", AddProjectCard_Tapped));
+            ProjectsGridView.Items.Add(CreateProjectAddCard(cardWidth));
+        }
+
+        /// <summary>
+        /// 项目卡的宽度：按项目列表当前的可用宽度排 3 列，再夹在 [260, 460]。
+        ///
+        /// 不写死尺寸的原因和背景图一样：不同分辨率/缩放（1080p@100%、2K@175%）
+        /// 可用宽度差很多，写死一个值就会在某档分辨率上排成 2 列或 4 列。
+        /// </summary>
+        private double ComputeProjectCardWidth()
+        {
+            var available = ProjectsScrollViewer?.ActualWidth ?? 0;
+            if (double.IsNaN(available) || available <= 0)
+            {
+                // 第一次填充时布局还没量出来：按常见宽度兜底，SizeChanged 会再重排一次。
+                available = 1400;
+            }
+
+            var usable = available - ProjectGridWrapSlack;
+            var width = Math.Floor(usable / ProjectCardColumns) - CardShell.CardGap;
+            return Math.Clamp(width, ProjectCardMinWidth, ProjectCardMaxWidth);
+        }
+
+        /// <summary>
+        /// 窗口宽度变了就重排项目卡。
+        ///
+        /// 只在宽度变化超过一个卡片间距时才重排 —— 每次像素级拖动都重建一遍卡片
+        /// 会让缩略图反复解码，观感上就是"拖窗口卡顿"。
+        /// </summary>
+        private void ProjectsScrollViewer_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            var width = ComputeProjectCardWidth();
+            if (Math.Abs(width - _projectCardWidthForLayout) < CardShell.CardGap)
+            {
+                return;
+            }
+
+            _projectCardWidthForLayout = width;
+            LoadProjects();
+        }
+
+        /// <summary>
+        /// 一张项目卡：**新的卡片样式**（CardShell，和素材页同一套外观）+ 封面 + 只有项目名。
+        ///
+        /// 【用户 2026-11-30】「旧的卡片样式删除，用新的卡片样式，底下只显示项目名称」。
+        /// 所以卡面上不再出现英文代号、素材库名、上次打开时间 ——
+        /// 这些信息在右键菜单和项目详情里都有，挂在卡面上只会把卡撑乱。
+        /// </summary>
+        private Button CreateProjectCard(ProjectInfo project, double cardWidth)
+        {
+            // 封面 16:9：项目封面通常是横构图（截图/主视觉），竖着裁会把内容切掉。
+            var imageHeight = Math.Round(cardWidth * 9d / 16d);
+            var capture = new Image
+            {
+                Width = cardWidth - 16,
+                Height = imageHeight,
+                Stretch = Stretch.UniformToFill
+            };
+
+            if (string.IsNullOrWhiteSpace(project.ThumbnailPath))
+            {
+                // 没设封面：用默认图占位，别留一块空白。
+                capture.Source = ThumbnailFactory.CreateDefaultBitmap();
+            }
+            else
+            {
+                _ = ThumbnailFactory.LoadThumbnailFromFileAsync(
+                    capture,
+                    project.ThumbnailPath,
+                    ProjectThumbnailDecodePixelWidth);
+            }
+
+            var content = new StackPanel
+            {
+                Spacing = 4,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Top,
+                Children =
+                {
+                    capture,
+                    CardShell.CreateTitle(project.Name, null, 14)
+                }
+            };
+
+            var cardHeight = imageHeight + ProjectCardCaptionHeight + 16;
+            var card = CardShell.CreateCardShell(
+                cardWidth,
+                cardHeight,
+                new Thickness(8),
+                project,
+                content);
+
+            // 卡面只有项目名，所以悬停提示补上代号与上次打开时间（信息不至于无处可查）。
+            ToolTipService.SetToolTip(
+                card,
+                $"{project.Name}{Environment.NewLine}{project.Code} · 上次打开 {project.LastEditedAt:yyyy-MM-dd HH:mm}");
+
+            card.Click += (_, _) =>
+            {
+                PlaySelectionSound();
+                TouchProjectLastEditedAt(project);
+                ShowProjectDetailPage(_projectWorkspaceService.ReadProjectInfo(project.Path));
+                RequestDelayedRefresh();
+                AppendLog(LogKind.User, $"打开项目：{project.Name}");
+            };
+
+            card.ContextFlyout = GridViewItemFactory.CreateMenu(
+                GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameProjectAsync(project)),
+                GridViewItemFactory.CreateMenuItem("更改目标素材库", async (_, _) => await ChangeProjectAssetLibraryAsync(project)),
+                GridViewItemFactory.CreateMenuItem("打开文件夹", (_, _) => OpenFolderInExplorer(project.Path)),
+                GridViewItemFactory.CreateMenuItem("导出", async (_, _) => await ExportProjectFromUiAsync(project)),
+                GridViewItemFactory.CreateMenuItem("备份", async (_, _) => await BackupProjectFromUiAsync(project)),
+                GridViewItemFactory.CreateMenuItem("还原", async (_, _) => await RestoreProjectFromUiAsync(project)),
+                GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteProjectAsync(project)));
+
+            return card;
+        }
+
+        /// <summary>
+        /// 「新建项目」卡：和项目卡同尺寸的 CardShell 壳，居中一个加号 + 一句说明。
+        /// 不复用素材库那个 <see cref="CreateAddCard"/>，因为那是旧的 260×318 GridViewItem 样式，
+        /// 和新的 Button 卡混在同一张网格里尺寸对不上。
+        /// </summary>
+        private Button CreateProjectAddCard(double cardWidth)
+        {
+            var imageHeight = Math.Round(cardWidth * 9d / 16d);
+            var cardHeight = imageHeight + ProjectCardCaptionHeight + 16;
+
+            var content = new StackPanel
+            {
+                Spacing = 6,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    new SymbolIcon(Symbol.Add)
+                    {
+                        HorizontalAlignment = HorizontalAlignment.Center
+                    },
+                    CardShell.CreateSubtitle("新建项目")
+                }
+            };
+
+            var card = CardShell.CreateCardShell(
+                cardWidth,
+                cardHeight,
+                new Thickness(8),
+                string.Empty,
+                content);
+            ToolTipService.SetToolTip(card, "创建项目文件夹");
+            card.Click += (_, _) =>
+            {
+                PlayPositiveSound();
+                ShowCreateProjectPage();
+                AppendLog(LogKind.User, "打开创建项目页面。");
+            };
+
+            return card;
         }
 
         private void LoadAssetLibraries()
@@ -108,25 +293,6 @@ namespace GalExcleTools
             {
                 ProjectAssetLibraryComboBox.SelectedIndex = 0;
             }
-        }
-
-        private GridViewItem CreateProjectCard(ProjectInfo project)
-        {
-            return DashboardCardFactory.CreateInfoCard(
-                project,
-                project.ThumbnailPath,
-                project.Name,
-                $"{project.Code} | 素材库：{project.AssetLibraryName}",
-                $"上次打开时间 {project.LastEditedAt:yyyy-MM-dd HH:mm}",
-                ProjectCard_Tapped,
-                GridViewItemFactory.CreateMenu(
-                GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameProjectAsync(project)),
-                GridViewItemFactory.CreateMenuItem("更改目标素材库", async (_, _) => await ChangeProjectAssetLibraryAsync(project)),
-                GridViewItemFactory.CreateMenuItem("打开文件夹", (_, _) => OpenFolderInExplorer(project.Path)),
-                GridViewItemFactory.CreateMenuItem("导出", async (_, _) => await ExportProjectFromUiAsync(project)),
-                GridViewItemFactory.CreateMenuItem("备份", async (_, _) => await BackupProjectFromUiAsync(project)),
-                GridViewItemFactory.CreateMenuItem("还原", async (_, _) => await RestoreProjectFromUiAsync(project)),
-                GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteProjectAsync(project))));
         }
 
         private GridViewItem CreateAssetLibraryCard(AssetLibraryInfo assetLibrary)
@@ -542,33 +708,12 @@ namespace GalExcleTools
             return bitmap;
         }
 
-        private void AddProjectCard_Tapped(object sender, TappedRoutedEventArgs e)
-        {
-            PlayPositiveSound();
-            ShowCreateProjectPage();
-            AppendLog(LogKind.User, "打开创建项目页面。");
-            e.Handled = true;
-        }
-
         private void AddAssetLibraryCard_Tapped(object sender, TappedRoutedEventArgs e)
         {
             PlayPositiveSound();
             ShowCreateAssetLibraryPage();
             AppendLog(LogKind.User, "打开创建素材库页面。");
             e.Handled = true;
-        }
-
-        private void ProjectCard_Tapped(object sender, TappedRoutedEventArgs e)
-        {
-            if (sender is GridViewItem { Tag: ProjectInfo project })
-            {
-                PlaySelectionSound();
-                TouchProjectLastEditedAt(project);
-                ShowProjectDetailPage(_projectWorkspaceService.ReadProjectInfo(project.Path));
-                RequestDelayedRefresh();
-                AppendLog(LogKind.User, $"打开项目：{project.Name}");
-                e.Handled = true;
-            }
         }
 
         private void AssetLibraryCard_Tapped(object sender, TappedRoutedEventArgs e)

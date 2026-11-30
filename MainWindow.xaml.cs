@@ -472,6 +472,13 @@ namespace GalExcleTools
             RegisterBgmPlaybackLeaveHandlers();
             RegisterVideoPlaybackLeaveHandlers();
 
+            // 项目卡按可用宽度排 3 列（用户 2026-11-30），窗口宽度变了要重排。
+            // 在代码里挂而不是写进 XAML：XAML 那边是高危文件，能不动就不动。
+            if (ProjectsScrollViewer is not null)
+            {
+                ProjectsScrollViewer.SizeChanged += ProjectsScrollViewer_SizeChanged;
+            }
+
             // 角色详情面板**不重挂**：UIElement 换父节点在 WinUI 里会抛 0x800F1000，
             // 而构造期抛异常 = 启动即退出。改成"给它让出路径栏的高度"，见
             // ShowCharacterDetailPage 里的 ApplyCharacterDetailInset。
