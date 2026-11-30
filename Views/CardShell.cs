@@ -25,13 +25,14 @@ internal static class CardShell
     /// <summary>
     /// 扁卡（分类卡 / 动作卡）的尺寸。
     ///
-    /// 2026-11-30 用户按观感手调：280 → 220 → 270 → **240**。
+    /// 2026-11-30 用户按观感手调：280 → 220 → 270 → 240 → **245**。
     /// 用户明确不要「按可用宽度动态算」那套，所以这里就是一个写死的数。
     ///
-    /// 【一行放几个由它决定】你那台（125% 缩放的 1920 窗口）：
-    /// 240 和 270 都是一行 4 个；想一行 5 个要把这个值压到 ≤ 222。
+    /// 【一行放几个由它决定】这台机器（125% 缩放、1920 窗口）实测：
+    /// 240 是 5 个、270 是 4 个，所以 5 个的上限在 248 附近 —— 245 是
+    /// 「还保持 5 个」前提下能给的接近上限的值。再宽就会掉成 4 个。
     /// </summary>
-    public static readonly double FlatCardWidth = 240;
+    public static readonly double FlatCardWidth = 245;
     public const double FlatCardHeight = 76;
     public const double ImageCardWidth = 190;
     public const double ImageCardHeight = 220;
