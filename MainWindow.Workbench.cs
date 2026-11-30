@@ -1349,9 +1349,7 @@ namespace GalExcleTools
             CreateAssetLibraryPage.Visibility = Visibility.Collapsed;
             SyncPanel.Visibility = Visibility.Collapsed;
             SettingsPage.Visibility = Visibility.Collapsed;
-            // 用户 2026-11-30：头图是整页背景层，**它不该跟着平移** ——
-            // 否则看着像"图从左边偏过来"。所以背景只淡入，右栏单独滑入。
-            PlayDetailEntrance(ProjectDetailPage, ProjectDetailScrollViewer);
+            PlayPageEntrance(ProjectDetailPage);
             // 顶栏删了：焦点落在封面上（它就是返回按钮），键盘操作不至于没落点。
             ProjectDetailCoverSurface.Focus(FocusState.Programmatic);
         }
@@ -1469,8 +1467,8 @@ namespace GalExcleTools
             WorkbenchPage.Visibility = Visibility.Visible;
 
             // 用户 2026-11-30：进入有动画、退出没有 —— 现在补上退场。
-            // 头图淡出、右栏滑出；收起动作放在动画回调里（先 Collapsed 的话动画根本不会播）。
-            PlayDetailExit(ProjectDetailPage, ProjectDetailScrollViewer, () =>
+            // 收起动作放在回调里：先 Collapsed 的话动画根本不会播。
+            PlayPageExit(ProjectDetailPage, () =>
             {
                 if (token != _projectDetailCloseToken)
                 {
