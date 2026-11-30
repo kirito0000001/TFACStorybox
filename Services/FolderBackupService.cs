@@ -340,7 +340,27 @@ internal sealed class FolderBackupService
         return string.Equals(segment, ProjectBackupsFolderName, StringComparison.OrdinalIgnoreCase) ||
                string.Equals(segment, AssetLibraryBackupsFolderName, StringComparison.OrdinalIgnoreCase) ||
                string.Equals(segment, ChapterBackupsFolderName, StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(segment, UnrealBackupsFolderName, StringComparison.OrdinalIgnoreCase);
+               string.Equals(segment, UnrealBackupsFolderName, StringComparison.OrdinalIgnoreCase) ||
+               // 项目自包含改造后，手动备份统一落在 <项目>/Tools/Backups/。
+               // 不跳它的话，下一次备份会把这个 zip 也打进去 —— 滚雪球（设计 §8.2）。
+               string.Equals(segment, "Backups", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 派生数据的目录名。备份与导出都**默认跳过**它（设计 §8.8 第 2 条）：
+    /// 里面全是「删掉不损失任何东西」的东西，打进去只让包变大。
+    /// 勾选树上仍然可以单独把它勾上（见 <see cref="Models.PackageSelection"/>）。
+    /// </summary>
+    private const string DerivedFolderName = "Derived";
+
+    /// <summary>
+    /// 路径里有没有某一级目录名命中 <paramref name="folderName"/>。
+    /// 只看**相对被备份文件夹**的路径段，避免上层目录同名被误伤
+    /// （见 <see cref="ShouldSkipBackupFile"/> 的注释）。
+    /// </summary>
+    private static bool HasPathSegment(IReadOnlyList<string> segments, string folderName)
+    {
+        return segments.Any(segment => string.Equals(segment, folderName, StringComparison.OrdinalIgnoreCase));
     }
 
     private void PruneBackups(string folderPath, string backupsFolderName)

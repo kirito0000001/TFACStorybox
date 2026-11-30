@@ -1,0 +1,250 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace GalExcleTools.Services;
+
+/// <summary>
+/// 「勾选了什么就打什么」的实现（设计 §8.3）。
+///
+/// 【为什么单独一个服务，而不是塞进 <see cref="FolderBackupService"/>】
+/// 那个服务是「整个目录打 zip」，它的输入是一个文件夹；
+/// 这里是「按一份白名单挑着打」，输入是若干条**相对路径**。
+/// 两者混在一起的话，备份那条路径要为了导出新增一堆 if。
+///
+/// 【体积统计为什么单独一次】素材多的时候扫一遍目录就要好几秒，
+/// 而勾选树上每一项的体积都要显示 —— 所以做成一次扫描算全部，
+/// 而不是每项扫一次（那是 N 倍 IO）。
+/// </summary>
+internal sealed class PackageSelectionService
+{
+    /// <summary>
+    /// 统计每一项的体积与文件数。
+    ///
+    /// 【扫描范围】只算**存在的**路径 —— 还没建 <c>Assets/源文件</c> 的项目
+    /// 应该显示 0 而不是报错。
+    /// </summary>
+    public async Task<IReadOnlyList<PackageSelectionSize>> MeasureAsync(
+        string projectPath,
+        IProgress<PackageSelectionProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
+
+        var results = new List<PackageSelectionSize>();
+        var entries = PackageSelectionCatalog.Entries;
+        for (var index = 0; index < entries.Count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var entry = entries[index];
+            progress?.Report(new PackageSelectionProgress(
+                $"正在统计{entry.Title}...",
+                Math.Min(95, index * 95d / Math.Max(1, entries.Count)),
+                entry.Title));
+
+            var (fileCount, totalBytes) = await Task.Run(
+                () => MeasureEntry(projectPath, entry),
+                cancellationToken);
+
+            results.Add(new PackageSelectionSize(entry.Key, fileCount, totalBytes));
+        }
+
+        progress?.Report(new PackageSelectionProgress("统计完成。", 100));
+        return results;
+    }
+
+    private static (int FileCount, long TotalBytes) MeasureEntry(string projectPath, PackageSelectionEntry entry)
+    {
+        var files = EnumerateEntryFiles(projectPath, entry).ToList();
+        long totalBytes = 0;
+        foreach (var filePath in files)
+        {
+            try
+            {
+                totalBytes += new FileInfo(filePath).Length;
+            }
+            catch (IOException)
+            {
+                // 统计时文件被占用/删掉：跳过，不因此让整个统计失败。
+            }
+        }
+
+        return (files.Count, totalBytes);
+    }
+
+    /// <summary>列出一项覆盖到的全部文件（相对路径 → 绝对路径）。</summary>
+    private static IEnumerable<string> EnumerateEntryFiles(string projectPath, PackageSelectionEntry entry)
+    {
+        foreach (var relativePath in entry.RelativePaths)
+        {
+            var fullPath = Path.Combine(projectPath, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            if (File.Exists(fullPath))
+            {
+                yield return fullPath;
+                continue;
+            }
+
+            if (!Directory.Exists(fullPath))
+            {
+                continue;
+            }
+
+            foreach (var filePath in Directory.EnumerateFiles(fullPath, "*", SearchOption.AllDirectories))
+            {
+                // 备份目录与派生数据的临时残留不进包 —— 和备份那边同一套规则，
+                // 否则「导出」和「备份」对同一个目录会给出不同结果，很难解释。
+                if (ShouldSkipInPackage(projectPath, filePath))
+                {
+                    continue;
+                }
+
+                yield return filePath;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 打包时要跳过的文件。
+    ///
+    /// 【为什么在这里再写一遍】<see cref="FolderBackupService"/> 的过滤是私有的、
+    /// 且按「被备份文件夹」算相对路径；这里的根是项目目录，口径不同。
+    /// 两处都只认**相对项目根**的路径段，判据保持同一批名字。
+    /// </summary>
+    private static bool ShouldSkipInPackage(string projectPath, string filePath)
+    {
+        var relativePath = Path.GetRelativePath(projectPath, filePath);
+        var segments = relativePath.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+        // 备份目录永远不打包（跳 Backups / ProjectBackups / ChapterBackups 等）。
+        if (segments.Any(segment =>
+                string.Equals(segment, "Backups", StringComparison.OrdinalIgnoreCase) ||
+                segment.EndsWith("Backups", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        // CSV 导出的事务残留（崩在中途才会留下）。
+        if (segments.Any(segment =>
+                string.Equals(segment, ".story-csv-export-transaction", StringComparison.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 按勾选的项目打一个 zip。
+    ///
+    /// 【成败判据】写完之后回头确认 zip 存在且大小大于 0 —— 和同步那条链路的纪律一致：
+    /// 不看返回值，看**产物是不是真的在**。
+    /// </summary>
+    public async Task<string> CreatePackageAsync(
+        string projectPath,
+        IEnumerable<string> checkedKeys,
+        string exportPath,
+        IProgress<PackageSelectionProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(exportPath);
+
+        var entries = PackageSelectionCatalog.Entries
+            .Where(entry => checkedKeys.Contains(entry.Key, StringComparer.OrdinalIgnoreCase))
+            .ToList();
+        if (entries.Count == 0)
+        {
+            throw new InvalidOperationException("没有勾选任何要打包的内容。");
+        }
+
+        var exportFullPath = Path.GetFullPath(exportPath);
+        var exportDirectory = Path.GetDirectoryName(exportFullPath);
+        if (string.IsNullOrWhiteSpace(exportDirectory))
+        {
+            throw new IOException("导出路径无效。");
+        }
+
+        Directory.CreateDirectory(exportDirectory);
+        if (File.Exists(exportFullPath))
+        {
+            File.Delete(exportFullPath);
+        }
+
+        progress?.Report(new PackageSelectionProgress("正在扫描要打包的文件...", 0));
+        var files = await Task.Run(() =>
+        {
+            var collected = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in entries)
+            {
+                foreach (var filePath in EnumerateEntryFiles(projectPath, entry))
+                {
+                    if (seen.Add(filePath))
+                    {
+                        collected.Add(filePath);
+                    }
+                }
+            }
+
+            return collected;
+        }, cancellationToken);
+
+        if (files.Count == 0)
+        {
+            throw new InvalidOperationException("勾选的内容里没有任何文件，未生成打包。");
+        }
+
+        var totalBytes = files.Sum(filePath =>
+        {
+            try
+            {
+                return new FileInfo(filePath).Length;
+            }
+            catch (IOException)
+            {
+                return 0L;
+            }
+        });
+
+        await Task.Run(() =>
+        {
+            using var archive = ZipFile.Open(exportFullPath, ZipArchiveMode.Create);
+            long completedBytes = 0;
+            for (var index = 0; index < files.Count; index++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var filePath = files[index];
+                var relativePath = Path.GetRelativePath(projectPath, filePath).Replace('\\', '/');
+                var percent = Math.Min(99, completedBytes * 99d / Math.Max(1, totalBytes));
+                progress?.Report(new PackageSelectionProgress(
+                    $"正在打包 {index + 1}/{files.Count}",
+                    percent,
+                    relativePath));
+
+                archive.CreateEntryFromFile(filePath, relativePath, CompressionLevel.Optimal);
+                try
+                {
+                    completedBytes += new FileInfo(filePath).Length;
+                }
+                catch (IOException)
+                {
+                    // 打包过程中文件没了：zip 里已经有了它的快照，继续。
+                }
+            }
+        }, cancellationToken);
+
+        // 成败看产物在不在，不看有没有抛异常之外的东西。
+        var info = new FileInfo(exportFullPath);
+        if (!info.Exists || info.Length <= 0)
+        {
+            throw new IOException($"打包没有产出有效文件：{exportFullPath}");
+        }
+
+        progress?.Report(new PackageSelectionProgress("打包完成。", 100, Path.GetFileName(exportFullPath)));
+        return exportFullPath;
+    }
+}

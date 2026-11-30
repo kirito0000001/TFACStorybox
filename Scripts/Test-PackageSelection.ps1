@@ -1,0 +1,100 @@
+$ErrorActionPreference = 'Stop'
+
+# 打包勾选树（项目自包含改造 · 第 7 步）
+#
+# 只做静态断言，不构建、不跑程序：
+#   · 默认勾选口径必须写死在那份唯一清单里（项目数据/素材/语音 勾，源文件/派生 不勾）
+#   · 包装配置不能把「备份」和「派生数据」漏进来（备份会套娃、派生会让包虚胖）
+#   · 清单只有一处，不许别处再抄一份分类名
+#
+# 起因：设计 §8.2 / §8.3。备份套娃在合并素材之后会放大成几百 M 的套娃包。
+
+$root = Split-Path -Parent $PSScriptRoot
+$issues = [System.Collections.Generic.List[string]]::new()
+
+function Add-Issue([string]$message) {
+    $issues.Add($message)
+}
+
+function Read-Source([string]$relativePath) {
+    $path = Join-Path $root $relativePath
+    if (-not (Test-Path -LiteralPath $path)) {
+        Add-Issue "Missing file: $relativePath"
+        return ''
+    }
+
+    return Get-Content -Raw -Encoding UTF8 -LiteralPath $path
+}
+
+$catalog = Read-Source 'Models\PackageSelectionModels.cs'
+$service = Read-Source 'Services\PackageSelectionService.cs'
+$backup = Read-Source 'Services\FolderBackupService.cs'
+
+# 1) 五项顶层分类必须齐，key 也要对得上。
+foreach ($key in @('project', 'assets', 'voice', 'sources', 'derived')) {
+    if ($catalog -notmatch "`"$key`"") {
+        Add-Issue "Package selection catalog is missing the '$key' entry."
+    }
+}
+
+# 2) 默认勾选口径：源文件与派生数据默认不勾。
+if ($catalog -notmatch 'SourceFilesKey,\s*\r?\n\s*"源文件",\s*\r?\n\s*\["Assets/源文件"\],\s*\r?\n\s*DefaultChecked:\s*false') {
+    Add-Issue 'Source files must default to unchecked (they can be huge and are an archive, not a deliverable).'
+}
+
+if ($catalog -notmatch 'DerivedKey,\s*\r?\n\s*"派生数据",\s*\r?\n\s*\["Derived"\],\s*\r?\n\s*DefaultChecked:\s*false') {
+    Add-Issue 'Derived data must default to unchecked (it is regenerable and can be very large).'
+}
+
+# 项目数据 / 素材 / 语音 默认勾上。
+foreach ($key in @('ProjectDataKey', 'AssetsKey', 'VoiceKey')) {
+    $pattern = "$key,\s*\r?\n[^;]*?DefaultChecked:\s*true"
+    if ($catalog -notmatch $pattern) {
+        Add-Issue "$key must default to checked."
+    }
+}
+
+# 3) 备份默认全勾：AllKeys 必须从 Entries 投影出来，不许手写第二份清单。
+if ($catalog -notmatch 'AllKeys\s*\{[^}]*\}\s*=\s*Entries\.Select') {
+    Add-Issue 'AllKeys must be projected from Entries, not written by hand.'
+}
+
+# 4) 打包服务必须跳过备份目录（否则备份套娃）。
+if ($service -notmatch 'ShouldSkipInPackage') {
+    Add-Issue 'PackageSelectionService must skip backup folders.'
+}
+if ($service -notmatch '"Backups"') {
+    Add-Issue 'PackageSelectionService must recognize the "Backups" folder name.'
+}
+if ($service -notmatch 'EndsWith\("Backups"') {
+    Add-Issue 'PackageSelectionService must also skip *_Backups folders.'
+}
+
+# 5) 成败判据看产物，不看异常之外的返回值。
+if ($service -notmatch 'info\.Exists\s*&&|!info\.Exists') {
+    Add-Issue 'Package build must verify the produced file exists (do not trust the write call alone).'
+}
+
+# 6) 备份服务也要跳 Derived 与 Backups。
+if ($backup -notmatch 'string\.Equals\(segment,\s*"Backups"') {
+    Add-Issue 'FolderBackupService must skip the unified "Backups" folder (otherwise backups nest).'
+}
+
+# 7) 勾选状态要按项目记住。
+$paths = Read-Source 'Services\WorkspacePathUtility.cs'
+if ($paths -notmatch 'GetProjectPackageSelectionPath') {
+    Add-Issue 'Package selection state must have a per-project path.'
+}
+
+# 8) 服务不许在视图层直接造（ViewModel/MainWindow 应当通过依赖注入拿）。
+if ($service -match 'Microsoft\.UI\.Xaml') {
+    Add-Issue 'PackageSelectionService must stay UI-free (it is a Service, not a View).'
+}
+
+if ($issues.Count -gt 0) {
+    $issues | ForEach-Object { Write-Host "  · $_" -ForegroundColor Red }
+    Write-Error "$($issues.Count) 个检查未通过（明细见上面列出的条目）。"
+    exit 1
+}
+
+Write-Host 'Package selection checks passed.'

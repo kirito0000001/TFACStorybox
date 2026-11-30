@@ -27,6 +27,9 @@ internal static class WorkspacePathUtility
 
     /// <summary>源文件账本文件名（设计 §6.0）：记录「素材 ↔ 源文件」的归属。</summary>
     private const string SourceLedgerFileName = "source-ledger.json";
+
+    /// <summary>打包勾选状态的记忆文件。</summary>
+    private const string PackageSelectionFileName = "package-selection.json";
     private const string PortraitOriginalsFolderName = "PortraitOriginals";
     private const string CharacterFilterFolderName = "角色滤镜";
     private const string CharacterFilterIndexFileName = "vfx-filters.json";
@@ -458,7 +461,17 @@ internal static class WorkspacePathUtility
     }
 
     /// <summary>
-    /// 新结构下的源文件账本：<c>&lt;项目&gt;/Tools/source-ledger.json</c>。
+    /// 打包勾选状态的落点：<c>&lt;项目&gt;/Tools/package-selection.json</c>。
+    ///
+    /// 用户 2026-11-30 定「按项目记住上次勾了什么」。放 Tools 下，
+    /// 不进素材枚举也不同步 —— 它只是界面偏好。
+    /// </summary>
+    public static string GetProjectPackageSelectionPath(ProjectInfo project)
+    {
+        return Path.Combine(project.Path, ToolsFolderName, PackageSelectionFileName);
+    }
+
+    /// <summary>新结构下的源文件账本：<c>&lt;项目&gt;/Tools/source-ledger.json</c>。
     /// 记录「素材 ↔ 源文件」的归属（设计 §6.0）。
     /// </summary>
     public static string GetProjectSourceLedgerPath(ProjectInfo project)
