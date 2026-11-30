@@ -96,6 +96,16 @@
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
+                <!--
+                    源文件（设计 §8）：放在制作组最后一个，用户「永远靠后，不干扰手感」。
+                    图标用 OpenFile —— Symbol 枚举里没有"文件柜"这类，OpenFile 最接近。
+                -->
+                <NavigationViewItem x:Name="SourceFilesNavItem" Content="源文件" Tag="SourceFiles">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="OpenFile" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+
                 <NavigationViewItemHeader Content="整合" />
 
                 <NavigationViewItem x:Name="UnrealSyncNavItem" Content="虚幻同步台" Tag="UnrealSync">

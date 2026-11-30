@@ -201,6 +201,15 @@ public sealed partial class MainWindow
                 ShowChapterBrowser(ChapterBrowserMode.Localization);
                 return true;
 
+            case ToolboxModuleKey.SourceFiles:
+                if (_currentProject is null)
+                {
+                    return false;
+                }
+
+                ShowSourceFilesPage();
+                return true;
+
             case ToolboxModuleKey.UnrealSync:
                 if (_currentProject is null)
                 {

@@ -42,6 +42,7 @@ public sealed partial class MainWindow
         AddNavigationItem("Story", StoryNavItem);
         AddNavigationItem("Voice", VoiceNavItem);
         AddNavigationItem("Localization", LocalizationNavItem);
+        AddNavigationItem("SourceFiles", SourceFilesNavItem);
         AddNavigationItem("UnrealSync", UnrealSyncNavItem);
         AddNavigationItem("Toolbox", ToolboxNavItem);
         AddNavigationItem("Settings", GlobalSettingsNavItem);

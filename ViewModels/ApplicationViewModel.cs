@@ -66,6 +66,10 @@ internal sealed class ApplicationViewModel : ObservableObject
         {
             Group = ToolboxModuleGroup.Production
         },
+        new(ToolboxModuleKey.SourceFiles, "SourceFiles", "源文件", ToolboxModuleCategory.Story, "按素材用途存放的原始件")
+        {
+            Group = ToolboxModuleGroup.Production
+        },
         new(ToolboxModuleKey.UnrealSync, "UnrealSync", "虚幻同步台", ToolboxModuleCategory.Integration, "工具箱数据与 Unreal 资源同步")
         {
             Group = ToolboxModuleGroup.Integration

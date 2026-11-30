@@ -17,6 +17,12 @@ internal enum ToolboxModuleKey
     /// <summary>本地化：章节卡 → 按章节维护目标语言文本。</summary>
     Localization,
 
+    /// <summary>
+    /// 源文件：按素材用途分类的原始件（psd/clip/ai/原图）。
+    /// 设计见 Docs/2026-11-30-项目自包含改造-设计.md §8。
+    /// </summary>
+    SourceFiles,
+
     UnrealSync,
 
     /// <summary>工具箱 —— 加工工具的集中入口（本轮留占位）。</summary>

@@ -92,6 +92,8 @@ namespace GalExcleTools
             _workbenchReturnPage = WorkbenchReturnPage.Root;
             ResetCreateProjectForm();
             _currentAssetLibrary = null;
+            // 回项目列表：源文件分流开关也关掉（那一套状态已经不属于任何分区）。
+            _browsingSourceFiles = false;
             // 「回到项目列表」= 当前没有在做某个项目 → 左栏后半段锁上
             // （用户 2026-11-30 第二轮：点了返回、回到首页，下面的锁要回来）。
             //
@@ -130,6 +132,9 @@ namespace GalExcleTools
             // 从章节卡页切到素材页：章节卡模式必须清掉，
             // 否则素材页的「返回」会被误判成章节卡的返回（见 AssetBrowser_BackRequested）。
             _chapterBrowserMode = null;
+            // 从「源文件」分区切过来：分流开关必须关掉，
+            // 否则这里的分类点击会继续走源文件那套填充。
+            _browsingSourceFiles = false;
             ClearRememberedAssetLibrarySession();
             ResetCreateAssetLibraryForm();
             _currentAssetLibrary = null;
