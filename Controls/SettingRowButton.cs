@@ -324,8 +324,10 @@ public sealed class SettingRowButton : Button
         _valueText.HorizontalAlignment = multiline ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
         _valueText.VerticalAlignment = multiline ? VerticalAlignment.Top : VerticalAlignment.Center;
         _valueText.FontWeight = multiline ? FontWeights.Normal : FontWeights.SemiBold;
-        // 成段文字用正文行高，读起来不挤。
-        _valueText.LineHeight = multiline ? 20 : double.NaN;
+        // ⚠️ 成段文字用正文行高，单行时**必须回到 0**。
+        // LineHeight 不接受 double.NaN（默认值就是 0 = 自动行高），
+        // 给 NaN 会在构造每个 SettingRowButton 时抛 XamlParseException。
+        _valueText.LineHeight = multiline ? 20 : 0;
 
         if (_contentGrid is null)
         {
