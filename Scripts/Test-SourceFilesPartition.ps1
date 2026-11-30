@@ -114,6 +114,32 @@ if ($deleteIndex -ge 0) {
     }
 }
 
+# --- 4. 移动到…（设计 §9.8）---
+if ($sourcePage -notmatch 'MoveSourceEntryAsync') {
+    Add-Issue '源文件分区缺少「移动到…」（设计 §9.8）。'
+}
+$moveIndex = $sourcePage.IndexOf('private async Task MoveSourceEntryAsync')
+if ($moveIndex -ge 0) {
+    $moveBody = $sourcePage.Substring($moveIndex, [Math]::Min(2200, $sourcePage.Length - $moveIndex))
+    if ($moveBody -notmatch 'SelectAsync') {
+        Add-Issue '移动目标必须用既有选择弹窗选，不新造界面。'
+    }
+    if ($moveBody -notmatch 'File\.Move|Directory\.Move') {
+        Add-Issue '移动必须真的移动文件/目录（File.Move / Directory.Move）。'
+    }
+}
+# 候选目录要排除隐藏目录与被移动文件夹自己（移到自己里面 = 丢文件）。
+$choiceIndex = $sourcePage.IndexOf('private List<string> CollectSourceFolderChoices')
+if ($choiceIndex -ge 0) {
+    $choiceBody = $sourcePage.Substring($choiceIndex, [Math]::Min(1600, $sourcePage.Length - $choiceIndex))
+    if ($choiceBody -notmatch 'IsSourceFolderHidden') {
+        Add-Issue '移动候选目录必须排除隐藏目录（自动归档只读）。'
+    }
+    if ($choiceBody -notmatch 'StartsWith') {
+        Add-Issue '移动候选目录必须排除被移动文件夹自己的子目录。'
+    }
+}
+
 # --- 3. 不做账本 ---
 if ($sourcePage -match 'source-ledger|SourceLedger') {
     Add-Issue 'No source ledger — user cancelled it (容易漂移).'

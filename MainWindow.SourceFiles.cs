@@ -373,6 +373,7 @@ public sealed partial class MainWindow
             GridViewItemFactory.CreateMenuItem("打开", (_, _) => EnterSourceFolder(name)),
             GridViewItemFactory.CreateMenuItem("新建子文件夹", async (_, _) => await CreateSourceFolderAsync(name)),
             GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameSourceFolderAsync(name, directoryPath)),
+            GridViewItemFactory.CreateMenuItem("移动到…", async (_, _) => await MoveSourceEntryAsync(directoryPath, isDirectory: true)),
             GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(directoryPath)),
             GridViewItemFactory.CreateMenuItem("删除文件夹", async (_, _) => await DeleteSourceFolderAsync(name, directoryPath)));
 
@@ -451,6 +452,7 @@ public sealed partial class MainWindow
 
         card.ContextFlyout = GridViewItemFactory.CreateMenu(
             GridViewItemFactory.CreateMenuItem("打开", async (_, _) => await OpenSourceFileAsync(path)),
+            GridViewItemFactory.CreateMenuItem("移动到…", async (_, _) => await MoveSourceEntryAsync(path, isDirectory: false)),
             GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(path)),
             GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameSourceFileAsync(path)),
             GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteSourceFileAsync(path)));
@@ -608,6 +610,129 @@ public sealed partial class MainWindow
         {
             ShowFloatingTip(InfoBarSeverity.Error, "删除失败", "详情已写入 Log。", error, "删除源文件失败");
         }
+    }
+
+    // ---------------- 移动到…（设计 §9.8） ----------------
+
+    /// <summary>
+    /// 把文件或文件夹移到源文件区里的另一个目录。
+    ///
+    /// 【为什么不用素材那边那套「移动素材」】那个是**重排顺序**：拖动改位置 →
+    /// 重新编号 → 同步剧情索引。源文件没有编号、不进剧情，要的是真·移动目录。
+    ///
+    /// 【目标怎么选】用现成的选择弹窗，列出源文件区里所有目录（相对路径）。
+    /// 隐藏目录（自动归档）不在候选里 —— 它是只读的，不该往里放东西。
+    /// </summary>
+    private async Task MoveSourceEntryAsync(string entryPath, bool isDirectory)
+    {
+        if (_currentProject is null)
+        {
+            return;
+        }
+
+        var name = Path.GetFileName(entryPath.TrimEnd(Path.DirectorySeparatorChar));
+        var candidates = CollectSourceFolderChoices(entryPath, isDirectory);
+        if (candidates.Count == 0)
+        {
+            ShowFloatingTip(InfoBarSeverity.Warning, "没有可移动到的目录", "先在源文件区里新建几个文件夹。");
+            return;
+        }
+
+        var selected = await _dialogService.SelectAsync(new SelectionDialogRequest<string>(
+            $"移动到…：{name}",
+            isDirectory ? "选一个目标文件夹（不能是它自己或它的子目录）。" : "选一个目标文件夹。",
+            candidates
+                .Select(relative => new SelectionDialogItem<string>(relative, relative))
+                .ToList(),
+            "移动",
+            "取消",
+            460,
+            380));
+        if (selected is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var targetDirectory = string.IsNullOrEmpty(selected)
+                ? SourceFileRoot
+                : Path.Combine(SourceFileRoot, selected.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(targetDirectory);
+
+            var targetPath = Path.Combine(targetDirectory, name);
+            if (File.Exists(targetPath) || Directory.Exists(targetPath))
+            {
+                ShowFloatingTip(InfoBarSeverity.Warning, "目标里已有同名项", name);
+                return;
+            }
+
+            if (isDirectory)
+            {
+                Directory.Move(entryPath, targetPath);
+            }
+            else
+            {
+                File.Move(entryPath, targetPath);
+            }
+
+            FillSourceFileFolder();
+            ShowFloatingTip(
+                InfoBarSeverity.Success,
+                "已移动",
+                string.IsNullOrEmpty(selected) ? $"源文件/{name}" : $"源文件/{selected}/{name}");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ShowFloatingTip(InfoBarSeverity.Error, "移动失败", "详情已写入 Log。", error, "移动源文件失败");
+        }
+    }
+
+    /// <summary>
+    /// 收集可作为移动目标的目录（相对 <c>源文件</c> 的路径，空串 = 根）。
+    ///
+    /// 排除两类：隐藏目录（自动归档），以及被移动的文件夹自己 + 它的子目录
+    /// （移到自己里面等于丢文件）。
+    /// </summary>
+    private List<string> CollectSourceFolderChoices(string? movingPath, bool isDirectory)
+    {
+        var choices = new List<string> { string.Empty };
+        var root = SourceFileRoot;
+        if (!Directory.Exists(root))
+        {
+            return choices;
+        }
+
+        var movingFull = string.IsNullOrWhiteSpace(movingPath)
+            ? null
+            : Path.GetFullPath(movingPath).TrimEnd(Path.DirectorySeparatorChar);
+
+        foreach (var directory in Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories)
+                     .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+        {
+            var relative = Path.GetRelativePath(root, directory).Replace(Path.DirectorySeparatorChar, '/');
+
+            // 隐藏目录及其子孙都不进候选。
+            if (relative.Split('/').Any(IsSourceFolderHidden))
+            {
+                continue;
+            }
+
+            // 被移动的文件夹自己 + 它的子目录：不能选。
+            if (isDirectory && movingFull is not null)
+            {
+                var full = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar);
+                if (string.Equals(full, movingFull, StringComparison.OrdinalIgnoreCase) ||
+                    full.StartsWith(movingFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+            }
+
+            choices.Add(relative);
+        }
+
+        return choices;
     }
 
     /// <summary>重铺当前目录（改名/删除之后）。</summary>
