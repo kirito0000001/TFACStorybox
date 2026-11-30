@@ -1454,6 +1454,13 @@ namespace GalExcleTools
             CancelProjectDetailSizeStats();
             SetNavigationHasProject(false);
             WorkbenchPage.Visibility = Visibility.Visible;
+
+            // 【全项目的规矩：动画只属于「到达方」】
+            // 离开详情 = 瞬间收掉，不给它播退场；回到项目列表 = 由**列表自己**播一次入场。
+            // 这和素材浏览器返回分类层同一手法（ReturnToAssetCategoryLayer 里
+            // 先重铺、再对到达层 PlayLayerSlide(forward: false)）。
+            // forward: false 表示"往回走" —— 从左边 28px 滑进来。
+            PlayLayerSlide(ProjectsScrollViewer, forward: false);
         }
 
         // SaveProjectInlineSettingsButton_Click 与 ProjectDetailChangeAssetLibraryButton_Click 已删
