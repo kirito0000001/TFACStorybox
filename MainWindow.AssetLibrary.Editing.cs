@@ -368,48 +368,78 @@ namespace GalExcleTools
                 return null;
             }
 
-            return layerKind switch
-            {
-                CharacterLayerKind.Cloth => await SetCharacterClothRemarkAsync(layerPath, remarkInput),
-                CharacterLayerKind.Face => await SetCharacterFaceRemarkAsync(layerPath, remarkInput),
-                CharacterLayerKind.Adorn => await SetCharacterAdornRemarkAsync(layerPath, remarkInput),
-                _ => null
-            };
+            // 三合一之后只留一个入口（2026-11-30）：服装/表情/装饰共用同一份实现。
+            return await SetCharacterLayerRemarkAsync(layerKind, layerPath, remarkInput);
         }
 
-        private async Task<string?> SetCharacterClothRemarkAsync(string clothPath, string? remarkOverride = null)
+        /// <summary>
+        /// 立绘图层改备注 —— **服装 / 表情 / 装饰共用这一份**。
+        ///
+        /// 【为什么合并】原来有三个方法 <c>SetCharacterClothRemarkAsync</c> /
+        /// <c>SetCharacterFaceRemarkAsync</c> / <c>SetCharacterAdornRemarkAsync</c>，
+        /// 各 60 多行，**逐行只差一个 layerKind 参数**（2026-11-30 复核确认）。
+        /// 三份并存意味着修一次要改三遍，漏一处就是行为不一致。
+        ///
+        /// 【有一处差异是**有意**的，不能抹平】
+        /// 服装走 <see cref="CharacterLayerAssetService.RenameEntries"/>，
+        /// 表情 / 装饰走 <c>RenameEntriesAndScopeMeta</c> —— scope meta（适用范围）
+        /// 只对表情和装饰有意义。见下面的分支。
+        ///
+        /// 【滚动位置必须保住】改完备注要回到原来那一条，不能跳回顶部。
+        /// </summary>
+        private async Task<string?> SetCharacterLayerRemarkAsync(
+            CharacterLayerKind layerKind,
+            string layerPath,
+            string? remarkOverride = null)
         {
-            if (_currentCharacter is null || !File.Exists(clothPath))
+            if (_currentCharacter is null || !File.Exists(layerPath))
             {
                 return null;
             }
 
+            var displayName = GetCharacterLayerDisplayName(layerKind);
             var restoreHorizontalOffset = CharacterDetailScrollViewer.HorizontalOffset;
             var restoreVerticalOffset = CharacterDetailScrollViewer.VerticalOffset;
-            var parsed = CharacterLayerAssetService.ParseFileName(clothPath, CharacterLayerKind.Cloth, string.Empty);
-            var remark = remarkOverride ?? await PromptRemarkAsync("重命名服装", parsed.Remark, "例如：校服");
+            var parsed = CharacterLayerAssetService.ParseFileName(layerPath, layerKind, string.Empty);
+            var remark = remarkOverride ?? await PromptRemarkAsync(
+                $"重命名{displayName}",
+                parsed.Remark,
+                layerKind switch
+                {
+                    CharacterLayerKind.Cloth => "例如：校服",
+                    CharacterLayerKind.Face => "例如：微笑",
+                    _ => "例如：帽子"
+                });
             if (remark is null)
             {
                 return null;
             }
 
-            var clothFolderPath = CharacterLayerAssetService.GetCharacterFolderPath(_currentCharacter, CharacterLayerKind.Cloth);
+            var folderPath = CharacterLayerAssetService.GetCharacterFolderPath(_currentCharacter, layerKind);
             var updatedEntries = _characterLayerAssetService.CreateRemarkEntries(
-                clothFolderPath,
-                clothPath,
-                CharacterLayerKind.Cloth,
+                folderPath,
+                layerPath,
+                layerKind,
                 string.Empty,
                 remark);
-            var updatedIndex = _characterLayerAssetService.FindEntryIndex(updatedEntries, clothPath);
+            var updatedIndex = _characterLayerAssetService.FindEntryIndex(updatedEntries, layerPath);
 
-            _isNormalizingCharacterClothes = true;
+            SetCharacterLayerNormalizing(layerKind, true);
             try
             {
-                _characterLayerAssetService.RenameEntries(updatedEntries, CharacterLayerKind.Cloth, _currentCharacter.Code);
+                // 服装没有 scope meta；表情 / 装饰有。这是唯一实质差异。
+                if (layerKind == CharacterLayerKind.Cloth)
+                {
+                    _characterLayerAssetService.RenameEntries(updatedEntries, layerKind, _currentCharacter.Code);
+                }
+                else
+                {
+                    _characterLayerAssetService.RenameEntriesAndScopeMeta(updatedEntries, layerKind);
+                }
             }
             finally
             {
-                _isNormalizingCharacterClothes = false;
+                SetCharacterLayerNormalizing(layerKind, false);
             }
 
             if (_currentAssetLibrary is not null)
@@ -418,94 +448,38 @@ namespace GalExcleTools
             }
 
             var updatedPath = updatedIndex >= 0
-                ? CharacterLayerAssetService.GetTargetPath(updatedEntries, updatedIndex, CharacterLayerKind.Cloth, _currentCharacter.Code)
+                ? CharacterLayerAssetService.GetTargetPath(updatedEntries, updatedIndex, layerKind)
                 : null;
             if (updatedPath is not null)
             {
-                RenameCharacterLayerOriginal(CharacterLayerKind.Cloth, clothPath, updatedPath);
-                if (GetSelectedCharacterLayerPath(CharacterLayerKind.Cloth) is { } selectedCloth &&
-                    PathsEqual(selectedCloth, clothPath))
+                RenameCharacterLayerOriginal(layerKind, layerPath, updatedPath);
+                if (GetSelectedCharacterLayerPath(layerKind) is { } selectedLayer &&
+                    PathsEqual(selectedLayer, layerPath))
                 {
-                    SetSelectedCharacterLayer(CharacterLayerKind.Cloth, updatedPath);
+                    SetSelectedCharacterLayer(layerKind, updatedPath);
                 }
+
+                // 标签路径跟着改名走。
+                //
+                // 【2026-11-30 补】这里原来**漏了** —— 做标签功能时立绘排在特殊音效之后，
+                // 立绘这层没接上。用户确认：基本上是个素材都要标签，
+                // 所以立绘和特殊音效都补上（标签功能本身以后再单独完善）。
+                MigrateAssetTagPath(layerPath, updatedPath);
             }
 
             ReloadCharacterDetailLayersPreservingScroll(restoreHorizontalOffset, restoreVerticalOffset);
             RequestDelayedRefresh();
             ShowFloatingTip(
                 InfoBarSeverity.Success,
-                "服装已重命名",
-                Path.GetFileName(updatedPath ?? clothPath),
-                logMessage: $"已重命名服装：{Path.GetFileName(clothPath)}");
+                $"{displayName}已重命名",
+                Path.GetFileName(updatedPath ?? layerPath),
+                logMessage: $"已重命名{displayName}：{Path.GetFileName(layerPath)}");
             return updatedPath;
         }
 
         private Task<bool> DeleteCharacterClothAsync(string clothPath)
         {
             return DeleteCharacterLayerAsync(CharacterLayerKind.Cloth, clothPath);
-        }
-
-        private async Task<string?> SetCharacterFaceRemarkAsync(string facePath, string? remarkOverride = null)
-        {
-            if (_currentCharacter is null || !File.Exists(facePath))
-            {
-                return null;
-            }
-
-            var restoreHorizontalOffset = CharacterDetailScrollViewer.HorizontalOffset;
-            var restoreVerticalOffset = CharacterDetailScrollViewer.VerticalOffset;
-            var parsed = CharacterLayerAssetService.ParseFileName(facePath, CharacterLayerKind.Face, string.Empty);
-            var remark = remarkOverride ?? await PromptRemarkAsync("重命名表情", parsed.Remark, "例如：微笑");
-            if (remark is null)
-            {
-                return null;
-            }
-
-            var faceFolderPath = CharacterLayerAssetService.GetCharacterFolderPath(_currentCharacter, CharacterLayerKind.Face);
-            var updatedEntries = _characterLayerAssetService.CreateRemarkEntries(
-                faceFolderPath,
-                facePath,
-                CharacterLayerKind.Face,
-                string.Empty,
-                remark);
-            var updatedIndex = _characterLayerAssetService.FindEntryIndex(updatedEntries, facePath);
-
-            _isNormalizingCharacterFaces = true;
-            try
-            {
-                _characterLayerAssetService.RenameEntriesAndScopeMeta(updatedEntries, CharacterLayerKind.Face);
-            }
-            finally
-            {
-                _isNormalizingCharacterFaces = false;
-            }
-
-            if (_currentAssetLibrary is not null)
-            {
-                TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
-            }
-
-            var updatedPath = updatedIndex >= 0
-                ? CharacterLayerAssetService.GetTargetPath(updatedEntries, updatedIndex, CharacterLayerKind.Face)
-                : null;
-            if (updatedPath is not null)
-            {
-                RenameCharacterLayerOriginal(CharacterLayerKind.Face, facePath, updatedPath);
-                if (GetSelectedCharacterLayerPath(CharacterLayerKind.Face) is { } selectedFace &&
-                    PathsEqual(selectedFace, facePath))
-                {
-                    SetSelectedCharacterLayer(CharacterLayerKind.Face, updatedPath);
-                }
-            }
-
-            ReloadCharacterDetailLayersPreservingScroll(restoreHorizontalOffset, restoreVerticalOffset);
-            RequestDelayedRefresh();
-            ShowFloatingTip(
-                InfoBarSeverity.Success,
-                "表情已重命名",
-                Path.GetFileName(updatedPath ?? facePath),
-                logMessage: $"已重命名表情：{Path.GetFileName(facePath)}");
-            return updatedPath;
         }
 
         private Task<bool> DeleteCharacterFaceAsync(string facePath)
@@ -589,67 +563,9 @@ namespace GalExcleTools
                 logMessage: $"已设置{logLabel}可用范围：{layerFileName}");
         }
 
-        private async Task<string?> SetCharacterAdornRemarkAsync(string adornPath, string? remarkOverride = null)
+        private Task<bool> DeleteCharacterAdornAsync(string adornPath)
         {
-            if (_currentCharacter is null || !File.Exists(adornPath))
-            {
-                return null;
-            }
-
-            var restoreHorizontalOffset = CharacterDetailScrollViewer.HorizontalOffset;
-            var restoreVerticalOffset = CharacterDetailScrollViewer.VerticalOffset;
-            var parsed = CharacterLayerAssetService.ParseFileName(adornPath, CharacterLayerKind.Adorn, string.Empty);
-            var remark = remarkOverride ?? await PromptRemarkAsync("重命名装饰", parsed.Remark, "例如：帽子");
-            if (remark is null)
-            {
-                return null;
-            }
-
-            var adornFolderPath = CharacterLayerAssetService.GetCharacterFolderPath(_currentCharacter, CharacterLayerKind.Adorn);
-            var updatedEntries = _characterLayerAssetService.CreateRemarkEntries(
-                adornFolderPath,
-                adornPath,
-                CharacterLayerKind.Adorn,
-                string.Empty,
-                remark);
-            var updatedIndex = _characterLayerAssetService.FindEntryIndex(updatedEntries, adornPath);
-
-            _isNormalizingCharacterAdorns = true;
-            try
-            {
-                _characterLayerAssetService.RenameEntriesAndScopeMeta(updatedEntries, CharacterLayerKind.Adorn);
-            }
-            finally
-            {
-                _isNormalizingCharacterAdorns = false;
-            }
-
-            if (_currentAssetLibrary is not null)
-            {
-                TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
-            }
-
-            var updatedPath = updatedIndex >= 0
-                ? CharacterLayerAssetService.GetTargetPath(updatedEntries, updatedIndex, CharacterLayerKind.Adorn)
-                : null;
-            if (updatedPath is not null)
-            {
-                RenameCharacterLayerOriginal(CharacterLayerKind.Adorn, adornPath, updatedPath);
-                if (GetSelectedCharacterLayerPath(CharacterLayerKind.Adorn) is { } selectedAdorn &&
-                    PathsEqual(selectedAdorn, adornPath))
-                {
-                    SetSelectedCharacterLayer(CharacterLayerKind.Adorn, updatedPath);
-                }
-            }
-
-            ReloadCharacterDetailLayersPreservingScroll(restoreHorizontalOffset, restoreVerticalOffset);
-            RequestDelayedRefresh();
-            ShowFloatingTip(
-                InfoBarSeverity.Success,
-                "装饰已重命名",
-                Path.GetFileName(updatedPath ?? adornPath),
-                logMessage: $"已重命名装饰：{Path.GetFileName(adornPath)}");
-            return updatedPath;
+            return DeleteCharacterLayerAsync(CharacterLayerKind.Adorn, adornPath);
         }
 
         private Task<bool> DeleteCharacterAdornAsync(string adornPath)

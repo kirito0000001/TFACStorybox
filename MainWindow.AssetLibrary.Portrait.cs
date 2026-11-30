@@ -283,6 +283,13 @@ public sealed partial class MainWindow
             RenameCharacterLayerOriginal(layerKind, orderedPaths[index], finalOrderedPaths[index]);
         }
 
+        // 标签路径跟着重排走。
+        //
+        // 【2026-11-30 补】立绘这层当初没接标签：做标签功能时立绘排在特殊音效之后，
+        // 只补了改名那一条，重排这条漏了。用户确认「基本上是个素材都要标签」，
+        // 所以和音频重排（MigrateAudioMetadataForOrder）用同一套写法补上。
+        MigrateAssetTagPaths(beforeOrderedPaths, finalOrderedPaths, orderedPaths);
+
         var newLabels = finalOrderedPaths
             .Select((path, index) => (index, Name: Path.GetFileNameWithoutExtension(path)))
             .ToDictionary(item => item.index, item => item.Name);

@@ -828,48 +828,26 @@ public sealed partial class MainWindow
         }
 
         var parsed = VideoAssetService.ParseFileName(videoPath);
-        var (currentChinese, currentEnglish) = AudioAssetService.SplitRemarkParts(parsed.Remark);
         var code = VideoAssetService.GetBaseCode(videoPath);
-
-        var englishBox = new TextBox
-        {
-            Text = currentEnglish,
-            PlaceholderText = "例如：Opening",
-            MinWidth = 320
-        };
-        var chineseBox = new TextBox
-        {
-            Text = currentChinese,
-            PlaceholderText = "例如：开场动画",
-            MinWidth = 320
-        };
-        var preview = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.72 };
         var extension = Path.GetExtension(videoPath);
-        void UpdatePreview()
-        {
-            var remark = AudioAssetService.ComposeRemark(chineseBox.Text, englishBox.Text);
-            preview.Text = string.IsNullOrWhiteSpace(remark)
-                ? $"文件名：{code}{extension}"
-                : $"文件名：{code}_{remark}{extension}";
-        }
 
-        englishBox.TextChanged += (_, _) => UpdatePreview();
-        chineseBox.TextChanged += (_, _) => UpdatePreview();
-        UpdatePreview();
-
-        var form = Controls.ToolboxDialog.BuildForm(
-            Controls.ToolboxDialog.BuildField("英文", englishBox, "拼在文件名里，建议只用英文字母 / 数字。"),
-            Controls.ToolboxDialog.BuildField("中文", chineseBox, "显示为卡片标题；留空则只显示英文。"),
-            preview);
-        if (!await Controls.ToolboxDialog.ShowAsync(RootGrid.XamlRoot, "重命名视频", form, "保存", "取消"))
-        {
-            return null;
-        }
-
-        var remarkInput = AudioAssetService.ComposeRemark(chineseBox.Text, englishBox.Text);
+        // 走共用的双字段弹窗，不再自己手搓两个 TextBox。
+        //
+        // 【为什么】这里原来是手工造 TextBox + 预览、自己调 SplitRemarkParts /
+        // ComposeRemark（2026-11-30 复核时删掉）。立绘当年就是"按 (English, Chinese)
+        // 顺序调这两个方法"导致保存一次就把中英文写反了（TwoPartRemarkDialog.cs:15 的注释），
+        // 手搓的副本越多，同类风险越大。
+        var remarkInput = await TwoPartRemarkDialog.ShowAsync(
+            RootGrid.XamlRoot,
+            "重命名视频",
+            parsed.Remark,
+            remark => string.IsNullOrWhiteSpace(remark)
+                ? $"{code}{extension}"
+                : $"{code}_{remark}{extension}",
+            "例如：Opening",
+            "例如：开场动画");
         if (string.IsNullOrWhiteSpace(remarkInput))
         {
-            ShowFloatingTip(InfoBarSeverity.Warning, "名字不能为空", "英文或中文至少填一个。");
             return null;
         }
 
