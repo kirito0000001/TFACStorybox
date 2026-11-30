@@ -30,6 +30,9 @@ internal static class WorkspacePathUtility
 
     /// <summary>打包勾选状态的记忆文件。</summary>
     private const string PackageSelectionFileName = "package-selection.json";
+
+    /// <summary>项目级浏览位置记忆（各分区上次停在哪）。</summary>
+    private const string ProjectViewStateFileName = "last-view.json";
     private const string PortraitOriginalsFolderName = "PortraitOriginals";
     private const string CharacterFilterFolderName = "角色滤镜";
     private const string CharacterFilterIndexFileName = "vfx-filters.json";
@@ -536,6 +539,17 @@ internal static class WorkspacePathUtility
     public static string GetProjectPackageSelectionPath(ProjectInfo project)
     {
         return Path.Combine(project.Path, ToolsFolderName, PackageSelectionFileName);
+    }
+
+    /// <summary>
+    /// 项目级浏览位置：<c>&lt;项目&gt;/Tools/last-view.json</c>。
+    ///
+    /// 跟项目走（用户 2026-11-30：按虚幻的「编辑器设置 / 项目设置」那样分）。
+    /// 里面记各分区上次停留的章节与素材分类，见 <see cref="ProjectViewState"/>。
+    /// </summary>
+    public static string GetProjectViewStatePath(ProjectInfo project)
+    {
+        return Path.Combine(project.Path, ToolsFolderName, ProjectViewStateFileName);
     }
 
     /// <summary>新结构下的源文件账本：<c>&lt;项目&gt;/Tools/source-ledger.json</c>。

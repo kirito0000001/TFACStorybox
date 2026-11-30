@@ -91,6 +91,27 @@ internal sealed class AppSettings
     /// 而且不知道为什么。解析顺序的唯一实现在 <c>Services/Audio/FfmpegLocator</c>。
     /// </summary>
     public string? FFmpegPath { get; set; }
+
+    /// <summary>
+    /// **上次打开的项目**的绝对路径（机器级记忆）。
+    ///
+    /// 【它解决什么】以前重启后永远是空工作台，每次都要重新点一次项目卡。
+    /// 现在启动时按它恢复当前项目：左栏解锁、分区1 直接显示该项目概览。
+    ///
+    /// 【为什么是绝对路径而不是文件夹名】工作区根可以换；存路径最直白，
+    /// 找不到就当没有（静默清空，不打扰）。
+    ///
+    /// 【跟 <see cref="UnrealToolProjectFolderName"/> 的区别】那个是**同步台**的选择，
+    /// 是同步这条线自己的记忆；这个是"我在做哪个项目"，两件事不该混用一个字段。
+    /// </summary>
+    public string? LastProjectPath { get; set; }
+
+    /// <summary>
+    /// 上次停在哪个左栏分区（<c>ToolboxModuleKey</c> 的名字）。
+    ///
+    /// 重启后直接回到那个分区，而不是永远回到项目概览。认不出来就回项目概览。
+    /// </summary>
+    public string? LastModuleKey { get; set; }
 }
 
 internal sealed class ProjectMeta
