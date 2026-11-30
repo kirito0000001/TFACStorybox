@@ -146,7 +146,11 @@ namespace GalExcleTools
             }
 
             PlayNegativeSound();
-            ShowProjectDetailPage(_projectWorkspaceService.ReadProjectInfo(_currentProject.Path));
+            // 语音/本地化的上一级是**章节卡页**（对应分区），不是项目详情。
+            // 跳到项目详情会一次退两级，把"章节卡"这层绕过去。
+            ShowChapterBrowser(_projectTextToolMode == ProjectTextToolMode.Voice
+                ? ChapterBrowserMode.Voice
+                : ChapterBrowserMode.Localization);
         }
 
         private async void SwitchProjectTextToolChapterButton_Click(object sender, RoutedEventArgs e)

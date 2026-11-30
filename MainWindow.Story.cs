@@ -158,7 +158,9 @@ namespace GalExcleTools
             StopStoryEditorAudio();
             if (_currentProject is not null)
             {
-                ShowProjectDetailPage(_currentProject);
+                // 按钮提示写的是「返回章节列表」，就真的回章节卡页 ——
+                // 以前这里回项目详情，和提示对不上，也绕过了章节卡这一层。
+                ShowChapterBrowser(ChapterBrowserMode.Story);
             }
             else
             {
