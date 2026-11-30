@@ -69,13 +69,10 @@ internal static class PackageSelectionView
         // ---- 加密（用户 2026-11-30：可选开关，用于发给别人做备份件）----
         panel.Children.Add(BuildEncryptionSection(result));
 
-        return new ScrollViewer
-        {
-            Content = panel,
-            MaxHeight = 560,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
-        };
+        // 直接返回面板，**不要再套 ScrollViewer**：
+        // ToolboxDialog 自己已经把内容包进 ScrollViewer 了（ToolboxDialog.cs 的 Content 赋值），
+        // 两层滚动条会叠在一起，滚轮也不知道该滚哪一层（2026-11-30 用户截图）。
+        return panel;
     }
 
     /// <summary>
