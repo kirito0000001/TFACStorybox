@@ -47,10 +47,12 @@ if ($workbenchIndex -lt 0 -or $detailIndex -lt 0) {
     Add-Issue 'ProjectDetailPage must be nested inside WorkbenchPage (overlay, not a sibling page).'
 }
 
-# 3) 打开详情时不许把 WorkbenchPage 藏掉。
-$showBody = $workbench
-if ($showBody -match 'WorkbenchPage\.Visibility\s*=\s*Visibility\.Collapsed;\s*\r?\n\s*ProjectDetailPage\.Visibility\s*=\s*Visibility\.Visible') {
-    Add-Issue 'Opening the project overview must not hide the project list (that turns the overlay back into page switching).'
+# 3) 打开详情时**必须**收起 WorkbenchPage。
+#
+# 【口径在 2026-11-30 反过来了】原来是覆盖层（详情浮在列表上，不许藏列表）；
+# 用户最后定的是整页替换：详情是 WorkbenchPage 的同级页，显示它就得把列表收起来。
+if ($workbench -notmatch 'WorkbenchPage\.Visibility\s*=\s*Visibility\.Collapsed;\s*\r?\n\s*ProjectDetailPage\.Visibility\s*=\s*Visibility\.Visible') {
+    Add-Issue 'ShowProjectDetailPage must hide WorkbenchPage (the overview is now a full page, not an overlay).'
 }
 
 # 4) 关闭详情要走轻量路径。
@@ -89,23 +91,29 @@ if ($xaml -notmatch 'x:Name="ProjectDetailPage"[\s\S]{0,400}?SolidBackgroundFill
     Add-Issue 'The project overview overlay should use SolidBackgroundFillColorBaseBrush (opaque, matches the window background).'
 }
 
-# 7) 覆盖层必须铺满整页。
+# 7) 详情页必须是 WorkbenchPage 的**同级页**，不许再嵌回列表里。
 #
-# 【这条是补出来的】ProjectDetailPage 嵌在 WorkbenchPage（4 行）里，
-# 不写 Grid.RowSpan 就只占第 0 行（标题行的高度），内容会被压成一条。
-if ($xaml -notmatch 'x:Name="ProjectDetailPage"[\s\S]{0,400}?Grid\.RowSpan="4"') {
-    Add-Issue 'ProjectDetailPage must set Grid.RowSpan="4" (it is nested inside WorkbenchPage which has 4 rows).'
+# 【2026-11-30 改结构】原来是覆盖层（嵌在 WorkbenchPage 里 + Grid.RowSpan=4）；
+# 现在是整页，所以 RowSpan 不该再出现，而且它在 XAML 里的位置必须排在
+# WorkbenchPage 之外。后者用「ProjectDetailPage 出现在 WorkbenchPage 名字之后」粗判。
+if ($xaml -match 'x:Name="ProjectDetailPage"[\s\S]{0,400}?Grid\.RowSpan') {
+    Add-Issue 'ProjectDetailPage must not set Grid.RowSpan any more (it is no longer nested inside WorkbenchPage).'
 }
 
-# 8) 打开详情时必须把**父级** WorkbenchPage 也打开。
+# 8) 打开详情时必须把**父级** WorkbenchPage 也打开（覆盖层时代的约束，已作废，见第 3 条）。
 #
 # 【这条是补出来的】从「整体设置」这类会收起 WorkbenchPage 的页面回来时，
 # 父级还是 Collapsed 的话子元素根本不渲染 —— 整页空白。
 $showDetailIndex = $workbench.IndexOf('private void ShowProjectDetailPage')
-if ($showDetailIndex -ge 0) {
-    $showDetailBody = $workbench.Substring($showDetailIndex, [Math]::Min(4000, $workbench.Length - $showDetailIndex))
-    if ($showDetailBody -notmatch 'WorkbenchPage\.Visibility\s*=\s*Visibility\.Visible') {
-        Add-Issue 'ShowProjectDetailPage must make WorkbenchPage visible (the overlay is its child; a collapsed parent renders nothing).'
+# 8) 返回列表时，由列表这一页播入场（动画只属于到达方；离开不播退场）。
+$closeIndex = $workbench.IndexOf('private void CloseProjectOverviewOverlay')
+if ($closeIndex -ge 0) {
+    $closeBody = $workbench.Substring($closeIndex, [Math]::Min(1500, $workbench.Length - $closeIndex))
+    if ($closeBody -notmatch 'PlayPageEntrance\(WorkbenchPage\)') {
+        Add-Issue 'Returning to the project list must play PlayPageEntrance on WorkbenchPage (full-page switch).'
+    }
+    if ($closeBody -match 'PlayPageExit|PlayDetailExit') {
+        Add-Issue 'Leaving a page must never play an exit animation — the whole app only animates the arriving page.'
     }
 }
 

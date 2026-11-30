@@ -189,138 +189,144 @@
                             结果下面的项目卡直接透过面板显出来（2026-11-30 用户截图：
                             项目卡的封面和「项目数据」面板叠在一起）。
                     -->
-                    <Grid
-                        x:Name="ProjectDetailPage"
-                        Grid.Row="0"
-                        Grid.RowSpan="4"
-                        Visibility="Collapsed"
-                        Padding="0"
-                        Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
-                        RowSpacing="14">
-                        <Grid.RowDefinitions>
-                            <!-- 只有正文一行：顶栏与底栏都去掉了（用户 2026-11-30）。 -->
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-
-                        <!--
-                            详情页（用户 2026-11-30 第三轮）：**头图当整页背景层**。
-                              · 头图不怕裁剪，铺满整页（左右都当背景），右栏面板浮在它上面；
-                              · 上面压一层渐变遮罩：左侧几乎透明（看图），右侧压暗
-                                （保证面板里的文字在花哨的画面上也看得清）；
-                              · 左上整块都是「返回」热区（除了右栏面板）；
-                              · 面板继续用 PanelBorderStyle：它本身是半透明层色，
-                                叠在压暗的遮罩上正好透出一点图。
-                        -->
-                        <Grid Grid.Row="0">
-
-                            <!-- 背景层：头图 -->
-                            <Image
-                                x:Name="ProjectDetailCoverImage"
-                                Stretch="UniformToFill" />
-
-                            <!-- 遮罩层：左淡右深。不画颜色写死在别处，这几档是刻意的渐变档位。 -->
-                            <Border IsHitTestVisible="False">
-                                <Border.Background>
-                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                        <GradientStop Offset="0" Color="#00000000" />
-                                        <GradientStop Offset="0.45" Color="#40000000" />
-                                        <GradientStop Offset="0.62" Color="#C4000000" />
-                                        <GradientStop Offset="1" Color="#E6000000" />
-                                    </LinearGradientBrush>
-                                </Border.Background>
-                            </Border>
-
-                            <!-- 内容层 -->
-                            <Grid ColumnSpacing="10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-
-                                <!--
-                                    左：空白热区，盘在背景图上。
-                                    头图已经不在这里（它铺满整页了），这层只负责「点一下返回」。
-                                -->
-                                <Grid
-                                    x:Name="ProjectDetailCoverSurface"
-                                    Background="Transparent"
-                                    Tapped="ProjectDetailCoverSurface_Tapped"
-                                    ToolTipService.ToolTip="点击返回项目列表" />
-
-                                <!-- 右：信息栏 -->
-                                <ScrollViewer
-                                    x:Name="ProjectDetailScrollViewer"
-                                    Grid.Column="1"
-                                    Width="494"
-                                    Margin="0,20,20,20"
-                                    VerticalScrollBarVisibility="Auto">
-                                    <StackPanel Spacing="10">
-                                    <Border Style="{StaticResource PanelBorderStyle}">
-                                        <StackPanel Padding="12" Spacing="8">
-                                            <TextBlock Text="项目信息" Style="{StaticResource SectionTitleStyle}" />
-                                            <controls:SettingRowButton x:Name="ProjectDetailCodeRow" Label="英文代号" IsReadOnly="True" />
-                                            <controls:SettingRowButton x:Name="ProjectDetailNameRow" Label="中文代号" IsReadOnly="True" />
-                                            <controls:SettingRowButton x:Name="ProjectDetailLastEditedRow" Label="上次修改时间" IsReadOnly="True" />
-                                            <controls:SettingRowButton x:Name="ProjectDetailCompletionRow" Label="完成度" IsReadOnly="True" />
-                                            <controls:SettingRowButton x:Name="ProjectDetailStatusRow" Label="当前状态" IsReadOnly="True" />
-                                            <!--
-                                                成段文字用 Multiline：标签在上、内容在下、自动换行。
-                                                默认模式的「值右对齐单行省略」会把整段话截成一行。
-                                            -->
-                                            <controls:SettingRowButton x:Name="ProjectDetailIntroRow" Label="项目介绍" IsReadOnly="True" Multiline="True" />
-                                            <controls:SettingRowButton x:Name="ProjectDetailCreditsRow" Label="制作人员" IsReadOnly="True" Multiline="True" />
-                                            <controls:SettingRowButton x:Name="ProjectDetailPlatformRow" Label="平台" IsReadOnly="True" Multiline="True" />
-                                            <!--
-                                                大小并入「项目信息」（用户 2026-11-30）：
-                                                本来就只是两行数字，单开一个分类反而把右栏拉长。
-                                            -->
-                                            <controls:SettingRowButton x:Name="ProjectDetailAssetSizeRow" Label="净素材大小" IsReadOnly="True" Value="统计中…" />
-                                            <controls:SettingRowButton x:Name="ProjectDetailTotalSizeRow" Label="总大小" IsReadOnly="True" Value="统计中…" />
-                                        </StackPanel>
-                                    </Border>
-
-                                    <!--
-                                        操作（用户 2026-11-30）。导入/导出项目这一轮先不做，
-                                        等单独讨论完流程再加（它们涉及打包格式与覆盖策略）。
-                                    -->
-                                    <Border Style="{StaticResource PanelBorderStyle}">
-                                        <StackPanel Padding="12" Spacing="8">
-                                            <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
-                                            <controls:SettingRowButton
-                                                x:Name="ProjectDetailChangeCoverRow"
-                                                Label="更换项目头图"
-                                                Value="选择新图片…"
-                                                Click="ProjectDetailChangeCoverRow_Click"
-                                                ToolTipService.ToolTip="详情页左边那张大版图；拷进项目 Tools 目录，换图直接覆盖。" />
-                                            <controls:SettingRowButton
-                                                x:Name="ProjectDetailChangeIconRow"
-                                                Label="更换项目 ICON"
-                                                Value="选择新图片…"
-                                                Click="ProjectDetailChangeIconRow_Click"
-                                                ToolTipService.ToolTip="列表/标题用的小方图，和头图分开存。" />
-                                            <controls:SettingRowButton
-                                                x:Name="ProjectDetailExportRow"
-                                                Label="导出项目"
-                                                Value="勾选内容…"
-                                                Click="ProjectDetailExportRow_Click"
-                                                ToolTipService.ToolTip="按分类勾选要带走的内容，打包成 zip；上次的勾选会记住。" />
-                                            <controls:SettingRowButton
-                                                x:Name="ProjectDetailImportRow"
-                                                Label="导入项目"
-                                                Value="选择包…"
-                                                Click="ProjectDetailImportRow_Click"
-                                                ToolTipService.ToolTip="识别包 → 勾选内容 → 替换或合并。同名项目就地导入，不新建。" />
-                                        </StackPanel>
-                                    </Border>
-
-                                </StackPanel>
-                            </ScrollViewer>
-                        </Grid>
-                            </Grid>
-
-                    </Grid>
                 </Grid>
 
+
+                <!--
+                    项目概览：**整页**（用户 2026-11-30）。
+                    原来是盖在项目列表上面的覆盖层，那样"进入/退出"看起来是浮层动画，
+                    和其它页面（剧情 / 文本工具 / 设置）的整页替换不一致。
+                    现在搬到 WorkbenchPage 外面做同级页：显示它就把 WorkbenchPage 收起来，
+                    返回时收起它、WorkbenchPage 播一次入场 —— 和全项目同一套规矩。
+                -->
+                <Grid
+                    x:Name="ProjectDetailPage"
+                    Visibility="Collapsed"
+                    Padding="0"
+                    Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                    RowSpacing="14">
+                    <Grid.RowDefinitions>
+                        <!-- 只有正文一行：顶栏与底栏都去掉了（用户 2026-11-30）。 -->
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!--
+                        详情页（用户 2026-11-30 第三轮）：**头图当整页背景层**。
+                          · 头图不怕裁剪，铺满整页（左右都当背景），右栏面板浮在它上面；
+                          · 上面压一层渐变遮罩：左侧几乎透明（看图），右侧压暗
+                            （保证面板里的文字在花哨的画面上也看得清）；
+                          · 左上整块都是「返回」热区（除了右栏面板）；
+                          · 面板继续用 PanelBorderStyle：它本身是半透明层色，
+                            叠在压暗的遮罩上正好透出一点图。
+                    -->
+                    <Grid Grid.Row="0">
+
+                        <!-- 背景层：头图 -->
+                        <Image
+                            x:Name="ProjectDetailCoverImage"
+                            Stretch="UniformToFill" />
+
+                        <!-- 遮罩层：左淡右深。不画颜色写死在别处，这几档是刻意的渐变档位。 -->
+                        <Border IsHitTestVisible="False">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Offset="0" Color="#00000000" />
+                                    <GradientStop Offset="0.45" Color="#40000000" />
+                                    <GradientStop Offset="0.62" Color="#C4000000" />
+                                    <GradientStop Offset="1" Color="#E6000000" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+
+                        <!-- 内容层 -->
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <!--
+                                左：空白热区，盘在背景图上。
+                                头图已经不在这里（它铺满整页了），这层只负责「点一下返回」。
+                            -->
+                            <Grid
+                                x:Name="ProjectDetailCoverSurface"
+                                Background="Transparent"
+                                Tapped="ProjectDetailCoverSurface_Tapped"
+                                ToolTipService.ToolTip="点击返回项目列表" />
+
+                            <!-- 右：信息栏 -->
+                            <ScrollViewer
+                                x:Name="ProjectDetailScrollViewer"
+                                Grid.Column="1"
+                                Width="494"
+                                Margin="0,20,20,20"
+                                VerticalScrollBarVisibility="Auto">
+                                <StackPanel Spacing="10">
+                                <Border Style="{StaticResource PanelBorderStyle}">
+                                    <StackPanel Padding="12" Spacing="8">
+                                        <TextBlock Text="项目信息" Style="{StaticResource SectionTitleStyle}" />
+                                        <controls:SettingRowButton x:Name="ProjectDetailCodeRow" Label="英文代号" IsReadOnly="True" />
+                                        <controls:SettingRowButton x:Name="ProjectDetailNameRow" Label="中文代号" IsReadOnly="True" />
+                                        <controls:SettingRowButton x:Name="ProjectDetailLastEditedRow" Label="上次修改时间" IsReadOnly="True" />
+                                        <controls:SettingRowButton x:Name="ProjectDetailCompletionRow" Label="完成度" IsReadOnly="True" />
+                                        <controls:SettingRowButton x:Name="ProjectDetailStatusRow" Label="当前状态" IsReadOnly="True" />
+                                        <!--
+                                            成段文字用 Multiline：标签在上、内容在下、自动换行。
+                                            默认模式的「值右对齐单行省略」会把整段话截成一行。
+                                        -->
+                                        <controls:SettingRowButton x:Name="ProjectDetailIntroRow" Label="项目介绍" IsReadOnly="True" Multiline="True" />
+                                        <controls:SettingRowButton x:Name="ProjectDetailCreditsRow" Label="制作人员" IsReadOnly="True" Multiline="True" />
+                                        <controls:SettingRowButton x:Name="ProjectDetailPlatformRow" Label="平台" IsReadOnly="True" Multiline="True" />
+                                        <!--
+                                            大小并入「项目信息」（用户 2026-11-30）：
+                                            本来就只是两行数字，单开一个分类反而把右栏拉长。
+                                        -->
+                                        <controls:SettingRowButton x:Name="ProjectDetailAssetSizeRow" Label="净素材大小" IsReadOnly="True" Value="统计中…" />
+                                        <controls:SettingRowButton x:Name="ProjectDetailTotalSizeRow" Label="总大小" IsReadOnly="True" Value="统计中…" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!--
+                                    操作（用户 2026-11-30）。导入/导出项目这一轮先不做，
+                                    等单独讨论完流程再加（它们涉及打包格式与覆盖策略）。
+                                -->
+                                <Border Style="{StaticResource PanelBorderStyle}">
+                                    <StackPanel Padding="12" Spacing="8">
+                                        <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
+                                        <controls:SettingRowButton
+                                            x:Name="ProjectDetailChangeCoverRow"
+                                            Label="更换项目头图"
+                                            Value="选择新图片…"
+                                            Click="ProjectDetailChangeCoverRow_Click"
+                                            ToolTipService.ToolTip="详情页左边那张大版图；拷进项目 Tools 目录，换图直接覆盖。" />
+                                        <controls:SettingRowButton
+                                            x:Name="ProjectDetailChangeIconRow"
+                                            Label="更换项目 ICON"
+                                            Value="选择新图片…"
+                                            Click="ProjectDetailChangeIconRow_Click"
+                                            ToolTipService.ToolTip="列表/标题用的小方图，和头图分开存。" />
+                                        <controls:SettingRowButton
+                                            x:Name="ProjectDetailExportRow"
+                                            Label="导出项目"
+                                            Value="勾选内容…"
+                                            Click="ProjectDetailExportRow_Click"
+                                            ToolTipService.ToolTip="按分类勾选要带走的内容，打包成 zip；上次的勾选会记住。" />
+                                        <controls:SettingRowButton
+                                            x:Name="ProjectDetailImportRow"
+                                            Label="导入项目"
+                                            Value="选择包…"
+                                            Click="ProjectDetailImportRow_Click"
+                                            ToolTipService.ToolTip="识别包 → 勾选内容 → 替换或合并。同名项目就地导入，不新建。" />
+                                    </StackPanel>
+                                </Border>
+
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                        </Grid>
+
+                </Grid>
 
                 <Grid
                     x:Name="ProjectTextToolPage"

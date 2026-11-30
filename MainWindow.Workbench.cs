@@ -1325,16 +1325,12 @@ namespace GalExcleTools
             StartProjectDetailSizeStats(project);
 
             // ---- 页面可见性 ----
-            // 第一分区是「项目卡列表 + 覆盖式详情」（施工计划第 5 步，
-            // 照参考项目 CharacterDesk 的形状）：详情**浮在列表上面**，
-            // 关掉就回到列表 —— 不切页，所以列表的滚动位置和选中感都还在。
+            // 用户 2026-11-30：详情页从「覆盖层」改成**整页**，和剧情/文本工具/设置一致：
+            // 显示详情就把项目列表收起来，返回时反过来。
             //
-            // ⚠️ 两件事都必须做：
-            //   · ProjectDetailPage 是 WorkbenchPage 的**子元素**，父级 Collapsed 时它自己也看不见；
-            //     从「整体设置」这类会把 WorkbenchPage 收起来的页面回来时，
-            //     不把它重新打开就是一片空白。
-            //   · 不能反过来把 WorkbenchPage 收起来（那是改造前的切页写法）。
-            WorkbenchPage.Visibility = Visibility.Visible;
+            // ⚠️ ProjectDetailPage 以前是 WorkbenchPage 的子元素，那时父级 Collapsed
+            // 会把子级一起藏掉；现在它是同级页，两边各管各的可见性。
+            WorkbenchPage.Visibility = Visibility.Collapsed;
             ProjectDetailPage.Visibility = Visibility.Visible;
             StoryEditorPage.Visibility = Visibility.Collapsed;
             AssetLibraryPage.Visibility = Visibility.Collapsed;
@@ -1456,11 +1452,10 @@ namespace GalExcleTools
             WorkbenchPage.Visibility = Visibility.Visible;
 
             // 【全项目的规矩：动画只属于「到达方」】
-            // 离开详情 = 瞬间收掉，不给它播退场；回到项目列表 = 由**列表自己**播一次入场。
-            // 这和素材浏览器返回分类层同一手法（ReturnToAssetCategoryLayer 里
-            // 先重铺、再对到达层 PlayLayerSlide(forward: false)）。
-            // forward: false 表示"往回走" —— 从左边 28px 滑进来。
-            PlayLayerSlide(ProjectsScrollViewer, forward: false);
+            // 离开详情 = 瞬间收掉，不给它播退场；回到项目列表 = 由**列表这一页**播入场。
+            // 用户 2026-11-30：详情页已从覆盖层改成整页，所以这里是**整页替换**的量级，
+            // 用 PlayPageEntrance（96px / 280ms），不再是 PlayLayerSlide 的换层量级（28px）。
+            PlayPageEntrance(WorkbenchPage);
         }
 
         // SaveProjectInlineSettingsButton_Click 与 ProjectDetailChangeAssetLibraryButton_Click 已删
