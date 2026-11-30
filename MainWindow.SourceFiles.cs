@@ -119,11 +119,33 @@ public sealed partial class MainWindow
         AssetBrowserHost.SetCardsVisible(true);
 
         var cards = new List<object>();
-        foreach (var folderName in AssetLibraryCategoryFolderNames)
+
+        // 分类 = 清单内的用途目录 **+ 磁盘上实际存在的其它目录**。
+        //
+        // 【为什么要有后半句】有些初始文件不属于任何素材分类：
+        // 语音在项目根 <c>Voice/</c> 下（不在 Assets 里），所以它的原始版落在
+        // <c>源文件/语音</c>；视频的音轨落在 <c>源文件/视频/VideoAudio</c>。
+        // 只列清单会有文件却看不见 —— 这个分区本质是"文件仓库"，看得见比整齐重要。
+        var folderNames = new List<string>(AssetLibraryCategoryFolderNames);
+        if (Directory.Exists(library.Path))
+        {
+            foreach (var existing in Directory.EnumerateDirectories(library.Path))
+            {
+                var name = Path.GetFileName(existing);
+                if (!folderNames.Contains(name, StringComparer.OrdinalIgnoreCase))
+                {
+                    folderNames.Add(name);
+                }
+            }
+        }
+
+        foreach (var folderName in folderNames)
         {
             var folderPath = Path.Combine(library.Path, folderName);
+            // 递归数：立绘原始版是 立绘/角色/图层/文件 这样的多层结构，
+            // 只数顶层会显示成"空"，看起来像没搬过来。
             var count = Directory.Exists(folderPath)
-                ? Directory.EnumerateFiles(folderPath).Count()
+                ? Directory.EnumerateFiles(folderPath, "*", SearchOption.AllDirectories).Count()
                 : 0;
 
             var content = new StackPanel
@@ -179,8 +201,8 @@ public sealed partial class MainWindow
         AssetBrowserHost.SetCardsVisible(true);
 
         var files = Directory.Exists(folderPath)
-            ? Directory.EnumerateFiles(folderPath)
-                .OrderBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase)
+            ? Directory.EnumerateFiles(folderPath, "*", SearchOption.AllDirectories)
+                .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
                 .ToList()
             : [];
 

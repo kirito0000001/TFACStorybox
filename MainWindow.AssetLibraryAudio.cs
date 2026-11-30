@@ -1305,12 +1305,16 @@ namespace GalExcleTools
             }
 
             var kindName = AudioAssetService.GetDisplayName(kind);
-            // 原始版落在派生数据根下：
-            //   · 未迁移 → 素材库/../Tools/BgmOriginals/{类别}
-            //   · 已迁移 → 项目/Derived/Originals/{类别}
-            // 不要再各处拼 ".."，见 AssetLibraryInfo.DerivedDataRoot 与下面的子路径。
+            // 原始版（= 替换前的初始文件）落在**源文件分区**里对应用途的目录：
+            //   · 项目自包含 → 项目/Assets/源文件/{音乐|环境音|特殊音效}
+            //   · 老的独立素材库 → 素材库/../Tools/BgmOriginals/{类别}（保持原样）
+            //
+            // 【2026-11-30 改】原来放 Derived/Originals —— 那是"删掉不损失"的可丢弃区，
+            // 而初始文件丢了就再也回不到上一版，属于"再也做不出来"，所以搬进源文件分区。
             var root = _currentAssetLibrary.IsProjectScoped
-                ? Path.Combine(_currentAssetLibrary.DerivedDataRoot, "Originals", kindName)
+                ? WorkspacePathUtility.GetProjectSourceFileCategoryFolderPath(
+                    _currentAssetLibrary.ProjectPath!,
+                    kindName)
                 : Path.Combine(_currentAssetLibrary.DerivedDataRoot, "BgmOriginals", kindName);
             return Path.Combine(root, Path.GetFileName(path));
         }

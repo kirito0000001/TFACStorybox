@@ -177,14 +177,14 @@ internal static class WorkspacePathUtility
     public static string GetCharacterLayerOriginalsRootPath(AssetLibraryInfo assetLibrary)
     {
         return assetLibrary.IsProjectScoped
-            ? Path.Combine(GetProjectDerivedOriginalsFolderPath(assetLibrary.ProjectPath!), "Portrait")
+            ? GetProjectSourceFileCategoryFolderPath(assetLibrary.ProjectPath!, CharacterFolderName)
             : Path.Combine(assetLibrary.Path, ToolsFolderName, PortraitOriginalsFolderName);
     }
 
     /// <summary>按项目直接取立绘原始版根（迁移动作与 Diff 用）。</summary>
     public static string GetProjectPortraitOriginalsRootPath(ProjectInfo project)
     {
-        return Path.Combine(GetProjectDerivedOriginalsFolderPath(project), "Portrait");
+        return GetProjectSourceFileCategoryFolderPath(project, CharacterFolderName);
     }
 
     public static string GetCharacterLayerOriginalsFolderPath(
@@ -344,8 +344,11 @@ internal static class WorkspacePathUtility
     /// </summary>
     public static string GetProjectVoiceOriginalsFolderPath(ProjectInfo project, string chapterCode)
     {
-        var root = Directory.Exists(GetProjectDerivedFolderPath(project))
-            ? Path.Combine(GetProjectDerivedOriginalsFolderPath(project), "Voice")
+        // 【2026-11-30 改】语音原始版搬进源文件分区：项目/Assets/源文件/语音。
+        // 它不属于任何**素材分类**（语音在 Voice/ 下，不在 Assets 里），
+        // 所以源文件区允许出现清单外的目录（分类卡会把它也列出来）。
+        var root = Directory.Exists(GetProjectAssetsFolderPath(project))
+            ? GetProjectSourceFileCategoryFolderPath(project, "语音")
             : Path.Combine(project.Path, ToolsFolderName, VoiceOriginalsFolderName);
         return Path.Combine(root, TextUtility.SanitizeCharacterFolderName(chapterCode));
     }
@@ -420,6 +423,27 @@ internal static class WorkspacePathUtility
     public static string GetProjectIconFolderPath(string projectRootPath)
     {
         return Path.Combine(projectRootPath, AssetsFolderName, ProjectIconFolderName);
+    }
+
+    /// <summary>
+    /// 源文件下某个**用途分类**的目录：<c>&lt;项目&gt;/Assets/源文件/背景图</c>。
+    ///
+    /// 【为什么和 Originals 共用】用户 2026-11-30：「那些音频/BGM 的初始文件可以搬过去了」——
+    /// 「替换前的初始文件」本身就是这个素材的原始件，放在 <c>Derived/Originals</c>（可丢弃区）
+    /// 等于把它当垃圾。搬进 <c>Assets/源文件/&lt;用途&gt;</c> 才符合"丢了再也做不出来"的定义，
+    /// 也能被备份和导出带上。
+    /// </summary>
+    public static string GetProjectSourceFileCategoryFolderPath(ProjectInfo project, string categoryFolderName)
+    {
+        return GetProjectSourceFileCategoryFolderPath(project.Path, categoryFolderName);
+    }
+
+    /// <summary>同上，手上只有项目根路径时用。</summary>
+    public static string GetProjectSourceFileCategoryFolderPath(string projectRootPath, string categoryFolderName)
+    {
+        return Path.Combine(
+            Path.Combine(projectRootPath, AssetsFolderName, SourceFileFolderName),
+            categoryFolderName);
     }
 
     /// <summary>展开成磁盘绝对路径（给"确保目录存在"用）。</summary>

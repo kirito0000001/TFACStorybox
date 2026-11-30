@@ -1163,9 +1163,14 @@ public sealed partial class MainWindow
             return null;
         }
 
-        // 原始版：未迁移 = 素材库/../Tools/VideoOriginals，已迁移 = 项目/Derived/Originals/Video。
+        // 原始版：项目自包含 = 项目/Assets/源文件/视频；老素材库 = 素材库/../Tools/VideoOriginals。
+        //
+        // 【2026-11-30 改】原来放 Derived/Originals —— 那是可丢弃区，
+        // 而初始文件丢了就回不到上一版，属于"再也做不出来"，所以搬进源文件分区。
         var root = _currentAssetLibrary.IsProjectScoped
-            ? Path.Combine(_currentAssetLibrary.DerivedDataRoot, "Originals", "Video")
+            ? WorkspacePathUtility.GetProjectSourceFileCategoryFolderPath(
+                _currentAssetLibrary.ProjectPath!,
+                "视频")
             : Path.Combine(_currentAssetLibrary.DerivedDataRoot, "VideoOriginals");
         return Path.Combine(root, Path.GetFileName(videoPath));
     }
@@ -1211,10 +1216,14 @@ public sealed partial class MainWindow
             return null;
         }
 
-        // 音轨原始版：未迁移 = 素材库/../Tools/VideoAudioOriginals，
-        // 已迁移 = 项目/Derived/Originals/VideoAudio。
+        // 音轨原始版：项目自包含 = 项目/Assets/源文件/视频/VideoAudio（跟着视频走）；
+        // 老素材库 = 素材库/../Tools/VideoAudioOriginals。
         var root = _currentAssetLibrary.IsProjectScoped
-            ? Path.Combine(_currentAssetLibrary.DerivedDataRoot, "Originals", "VideoAudio")
+            ? Path.Combine(
+                WorkspacePathUtility.GetProjectSourceFileCategoryFolderPath(
+                    _currentAssetLibrary.ProjectPath!,
+                    "视频"),
+                "VideoAudio")
             : Path.Combine(_currentAssetLibrary.DerivedDataRoot, "VideoAudioOriginals");
         return Path.Combine(root, Path.GetFileName(audioPath));
     }
