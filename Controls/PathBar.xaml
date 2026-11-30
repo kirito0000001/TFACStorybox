@@ -26,6 +26,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <Button
@@ -112,6 +113,24 @@
                 Visibility="Collapsed"
                 ToolTipService.ToolTip="把这一层打成图集">
                 <FontIcon FontSize="16" Glyph="&#xE8B7;" />
+            </Button>
+
+            <!--
+                查重：只在源文件分区出现（设计 §9.6）。
+                和素材区比内容哈希，找出"两边都有"的文件。
+            -->
+            <Button
+                x:Name="FindDuplicateButton"
+                Margin="8,0,0,0"
+                Grid.Column="6"
+                Width="40"
+                Height="40"
+                Padding="0"
+                CornerRadius="6"
+                Click="FindDuplicateButton_Click"
+                Visibility="Collapsed"
+                ToolTipService.ToolTip="查重：源文件区和素材区内容相同的文件">
+                <FontIcon FontSize="16" Glyph="&#xE8D2;" />
             </Button>
         </Grid>
     </Border>

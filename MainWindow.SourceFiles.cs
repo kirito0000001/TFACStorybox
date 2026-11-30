@@ -735,6 +735,200 @@ public sealed partial class MainWindow
         return choices;
     }
 
+    // ---------------- 查重（设计 §9.6） ----------------
+
+    /// <summary>源文件区 ↔ 素材区 的重复检测。手动触发，不记忆结果。</summary>
+    private async Task RunSourceDuplicateScanAsync()
+    {
+        if (_currentProject is null)
+        {
+            return;
+        }
+
+        _sourceDuplicateScanService ??= new SourceDuplicateScanService();
+
+        ShowGlobalProgress("正在查重", "按大小分组后逐组比 SHA-256");
+        IReadOnlyList<DuplicateGroup> groups;
+        try
+        {
+            var progress = new Progress<DuplicateScanProgress>(update =>
+                UpdateGlobalProgress(update.Message, update.Percent));
+            groups = await _sourceDuplicateScanService.ScanAsync(
+                _currentProject.Path,
+                progress,
+                GetGlobalProgressCancellationToken());
+        }
+        catch (OperationCanceledException)
+        {
+            CompleteGlobalProgress("查重已取消");
+            return;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            CompleteGlobalProgress("查重失败", error.Message);
+            ShowFloatingTip(InfoBarSeverity.Error, "查重失败", "详情已写入 Log。", error, "源文件查重失败");
+            return;
+        }
+
+        CompleteGlobalProgress(
+            groups.Count == 0 ? "没有发现重复" : $"发现 {groups.Count} 组重复",
+            groups.Count == 0 ? null : "按大小从大到小排列");
+        await HideGlobalProgressAfterDelayAsync(600);
+
+        if (groups.Count == 0)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Success,
+                "没有发现重复",
+                "源文件区和素材区没有内容相同的文件。");
+            return;
+        }
+
+        await ShowDuplicateGroupsAsync(groups);
+    }
+
+    /// <summary>
+    /// 结果弹窗：一组一块，显示两边路径，两个动作。
+    ///
+    /// 【为什么不记忆"已处理"】设计 §9.6：下次再查还会列出来 ——
+    /// 没有状态就没有漂移。
+    /// </summary>
+    private async Task ShowDuplicateGroupsAsync(IReadOnlyList<DuplicateGroup> groups)
+    {
+        var panel = new StackPanel { Spacing = 10, MinWidth = 560 };
+
+        panel.Children.Add(new TextBlock
+        {
+            Opacity = 0.75,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Text = $"共 {groups.Count} 组内容相同。删掉源文件区那份不影响素材区；"
+                   + "删完这次结果就过期了，要复查再点一次「查重」。"
+        });
+
+        foreach (var group in groups)
+        {
+            var card = new Border
+            {
+                Background = TryFindThemeBrush("LayerFillColorDefaultBrush"),
+                BorderBrush = TryFindThemeBrush("CardStrokeColorDefaultBrush"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(12)
+            };
+
+            var body = new StackPanel { Spacing = 6 };
+            body.Children.Add(new TextBlock
+            {
+                Text = $"{FileSystemUtility.FormatFileSize(group.Size)} · {group.Files.Count} 份",
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+            });
+
+            foreach (var entry in group.Files)
+            {
+                body.Children.Add(new TextBlock
+                {
+                    Text = $"{(entry.IsSourceSide ? "源文件" : "素材区")}：{entry.RelativePath}",
+                    FontSize = 12,
+                    Opacity = 0.8,
+                    TextWrapping = TextWrapping.Wrap
+                });
+            }
+
+            var actions = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Margin = new Thickness(0, 4, 0, 0)
+            };
+
+            var revealButton = new Button { Content = "两边都打开" };
+            revealButton.Click += (_, _) => RevealDuplicateGroup(group);
+            actions.Children.Add(revealButton);
+
+            var sourceEntry = group.Files.FirstOrDefault(entry => entry.IsSourceSide);
+            if (sourceEntry is not null)
+            {
+                var deleteButton = new Button { Content = "删除源文件这份" };
+                deleteButton.Click += async (_, _) =>
+                {
+                    var confirmed = await ShowDeleteConfirmDialogAsync(
+                        "删除源文件这份",
+                        $"确定删除吗？\n\n{sourceEntry.RelativePath}\n\n"
+                        + "素材区那份不受影响。");
+                    if (!confirmed)
+                    {
+                        return;
+                    }
+
+                    try
+                    {
+                        File.Delete(sourceEntry.FullPath);
+                        FillSourceFileFolder();
+                        ShowFloatingTip(InfoBarSeverity.Success, "已删除源文件那份", Path.GetFileName(sourceEntry.FullPath));
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        ShowFloatingTip(InfoBarSeverity.Error, "删除失败", "详情已写入 Log。", error, "查重删除失败");
+                    }
+                };
+                actions.Children.Add(deleteButton);
+            }
+
+            body.Children.Add(actions);
+            card.Child = body;
+            panel.Children.Add(card);
+        }
+
+        await Controls.ToolboxDialog.ShowAsync(
+            RootGrid.XamlRoot,
+            "查重结果",
+            new ScrollViewer
+            {
+                Content = panel,
+                MaxHeight = 520,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            },
+            "关闭",
+            string.Empty);
+    }
+
+    /// <summary>把这一组的文件都在资源管理器里选中（一次只会弹出一个窗口）。</summary>
+    private void RevealDuplicateGroup(DuplicateGroup group)
+    {
+        foreach (var entry in group.Files)
+        {
+            RevealInExplorer(entry.FullPath);
+        }
+    }
+
+    /// <summary>查重服务（懒建，只有真的点「查重」才 new）。</summary>
+    private SourceDuplicateScanService? _sourceDuplicateScanService;
+
+    /// <summary>
+    /// 按 key 顺序找一个主题画刷，取不到返回 null。
+    ///
+    /// 【为什么不用索引器】主题画刷是按 XamlRoot 分发的，Application 级字典里
+    /// 不一定有；直接索引会运行期抛 KeyNotFound，而不是给个 null 让你兜底。
+    /// </summary>
+    private static Brush? TryFindThemeBrush(params string[] keys)
+    {
+        if (Application.Current?.Resources is not { } resources)
+        {
+            return null;
+        }
+
+        foreach (var key in keys)
+        {
+            if (resources.TryGetValue(key, out var value) && value is Brush brush)
+            {
+                return brush;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>重铺当前目录（改名/删除之后）。</summary>
     private void RefreshCurrentSourceFileFolder()
     {

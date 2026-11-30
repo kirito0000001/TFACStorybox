@@ -894,6 +894,14 @@ public sealed partial class MainWindow
         // 打图集之后才能一张贴图切 N 个 sprite。
         var atlasVisible = !detailOpen && layerBrowseKind == CharacterLayerKind.Face;
         AssetLibraryPathBar?.SetAtlasVisible(atlasVisible);
+
+        // 「查重」只在源文件分区出现（设计 §9.6）：它比的是源文件区 ↔ 素材区。
+        AssetLibraryPathBar?.SetFindDuplicateVisible(_browsingSourceFiles);
+    }
+
+    private void AssetLibraryPathBar_FindDuplicateRequested(object? sender, EventArgs e)
+    {
+        _ = RunSourceDuplicateScanAsync();
     }
 
     private async void AssetLibraryPathBar_AtlasRequested(object? sender, EventArgs e)
@@ -1479,6 +1487,8 @@ public sealed partial class MainWindow
         AssetLibraryPathBar.ImportRequested += AssetLibraryPathBar_ImportRequested;
         AssetLibraryPathBar.AtlasRequested -= AssetLibraryPathBar_AtlasRequested;
         AssetLibraryPathBar.AtlasRequested += AssetLibraryPathBar_AtlasRequested;
+        AssetLibraryPathBar.FindDuplicateRequested -= AssetLibraryPathBar_FindDuplicateRequested;
+        AssetLibraryPathBar.FindDuplicateRequested += AssetLibraryPathBar_FindDuplicateRequested;
 
         // 拖入导入：接在卡片网格上（GridView 的 DragOver/Drop 会从子项冒泡上来）。
         var cardsHost = AssetBrowserHost.CardsHost;
@@ -1573,8 +1583,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private async void AssetBrowser_UpRequested(object? sender, EventArgs e)
-    {
+    private async void AssetBrowser_UpRequested(object? sender, EventArgs e)    {
         // 源文件分区：层级自己管，不走素材层栈。
         if (_browsingSourceFiles)
         {

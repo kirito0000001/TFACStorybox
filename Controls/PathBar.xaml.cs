@@ -52,6 +52,9 @@ public sealed partial class PathBar : UserControl
     /// <summary>路径栏的「图集」：只在表情图层浏览层显示。</summary>
     public event EventHandler? AtlasRequested;
 
+    /// <summary>点了「查重」。</summary>
+    public event EventHandler? FindDuplicateRequested;
+
     /// <summary>路径栏上那行字。</summary>
     public void SetPath(string path)
     {
@@ -137,4 +140,11 @@ public sealed partial class PathBar : UserControl
 
     private void AtlasButton_Click(object sender, RoutedEventArgs e)
         => AtlasRequested?.Invoke(this, EventArgs.Empty);
+
+    private void FindDuplicateButton_Click(object sender, RoutedEventArgs e)
+        => FindDuplicateRequested?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>「查重」按钮只在源文件分区出现。</summary>
+    public void SetFindDuplicateVisible(bool visible)
+        => FindDuplicateButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
 }
