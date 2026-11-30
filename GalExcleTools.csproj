@@ -59,6 +59,17 @@
     <Content Remove="Tools\**\*.pyc" />
     <None Remove="Tools\**\__pycache__\**\*" />
     <None Remove="Tools\**\*.pyc" />
+    <!--
+      Tools/MigrateRunner 是一次性迁移执行器（施工计划第 8 步），是**独立控制台工程**，
+      不属于产品。SDK 默认把项目目录下所有 .cs 纳入编译，它会被误编进主工程并与
+      自动生成的 AssemblyInfo 冲突（CS0579 特性重复）。这里三条都排除：
+      编译、内容复制（别打进发布产物）、以及默认 None 项。
+    -->
+    <Compile Remove="Tools\MigrateRunner\**\*" />
+    <Content Remove="Tools\MigrateRunner\**\*" />
+    <None Remove="Tools\MigrateRunner\**\*" />
+    <EmbeddedResource Remove="Tools\MigrateRunner\**\*" />
+    <Page Remove="Tools\MigrateRunner\**\*" />
   </ItemGroup>
 
   <ItemGroup>

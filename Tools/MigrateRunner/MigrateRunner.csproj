@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    一次性迁移执行器（施工计划第 8 步）。
+
+    【为什么单独一个纯控制台工程】
+    主工程是 WinUI 3 应用（WinExe），带一整套 Windows App SDK 运行时依赖，
+    不能直接被控制台程序引用。而迁移逻辑本身只用到 System.IO / System.Text.Json，
+    **完全不依赖 WinUI** —— 所以把迁移服务单独链接进来编译成纯控制台程序。
+
+    【只链接一个源文件】
+    早期版本试过连 WorkspacePathUtility 一起链接，结果被拖进
+    AssetLibraryModels → PortraitCanvasGuidePresets → CharacterLayerAssetService
+    这条长链，越链接越多。现在迁移服务用 MIGRATION_STANDALONE 自带那两处常量，
+    只需链接它自己。
+
+    【跑完即可删】整个 Tools/MigrateRunner 目录不属于产品。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>MigrateRunner</AssemblyName>
+    <RootNamespace>MigrateRunner</RootNamespace>
+    <DefineConstants>$(DefineConstants);MIGRATION_STANDALONE</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 迁移本体。用 MIGRATION_STANDALONE 让它的两处常量不依赖主工程。 -->
+    <Compile Include="..\..\Services\ProjectSelfContainedMigrationService.cs" />
+  </ItemGroup>
+
+</Project>

@@ -112,6 +112,24 @@ internal sealed class ProjectMeta
     public string? UnrealContentFolderPath { get; set; }
 
     public DateTime LastEditedAt { get; set; }
+
+    /// <summary>
+    /// 小预览开关。
+    ///
+    /// 【为什么搬到项目里】它原来在 <c>素材库/Tools/asset-library.meta.json</c>。
+    /// 项目自包含改造之后素材库不再是独立实体，这个开关若不跟着搬，
+    /// 删掉素材库目录就等于把用户「启用了小预览」的选择丢了。
+    /// </summary>
+    public bool IsPortraitPreviewEnabled { get; set; }
+
+    /// <summary>
+    /// 结构版本。缺省 0/1 = 老结构（素材在外部素材库目录）；2 = 项目自包含。
+    ///
+    /// 【判断口径】代码里真正的判据是「项目里有没有 <c>Assets/</c>」——
+    /// 那个目录只由迁移动作创建，比版本号更难造假。
+    /// 这个字段是给人看的留痕，以及给将来的二次结构升级留位。
+    /// </summary>
+    public int SchemaVersion { get; set; }
 }
 
 internal sealed class ChapterMeta

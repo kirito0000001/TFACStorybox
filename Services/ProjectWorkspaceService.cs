@@ -107,14 +107,58 @@ internal sealed class ProjectWorkspaceService
     ///
     /// 这一步不搬任何文件（施工计划第 3 步），迁移留给第 8 步。
     /// </summary>
+    /// <summary>
+    /// 找项目关联的素材库。
+    ///
+    /// 【新结构优先】项目自包含之后，素材就在 <c>&lt;项目&gt;/Assets</c> 里，
+    /// **不再有外部素材库目录**。这时候直接从项目合成一个
+    /// <see cref="AssetLibraryInfo"/> 返回 —— 否则一旦删掉老素材库目录，
+    /// 这里返回 null，整个素材页会变空（素材明明还在项目里）。
+    ///
+    /// 【老结构回退】项目里没有 <c>Assets/</c> 时，照旧去工作区找素材库目录。
+    /// 这一步不搬任何文件（施工计划第 3 步），迁移留给第 8 步。
+    /// </summary>
     public AssetLibraryInfo? ResolveProjectAssetLibrary(string projectRootPath, ProjectInfo project)
     {
+        // 新结构：项目里已经有 Assets/ → 素材归项目，不需要外部库。
+        if (Directory.Exists(WorkspacePathUtility.GetProjectAssetsFolderPath(project)))
+        {
+            return BuildSelfContainedAssetLibrary(project);
+        }
+
         var library = GetAssetLibraries(projectRootPath)
             .FirstOrDefault(library =>
                 string.Equals(library.FolderName, project.AssetLibraryFolderName, StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(library.Name, project.AssetLibraryName, StringComparison.OrdinalIgnoreCase));
 
         return library is null ? null : AttachProjectScope(library, project);
+    }
+
+    /// <summary>
+    /// 从项目本身合成一个 <see cref="AssetLibraryInfo"/>（项目自包含结构）。
+    ///
+    /// 「素材库」这个概念在新结构里只剩一层外壳：素材页仍然以
+    /// <see cref="AssetLibraryInfo"/> 为入口，所以给一个路径指向项目的实例。
+    /// 各分类 getter 会认 <see cref="AssetLibraryInfo.ProjectPath"/>，
+    /// 走 <c>&lt;项目&gt;/Assets/&lt;分类&gt;</c>。
+    /// </summary>
+    public static AssetLibraryInfo BuildSelfContainedAssetLibrary(ProjectInfo project)
+    {
+        var toolsPath = Path.Combine(project.Path, ToolsFolderName);
+        var meta = ReadJson<ProjectMeta>(Path.Combine(toolsPath, ProjectMetaFileName)) ?? new ProjectMeta();
+        var thumbnailPath = ResolveThumbnailPath(toolsPath, meta.ThumbnailFileName);
+
+        return new AssetLibraryInfo(
+            // 展示名沿用项目名：新结构下没有独立的库名了。
+            Name: project.Name,
+            FolderName: Path.GetFileName(project.Path),
+            Path: project.Path,
+            ThumbnailPath: thumbnailPath,
+            IsPortraitPreviewEnabled: meta.IsPortraitPreviewEnabled,
+            LastEditedAt: project.LastEditedAt)
+        {
+            ProjectPath = project.Path
+        };
     }
 
     /// <summary>

@@ -544,9 +544,23 @@ internal static class WorkspacePathUtility
     // 同步前做的是「全量本地 git 提交」（UnrealSyncGitCommitService）。
     // 用户确认保留（配合 GitHub 使用，不是备份功能），所以这里只留这段说明。
 
+    /// <summary>
+    /// 同步状态文件：<c>&lt;项目&gt;/Tools/unreal-sync-state.json</c>。
+    ///
+    /// 【为什么有 ProjectInfo 这个重载】原来只接受 <c>UnrealSyncContext</c>，
+    /// 于是这个「纯路径工具」类被迫依赖一整套同步模型
+    /// （UnrealSyncModels → UnrealSyncVariablePlan → …）。
+    /// 迁移执行器只需要拼路径，不该被拖进整条同步依赖链，所以拆开。
+    /// </summary>
+    public static string GetUnrealSyncStatePath(ProjectInfo project)
+    {
+        return Path.Combine(project.Path, ToolsFolderName, "unreal-sync-state.json");
+    }
+
+    /// <summary>见上面那个重载的说明；这个保留给已有调用点。</summary>
     public static string GetUnrealSyncStatePath(UnrealSyncContext context)
     {
-        return Path.Combine(context.Project.Path, ToolsFolderName, "unreal-sync-state.json");
+        return GetUnrealSyncStatePath(context.Project);
     }
 
     public static string ToUnrealAssetPath(string contentRootPath, string contentFolderPath)
