@@ -10,7 +10,15 @@
         尺寸（36 vs 40）和圆角（6 vs 6）就不一样，看着像两个软件。
     -->
     <Border x:Name="Chrome" Style="{StaticResource PanelBorderStyle}" Padding="8">
-        <Grid ColumnSpacing="8">
+        <!--
+            ⚠️ 这里**不能**用 ColumnSpacing：列间距对所有列都生效，
+            而 Import / Atlas 平时是 Collapsed —— 按钮不占宽，那 8px 却照留，
+            路径框右边就多出一段莫名其妙的空隙（2026-11-30 用户：「布局锚点有问题，
+            中间有隐藏按钮」）。
+            改成每个按钮自带**左边距**：Collapsed 的元素连边距一起消失，
+            可见时相邻两个之间正好只隔一个 8。
+        -->
+        <Grid ColumnSpacing="0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
@@ -23,6 +31,7 @@
             <Button
                 x:Name="BackButton"
                 Grid.Column="0"
+                Margin="0,0,8,0"
                 Width="40"
                 Height="40"
                 Padding="0"
@@ -35,6 +44,7 @@
             <Button
                 x:Name="UpButton"
                 Grid.Column="1"
+                Margin="0,0,8,0"
                 Width="40"
                 Height="40"
                 Padding="0"
@@ -61,6 +71,7 @@
 
             <Button
                 x:Name="ImportButton"
+                Margin="8,0,0,0"
                 Grid.Column="3"
                 Width="40"
                 Height="40"
@@ -74,6 +85,7 @@
 
             <Button
                 x:Name="OpenFolderButton"
+                Margin="8,0,0,0"
                 Grid.Column="4"
                 Width="40"
                 Height="40"
@@ -90,6 +102,7 @@
             -->
             <Button
                 x:Name="AtlasButton"
+                Margin="8,0,0,0"
                 Grid.Column="5"
                 Width="40"
                 Height="40"
