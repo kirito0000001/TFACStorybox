@@ -219,8 +219,14 @@ internal sealed class ProjectPackageImportService
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var entry = entries[index];
-                var relativePath = entry.FullName.Replace('\\', '/').TrimStart('/');
-                var targetFile = Path.Combine(stagingRoot, relativePath.Replace('/', Path.DirectorySeparatorChar));
+                // 路径安全：zip 条目可能含 ".."，直接 Path.Combine 会写到项目外面。
+                // 规范化后必须仍在暂存目录内，否则整包作废 —— 这种包不可信。
+                if (!TryResolveInside(stagingRoot, entry.FullName, out var targetFile))
+                {
+                    throw new InvalidDataException(
+                        $"包里有非法路径，已停止导入（可能是损坏或被篡改的包）：{entry.FullName}");
+                }
+
                 var targetDirectory = Path.GetDirectoryName(targetFile);
                 if (!string.IsNullOrEmpty(targetDirectory))
                 {
@@ -228,11 +234,19 @@ internal sealed class ProjectPackageImportService
                 }
 
                 entry.ExtractToFile(targetFile, overwrite: true);
+
+                // 解压结果必须与 zip 里记的长度一致：坏包会留下截断文件而 ExtractToFile 不一定抛。
+                if (new FileInfo(targetFile).Length != entry.Length)
+                {
+                    throw new InvalidDataException(
+                        $"解压结果不完整，已停止导入：{entry.FullName}（期望 {entry.Length}，实际 {new FileInfo(targetFile).Length}）");
+                }
+
                 copiedBytes += entry.Length;
                 progress?.Report(new ProjectPackageImportProgress(
                     $"正在解压 {index + 1}/{entries.Count}",
                     Math.Min(60, copiedBytes * 60d / Math.Max(1, totalBytes)),
-                    relativePath));
+                    entry.FullName));
             }
 
             // ---------- 第二步：把内容写进目标（**先写，不删任何东西**）----------
@@ -240,47 +254,95 @@ internal sealed class ProjectPackageImportService
             // 顺序是刻意这样的（用户 2026-11-30 明确：等到完全替换完成才删多余的）。
             // 先删后写的话，中途断电/关机就会留下一个被掏空的项目。
             // 现在的顺序下，任何时刻中断，目标里至少是"旧的 + 新的"，不会丢。
-            progress?.Report(new ProjectPackageImportProgress("正在写入…", 62));
+            //
+            // **用哈希判定要不要写**（用户 2026-11-30）：
+            //   目标里已有且内容完全一样 → 跳过，不碰磁盘；
+            //   内容不一样 → 覆盖；
+            //   目标里没有 → 新增。
+            // 这样大工程重复导入同一份包时几乎是瞬时的，也能给出"到底动了什么"的统计。
+            progress?.Report(new ProjectPackageImportProgress("正在比对并写入…", 62));
 
             // 包里有哪些文件（相对项目根、正斜杠），删多余文件时要用。
             var packageRelativePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var written = 0;
+            var added = 0;
+            var updated = 0;
+            var unchanged = 0;
             var staged = 0;
-            foreach (var file in Directory.EnumerateFiles(stagingRoot, "*", SearchOption.AllDirectories))
+            var stagedFiles = Directory
+                .EnumerateFiles(stagingRoot, "*", SearchOption.AllDirectories)
+                .ToList();
+
+            foreach (var file in stagedFiles)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var relativePath = Path.GetRelativePath(stagingRoot, file);
                 var normalizedRelativePath = relativePath.Replace(Path.DirectorySeparatorChar, '/');
                 packageRelativePaths.Add(normalizedRelativePath);
 
-                var targetFile = Path.Combine(projectPath, relativePath);
-                var targetDirectory = Path.GetDirectoryName(targetFile);
-                if (!string.IsNullOrEmpty(targetDirectory))
+                // 路径安全：条目名可能含 ".."，规范化后必须仍落在项目目录内。
+                if (!TryResolveInside(projectPath, normalizedRelativePath, out var targetFile))
                 {
-                    Directory.CreateDirectory(targetDirectory);
+                    throw new InvalidDataException(
+                        $"包里有非法路径，已停止导入（可能是损坏或被篡改的包）：{normalizedRelativePath}");
                 }
 
-                // 两种模式都**覆盖同名文件**（用户 2026-11-30 纠正：
-                // 合并就是"改了的东西替换旧的"，不是只补缺失）。
-                // 两者唯一的差别是**删不删**包里没有的文件：
-                //   合并 → 不删；替换 → 删。
-                File.Copy(file, targetFile, overwrite: true);
-                written++;
                 staged++;
-                progress?.Report(new ProjectPackageImportProgress(
-                    $"正在写入 {staged}/{entries.Count}",
-                    62 + staged * 18d / Math.Max(1, entries.Count),
-                    normalizedRelativePath));
+
+                if (File.Exists(targetFile))
+                {
+                    // 同内容 → 什么都不做。这一步既省 IO，也是"有没有改动"的判定来源。
+                    if (FileSystemUtility.HashesEqual(file, targetFile))
+                    {
+                        unchanged++;
+                        Report(staged);
+                        continue;
+                    }
+
+                    var targetDirectory = Path.GetDirectoryName(targetFile);
+                    if (!string.IsNullOrEmpty(targetDirectory))
+                    {
+                        Directory.CreateDirectory(targetDirectory);
+                    }
+
+                    File.Copy(file, targetFile, overwrite: true);
+                    updated++;
+                    Report(staged);
+                    continue;
+                }
+
+                var newDirectory = Path.GetDirectoryName(targetFile);
+                if (!string.IsNullOrEmpty(newDirectory))
+                {
+                    Directory.CreateDirectory(newDirectory);
+                }
+
+                File.Copy(file, targetFile, overwrite: false);
+                added++;
+                Report(staged);
             }
 
-            // ---------- 第三步：校验写入结果（大小对一遍）----------
-            progress?.Report(new ProjectPackageImportProgress("正在校验写入结果…", 82));
+            void Report(int done)
+            {
+                progress?.Report(new ProjectPackageImportProgress(
+                    $"正在比对并写入 {done}/{stagedFiles.Count}",
+                    62 + done * 18d / Math.Max(1, stagedFiles.Count),
+                    null));
+            }
+
+            // ---------- 第三步：校验写入结果（**哈希**，不是大小）----------
+            //
+            // 大小相同但内容不同是可能的（尤其是改了几个字节的文本/图片），
+            // 所以这里逐文件比 SHA-256：只有哈希一致才算写对。
+            progress?.Report(new ProjectPackageImportProgress("正在校验写入结果（SHA-256）…", 82));
             var failures = new List<string>();
             foreach (var relativePath in packageRelativePaths)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var stagedFile = Path.Combine(stagingRoot, relativePath.Replace('/', Path.DirectorySeparatorChar));
-                var targetFile = Path.Combine(projectPath, relativePath.Replace('/', Path.DirectorySeparatorChar));
+                if (!TryResolveInside(projectPath, relativePath, out var targetFile))
+                {
+                    continue;
+                }
 
                 if (!File.Exists(targetFile))
                 {
@@ -288,10 +350,9 @@ internal sealed class ProjectPackageImportService
                     continue;
                 }
 
-                // 两种模式都做了覆盖，所以都要比大小 —— 覆盖没成功必须停下。
-                if (new FileInfo(stagedFile).Length != new FileInfo(targetFile).Length)
+                if (!FileSystemUtility.HashesEqual(stagedFile, targetFile))
                 {
-                    failures.Add($"{relativePath} 大小不一致");
+                    failures.Add($"{relativePath} 内容校验失败");
                 }
             }
 
@@ -313,7 +374,7 @@ internal sealed class ProjectPackageImportService
             }
 
             progress?.Report(new ProjectPackageImportProgress("导入完成。", 100));
-            return new ProjectPackageImportResult(written, deleted, replaceMode, projectPath);
+            return new ProjectPackageImportResult(added, updated, unchanged, deleted, replaceMode, projectPath);
         }
         finally
         {
@@ -365,6 +426,47 @@ internal sealed class ProjectPackageImportService
     private static bool IsDirectoryEntry(string fullName)
     {
         return fullName.EndsWith('/') || fullName.EndsWith('\\');
+    }
+
+    /// <summary>
+    /// 把 <paramref name="entryName"/>（zip 条目名或相对路径）解析到 <paramref name="rootPath"/> 内。
+    ///
+    /// 【为什么必须有】zip 条目名可以是 <c>../../evil.txt</c> 或 <c>C:\Windows\x</c>，
+    /// 直接 <c>Path.Combine</c> 再写就会**跑到目录外面**（zip slip）。
+    /// 这里规范化后必须仍以根目录开头，否则返回 false，调用方当作"不可信的包"处理。
+    /// </summary>
+    private static bool TryResolveInside(string rootPath, string entryName, out string fullPath)
+    {
+        fullPath = string.Empty;
+
+        var normalizedEntry = entryName.Replace('\\', '/').TrimStart('/');
+        if (normalizedEntry.Length == 0)
+        {
+            return false;
+        }
+
+        // 绝对路径（C: / \\server）直接拒：包里不该出现。
+        if (Path.IsPathRooted(normalizedEntry) || normalizedEntry.Contains(':'))
+        {
+            return false;
+        }
+
+        var rootFull = Path.GetFullPath(rootPath);
+        var candidate = Path.GetFullPath(
+            Path.Combine(rootFull, normalizedEntry.Replace('/', Path.DirectorySeparatorChar)));
+
+        // 规范化之后必须仍在根目录之内（注意带分隔符比，避免 "C:\Proj2" 被 "C:\Proj" 前缀误判）。
+        var rootWithSeparator = rootFull.EndsWith(Path.DirectorySeparatorChar)
+            ? rootFull
+            : rootFull + Path.DirectorySeparatorChar;
+
+        if (!candidate.StartsWith(rootWithSeparator, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        fullPath = candidate;
+        return true;
     }
 
     private static void TryDeleteDirectory(string path)

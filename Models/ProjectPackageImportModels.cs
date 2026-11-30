@@ -35,19 +35,34 @@ internal sealed record PackageEntryGroup(
     bool HasProjectMeta);
 
 /// <summary>导入结果。</summary>
-/// <param name="WrittenFiles">写进去的文件数。</param>
+/// <param name="AddedFiles">目标里原本没有、这次新写进去的文件数。</param>
+/// <param name="UpdatedFiles">目标里有、但内容不同，被覆盖的文件数。</param>
+/// <param name="UnchangedFiles">目标里已有且**内容完全相同**，被跳过的文件数。</param>
 /// <param name="DeletedFiles">替换模式下删掉的文件数（合并模式恒为 0）。</param>
 /// <param name="WasReplaceMode">这一趟是不是替换模式。</param>
 /// <param name="ProjectPath">导入到的项目目录。</param>
 internal sealed record ProjectPackageImportResult(
-    int WrittenFiles,
+    int AddedFiles,
+    int UpdatedFiles,
+    int UnchangedFiles,
     int DeletedFiles,
     bool WasReplaceMode,
     string ProjectPath)
 {
-    public string Summary => WasReplaceMode
-        ? $"替换完成：写入（覆盖）{WrittenFiles} 个文件，删除 {DeletedFiles} 个不在包内的文件"
-        : $"合并完成：写入（覆盖）{WrittenFiles} 个文件，没有删除任何东西";
+    /// <summary>实际写盘的文件数（新增 + 更新）。</summary>
+    public int WrittenFiles => AddedFiles + UpdatedFiles;
+
+    public string Summary
+    {
+        get
+        {
+            // 哈希判定出来的三种情况分开说：用户能一眼看出"这次到底动了什么"。
+            var changed = $"新增 {AddedFiles} · 更新 {UpdatedFiles} · 未变 {UnchangedFiles}";
+            return WasReplaceMode
+                ? $"替换完成：{changed} · 删除 {DeletedFiles}"
+                : $"合并完成：{changed}";
+        }
+    }
 }
 
 /// <summary>导入进度。</summary>

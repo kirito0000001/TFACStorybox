@@ -100,6 +100,27 @@ if ($catalog -match '\$"assets\.\{key\}"') {
     Add-Issue 'Sub-category key must not be prefixed twice (it already comes from AssetSubCategories as "assets.{folder}").'
 }
 
+# 10) 导出/导入的完整性判定必须是哈希，不能只看大小。
+#
+# 【这条是 2026-11-30 模拟出来的】同大小不同内容是真实存在的
+# （改几个字节的文本/图片），只比大小会漏检。
+$importSource = Join-Path $root 'Services\ProjectPackageImportService.cs'
+if (Test-Path -LiteralPath $importSource) {
+    $importText = Get-Content -Raw -Encoding UTF8 -LiteralPath $importSource
+    if ($importText -notmatch 'HashesEqual') {
+        Add-Issue 'Import verification must compare SHA-256, not just file size.'
+    }
+    if ($importText -notmatch 'TryResolveInside') {
+        Add-Issue 'Import must guard against zip-slip (entries with ".." must not escape the project directory).'
+    }
+}
+if ($service -notmatch 'tempFullPath') {
+    Add-Issue 'Export must build into a temp file and atomically replace the target (a failed export must not destroy the previous package).'
+}
+if ($service -notmatch 'ZipFile\.OpenRead\(tempFullPath\)') {
+    Add-Issue 'Export must re-open the produced zip and verify its entry count before replacing the target.'
+}
+
 if ($issues.Count -gt 0) {
     $issues | ForEach-Object { Write-Host "  · $_" -ForegroundColor Red }
     Write-Error "$($issues.Count) 个检查未通过（明细见上面列出的条目）。"

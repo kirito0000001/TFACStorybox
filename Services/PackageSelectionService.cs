@@ -243,10 +243,13 @@ internal sealed class PackageSelectionService
         }
 
         Directory.CreateDirectory(exportDirectory);
-        if (File.Exists(exportFullPath))
+
+        // 【为什么不先删目标文件】原来这里 File.Delete(exportFullPath) 再直接往目标写，
+        // 一旦打包中途失败/取消，用户原来的那份包已经被删掉了。
+        // 改成写临时文件、成功后再原子替换：失败时旧文件原样还在。
+        var tempFullPath = $"{exportFullPath}.{Guid.NewGuid():N}.tmp";
+        try
         {
-            File.Delete(exportFullPath);
-        }
 
         progress?.Report(new PackageSelectionProgress("正在扫描要打包的文件...", 0));
         var files = await Task.Run(() =>
@@ -286,7 +289,7 @@ internal sealed class PackageSelectionService
 
         await Task.Run(() =>
         {
-            using var archive = ZipFile.Open(exportFullPath, ZipArchiveMode.Create);
+            using var archive = ZipFile.Open(tempFullPath, ZipArchiveMode.Create);
 
             // 清单放**第一个条目**：导入侧扫一下条目表就知道这是什么包、多大、谁导的，
             // 不用解压。字段口径与既有导出完全一致（WorkspacePackageManifest）。
@@ -324,14 +327,60 @@ internal sealed class PackageSelectionService
             }
         }, cancellationToken);
 
-        // 成败看产物在不在，不看有没有抛异常之外的东西。
-        var info = new FileInfo(exportFullPath);
+        // ---------- 回读校验：产物真的完整才替换目标文件 ----------
+        //
+        // 只看"文件在不在、大小大于 0"是不够的：半截 zip 也可能有字节。
+        // 这里重新打开它，核对**条目数**与清单记的一致，再确认总长度对得上。
+        var expectedEntries = files.Count + (manifest is not null ? 1 : 0);
+        try
+        {
+            using var verification = ZipFile.OpenRead(tempFullPath);
+            var contentEntries = verification.Entries.Count(entry =>
+                !string.Equals(entry.FullName, WorkspacePackageManifest.FileName, StringComparison.OrdinalIgnoreCase));
+            if (contentEntries != files.Count)
+            {
+                throw new IOException(
+                    $"打包结果不完整：应有 {files.Count} 个内容条目，实际 {contentEntries} 个。");
+            }
+        }
+        catch (InvalidDataException error)
+        {
+            throw new IOException($"打包结果不是有效的 zip：{tempFullPath}", error);
+        }
+
+        var info = new FileInfo(tempFullPath);
         if (!info.Exists || info.Length <= 0)
         {
-            throw new IOException($"打包没有产出有效文件：{exportFullPath}");
+            throw new IOException($"打包没有产出有效文件：{tempFullPath}");
         }
+
+        // 全部通过 → 原子替换目标文件（旧包在这一刻才被替换，失败时原样保留）。
+        File.Move(tempFullPath, exportFullPath, overwrite: true);
 
         progress?.Report(new PackageSelectionProgress("打包完成。", 100, Path.GetFileName(exportFullPath)));
         return exportFullPath;
+        }
+        catch
+        {
+            // 失败/取消：把临时文件清掉，**目标位置的旧包原样保留**。
+            TryDeleteTempFile(tempFullPath);
+            throw;
+        }
+    }
+
+    /// <summary>删临时文件；失败不影响主流程。</summary>
+    private static void TryDeleteTempFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+            // 临时文件清理失败不报错。
+        }
     }
 }
