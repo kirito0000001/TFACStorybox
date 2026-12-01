@@ -285,6 +285,26 @@ if ($sourcePage -notmatch 'IsSourceDropIntoSelf') {
     Add-Issue 'Dropping a folder into its own subtree must be rejected.'
 }
 
+# --- 8. 层切换动画（用户 2026-12-01：「源文件页的入场动画全部没有，需要补上」）---
+#
+# 动画只属于**层的变化**：进文件夹（前进）、← 回第一层、↑ 回上一级（都是后退）。
+# 改名/删除/导入这类原地重铺不该有动画 —— 那是刷新，不是换层。
+if ($sourcePage -notmatch 'EnterSourceFolder[\s\S]{0,400}?PlayLayerSlide\(AssetBrowserHost, forward: true\)') {
+    Add-Issue 'Entering a folder must play the forward layer slide.'
+}
+if ($sourcePage -notmatch 'LeaveSourceFolderOrPage[\s\S]{0,900}?PlayLayerSlide\(AssetBrowserHost, forward: false\)') {
+    Add-Issue 'Returning to the partition root must play the backward layer slide.'
+}
+if ($browser -notmatch '_browsingSourceFiles[\s\S]{0,500}?PlayLayerSlide\(AssetBrowserHost, forward: false\)') {
+    Add-Issue 'Going up one level in the source-file partition must play the backward slide.'
+}
+# 原地刷新不能带动画：改名/删除/导入之后都会调 FillSourceFileFolder，
+# 那些是"刷新"不是"换层"。这里钉住**紧跟其后带 PlayLayerSlide 的只许是那两条导航路径**。
+$refillWithSlide = [regex]::Matches($sourcePage, 'FillSourceFileFolder\(\);\s*\n\s*(?://[^\n]*\n\s*)?PlayLayerSlide').Count
+if ($refillWithSlide -gt 2) {
+    Add-Issue "Only the two navigation paths may slide after refilling; found $refillWithSlide (in-place refreshes must not animate)."
+}
+
 # 路径栏「导入」在源文件区要露出来。
 if ($browser -notmatch '_browsingSourceFiles[\s\S]{0,200}?CanAcceptSourceImport') {
     Add-Issue 'UpdateAssetLibraryImportAvailability must show 导入 in the source-file partition.'

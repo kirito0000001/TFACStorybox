@@ -329,6 +329,9 @@ public sealed partial class MainWindow
 
         _sourceRelativePath = next;
         FillSourceFileFolder();
+        // 前进一层：整片内容从右侧滑入。放在填充**之后** ——
+        // 填充前播的话动画跑的是上一层的旧卡片（素材区同一条规矩）。
+        PlayLayerSlide(AssetBrowserHost, forward: true);
     }
 
     /// <summary>返回上一级；已在根目录时回项目概览。</summary>
@@ -356,6 +359,9 @@ public sealed partial class MainWindow
 
         _sourceRelativePath = string.Empty;
         FillSourceFileFolder();
+        // 后退：从左侧滑回来。和「↑ 上一级」同一个方向感
+        //（前进从右、后退从左，全项目统一，见 MainWindow.AssetLibrary.Browser 的 PlayLayerSlide）。
+        PlayLayerSlide(AssetBrowserHost, forward: false);
     }
 
     /// <summary>文件夹卡：图标 + 名字 + 内含项数（只数当前层，避免大目录卡顿）。</summary>
