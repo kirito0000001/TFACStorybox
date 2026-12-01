@@ -216,12 +216,90 @@ if ($diverts -lt 2) {
     Add-Issue 'The asset browser must divert in exactly two places: OpenAssetCategoryAsync and FillAssetBrowserWithCategories.'
 }
 # 离开源文件分区必须关开关，否则素材页会走源文件那套填充。
-foreach ($check in @(
-        @{ Name = 'MainWindow.Navigation.cs'; Pattern = 'ShowAssetLibraryPage[\s\S]{0,800}?_browsingSourceFiles = false' },
-        @{ Name = 'MainWindow.ChapterBrowser.cs'; Pattern = '_browsingSourceFiles = false' })) {
-    $text = Read-Source $check.Name
-    if ($text -notmatch $check.Pattern) {
-        Add-Issue "Leaving the source-file partition must reset the flag ($($check.Name))."
+# （2026-12-01 起开关收进了 LeaveSourceFilesPartition()，见下面第 7 节。）
+$sourcePageText = Read-Source 'MainWindow.SourceFiles.cs'
+if ($sourcePageText -notmatch 'private void LeaveSourceFilesPartition') {
+    Add-Issue 'The source-file flag must be reset through LeaveSourceFilesPartition().'
+}
+
+# --- 7. 拖入导入（Docs/2026-12-01-源文件分区-拖入导入-设计.md）---
+#
+# 这一块最容易退回去：Drop 处理器接在素材那套上，一不小心就又把源文件区
+# 送去 ImportFilesIntoCurrentAssetCategoryAsync（素材语义：改名转码进索引）。
+$utilities = Read-Source 'MainWindow.AssetLibrary.Utilities.cs'
+$importService = Read-Source 'Services\\SourceImportService.cs'
+
+if ($sourcePage -notmatch 'CanAcceptSourceImport') {
+    Add-Issue 'Source files must gate drops with CanAcceptSourceImport().'
+}
+if ($sourcePage -notmatch 'ImportFilesIntoSourceFolderAsync') {
+    Add-Issue 'Source files need their own drop target (ImportFilesIntoSourceFolderAsync).'
+}
+
+# DragOver 必须先给源文件区分流，否则那串"分类层/白名单"判断对它永远成立 → 全是禁止符。
+if ($utilities -notmatch 'DragOver[\s\S]{0,400}?_browsingSourceFiles') {
+    Add-Issue 'AssetBrowserCardsHost_DragOver must branch for the source-file partition before the category checks (otherwise drops show a 禁止符).'
+}
+
+# Drop 必须在 OnlyFiles 过滤之前分流 —— 源文件要收文件夹，素材区只收文件。
+$dropBlock = [regex]::Match($utilities, 'AssetBrowserCardsHost_Drop[\s\S]{0,1200}')
+if (-not $dropBlock.Success) {
+    Add-Issue 'AssetBrowserCardsHost_Drop not found.'
+}
+else {
+    $sourceDivert = $dropBlock.Value.IndexOf('_browsingSourceFiles')
+    $fileFilter = $dropBlock.Value.IndexOf('OfType<StorageFile>')
+    if ($sourceDivert -lt 0) {
+        Add-Issue 'AssetBrowserCardsHost_Drop must divert to the source-file import.'
+    }
+    elseif ($fileFilter -ge 0 -and $sourceDivert -gt $fileFilter) {
+        Add-Issue 'The source-file divert must come BEFORE the StorageFile-only filter (source files accept folders).'
+    }
+}
+
+# 源文件导入**不许转码**：它就吃原文件。出现这些说明有人把它接回素材流程了。
+foreach ($forbidden in @('ImportBackgroundImageAsPngAsync', 'ImageSetPrefix', 'SyncStory')) {
+    if ($importService -match $forbidden -or
+        [regex]::IsMatch($sourcePage, 'ImportFilesIntoSourceFolderAsync[\s\S]{0,2500}?' + $forbidden)) {
+        Add-Issue "Source import must not transcode or touch story indexes (found $forbidden)."
+    }
+}
+
+# 重名规则：加 _2 后缀（设计 §二·命名）。不覆盖、不错跳过。
+if ($importService -notmatch '_\{\s*index\s*\}' -and $importService -notmatch '"_"?\+\s*index') {
+    if ($importService -notmatch '\$\"\{baseName\}_\{index\}') {
+        Add-Issue 'Source import must rename duplicates with a _2 suffix instead of overwriting.'
+    }
+}
+if ($importService -match 'overwrite:\s*true') {
+    Add-Issue 'Source import must never overwrite (design §命名: 重名加 _2).'
+}
+
+# 只读区：自动归档里不许导入。
+if ($sourcePage -notmatch 'IsInsideArchive\(SourceFileCurrentPath\)') {
+    Add-Issue 'Imports must be rejected inside 自动归档 (read-only, design §9.7).'
+}
+
+# 防自嵌套：把目录拖进它自己的子目录会无限套娃。
+if ($sourcePage -notmatch 'IsSourceDropIntoSelf') {
+    Add-Issue 'Dropping a folder into its own subtree must be rejected.'
+}
+
+# 路径栏「导入」在源文件区要露出来。
+if ($browser -notmatch '_browsingSourceFiles[\s\S]{0,200}?CanAcceptSourceImport') {
+    Add-Issue 'UpdateAssetLibraryImportAvailability must show 导入 in the source-file partition.'
+}
+if ($browser -notmatch 'AssetLibraryPathBar_ImportRequested[\s\S]{0,400}?PickAndImportSourceFilesAsync') {
+    Add-Issue 'The 导入 button must route to the source-file picker when browsing source files.'
+}
+
+# 离开分区的开关收成了一个入口，四处各写一遍容易漏。
+if ($sourcePage -notmatch 'private void LeaveSourceFilesPartition') {
+    Add-Issue 'Leaving the partition must go through LeaveSourceFilesPartition().'
+}
+foreach ($name in @('MainWindow.Navigation.cs', 'MainWindow.ChapterBrowser.cs')) {
+    if ((Read-Source $name) -notmatch 'LeaveSourceFilesPartition\(\)') {
+        Add-Issue "$name must call LeaveSourceFilesPartition()."
     }
 }
 

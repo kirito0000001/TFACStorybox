@@ -31,6 +31,19 @@ public sealed partial class MainWindow
     /// <summary>当前是不是停在「源文件」分区。素材页/章节卡页进入时必须关掉。</summary>
     private bool _browsingSourceFiles;
 
+    /// <summary>
+    /// 关掉源文件分区（离开它时调）。
+    ///
+    /// 【为什么做成方法而不是让别处直接写 <c>_browsingSourceFiles = false</c>】
+    /// 这个开关决定了一堆东西：路径栏 ←/↑ 走谁、拖入落到哪、导入按钮露不露。
+    /// 散在素材页/章节卡页/回项目列表四处各写一遍，漏一处就是"点了没反应"那种 bug。
+    /// 收成一个入口，以后加状态也只改这里。
+    /// </summary>
+    private void LeaveSourceFilesPartition()
+    {
+        _browsingSourceFiles = false;
+    }
+
     /// <summary>当前目录，相对 <c>Assets/源文件</c>；空串 = 根。</summary>
     private string _sourceRelativePath = string.Empty;
 
@@ -135,7 +148,7 @@ public sealed partial class MainWindow
         EnsureAssetBrowserHandlers();
         FillSourceFileFolder();
 
-        // 源文件不导入素材：路径栏的「导入」收掉。
+        // 路径栏按钮随当前目录变：根层置灰 ←、自动归档里收「导入」。
         UpdateAssetLibraryImportAvailability();
         PlayPageEntrance(AssetLibraryDetailPage);
     }
@@ -168,6 +181,9 @@ public sealed partial class MainWindow
         SetAssetLibraryUpEnabled(!atFirstLevel);
         // 「返回」= 回本区第一层：已经在第一层就置灰（用户 2026-12-01）。
         AssetLibraryPathBar?.SetBackEnabled(!atFirstLevel);
+        // 「导入」在自动归档里必须收掉（那是只读区）。每次换目录都重算 ——
+        // 只算一次的话，从普通目录走进自动归档，按钮会一直挂着。
+        UpdateAssetLibraryImportAvailability();
         AssetBrowserHost.SetCardsVisible(true);
         AssetBrowserHost.ResetScroll();
 
@@ -928,6 +944,219 @@ public sealed partial class MainWindow
 
     /// <summary>查重服务（懒建，只有真的点「查重」才 new）。</summary>
     private SourceDuplicateScanService? _sourceDuplicateScanService;
+
+    /// <summary>拖入导入服务（懒建，只有真的拖了才 new）。</summary>
+    private SourceImportService? _sourceImportService;
+
+    // ---------------- 拖入导入（设计见 Docs/2026-12-01-源文件分区-拖入导入-设计.md） ----------------
+
+    /// <summary>
+    /// 现在这个目录接不接受拖入。
+    ///
+    /// 【挡住的两类】
+    /// · 没在源文件分区 / 没有当前项目 —— 不该有落点；
+    /// · 在「自动归档」里 —— 那是只读区（设计 §9.7：「不允许……从这儿导入」）。
+    /// </summary>
+    private bool CanAcceptSourceImport()
+    {
+        if (!_browsingSourceFiles || _currentProject is null)
+        {
+            return false;
+        }
+
+        return !IsInsideArchive(SourceFileCurrentPath);
+    }
+
+    /// <summary>
+    /// 这批拖进来的路径里，有没有"把目录拖进它自己的子目录"这种自嵌套。
+    ///
+    /// 【为什么必须挡】把 <c>文档与设定/</c> 拖到 <c>文档与设定/剧本/</c> 里，
+    /// 递归拷到一半无限套娃，最后磁盘爆掉。用户在资源管理器里手滑很容易发生。
+    /// </summary>
+    private bool IsSourceDropIntoSelf(IReadOnlyList<string> sourcePaths)
+    {
+        var target = Path.GetFullPath(SourceFileCurrentPath)
+            .TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
+        foreach (var path in sourcePaths)
+        {
+            if (!Directory.Exists(path))
+            {
+                continue;
+            }
+
+            var source = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar)
+                + Path.DirectorySeparatorChar;
+            // 目标在源里面（含相等）→ 自嵌套。
+            if (target.StartsWith(source, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 把拖进来（或从选择器选）的路径导入当前目录。
+    ///
+    /// 【为什么不是一个 switch】素材区那张 switch 每个分支都带着素材的副作用
+    ///（改名、转码、同步索引）；源文件区所有层级都是同一个动作：原样拷进来。
+    /// </summary>
+    private async Task ImportFilesIntoSourceFolderAsync(IReadOnlyList<string> sourcePaths)
+    {
+        if (_currentProject is null || sourcePaths.Count == 0)
+        {
+            return;
+        }
+
+        if (!CanAcceptSourceImport())
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "这里不能导入",
+                "「自动归档」是只读的，只能在别处放东西进来。");
+            return;
+        }
+
+        if (IsSourceDropIntoSelf(sourcePaths))
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "不能拖进它自己里面",
+                "选中的文件夹就在这个目录里，拖进来会无限套娃。换个目录。");
+            return;
+        }
+
+        var targetDirectory = SourceFileCurrentPath;
+        // 拖进一个还没建的自由层目录时自己补上，不然 Copy 会报"找不到路径"。
+        Directory.CreateDirectory(targetDirectory);
+
+        _sourceImportService ??= new SourceImportService();
+
+        // 清单只算一遍：先拿它决定"要不要显示进度条"，再原样喂给 ImportAsync。
+        // 算清单要枚举目录（拖文件夹进来才有意义），重复算就是白扫两遍大目录。
+        var plan = _sourceImportService.PrepareImport(sourcePaths);
+        var showProgress = plan.ShouldShowProgress;
+
+        // ⚠️ 取消 token 必须在 ShowGlobalProgress **之后**取 ——
+        // 它读的是 _globalProgressCancellation，进度条没起来时那个是 null。
+        var cancellationToken = showProgress
+            ? GetGlobalProgressCancellationToken()
+            : CancellationToken.None;
+
+        if (showProgress)
+        {
+            ShowGlobalProgress("导入源文件", $"共 {plan.TotalItems} 项");
+        }
+
+        var progress = new Progress<SourceImportProgress>(update =>
+        {
+            if (showProgress)
+            {
+                UpdateGlobalProgress(update.Message, update.Percent, update.Detail);
+            }
+        });
+
+        try
+        {
+            var result = await _sourceImportService.ImportAsync(
+                targetDirectory,
+                plan,
+                progress,
+                cancellationToken);
+
+            // 拷完才重铺：中途重铺会让卡片跳来跳去。
+            FillSourceFileFolder();
+
+            var location = BuildSourceBreadcrumb();
+            var summary = result.FolderCount > 0
+                ? $"{result.FileCount} 个文件 / {result.FolderCount} 个文件夹"
+                : $"{result.FileCount} 个文件";
+
+            if (result.HasImported)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Success,
+                    "已导入源文件",
+                    $"{summary} → {location}",
+                    logMessage: $"导入源文件：{summary} → {location}。");
+
+                if (result.Failures.Count > 0)
+                {
+                    // 有成功的也有失败的：成功那条已经报了，这条补上没搬成的。
+                    AppendLog(LogKind.Warning, $"导入源文件：{result.Failures.Count} 项没搬成 —— "
+                        + string.Join("；", result.Failures.Take(5).Select(item => $"{Path.GetFileName(item.Path)}（{item.Reason}）")));
+                }
+            }
+            else
+            {
+                var reason = result.Failures.Count > 0
+                    ? result.Failures[0].Reason
+                    : "拖进来的内容里没有文件或文件夹。";
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "没有导入任何东西",
+                    reason,
+                    logMessage: $"导入源文件：一个都没搬成（{result.Failures.Count} 项失败）。");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "导入已取消",
+                "已经拷进来的文件留着了，没拷完的没有。");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Error,
+                "导入源文件失败",
+                "详情已写入 Log。",
+                error,
+                "导入源文件失败。");
+        }
+        finally
+        {
+            if (showProgress)
+            {
+                _ = HideGlobalProgressAfterDelayAsync();
+            }
+        }
+    }
+
+    /// <summary>路径栏「导入」：在源文件分区弹文件选择器，落点同样是当前目录。</summary>
+    private async Task PickAndImportSourceFilesAsync()
+    {
+        if (_currentProject is null || !CanAcceptSourceImport())
+        {
+            return;
+        }
+
+        PlayPositiveSound();
+        var picker = new Windows.Storage.Pickers.FileOpenPicker
+        {
+            SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary,
+            // 源文件什么格式都有，不能像素材那样按扩展名过滤 ——
+            // 那样 psd/clip 全被挡在外面，而这个分区的存在意义正是收它们。
+            ViewMode = Windows.Storage.Pickers.PickerViewMode.List
+        };
+        // ⚠️ FileOpenPicker 至少要一个过滤器，否则 PickMultipleFilesAsync 直接返回空。
+        picker.FileTypeFilter.Add("*");
+
+        WinRT.Interop.InitializeWithWindow.Initialize(
+            picker,
+            WinRT.Interop.WindowNative.GetWindowHandle(this));
+
+        var selectedFiles = await picker.PickMultipleFilesAsync();
+        if (selectedFiles.Count == 0)
+        {
+            return;
+        }
+
+        await ImportFilesIntoSourceFolderAsync(selectedFiles.Select(file => file.Path).ToList());
+    }
 
     /// <summary>
     /// 按 key 顺序找一个主题画刷，取不到返回 null。

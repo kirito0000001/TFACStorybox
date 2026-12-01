@@ -891,6 +891,13 @@ public sealed partial class MainWindow
             (layerBrowseKind is not null ||
                 (!_isAssetCategoryLayerOpen &&
                     IsAssetCategoryImportSupported(_currentAssetCategoryKey)));
+
+        // 源文件分区：只要不在只读的「自动归档」里就露出来（设计 §9.7 反向约束）。
+        if (_browsingSourceFiles)
+        {
+            visible = CanAcceptSourceImport();
+        }
+
         AssetLibraryPathBar?.SetImportVisible(visible);
 
         // 「图集」只在表情图层浏览层出现：表情是一张张同画布的小脸片，
@@ -914,6 +921,13 @@ public sealed partial class MainWindow
 
     private async void AssetLibraryPathBar_ImportRequested(object? sender, EventArgs e)
     {
+        // 源文件分区：选文件（不限格式）落到当前目录，和拖入共用同一个落点。
+        if (_browsingSourceFiles)
+        {
+            await PickAndImportSourceFilesAsync();
+            return;
+        }
+
         await ImportFilesIntoCurrentAssetCategoryAsync(filePaths: null);
     }
 

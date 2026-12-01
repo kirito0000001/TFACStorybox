@@ -461,6 +461,23 @@ namespace GalExcleTools
         /// </summary>
         private void AssetBrowserCardsHost_DragOver(object sender, DragEventArgs e)
         {
+            // 源文件分区走自己那套判断（它没有分类、也没有"分类层"这个概念，
+            // 下面那个条件对它永远成立 → 不先分流的话拖过去全是禁止符）。
+            if (_browsingSourceFiles)
+            {
+                if (!CanAcceptSourceImport() || !e.DataView.Contains(StandardDataFormats.StorageItems))
+                {
+                    e.AcceptedOperation = DataPackageOperation.None;
+                    return;
+                }
+
+                e.AcceptedOperation = DataPackageOperation.Copy;
+                e.DragUIOverride.Caption = "导入到当前目录";
+                e.DragUIOverride.IsCaptionVisible = true;
+                e.DragUIOverride.IsGlyphVisible = true;
+                return;
+            }
+
             if (_currentAssetLibrary is null ||
                 _isAssetCategoryLayerOpen ||
                 (GetCurrentCharacterLayerBrowseKind() is null &&
@@ -488,6 +505,24 @@ namespace GalExcleTools
             try
             {
                 var storageItems = await e.DataView.GetStorageItemsAsync();
+
+                // 源文件区也有自己的落点：原名原样、就放在当前这一层、不碰剧情索引。
+                // ⚠️ 它要排在下面那个 OnlyFiles 过滤**之前** —— 源文件要收文件夹，
+                // 而素材区只要文件（拖个文件夹进素材分类本来就是无意义的）。
+                if (_browsingSourceFiles)
+                {
+                    var sourcePaths = storageItems
+                        .Select(item => item.Path)
+                        .Where(path => File.Exists(path) || Directory.Exists(path))
+                        .ToList();
+                    if (sourcePaths.Count > 0)
+                    {
+                        await ImportFilesIntoSourceFolderAsync(sourcePaths);
+                    }
+
+                    return;
+                }
+
                 var paths = storageItems
                     .OfType<StorageFile>()
                     .Select(file => file.Path)

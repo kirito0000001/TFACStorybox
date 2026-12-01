@@ -43,7 +43,7 @@ public sealed partial class MainWindow
         _chapterBrowserMode = mode;
         _workbenchReturnPage = WorkbenchReturnPage.ChapterBrowser;
         // 从源文件分区切过来：分流开关必须关掉，否则分类点击会走源文件那套。
-        _browsingSourceFiles = false;
+        LeaveSourceFilesPartition();
 
         // 章节卡页是**层栈的栈底**：清掉素材页残留的层，
         // 否则从章节卡页按「上一层」会翻回素材页的另一层。
