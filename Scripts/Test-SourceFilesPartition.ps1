@@ -192,7 +192,19 @@ if ($sourcePage -notmatch 'cards\.Add\(CreateMoveHereCard\(\)\)') {
     Add-Issue '「移动到此处」卡必须排在第一位（用户在第一个位置）。'
 }
 if ($sourcePage -notmatch '_sourceMoveSession is null[\s\S]{0,200}?card\.Click') {
-    Add-Issue '移动模式下不能进目录 / 打开文件（用户：「此时会无法打开具体的素材」）。'
+    Add-Issue '移动模式下文件卡不能打开（用户：「此时会无法打开具体的素材」）。'
+}
+# 但**目录卡必须能进** —— 用户 2026-12-01：「不让我返回上一级不就只能原地打转了吗」。
+# 移动本来就要在目录树里走，锁住导航等于把人困在原地。
+if ($sourcePage -match 'EnterSourceFolder[\s\S]{0,200}_sourceMoveSession is not null') {
+    Add-Issue '移动模式下目录卡仍要能进入 —— 否则没法走到目标目录。'
+}
+# 固定的一、二层不能作为放置目标（用户：「1层和2层也不能放置」）。
+if ($sourcePage -notmatch 'CanDropIntoFolder[\s\S]{0,600}?IsLockedSourceFolder') {
+    Add-Issue 'CanDropIntoFolder 必须排除固定的第一/二层（骨架只读，不接散件）。'
+}
+if ($sourcePage -notmatch 'CreateMoveBlockedCard') {
+    Add-Issue '站在固定层时要给一张说明卡，否则用户以为「移动到此处」坏了。'
 }
 # 目标过滤：只读区 + 自己和子目录。
 if ($sourcePage -notmatch 'CanDropIntoFolder') {

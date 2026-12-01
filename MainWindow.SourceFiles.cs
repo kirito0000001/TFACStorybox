@@ -276,9 +276,18 @@ public sealed partial class MainWindow
         // 用户 2026-12-01：「《移动到此处》会在第一个位置」。
         // 它代表**当前所在的这个目录** —— 拖了半天其实就是想放这儿的情况很常见，
         // 摆在最前面一下就能点到，不用再找。
-        if (_sourceMoveSession is not null && CanDropIntoFolder(currentPath))
+        if (_sourceMoveSession is not null)
         {
-            cards.Add(CreateMoveHereCard());
+            if (CanDropIntoFolder(currentPath))
+            {
+                cards.Add(CreateMoveHereCard());
+            }
+            else
+            {
+                // 站在固定的第一/二层：这一层不收散件（用户：「1层和2层也不能放置」）。
+                // 必须给张说明卡 —— 否则用户看到「移动到此处」不见了，会以为功能坏了。
+                cards.Add(CreateMoveBlockedCard());
+            }
         }
 
         // ---- 「新建文件夹」----
@@ -609,18 +618,10 @@ public sealed partial class MainWindow
         // 和文件卡同一个道理：内容要撑满，右上角那块才是卡片右上角。
         card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         card.VerticalContentAlignment = VerticalAlignment.Stretch;
-        // 移动模式下**不许进子目录**（用户 2026-12-01：「此时会无法打开具体的素材」）——
-        // 手里拿着待移动的东西还到处乱点，很容易搬错地方。
-        // 目录卡照样显示（要看得见结构），只是点不进去。
-        if (_sourceMoveSession is null)
-        {
-            card.Click += (_, _) => EnterSourceFolder(name);
-        }
-        else
-        {
-            card.IsEnabled = false;
-            ToolTipService.SetToolTip(card, "移动中不能进入目录。按 Esc 取消移动。");
-        }
+        // 移动模式下目录卡**照样能进**（用户 2026-12-01：「不让我返回上一级
+        // 不就只能原地打转了吗」）—— 移动本来就要在目录树里走，
+        // 锁住导航等于把人困在原地。禁用的只有文件卡（"无法打开具体的素材"）。
+        card.Click += (_, _) => EnterSourceFolder(name);
 
         // 自动归档里的目录同样只读：能进、能定位，不能改名/移动/删除/新建。
         // 三种权限，从紧到松：
@@ -1127,6 +1128,12 @@ public sealed partial class MainWindow
             TipToastSeverity.Info,
             $"正在移动：{session.Name}",
             "点目标文件夹上的「移动到此处」；按 ← 或 Esc 取消。");
+
+        // ⚠️ 必须把键盘焦点拿到页面本身，否则 Esc 收不到（2026-12-01 用户报
+        // 「取消移动失效」就是这个）：Grid 默认不是 tab 停靠点，
+        // 焦点还留在右键菜单/刚点过的卡片上，KeyDown 冒泡不到这里。
+        // 配合 XAML 里的 IsTabStop="True"。
+        AssetLibraryDetailPage.Focus(FocusState.Programmatic);
     }
 
     /// <summary>退出移动模式（完成或取消都走这里）。</summary>
@@ -1158,6 +1165,16 @@ public sealed partial class MainWindow
     /// · 被移动的文件夹自己；
     /// · 它的子目录（移到自己里面等于丢文件）。
     /// </summary>
+    /// <summary>
+    /// 这个目录能不能作为移动的落点。
+    ///
+    /// 排除四类：
+    /// · **固定的第一/二层**（用户 2026-12-01：「1层和2层也不能放置」）——
+    ///   那是锁死的骨架，往里塞散件会破坏分类。只能在自建的自由层之间搬；
+    /// · 自动归档（只读区）；
+    /// · 被移动的文件夹自己；
+    /// · 它的子目录（移到自己里面等于丢文件）。
+    /// </summary>
     private bool CanDropIntoFolder(string directoryPath)
     {
         if (_sourceMoveSession is not { } session)
@@ -1166,6 +1183,12 @@ public sealed partial class MainWindow
         }
 
         if (IsInsideArchive(directoryPath))
+        {
+            return false;
+        }
+
+        // 固定层只读：第一层（大类）和第二层（固定二层）都不接受投放。
+        if (IsLockedSourceFolder(directoryPath))
         {
             return false;
         }
@@ -1290,7 +1313,11 @@ public sealed partial class MainWindow
 
         content.Children.Add(new FontIcon
         {
-            Glyph = "\\uE8C8", // 移动到文件夹
+            // ⚠️ 转义必须是**一个**反斜杠。之前写成 "\\uE8C8"（两个），
+            // C# 里那是字面的 6 个字符 `\uE8C8`，渲染出来正好是 6 个方框
+            //（用户 2026-12-01 截图报的「乱码」就是这个，不是码位不存在）。
+            // 码位用 \uE8B7（文件夹）—— 这个在源文件卡片右上角已经验证显示正常。
+            Glyph = "\uE8B7", // 文件夹（"放进这个文件夹"）
             FontSize = 14,
             Opacity = 0.75,
             Foreground = new SolidColorBrush(SourceMoveAccentColor),
@@ -1305,6 +1332,41 @@ public sealed partial class MainWindow
         card.Click += (_, _) => MoveSourceEntryInto(SourceFileCurrentPath);
 
         ToolTipService.SetToolTip(card, $"把「{moveTarget}」移进当前这个目录");
+        return card;
+    }
+
+    /// <summary>
+    /// 「这一层不能放」说明卡：站在固定第一/二层时顶替「移动到此处」。
+    ///
+    /// 不做成可点的卡 —— 它只是解释为什么没有「移动到此处」，
+    /// 免得用户以为移动功能坏了。
+    /// </summary>
+    private Button CreateMoveBlockedCard()
+    {
+        var content = new Grid
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+
+        content.Children.Add(new StackPanel
+        {
+            Spacing = 2,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Children =
+            {
+                CardShell.CreateTitle("这一层不能放", null, 14),
+                CardShell.CreateSubtitle("固定分类只读，请进到自建文件夹")
+            }
+        });
+
+        var card = CardShell.CreateFlatCard("__move_blocked__", content);
+        card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        card.VerticalContentAlignment = VerticalAlignment.Stretch;
+        // 不挂 Click、不挂右键菜单：它就是个说明牌。
+        card.IsEnabled = false;
+        ToolTipService.SetToolTip(card, "第一、二层是锁死的分类骨架，只能往里建文件夹，不能直接放文件。");
         return card;
     }
 
@@ -1355,10 +1417,15 @@ public sealed partial class MainWindow
 
         var name = Path.GetFileName(entryPath.TrimEnd(Path.DirectorySeparatorChar));
 
-        // 候选为空 = 整个源文件区里没有别的目录可去，进了移动模式也没处点。
+        // 一个能放的自建目录都没有 → 进了移动模式也无处可去。
+        // 固定的一、二层不收散件，所以「没有自建文件夹」是常见状态，
+        // 提示要直接说清该干什么。
         if (CollectSourceFolderChoices(entryPath, isDirectory).Count == 0)
         {
-            ShowFloatingTip(InfoBarSeverity.Warning, "没有可移动到的目录", "先在源文件区里新建几个文件夹。");
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "还没有能放的地方",
+                "固定的第一、二层只读。先在某个分类下面建一个自己的文件夹，再往里移动。");
             return Task.CompletedTask;
         }
 
@@ -1367,14 +1434,19 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 收集可作为移动目标的目录（相对 <c>源文件</c> 的路径，空串 = 根）。
+    /// 收集可作为移动目标的目录（相对 <c>源文件</c> 的路径）。
     ///
-    /// 排除两类：隐藏目录（自动归档），以及被移动的文件夹自己 + 它的子目录
-    /// （移到自己里面等于丢文件）。
+    /// 【口径】和 <see cref="CanDropIntoFolder"/> 保持一致，排除：
+    /// · 固定的第一/二层（用户 2026-12-01：「1层和2层也不能放置」）；
+    /// · 隐藏目录（自动归档，只读）；
+    /// · 被移动的文件夹自己 + 它的子目录（移到自己里面等于丢文件）。
+    ///
+    /// 【为什么不含根】根下面直接扔文件等于没分类，和"1层不能放"是同一个道理。
+    /// 所以列表里只有**自建的自由层**（第三层起）。
     /// </summary>
     private List<string> CollectSourceFolderChoices(string? movingPath, bool isDirectory)
     {
-        var choices = new List<string> { string.Empty };
+        var choices = new List<string>();
         var root = SourceFileRoot;
         if (!Directory.Exists(root))
         {
@@ -1392,6 +1464,12 @@ public sealed partial class MainWindow
 
             // 隐藏目录及其子孙都不进候选。
             if (relative.Split('/').Any(part => IsSourceFolderHidden(part, IsSourceArchiveVisible)))
+            {
+                continue;
+            }
+
+            // 固定的一、二层不能放。
+            if (IsLockedSourceFolder(directory))
             {
                 continue;
             }

@@ -1185,7 +1185,13 @@
                     </Border>
                 </Grid>
 
-                <Grid x:Name="AssetLibraryDetailPage" Visibility="Collapsed" RowSpacing="12" KeyDown="AssetLibraryDetailPage_KeyDown">
+                <!--
+                    IsTabStop：源文件分区的移动模式要靠 KeyDown 收 Esc 取消。
+                    Grid 默认不是 tab 停靠点，拿不到键盘焦点，KeyDown 永远不会触发
+                    （2026-12-01 用户报「取消移动失效」就是这个）。
+                    进移动模式时会主动 Focus 到这里，见 BeginSourceMove。
+                -->
+                <Grid x:Name="AssetLibraryDetailPage" Visibility="Collapsed" RowSpacing="12" IsTabStop="True" KeyDown="AssetLibraryDetailPage_KeyDown">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
