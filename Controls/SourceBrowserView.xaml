@@ -9,22 +9,25 @@
         源文件区自己的浏览壳：路径栏 + 卡片网格。
         主窗口内嵌一份、独立窗口再开一份 —— 同一个类，不复制。
 
-        ⚠️ 行间距用 Margin 而不是 Grid.RowSpacing：RowSpacing 和 Auto 行一起用时，
-        独立窗口那边 Auto 行只分到 ~33px（装不下 40px 的路径栏按钮），
-        内容溢出到卡片上，看起来像"按钮叠在卡片里"（2026-12-01 用户截图）。
+        【结构照抄主窗口的 AssetLibraryDetailPage】
+        · RowSpacing="12" + Auto 行 + * 行
+        · 路径栏包在 Border（PanelBorderStyle，Padding 8）里，PathBar 自己关掉外框
+        · 内容区套一层 Grid，不把 AssetBrowser 直接摆在行上
+        独立窗口里"路径栏和卡片重叠"就是因为之前没照这三条做（2026-12-01 用户截图）。
     -->
-    <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+    <Grid RowSpacing="12" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <local:PathBar
-            x:Name="BrowserPathBar"
-            VerticalAlignment="Top"
-            Margin="0,0,0,12" />
+        <Border Style="{StaticResource PanelBorderStyle}" Padding="8">
+            <local:PathBar x:Name="BrowserPathBar" />
+        </Border>
 
-        <local:AssetBrowser x:Name="BrowserHost" Grid.Row="1" />
+        <Grid Grid.Row="1">
+            <local:AssetBrowser x:Name="BrowserHost" />
+        </Grid>
 
         <!--
             内置图片预览：盖住整块（含路径栏）。

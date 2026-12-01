@@ -87,6 +87,9 @@ public sealed partial class SourceBrowserView : UserControl
         EnsureMarqueeHandlers();
         RegisterEscapeAccelerator();
 
+        // 和主窗口同一条做法：外框由外面那层 Border 提供，PathBar 自己关掉描边/底色/内边距。
+        BrowserPathBar.SetChromeVisible(false);
+
         // 布局探针：首次真正排版完记录一次，和 Fill 之后那次对照。
         Loaded += (_, _) => LogLayoutProbe("Loaded");
 
@@ -559,6 +562,19 @@ public sealed partial class SourceBrowserView : UserControl
             ? $"{root.ActualHeight:0.#}"
             : "n/a";
 
+        // 卡片区相对整个视图的起点 —— 路径栏要是和卡片重叠，这个值会明显小于 bar.H。
+        var hostTop = "n/a";
+        try
+        {
+            var y = BrowserHost.TransformToVisual(this)
+                .TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+            hostTop = $"{y:0.#}";
+        }
+        catch (InvalidOperationException)
+        {
+            // 还没进可视化树，取不到。
+        }
+
         ToolboxLog.Info(
             $"[源文件视图#{GetHashCode():X8}] {stage}"
             + $" bar.Vis={BrowserPathBar.Visibility}"
@@ -569,6 +585,7 @@ public sealed partial class SourceBrowserView : UserControl
             + $" chrome.H={(chrome?.Height is double h ? h.ToString("0.#") : "n/a")}"
             + $" chrome.Pad={(chrome is null ? "n/a" : $"{chrome.Padding.Top:0.#}")}"
             + $" chrome.Style={(chrome?.Style is null ? "null" : "set")}"
+            + $" host.Top={hostTop}"
             + $" host.H={BrowserHost.ActualHeight:0.#}"
             + $" root.H={rootHeight}"
             + $" rel='{_relativePath}'");
