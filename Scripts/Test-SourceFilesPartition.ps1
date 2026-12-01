@@ -55,13 +55,20 @@ if ($xaml -match 'x:Name="SourceFilesNavItem"[\s\S]{0,300}?Symbol="([A-Za-z]+)"'
     }
 }
 
-# --- 2. 结构：7 大类 + 固定二层（设计 §9.2/§9.3）---
+# --- 2. 结构：9 大类 + 固定二层（2026-12-01 定稿）---
 #
-# 口径在 2026-11-30 三改：§8 是"复用素材的 10 个分类"，§9 定成
-# 7 个固定大类 + 固定二层（立绘无二层）。这里校验新口径。
-foreach ($category in @('图像与影像', '立绘', '音频', '界面与包装', '文档与设定', '工程与备份', '暂存')) {
-    if ($sourcePage -notmatch [regex]::Escape($category)) {
-        Add-Issue "源文件分区缺少固定大类：$category（设计 §9.2）"
+# 口径在 2026-12-01 四改：从 7 类改成 9 类 ——
+# 图像/影像拆开、界面与包装 + 工程与备份 并成「游戏工程」、文档与设定拆成「文档」「设定」，
+# 周边/宣传升成独立一层，去掉「暂存」。
+foreach ($category in @('图像', '影像', '音频', '立绘', '游戏工程', '周边', '宣传', '文档', '设定')) {
+    if ($sourcePage -notmatch [regex]::Escape("`"$category`"")) {
+        Add-Issue "源文件分区缺少固定大类：$category（2026-12-01 定稿）。"
+    }
+}
+# 旧名字不许再出现（改名是这次改造的核心，退回去就是全盘错位）。
+foreach ($stale in @('图像与影像', '界面与包装', '工程与备份', '文档与设定', '暂存')) {
+    if ($sourcePage -match [regex]::Escape("`"$stale`"")) {
+        Add-Issue "旧分类名不该再出现：$stale（2026-12-01 已重分类）。"
     }
 }
 if ($sourcePage -notmatch '\(\s*"立绘",\s*\[\]\s*\)') {
@@ -90,10 +97,20 @@ if ($sourcePage -notmatch '"自动归档"') {
 
 # --- 2b. 常驻格子按「进不进游戏」染色（用户 2026-12-01）---
 #
-# 「图像与影像」下新增的两个常驻格子（周边、设定图）必须还在。
-foreach ($folder in @('周边', '设定图')) {
-    if ($sourcePage -notmatch [regex]::Escape("`"$folder`"")) {
-        Add-Issue "图像与影像 缺少常驻格子：$folder（用户 2026-12-01 新增）。"
+# 2026-12-01 重分类后：周边/宣传 已升成独立一层，「设定图」不再是个格子
+# （设定整类都按对象分）。这里改为校验新结构里几个有代表性的格子。
+$expectedCells = @(
+    @{ Cat = '图像';   Child = '背景' },
+    @{ Cat = '影像';   Child = '片头片尾' },
+    @{ Cat = '影像';   Child = 'L2D与动效' },
+    @{ Cat = '游戏工程'; Child = 'ICON' },
+    @{ Cat = '设定';   Child = '角色' },
+    @{ Cat = '周边';   Child = '实体周边' },
+    @{ Cat = '宣传';   Child = 'PV' }
+)
+foreach ($cell in $expectedCells) {
+    if ($sourcePage -notmatch [regex]::Escape("`"$($cell.Child)`"")) {
+        Add-Issue "缺少常驻格子：$($cell.Cat)/$($cell.Child)（2026-12-01 定稿）。"
     }
 }
 # 分类表必须带 bool 维度，否则染色无从判断。
@@ -117,6 +134,30 @@ if ($sourcePage -match 'segments\.Length != 2') {
 }
 else {
     Add-Issue 'Only 大类/固定二层 (exactly two segments) may be tinted; user folders must stay default.'
+}
+
+# --- 2c. 第一、二层锁死（用户 2026-12-01：「不准改名和换位置，锁死」）---
+if ($sourcePage -notmatch 'private bool IsLockedSourceFolder') {
+    Add-Issue '固定层必须锁死：缺 IsLockedSourceFolder。'
+}
+# 三个动作内部都要拦 —— 光靠右键菜单不出现是纸糊的（以后从别处调进来照样能改）。
+foreach ($guard in @(
+        @{ Method = 'RenameSourceFolderAsync'; Tip = '重命名' },
+        @{ Method = 'DeleteSourceFolderAsync'; Tip = '删除' },
+        @{ Method = 'MoveSourceEntryAsync';    Tip = '移动' })) {
+    $idx = $sourcePage.IndexOf("private async Task $($guard.Method)")
+    if ($idx -lt 0) {
+        Add-Issue "缺少方法：$($guard.Method)"
+        continue
+    }
+    $body = $sourcePage.Substring($idx, [Math]::Min(900, $sourcePage.Length - $idx))
+    if ($body -notmatch 'IsLockedSourceFolder') {
+        Add-Issue "$($guard.Method) 必须在函数内部拦固定层（不能只靠菜单不出现）。"
+    }
+}
+# 立绘没有固定二层，所以 `立绘/绮` 这种两段路径**不该**被锁（那是用户按角色建的）。
+if ($sourcePage -notmatch 'IsFixedSecondLevel') {
+    Add-Issue '锁死判断必须区分「固定二层」和「用户在固定大类下自建的目录」（立绘/绮 是用户的）。'
 }
 
 # --- 3. 文件夹操作（设计 §9.8：新建 / 重命名 / 删除 / 深度上限）---

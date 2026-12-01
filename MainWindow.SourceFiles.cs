@@ -52,68 +52,90 @@ public sealed partial class MainWindow
     private const int SourceFileMaxDepth = 5;
 
     /// <summary>
-    /// 固定结构：7 大类 + 各自的固定二层（设计 §9.2 / §9.3）。
+    /// 固定结构：9 大类 + 各自的固定二层（2026-12-01 定稿）。
     ///
     /// 【为什么固定】用户：「二层也要固定好，真正可以自由发挥的只有层末尾」——
     /// 固定二层等于一张"该有的东西"清单，哪格是空的就说明项目还缺它。
     ///
+    /// 【一二层锁死】用户 2026-12-01：「1层2层我们定好的不准改名和换位置，锁死」。
+    /// 这两层是分类体系的骨架，改了会让所有项目的目录对不上。
+    /// 见 <see cref="IsLockedSourceFolder"/>：固定层不给重命名/移动/删除，只能往里放东西。
+    ///
     /// 【立绘为什么没有二层】用户：「立绘直接收录源文件，不需要二层，
     /// 因为分层其实和素材功能重复了」—— 分层结构在素材区已经有了，
-    /// 源文件这边再按阶段分一遍是重复。所以立绘的文件直接放在 `立绘/` 下。
+    /// 源文件这边再按阶段分一遍是重复。所以立绘的文件直接放在 `立绘/` 下，
+    /// 用户按角色自建（真实项目里就是 `立绘/绮/动作一…`）。
     ///
     /// 【第二项 bool = 这一格的内容会不会进游戏】（用户 2026-12-01）
     /// 常驻格子按这个上色，一眼看出"这堆是素材还是资料"：
     /// true → 蓝（进游戏），false → 绿（不进游戏）；
     /// 用户自己建的文件夹不在表里，保持默认色。
+    ///
+    /// 【为什么没有「暂存」】2026-12-01 定稿去掉了 —— 新结构里每个分类都有自己的
+    /// 自由层，不确定的东西直接放进对应类的自由层即可，不需要额外的收件箱。
     /// </summary>
     private static readonly (string Name, (string Name, bool FeedsGame)[] Children)[] SourceFileTaxonomy =
     [
-        ("图像与影像",
+        ("图像",
         [
             ("背景", true),
             ("事件CG", true),
-            ("道具图", true),
-            // 用户 2026-12-01 点名加的两个常驻格子（原本没有）。
-            ("周边", false),
-            ("设定图", false),
-            ("参考图", false),
-            ("视频", true)
+            ("道具图", true)
         ]),
-        ("立绘", []),
+        ("影像",
+        [
+            ("片头片尾", true),
+            ("演出动画", true),
+            ("L2D与动效", true),
+            // 剪辑的输入端：录屏、空镜、还没用的片段。剪辑完的成品才进游戏。
+            ("原始素材", false)
+        ]),
         ("音频",
         [
             ("BGM", true),
             ("环境音", true),
             ("音效", true),
-            ("语音", true),
-            ("试音", false)
+            ("语音", true)
         ]),
-        ("界面与包装",
+        // 立绘无固定二层：用户按角色自建，分层在素材区已经做过一遍。
+        ("立绘", []),
+        ("游戏工程",
         [
             ("UI", true),
+            ("ICON", true),
             ("Logo与标题", true),
-            ("项目ICON", true),
-            ("宣传与发行", false)
+            ("程序源码", true),
+            ("配置与数据", true),
+            ("字体", true),
+            ("插件与工具", true)
         ]),
-        ("文档与设定",
+        ("周边",
+        [
+            ("实体周边", false),
+            ("同人授权", false)
+        ]),
+        ("宣传",
+        [
+            ("PV", false),
+            ("商店页", false),
+            ("宣传图", false),
+            ("展会", false)
+        ]),
+        ("文档",
         [
             ("企划与设计", false),
             ("剧本", false),
-            ("设定", false),
             ("对照表", false),
             ("合同与授权", false)
         ]),
-        ("工程与备份",
+        // 设定横跨文本与图像，所以按**对象**分而不是按媒体分：
+        // 找「绮的设定」时，文字和三视图应该在同一个格子下面。
+        ("设定",
         [
-            ("程序源码", false),
-            ("配置与数据", false),
-            ("字体", true),
-            ("插件与工具", false),
-            ("虚幻工程备份", false)
-        ]),
-        ("暂存",
-        [
-            ("收件箱", false)
+            ("角色", false),
+            ("世界观", false),
+            ("美术风格", false),
+            ("玩法与系统", false)
         ])
     ];
 
@@ -299,6 +321,99 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>
+    /// 这个目录是不是**锁死**的固定层（第一层或第二层）。
+    ///
+    /// 【为什么锁】用户 2026-12-01：「1层2层我们定好的不准改名和换位置，锁死」。
+    /// 这两层是分类骨架：所有项目、所有路径推导（`获取某分类的目录`）都按名字认它，
+    /// 一旦被改名，工具就找不到东西了（表现是"素材突然全空了"）。
+    ///
+    /// 【锁的范围】改名 / 移动 / 删除 都不给；**往里放东西照常**
+    /// （新建子文件夹、导入、拖入）—— 锁的是骨架，不是内容。
+    ///
+    /// 【怎么判】按相对路径的段数：
+    ///   · 空串 = 根，不算锁（根不是"固定的某一层"，但它本来也不能改名）；
+    ///   · 1 段 = 第一层（大类）→ 锁；
+    ///   · 2 段 = 第二层（固定二层）→ 锁；
+    ///   · 3 段起 = 用户自建的自由层 → 不锁。
+    /// 立绘的第二层是用户按角色建的（`立绘/绮`），所以那里 2 段不该锁 ——
+    /// 用 <see cref="IsFixedSecondLevel"/> 区分：只有表里列出的才算固定。
+    /// </summary>
+    private bool IsLockedSourceFolder(string directoryPath)
+    {
+        if (_currentProject is null)
+        {
+            return false;
+        }
+
+        string relative;
+        try
+        {
+            relative = Path.GetRelativePath(SourceFileRoot, directoryPath)
+                .Replace(Path.DirectorySeparatorChar, '/');
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+
+        if (string.IsNullOrEmpty(relative) || relative == ".")
+        {
+            return false;
+        }
+
+        var segments = relative.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 0)
+        {
+            return false;
+        }
+
+        // 第一层：只要名字对得上固定大类就锁。
+        if (segments.Length == 1)
+        {
+            return SourceFileTaxonomy.Any(entry =>
+                string.Equals(entry.Name, segments[0], StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (segments.Length != 2)
+        {
+            return false;
+        }
+
+        // 第二层：只有表里明确列出的固定二层才锁。
+        // 立绘没有固定二层，所以 `立绘/绮` 是用户的，不锁。
+        return IsFixedSecondLevel(segments[0], segments[1]);
+    }
+
+    /// <summary>
+    /// 「大类/二层」这一对是不是分类表里定死的组合。
+    /// 用来把"固定二层"和"用户在固定大类下自建的目录"分开。
+    /// </summary>
+    private static bool IsFixedSecondLevel(string categoryName, string childName)
+    {
+        foreach (var (name, children) in SourceFileTaxonomy)
+        {
+            if (!string.Equals(name, categoryName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            return children.Any(child =>
+                string.Equals(child.Name, childName, StringComparison.OrdinalIgnoreCase));
+        }
+
+        return false;
+    }
+
+    /// <summary>锁定层的统一提示（改名 / 移动 / 删除都用这一句，口径一致）。</summary>
+    private void ShowLockedFolderTip(string action)
+    {
+        ShowFloatingTip(
+            InfoBarSeverity.Informational,
+            "这是固定分类，不能" + action,
+            "第一、二层是定死的骨架，改了工具就找不到东西。要整理就在它里面建自己的文件夹。");
+    }
+
     /// <summary>这张文件夹卡要不要隐藏（自动归档默认不可见）。</summary>
     private static bool IsSourceFolderHidden(string folderName, bool showArchive)
     {
@@ -457,17 +572,35 @@ public sealed partial class MainWindow
         card.Click += (_, _) => EnterSourceFolder(name);
 
         // 自动归档里的目录同样只读：能进、能定位，不能改名/移动/删除/新建。
-        card.ContextFlyout = IsInsideArchive(directoryPath)
-            ? GridViewItemFactory.CreateMenu(
+        // 三种权限，从紧到松：
+        //   · 自动归档里 → 只读（连新建都不给，设计 §9.7）
+        //   · 固定的第一/二层 → 锁死骨架（不能改名/移动/删除，但能往里放东西）
+        //   · 用户自建的层 → 全都能
+        if (IsInsideArchive(directoryPath))
+        {
+            card.ContextFlyout = GridViewItemFactory.CreateMenu(
                 GridViewItemFactory.CreateMenuItem("打开", (_, _) => EnterSourceFolder(name)),
-                GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(directoryPath)))
-            : GridViewItemFactory.CreateMenu(
+                GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(directoryPath)));
+        }
+        else if (IsLockedSourceFolder(directoryPath))
+        {
+            // 用户 2026-12-01：「1层2层我们定好的不准改名和换位置，锁死」。
+            // 菜单里干脆不出现那三项 —— 比出现了再弹"不能改"更直接。
+            card.ContextFlyout = GridViewItemFactory.CreateMenu(
+                GridViewItemFactory.CreateMenuItem("打开", (_, _) => EnterSourceFolder(name)),
+                GridViewItemFactory.CreateMenuItem("新建子文件夹", async (_, _) => await CreateSourceFolderAsync(name)),
+                GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(directoryPath)));
+        }
+        else
+        {
+            card.ContextFlyout = GridViewItemFactory.CreateMenu(
                 GridViewItemFactory.CreateMenuItem("打开", (_, _) => EnterSourceFolder(name)),
                 GridViewItemFactory.CreateMenuItem("新建子文件夹", async (_, _) => await CreateSourceFolderAsync(name)),
                 GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameSourceFolderAsync(name, directoryPath)),
                 GridViewItemFactory.CreateMenuItem("移动到…", async (_, _) => await MoveSourceEntryAsync(directoryPath, isDirectory: true)),
                 GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(directoryPath)),
                 GridViewItemFactory.CreateMenuItem("删除文件夹", async (_, _) => await DeleteSourceFolderAsync(name, directoryPath)));
+        }
 
         // 悬停只给名字：用户 2026-12-01「只显示文件名吧，格式都不用显示，只是为了看清名字」。
         // 完整路径太长，一悬停就糊住半屏（选中的那整串路径谁也读不完）。
@@ -797,6 +930,14 @@ public sealed partial class MainWindow
     {
         if (_currentProject is null)
         {
+            return;
+        }
+
+        // 固定层锁死（用户 2026-12-01）：不允许换位置。
+        // 文件不受影响 —— 文件没有"层"这个身份，随便搬。
+        if (isDirectory && IsLockedSourceFolder(entryPath))
+        {
+            ShowLockedFolderTip("移动");
             return;
         }
 
@@ -1469,6 +1610,14 @@ public sealed partial class MainWindow
     /// <summary>重命名文件夹。整个目录跟着改名，里面的东西不动。</summary>
     private async Task RenameSourceFolderAsync(string name, string directoryPath)
     {
+        // 固定层锁死（用户 2026-12-01）——菜单里已经不给了，这里再拦一道：
+        // 以后万一从别处调进来，也不能把骨架改坏。
+        if (IsLockedSourceFolder(directoryPath))
+        {
+            ShowLockedFolderTip("重命名");
+            return;
+        }
+
         var input = await _dialogService.PromptTextAsync(new TextInputDialogRequest(
             "重命名文件夹",
             $"当前名称：{name}",
@@ -1509,6 +1658,12 @@ public sealed partial class MainWindow
     /// </summary>
     private async Task DeleteSourceFolderAsync(string name, string directoryPath)
     {
+        if (IsLockedSourceFolder(directoryPath))
+        {
+            ShowLockedFolderTip("删除");
+            return;
+        }
+
         var itemCount = 0;
         try
         {
