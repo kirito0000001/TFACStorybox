@@ -133,8 +133,6 @@ public sealed partial class MainWindow
         // 多选的常驻提示同理 —— 一起收掉。
         _sourceSelection.Clear();
         UpdateSourceSelectionTip();
-        // 大图预览层是盖在 RootGrid 上的，人走了必须收掉，否则会一直挂在屏幕上。
-        CloseSourceImagePreview();
         _browsingSourceFiles = false;
     }
 
