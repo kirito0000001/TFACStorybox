@@ -481,6 +481,13 @@ public sealed partial class SourceBrowserView : UserControl
             null,
             SourceCardFactory.GetFormatColor(string.Empty));
 
+        // 三种权限，从紧到松（和主窗口同一套口径）：
+        //   · 自动归档里 → 只读（设计 §9.7）
+        //   · 固定的第一/二层 → 锁死骨架：不能改名/删除，但能往里新建
+        //   · 用户自建的层 → 全都能
+        var inArchive = IsInsideArchive(relative);
+        var locked = IsLockedFolder(relative);
+
         var card = visuals.Card;
         card.Tag = directoryPath;
 
@@ -503,13 +510,6 @@ public sealed partial class SourceBrowserView : UserControl
 
             EnterFolder(name);
         };
-
-        // 三种权限，从紧到松（和主窗口同一套口径）：
-        //   · 自动归档里 → 只读（设计 §9.7）
-        //   · 固定的第一/二层 → 锁死骨架：不能改名/删除，但能往里新建
-        //   · 用户自建的层 → 全都能
-        var inArchive = IsInsideArchive(relative);
-        var locked = IsLockedFolder(relative);
 
         var openItem = GridViewItemFactory.CreateMenuItem("打开", (_, _) => EnterFolder(name));
         var revealItem = GridViewItemFactory.CreateMenuItem(
