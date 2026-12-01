@@ -183,14 +183,16 @@ if ($toast -notmatch 'IsPersistent') {
 if ($sourcePage -notmatch 'BeginSourceMove') {
     Add-Issue '缺少移动模式入口 BeginSourceMove。'
 }
-if ($sourcePage -notmatch 'CreateMoveHereButton') {
-    Add-Issue '缺少「移动到此处」按钮（用户要的是复用现有结构的卡片，不是弹窗）。'
+if ($sourcePage -notmatch 'CreateMoveHereCard') {
+    Add-Issue '缺少「移动到此处」卡（用户要的是复用扁卡，不是弹窗、也不是每张卡挂按钮）。'
 }
-# ⚠️ 这里**不要**要求 e.Handled：Button.Click 不是路由事件（RoutedEventArgs 没有 Handled），
-# 而且 Button 内部已经吃掉了 PointerPressed，点内层按钮不会连带触发外层卡片的 Click。
-# 曾经写过这条断言，编译直接 CS1061。改成钉住"别又加回来"。
-if ($sourcePage -match 'CreateMoveHereButton[\s\S]{0,900}?e\.Handled') {
-    Add-Issue 'Button.Click 的 RoutedEventArgs 没有 Handled —— 别在这里加 e.Handled（会 CS1061）。'
+# 用户原话：「利用默认的扁卡，此时会无法打开具体的素材，但是还可以新建文件夹，
+# 《移动到此处》会在第一个位置」。三条都要钉住。
+if ($sourcePage -notmatch 'cards\.Add\(CreateMoveHereCard\(\)\)') {
+    Add-Issue '「移动到此处」卡必须排在第一位（用户在第一个位置）。'
+}
+if ($sourcePage -notmatch '_sourceMoveSession is null[\s\S]{0,200}?card\.Click') {
+    Add-Issue '移动模式下不能进目录 / 打开文件（用户：「此时会无法打开具体的素材」）。'
 }
 # 目标过滤：只读区 + 自己和子目录。
 if ($sourcePage -notmatch 'CanDropIntoFolder') {
@@ -205,16 +207,18 @@ if ($sourcePage -match 'MoveSourceEntryAsync[\s\S]{0,1500}?_dialogService\.Selec
     Add-Issue '移动不应该再弹路径选择框（2026-12-01 已改成「移动到此处」卡片）。'
 }
 #
-# --- 2d. 第一层构成色条（用户 2026-12-01）---
+# --- 2d. 一层标题按比例染色（用户 2026-12-01）---
 #
-# 按固定二层的蓝/绿比例拼一条横条。当前 9 个分类里只有「影像」是混色的
-# （3 蓝 + 1 绿），所以这个功能现在基本看不到 —— 但用户明确要**留底层**：
-# 「留个底层是好事，以后万一有变动了就用上了」。别因为"看不见"就当死代码删掉。
-if ($sourcePage -notmatch 'CreateSourceCompositionBar') {
-    Add-Issue '一层构成色条是刻意保留的底层（用户 2026-12-01），不许当死代码删掉。'
+# 用户明确否掉了"另开一条色条"：「我想的是字染色的比例，而不是新开一个条」。
+# 实现是给标题文字挂 LinearGradientBrush，同一 offset 两个 Stop = 硬切换。
+if ($sourcePage -notmatch 'CreateSourceTitleBrush') {
+    Add-Issue '一层标题要按二层比例染色（CreateSourceTitleBrush）。'
 }
-if ($sourcePage -notmatch 'GridUnitType\.Star') {
-    Add-Issue '色条要用 Star 列按份数分宽度（不靠像素计算，卡片宽度填充时还是 0）。'
+if ($sourcePage -match 'CreateSourceCompositionBar|AddBarSegment') {
+    Add-Issue '不要再另开色条 —— 用户要的是文字本身染色，不是新起一条。'
+}
+if ($sourcePage -notmatch 'LinearGradientBrush') {
+    Add-Issue '文字分段染色要用渐变刷（同一 offset 两个 Stop 做硬切换）。'
 }
 # 大类自身也要有颜色（用户：「一层也可以染色吧」），取自表里的 bool 而不是推导。
 if ($sourcePage -notmatch '\(string Name, bool FeedsGame, \(string Name, bool FeedsGame\)\[\] Children\)\[\]') {

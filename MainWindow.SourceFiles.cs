@@ -272,11 +272,21 @@ public sealed partial class MainWindow
 
         var cards = new List<object>();
 
-        // ---- 「新建文件夹」在最前 ----
+        // ---- 移动模式：第一张是「移动到此处」----
+        // 用户 2026-12-01：「《移动到此处》会在第一个位置」。
+        // 它代表**当前所在的这个目录** —— 拖了半天其实就是想放这儿的情况很常见，
+        // 摆在最前面一下就能点到，不用再找。
+        if (_sourceMoveSession is not null && CanDropIntoFolder(currentPath))
+        {
+            cards.Add(CreateMoveHereCard());
+        }
+
+        // ---- 「新建文件夹」----
         // 用户 2026-12-01：「这个新建文件夹要放在第一位。和电脑默认的也一样，
         // 文件夹都在前面」—— 资源管理器的做法是新建入口和文件夹归一类，摆在文件之前。
-        // 原来放在末尾（学项目列表的「新建项目」卡），但那是"空列表里的引导"；
-        // 这里是"已有内容的目录"，混排到文件后面反而难找。
+        // ⚠️ 移动模式下**也保留**它：用户明确说要（「此时会无法打开具体的素材，
+        // 但是还可以新建文件夹」）—— 搬的时候想先建个目标目录是很常见的。
+        // 那时它排在「移动到此处」后面，仍然在文件夹之前。
         // 到深度上限就不出现（不是禁用，是根本不给建）。
         if (SourceFileCurrentDepth < SourceFileMaxDepth && !IsInsideArchive(currentPath))
         {
@@ -564,8 +574,14 @@ public sealed partial class MainWindow
         }
 
         var content = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };
-        // 常驻格子按「进不进游戏」染色，用户自建的文件夹没有颜色（默认色）。
-        var titleColor = GetSourceFolderNameColor(directoryPath);
+        // 一层：标题文字本身按二层比例染色（用户 2026-12-01）。
+        // 二层、以及用户自建的目录：单色或默认色。
+        var title = CardShell.CreateTitle(name, GetSourceFolderNameColor(directoryPath), 14);
+        if (CreateSourceTitleBrush(directoryPath) is { } titleBrush)
+        {
+            title.Foreground = titleBrush;
+        }
+
         var text = new StackPanel
         {
             Spacing = 2,
@@ -573,18 +589,11 @@ public sealed partial class MainWindow
             Margin = new Thickness(0, 0, 48, 0),
             Children =
             {
-                CardShell.CreateTitle(name, titleColor, 14),
+                title,
                 CardShell.CreateSubtitle(childCount == 0 ? "空" : $"{childCount} 项")
             }
         };
         content.Children.Add(text);
-
-        // 第一层的构成条：按固定二层的蓝/绿比例拼出来（用户 2026-12-01）。
-        // 铺在卡片顶部、横跨整宽 —— 当"这一类里游戏资产占几成"的指示器。
-        if (CreateSourceCompositionBar(directoryPath) is { } compositionBar)
-        {
-            content.Children.Add(compositionBar);
-        }
 
         content.Children.Add(new FontIcon
         {
@@ -600,14 +609,17 @@ public sealed partial class MainWindow
         // 和文件卡同一个道理：内容要撑满，右上角那块才是卡片右上角。
         card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         card.VerticalContentAlignment = VerticalAlignment.Stretch;
-        card.Click += (_, _) => EnterSourceFolder(name);
-
-        // 移动模式：点卡片本身仍然是"进去"，所以「移动到此处」必须是
-        // 一个**独立按钮**盖在卡片右下角（用户 2026-12-01 要的《移动到此处》卡）。
-        // 放进 content 而不是套在外层，是为了让它跟着卡片的圆角和内边距走。
-        if (ShouldShowMoveHereButton(directoryPath))
+        // 移动模式下**不许进子目录**（用户 2026-12-01：「此时会无法打开具体的素材」）——
+        // 手里拿着待移动的东西还到处乱点，很容易搬错地方。
+        // 目录卡照样显示（要看得见结构），只是点不进去。
+        if (_sourceMoveSession is null)
         {
-            content.Children.Add(CreateMoveHereButton(directoryPath));
+            card.Click += (_, _) => EnterSourceFolder(name);
+        }
+        else
+        {
+            card.IsEnabled = false;
+            ToolTipService.SetToolTip(card, "移动中不能进入目录。按 Esc 取消移动。");
         }
 
         // 自动归档里的目录同样只读：能进、能定位，不能改名/移动/删除/新建。
@@ -714,7 +726,16 @@ public sealed partial class MainWindow
         card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         card.VerticalContentAlignment = VerticalAlignment.Stretch;
 
-        card.Click += async (_, _) => await OpenSourceFileAsync(path);
+        // 移动模式下文件卡也不许打开（用户 2026-12-01：「此时会无法打开具体的素材」）。
+        if (_sourceMoveSession is null)
+        {
+            card.Click += async (_, _) => await OpenSourceFileAsync(path);
+        }
+        else
+        {
+            card.IsEnabled = false;
+            ToolTipService.SetToolTip(card, "移动中不能打开文件。按 Esc 取消移动。");
+        }
 
         // 自动归档里的文件**只读**（设计 §9.7）：只给「打开 / 在资源管理器里显示」。
         card.ContextFlyout = IsInsideArchive(path)
@@ -812,21 +833,21 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 大类的「构成色条」：按它下面各个固定二层的蓝/绿比例拼一条横条。
+    /// 一层的标题色刷：把**名字文字本身**按二层比例分段染色（用户 2026-12-01）。
     ///
-    /// 【用户 2026-12-01 的想法】「按照里面二级的颜色来让一层进度条染色，
-    /// 不需要计算，因为已经知道具体比例了」—— 说得对，比例是分类表里现成的，
-    /// 数一下有几个 true、几个 false 就有，不用扫盘、不用估。
+    /// 「按照里面二级的颜色来让一层进度条染色，不需要计算，因为已经知道具体比例了」
+    /// —— 比例是分类表里现成的，数一下几个 true、几个 false 就有，不扫盘、不估。
     ///
-    /// 【为什么是"条"不是"一个颜色"】一个大类里的格子未必同色：
-    /// 影像 4 格里 3 格进游戏、1 格不进，整个涂蓝会骗人，涂绿更骗人。
-    /// 按比例拼成条，一眼看出"这一类里游戏资产占几成"。
+    /// 【为什么是"字"不是"条"】第一版我另开了一条 3px 的色条铺在卡片顶部，
+    /// 用户看到截图直接否掉：「我想的是字染色的比例，而不是新开一个条」。
+    /// 字染色不额外占地方，也不会被误读成"进度"。用 <see cref="LinearGradientBrush"/>
+    /// 做**硬切换**（同一位置两个 Stop）就是精确的百分比分段，不用算像素。
     ///
-    /// 【为什么用 Grid 分列而不是画刷】按比例分列就是精确的宽度百分比，
-    /// 不用算像素、不依赖卡片实际宽度（那个值在填充时还是 0）。
-    /// 用户自建的目录、以及没有固定二层的大类（立绘），不画条。
+    /// 【全同色时返回 null】让调用方走单色路径（<see cref="GetSourceFolderNameColor"/>）——
+    /// 全蓝或全绿的渐变没有意义，还多一层画刷。
+    /// 用户自建的目录、没有固定二层的大类（立绘）也返回 null。
     /// </summary>
-    private FrameworkElement? CreateSourceCompositionBar(string directoryPath)
+    private Brush? CreateSourceTitleBrush(string directoryPath)
     {
         if (_currentProject is null)
         {
@@ -844,7 +865,7 @@ public sealed partial class MainWindow
             return null;
         }
 
-        // 只有**第一层**才画构成条（第二层自己就是一个颜色，不用拼）。
+        // 只有**第一层**才分段（第二层自己就是单色）。
         var segments = relative.Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (segments.Length != 1)
         {
@@ -855,7 +876,6 @@ public sealed partial class MainWindow
             string.Equals(item.Name, segments[0], StringComparison.OrdinalIgnoreCase));
         if (entry.Name is null || entry.Children.Length == 0)
         {
-            // 表里没有 = 用户的目录；立绘没有固定二层，也无从拼比例。
             return null;
         }
 
@@ -863,38 +883,42 @@ public sealed partial class MainWindow
         var noGameCount = entry.Children.Length - gameCount;
         if (gameCount == 0 || noGameCount == 0)
         {
-            // 全同色：画一条纯色反而像"进度"，不如不画，让标题色说话。
+            // 全同色：交给单色路径，不做无意义的渐变。
             return null;
         }
 
-        var bar = new Grid
+        var gameRatio = (double)gameCount / entry.Children.Length;
+        var brush = new LinearGradientBrush
         {
-            Height = 3,
-            // 和卡片圆角对齐一点，别做成一条硬边。
-            CornerRadius = new CornerRadius(1.5),
-            Margin = new Thickness(0, 0, 0, 6),
-            VerticalAlignment = VerticalAlignment.Top,
-            HorizontalAlignment = HorizontalAlignment.Stretch
+            // 从左到右（字是横排的，横向分段才符合"前几成、后几成"的直觉）。
+            StartPoint = new Windows.Foundation.Point(0, 0.5),
+            EndPoint = new Windows.Foundation.Point(1, 0.5)
         };
 
-        // 蓝在前、绿在后，保持全项目一致的颜色语序。
-        AddBarSegment(bar, gameCount, SourceFeedsGameColor);
-        AddBarSegment(bar, noGameCount, SourceNoGameColor);
-        return bar;
-    }
-
-    /// <summary>往构成条里加一段：按"份数"占宽度。</summary>
-    private static void AddBarSegment(Grid bar, int weight, Windows.UI.Color color)
-    {
-        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(weight, GridUnitType.Star) });
-        var segment = new Border
+        // 硬切换：两个 Stop 落在同一个 offset 上，中间不会出现过渡色。
+        // 蓝在前、绿在后，和其他地方的颜色语序一致。
+        brush.GradientStops.Add(new GradientStop
         {
-            Background = new SolidColorBrush(color),
-            // 段与段之间不留缝：拼起来才是一条完整的比例条。
-            CornerRadius = new CornerRadius(1.5)
-        };
-        Grid.SetColumn(segment, bar.ColumnDefinitions.Count - 1);
-        bar.Children.Add(segment);
+            Color = SourceFeedsGameColor,
+            Offset = 0
+        });
+        brush.GradientStops.Add(new GradientStop
+        {
+            Color = SourceFeedsGameColor,
+            Offset = gameRatio
+        });
+        brush.GradientStops.Add(new GradientStop
+        {
+            Color = SourceNoGameColor,
+            Offset = gameRatio
+        });
+        brush.GradientStops.Add(new GradientStop
+        {
+            Color = SourceNoGameColor,
+            Offset = 1
+        });
+
+        return brush;
     }
 
     /// <summary>常驻格子：内容会进游戏（蓝）。</summary>
@@ -1214,13 +1238,6 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 这张文件夹卡要不要显示「移动到此处」按钮。
-    /// 条件：处在移动模式 && 这个目录能收。
-    /// </summary>
-    private bool ShouldShowMoveHereButton(string directoryPath)
-        => _sourceMoveSession is not null && CanDropIntoFolder(directoryPath);
-
-    /// <summary>
     /// 「移动到此处」按钮：移动模式里盖在文件夹卡右下角的一颗小按钮。
     ///
     /// 【为什么是按钮而不是让整张卡变成投放目标】卡片本身的点击已经占着"进去"这个动作，
@@ -1233,26 +1250,62 @@ public sealed partial class MainWindow
     /// deliberately handles the general input event PointerPressed"。
     /// 所以点内层按钮不会连带触发外层卡片的 Click。别再往这里加 e.Handled。
     /// </summary>
-    private Button CreateMoveHereButton(string directoryPath)
+    /// <summary>
+    /// 「移动到此处」卡：移动模式里摆在**第一位**的那张扁卡。
+    ///
+    /// 【用户 2026-12-01 的原话】「我说的是利用默认的扁卡，此时会无法打开具体的素材，
+    /// 但是还可以新建文件夹，《移动到此处》会在第一个位置」。
+    /// 也就是说：移动模式 = **换了一套卡片列表**
+    ///   · 「移动到此处」卡占据原来「新建文件夹」卡的位置（第一位）；
+    ///   · 此时**不能**再进子目录 / 打开素材（避免边搬边乱走）；
+    ///   · 但「新建文件夹」仍然保留 —— 搬的时候想先建个目标目录是常见需求。
+    ///
+    /// 【为什么要拦住"进目录"】如果移动模式下还能随便点进点出，用户很容易忘了自己
+    /// 手里还拿着一个东西，一路点下去才发现把文件搬错了地方。
+    ///
+    /// 【它代表哪个目录】当前所在的这一层 —— "就放这儿"是最常见的意图，
+    /// 摆在第一个位置一下就能点到。
+    /// </summary>
+    private Button CreateMoveHereCard()
     {
-        var button = new Button
+        var moveTarget = _sourceMoveSession?.Name ?? "这个文件";
+        var content = new Grid
         {
-            Content = "移动到此处",
-            FontSize = 12,
-            Padding = new Thickness(10, 3, 10, 3),
-            MinHeight = 0,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Bottom,
-            // 贴右下角，但别压到卡片边框上。
-            Margin = new Thickness(0, 0, 0, 4),
-            Background = new SolidColorBrush(SourceMoveAccentColor),
-            Foreground = new SolidColorBrush(Microsoft.UI.Colors.White)
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch
         };
 
-        button.Click += (_, _) => MoveSourceEntryInto(directoryPath);
+        var text = new StackPanel
+        {
+            Spacing = 2,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Children =
+            {
+                CardShell.CreateTitle("移动到此处", SourceMoveAccentColor, 14),
+                CardShell.CreateSubtitle("就放在当前这一层")
+            }
+        };
+        content.Children.Add(text);
 
-        ToolTipService.SetToolTip(button, $"把「{_sourceMoveSession?.Name}」移进这个文件夹");
-        return button;
+        content.Children.Add(new FontIcon
+        {
+            Glyph = "\\uE8C8", // 移动到文件夹
+            FontSize = 14,
+            Opacity = 0.75,
+            Foreground = new SolidColorBrush(SourceMoveAccentColor),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 6, 0, 0)
+        });
+
+        var card = CardShell.CreateFlatCard("__move_here__", content);
+        card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        card.VerticalContentAlignment = VerticalAlignment.Stretch;
+        card.Click += (_, _) => MoveSourceEntryInto(SourceFileCurrentPath);
+
+        ToolTipService.SetToolTip(card, $"把「{moveTarget}」移进当前这个目录");
+        return card;
     }
 
     /// <summary>移动模式的强调色（和「进游戏」的蓝区分开，避免语义混淆）。</summary>
