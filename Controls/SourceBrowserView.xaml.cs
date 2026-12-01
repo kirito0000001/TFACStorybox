@@ -564,7 +564,7 @@ public sealed partial class SourceBrowserView : UserControl
             + $" bar.Vis={BrowserPathBar.Visibility}"
             + $" bar.H={BrowserPathBar.ActualHeight:0.#}"
             + $" bar.W={BrowserPathBar.ActualWidth:0.#}"
-            + $" bar.Ds={BrowserPathBar.DesiredSize.Y:0.#}"
+            + $" bar.Ds={BrowserPathBar.DesiredSize.Height:0.#}"
             + $" chrome.Vis={(chrome?.Visibility.ToString() ?? "n/a")}"
             + $" chrome.H={(chrome?.Height is double h ? h.ToString("0.#") : "n/a")}"
             + $" chrome.Pad={(chrome is null ? "n/a" : $"{chrome.Padding.Top:0.#}")}"
