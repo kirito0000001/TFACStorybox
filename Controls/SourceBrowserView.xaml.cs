@@ -56,6 +56,10 @@ public sealed partial class SourceBrowserView : UserControl
     private static readonly Windows.UI.Color DeleteAccent =
         ColorUtility.ParseColor("#E15C5C", Microsoft.UI.Colors.IndianRed);
 
+    /// <summary>移动动作卡的蓝。</summary>
+    private static readonly Windows.UI.Color MoveAccent =
+        ColorUtility.ParseColor("#5B8DEF", Microsoft.UI.Colors.CornflowerBlue);
+
     /// <summary>一张卡的角标状态：默认文字 + 默认颜色 + 文件夹那个可被顶掉的图标。</summary>
     private sealed record CardBadge(
         TextBlock Block,
@@ -309,7 +313,23 @@ public sealed partial class SourceBrowserView : UserControl
         // 用户 2026-12-01：「可选动作就作为扁框出现在前面，此时隐藏新建文件夹」。
         if (!readOnly)
         {
-            cards.Add(_selection.Count > 0 ? CreateSelectionActionCard() : CreateNewFolderCard());
+            if (_selection.Count > 0)
+            {
+                cards.Add(CreateSelectionActionCard(
+                    "删除",
+                    $"删除选中的 {_selection.Count} 项",
+                    DeleteAccent,
+                    DeleteSelectedAsync));
+                cards.Add(CreateSelectionActionCard(
+                    "移动",
+                    $"移动选中的 {_selection.Count} 项",
+                    MoveAccent,
+                    MoveSelectedAsync));
+            }
+            else
+            {
+                cards.Add(CreateNewFolderCard());
+            }
         }
 
         try
@@ -408,6 +428,7 @@ public sealed partial class SourceBrowserView : UserControl
                 openItem,
                 GridViewItemFactory.CreateMenuItem("新建子文件夹", async (_, _) => await NewFolderAsync()),
                 GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameFolderAsync(name, relative, directoryPath)),
+                GridViewItemFactory.CreateMenuItem("移动到…", async (_, _) => await MoveEntryAsync(directoryPath, name, isDirectory: true)),
                 GridViewItemFactory.CreateMenuItem("删除文件夹", async (_, _) => await DeleteFolderAsync(name, directoryPath)),
                 revealItem);
         }
@@ -433,6 +454,7 @@ public sealed partial class SourceBrowserView : UserControl
         };
         card.ContextFlyout = GridViewItemFactory.CreateMenu(
             GridViewItemFactory.CreateMenuItem("打开", (_, _) => OpenFile(path)),
+            GridViewItemFactory.CreateMenuItem("移动到…", async (_, _) => await MoveEntryAsync(path, Path.GetFileName(path), isDirectory: false)),
             GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => Process.Start(
                 new ProcessStartInfo("explorer.exe", $"/select,\"{path}\""))));
 
@@ -847,14 +869,18 @@ public sealed partial class SourceBrowserView : UserControl
     }
 
     /// <summary>多选时的动作卡（排最前，顶掉「新建文件夹」）。</summary>
-    private Button CreateSelectionActionCard()
+    private Button CreateSelectionActionCard(
+        string title,
+        string subtitle,
+        Windows.UI.Color accent,
+        Func<Task> action)
     {
         var visuals = SourceCardFactory.CreateFolderContent(
-            "删除",
-            $"删除选中的 {_selection.Count} 项",
-            DeleteAccent,
+            title,
+            subtitle,
+            accent,
             null,
-            DeleteAccent);
+            accent);
 
         visuals.Badge.Visibility = Visibility.Collapsed;
         if (visuals.FolderIcon is not null)
@@ -863,7 +889,7 @@ public sealed partial class SourceBrowserView : UserControl
         }
 
         var card = visuals.Card;
-        card.Click += async (_, _) => await DeleteSelectedAsync();
+        card.Click += async (_, _) => await action();
         return card;
     }
 
@@ -919,6 +945,200 @@ public sealed partial class SourceBrowserView : UserControl
 
     /// <summary>这个绝对路径是不是固定层（根 / 大类 / 固定二层）。</summary>
     private bool IsLockedPath(string fullPath) => IsLockedFolder(GetRelativePath(fullPath));
+
+    // ---------------- 移动 ----------------
+
+    /// <summary>
+    /// 能放进哪：枚举源文件区所有目录，去掉
+    ///   · 根和第一层大类（那是骨架，不是格子）；
+    ///   · 自动归档（只读区）；
+    ///   · 被移动的这些项自己及其子目录（拖进自己会无限套娃）。
+    /// </summary>
+    private List<string> CollectTargetFolders(IReadOnlyList<string> movingFullPaths)
+    {
+        var targets = new List<string>();
+        if (string.IsNullOrEmpty(_sourceRoot) || movingFullPaths.Count == 0)
+        {
+            return targets;
+        }
+
+        var movingRoots = movingFullPaths
+            .Select(path => Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar)
+                            + Path.DirectorySeparatorChar)
+            .ToList();
+
+        try
+        {
+            foreach (var directory in Directory.EnumerateDirectories(
+                         _sourceRoot, "*", SearchOption.AllDirectories))
+            {
+                var relative = GetRelativePath(directory);
+                if (string.IsNullOrEmpty(relative))
+                {
+                    continue;
+                }
+
+                var parts = relative.Split('/');
+                // 第一层大类不能放（固定二层才是装东西的格子）。
+                if (parts.Length < 2 || parts[0] == ArchiveFolderName)
+                {
+                    continue;
+                }
+
+                var directoryRoot = Path.GetFullPath(directory)
+                    .TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                if (movingRoots.Any(root =>
+                        directoryRoot.StartsWith(root, StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                targets.Add(directory);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // 枚举到一半没权限：已经找到的照用。
+        }
+
+        return targets
+            .OrderBy(path => GetRelativePath(path), StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>弹一个目录选择框；取消或没选返回 null。</summary>
+    private async Task<string?> PickTargetFolderAsync(
+        IReadOnlyList<string> movingPaths,
+        string message)
+    {
+        var choices = CollectTargetFolders(movingPaths);
+        if (choices.Count == 0)
+        {
+            return null;
+        }
+
+        var list = new ListView
+        {
+            SelectionMode = ListViewSelectionMode.Single,
+            MaxHeight = 320
+        };
+        foreach (var choice in choices)
+        {
+            list.Items.Add(new TextBlock
+            {
+                Text = GetRelativePath(choice),
+                FontSize = 13,
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
+        var panel = new StackPanel { Spacing = 10, MinWidth = 380 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = message,
+            Opacity = 0.75,
+            TextWrapping = TextWrapping.Wrap
+        });
+        panel.Children.Add(new ScrollViewer
+        {
+            Content = list,
+            MaxHeight = 320,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        });
+
+        var result = await ToolboxDialog.ShowWithResultAsync(
+            XamlRoot,
+            "移动到…",
+            panel,
+            "移动",
+            "取消",
+            _ => { });
+        if (result != ContentDialogResult.Primary)
+        {
+            return null;
+        }
+
+        var index = list.SelectedIndex;
+        return index >= 0 && index < choices.Count ? choices[index] : null;
+    }
+
+    private async Task MoveEntryAsync(string fullPath, string displayName, bool isDirectory)
+    {
+        var target = await PickTargetFolderAsync([fullPath], $"把「{displayName}」移到：");
+        if (target is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var destination = Path.Combine(target, displayName);
+            if (File.Exists(destination) || Directory.Exists(destination))
+            {
+                // 同名就停下 —— 自动改名会和导入那套 `_2` 规则打架。
+                return;
+            }
+
+            if (isDirectory)
+            {
+                Directory.Move(fullPath, destination);
+            }
+            else
+            {
+                File.Move(fullPath, destination);
+            }
+
+            _selection.Clear();
+            Fill();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // 目标不可写 / 被占用：保持原样。
+        }
+    }
+
+    private async Task MoveSelectedAsync()
+    {
+        var moving = _selection.ToList();
+        if (moving.Count == 0)
+        {
+            return;
+        }
+
+        var target = await PickTargetFolderAsync(moving, $"把选中的 {moving.Count} 项移到：");
+        if (target is null)
+        {
+            return;
+        }
+
+        foreach (var path in moving)
+        {
+            try
+            {
+                var destination = Path.Combine(target, Path.GetFileName(path));
+                if (File.Exists(destination) || Directory.Exists(destination))
+                {
+                    continue;
+                }
+
+                if (Directory.Exists(path))
+                {
+                    Directory.Move(path, destination);
+                }
+                else if (File.Exists(path))
+                {
+                    File.Move(path, destination);
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // 这一项挪不动就跳过，其余照挪。
+            }
+        }
+
+        _selection.Clear();
+        Fill();
+    }
 
     /// <summary>面包屑：`源文件 / 音频 / 语音`。</summary>
     private string BuildBreadcrumb()
