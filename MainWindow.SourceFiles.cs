@@ -1333,19 +1333,22 @@ public sealed partial class MainWindow
     /// 其它格式走**程序链接** —— 目前是系统默认关联程序，
     /// 用户之后会给「扩展名 → 指定程序」的注册方法，届时只改这一个方法。
     /// </summary>
-    private async Task OpenSourceFileAsync(string path)
+    private Task OpenSourceFileAsync(string path)
     {
         if (!File.Exists(path))
         {
             ShowFloatingTip(InfoBarSeverity.Warning, "文件不在了", Path.GetFileName(path));
             RefreshCurrentSourceFileFolder();
-            return;
+            return Task.CompletedTask;
         }
 
         if (SourceImageExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
         {
-            await ShowProjectIconPreviewAsync(path);
-            return;
+            // 复用素材页那套大图查看器（用户 2026-12-01：「直接复用背景图那一套查看吧，
+            // 只是操作层只有改名和删除」）—— 缩放/拖动、信息面板（尺寸/格式/大小/时间）
+            // 都是现成的，源文件区只是把素材专属的按钮收起来，见 ShowBackgroundImageViewerPage。
+            ShowBackgroundImageViewerPage(path);
+            return Task.CompletedTask;
         }
 
         try
@@ -1364,6 +1367,8 @@ public sealed partial class MainWindow
         {
             ShowFloatingTip(InfoBarSeverity.Error, "打不开这个文件", "系统里没有关联的程序。", error, "打开源文件失败");
         }
+
+        return Task.CompletedTask;
     }
 
     private void RevealInExplorer(string path)

@@ -49,6 +49,12 @@ namespace GalExcleTools
                 return;
             }
 
+            // 源文件区复用这个查看器（用户 2026-12-01：「直接复用背景图那一套查看吧，
+            // 只是操作层只有改名和删除」）。它做的素材专属事情要按这个开关收掉：
+            // 标签条、替换、查找引用、前后翻图（都依赖素材分类与编号），
+            // 留下的只有信息面板（尺寸/格式/大小/时间）+ 改名 + 删除。
+            var isSourceFile = _browsingSourceFiles;
+
             _viewingBackgroundImagePath = imagePath;
             _viewingCharacterLayer = null;
             _isViewingCharacterComposite = false;
@@ -62,10 +68,24 @@ namespace GalExcleTools
                 BackgroundImageViewerNormalizeButton.Visibility = Visibility.Collapsed;
             }
 
+            // ---- 素材页专属的操作在源文件区收起 ----
+            BackgroundImageViewerTagStrip.Visibility = isSourceFile ? Visibility.Collapsed : Visibility.Visible;
+            BackgroundImageViewerReplaceButton.Visibility = isSourceFile ? Visibility.Collapsed : Visibility.Visible;
+            BackgroundImageViewerFindReferencesButton.Visibility = isSourceFile ? Visibility.Collapsed : Visibility.Visible;
+            // 前后翻图是按素材分类/编号算的，源文件区没有那套编号，收掉免得点出乱子。
+            BackgroundImageViewerPreviousButton.Visibility = isSourceFile ? Visibility.Collapsed : Visibility.Visible;
+            BackgroundImageViewerNextButton.Visibility = isSourceFile ? Visibility.Collapsed : Visibility.Visible;
+            BackgroundImageViewerPositionText.Visibility = isSourceFile ? Visibility.Collapsed : Visibility.Visible;
+
             BackgroundImageViewerTabTitleText.Text = Path.GetFileNameWithoutExtension(imagePath);
             BackgroundImageViewerTagCard.Visibility = Visibility.Visible;
             BackgroundImageViewerPreviewCard.Visibility = Visibility.Collapsed;
-            RefreshAssetTagStrip(BackgroundImageViewerTagStrip, imagePath);
+            BackgroundImageViewerReferencesCard.Visibility = Visibility.Collapsed;
+            if (!isSourceFile)
+            {
+                RefreshAssetTagStrip(BackgroundImageViewerTagStrip, imagePath);
+            }
+
             ResetBackgroundReferencesUi(IsViewingBackgroundImageFromBackgroundCategory());
             SetBackgroundImageViewerEditingEnabled(true);
             ResetBackgroundImageViewerTransform();
@@ -79,12 +99,17 @@ namespace GalExcleTools
 
             // 入返回栈：关闭时弹栈回背景图/道具图片网格，并记住是哪一张（用来滚回可见位置）。
             // 前后翻图不重复压栈，只把栈顶那条换成新的。
-            PushAssetLayerEntry(
-                new AssetLibraryLayerEntry(
-                    AssetLibraryLayerKind.BackgroundDetail,
-                    CategoryKey: _currentAssetCategoryKey,
-                    ImagePath: imagePath),
-                replaceSameKind: true);
+            // ⚠️ 源文件区**不压栈**：它的层级自己管，关闭时走 FillSourceFileFolder，
+            // 压进去反而会在栈里留一条永远弹不掉的记录。
+            if (!isSourceFile)
+            {
+                PushAssetLayerEntry(
+                    new AssetLibraryLayerEntry(
+                        AssetLibraryLayerKind.BackgroundDetail,
+                        CategoryKey: _currentAssetCategoryKey,
+                        ImagePath: imagePath),
+                    replaceSameKind: true);
+            }
 
             UpdateBackgroundImageViewerNavigation();
             BackgroundImageViewerInfoPanel.Visibility = Visibility.Visible;
@@ -326,6 +351,15 @@ namespace GalExcleTools
             ResetBackgroundImageViewerTransform();
             BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
 
+            // 源文件区：查看器只是盖在它自己的网格上，关掉就直接重铺那个目录。
+            // 不能走下面的素材层栈（那一套是"分类 → 素材"的层级，源文件区没有）。
+            if (_browsingSourceFiles)
+            {
+                AssetBrowserHost?.SetCardsVisible(true);
+                FillSourceFileFolder();
+                return;
+            }
+
             // 查看器本身在返回栈里，关闭 = 弹一层。背景、立绘单层、立绘合成同一条路。
             if (closingViewerLayer)
             {
@@ -513,6 +547,13 @@ namespace GalExcleTools
         /// </summary>
         private void UpdateBackgroundImageViewerNavigation()
         {
+            // 源文件区没有"分类/编号"那套翻页语境，按钮也已经收掉了，这里直接跳过。
+            if (_browsingSourceFiles)
+            {
+                BackgroundImageViewerPositionText.Text = string.Empty;
+                return;
+            }
+
             if (_isViewingCharacterComposite)
             {
                 BackgroundImageViewerPositionText.Text = string.Empty;
@@ -643,9 +684,20 @@ namespace GalExcleTools
             }
 
             var request = ++_backgroundImageViewerInfoRequest;
-            var (paths, index, groupLabel) = GetBackgroundImageViewerNavigationState();
-            BackgroundImageViewerIndexRow.Value = groupLabel ??
-                (index >= 0 ? $"第 {index + 1} / {paths.Count} 张" : "—");
+
+            if (_browsingSourceFiles)
+            {
+                // 源文件区没有"第几张/共几张"的语境，也没有素材编号可解析 ——
+                // 位置行留空，改名按钮走自己的文案（点它调的是源文件的重命名）。
+                BackgroundImageViewerIndexRow.Value = "—";
+            }
+            else
+            {
+                var (paths, index, groupLabel) = GetBackgroundImageViewerNavigationState();
+                BackgroundImageViewerIndexRow.Value = groupLabel ??
+                    (index >= 0 ? $"第 {index + 1} / {paths.Count} 张" : "—");
+            }
+
             BackgroundImageViewerFormatRow.Value = Path.GetExtension(imagePath).TrimStart('.').ToUpperInvariant();
             long fileLength = 0;
             try
@@ -660,11 +712,21 @@ namespace GalExcleTools
             BackgroundImageViewerFileSizeRow.Value = fileLength > 0 ? FormatFileSize(fileLength) : "—";
             BackgroundImageViewerModifiedRow.Value = File.GetLastWriteTime(imagePath).ToString("yyyy-MM-dd HH:mm");
             BackgroundImageViewerSizeRow.Value = "读取中…";
-            // 备注从**文件名**里解析：背景图用图集那条规则，立绘图层用图层那条（前缀不同）。
-            var remark = _viewingCharacterLayer is { } layer
-                ? CharacterLayerAssetService.ParseFileName(imagePath, layer.Kind, "ALL").Remark
-                : ImageSetService.ParseFileName(imagePath).Remark;
-            BackgroundImageViewerRenameButton.Value = string.IsNullOrWhiteSpace(remark) ? "（无备注）" : remark;
+
+            if (_browsingSourceFiles)
+            {
+                // 源文件名是画师给的原名，没有"备注"这个概念，别去解析素材命名规则
+                //（解析出来也是空的，还会把按钮写成「（无备注）」）。
+                BackgroundImageViewerRenameButton.Value = "点击重命名";
+            }
+            else
+            {
+                // 备注从**文件名**里解析：背景图用图集那条规则，立绘图层用图层那条（前缀不同）。
+                var remark = _viewingCharacterLayer is { } layer
+                    ? CharacterLayerAssetService.ParseFileName(imagePath, layer.Kind, "ALL").Remark
+                    : ImageSetService.ParseFileName(imagePath).Remark;
+                BackgroundImageViewerRenameButton.Value = string.IsNullOrWhiteSpace(remark) ? "（无备注）" : remark;
+            }
 
             var pixelSize = await ReadImagePixelSizeAsync(imagePath);
             if (request != _backgroundImageViewerInfoRequest)
@@ -1097,6 +1159,15 @@ namespace GalExcleTools
 
         private async void BackgroundImageViewerRemarkButton_Click(object sender, RoutedEventArgs e)
         {
+            // 源文件区：走自己的改名（原名原样，不加编号、不碰剧情指纹）。
+            // 改完关掉查看器 —— 文件名变了，查看器标题和卡片都要重来一遍。
+            if (_browsingSourceFiles && _viewingBackgroundImagePath is { } sourceRenamePath)
+            {
+                await RenameSourceFileAsync(sourceRenamePath);
+                CloseBackgroundImageViewer();
+                return;
+            }
+
             var currentLayer = _viewingCharacterLayer;
             if (currentLayer is not null)
             {
@@ -1148,6 +1219,14 @@ namespace GalExcleTools
 
         private async void BackgroundImageViewerDeleteButton_Click(object sender, RoutedEventArgs e)
         {
+            // 源文件区：走自己的删除（直接删磁盘文件，不重新编号、不同步剧情索引）。
+            if (_browsingSourceFiles && _viewingBackgroundImagePath is { } sourceDeletePath)
+            {
+                await DeleteSourceFileAsync(sourceDeletePath);
+                CloseBackgroundImageViewer();
+                return;
+            }
+
             var currentLayer = _viewingCharacterLayer;
             if (currentLayer is not null)
             {
