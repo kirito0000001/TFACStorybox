@@ -5,6 +5,7 @@ using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 
 namespace GalExcleTools;
@@ -36,7 +37,17 @@ internal sealed class SourceBrowserWindow
         _window = new Window
         {
             Title = "源文件区（独立窗口）",
-            Content = _view
+            // 独立窗口铺那张壁纸；主窗口内嵌时用的是主窗口自己的背景。
+            Content = new Grid
+            {
+                Background = new ImageBrush
+                {
+                    ImageSource = new BitmapImage(
+                        new Uri("ms-appx:///Assets/SeparatedPartitionBackground.png")),
+                    Stretch = Stretch.UniformToFill
+                },
+                Children = { _view }
+            }
         };
 
         _window.Closed += (_, _) =>

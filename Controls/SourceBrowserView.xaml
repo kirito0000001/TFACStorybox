@@ -15,7 +15,7 @@
         · 内容区套一层 Grid，不把 AssetBrowser 直接摆在行上
         独立窗口里"路径栏和卡片重叠"就是因为之前没照这三条做（2026-12-01 用户截图）。
     -->
-    <Grid RowSpacing="12" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+    <Grid RowSpacing="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />

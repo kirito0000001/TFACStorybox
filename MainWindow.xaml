@@ -1376,18 +1376,6 @@
                             否则两边各改一份就成了双开程序那种状态漂移。
                         -->
                         <Grid x:Name="SeparatedNotice" Visibility="Collapsed">
-                            <!--
-                                分区分离到独立窗口时的壁纸。
-                                WinUI 没有"真透明"，空着会露出窗口默认色；
-                                给张图 + 50% 黑压暗，字才压得住。
-                            -->
-                            <Grid.Background>
-                                <ImageBrush
-                                    ImageSource="ms-appx:///Assets/SeparatedPartitionBackground.png"
-                                    Stretch="UniformToFill" />
-                            </Grid.Background>
-                            <Rectangle Fill="#80000000" />
-
                             <StackPanel
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center"
