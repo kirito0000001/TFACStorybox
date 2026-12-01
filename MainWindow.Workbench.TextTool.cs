@@ -97,8 +97,41 @@ namespace GalExcleTools
             CreateAssetLibraryPage.Visibility = Visibility.Collapsed;
             SyncPanel.Visibility = Visibility.Collapsed;
             SettingsPage.Visibility = Visibility.Collapsed;
+
+            // 从章节卡点进来的这一下读一次数据（过渡方案，用户 2026-12-01：
+            // 「你就从语音卡片点进去的时候加载吧，之后章节卡片会更换」）。
+            EnsureProjectTextRowsLoaded();
             RefreshProjectTextToolPage();
             PlayPageEntrance(ProjectTextToolPage);
+        }
+
+        /// <summary>
+        /// 把全项目的文本行读进来（语音页 / 本地化页的数据源）。
+        ///
+        /// 【为什么需要显式调】2026-11-30 为项目详情页提速，把
+        /// <c>LoadProjectTextPanels</c> 从 <c>ShowProjectDetailPage</c> 里删掉了 ——
+        /// 当时以为这两个页面自己会加载。实际上它们只调 <c>RefreshProjectTextToolPage()</c>
+        /// 渲染，从来没有真正读过 text rows，于是进语音页永远是「显示 0 / 共 0 行」
+        /// （2026-12-01 用户报「语音这边信息全丢了」）。
+        ///
+        /// 详情页那个提速是对的（详情页不显示章节文本）；缺的是**打开文本工具页时读一次**。
+        /// </summary>
+        private void EnsureProjectTextRowsLoaded()
+        {
+            if (_currentProject is null)
+            {
+                return;
+            }
+
+            var chapters = _projectWorkspaceService.GetChapters(_currentProject)
+                .OrderBy(chapter => chapter.Code, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            _projectTextRows.Clear();
+            _projectTextRows.AddRange(_projectTextDataService.LoadTextRows(_currentProject, chapters));
+            _projectVoiceMapState = _projectTextDataService.ReadVoiceMap(_currentProject);
+            _projectLocalizationState = _projectTextDataService.ReadLocalization(_currentProject);
+            AppendLog(LogKind.Info, $"文本工具页数据已加载：{chapters.Count} 章 / {_projectTextRows.Count} 行。");
         }
 
         private async void BackToProjectDetailFromTextToolButton_Click(object sender, RoutedEventArgs e)
