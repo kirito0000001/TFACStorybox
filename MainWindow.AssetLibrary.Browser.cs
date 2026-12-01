@@ -565,40 +565,115 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 看一眼大图。图标分类不做详情页，弹窗够用。
+    /// 看大图：**占满整个窗口**的预览层，不是弹窗。
     ///
-    /// 【尺寸】2026-12-01 用户：「让图显示的时候大一些」。
-    /// 之前用 ContentDialog 默认宽度（548）+ MaxHeight 560，横图缩完宽度超出被裁，
-    /// 用户看到的是图片左边一条，还以为"打开的图不对"。
-    /// 现在把弹窗放宽到 1100，图片**同时**限制宽高 —— Uniform 会按比例缩到
-    /// 两边都不超，横图和竖图都能完整显示。
+    /// 【为什么不用 ContentDialog】用户 2026-12-01 连着两次说"图太小""能不能按原图分辨率来"。
+    /// ContentDialog 的宽度被模板里的 <c>ContentDialogMaxWidth</c> 主题资源卡死（默认 548），
+    /// 设 <c>dialog.MaxWidth</c> 突破不了 —— 在 1920 的屏上最多只能显示到 500 多宽，
+    /// 一张 3546 宽的镭射票缩成一条，看不出东西。
+    ///
+    /// 现在改成自己盖一层：铺满 RootGrid、深色背景、图按窗口大小等比缩放
+    /// （留边距给标题和关闭按钮）。1920×1020 的窗口能给到约 1820×880，
+    /// 比弹窗大 3 倍多。
+    ///
+    /// 【关闭方式】点背景、点「关闭」、按 Esc —— 三条路都通。
     /// </summary>
     private async Task ShowProjectIconPreviewAsync(string path)
     {
+        if (RootGrid is null)
+        {
+            return;
+        }
+
+        // 已经有一张在看着：先收掉，避免叠两层。
+        CloseSourceImagePreview();
+
         var image = new Image
         {
             Stretch = Stretch.Uniform,
-            // ⚠️ 必须**同时**限制宽和高。
-            // 只写 MaxHeight 的话：横图（比如 3546×1182 的镭射票）按高度缩到 560 后
-            // 宽度变成 1680，远超弹窗宽度，被 ScrollViewer 裁掉 —— 用户看到的是
-            // 这张横图最左边那一条，会以为"打开的是另一张图"
-            //（2026-12-01 用户报「这图不对」，实际文件完全正确）。
-            MaxWidth = 1020,
-            MaxHeight = 660
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            // 上留给标题、下留给关闭按钮，左右留一点呼吸。
+            Margin = new Thickness(48, 64, 48, 80)
         };
         _ = ThumbnailFactory.LoadThumbnailFromFileAsync(image, path);
 
-        await _dialogService.ShowContentAsync(new ContentDialogRequest(
-            Path.GetFileName(path),
-            new ScrollViewer
-            {
-                Content = image,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-            },
-            string.Empty,
-            "关闭",
-            ConfigureDialog: dialog => dialog.MaxWidth = 1100));
+        var overlay = new Grid
+        {
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0xF2, 0x12, 0x12, 0x12)),
+            // 可聚焦：Esc 要靠它收到键盘事件（Grid 默认不是 tab 停靠点）。
+            IsTabStop = true
+        };
+        overlay.Children.Add(image);
+
+        var title = new TextBlock
+        {
+            Text = Path.GetFileName(path),
+            FontSize = 16,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = new SolidColorBrush(Microsoft.UI.Colors.White),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(24, 20, 24, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        overlay.Children.Add(title);
+
+        var closeButton = new Button
+        {
+            Content = "关闭",
+            MinWidth = 120,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, 0, 24)
+        };
+        closeButton.Click += (_, _) => CloseSourceImagePreview();
+        overlay.Children.Add(closeButton);
+
+        // 点图/背景都关（看大图的场景里，用户点一下就是"看完了"）。
+        overlay.Tapped += (_, _) => CloseSourceImagePreview();
+
+        var escape = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
+        {
+            Key = Windows.System.VirtualKey.Escape
+        };
+        escape.Invoked += (_, args) =>
+        {
+            CloseSourceImagePreview();
+            args.Handled = true;
+        };
+        overlay.KeyboardAccelerators.Add(escape);
+
+        _sourcePreviewOverlay = overlay;
+        // 用局部变量 await：关得很快时字段可能已经被置空，await 字段会 NRE。
+        var completion = new TaskCompletionSource<bool>();
+        _sourcePreviewCompletion = completion;
+
+        RootGrid.Children.Add(overlay);
+        overlay.Focus(FocusState.Programmatic);
+
+        AppendLog(LogKind.User, $"预览大图：{Path.GetFileName(path)}");
+        await completion.Task;
+    }
+
+    /// <summary>当前的大图预览层（null = 没在预览）。</summary>
+    private Grid? _sourcePreviewOverlay;
+
+    /// <summary>预览层关掉时用它结束 await。</summary>
+    private TaskCompletionSource<bool>? _sourcePreviewCompletion;
+
+    /// <summary>收起大图预览层。重复调用安全。</summary>
+    private void CloseSourceImagePreview()
+    {
+        if (_sourcePreviewOverlay is not null && RootGrid is not null)
+        {
+            RootGrid.Children.Remove(_sourcePreviewOverlay);
+        }
+
+        _sourcePreviewOverlay = null;
+        _sourcePreviewCompletion?.TrySetResult(true);
+        _sourcePreviewCompletion = null;
+    }
     }
 
     private void FillAssetBrowserWithFunctions(Controls.AssetBrowser browser, AssetLibraryInfo assetLibrary)    {
