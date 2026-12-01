@@ -461,8 +461,14 @@ internal static class WorkspacePathUtility
     /// </summary>
     public static string GetProjectSourceArchiveCategoryFolderPath(ProjectInfo project, string categoryFolderName)
     {
+        return GetProjectSourceArchiveCategoryFolderPath(project.Path, categoryFolderName);
+    }
+
+    /// <summary>同上，手上只有项目根路径时用（<see cref="AssetLibraryInfo.ProjectPath"/> 那种场合）。</summary>
+    public static string GetProjectSourceArchiveCategoryFolderPath(string projectRootPath, string categoryFolderName)
+    {
         return Path.Combine(
-            GetProjectSourceArchiveRootPath(project),
+            Path.Combine(projectRootPath, AssetsFolderName, SourceFileFolderName, SourceArchiveFolderName),
             categoryFolderName);
     }
 

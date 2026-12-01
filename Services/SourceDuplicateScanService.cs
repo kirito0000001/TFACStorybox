@@ -169,7 +169,8 @@ internal sealed class SourceDuplicateScanService
                     continue;
                 }
 
-                files.Add(new FileCandidate(path, size));
+                // 这一层只负责"列出文件 + 拿大小"，属于哪一侧由调用方用 with 覆盖。
+                files.Add(new FileCandidate(path, size, IsSourceSide: false));
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
