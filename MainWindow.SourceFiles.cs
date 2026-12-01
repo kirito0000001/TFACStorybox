@@ -683,65 +683,19 @@ public sealed partial class MainWindow
     /// <summary>文件夹卡：图标 + 名字 + 内含项数（只数当前层，避免大目录卡顿）。</summary>
     private Button CreateSourceFolderCard(string name, string directoryPath)
     {
-        // 副标题：`4项 - 56 MB`（用户 2026-12-01）。
-        // 「文件夹不算项」—— 只数文件；文件夹是"往里走的一层"，不是内容。
-        var summary = BuildSourceFolderSummary(directoryPath);
-
-        var content = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };
-        // 一层：标题文字本身按二层比例染色（用户 2026-12-01）。
-        // 二层、以及用户自建的目录：单色或默认色。
-        var title = CardShell.CreateTitle(name, GetSourceFolderNameColor(directoryPath), 14);
-        if (CreateSourceTitleBrush(directoryPath) is { } titleBrush)
-        {
-            title.Foreground = titleBrush;
-        }
-
-        var text = new StackPanel
-        {
-            Spacing = 2,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 48, 0),
-            Children =
-            {
-                title,
-                CardShell.CreateSubtitle(summary)
-            }
-        };
-        content.Children.Add(text);
-
-        var folderIcon = new FontIcon
-        {
-            Glyph = "\uE8B7", // 文件夹
-            FontSize = 14,
-            Opacity = 0.6,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 6, 0, 0)
-        };
-        content.Children.Add(folderIcon);
-
-        // 选中角标：文件夹没有"格式"，所以平时藏着，选中时才顶掉图标显示「• 已选中」。
-        var folderBadge = new TextBlock
-        {
-            Text = string.Empty,
-            FontSize = 10,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 6, 0, 0),
-            Visibility = Visibility.Collapsed
-        };
-        content.Children.Add(folderBadge);
+        var summary = SourceCardFactory.BuildFolderSummary(directoryPath);
+        var visuals = SourceCardFactory.CreateFolderContent(
+            name,
+            summary,
+            GetSourceFolderNameColor(directoryPath),
+            CreateSourceTitleBrush(directoryPath),
+            SourceMoveAccentColor);
+        var card = visuals.Card;
         _sourceCardBadges[directoryPath] = new SourceCardBadge(
-            folderBadge,
-            string.Empty,
-            SourceMoveAccentColor,
-            folderIcon);
-
-        var card = CardShell.CreateFlatCard(directoryPath, content);
-        // 和文件卡同一个道理：内容要撑满，右上角那块才是卡片右上角。
-        card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        card.VerticalContentAlignment = VerticalAlignment.Stretch;
+            visuals.Badge,
+            visuals.BadgeText,
+            visuals.AccentColor,
+            visuals.FolderIcon);
         // 移动模式下目录卡**照样能进**（用户 2026-12-01：「不让我返回上一级
         // 不就只能原地打转了吗」）—— 移动本来就要在目录树里走，
         // 锁住导航等于把人困在原地。禁用的只有文件卡（"无法打开具体的素材"）。
@@ -812,38 +766,8 @@ public sealed partial class MainWindow
     /// </summary>
     private static string BuildSourceFolderSummary(string directoryPath)
     {
-        try
-        {
-            // ---- 项数：只看这一层，多取一个用来判断是否超上限 ----
-            var topFiles = Directory.EnumerateFiles(directoryPath)
-                .Take(MaxSourceFolderSummaryFiles + 1)
-                .ToList();
-            var exceeded = topFiles.Count > MaxSourceFolderSummaryFiles;
-            if (exceeded)
-            {
-                topFiles.RemoveAt(topFiles.Count - 1);
-            }
-
-            // ---- 大小：递归（含子目录）----
-            var totalBytes = MeasureSourceFolderBytes(directoryPath);
-
-            if (topFiles.Count == 0)
-            {
-                // 这一层没文件：真的空才叫"空"，否则报大小。
-                return totalBytes == 0 ? "空" : FileSystemUtility.FormatFileSize(totalBytes);
-            }
-
-            var countText = exceeded
-                ? $"{MaxSourceFolderSummaryFiles}+项"
-                : $"{topFiles.Count}项";
-
-            return $"{countText} - {FileSystemUtility.FormatFileSize(totalBytes)}";
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            // 目录读不了：给个占位，不打断整张网格。
-            return "—";
-        }
+        // 摘要格式在工厂里，只留一份。
+        return SourceCardFactory.BuildFolderSummary(directoryPath);
     }
 
     /// <summary>
@@ -858,43 +782,8 @@ public sealed partial class MainWindow
     /// </summary>
     private static long MeasureSourceFolderBytes(string directoryPath)
     {
-        long total = 0;
-        var visited = 0;
-
-        try
-        {
-            // ⚠️ 必须用 DirectoryInfo.EnumerateFiles，不能用
-            // Directory.EnumerateFiles + new FileInfo(file).Length。
-            //
-            // 前者返回的 FileInfo **已经把 Length 预填好了**（Microsoft 文档明确写
-            // "This method pre-populates the values of the following FileInfo properties:
-            // … Length"）—— 底层 FindFirstFile 拿到的 WIN32_FIND_DATA 里本来就有大小。
-            // 后者拿到的是字符串，new FileInfo(path) 会**再查一次盘**。
-            // 等于每个文件查两遍。实测 1353 个文件（12 GB）：77 ms → 10 ms，快 7.7 倍。
-            var directory = new DirectoryInfo(directoryPath);
-            foreach (var file in directory.EnumerateFiles("*", SearchOption.AllDirectories))
-            {
-                if (visited++ >= MaxSourceFolderSummaryScanFiles)
-                {
-                    break;
-                }
-
-                try
-                {
-                    total += file.Length;
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    // 文件刚好被删/占用：跳过，不影响其余统计。
-                }
-            }
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            // 枚举到一半没权限：已量的照用。
-        }
-
-        return total;
+        // 量大小的口径在工厂里（主窗口和独立窗口共用同一套）。
+        return SourceCardFactory.MeasureFolderBytes(directoryPath);
     }
 
     /// <summary>文件夹卡副标题最多统计多少个文件（超过标 `99+项`）。</summary>
@@ -921,66 +810,12 @@ public sealed partial class MainWindow
     /// </summary>
     private Button CreateSourceFileCard(string path)
     {
-        var extension = Path.GetExtension(path).TrimStart('.').ToUpperInvariant();
-        if (string.IsNullOrEmpty(extension))
-        {
-            extension = "FILE";
-        }
-
-        long size = 0;
-        try
-        {
-            size = new FileInfo(path).Length;
-        }
-        catch (IOException)
-        {
-            // 文件刚好被删/占用：大小留空，不为它让整张卡失败。
-        }
-
-        // 右边留出角标的位置，否则长文件名会从角标底下穿过去。
-        var textStack = new StackPanel
-        {
-            Spacing = 2,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 56, 0),
-            Children =
-            {
-                CardShell.CreateTitle(Path.GetFileNameWithoutExtension(path), null, 14),
-                CardShell.CreateSubtitle(size > 0 ? FileSystemUtility.FormatFileSize(size) : "—")
-            }
-        };
-
-        var badge = new TextBlock
-        {
-            Text = $"• {extension}",
-            FontSize = 10,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            Foreground = new SolidColorBrush(GetSourceFormatColor(extension)),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 6, 0, 0)
-        };
-
-        // 登记角标：选中时它会被换成「• 已选中」（用户 2026-12-01 指定的唯一视觉变化）。
+        var visuals = SourceCardFactory.CreateFileContent(path);
         _sourceCardBadges[path] = new SourceCardBadge(
-            badge,
-            badge.Text,
-            GetSourceFormatColor(extension));
-
-        var content = new Grid
-        {
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            VerticalAlignment = VerticalAlignment.Stretch
-        };
-        content.Children.Add(textStack);
-        content.Children.Add(badge);
-
-        var card = CardShell.CreateFlatCard(path, content);
-        // ⚠️ 卡片的样式默认 HorizontalContentAlignment=Left，内容格只会和文字一样宽，
-        // 角标的 Right/Top 就变成"文字右边/内容上边"，而不是卡片右上角（2026-11-30 用户截图）。
-        // 必须把内容撑满，角标才是真的贴右上角。
-        card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        card.VerticalContentAlignment = VerticalAlignment.Stretch;
+            visuals.Badge,
+            visuals.BadgeText,
+            visuals.AccentColor);
+        var card = visuals.Card;
 
         // 移动模式下文件卡也不许打开（用户 2026-12-01：「此时会无法打开具体的素材」）。
         // 多选已开启时，Ctrl/Shift 点卡片是加选，不是打开。
@@ -1201,33 +1036,7 @@ public sealed partial class MainWindow
     /// 取的是 ColorUtility 里那套十六进制解析，别在别处另造一套。
     /// </summary>
     private static Windows.UI.Color GetSourceFormatColor(string extension)
-    {
-        // 兜底：和次级文字同色系的中性灰，认不出来也不突兀。
-        var fallback = ColorUtility.ParseColor("#8C8C8C", Microsoft.UI.Colors.Gray);
-
-        return extension switch
-        {
-            // 音频
-            "WAV" or "MP3" or "OGG" or "FLAC" or "M4A" or "AAC"
-                => ColorUtility.ParseColor("#5BC08A", fallback),
-            // 位图
-            "PNG" or "JPG" or "JPEG" or "WEBP" or "BMP" or "GIF" or "TGA" or "TIF" or "TIFF"
-                => ColorUtility.ParseColor("#4FB3D9", fallback),
-            // 分层工程
-            "PSD" or "PSB" => ColorUtility.ParseColor("#5B8DEF", fallback),
-            "CLIP" => ColorUtility.ParseColor("#A97BE0", fallback),
-            // 矢量
-            "AI" or "SVG" or "EPS" => ColorUtility.ParseColor("#E0A25B", fallback),
-            // 文档
-            "PDF" or "DOC" or "DOCX" or "TXT" or "MD"
-                => ColorUtility.ParseColor("#D98C8C", fallback),
-            // 视频 / 压缩包
-            "MP4" or "MOV" or "AVI" or "MKV"
-                => ColorUtility.ParseColor("#7FC26B", fallback),
-            "ZIP" or "RAR" or "7Z" => ColorUtility.ParseColor("#B0A36B", fallback),
-            _ => fallback
-        };
-    }
+        => SourceCardFactory.GetFormatColor(extension);
 
     /// <summary>
     /// 打开一个源文件。
