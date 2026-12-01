@@ -204,11 +204,16 @@ public sealed partial class SourceBrowserView : UserControl
     /// <summary>
     /// 内嵌时传 false，收掉自带的路径栏。
     ///
-    /// ⚠️ 不能用 <c>PathBar.SetChromeVisible</c> —— 那个只藏**外框**、内容照样露出来
-    /// （主窗口拿它把素材区路径栏塞进 ⚙ 那条边框里）。要整条消失得设 Visibility。
+    /// ⚠️ 要连外层那个 <c>PathBarChrome</c> Border 一起收 ——
+    /// 只收 PathBar 控件的话，Border 还留在那儿，就是路径栏底下多出来的一条横线
+    /// （2026-12-01 用户截图）。
     /// </summary>
     public void SetPathBarVisible(bool visible)
-        => BrowserPathBar.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+    {
+        var state = visible ? Visibility.Visible : Visibility.Collapsed;
+        PathBarChrome.Visibility = state;
+        BrowserPathBar.Visibility = state;
+    }
 
     /// <summary>能不能回上一级（根目录时 false）。</summary>
     public bool CanGoUp => !string.IsNullOrEmpty(_relativePath);

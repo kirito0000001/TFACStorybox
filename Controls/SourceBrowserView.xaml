@@ -21,7 +21,7 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Border Style="{StaticResource PanelBorderStyle}" Padding="8">
+        <Border x:Name="PathBarChrome" Style="{StaticResource PanelBorderStyle}" Padding="8">
             <local:PathBar x:Name="BrowserPathBar" />
         </Border>
 

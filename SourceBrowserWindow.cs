@@ -38,7 +38,8 @@ internal sealed class SourceBrowserWindow
         _window = new Window
         {
             Title = "源文件区（独立窗口）",
-            // 独立窗口铺那张壁纸；主窗口内嵌时用的是主窗口自己的背景。
+            // 独立窗口铺那张壁纸；上面盖 50% 黑压暗，卡片和字才看得清。
+            // 主窗口内嵌时用的是主窗口自己的背景，这块不参与。
             Content = new Grid
             {
                 Background = new ImageBrush
@@ -47,7 +48,14 @@ internal sealed class SourceBrowserWindow
                         new Uri("ms-appx:///Assets/SeparatedPartitionBackground.png")),
                     Stretch = Stretch.UniformToFill
                 },
-                Children = { _view }
+                Children =
+                {
+                    new Microsoft.UI.Xaml.Shapes.Rectangle
+                    {
+                        Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(0x80, 0, 0, 0))
+                    },
+                    _view
+                }
             }
         };
 
