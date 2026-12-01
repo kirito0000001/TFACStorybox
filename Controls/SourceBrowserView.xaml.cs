@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using GalExcleTools.Services;
 using GalExcleTools.Views;
 using Microsoft.UI.Xaml;
