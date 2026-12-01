@@ -127,8 +127,7 @@ internal static class TipToast
     }
 
     /// <summary>关掉一条常驻提示。句柄已失效时什么也不做（幂等）。</summary>
-    public static void DismissHandle(TipToastHandle? handle)
-    {
+    public static void DismissHandle(TipToastHandle? handle)    {
         if (handle is null || !handle.IsValid)
         {
             return;
@@ -153,6 +152,39 @@ internal static class TipToast
             entry.Timer?.Stop();
             Dismiss(entry);
         }
+    }
+
+    /// <summary>
+    /// 改一条**常驻**提示的文案（不重建、不闪）。
+    ///
+    /// 【为什么需要它】多选提示要随选中数实时变（「已选中 3 项」→「已选中 4 项」）。
+    /// 关掉再新建会闪一下、还会打断入场动画 —— 直接改 TextBlock.Text 最干净。
+    /// 句柄失效或条目已移除时什么也不做。
+    /// </summary>
+    public static void UpdateHandle(TipToastHandle? handle, string title, string? message = null)
+    {
+        if (handle is not { IsValid: true, Entry: { } entry } || entry.Removed)
+        {
+            return;
+        }
+
+        var host = _host;
+        if (host?.DispatcherQueue is not { } dispatcher)
+        {
+            return;
+        }
+
+        if (!dispatcher.HasThreadAccess)
+        {
+            dispatcher.TryEnqueue(() => UpdateHandle(handle, title, message));
+            return;
+        }
+
+        entry.TitleBlock.Text = string.IsNullOrWhiteSpace(title) ? message ?? string.Empty : title;
+
+        var showMessage = !string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(message);
+        entry.MessageBlock.Text = message ?? string.Empty;
+        entry.MessageBlock.Visibility = showMessage ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private static TipToastHandle? ShowCore(
@@ -188,8 +220,14 @@ internal static class TipToast
 
         Trim();
 
-        var root = BuildToast(severity, title, message, out var transform);
-        var entry = new ToastEntry(root) { IsPersistent = persistent };
+        var root = BuildToast(
+            severity,
+            title,
+            message,
+            out var transform,
+            out var titleBlock,
+            out var messageBlock);
+        var entry = new ToastEntry(root, titleBlock, messageBlock) { IsPersistent = persistent };
         host.Children.Add(root);
         Live.Add(entry);
 
@@ -238,9 +276,15 @@ internal static class TipToast
     /// 用 private 会报 CS0051 / CS0053（可访问性不一致）。
     /// 这里没有把句柄降成 internal，是因为别的项目/控件可能也要用这个组件。
     /// </summary>
-    internal sealed class ToastEntry(Border root)
+    internal sealed class ToastEntry(Border root, TextBlock titleBlock, TextBlock messageBlock)
     {
         public Border Root { get; } = root;
+
+        /// <summary>标题行：常驻提示改文案时直接改它的 Text。</summary>
+        public TextBlock TitleBlock { get; } = titleBlock;
+
+        /// <summary>副标题行（可能 Collapsed）。</summary>
+        public TextBlock MessageBlock { get; } = messageBlock;
         public DispatcherQueueTimer? Timer { get; set; }
         public bool Removed { get; set; }
 
@@ -299,7 +343,9 @@ internal static class TipToast
         TipToastSeverity severity,
         string title,
         string? message,
-        out ScaleTransform transform)
+        out ScaleTransform transform,
+        out TextBlock titleBlock,
+        out TextBlock messageBlock)
     {
         var titleColor = severity switch
         {
@@ -309,27 +355,31 @@ internal static class TipToast
         };
 
         var content = new StackPanel { Spacing = 2 };
-        content.Children.Add(new TextBlock
+        titleBlock = new TextBlock
         {
             Text = string.IsNullOrWhiteSpace(title) ? message : title,
             FontSize = 14,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             TextWrapping = TextWrapping.Wrap,
             Foreground = new SolidColorBrush(titleColor)
-        });
+        };
+        content.Children.Add(titleBlock);
 
-        if (!string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(message))
+        // 副标题总是建出来（空时 Collapsed）：常驻提示要靠 UpdateHandle 改它，
+        // 建不建取决于初始文案的话，之后就没法从"无副标题"变成"有副标题"。
+        messageBlock = new TextBlock
         {
-            content.Children.Add(new TextBlock
-            {
-                Text = message,
-                FontSize = 12.5,
-                TextWrapping = TextWrapping.Wrap,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                MaxLines = 3,
-                Foreground = new SolidColorBrush(Color.FromArgb(0xDD, 0xFF, 0xFF, 0xFF))
-            });
-        }
+            Text = message ?? string.Empty,
+            FontSize = 12.5,
+            TextWrapping = TextWrapping.Wrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxLines = 3,
+            Foreground = new SolidColorBrush(Color.FromArgb(0xDD, 0xFF, 0xFF, 0xFF)),
+            Visibility = !string.IsNullOrWhiteSpace(title) && !string.IsNullOrWhiteSpace(message)
+                ? Visibility.Visible
+                : Visibility.Collapsed
+        };
+        content.Children.Add(messageBlock);
 
         // 入场**只有淡入 + 极轻微放大**，没有位移 —— 照 WinUI TeachingTip 的默认观感
         // （AX 工具箱那个提示就是 TeachingTip）。原先自己加的"从上滑下来"是多余的，

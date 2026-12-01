@@ -103,14 +103,36 @@ $expectedCells = @(
     @{ Cat = '图像';   Child = '背景' },
     @{ Cat = '影像';   Child = '片头片尾' },
     @{ Cat = '影像';   Child = 'L2D与动效' },
-    @{ Cat = '游戏工程'; Child = 'ICON' },
+    @{ Cat = '游戏工程'; Child = '图标' },
     @{ Cat = '设定';   Child = '角色' },
     @{ Cat = '周边';   Child = '实体周边' },
     @{ Cat = '宣传';   Child = 'PV' }
 )
-foreach ($cell in $expectedCells) {
-    if ($sourcePage -notmatch [regex]::Escape("`"$($cell.Child)`"")) {
-        Add-Issue "缺少常驻格子：$($cell.Cat)/$($cell.Child)（2026-12-01 定稿）。"
+
+# ⚠️ 只在**分类表正文**里找，不在全文找。
+# 曾经写成全文 -notmatch '"ICON"'：PowerShell 的 -match 默认不区分大小写，
+# 于是注释里的 <paramref name="Icon"/> 命中了它 —— 那条断言一直是假通过，
+# 分类表改了名也照样"检查通过"（2026-12-01 发现）。
+$taxStart = $sourcePage.IndexOf('SourceFileTaxonomy =')
+$taxEnd = if ($taxStart -ge 0) { $sourcePage.IndexOf('];', $taxStart) } else { -1 }
+if ($taxStart -lt 0 -or $taxEnd -lt 0) {
+    Add-Issue '找不到 SourceFileTaxonomy 分类表。'
+}
+else {
+    $taxBody = $sourcePage.Substring($taxStart, $taxEnd - $taxStart)
+    foreach ($cell in $expectedCells) {
+        if ($taxBody -notmatch [regex]::Escape('"' + $cell.Child + '"')) {
+            Add-Issue "分类表缺少常驻格子：$($cell.Cat)/$($cell.Child)（2026-12-01 定稿）。"
+        }
+    }
+
+    # 「游戏工程」定为 6 格：UI / 图标 / 程序源码 / 配置与数据 / 字体 / 插件与工具。
+    # 「Logo与标题」2026-12-01 用户明确删掉（"a，删就行了"）。
+    if ($taxBody -match [regex]::Escape('"Logo与标题"')) {
+        Add-Issue '「游戏工程」不该再有「Logo与标题」（用户 2026-12-01 已删）。'
+    }
+    if ($taxBody -match [regex]::Escape('"ICON"')) {
+        Add-Issue '「ICON」已改名「图标」（用户 2026-12-01）。'
     }
 }
 # 分类表必须带 bool 维度，否则染色无从判断。

@@ -69,6 +69,47 @@ public sealed partial class MainWindow
     /// <summary>选中态的角标文字（用户指定的字面）。</summary>
     private const string SourceSelectedBadgeText = "• 已选中";
 
+    /// <summary>多选模式的常驻提示句柄。</summary>
+    private TipToast.TipToastHandle? _sourceSelectionTipHandle;
+
+    /// <summary>
+    /// 维护多选常驻提示：有选中就显示「已选中 N 项」+ 操作说明，没有就关掉。
+    ///
+    /// 【为什么用常驻】用户 2026-12-01：「给多选模式也加一个常驻tips吧，还是需要的」——
+    /// 多选是个"模式"，进去之后单击语义变了（不再是打开）。没有常驻提示的话，
+    /// 用户很容易忘了自己在多选模式里，点一下卡片发现没打开还以为坏了。
+    ///
+    /// 【为什么用 UpdateHandle 而不是关了重建】选中数每变一次就重建会闪一下，
+    /// 还会打断入场动画。直接改文字最干净。
+    /// </summary>
+    private void UpdateSourceSelectionTip()
+    {
+        if (_sourceSelection.Count == 0)
+        {
+            if (_sourceSelectionTipHandle is not null)
+            {
+                TipToast.DismissHandle(_sourceSelectionTipHandle);
+                _sourceSelectionTipHandle = null;
+            }
+
+            return;
+        }
+
+        var title = $"已选中 {_sourceSelection.Count} 项";
+        const string message = "单击卡片加选 / 再点一次取消；Esc 退出多选";
+
+        if (_sourceSelectionTipHandle is { IsValid: true })
+        {
+            TipToast.UpdateHandle(_sourceSelectionTipHandle, title, message);
+            return;
+        }
+
+        _sourceSelectionTipHandle = TipToast.ShowPersistent(
+            TipToastSeverity.Info,
+            title,
+            message);
+    }
+
     /// <summary>是否正在从空白处拉框。</summary>
     private bool _isMarqueeSelecting;
 
@@ -89,6 +130,9 @@ public sealed partial class MainWindow
         // 移动模式必须在这里收掉：常驻提示是全局的，人走了它还挂在屏幕上，
         // 而且下次进源文件区会莫名其妙带着"正在移动"的状态（用户 2026-12-01）。
         EndSourceMove(refresh: false, reason: "离开源文件分区");
+        // 多选的常驻提示同理 —— 一起收掉。
+        _sourceSelection.Clear();
+        UpdateSourceSelectionTip();
         _browsingSourceFiles = false;
     }
 
@@ -157,8 +201,7 @@ public sealed partial class MainWindow
         ("游戏工程", true,
         [
             ("UI", true),
-            ("ICON", true),
-            ("Logo与标题", true),
+            ("图标", true),
             ("程序源码", true),
             ("配置与数据", true),
             ("字体", true),
@@ -727,15 +770,9 @@ public sealed partial class MainWindow
     /// <summary>文件夹卡：图标 + 名字 + 内含项数（只数当前层，避免大目录卡顿）。</summary>
     private Button CreateSourceFolderCard(string name, string directoryPath)
     {
-        var childCount = 0;
-        try
-        {
-            childCount = Directory.EnumerateFileSystemEntries(directoryPath).Count();
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            // 目录读不了：数量显示 0，不打断整张网格。
-        }
+        // 副标题：`4项 - 56 MB`（用户 2026-12-01）。
+        // 「文件夹不算项」—— 只数文件；文件夹是"往里走的一层"，不是内容。
+        var summary = BuildSourceFolderSummary(directoryPath);
 
         var content = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };
         // 一层：标题文字本身按二层比例染色（用户 2026-12-01）。
@@ -754,7 +791,7 @@ public sealed partial class MainWindow
             Children =
             {
                 title,
-                CardShell.CreateSubtitle(childCount == 0 ? "空" : $"{childCount} 项")
+                CardShell.CreateSubtitle(summary)
             }
         };
         content.Children.Add(text);
@@ -842,6 +879,59 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(card, name);
         return card;
     }
+
+    /// <summary>
+    /// 文件夹卡的副标题：`4项 - 56 MB`（用户 2026-12-01 定的格式）。
+    ///
+    /// 【文件夹不算项】只数**文件**。子文件夹是"再往里走的一层"，不是内容 ——
+    /// 数进去会让"设定（4 个空分类）"看起来像有 4 样东西，反而误导。
+    ///
+    /// 【为什么要带上大小】用户原话：「我刚开始找东西，这些几项几项根本不能拿来参考」——
+    /// 只有项数看不出轻重（4 个 2 KB 的配置和 4 个 200 MB 的 PSD 完全两回事）。
+    ///
+    /// 【上限 1000】单层超过 1000 个文件就停，标 `1000+项`。
+    /// 每个文件要读一次 FileInfo.Length，上万个文件时这一步会明显变慢，
+    /// 而那种目录本来也不该靠卡片上的数字来判断。
+    /// </summary>
+    private static string BuildSourceFolderSummary(string directoryPath)
+    {
+        try
+        {
+            // 多取一个用来判断"是不是超过上限"。
+            var files = Directory.EnumerateFiles(directoryPath).Take(MaxSourceFolderSummaryFiles + 1).ToList();
+            if (files.Count == 0)
+            {
+                return "空";
+            }
+
+            long totalBytes = 0;
+            foreach (var file in files)
+            {
+                try
+                {
+                    totalBytes += new FileInfo(file).Length;
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    // 单个文件读不到大小：跳过它，不影响其余的统计。
+                }
+            }
+
+            var countText = files.Count > MaxSourceFolderSummaryFiles
+                ? $"{MaxSourceFolderSummaryFiles}+项"
+                : $"{files.Count}项";
+
+            return $"{countText} - {FileSystemUtility.FormatFileSize(totalBytes)}";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // 目录读不了：给个占位，不打断整张网格。
+            return "—";
+        }
+    }
+
+    /// <summary>文件夹卡副标题最多统计多少个文件（超过标 `N+项`）。</summary>
+    private const int MaxSourceFolderSummaryFiles = 1000;
 
     /// <summary>
     /// 一张源文件卡：**通用扁卡** + 右上角一行「• 格式」，格式用专属颜色。
@@ -1948,6 +2038,9 @@ public sealed partial class MainWindow
                 badge.Icon.Visibility = selected ? Visibility.Collapsed : Visibility.Visible;
             }
         }
+
+        // 选中数变了，常驻提示跟着改（有选中显示，没选中关掉）。
+        UpdateSourceSelectionTip();
     }
 
     /// <summary>把一条路径加入/移出选中集合，并立刻刷新视觉。</summary>
@@ -1966,6 +2059,8 @@ public sealed partial class MainWindow
     {
         if (_sourceSelection.Count == 0)
         {
+            // 兜一次：选中已经是空的，但常驻提示可能还挂着（比如异常路径）。
+            UpdateSourceSelectionTip();
             return;
         }
 
