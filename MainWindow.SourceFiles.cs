@@ -150,8 +150,13 @@ public sealed partial class MainWindow
             return;
         }
 
-        // 源文件区用它自己的路径栏，顶部那行共用路径栏（素材库 ⚙ 那行）让位。
-        SetSourceBrowserChromeVisible(true);
+        // 顶部那条共用路径栏**留着**：素材库 ⚙ 和「在新窗口打开」都在上面，
+        // 整条藏掉会跟着一起消失（2026-12-01 用户截图）。
+        // 改成让新视图别画它自己那条，导航从外面转发进去。
+        EmbeddedSourceBrowser.SetPathBarVisible(false);
+        EmbeddedSourceBrowser.NavigationChanged -= EmbeddedSourceBrowser_NavigationChanged;
+        EmbeddedSourceBrowser.NavigationChanged += EmbeddedSourceBrowser_NavigationChanged;
+
         AssetBrowserHost.Visibility = Visibility.Collapsed;
         EmbeddedSourceBrowser.Visibility = Visibility.Visible;
         EmbeddedSourceBrowser.Load(_currentProject.Path);
@@ -164,26 +169,27 @@ public sealed partial class MainWindow
             return;
         }
 
+        EmbeddedSourceBrowser.NavigationChanged -= EmbeddedSourceBrowser_NavigationChanged;
         EmbeddedSourceBrowser.Visibility = Visibility.Collapsed;
         AssetBrowserHost.Visibility = Visibility.Visible;
-        SetSourceBrowserChromeVisible(false);
     }
 
-    /// <summary>
-    /// 顶部那行共用路径栏（素材库设置 ⚙ 那一行）的显隐。
-    ///
-    /// 【为什么源文件区要藏它】SourceBrowserView 自带路径栏 ——
-    /// 那个控件要同时满足"内嵌"和"独立窗口"，只能自己带一套。
-    /// 两条并存就会出现截图上那种"叠了两层路径栏"的情况。
-    /// </summary>
-    private void SetSourceBrowserChromeVisible(bool sourceMode)
+    private void EmbeddedSourceBrowser_NavigationChanged(object? sender, EventArgs e)
+        => UpdateSourceBrowserPathBar();
+
+    /// <summary>把新视图的导航状态刷到顶部那条共用路径栏上。</summary>
+    private void UpdateSourceBrowserPathBar()
     {
-        if (AssetLibraryTopBar is null)
+        if (EmbeddedSourceBrowser is null ||
+            AssetLibraryPathBar is null ||
+            !_browsingSourceFiles)
         {
             return;
         }
 
-        AssetLibraryTopBar.Visibility = sourceMode ? Visibility.Collapsed : Visibility.Visible;
+        AssetLibraryPathBar.SetPath(EmbeddedSourceBrowser.Breadcrumb);
+        AssetLibraryPathBar.SetBackEnabled(EmbeddedSourceBrowser.CanGoBack);
+        AssetLibraryPathBar.SetUpEnabled(EmbeddedSourceBrowser.CanGoUp);
     }
 
     /// <summary>当前目录，相对 <c>Assets/源文件</c>；空串 = 根。</summary>

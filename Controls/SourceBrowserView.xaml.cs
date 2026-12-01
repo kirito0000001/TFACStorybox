@@ -192,6 +192,32 @@ public sealed partial class SourceBrowserView : UserControl
     /// <summary>原地刷新（外部删了/加了东西之后调）。</summary>
     public void Reload() => Fill();
 
+    // ---------------- 给"内嵌"用的对外接口 ----------------
+    //
+    // 内嵌进主窗口时，顶部那条共用路径栏（带素材库 ⚙ 和「在新窗口打开」）才是主角，
+    // 这个视图自己的路径栏要收起来，导航交给外面转发过来。
+
+    /// <summary>内嵌时传 false，收掉自带的路径栏。</summary>
+    public void SetPathBarVisible(bool visible) => BrowserPathBar.SetChromeVisible(visible);
+
+    /// <summary>能不能回上一级（根目录时 false）。</summary>
+    public bool CanGoUp => !string.IsNullOrEmpty(_relativePath);
+
+    /// <summary>能不能「返回」本区第一层。</summary>
+    public bool CanGoBack => _backStack.Count > 0;
+
+    /// <summary>面包屑文字：`源文件 / 音频 / 语音`。</summary>
+    public string Breadcrumb => BuildBreadcrumb();
+
+    /// <summary>导航状态变了（外面据此刷它那条路径栏）。</summary>
+    public event EventHandler? NavigationChanged;
+
+    public void GoBackExternal() => GoBack();
+
+    public void GoUpExternal() => GoUp();
+
+    public void RevealCurrentExternal() => RevealCurrent();
+
     // ---------------- 导航 ----------------
 
     private void EnterFolder(string name)
@@ -467,6 +493,9 @@ public sealed partial class SourceBrowserView : UserControl
         // 换目录不保留滚动位置（上一个目录滚到一半，进新目录会落在半空）。
         BrowserHost.SetCards(cards, preserveScroll: false);
         ApplySelectionVisual();
+
+        // 内嵌时外面那条路径栏要跟着更新（面包屑 + ←/↑ 的可用状态）。
+        NavigationChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private Button CreateFolderCard(string name)
@@ -1498,10 +1527,13 @@ public sealed partial class SourceBrowserView : UserControl
     }
 
     /// <summary>
-    /// 第一层大类按「进不进游戏」染色（蓝 / 绿）；二层的单格和用户自建的目录不染
-    /// —— 二层的染色要读表里对应那一格，等浏览逻辑站稳了再补。
+    /// 第一层大类按「进不进游戏」染色（蓝 / 绿）；二层的单格和用户自建的目录返回 null
+    /// —— null 走 <c>CardShell.CreateTitle</c> 的默认前景色。
+    ///
+    /// ⚠️ 千万不能返回 `default`：`Windows.UI.Color` 的 default 是 ARGB(0,0,0,0)，
+    /// **完全透明**，卡片标题会整个消失（2026-12-01 截图：周边下的二层全是空白卡片）。
     /// </summary>
-    private static Windows.UI.Color GetCategoryColor(string name)
+    private static Windows.UI.Color? GetCategoryColor(string name)
     {
         foreach (var (categoryName, feedsGame, _) in SourceFileTaxonomy.All)
         {
@@ -1511,6 +1543,6 @@ public sealed partial class SourceBrowserView : UserControl
             }
         }
 
-        return default;
+        return null;
     }
 }

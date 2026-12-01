@@ -1540,6 +1540,20 @@ public sealed partial class MainWindow
 
     private void AssetBrowser_BackRequested(object? sender, EventArgs e)
     {
+        // 源文件区已经交给 SourceBrowserView：层级状态在它里面，
+        // 这里只负责"还有没有上一级"。
+        if (_browsingSourceFiles && EmbeddedSourceBrowser is { Visibility: Visibility.Visible })
+        {
+            if (EmbeddedSourceBrowser.CanGoBack)
+            {
+                EmbeddedSourceBrowser.GoBackExternal();
+                return;
+            }
+
+            LeaveSourceFolderOrPage();
+            return;
+        }
+
         // 两级语义（用户最早的设计，2026-11-06 又被提了一次）：
         //   左键「返回」= 回素材主页面（库列表）；
         //   右键「上一层」= 只在当前库里往上退一级。
@@ -1603,6 +1617,17 @@ public sealed partial class MainWindow
     }
 
     private async void AssetBrowser_UpRequested(object? sender, EventArgs e)    {
+        // 源文件区已经交给 SourceBrowserView：层级在它里面。
+        if (_browsingSourceFiles && EmbeddedSourceBrowser is { Visibility: Visibility.Visible })
+        {
+            if (EmbeddedSourceBrowser.CanGoUp)
+            {
+                EmbeddedSourceBrowser.GoUpExternal();
+            }
+
+            return;
+        }
+
         // 源文件分区：层级自己管，不走素材层栈。
         if (_browsingSourceFiles)
         {
