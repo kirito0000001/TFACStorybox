@@ -1185,7 +1185,7 @@
                     </Border>
                 </Grid>
 
-                <Grid x:Name="AssetLibraryDetailPage" Visibility="Collapsed" RowSpacing="12">
+                <Grid x:Name="AssetLibraryDetailPage" Visibility="Collapsed" RowSpacing="12" KeyDown="AssetLibraryDetailPage_KeyDown">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />

@@ -104,38 +104,105 @@ internal static class TipToast
         string? message = null,
         TimeSpan? duration = null)
     {
-        if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(message))
+        ShowCore(severity, title, message, duration, persistent: false);
+    }
+
+    /// <summary>
+    /// 弹一条**常驻**提示：不自动消失，等你显式关掉。
+    ///
+    /// 【什么时候用】用户 2026-12-01：「需要给 tips 组件加一个常驻状态模式，
+    /// 一直显示正在移动-谁谁谁」—— 拖着一个东西等目标的时候，界面必须一直告诉他
+    /// "我在等什么"，不能三秒就没了。
+    ///
+    /// 【返回值】拿它去调 <see cref="DismissHandle"/> 关掉。
+    /// 句柄是**幂等**的：重复关不会炸，提前关也不会留下幽灵提示。
+    /// </summary>
+    public static TipToastHandle ShowPersistent(
+        TipToastSeverity severity,
+        string title,
+        string? message = null)
+    {
+        return ShowCore(severity, title, message, duration: null, persistent: true)
+            ?? TipToastHandle.None;
+    }
+
+    /// <summary>关掉一条常驻提示。句柄已失效时什么也不做（幂等）。</summary>
+    public static void DismissHandle(TipToastHandle? handle)
+    {
+        if (handle is null || !handle.IsValid)
         {
             return;
+        }
+
+        var host = _host;
+        if (host is null || host.DispatcherQueue is not { } dispatcher)
+        {
+            handle.IsValid = false;
+            return;
+        }
+
+        if (!dispatcher.HasThreadAccess)
+        {
+            dispatcher.TryEnqueue(() => DismissHandle(handle));
+            return;
+        }
+
+        handle.IsValid = false;
+        if (handle.Entry is { } entry && !entry.Removed)
+        {
+            entry.Timer?.Stop();
+            Dismiss(entry);
+        }
+    }
+
+    private static TipToastHandle? ShowCore(
+        TipToastSeverity severity,
+        string title,
+        string? message,
+        TimeSpan? duration,
+        bool persistent)
+    {
+        if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(message))
+        {
+            return null;
         }
 
         var host = _host;
         if (host is null)
         {
             // 没 Attach 就当没这回事：提示丢了不影响主流程（日志那边另有记录）。
-            return;
+            return null;
         }
 
         var dispatcher = host.DispatcherQueue;
         if (dispatcher is null)
         {
-            return;
+            return null;
         }
 
         if (!dispatcher.HasThreadAccess)
         {
-            dispatcher.TryEnqueue(() => Show(severity, title, message, duration));
-            return;
+            dispatcher.TryEnqueue(() => ShowCore(severity, title, message, duration, persistent));
+            return null;
         }
 
         Trim();
 
         var root = BuildToast(severity, title, message, out var transform);
-        var entry = new ToastEntry(root);
+        var entry = new ToastEntry(root) { IsPersistent = persistent };
         host.Children.Add(root);
         Live.Add(entry);
 
         Play(transform, root);
+
+        if (persistent)
+        {
+            // 常驻：不挂定时器，等 DismissHandle 来收。
+            // 但没有定时器的条目永远不过期，所以 Trim 的优先级要把它排到最后
+            //（见 Trim 里对 IsPersistent 的处理）——
+            // 否则一堆普通提示会把它挤掉，用户就看不到"在等什么"了。
+            return new TipToastHandle(entry);
+        }
 
         var timer = dispatcher.CreateTimer();
         timer.Interval = duration ?? DefaultDuration(severity);
@@ -147,6 +214,7 @@ internal static class TipToast
         };
         entry.Timer = timer;
         timer.Start();
+        return new TipToastHandle(entry);
     }
 
     /// <summary>立刻清掉所有提示（切页面、退出前收尾用）。</summary>
@@ -167,17 +235,48 @@ internal static class TipToast
         public Border Root { get; } = root;
         public DispatcherQueueTimer? Timer { get; set; }
         public bool Removed { get; set; }
+
+        /// <summary>常驻条目：不自动消失，只能由句柄关掉。</summary>
+        public bool IsPersistent { get; init; }
     }
 
     /// <summary>
-    /// 超出上限时挤掉一条。优先挤「非报错」里最旧的 ——
-    /// 报错往往才是用户要看的那条，被一条"已复制"顶掉就白弹了。
+    /// 关闭常驻提示用的句柄。
+    ///
+    /// 【为什么不让调用方留着 Border】那是实现细节，将来换 UI 结构就断。
+    /// 句柄只保证"能把它关掉"这一件事，并且**幂等** ——
+    /// 拖拽这种场景可能因为取消、重入、页面切走而多次关闭，报错反而更麻烦。
+    /// </summary>
+    public sealed class TipToastHandle
+    {
+        internal static readonly TipToastHandle None = new(entry: null) { IsValid = false };
+
+        internal TipToastHandle(ToastEntry? entry)
+        {
+            Entry = entry;
+        }
+
+        internal ToastEntry? Entry { get; }
+
+        internal bool IsValid { get; set; } = true;
+    }
+
+    /// <summary>
+    /// 超出上限时挤掉一条。
+    ///
+    /// 优先级：先挤**普通提示里最旧的**，再挤报错，**最后才考虑常驻提示** ——
+    /// 报错往往才是用户要看的那条；常驻提示（比如"正在移动 xxx"）是当前操作的
+    /// 状态指示，被挤掉会让人以为操作没在进行。
+    /// 实在只剩常驻的，也挤掉最旧的 —— 总比堆满屏幕强。
     /// </summary>
     private static void Trim()
     {
         while (Live.Count >= MaxVisible)
         {
-            var victim = Live.Find(item => !item.Removed && item.Root.Tag as string != "error")
+            var victim =
+                Live.Find(item => !item.Removed && !item.IsPersistent && item.Root.Tag as string != "error")
+                ?? Live.Find(item => !item.Removed && item.Root.Tag as string != "error")
+                ?? Live.Find(item => !item.Removed && !item.IsPersistent)
                 ?? Live.Find(item => !item.Removed);
             if (victim is null)
             {

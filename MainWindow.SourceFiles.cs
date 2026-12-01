@@ -42,6 +42,9 @@ public sealed partial class MainWindow
     /// </summary>
     private void LeaveSourceFilesPartition()
     {
+        // 移动模式必须在这里收掉：常驻提示是全局的，人走了它还挂在屏幕上，
+        // 而且下次进源文件区会莫名其妙带着"正在移动"的状态（用户 2026-12-01）。
+        EndSourceMove(refresh: false);
         _browsingSourceFiles = false;
     }
 
@@ -199,6 +202,9 @@ public sealed partial class MainWindow
         _browsingSourceFiles = true;
         _workbenchReturnPage = WorkbenchReturnPage.ChapterBrowser;
         _sourceRelativePath = string.Empty;
+        // 进分区时兜一次：上次若因为异常没走 LeaveSourceFilesPartition，
+        // 残留的移动模式和常驻提示会带进来（这里 refresh:false，还没铺卡片）。
+        EndSourceMove(refresh: false);
 
         ResetAssetLayerStack();
         _currentAssetCategoryKey = null;
@@ -522,6 +528,14 @@ public sealed partial class MainWindow
     /// </summary>
     private void LeaveSourceFolderOrPage()
     {
+        // 移动模式里按 ← 的第一下是**取消移动**，不是回第一层 ——
+        // 常驻提示里承诺的是「按 ← 或 Esc 取消」，行为得对得上。
+        if (_sourceMoveSession is not null)
+        {
+            EndSourceMove();
+            return;
+        }
+
         if (string.IsNullOrEmpty(_sourceRelativePath))
         {
             // 已经在第一层：不跳出分区。
@@ -586,6 +600,14 @@ public sealed partial class MainWindow
         card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         card.VerticalContentAlignment = VerticalAlignment.Stretch;
         card.Click += (_, _) => EnterSourceFolder(name);
+
+        // 移动模式：点卡片本身仍然是"进去"，所以「移动到此处」必须是
+        // 一个**独立按钮**盖在卡片右下角（用户 2026-12-01 要的《移动到此处》卡）。
+        // 放进 content 而不是套在外层，是为了让它跟着卡片的圆角和内边距走。
+        if (ShouldShowMoveHereButton(directoryPath))
+        {
+            content.Children.Add(CreateMoveHereButton(directoryPath));
+        }
 
         // 自动归档里的目录同样只读：能进、能定位，不能改名/移动/删除/新建。
         // 三种权限，从紧到松：
@@ -1044,51 +1066,118 @@ public sealed partial class MainWindow
     /// 【目标怎么选】用现成的选择弹窗，列出源文件区里所有目录（相对路径）。
     /// 隐藏目录（自动归档）不在候选里 —— 它是只读的，不该往里放东西。
     /// </summary>
-    private async Task MoveSourceEntryAsync(string entryPath, bool isDirectory)
+    /// <summary>
+    /// 正在「移动」的东西：非 null = 当前处在移动模式。
+    ///
+    /// 【为什么要一个模式而不是弹窗】用户 2026-12-01：弹窗选目标「做的有点不好，
+    /// 我觉得可以复用现有结构，额外做一个《移动到此处》的卡」——
+    /// 原来的弹窗是**冷冰冰的相对路径列表**（`周边/同人授权`），
+    /// 看不出目标到底在哪、里面有什么；而且层一深就要滚半天。
+    /// 改成移动模式之后，用户**照样在目录里走**，看到哪张文件夹卡合适就按它上面的按钮，
+    /// 路径、面包屑、卡片内容全是他熟悉的那一套。
+    /// </summary>
+    private SourceMoveSession? _sourceMoveSession;
+
+    /// <summary>一次移动操作的上下文。</summary>
+    /// <param name="EntryPath">要搬的东西（文件或目录的绝对路径）。</param>
+    /// <param name="Name">显示用的名字。</param>
+    /// <param name="IsDirectory">搬的是目录还是文件。</param>
+    private sealed record SourceMoveSession(string EntryPath, string Name, bool IsDirectory);
+
+    /// <summary>
+    /// 进入移动模式：记下要搬的东西，重铺当前目录（每张文件夹卡会多出「移动到此处」）。
+    ///
+    /// 【和锁定/只读的关系】移动模式里**仍然不能**把东西放进只读区
+    ///（自动归档）—— 目标卡上没有那个按钮，见 <see cref="CanDropIntoFolder"/>。
+    /// </summary>
+    private void BeginSourceMove(SourceMoveSession session)
     {
-        if (_currentProject is null)
+        _sourceMoveSession = session;
+        FillSourceFileFolder();
+        PlayLayerSlide(AssetBrowserHost, forward: true);
+
+        // 常驻提示：一直告诉用户"现在在等什么"（用户 2026-12-01 点名的用法）。
+        // 不自动消失 —— 拖着东西的人不该靠记忆判断现在是不是移动模式。
+        _sourceMoveTipHandle = TipToast.ShowPersistent(
+            TipToastSeverity.Info,
+            $"正在移动：{session.Name}",
+            "点目标文件夹上的「移动到此处」；按 ← 或 Esc 取消。");
+    }
+
+    /// <summary>退出移动模式（完成或取消都走这里）。</summary>
+    private void EndSourceMove(bool refresh = true)
+    {
+        if (_sourceMoveSession is null && _sourceMoveTipHandle is null)
         {
             return;
         }
 
-        // 固定层锁死（用户 2026-12-01）：不允许换位置。
-        // 文件不受影响 —— 文件没有"层"这个身份，随便搬。
-        if (isDirectory && IsLockedSourceFolder(entryPath))
+        _sourceMoveSession = null;
+        TipToast.DismissHandle(_sourceMoveTipHandle);
+        _sourceMoveTipHandle = null;
+
+        if (refresh)
         {
-            ShowLockedFolderTip("移动");
+            FillSourceFileFolder();
+        }
+    }
+
+    /// <summary>常驻的"正在移动"提示句柄（关闭用）。</summary>
+    private TipToast.TipToastHandle? _sourceMoveTipHandle;
+
+    /// <summary>
+    /// 这张文件夹卡能不能作为移动目标。
+    ///
+    /// 排除三种，和 <see cref="CollectSourceFolderChoices"/> 的老口径一致：
+    /// · 自动归档（只读区，不许往里放东西）；
+    /// · 被移动的文件夹自己；
+    /// · 它的子目录（移到自己里面等于丢文件）。
+    /// </summary>
+    private bool CanDropIntoFolder(string directoryPath)
+    {
+        if (_sourceMoveSession is not { } session)
+        {
+            return false;
+        }
+
+        if (IsInsideArchive(directoryPath))
+        {
+            return false;
+        }
+
+        if (!session.IsDirectory)
+        {
+            return true;
+        }
+
+        var source = Path.GetFullPath(session.EntryPath).TrimEnd(Path.DirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        var target = Path.GetFullPath(directoryPath).TrimEnd(Path.DirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        return !target.StartsWith(source, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>执行搬到某个目录（移动模式里按「移动到此处」）。</summary>
+    private void MoveSourceEntryInto(string targetDirectory)
+    {
+        if (_sourceMoveSession is not { } session)
+        {
             return;
         }
 
-        var name = Path.GetFileName(entryPath.TrimEnd(Path.DirectorySeparatorChar));
-        var candidates = CollectSourceFolderChoices(entryPath, isDirectory);
-        if (candidates.Count == 0)
-        {
-            ShowFloatingTip(InfoBarSeverity.Warning, "没有可移动到的目录", "先在源文件区里新建几个文件夹。");
-            return;
-        }
-
-        var selected = await _dialogService.SelectAsync(new SelectionDialogRequest<string>(
-            $"移动到…：{name}",
-            isDirectory ? "选一个目标文件夹（不能是它自己或它的子目录）。" : "选一个目标文件夹。",
-            candidates
-                .Select(relative => new SelectionDialogItem<string>(relative, relative))
-                .ToList(),
-            "移动",
-            "取消",
-            460,
-            380));
-        if (selected is null)
-        {
-            return;
-        }
-
+        var name = session.Name;
         try
         {
-            var targetDirectory = string.IsNullOrEmpty(selected)
-                ? SourceFileRoot
-                : Path.Combine(SourceFileRoot, selected.Replace('/', Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(targetDirectory);
+            if (!CanDropIntoFolder(targetDirectory))
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "不能移到这里",
+                    session.IsDirectory ? "不能移进它自己或它的子目录。" : "这个位置不允许放东西。");
+                return;
+            }
 
+            Directory.CreateDirectory(targetDirectory);
             var targetPath = Path.Combine(targetDirectory, name);
             if (File.Exists(targetPath) || Directory.Exists(targetPath))
             {
@@ -1096,25 +1185,131 @@ public sealed partial class MainWindow
                 return;
             }
 
-            if (isDirectory)
+            if (session.IsDirectory)
             {
-                Directory.Move(entryPath, targetPath);
+                Directory.Move(session.EntryPath, targetPath);
             }
             else
             {
-                File.Move(entryPath, targetPath);
+                File.Move(session.EntryPath, targetPath);
             }
 
-            FillSourceFileFolder();
+            var relativeTarget = Path.GetRelativePath(SourceFileRoot, targetDirectory)
+                .Replace(Path.DirectorySeparatorChar, '/');
+            var location = relativeTarget == "." ? "源文件" : $"源文件/{relativeTarget}";
+
+            EndSourceMove();
             ShowFloatingTip(
                 InfoBarSeverity.Success,
                 "已移动",
-                string.IsNullOrEmpty(selected) ? $"源文件/{name}" : $"源文件/{selected}/{name}");
+                $"{name} → {location}",
+                logMessage: $"移动源文件：{name} → {location}。");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             ShowFloatingTip(InfoBarSeverity.Error, "移动失败", "详情已写入 Log。", error, "移动源文件失败");
+            EndSourceMove();
         }
+    }
+
+    /// <summary>
+    /// 这张文件夹卡要不要显示「移动到此处」按钮。
+    /// 条件：处在移动模式 && 这个目录能收。
+    /// </summary>
+    private bool ShouldShowMoveHereButton(string directoryPath)
+        => _sourceMoveSession is not null && CanDropIntoFolder(directoryPath);
+
+    /// <summary>
+    /// 「移动到此处」按钮：移动模式里盖在文件夹卡右下角的一颗小按钮。
+    ///
+    /// 【为什么是按钮而不是让整张卡变成投放目标】卡片本身的点击已经占着"进去"这个动作，
+    /// 再叠一层"点哪里算投放"会互相打架（用户点卡片想进去，结果把东西搬了）。
+    /// 独立按钮最不容易误触。
+    /// </summary>
+    private Button CreateMoveHereButton(string directoryPath)
+    {
+        var button = new Button
+        {
+            Content = "移动到此处",
+            FontSize = 12,
+            Padding = new Thickness(10, 3, 10, 3),
+            MinHeight = 0,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            // 贴右下角，但别压到卡片边框上。
+            Margin = new Thickness(0, 0, 0, 4),
+            Background = new SolidColorBrush(SourceMoveAccentColor),
+            Foreground = new SolidColorBrush(Microsoft.UI.Colors.White)
+        };
+
+        button.Click += (_, e) =>
+        {
+            // ⚠️ 必须 Handled：不然点击会继续冒泡到卡片，变成"搬完之后又进了这个目录"
+            //（搬完时目标目录里已经多了一样东西，看起来像自己跑进去的）。
+            e.Handled = true;
+            MoveSourceEntryInto(directoryPath);
+        };
+
+        ToolTipService.SetToolTip(button, $"把「{_sourceMoveSession?.Name}」移进这个文件夹");
+        return button;
+    }
+
+    /// <summary>移动模式的强调色（和「进游戏」的蓝区分开，避免语义混淆）。</summary>
+    private static Windows.UI.Color SourceMoveAccentColor =>
+        ColorUtility.ParseColor("#4FB3D9", Microsoft.UI.Colors.SteelBlue);
+
+    /// <summary>
+    /// 源文件页的键盘响应：Esc 退出移动模式。
+    ///
+    /// 挂在 AssetLibraryDetailPage 上（不是整个窗口）—— 素材页的查看器、
+    /// 剧情编辑器都有自己的 Esc 语义，全局挂会互相抢。
+    /// </summary>
+    private void AssetLibraryDetailPage_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key != Windows.System.VirtualKey.Escape)
+        {
+            return;
+        }
+
+        if (_sourceMoveSession is not null)
+        {
+            EndSourceMove();
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>
+    /// 「移动到…」的入口。现在不弹窗了 —— 直接进入移动模式，
+    /// 由用户在他熟悉的目录结构里点「移动到此处」（用户 2026-12-01）。
+    ///
+    /// 返回 Task 只是为了不改调用点的 `await`（菜单项都是 `async (_, _) => await ...`）。
+    /// </summary>
+    private Task MoveSourceEntryAsync(string entryPath, bool isDirectory)
+    {
+        if (_currentProject is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        // 固定层锁死（用户 2026-12-01）：不允许换位置。
+        // 文件不受影响 —— 文件没有"层"这个身份，随便搬。
+        if (isDirectory && IsLockedSourceFolder(entryPath))
+        {
+            ShowLockedFolderTip("移动");
+            return Task.CompletedTask;
+        }
+
+        var name = Path.GetFileName(entryPath.TrimEnd(Path.DirectorySeparatorChar));
+
+        // 候选为空 = 整个源文件区里没有别的目录可去，进了移动模式也没处点。
+        if (CollectSourceFolderChoices(entryPath, isDirectory).Count == 0)
+        {
+            ShowFloatingTip(InfoBarSeverity.Warning, "没有可移动到的目录", "先在源文件区里新建几个文件夹。");
+            return Task.CompletedTask;
+        }
+
+        BeginSourceMove(new SourceMoveSession(entryPath, name, isDirectory));
+        return Task.CompletedTask;
     }
 
     /// <summary>

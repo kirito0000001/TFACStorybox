@@ -145,12 +145,15 @@ foreach ($guard in @(
         @{ Method = 'RenameSourceFolderAsync'; Tip = '重命名' },
         @{ Method = 'DeleteSourceFolderAsync'; Tip = '删除' },
         @{ Method = 'MoveSourceEntryAsync';    Tip = '移动' })) {
-    $idx = $sourcePage.IndexOf("private async Task $($guard.Method)")
+    # 签名可能带或不带 async（Move 现在不弹窗了，不是 async）。
+    $idx = [Math]::Max(
+        $sourcePage.IndexOf("private async Task $($guard.Method)"),
+        $sourcePage.IndexOf("private Task $($guard.Method)"))
     if ($idx -lt 0) {
         Add-Issue "缺少方法：$($guard.Method)"
         continue
     }
-    $body = $sourcePage.Substring($idx, [Math]::Min(900, $sourcePage.Length - $idx))
+    $body = $sourcePage.Substring($idx, [Math]::Min(1200, $sourcePage.Length - $idx))
     if ($body -notmatch 'IsLockedSourceFolder') {
         Add-Issue "$($guard.Method) 必须在函数内部拦固定层（不能只靠菜单不出现）。"
     }
@@ -160,6 +163,46 @@ if ($sourcePage -notmatch 'IsFixedSecondLevel') {
     Add-Issue '锁死判断必须区分「固定二层」和「用户在固定大类下自建的目录」（立绘/绮 是用户的）。'
 }
 
+# --- 10. 移动模式（用户 2026-12-01：弹窗换成《移动到此处》卡）---
+#
+# 原来的弹窗是冷冰冰的相对路径列表（周边/同人授权），看不出目标在哪、里面有什么，
+# 层一深还要滚半天。改成"移动模式"：用户照样在目录里走，看到合适的文件夹卡就点它上面的按钮。
+$toast = Read-Source 'Controls\TipToast.cs'
+
+if ($toast -notmatch 'ShowPersistent') {
+    Add-Issue 'TipToast 需要常驻模式（用户：「需要给 tips 组件加一个常驻状态模式」）。'
+}
+if ($toast -notmatch 'DismissHandle') {
+    Add-Issue '常驻提示必须能被显式关掉（DismissHandle）—— 否则会永远挂在屏幕上。'
+}
+# 常驻条目不能被普通提示挤掉：它是当前操作的状态指示。
+if ($toast -notmatch 'IsPersistent') {
+    Add-Issue 'Trim 必须认得常驻条目，避免被一堆普通提示挤掉。'
+}
+
+if ($sourcePage -notmatch 'BeginSourceMove') {
+    Add-Issue '缺少移动模式入口 BeginSourceMove。'
+}
+if ($sourcePage -notmatch 'CreateMoveHereButton') {
+    Add-Issue '缺少「移动到此处」按钮（用户要的是复用现有结构的卡片，不是弹窗）。'
+}
+# 按钮点击必须 Handled，否则会冒泡到卡片 → 搬完又进了那个目录。
+if ($sourcePage -notmatch 'e\.Handled\s*=\s*true;\s*\r?\n\s*MoveSourceEntryInto') {
+    Add-Issue '「移动到此处」的 Click 必须 e.Handled = true，否则会连带触发卡片的「进去」。'
+}
+# 目标过滤：只读区 + 自己和子目录。
+if ($sourcePage -notmatch 'CanDropIntoFolder') {
+    Add-Issue '移动目标必须过滤（自动归档只读 / 不能移进自己或子目录）。'
+}
+# 离开分区、进分区都要收掉常驻提示，否则人走了提示还挂着。
+if ($sourcePage -notmatch 'LeaveSourceFilesPartition[\s\S]{0,400}?EndSourceMove') {
+    Add-Issue '离开源文件分区必须 EndSourceMove —— 常驻提示是全局的，人走了它还在。'
+}
+# 老弹窗不能再出现在移动路径上（用户明确说"做的有点不好"）。
+if ($sourcePage -match 'MoveSourceEntryAsync[\s\S]{0,1500}?_dialogService\.SelectAsync') {
+    Add-Issue '移动不应该再弹路径选择框（2026-12-01 已改成「移动到此处」卡片）。'
+}
+#
 # --- 2d. 第一层构成色条（用户 2026-12-01）---
 #
 # 按固定二层的蓝/绿比例拼一条横条。当前 9 个分类里只有「影像」是混色的
