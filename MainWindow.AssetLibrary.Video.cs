@@ -1006,7 +1006,7 @@ public sealed partial class MainWindow
 
             if (File.Exists(audioPath))
             {
-                File.Delete(audioPath);
+                RecycleBinUtility.DeleteFile(audioPath);
             }
 
             TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
@@ -1642,7 +1642,7 @@ public sealed partial class MainWindow
                 File.Copy(tempMp4, targetPath, overwrite: true);
                 if (!PathsEqual(targetPath, videoPath))
                 {
-                    File.Delete(videoPath);
+                    RecycleBinUtility.DeleteFile(videoPath);
                 }
 
                 videoPath = targetPath;

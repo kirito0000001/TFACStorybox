@@ -1500,7 +1500,7 @@ namespace GalExcleTools
 
             try
             {
-                File.Delete(original);
+                RecycleBinUtility.DeleteFile(original);
             }
             catch (Exception error)
             {

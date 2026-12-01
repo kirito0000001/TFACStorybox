@@ -88,7 +88,7 @@ public sealed partial class MainWindow
         {
             if (File.Exists(newOriginalPath))
             {
-                File.Delete(oldOriginalPath);
+                RecycleBinUtility.DeleteFile(oldOriginalPath);
                 return;
             }
 
@@ -123,7 +123,7 @@ public sealed partial class MainWindow
 
         try
         {
-            File.Delete(originalPath);
+            RecycleBinUtility.DeleteFile(originalPath);
         }
         catch (Exception error)
         {
@@ -147,7 +147,7 @@ public sealed partial class MainWindow
 
         try
         {
-            Directory.Delete(folderPath, recursive: true);
+            RecycleBinUtility.DeleteDirectory(folderPath);
         }
         catch (Exception error)
         {
