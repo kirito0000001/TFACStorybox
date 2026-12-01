@@ -1362,6 +1362,15 @@
                     <Grid Grid.Row="1">
                         <controls:AssetBrowser x:Name="AssetBrowserHost" />
 
+                        <!--
+                            源文件区自己的浏览视图（用户 2026-12-01：每一分区都能独立拆出来）。
+                            内嵌时它自带路径栏，所以顶部那行共用路径栏要让位（见 SetSourceBrowserChromeVisible）。
+                            独立窗口里用的也是这同一个控件。
+                        -->
+                        <controls:SourceBrowserView
+                            x:Name="EmbeddedSourceBrowser"
+                            Visibility="Collapsed" />
+
                     <!--
                         BGM 详情：和角色详情同一种「层」——盖在卡片区上，共用顶部路径栏，
                         不另开整页（用户 2026-11-09：按立绘那边的规范来）。

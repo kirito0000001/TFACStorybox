@@ -134,6 +134,57 @@ public sealed partial class MainWindow
         _sourceSelection.Clear();
         UpdateSourceSelectionTip();
         _browsingSourceFiles = false;
+        HideEmbeddedSourceBrowser();
+    }
+
+    // ---------------- 内嵌的源文件视图（用户 2026-12-01：分区独立拆出） ----------------
+    //
+    // 【和独立窗口是同一个控件】SourceBrowserView 既内嵌在素材页的内容格里，
+    // 也能塞进 SourceBrowserWindow 单独开一个窗口。主窗口这边只负责
+    // "什么时候显示它、指向哪个项目"。
+
+    private void ShowEmbeddedSourceBrowser()
+    {
+        if (EmbeddedSourceBrowser is null || _currentProject is null)
+        {
+            return;
+        }
+
+        // 源文件区用它自己的路径栏，顶部那行共用路径栏（素材库 ⚙ 那行）让位。
+        SetSourceBrowserChromeVisible(true);
+        AssetBrowserHost.Visibility = Visibility.Collapsed;
+        EmbeddedSourceBrowser.Visibility = Visibility.Visible;
+        EmbeddedSourceBrowser.Load(_currentProject.Path);
+    }
+
+    private void HideEmbeddedSourceBrowser()
+    {
+        if (EmbeddedSourceBrowser is null)
+        {
+            return;
+        }
+
+        EmbeddedSourceBrowser.Visibility = Visibility.Collapsed;
+        AssetBrowserHost.Visibility = Visibility.Visible;
+        SetSourceBrowserChromeVisible(false);
+    }
+
+    /// <summary>
+    /// 顶部那行共用路径栏的显隐。
+    ///
+    /// 【为什么用 Parent.Parent 而不是给 Border 起名】那行 Border 是匿名元素，
+    /// 起名要动高危的 MainWindow.xaml；而 `AssetLibraryPathBar` 本来就有名字，
+    /// 往上两层正好是那条 Border。
+    /// </summary>
+    private void SetSourceBrowserChromeVisible(bool sourceMode)
+    {
+        if (AssetLibraryPathBar?.Parent is not FrameworkElement inner ||
+            inner.Parent is not FrameworkElement outer)
+        {
+            return;
+        }
+
+        outer.Visibility = sourceMode ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>当前目录，相对 <c>Assets/源文件</c>；空串 = 根。</summary>
@@ -222,7 +273,7 @@ public sealed partial class MainWindow
         EnsureAssetBrowserHandlers();
         // 框选的指针事件也只挂一次。
         EnsureSourceSelectionHandlers();
-        FillSourceFileFolder();
+        ShowEmbeddedSourceBrowser();
 
         // 路径栏按钮随当前目录变：根层置灰 ←、自动归档里收「导入」。
         UpdateAssetLibraryImportAvailability();
@@ -238,6 +289,13 @@ public sealed partial class MainWindow
     private void FillSourceFileFolder()
     {
         if (_currentAssetLibrary is null || AssetBrowserHost is null)
+        {
+            return;
+        }
+
+        // 源文件区已经交给内嵌的 SourceBrowserView 了（见 ShowEmbeddedSourceBrowser）——
+        // 旧那套填充不再跑。代码留着，等新视图跑稳了统一删。
+        if (EmbeddedSourceBrowser is { Visibility: Visibility.Visible })
         {
             return;
         }
