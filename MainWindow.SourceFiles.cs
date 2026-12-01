@@ -170,21 +170,20 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 顶部那行共用路径栏的显隐。
+    /// 顶部那行共用路径栏（素材库设置 ⚙ 那一行）的显隐。
     ///
-    /// 【为什么用 Parent.Parent 而不是给 Border 起名】那行 Border 是匿名元素，
-    /// 起名要动高危的 MainWindow.xaml；而 `AssetLibraryPathBar` 本来就有名字，
-    /// 往上两层正好是那条 Border。
+    /// 【为什么源文件区要藏它】SourceBrowserView 自带路径栏 ——
+    /// 那个控件要同时满足"内嵌"和"独立窗口"，只能自己带一套。
+    /// 两条并存就会出现截图上那种"叠了两层路径栏"的情况。
     /// </summary>
     private void SetSourceBrowserChromeVisible(bool sourceMode)
     {
-        if (AssetLibraryPathBar?.Parent is not FrameworkElement inner ||
-            inner.Parent is not FrameworkElement outer)
+        if (AssetLibraryTopBar is null)
         {
             return;
         }
 
-        outer.Visibility = sourceMode ? Visibility.Collapsed : Visibility.Visible;
+        AssetLibraryTopBar.Visibility = sourceMode ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>当前目录，相对 <c>Assets/源文件</c>；空串 = 根。</summary>

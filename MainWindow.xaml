@@ -1214,7 +1214,7 @@
                         两者互不影响 —— 之前的做法是把元数据条也钉在上面，再靠 Margin 给子面板
                         让位，补来补去都是错位。
                     -->
-                    <Border Style="{StaticResource PanelBorderStyle}" Padding="8">
+                    <Border x:Name="AssetLibraryTopBar" Style="{StaticResource PanelBorderStyle}" Padding="8">
                         <!--
                             ⚠️ 这里**不能**用 ColumnSpacing：筛选按钮在源文件分区是 Collapsed，
                             列间距不认 Visibility，照样留 8px，齿轮就被推开
