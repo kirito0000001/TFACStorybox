@@ -564,13 +564,27 @@ public sealed partial class MainWindow
         return card;
     }
 
-    /// <summary>看一眼大图。图标分类不做详情页，弹窗够用。</summary>
+    /// <summary>
+    /// 看一眼大图。图标分类不做详情页，弹窗够用。
+    ///
+    /// 【尺寸】2026-12-01 用户：「让图显示的时候大一些」。
+    /// 之前用 ContentDialog 默认宽度（548）+ MaxHeight 560，横图缩完宽度超出被裁，
+    /// 用户看到的是图片左边一条，还以为"打开的图不对"。
+    /// 现在把弹窗放宽到 1100，图片**同时**限制宽高 —— Uniform 会按比例缩到
+    /// 两边都不超，横图和竖图都能完整显示。
+    /// </summary>
     private async Task ShowProjectIconPreviewAsync(string path)
     {
         var image = new Image
         {
             Stretch = Stretch.Uniform,
-            MaxHeight = 560
+            // ⚠️ 必须**同时**限制宽和高。
+            // 只写 MaxHeight 的话：横图（比如 3546×1182 的镭射票）按高度缩到 560 后
+            // 宽度变成 1680，远超弹窗宽度，被 ScrollViewer 裁掉 —— 用户看到的是
+            // 这张横图最左边那一条，会以为"打开的是另一张图"
+            //（2026-12-01 用户报「这图不对」，实际文件完全正确）。
+            MaxWidth = 1020,
+            MaxHeight = 660
         };
         _ = ThumbnailFactory.LoadThumbnailFromFileAsync(image, path);
 
@@ -583,7 +597,8 @@ public sealed partial class MainWindow
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto
             },
             string.Empty,
-            "关闭"));
+            "关闭",
+            ConfigureDialog: dialog => dialog.MaxWidth = 1100));
     }
 
     private void FillAssetBrowserWithFunctions(Controls.AssetBrowser browser, AssetLibraryInfo assetLibrary)    {
