@@ -42,6 +42,27 @@ public sealed partial class MainWindow
 
         _chapterBrowserMode = mode;
         _workbenchReturnPage = WorkbenchReturnPage.ChapterBrowser;
+
+        // 「现在停在分区首页」要立刻落进记忆（用户 2026-12-01 的层级语义）：
+        // 用户从详情返回章节选择页、再去别的分区，回来必须是章节选择页。
+        // 不在这儿清的话，记忆里仍是"停在详情"，回到本分区又被送回详情 ——
+        // 那正是「不会返回章节选择页面」的报法。
+        UpdateProjectViewState(state =>
+        {
+            switch (mode)
+            {
+                case ChapterBrowserMode.Story:
+                    state.StoryInDetail = false;
+                    break;
+                case ChapterBrowserMode.Voice:
+                    state.VoiceInDetail = false;
+                    break;
+                case ChapterBrowserMode.Localization:
+                    state.LocalizationInDetail = false;
+                    break;
+            }
+        });
+
         // 从源文件分区切过来：分流开关必须关掉，否则分类点击会走源文件那套。
         LeaveSourceFilesPartition();
 

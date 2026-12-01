@@ -175,6 +175,17 @@ public sealed partial class MainWindow
     /// 2. **上次（含上次启动）编辑的是哪一章** → 直接打开它；
     /// 3. 都没有 → 章节卡页。
     /// </summary>
+    /// <summary>
+    /// 左栏「剧情」的入口：回到**这一分区上次停的那一层**。
+    ///
+    /// 【语义（用户 2026-12-01 明确）】记忆的是「层」，不是「哪一章」：
+    /// 离开时停在章节选择页 → 回来还是章节选择页；
+    /// 离开时停在某一章的编辑器里 → 回来还是那一章的编辑器。
+    /// 两者是不同的事，早先只记了 <c>StoryChapterCode</c>（哪一章），
+    /// 记不出"停在哪一层"，于是只能用"有记录就进详情"来猜 ——
+    /// 结果停在章节选择页的人点左栏也被送进详情，
+    /// 用户报的「剧情编辑器不会回到章节选择页面」就是这个。
+    /// </summary>
     private void OpenStoryModuleEntry()
     {
         if (_currentProject is null)
@@ -183,14 +194,9 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (_workbenchReturnPage == WorkbenchReturnPage.StoryEditor &&
-            _currentStoryChapter is not null &&
-            RestoreStoryEditorSession())
-        {
-            return;
-        }
-
-        if (FindChapterByCode(ReadProjectViewState().StoryChapterCode) is { } rememberedChapter)
+        var state = ReadProjectViewState();
+        if (state.StoryInDetail &&
+            FindChapterByCode(state.StoryChapterCode) is { } rememberedChapter)
         {
             OpenStoryEditorFromUi(rememberedChapter);
             return;
@@ -205,6 +211,12 @@ public sealed partial class MainWindow
     /// 同样三级：上次编辑的那一章 → 直接进；否则进章节卡页。
     /// 两者共用 <c>ProjectTextToolPage</c>，只是 mode 不同。
     /// </summary>
+    /// <summary>
+    /// 左栏「语音 / 本地化」的入口：回到**这一分区上次停的那一层**
+    ///（语义同 <see cref="OpenStoryModuleEntry"/>，用户 2026-12-01 明确）。
+    ///
+    /// 记忆仍然包含语种这类附属状态，但它不决定"停在哪一页"。
+    /// </summary>
     private void OpenProjectTextToolFromNavigation(ProjectTextToolMode mode)
     {
         if (_currentProject is null)
@@ -215,7 +227,6 @@ public sealed partial class MainWindow
 
         var isVoice = mode == ProjectTextToolMode.Voice;
         var state = ReadProjectViewState();
-        var chapterCode = isVoice ? state.VoiceChapterCode : state.LocalizationChapterCode;
 
         // 本地化还要把上次的语种恢复回来，否则切到本地化会退回默认语言。
         if (!isVoice && !string.IsNullOrWhiteSpace(state.LocalizationLanguage))
@@ -223,7 +234,9 @@ public sealed partial class MainWindow
             _selectedLocalizationLanguage = state.LocalizationLanguage;
         }
 
-        if (FindChapterByCode(chapterCode) is { } rememberedChapter)
+        var inDetail = isVoice ? state.VoiceInDetail : state.LocalizationInDetail;
+        var chapterCode = isVoice ? state.VoiceChapterCode : state.LocalizationChapterCode;
+        if (inDetail && FindChapterByCode(chapterCode) is { } rememberedChapter)
         {
             OpenProjectTextTool(mode, rememberedChapter);
             return;

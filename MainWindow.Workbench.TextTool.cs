@@ -66,18 +66,20 @@ namespace GalExcleTools
             _projectTextToolMode = mode;
             _selectedTextToolChapter = chapter;
             _selectedVoiceChapter = chapter;
-            // 记下各分区上次编辑的章节（语音/本地化分开记），
-            // 下次从左栏进来直接打开它；本地化顺带把语种记下来。
+            // 记下各分区上次编辑的章节（语音/本地化分开记）+「停在详情层」，
+            // 下次从左栏进来回到**同一层**；本地化顺带把语种记下来。
             UpdateProjectViewState(state =>
             {
                 if (mode == ProjectTextToolMode.Voice)
                 {
                     state.VoiceChapterCode = chapter.Code;
+                    state.VoiceInDetail = true;
                 }
                 else
                 {
                     state.LocalizationChapterCode = chapter.Code;
                     state.LocalizationLanguage = _selectedLocalizationLanguage;
+                    state.LocalizationInDetail = true;
                 }
             });
             ToolTipService.SetToolTip(

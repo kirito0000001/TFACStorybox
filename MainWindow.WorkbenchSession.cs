@@ -57,59 +57,5 @@ namespace GalExcleTools
                 StopProjectVoicePreview();
             }
         }
-
-        private bool RestoreStoryEditorSession()
-        {
-            if (_currentProject is null ||
-                _currentStoryChapter is null ||
-                string.IsNullOrWhiteSpace(_currentStoryDocumentPath) ||
-                !Directory.Exists(_currentProject.Path) ||
-                !File.Exists(_currentStoryDocumentPath) ||
-                _storyRows.Count == 0)
-            {
-                return false;
-            }
-
-            try
-            {
-                _currentProject = _projectWorkspaceService.ReadProjectInfo(_currentProject.Path);
-                _currentStoryAssetLibrary = ResolveProjectAssetLibrary(_currentProject);
-            }
-            catch (Exception ex)
-            {
-                AppendLog(LogKind.Warning, "恢复剧情编辑页面失败，已返回项目列表。", ex);
-                return false;
-            }
-
-            _currentAssetLibrary = null;
-            _currentStoryRowIndex = Math.Clamp(_currentStoryRowIndex, 0, _storyRows.Count - 1);
-            _storyEditorViewModel.AssetStatusText = _currentStoryAssetLibrary is null
-                ? "当前项目未关联素材库。"
-                : $"素材库：{_currentStoryAssetLibrary.Name}";
-            ApplyStoryTextFontSizeToUi();
-            UpdateStoryDebugModeUi();
-            RebuildStoryPersistentFunctionState(_currentStoryRowIndex);
-            UpdateStoryCharacterSlotLayout();
-            LoadStoryRowIntoUi(playMedia: false);
-
-            WorkbenchPage.Visibility = Visibility.Collapsed;
-            ProjectDetailPage.Visibility = Visibility.Collapsed;
-            StopAssetLibraryBgmBeforeStoryEditor();
-            StoryEditorPage.Visibility = Visibility.Visible;
-            AssetLibraryPage.Visibility = Visibility.Collapsed;
-            AssetLibraryDetailPage.Visibility = Visibility.Collapsed;
-            CharacterDetailPage.Visibility = Visibility.Collapsed;
-            BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
-            BgmDetailPage.Visibility = Visibility.Collapsed;
-            ProjectTextToolPage.Visibility = Visibility.Collapsed;
-            CreateProjectPage.Visibility = Visibility.Collapsed;
-            CreateAssetLibraryPage.Visibility = Visibility.Collapsed;
-            SyncPanel.Visibility = Visibility.Collapsed;
-            SettingsPage.Visibility = Visibility.Collapsed;
-            PlayPageEntrance(StoryEditorPage);
-            StoryEditorPage.Focus(FocusState.Programmatic);
-            AppendLog(LogKind.User, $"返回章节编辑器：{_currentStoryChapter.Name}（第 {_currentStoryRowIndex + 1} 句）");
-            return true;
-        }
     }
 }

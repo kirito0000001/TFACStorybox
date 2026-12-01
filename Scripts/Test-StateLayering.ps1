@@ -38,6 +38,9 @@ $memory = Read-Source 'MainWindow.ProjectMemory.cs'
 $gate = Read-Source 'MainWindow.NavigationGate.cs'
 $navigation = Read-Source 'MainWindow.Navigation.cs'
 $shell = Read-Source 'MainWindow.Settings.cs'
+$story = Read-Source 'MainWindow.Story.cs'
+$chapterBrowser = Read-Source 'MainWindow.ChapterBrowser.cs'
+$browser = Read-Source 'MainWindow.AssetLibrary.Browser.cs'
 $workbench = Read-Source 'MainWindow.Workbench.cs'
 $browser = Read-Source 'MainWindow.AssetLibrary.Browser.cs'
 $unrealSync = Read-Source 'MainWindow.UnrealSync.cs'
@@ -112,11 +115,24 @@ if ($workbench -notmatch 'RememberLastOpenedProject\(project\)') {
 }
 
 # --- 6. 各分区记自己的位置 ---------------------------------------------------
-if ($gate -notmatch 'ReadProjectViewState\(\)\.StoryChapterCode') {
-    Add-Issue 'The story entry must restore the remembered chapter.'
+#
+# 【2026-12-01 语义修正】记的是「停在哪一层」，不是「哪一章」（用户明确：
+# 「我返回章节选择页然后再去其他分区，回来后就应该是章节选择页，
+#   如果我离开的时候是详情页，那么回来也是详情页」）。
+# 所以断言从"有没有恢复章节"改成"有没有按层判断"——
+# 只按章节判会导致停在章节选择页的人点左栏被送进详情。
+if ($gate -notmatch 'state\.StoryInDetail') {
+    Add-Issue 'The story entry must check StoryInDetail: memory is about the LAYER, not just the chapter.'
 }
-if ($gate -notmatch 'state\.VoiceChapterCode' -or $gate -notmatch 'state\.LocalizationChapterCode') {
-    Add-Issue 'The voice/localization entries must restore their remembered chapters.'
+if ($gate -notmatch 'state\.VoiceInDetail' -or $gate -notmatch 'state\.LocalizationInDetail') {
+    Add-Issue 'The voice/localization entries must check their InDetail flags as well.'
+}
+# 进详情要把层标志立起来，回分区首页要放倒 —— 两边都缺一不可。
+if ($story -notmatch 'state\.StoryInDetail = true') {
+    Add-Issue 'Opening the story editor must set StoryInDetail.'
+}
+if ($chapterBrowser -notmatch 'state\.StoryInDetail = false') {
+    Add-Issue 'Showing the chapter browser must reset StoryInDetail (otherwise you never get back to it).'
 }
 if ($browser -notmatch 'state\.AssetCategoryKey = key') {
     Add-Issue 'Opening an asset category must remember it.'

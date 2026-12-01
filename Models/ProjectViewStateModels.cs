@@ -34,6 +34,28 @@ internal sealed class ProjectViewState
     public string? LocalizationLanguage { get; set; }
 
     /// <summary>
+    /// 剧情 / 语音 / 本地化 三个分区各自停在哪一层（用户 2026-12-01）。
+    ///
+    /// <para>
+    /// 【为什么光有 <see cref="StoryChapterCode"/> 不够】那个字段只记"哪一章"，
+    /// 记不出"用户是停在章节选择页，还是已经进到那一章的详情里"。
+    /// 于是点左栏时只能猜：猜"有记录就进详情"，就会把停在章节选择页的人也送进详情
+    ///（用户：「我返回章节选择页然后再去其他分区，回来后就应该是章节选择页」）。
+    /// </para>
+    /// <para>
+    /// 【值】false / 不写 = 停在**章节选择页**（分区首页）；true = 停在**章节详情**里。
+    /// 和素材的 <see cref="AssetCategoryKey"/> 同一个思路：记的是"层"，不是"哪一条"。
+    /// </para>
+    /// </summary>
+    public bool StoryInDetail { get; set; }
+
+    /// <summary>语音分区是否停在章节详情（语义同 <see cref="StoryInDetail"/>）。</summary>
+    public bool VoiceInDetail { get; set; }
+
+    /// <summary>本地化分区是否停在章节详情（语义同 <see cref="StoryInDetail"/>）。</summary>
+    public bool LocalizationInDetail { get; set; }
+
+    /// <summary>
     /// 素材分区上次停留的分类 key（<c>backgrounds</c> / <c>music</c> …）。
     /// 空 = 停在分类卡首页。
     /// </summary>
@@ -49,7 +71,10 @@ internal sealed class ProjectViewState
             VoiceChapterCode = VoiceChapterCode,
             LocalizationChapterCode = LocalizationChapterCode,
             LocalizationLanguage = LocalizationLanguage,
-            AssetCategoryKey = AssetCategoryKey
+            AssetCategoryKey = AssetCategoryKey,
+            StoryInDetail = StoryInDetail,
+            VoiceInDetail = VoiceInDetail,
+            LocalizationInDetail = LocalizationInDetail
         };
     }
 
@@ -65,6 +90,9 @@ internal sealed class ProjectViewState
                string.Equals(VoiceChapterCode, other.VoiceChapterCode, StringComparison.Ordinal) &&
                string.Equals(LocalizationChapterCode, other.LocalizationChapterCode, StringComparison.Ordinal) &&
                string.Equals(LocalizationLanguage, other.LocalizationLanguage, StringComparison.Ordinal) &&
-               string.Equals(AssetCategoryKey, other.AssetCategoryKey, StringComparison.Ordinal);
+               string.Equals(AssetCategoryKey, other.AssetCategoryKey, StringComparison.Ordinal) &&
+               StoryInDetail == other.StoryInDetail &&
+               VoiceInDetail == other.VoiceInDetail &&
+               LocalizationInDetail == other.LocalizationInDetail;
     }
 }
