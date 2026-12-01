@@ -7,6 +7,7 @@ using GalExcleTools.Services;
 using GalExcleTools.Views;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Windows.ApplicationModel.DataTransfer;
 
 namespace GalExcleTools.Controls;
@@ -41,8 +42,26 @@ public sealed partial class SourceBrowserView : UserControl
         ColorUtility.ParseColor("#5BC08A", Microsoft.UI.Colors.SeaGreen);
 
     private readonly Stack<string> _backStack = new();
+    private readonly HashSet<string> _selection = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, CardBadge> _badges = new(StringComparer.OrdinalIgnoreCase);
+    private bool _isMarqueeSelecting;
+    private bool _marqueeHandlersAttached;
     private string _sourceRoot = string.Empty;
     private string _relativePath = string.Empty;
+
+    /// <summary>选中态的角标文字（用户指定的字面）。</summary>
+    private const string SelectedBadgeText = "• 已选中";
+
+    /// <summary>删除动作卡的红。</summary>
+    private static readonly Windows.UI.Color DeleteAccent =
+        ColorUtility.ParseColor("#E15C5C", Microsoft.UI.Colors.IndianRed);
+
+    /// <summary>一张卡的角标状态：默认文字 + 默认颜色 + 文件夹那个可被顶掉的图标。</summary>
+    private sealed record CardBadge(
+        TextBlock Block,
+        string NormalText,
+        Windows.UI.Color NormalColor,
+        FontIcon? Icon = null);
 
     public SourceBrowserView()
     {
@@ -57,6 +76,8 @@ public sealed partial class SourceBrowserView : UserControl
         BrowserPathBar.SetFindDuplicateVisible(false);
 
         WireDrop();
+        EnsureMarqueeHandlers();
+        RegisterEscapeAccelerator();
     }
 
     // ---------------- 拖入导入 ----------------
@@ -276,12 +297,19 @@ public sealed partial class SourceBrowserView : UserControl
         BrowserPathBar.SetBackEnabled(!string.IsNullOrEmpty(_relativePath));
 
         var cards = new List<object>();
+        _badges.Clear();
 
-        // 「新建文件夹」排最前（用户：「这个新建文件夹要放在第一位。和电脑默认的也一样」）。
-        // 自动归档是只读区，不给入口（设计 §9.7）。
-        if (!IsInsideArchive(_relativePath))
+        // 重铺 = 卡片对象全换新，旧角标引用没意义了。
+        // 选中**不清空**（重铺可能只是"选中变了要重排动作卡"），
+        // 但要把已经不存在的路径剔掉（刚才删了 / 改名了）。
+        _selection.RemoveWhere(path => !File.Exists(path) && !Directory.Exists(path));
+
+        var readOnly = IsInsideArchive(_relativePath);
+
+        // 用户 2026-12-01：「可选动作就作为扁框出现在前面，此时隐藏新建文件夹」。
+        if (!readOnly)
         {
-            cards.Add(CreateNewFolderCard());
+            cards.Add(_selection.Count > 0 ? CreateSelectionActionCard() : CreateNewFolderCard());
         }
 
         try
@@ -313,6 +341,7 @@ public sealed partial class SourceBrowserView : UserControl
 
         // 换目录不保留滚动位置（上一个目录滚到一半，进新目录会落在半空）。
         BrowserHost.SetCards(cards, preserveScroll: false);
+        ApplySelectionVisual();
     }
 
     private Button CreateFolderCard(string name)
@@ -328,7 +357,27 @@ public sealed partial class SourceBrowserView : UserControl
             SourceCardFactory.GetFormatColor(string.Empty));
 
         var card = visuals.Card;
-        card.Click += (_, _) => EnterFolder(name);
+        card.Tag = directoryPath;
+
+        // 固定层和只读区不参与多选：骨架不该被批量删除。
+        if (!locked && !inArchive)
+        {
+            _badges[directoryPath] = new CardBadge(
+                visuals.Badge,
+                visuals.BadgeText,
+                visuals.AccentColor,
+                visuals.FolderIcon);
+        }
+
+        card.Click += (_, _) =>
+        {
+            if (TryHandleSelectionClick(directoryPath))
+            {
+                return;
+            }
+
+            EnterFolder(name);
+        };
 
         // 三种权限，从紧到松（和主窗口同一套口径）：
         //   · 自动归档里 → 只读（设计 §9.7）
@@ -372,7 +421,16 @@ public sealed partial class SourceBrowserView : UserControl
     {
         var visuals = SourceCardFactory.CreateFileContent(path);
         var card = visuals.Card;
-        card.Click += (_, _) => OpenFile(path);
+        _badges[path] = new CardBadge(visuals.Badge, visuals.BadgeText, visuals.AccentColor);
+        card.Click += (_, _) =>
+        {
+            if (TryHandleSelectionClick(path))
+            {
+                return;
+            }
+
+            OpenFile(path);
+        };
         card.ContextFlyout = GridViewItemFactory.CreateMenu(
             GridViewItemFactory.CreateMenuItem("打开", (_, _) => OpenFile(path)),
             GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => Process.Start(
@@ -597,6 +655,270 @@ public sealed partial class SourceBrowserView : UserControl
         var parts = relativePath.Split('/');
         return parts[0] == ArchiveFolderName;
     }
+
+    // ---------------- 多选（用户 2026-12-01 定的交互） ----------------
+    //
+    // 口径：
+    //   · **单击不改**：没选中时单击还是进目录 / 打开文件；
+    //   · 多选**只能从空白处拖框**开始；
+    //   · 选中 ≥1 之后，单击卡片就是切换这一张（不再需要 Ctrl / Shift）；
+    //   · 点空白**不取消**（误触代价太大），只有 Esc 取消；
+    //   · 选中态只改右上角角标，不动卡片结构。
+
+    private void EnsureMarqueeHandlers()
+    {
+        if (_marqueeHandlersAttached || BrowserHost.CardsHost is not { } cardsHost)
+        {
+            return;
+        }
+
+        // Button 内部会处理 PointerPressed，冒到 GridView 时已经是 handled 状态，
+        // 不加 handledEventsToo 就收不到。
+        cardsHost.AddHandler(
+            UIElement.PointerPressedEvent,
+            new PointerEventHandler(CardsHost_PointerPressed),
+            handledEventsToo: true);
+        cardsHost.PointerMoved += CardsHost_PointerMoved;
+        cardsHost.PointerReleased += CardsHost_PointerReleased;
+        cardsHost.PointerCaptureLost += CardsHost_PointerCaptureLost;
+        _marqueeHandlersAttached = true;
+    }
+
+    private void CardsHost_PointerPressed(object sender, PointerRoutedEventArgs e)
+    {
+        if (IsInsideArchive(_relativePath) || BrowserHost.CardsHost is not { } cardsHost)
+        {
+            return;
+        }
+
+        var point = e.GetCurrentPoint(cardsHost);
+        if (!point.Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        // 点在卡片上 = 点这张卡，不是拉框。
+        if (BrowserHost.IsPointOnCard(point.Position))
+        {
+            return;
+        }
+
+        _isMarqueeSelecting = true;
+        BrowserHost.BeginSelectionRect(point.Position);
+        cardsHost.CapturePointer(e.Pointer);
+    }
+
+    private void CardsHost_PointerMoved(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isMarqueeSelecting || BrowserHost.CardsHost is not { } cardsHost)
+        {
+            return;
+        }
+
+        BrowserHost.UpdateSelectionRect(e.GetCurrentPoint(cardsHost).Position);
+    }
+
+    private void CardsHost_PointerReleased(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isMarqueeSelecting || BrowserHost.CardsHost is not { } cardsHost)
+        {
+            return;
+        }
+
+        _isMarqueeSelecting = false;
+        cardsHost.ReleasePointerCapture(e.Pointer);
+
+        var hit = BrowserHost.EndSelectionRect();
+
+        // ⚠️ 点空白**不取消选中**（用户：「我点击空白处会导致多选取消，
+        // 这很容易误触，只有 esc 才能取消」）。
+        if (hit.Count == 0)
+        {
+            return;
+        }
+
+        // 框选一律**替换**：想加选就框完之后单击卡片。
+        _selection.Clear();
+
+        foreach (var item in hit)
+        {
+            if (item is not FrameworkElement { Tag: string path })
+            {
+                continue;
+            }
+
+            // 固定层和只读区不参与多选（骨架不该被批量删除）。
+            if (IsLockedPath(path) || IsInsideArchive(_relativePath))
+            {
+                continue;
+            }
+
+            _selection.Add(path);
+        }
+
+        Fill();
+    }
+
+    private void CardsHost_PointerCaptureLost(object sender, PointerRoutedEventArgs e)
+    {
+        if (!_isMarqueeSelecting)
+        {
+            return;
+        }
+
+        _isMarqueeSelecting = false;
+        BrowserHost.CancelSelectionRect();
+    }
+
+    /// <summary>
+    /// 点卡片时先问一句：这一下是"多选"还是"打开"？
+    /// 返回 true = 被多选吃掉了，调用方不要再打开。
+    /// </summary>
+    private bool TryHandleSelectionClick(string path)
+    {
+        if (_selection.Count == 0)
+        {
+            return false;
+        }
+
+        if (IsLockedPath(path))
+        {
+            return false;
+        }
+
+        if (!_selection.Remove(path))
+        {
+            _selection.Add(path);
+        }
+
+        // 动作卡上的数字要跟着变，只能重铺。
+        Fill();
+        return true;
+    }
+
+    /// <summary>选中态只改右上角角标（用户：「最好不要改变结构」）。</summary>
+    private void ApplySelectionVisual()
+    {
+        foreach (var (path, badge) in _badges)
+        {
+            var selected = _selection.Contains(path);
+
+            if (selected)
+            {
+                badge.Block.Text = SelectedBadgeText;
+                badge.Block.Visibility = Visibility.Visible;
+                if (badge.Icon is not null)
+                {
+                    badge.Icon.Visibility = Visibility.Collapsed;
+                }
+
+                continue;
+            }
+
+            badge.Block.Text = badge.NormalText;
+            badge.Block.Visibility = string.IsNullOrEmpty(badge.NormalText)
+                ? Visibility.Collapsed
+                : Visibility.Visible;
+            if (badge.Icon is not null)
+            {
+                badge.Icon.Visibility = Visibility.Visible;
+            }
+        }
+    }
+
+    /// <summary>Esc 取消多选；没有选中时不吃这一下（留给外层）。</summary>
+    private bool HandleEscape()
+    {
+        if (_selection.Count == 0)
+        {
+            return false;
+        }
+
+        _selection.Clear();
+        Fill();
+        return true;
+    }
+
+    private void RegisterEscapeAccelerator()
+    {
+        var escape = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Escape };
+        escape.Invoked += (_, args) => args.Handled = HandleEscape();
+        KeyboardAccelerators.Add(escape);
+    }
+
+    /// <summary>多选时的动作卡（排最前，顶掉「新建文件夹」）。</summary>
+    private Button CreateSelectionActionCard()
+    {
+        var visuals = SourceCardFactory.CreateFolderContent(
+            "删除",
+            $"删除选中的 {_selection.Count} 项",
+            DeleteAccent,
+            null,
+            DeleteAccent);
+
+        visuals.Badge.Visibility = Visibility.Collapsed;
+        if (visuals.FolderIcon is not null)
+        {
+            visuals.FolderIcon.Visibility = Visibility.Collapsed;
+        }
+
+        var card = visuals.Card;
+        card.Click += async (_, _) => await DeleteSelectedAsync();
+        return card;
+    }
+
+    private async Task DeleteSelectedAsync()
+    {
+        var targets = _selection.ToList();
+        if (targets.Count == 0)
+        {
+            return;
+        }
+
+        var confirmed = await ToolboxDialog.ConfirmAsync(
+            XamlRoot,
+            "删除选中项",
+            $"确定删除这 {targets.Count} 项吗？\n\n会移到回收站，需要的话还能捞回来。",
+            "删除",
+            "取消");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        foreach (var path in targets)
+        {
+            try
+            {
+                if (Directory.Exists(path))
+                {
+                    RecycleBinUtility.DeleteDirectory(path);
+                }
+                else if (File.Exists(path))
+                {
+                    RecycleBinUtility.DeleteFile(path);
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // 被占用/没权限：跳过这一项，其余照删。
+            }
+        }
+
+        _selection.Clear();
+        Fill();
+    }
+
+    /// <summary>绝对路径 → 相对源文件根的路径（`/` 分隔）。</summary>
+    private string GetRelativePath(string fullPath)
+    {
+        var relative = Path.GetRelativePath(_sourceRoot, fullPath)
+            .Replace(Path.DirectorySeparatorChar, '/');
+        return relative == "." ? string.Empty : relative;
+    }
+
+    /// <summary>这个绝对路径是不是固定层（根 / 大类 / 固定二层）。</summary>
+    private bool IsLockedPath(string fullPath) => IsLockedFolder(GetRelativePath(fullPath));
 
     /// <summary>面包屑：`源文件 / 音频 / 语音`。</summary>
     private string BuildBreadcrumb()
