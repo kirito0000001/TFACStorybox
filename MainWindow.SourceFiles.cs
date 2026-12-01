@@ -337,6 +337,10 @@ public sealed partial class MainWindow
             return;
         }
 
+        // 文件夹卡要递归量大小（见 BuildSourceFolderSummary），这里量一下耗时 ——
+        // 上万文件的目录一旦卡起来，日志里能直接看到是这一步。
+        var fillWatch = System.Diagnostics.Stopwatch.StartNew();
+
         EnsureSourceFileTaxonomyFolders();
 
         var currentPath = SourceFileCurrentPath;
@@ -459,6 +463,10 @@ public sealed partial class MainWindow
 
         // 卡片重建完了，把"仍被选中"的那些重新标成「• 已选中」。
         ApplySourceSelectionVisual();
+
+        AppendLog(
+            LogKind.Info,
+            $"[性能] 铺源文件目录：{cards.Count} 张卡，{fillWatch.ElapsedMilliseconds} ms（{BuildSourceBreadcrumb()}）");
     }
 
     /// <summary>
@@ -883,55 +891,46 @@ public sealed partial class MainWindow
     /// <summary>
     /// 文件夹卡的副标题：`4项 - 56 MB`（用户 2026-12-01 定的格式）。
     ///
-    /// 【文件夹不算项】只数**文件**。子文件夹是"再往里走的一层"，不是内容 ——
-    /// 数进去会让"设定（4 个空分类）"看起来像有 4 样东西，反而误导。
+    /// 【项数只看这一层】`Directory.EnumerateFiles` 默认 TopDirectoryOnly ——
+    /// 数进去会把父层的数字撑大，而用户关心的是"这一格里有几样东西"。
     ///
-    /// 【只看这一层】`Directory.EnumerateFiles` 默认就是 TopDirectoryOnly，
-    /// 不往子目录里钻 —— 父层的数字不该被几层以下的文件撑大。
+    /// 【大小要**递归**】用户 2026-12-01：「空只有在没有文件且底下的大小真的为 0
+    /// 的时候才显示，现在全部显示空，点进去才能看到大小」——
+    /// 一个分类下面全是子文件夹时，当前层文件数是 0，但它**明明有东西**。
+    /// 只看当前层会把它显示成"空"，误导得很严重。
     ///
-    /// 【为什么要带上大小】用户原话：「我刚开始找东西，这些几项几项根本不能拿来参考」——
-    /// 只有项数看不出轻重（4 个 2 KB 的配置和 4 个 200 MB 的 PSD 完全两回事）。
-    ///
-    /// 【上限 99】用户 2026-12-01：「最多99+」。超过就标 `99+项`，
-    /// 大小也只按前 99 个算 —— 每个文件要读一次 FileInfo.Length，
-    /// 上万个文件时这一步会明显变慢，而那种目录本来也不该靠卡片上的数字判断。
+    /// 【显示规则】
+    /// · 当前层没文件、递归也没大小 → `空`（真的空）
+    /// · 当前层没文件、但子目录里有东西 → 只显示大小（`56 MB`），不带项数 ——
+    ///   "0项 - 56 MB"读起来很怪
+    /// · 当前层有文件 → `4项 - 56 MB`，项数封顶 `99+项`
     /// </summary>
     private static string BuildSourceFolderSummary(string directoryPath)
     {
         try
         {
-            // 多取一个用来判断"是不是超过上限"。
-            var scanned = Directory.EnumerateFiles(directoryPath)
+            // ---- 项数：只看这一层，多取一个用来判断是否超上限 ----
+            var topFiles = Directory.EnumerateFiles(directoryPath)
                 .Take(MaxSourceFolderSummaryFiles + 1)
                 .ToList();
-            if (scanned.Count == 0)
-            {
-                return "空";
-            }
-
-            var exceeded = scanned.Count > MaxSourceFolderSummaryFiles;
+            var exceeded = topFiles.Count > MaxSourceFolderSummaryFiles;
             if (exceeded)
             {
-                // 超了就把多取的那个丢掉，大小只按前 99 个算。
-                scanned.RemoveAt(scanned.Count - 1);
+                topFiles.RemoveAt(topFiles.Count - 1);
             }
 
-            long totalBytes = 0;
-            foreach (var file in scanned)
+            // ---- 大小：递归（含子目录）----
+            var totalBytes = MeasureSourceFolderBytes(directoryPath);
+
+            if (topFiles.Count == 0)
             {
-                try
-                {
-                    totalBytes += new FileInfo(file).Length;
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    // 单个文件读不到大小：跳过它，不影响其余的统计。
-                }
+                // 这一层没文件：真的空才叫"空"，否则报大小。
+                return totalBytes == 0 ? "空" : FileSystemUtility.FormatFileSize(totalBytes);
             }
 
             var countText = exceeded
                 ? $"{MaxSourceFolderSummaryFiles}+项"
-                : $"{scanned.Count}项";
+                : $"{topFiles.Count}项";
 
             return $"{countText} - {FileSystemUtility.FormatFileSize(totalBytes)}";
         }
@@ -942,8 +941,53 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>
+    /// 递归量一个目录的总字节数。
+    ///
+    /// 【为什么要递归】见 <see cref="BuildSourceFolderSummary"/>：分类下面是子文件夹时，
+    /// 只看当前层永远是 0。
+    ///
+    /// 【为什么要封顶】每个文件要读一次 <c>FileInfo.Length</c>（一次文件系统调用）。
+    /// 用户以后会有上万文件的虚幻备份，那种目录递归到底会明显卡。
+    /// 到上限就停 —— 显示的大小是"至少这么多"，比卡住强。
+    /// </summary>
+    private static long MeasureSourceFolderBytes(string directoryPath)
+    {
+        long total = 0;
+        var visited = 0;
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(directoryPath, "*", SearchOption.AllDirectories))
+            {
+                if (visited++ >= MaxSourceFolderSummaryScanFiles)
+                {
+                    break;
+                }
+
+                try
+                {
+                    total += new FileInfo(file).Length;
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    // 单个文件读不到大小：跳过，不影响其余统计。
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // 枚举到一半没权限：已量的照用。
+        }
+
+        return total;
+    }
+
     /// <summary>文件夹卡副标题最多统计多少个文件（超过标 `99+项`）。</summary>
     private const int MaxSourceFolderSummaryFiles = 99;
+
+    /// <summary>递归量大小时最多扫多少个文件（防止上万文件的备份目录卡住）。</summary>
+    private const int MaxSourceFolderSummaryScanFiles = 5000;
 
     /// <summary>
     /// 一张源文件卡：**通用扁卡** + 右上角一行「• 格式」，格式用专属颜色。
