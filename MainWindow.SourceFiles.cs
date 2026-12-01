@@ -594,7 +594,12 @@ public sealed partial class MainWindow
         var card = CardShell.CreateFlatCard(null, content);
         card.HorizontalContentAlignment = HorizontalAlignment.Center;
         card.VerticalContentAlignment = VerticalAlignment.Center;
-        card.Click += async (_, _) => await CreateSourceFolderAsync();
+        // 建完会重铺（把这张卡自己删掉），先让出这一拍再干活。
+        card.Click += async (_, _) =>
+        {
+            await Task.Yield();
+            await CreateSourceFolderAsync();
+        };
         ToolTipService.SetToolTip(card, "在当前目录新建一个文件夹");
         return card;
     }
@@ -1528,7 +1533,13 @@ public sealed partial class MainWindow
         var card = CardShell.CreateFlatCard("__move_here__", content);
         card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
         card.VerticalContentAlignment = VerticalAlignment.Stretch;
-        card.Click += (_, _) => MoveSourceEntryInto(SourceFileCurrentPath);
+        // 和动作卡同一个道理：搬完会重铺，把这张卡自己删掉。
+        // 先让出这一拍，别在自己的 Click 栈上销毁自己。
+        card.Click += async (_, _) =>
+        {
+            await Task.Yield();
+            MoveSourceEntryInto(SourceFileCurrentPath);
+        };
 
         ToolTipService.SetToolTip(card, $"把「{moveTarget}」移进当前这个目录");
         return card;
@@ -1617,7 +1628,21 @@ public sealed partial class MainWindow
         card.VerticalContentAlignment = VerticalAlignment.Stretch;
         card.Click += async (_, _) =>
         {
+            AppendLog(LogKind.User, $"[多选] 点了动作卡「{title}」（当前选中 {_sourceSelection.Count} 项）");
             PlayPositiveSound();
+
+            // ⚠️ 必须先让出这一拍，再执行动作。
+            //
+            // 动作会重铺卡片（删除后重铺、移动时进移动模式也要重铺），
+            // 而重铺会把**这张正在被点击的卡**从可视化树里删掉。
+            // 在自己的 Click 处理器栈上把自己删掉，后面的代码（比如
+            // BeginSourceMove 里那个常驻提示）就跑不到了 ——
+            // 2026-12-01 用户报「批量移动常驻 tips 没有」就是这个。
+            //
+            // 单个移动走的是右键菜单（独立 Popup），菜单项不会因为重铺消失，
+            // 所以那边一直是好的 —— 这也是"单个有、批量没有"的原因。
+            await Task.Yield();
+
             await action();
         };
 
@@ -1733,10 +1758,11 @@ public sealed partial class MainWindow
 
         AppendLog(LogKind.Info, $"[框选] 松开，命中 {hit.Count} 张卡");
 
-        // 只是点了一下空白（没拖动）→ 清空选中，回到普通状态。
+        // ⚠️ 点空白**不取消选中**（用户 2026-12-01：「我点击空白处会导致多选取消，
+        // 这很容易误触，只有 esc 才能取消」）。
+        // 取消选中只走 Esc —— 框选完想换个目标时，点一下空白就把之前的努力清掉太糟。
         if (hit.Count == 0)
         {
-            ClearSourceSelection();
             return;
         }
 
@@ -1775,11 +1801,13 @@ public sealed partial class MainWindow
         }
 
         _sourceSelectionAnchor = lastPath ?? _sourceSelectionAnchor;
-
-
         AppendLog(LogKind.User, $"[多选] 已选中 {_sourceSelection.Count} 项");
         // 动作卡要出现在最前面、新建文件夹要让位 —— 重铺（选中会保留）。
         RefreshAfterSelectionChange();
+
+        // 把焦点收到页面上，Esc 才收得到（KeyDown 要从焦点元素冒泡上来）。
+        // 框选完焦点可能还停在 GridView 内部，不主动收一下的话 Esc 有时按不动。
+        AssetLibraryDetailPage.Focus(FocusState.Programmatic);
     }
 
     private void SourceCardsHost_PointerCaptureLost(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
@@ -2042,6 +2070,10 @@ public sealed partial class MainWindow
     /// <summary>多选「移动」：把选中的项一起放进移动模式。</summary>
     private Task MoveSelectedSourceEntriesAsync()
     {
+        AppendLog(
+            LogKind.Info,
+            $"[移动] 批量移动入口：项目={(_currentProject is not null)}，选中 {_sourceSelection.Count} 项");
+
         if (_currentProject is null || _sourceSelection.Count == 0)
         {
             return Task.CompletedTask;
@@ -2053,6 +2085,7 @@ public sealed partial class MainWindow
             .ToList();
         if (paths.Count == 0)
         {
+            AppendLog(LogKind.Info, "[移动] 批量移动被拦：选中的全是固定层");
             ShowLockedFolderTip("移动");
             return Task.CompletedTask;
         }
@@ -2064,6 +2097,9 @@ public sealed partial class MainWindow
 
         if (CollectSourceFolderChoices(paths[0], hasDirectory).Count == 0)
         {
+            AppendLog(
+                LogKind.Info,
+                $"[移动] 批量移动被拦：没有可放的自建目录（hasDirectory={hasDirectory}，选中 {paths.Count} 项）");
             ShowFloatingTip(
                 InfoBarSeverity.Warning,
                 "还没有能放的地方",
