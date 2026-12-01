@@ -1226,6 +1226,12 @@ public sealed partial class MainWindow
     /// 【为什么是按钮而不是让整张卡变成投放目标】卡片本身的点击已经占着"进去"这个动作，
     /// 再叠一层"点哪里算投放"会互相打架（用户点卡片想进去，结果把东西搬了）。
     /// 独立按钮最不容易误触。
+    ///
+    /// 【为什么不需要拦冒泡】<c>Button.Click</c> **不是路由事件**
+    /// （`RoutedEventArgs` 连 Handled 都没有），而且 Button 内部已经处理掉了
+    /// PointerPressed —— 官方文档明写 "The Button class includes logic that
+    /// deliberately handles the general input event PointerPressed"。
+    /// 所以点内层按钮不会连带触发外层卡片的 Click。别再往这里加 e.Handled。
     /// </summary>
     private Button CreateMoveHereButton(string directoryPath)
     {
@@ -1243,13 +1249,7 @@ public sealed partial class MainWindow
             Foreground = new SolidColorBrush(Microsoft.UI.Colors.White)
         };
 
-        button.Click += (_, e) =>
-        {
-            // ⚠️ 必须 Handled：不然点击会继续冒泡到卡片，变成"搬完之后又进了这个目录"
-            //（搬完时目标目录里已经多了一样东西，看起来像自己跑进去的）。
-            e.Handled = true;
-            MoveSourceEntryInto(directoryPath);
-        };
+        button.Click += (_, _) => MoveSourceEntryInto(directoryPath);
 
         ToolTipService.SetToolTip(button, $"把「{_sourceMoveSession?.Name}」移进这个文件夹");
         return button;

@@ -186,9 +186,11 @@ if ($sourcePage -notmatch 'BeginSourceMove') {
 if ($sourcePage -notmatch 'CreateMoveHereButton') {
     Add-Issue '缺少「移动到此处」按钮（用户要的是复用现有结构的卡片，不是弹窗）。'
 }
-# 按钮点击必须 Handled，否则会冒泡到卡片 → 搬完又进了那个目录。
-if ($sourcePage -notmatch 'e\.Handled\s*=\s*true;\s*\r?\n\s*MoveSourceEntryInto') {
-    Add-Issue '「移动到此处」的 Click 必须 e.Handled = true，否则会连带触发卡片的「进去」。'
+# ⚠️ 这里**不要**要求 e.Handled：Button.Click 不是路由事件（RoutedEventArgs 没有 Handled），
+# 而且 Button 内部已经吃掉了 PointerPressed，点内层按钮不会连带触发外层卡片的 Click。
+# 曾经写过这条断言，编译直接 CS1061。改成钉住"别又加回来"。
+if ($sourcePage -match 'CreateMoveHereButton[\s\S]{0,900}?e\.Handled') {
+    Add-Issue 'Button.Click 的 RoutedEventArgs 没有 Handled —— 别在这里加 e.Handled（会 CS1061）。'
 }
 # 目标过滤：只读区 + 自己和子目录。
 if ($sourcePage -notmatch 'CanDropIntoFolder') {
