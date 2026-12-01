@@ -33,6 +33,51 @@ public sealed partial class MainWindow
     /// <summary>当前是不是停在「源文件」分区。素材页/章节卡页进入时必须关掉。</summary>
     private bool _browsingSourceFiles;
 
+    // ---------------- 多选（2026-12-01） ----------------
+    //
+    // 【交互口径（用户 2026-12-01 定）】
+    //   · **单击不改**：还是"进目录 / 打开文件"，不加双击那一套；
+    //   · 多选**只能从空白处拖框**开始；
+    //   · 选中 ≥ 1 个之后，Ctrl / Shift 才开始生效（在卡片上点也能加选）；
+    //   · 有选中时，动作卡（删除 / 移动）排到最前面，「新建文件夹」让位。
+    //
+    // 【为什么选中态只改右上角角标】用户明确：「选中态只要让右上角的•格式
+    // 变成•已选中就行了，最好不要改变结构」。所以不加边框、不铺底色、
+    // 不套外层容器 —— 卡片结构一个字节都不动。
+
+    /// <summary>当前选中的条目（文件或目录的绝对路径）。</summary>
+    private readonly HashSet<string> _sourceSelection = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 每张卡右上角角标的引用：选中时把「• DOCX」换成「• 已选中」，
+    /// 取消时换回去。键是卡片的 Tag（绝对路径）。
+    ///
+    /// 每次重铺都会清空重建 —— 卡片对象是新的，旧引用没有意义。
+    /// </summary>
+    private readonly Dictionary<string, SourceCardBadge> _sourceCardBadges =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>一张卡的角标：控件 + 平时的文字/颜色（选中时要能换回去）。
+    /// 文件夹卡没有"格式"文字，所以平时 badge 是隐藏的、右上角显示文件夹图标；
+    /// 选中时图标让位、badge 显示「• 已选中」。<paramref name="Icon"/> 就是那个图标。</summary>
+    private sealed record SourceCardBadge(
+        TextBlock Block,
+        string NormalText,
+        Windows.UI.Color NormalColor,
+        FontIcon? Icon = null);
+
+    /// <summary>选中态的角标文字（用户指定的字面）。</summary>
+    private const string SourceSelectedBadgeText = "• 已选中";
+
+    /// <summary>是否正在从空白处拉框。</summary>
+    private bool _isMarqueeSelecting;
+
+    /// <summary>Shift 范围选的锚点（上一次点/框到的最后一张卡）。null = 还没锚点。</summary>
+    private string? _sourceSelectionAnchor;
+
+    /// <summary>框选事件只挂一次（重铺卡片不会重挂）。</summary>
+    private bool _sourceSelectionHandlersAttached;
+
     /// <summary>
     /// 关掉源文件分区（离开它时调）。
     ///
@@ -229,6 +274,8 @@ public sealed partial class MainWindow
         ShowAssetBrowserLayer();
         // 路径栏事件只挂一次；源文件页不走素材分类填充，所以这里自己挂。
         EnsureAssetBrowserHandlers();
+        // 框选的指针事件也只挂一次。
+        EnsureSourceSelectionHandlers();
         FillSourceFileFolder();
 
         // 路径栏按钮随当前目录变：根层置灰 ←、自动归档里收「导入」。
@@ -272,6 +319,13 @@ public sealed partial class MainWindow
 
         var cards = new List<object>();
 
+        // 重铺 = 卡片对象全换新，旧角标引用没有意义了。
+        _sourceCardBadges.Clear();
+        // 选中**不清空**：重铺可能只是"选中变了要重排动作卡"。
+        // 但要把已经不存在的路径剔掉（刚才可能删了/移走了）。
+        // 换目录时才由调用方显式清（见 EnterSourceFolder / LeaveSourceFolderOrPage）。
+        _sourceSelection.RemoveWhere(path => !File.Exists(path) && !Directory.Exists(path));
+
         // ---- 移动模式：第一张是「移动到此处」----
         // 用户 2026-12-01：「《移动到此处》会在第一个位置」。
         // 它代表**当前所在的这个目录** —— 拖了半天其实就是想放这儿的情况很常见，
@@ -290,14 +344,38 @@ public sealed partial class MainWindow
             }
         }
 
+        // ---- 多选：动作卡排最前，「新建文件夹」让位 ----
+        // 用户 2026-12-01：「可选动作就作为扁框出现在前面，此时隐藏新建文件夹，
+        // 把动作都放在前面。有删除/移动，目前就这两个」。
+        //
+        // ⚠️ 和移动模式互斥：正在搬东西时不该再叠一层多选动作。
+        var selectionActive = _sourceMoveSession is null && _sourceSelection.Count > 0;
+        if (selectionActive)
+        {
+            cards.Add(CreateSourceSelectionActionCard(
+                "删除",
+                $"删除选中的 {_sourceSelection.Count} 项",
+                "\uE74D", // Delete
+                SourceDeleteAccentColor,
+                DeleteSelectedSourceEntriesAsync));
+            cards.Add(CreateSourceSelectionActionCard(
+                "移动",
+                $"移动选中的 {_sourceSelection.Count} 项",
+                "\uE8B7", // 文件夹
+                SourceMoveAccentColor,
+                MoveSelectedSourceEntriesAsync));
+        }
+
         // ---- 「新建文件夹」----
         // 用户 2026-12-01：「这个新建文件夹要放在第一位。和电脑默认的也一样，
         // 文件夹都在前面」—— 资源管理器的做法是新建入口和文件夹归一类，摆在文件之前。
         // ⚠️ 移动模式下**也保留**它：用户明确说要（「此时会无法打开具体的素材，
         // 但是还可以新建文件夹」）—— 搬的时候想先建个目标目录是很常见的。
-        // 那时它排在「移动到此处」后面，仍然在文件夹之前。
+        // 多选时让位（用户：「此时隐藏新建文件夹」）。
         // 到深度上限就不出现（不是禁用，是根本不给建）。
-        if (SourceFileCurrentDepth < SourceFileMaxDepth && !IsInsideArchive(currentPath))
+        if (!selectionActive &&
+            SourceFileCurrentDepth < SourceFileMaxDepth &&
+            !IsInsideArchive(currentPath))
         {
             cards.Add(CreateSourceNewFolderCard());
         }
@@ -326,6 +404,9 @@ public sealed partial class MainWindow
         // 「这种空卡片去掉」）—— 空就是空着，一张占地方的说明卡反而像出错了。
 
         AssetBrowserHost.SetCards(cards, preserveScroll: false);
+
+        // 卡片重建完了，把"仍被选中"的那些重新标成「• 已选中」。
+        ApplySourceSelectionVisual();
     }
 
     /// <summary>
@@ -524,6 +605,8 @@ public sealed partial class MainWindow
             ? folderName
             : $"{_sourceRelativePath}/{folderName}";
 
+        // 换目录 = 换一批卡片，选中没有意义了（不重铺，下面马上 Fill）。
+        ClearSourceSelection(refresh: false);
         _sourceRelativePath = next;
         FillSourceFileFolder();
         // 前进一层：整片内容从右侧滑入。放在填充**之后** ——
@@ -563,6 +646,8 @@ public sealed partial class MainWindow
         }
 
         _sourceRelativePath = string.Empty;
+        // 换目录：选中作废（不重铺，下面马上 Fill）。
+        ClearSourceSelection(refresh: false);
         FillSourceFileFolder();
         // 后退：从左侧滑回来。和「↑ 上一级」同一个方向感
         //（前进从右、后退从左，全项目统一，见 MainWindow.AssetLibrary.Browser 的 PlayLayerSlide）。
@@ -604,7 +689,7 @@ public sealed partial class MainWindow
         };
         content.Children.Add(text);
 
-        content.Children.Add(new FontIcon
+        var folderIcon = new FontIcon
         {
             Glyph = "\uE8B7", // 文件夹
             FontSize = 14,
@@ -612,7 +697,26 @@ public sealed partial class MainWindow
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 6, 0, 0)
-        });
+        };
+        content.Children.Add(folderIcon);
+
+        // 选中角标：文件夹没有"格式"，所以平时藏着，选中时才顶掉图标显示「• 已选中」。
+        var folderBadge = new TextBlock
+        {
+            Text = string.Empty,
+            FontSize = 10,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 6, 0, 0),
+            Visibility = Visibility.Collapsed
+        };
+        content.Children.Add(folderBadge);
+        _sourceCardBadges[directoryPath] = new SourceCardBadge(
+            folderBadge,
+            string.Empty,
+            SourceMoveAccentColor,
+            folderIcon);
 
         var card = CardShell.CreateFlatCard(directoryPath, content);
         // 和文件卡同一个道理：内容要撑满，右上角那块才是卡片右上角。
@@ -621,7 +725,16 @@ public sealed partial class MainWindow
         // 移动模式下目录卡**照样能进**（用户 2026-12-01：「不让我返回上一级
         // 不就只能原地打转了吗」）—— 移动本来就要在目录树里走，
         // 锁住导航等于把人困在原地。禁用的只有文件卡（"无法打开具体的素材"）。
-        card.Click += (_, _) => EnterSourceFolder(name);
+        // 多选已开启时，Ctrl/Shift 点卡片是加选，不是进去（见 TryHandleSourceSelectionClick）。
+        card.Click += (_, _) =>
+        {
+            if (TryHandleSourceSelectionClick(directoryPath))
+            {
+                return;
+            }
+
+            EnterSourceFolder(name);
+        };
 
         // 自动归档里的目录同样只读：能进、能定位，不能改名/移动/删除/新建。
         // 三种权限，从紧到松：
@@ -712,6 +825,12 @@ public sealed partial class MainWindow
             Margin = new Thickness(0, 6, 0, 0)
         };
 
+        // 登记角标：选中时它会被换成「• 已选中」（用户 2026-12-01 指定的唯一视觉变化）。
+        _sourceCardBadges[path] = new SourceCardBadge(
+            badge,
+            badge.Text,
+            GetSourceFormatColor(extension));
+
         var content = new Grid
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -728,9 +847,18 @@ public sealed partial class MainWindow
         card.VerticalContentAlignment = VerticalAlignment.Stretch;
 
         // 移动模式下文件卡也不许打开（用户 2026-12-01：「此时会无法打开具体的素材」）。
+        // 多选已开启时，Ctrl/Shift 点卡片是加选，不是打开。
         if (_sourceMoveSession is null)
         {
-            card.Click += async (_, _) => await OpenSourceFileAsync(path);
+            card.Click += async (_, _) =>
+            {
+                if (TryHandleSourceSelectionClick(path))
+                {
+                    return;
+                }
+
+                await OpenSourceFileAsync(path);
+            };
         }
         else
         {
@@ -1104,11 +1232,19 @@ public sealed partial class MainWindow
     /// </summary>
     private SourceMoveSession? _sourceMoveSession;
 
-    /// <summary>一次移动操作的上下文。</summary>
-    /// <param name="EntryPath">要搬的东西（文件或目录的绝对路径）。</param>
-    /// <param name="Name">显示用的名字。</param>
-    /// <param name="IsDirectory">搬的是目录还是文件。</param>
-    private sealed record SourceMoveSession(string EntryPath, string Name, bool IsDirectory);
+    /// <summary>
+    /// 一次移动操作的上下文。
+    ///
+    /// 【为什么是一组路径】2026-12-01 加了多选之后，移动可以是"搬 5 个文件"。
+    /// 单条移动就是长度为 1 的列表 —— 不为两种情况各写一套。
+    /// </summary>
+    /// <param name="EntryPaths">要搬的东西（文件或目录的绝对路径）。</param>
+    /// <param name="DisplayName">提示里显示的名字（单个是文件名，多个是"3 项"）。</param>
+    /// <param name="HasDirectory">里面有没有目录（有才需要做"不能移进自己子目录"的判断）。</param>
+    private sealed record SourceMoveSession(
+        IReadOnlyList<string> EntryPaths,
+        string DisplayName,
+        bool HasDirectory);
 
     /// <summary>
     /// 进入移动模式：记下要搬的东西，重铺当前目录（每张文件夹卡会多出「移动到此处」）。
@@ -1126,7 +1262,7 @@ public sealed partial class MainWindow
         // 不自动消失 —— 拖着东西的人不该靠记忆判断现在是不是移动模式。
         _sourceMoveTipHandle = TipToast.ShowPersistent(
             TipToastSeverity.Info,
-            $"正在移动：{session.Name}",
+            $"正在移动：{session.DisplayName}",
             "点目标文件夹上的「移动到此处」；按 ← 或 Esc 取消。");
 
         // ⚠️ 必须把键盘焦点拿到页面本身，否则 Esc 收不到（2026-12-01 用户报
@@ -1193,19 +1329,34 @@ public sealed partial class MainWindow
             return false;
         }
 
-        if (!session.IsDirectory)
+        // 搬的是目录：任何一个要搬的目录都不能移进它自己的子树。
+        if (!session.HasDirectory)
         {
             return true;
         }
 
-        var source = Path.GetFullPath(session.EntryPath).TrimEnd(Path.DirectorySeparatorChar)
-            + Path.DirectorySeparatorChar;
         var target = Path.GetFullPath(directoryPath).TrimEnd(Path.DirectorySeparatorChar)
             + Path.DirectorySeparatorChar;
-        return !target.StartsWith(source, StringComparison.OrdinalIgnoreCase);
+
+        foreach (var entryPath in session.EntryPaths)
+        {
+            if (!Directory.Exists(entryPath))
+            {
+                continue;
+            }
+
+            var source = Path.GetFullPath(entryPath).TrimEnd(Path.DirectorySeparatorChar)
+                + Path.DirectorySeparatorChar;
+            if (target.StartsWith(source, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
-    /// <summary>执行搬到某个目录（移动模式里按「移动到此处」）。</summary>
+    /// <summary>执行搬到某个目录（移动模式里按「移动到此处」）。支持一次搬多个。</summary>
     private void MoveSourceEntryInto(string targetDirectory)
     {
         if (_sourceMoveSession is not { } session)
@@ -1213,50 +1364,88 @@ public sealed partial class MainWindow
             return;
         }
 
-        var name = session.Name;
+        if (!CanDropIntoFolder(targetDirectory))
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "不能移到这里",
+                session.HasDirectory ? "不能移进它自己或它的子目录。" : "这个位置不允许放东西。");
+            return;
+        }
+
+        var relativeTarget = Path.GetRelativePath(SourceFileRoot, targetDirectory)
+            .Replace(Path.DirectorySeparatorChar, '/');
+        var location = relativeTarget == "." ? "源文件" : $"源文件/{relativeTarget}";
+
+        var moved = 0;
+        var failures = new List<string>();
+
         try
         {
-            if (!CanDropIntoFolder(targetDirectory))
-            {
-                ShowFloatingTip(
-                    InfoBarSeverity.Warning,
-                    "不能移到这里",
-                    session.IsDirectory ? "不能移进它自己或它的子目录。" : "这个位置不允许放东西。");
-                return;
-            }
-
             Directory.CreateDirectory(targetDirectory);
-            var targetPath = Path.Combine(targetDirectory, name);
-            if (File.Exists(targetPath) || Directory.Exists(targetPath))
-            {
-                ShowFloatingTip(InfoBarSeverity.Warning, "目标里已有同名项", name);
-                return;
-            }
-
-            if (session.IsDirectory)
-            {
-                Directory.Move(session.EntryPath, targetPath);
-            }
-            else
-            {
-                File.Move(session.EntryPath, targetPath);
-            }
-
-            var relativeTarget = Path.GetRelativePath(SourceFileRoot, targetDirectory)
-                .Replace(Path.DirectorySeparatorChar, '/');
-            var location = relativeTarget == "." ? "源文件" : $"源文件/{relativeTarget}";
-
-            EndSourceMove();
-            ShowFloatingTip(
-                InfoBarSeverity.Success,
-                "已移动",
-                $"{name} → {location}",
-                logMessage: $"移动源文件：{name} → {location}。");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             ShowFloatingTip(InfoBarSeverity.Error, "移动失败", "详情已写入 Log。", error, "移动源文件失败");
             EndSourceMove();
+            return;
+        }
+
+        foreach (var entryPath in session.EntryPaths)
+        {
+            var name = Path.GetFileName(entryPath.TrimEnd(Path.DirectorySeparatorChar));
+            var targetPath = Path.Combine(targetDirectory, name);
+
+            if (File.Exists(targetPath) || Directory.Exists(targetPath))
+            {
+                failures.Add($"{name}（目标里已有同名项）");
+                continue;
+            }
+
+            try
+            {
+                if (Directory.Exists(entryPath))
+                {
+                    Directory.Move(entryPath, targetPath);
+                }
+                else if (File.Exists(entryPath))
+                {
+                    File.Move(entryPath, targetPath);
+                }
+                else
+                {
+                    failures.Add($"{name}（已经不在了）");
+                    continue;
+                }
+
+                moved++;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                failures.Add($"{name}（{error.Message}）");
+            }
+        }
+
+        EndSourceMove();
+
+        if (moved > 0)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Success,
+                "已移动",
+                moved == 1
+                    ? $"{session.DisplayName} → {location}"
+                    : $"{moved} 项 → {location}",
+                logMessage: $"移动源文件：{moved} 项 → {location}。");
+        }
+
+        if (failures.Count > 0)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                failures.Count == session.EntryPaths.Count ? "一项都没搬成" : $"{failures.Count} 项没搬成",
+                string.Join("；", failures.Take(3)));
+            AppendLog(LogKind.Warning, $"移动源文件：{failures.Count} 项失败 —— {string.Join("；", failures)}");
         }
     }
 
@@ -1370,6 +1559,383 @@ public sealed partial class MainWindow
         return card;
     }
 
+    /// <summary>
+    /// 多选动作卡（删除 / 移动）：和「新建文件夹」卡同一个形状的扁卡。
+    ///
+    /// 【为什么复用扁卡而不是做工具条】用户 2026-12-01：「可选动作就作为扁框
+    /// 出现在前面，此时隐藏新建文件夹，把动作都放在前面」——
+    /// 就是把动作当成卡片塞进网格最前面，不新造一条工具条。
+    /// </summary>
+    private Button CreateSourceSelectionActionCard(
+        string title,
+        string subtitle,
+        string glyph,
+        Windows.UI.Color accent,
+        Func<Task> action)
+    {
+        var content = new Grid
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+
+        content.Children.Add(new StackPanel
+        {
+            Spacing = 2,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 48, 0),
+            Children =
+            {
+                CardShell.CreateTitle(title, accent, 14),
+                CardShell.CreateSubtitle(subtitle)
+            }
+        });
+
+        content.Children.Add(new FontIcon
+        {
+            Glyph = glyph,
+            FontSize = 14,
+            Opacity = 0.75,
+            Foreground = new SolidColorBrush(accent),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 6, 0, 0)
+        });
+
+        var card = CardShell.CreateFlatCard($"__source_action_{title}__", content);
+        card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+        card.VerticalContentAlignment = VerticalAlignment.Stretch;
+        card.Click += async (_, _) =>
+        {
+            PlayPositiveSound();
+            await action();
+        };
+
+        ToolTipService.SetToolTip(card, subtitle);
+        return card;
+    }
+
+    /// <summary>删除动作的强调色（红，和「进游戏」的蓝、「移动」的青色区分开）。</summary>
+    private static Windows.UI.Color SourceDeleteAccentColor =>
+        ColorUtility.ParseColor("#D98C8C", Microsoft.UI.Colors.IndianRed);
+
+    // ---------------- 框选（用户 2026-12-01：从空白处拖框开始多选） ----------------
+
+    /// <summary>
+    /// 挂框选所需的指针事件。只挂一次。
+    ///
+    /// ⚠️ 必须 `handledEventsToo: true`：卡片是 Button，Button 内部会主动处理
+    /// PointerPressed（这正是它能产生 Click 的原因），不这样收不到。
+    /// </summary>
+    private void EnsureSourceSelectionHandlers()
+    {
+        if (_sourceSelectionHandlersAttached || AssetBrowserHost?.CardsHost is not { } cardsHost)
+        {
+            return;
+        }
+
+        cardsHost.AddHandler(
+            UIElement.PointerPressedEvent,
+            new Microsoft.UI.Xaml.Input.PointerEventHandler(SourceCardsHost_PointerPressed),
+            handledEventsToo: true);
+        cardsHost.AddHandler(
+            UIElement.PointerMovedEvent,
+            new Microsoft.UI.Xaml.Input.PointerEventHandler(SourceCardsHost_PointerMoved),
+            handledEventsToo: true);
+        cardsHost.AddHandler(
+            UIElement.PointerReleasedEvent,
+            new Microsoft.UI.Xaml.Input.PointerEventHandler(SourceCardsHost_PointerReleased),
+            handledEventsToo: true);
+        cardsHost.AddHandler(
+            UIElement.PointerCaptureLostEvent,
+            new Microsoft.UI.Xaml.Input.PointerEventHandler(SourceCardsHost_PointerCaptureLost),
+            handledEventsToo: true);
+
+        _sourceSelectionHandlersAttached = true;
+    }
+
+    private void SourceCardsHost_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        // 移动模式不框选：那时手里的东西已经定了，再选一层只会混乱。
+        if (!_browsingSourceFiles || _sourceMoveSession is not null)
+        {
+            return;
+        }
+
+        if (AssetBrowserHost?.CardsHost is not { } cardsHost)
+        {
+            return;
+        }
+
+        var point = e.GetCurrentPoint(cardsHost).Position;
+
+        // 记下这一刻的修饰键：框选和随后的卡片点击都读它
+        //（点完再查键盘状态的话，Ctrl 可能已经松了）。
+        _lastPointerModifiers = ToSelectionModifiers(e.KeyModifiers);
+
+        // 点在卡片上 = 点这张卡，不是拉框。
+        if (cardsHost.IsPointOnCard(point))
+        {
+            return;
+        }
+
+        _isMarqueeSelecting = true;
+        cardsHost.BeginSelectionRect(point);
+        cardsHost.CapturePointer(e.Pointer);
+    }
+
+    private void SourceCardsHost_PointerMoved(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (!_isMarqueeSelecting || AssetBrowserHost?.CardsHost is not { } cardsHost)
+        {
+            return;
+        }
+
+        cardsHost.UpdateSelectionRect(e.GetCurrentPoint(cardsHost).Position);
+    }
+
+    private void SourceCardsHost_PointerReleased(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (!_isMarqueeSelecting || AssetBrowserHost?.CardsHost is not { } cardsHost)
+        {
+            return;
+        }
+
+        _isMarqueeSelecting = false;
+        cardsHost.ReleasePointerCapture(e.Pointer);
+
+        var hit = cardsHost.EndSelectionRect();
+
+        // 只是点了一下空白（没拖动）→ 清空选中，回到普通状态。
+        if (hit.Count == 0)
+        {
+            ClearSourceSelection();
+            return;
+        }
+
+        // Ctrl / Shift 时**追加**，否则替换（和资源管理器一致）。
+        var modifiers = _lastPointerModifiers;
+        if (modifiers == SelectionModifiers.None)
+        {
+            _sourceSelection.Clear();
+        }
+
+        string? lastPath = null;
+        foreach (var item in hit)
+        {
+            if (item is not FrameworkElement { Tag: string path })
+            {
+                continue;
+            }
+
+            // 固定的第一/二层不参与多选：它们是骨架，不该被批量删除/移动
+            // （用户 2026-12-01：「1层和2层也不能放置」是同一个道理）。
+            if (IsLockedSourceFolder(path) || IsInsideArchive(path))
+            {
+                continue;
+            }
+
+            _sourceSelection.Add(path);
+            lastPath = path;
+        }
+
+        // 全被过滤掉了（框到一堆固定层）→ 选中清空，动作卡也要跟着收掉。
+        // ⚠️ 必须重铺：不重铺的话，之前那批选中留下的动作卡还挂在最前面。
+        if (_sourceSelection.Count == 0)
+        {
+            RefreshAfterSelectionChange();
+            return;
+        }
+
+        _sourceSelectionAnchor = lastPath ?? _sourceSelectionAnchor;
+        // 动作卡要出现在最前面、新建文件夹要让位 —— 重铺（选中会保留）。
+        RefreshAfterSelectionChange();
+    }
+
+    private void SourceCardsHost_PointerCaptureLost(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        if (!_isMarqueeSelecting)
+        {
+            return;
+        }
+
+        _isMarqueeSelecting = false;
+        AssetBrowserHost?.CardsHost.CancelSelectionRect();
+    }
+
+    /// <summary>当前按住的修饰键。</summary>
+    [Flags]
+    private enum SelectionModifiers
+    {
+        None = 0,
+        Ctrl = 1,
+        Shift = 2
+    }
+
+    /// <summary>
+    /// 最近一次指针按下时按着的修饰键。
+    ///
+    /// 【为什么用指针事件带的 KeyModifiers，不查键盘状态】
+    /// PointerRoutedEventArgs.KeyModifiers 是事件自带的快照，不依赖
+    /// InputKeyboardSource 之类的额外 API；而且按下那一刻的状态正是我们要的
+    ///（松开手指之后再去查，Ctrl 可能已经被放掉了）。
+    /// </summary>
+    private SelectionModifiers _lastPointerModifiers;
+
+    private static SelectionModifiers ToSelectionModifiers(Windows.System.VirtualKeyModifiers modifiers)
+    {
+        var result = SelectionModifiers.None;
+
+        if (modifiers.HasFlag(Windows.System.VirtualKeyModifiers.Control))
+        {
+            result |= SelectionModifiers.Ctrl;
+        }
+
+        if (modifiers.HasFlag(Windows.System.VirtualKeyModifiers.Shift))
+        {
+            result |= SelectionModifiers.Shift;
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// 点卡片时先问一句：这一下是"多选操作"还是"原来的打开/进入"？
+    ///
+    /// 【口径（用户 2026-12-01）】「单击不改」—— 没有选中时，单击永远是打开/进入；
+    /// 只有**已经选中 ≥ 1 个**之后，Ctrl / Shift 才开始生效。
+    /// 返回 true = 这一下被多选吃掉了，调用方不要再执行打开。
+    /// </summary>
+    private bool TryHandleSourceSelectionClick(string path)
+    {
+        if (_sourceMoveSession is not null || _sourceSelection.Count == 0)
+        {
+            return false;
+        }
+
+        var modifiers = _lastPointerModifiers;
+        if (modifiers == SelectionModifiers.None)
+        {
+            return false;
+        }
+
+        if (modifiers.HasFlag(SelectionModifiers.Ctrl))
+        {
+            ToggleSourceSelection(path);
+            _sourceSelectionAnchor = path;
+            RefreshAfterSelectionChange();
+            return true;
+        }
+
+        // Shift：从锚点到当前卡的范围选。
+        SelectSourceRange(path);
+        RefreshAfterSelectionChange();
+        return true;
+    }
+
+    /// <summary>Shift 范围选：按网格里卡片的顺序，从锚点选到 <paramref name="path"/>。</summary>
+    private void SelectSourceRange(string path)
+    {
+        var order = AssetBrowserHost?.CardsHost.Items
+            .OfType<FrameworkElement>()
+            .Select(item => item.Tag as string)
+            .Where(tag => !string.IsNullOrEmpty(tag))
+            .ToList() ?? [];
+
+        var anchorIndex = _sourceSelectionAnchor is null ? -1 : order.IndexOf(_sourceSelectionAnchor);
+        var targetIndex = order.IndexOf(path);
+        if (targetIndex < 0)
+        {
+            return;
+        }
+
+        if (anchorIndex < 0)
+        {
+            // 没有锚点：这一下就当锚点。
+            _sourceSelection.Add(path);
+            _sourceSelectionAnchor = path;
+            return;
+        }
+
+        var from = Math.Min(anchorIndex, targetIndex);
+        var to = Math.Max(anchorIndex, targetIndex);
+        for (var index = from; index <= to; index++)
+        {
+            if (order[index] is { } item)
+            {
+                _sourceSelection.Add(item);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 选中集合变化后刷新卡片列表（动作卡进出、新建文件夹让位）。
+    ///
+    /// 直接重铺就行：<see cref="FillSourceFileFolder"/> 现在**不清空**选中
+    ///（只剔掉已经不存在于磁盘的），铺完会自己把选中态刷回角标上。
+    /// </summary>
+    private void RefreshAfterSelectionChange() => FillSourceFileFolder();
+
+    /// <summary>
+    /// 把选中态刷到角标上：选中 → 「• 已选中」（强调色），否则换回原来的文字和颜色。
+    ///
+    /// 【为什么只动角标】用户 2026-12-01：「选中态只要让右上角的•格式变成•已选中
+    /// 就行了，最好不要改变结构」。不加边框、不铺底色、不套容器。
+    /// </summary>
+    private void ApplySourceSelectionVisual()
+    {
+        foreach (var (path, badge) in _sourceCardBadges)
+        {
+            var selected = _sourceSelection.Contains(path);
+
+            // 有原文字（文件卡的「• DOCX」）→ 换文字；没原文字（文件夹卡）→ 切可见性。
+            var hasNormalText = badge.NormalText.Length > 0;
+            badge.Block.Text = selected ? SourceSelectedBadgeText : badge.NormalText;
+            badge.Block.Visibility = selected || hasNormalText
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            badge.Block.Foreground = new SolidColorBrush(
+                selected ? SourceMoveAccentColor : badge.NormalColor);
+
+            // 文件夹图标在选中时让位给「• 已选中」。
+            if (badge.Icon is not null)
+            {
+                badge.Icon.Visibility = selected ? Visibility.Collapsed : Visibility.Visible;
+            }
+        }
+    }
+
+    /// <summary>把一条路径加入/移出选中集合，并立刻刷新视觉。</summary>
+    private void ToggleSourceSelection(string path)
+    {
+        if (!_sourceSelection.Remove(path))
+        {
+            _sourceSelection.Add(path);
+        }
+
+        ApplySourceSelectionVisual();
+    }
+
+    /// <summary>清空选中（点空白、按 Esc、换目录、执行完动作）。</summary>
+    private void ClearSourceSelection(bool refresh = true)
+    {
+        if (_sourceSelection.Count == 0)
+        {
+            return;
+        }
+
+        _sourceSelection.Clear();
+        if (refresh)
+        {
+            // 动作卡要收掉、新建文件夹要回来 —— 所以得重铺。
+            FillSourceFileFolder();
+        }
+        else
+        {
+            ApplySourceSelectionVisual();
+        }
+    }
+
     /// <summary>移动模式的强调色（和「进游戏」的蓝区分开，避免语义混淆）。</summary>
     private static Windows.UI.Color SourceMoveAccentColor =>
         ColorUtility.ParseColor("#4FB3D9", Microsoft.UI.Colors.SteelBlue);
@@ -1390,6 +1956,14 @@ public sealed partial class MainWindow
         if (_sourceMoveSession is not null)
         {
             EndSourceMove();
+            e.Handled = true;
+            return;
+        }
+
+        // Esc 也清多选（和资源管理器一致：先退模式，再退选择）。
+        if (_sourceSelection.Count > 0)
+        {
+            ClearSourceSelection();
             e.Handled = true;
         }
     }
@@ -1429,8 +2003,129 @@ public sealed partial class MainWindow
             return Task.CompletedTask;
         }
 
-        BeginSourceMove(new SourceMoveSession(entryPath, name, isDirectory));
+        BeginSourceMove(new SourceMoveSession([entryPath], name, isDirectory));
         return Task.CompletedTask;
+    }
+
+    // ---------------- 多选动作：删除 / 移动（用户 2026-12-01） ----------------
+
+    /// <summary>多选「移动」：把选中的项一起放进移动模式。</summary>
+    private Task MoveSelectedSourceEntriesAsync()
+    {
+        if (_currentProject is null || _sourceSelection.Count == 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        // 锁定的第一/二层不会进选中集合（框选时已过滤），这里再兜一道。
+        var paths = _sourceSelection
+            .Where(path => !IsLockedSourceFolder(path))
+            .ToList();
+        if (paths.Count == 0)
+        {
+            ShowLockedFolderTip("移动");
+            return Task.CompletedTask;
+        }
+
+        var hasDirectory = paths.Any(Directory.Exists);
+        var display = paths.Count == 1
+            ? Path.GetFileName(paths[0].TrimEnd(Path.DirectorySeparatorChar))
+            : $"{paths.Count} 项";
+
+        if (CollectSourceFolderChoices(paths[0], hasDirectory).Count == 0)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "还没有能放的地方",
+                "固定的第一、二层只读。先在某个分类下面建一个自己的文件夹，再往里移动。");
+            return Task.CompletedTask;
+        }
+
+        ClearSourceSelection(refresh: false);
+        BeginSourceMove(new SourceMoveSession(paths, display, hasDirectory));
+        return Task.CompletedTask;
+    }
+
+    /// <summary>多选「删除」：确认后逐个删，一个失败不影响其余的。</summary>
+    private async Task DeleteSelectedSourceEntriesAsync()
+    {
+        if (_sourceSelection.Count == 0)
+        {
+            return;
+        }
+
+        var paths = _sourceSelection
+            .Where(path => !IsLockedSourceFolder(path))
+            .ToList();
+        if (paths.Count == 0)
+        {
+            ShowLockedFolderTip("删除");
+            return;
+        }
+
+        // 确认框里列出前几项 —— 只报个数字的话，用户不知道自己要删的是什么。
+        var preview = string.Join("\n", paths.Take(5).Select(path => "· " + Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar))));
+        if (paths.Count > 5)
+        {
+            preview += $"\n……还有 {paths.Count - 5} 项";
+        }
+
+        var confirmed = await ShowDeleteConfirmDialogAsync(
+            $"删除选中的 {paths.Count} 项",
+            $"确定删除这些吗？\n\n{preview}\n\n会直接删掉磁盘上的东西，不可撤销。");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        var deleted = 0;
+        var failures = new List<string>();
+
+        foreach (var path in paths)
+        {
+            try
+            {
+                if (Directory.Exists(path))
+                {
+                    Directory.Delete(path, recursive: true);
+                }
+                else if (File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+                else
+                {
+                    continue;
+                }
+
+                deleted++;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                failures.Add($"{Path.GetFileName(path)}（{error.Message}）");
+            }
+        }
+
+        _sourceSelection.Clear();
+        FillSourceFileFolder();
+
+        if (deleted > 0)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Success,
+                "已删除",
+                $"{deleted} 项",
+                logMessage: $"删除源文件：{deleted} 项。");
+        }
+
+        if (failures.Count > 0)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                $"{failures.Count} 项没删掉",
+                string.Join("；", failures.Take(3)));
+            AppendLog(LogKind.Warning, $"删除源文件：{failures.Count} 项失败 —— {string.Join("；", failures)}");
+        }
     }
 
     /// <summary>

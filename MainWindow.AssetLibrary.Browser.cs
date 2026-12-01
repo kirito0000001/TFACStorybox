@@ -1621,6 +1621,8 @@ public sealed partial class MainWindow
             {
                 var slash = _sourceRelativePath.LastIndexOf('/');
                 _sourceRelativePath = slash < 0 ? string.Empty : _sourceRelativePath[..slash];
+                // 换目录：选中作废（不重铺，下面马上 Fill）。
+                ClearSourceSelection(refresh: false);
                 FillSourceFileFolder();
                 // 「上一层」也是后退，方向和「返回第一层」一致。
                 PlayLayerSlide(AssetBrowserHost, forward: false);

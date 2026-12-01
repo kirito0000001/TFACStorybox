@@ -30,6 +30,19 @@
                 Style="{StaticResource AssetGridViewStyle}"
                 Padding="2,4,16,16" />
 
+            <!--
+                框选矩形（源文件分区用，素材页不用）。
+                · IsHitTestVisible=False：它只是"画"，指针事件仍由 CardGrid 收；
+                · 默认 Collapsed，没人开框选时它完全不存在感。
+            -->
+            <Canvas x:Name="SelectionOverlay" IsHitTestVisible="False" Visibility="Collapsed">
+                <Border
+                    x:Name="SelectionRectangle"
+                    BorderThickness="1"
+                    CornerRadius="2"
+                    Visibility="Collapsed" />
+            </Canvas>
+
             <Grid x:Name="DetailHost" />
         </Grid>
     </Grid>

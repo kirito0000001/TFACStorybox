@@ -163,6 +163,42 @@ if ($sourcePage -notmatch 'IsFixedSecondLevel') {
     Add-Issue '锁死判断必须区分「固定二层」和「用户在固定大类下自建的目录」（立绘/绮 是用户的）。'
 }
 
+# --- 11. 多选（用户 2026-12-01）---
+#
+# 口径：单击不改（还是打开/进入）；多选只能从**空白处拖框**开始；
+# 选中 ≥1 后 Ctrl/Shift 才生效；选中态只改右上角角标，不动卡片结构。
+if ($sourcePage -notmatch 'BeginSelectionRect') {
+    Add-Issue '框选必须从空白处起手（BeginSelectionRect）。'
+}
+# 选中态只改角标文字 —— 用户：「选中态只要让右上角的•格式变成•已选中就行了，
+# 最好不要改变结构」。
+if ($sourcePage -notmatch 'SourceSelectedBadgeText') {
+    Add-Issue '选中态要改右上角角标文字为「• 已选中」。'
+}
+if ($sourcePage -match 'CreateSourceSelectionActionCard[\s\S]{0,800}?BorderBrush') {
+    Add-Issue '选中态不要加边框/改结构 —— 只动角标文字（用户明确）。'
+}
+# 动作卡：删除 / 移动，排在前面，且多选时隐藏新建文件夹。
+foreach ($action in @('DeleteSelectedSourceEntriesAsync', 'MoveSelectedSourceEntriesAsync')) {
+    if ($sourcePage -notmatch $action) {
+        Add-Issue "缺少多选动作：$action（用户：「有删除/移动，目前就这两个」）。"
+    }
+}
+if ($sourcePage -notmatch 'selectionActive[\s\S]{0,400}?CreateSourceNewFolderCard') {
+    Add-Issue '多选时「新建文件夹」要让位（用户：「此时隐藏新建文件夹」）。'
+}
+# 固定的第一/二层不参与多选（骨架不该被批量删/移）。
+if ($sourcePage -notmatch 'IsLockedSourceFolder\(path\)') {
+    Add-Issue '框选/批量动作必须排除固定的第一、二层。'
+}
+# 单击语义不许改：没有选中时点卡片仍然是打开/进入。
+if ($sourcePage -notmatch 'TryHandleSourceSelectionClick') {
+    Add-Issue '卡片点击要先问 TryHandleSourceSelectionClick，没有选中时保持原行为。'
+}
+if ($sourcePage -match 'DoubleTapped') {
+    Add-Issue '不要引入双击语义 —— 用户明确「单击不改」。'
+}
+#
 # --- 10. 移动模式（用户 2026-12-01：弹窗换成《移动到此处》卡）---
 #
 # 原来的弹窗是冷冰冰的相对路径列表（周边/同人授权），看不出目标在哪、里面有什么，
@@ -474,7 +510,7 @@ if ($sourcePage -notmatch 'IsSourceDropIntoSelf') {
 #
 # 动画只属于**层的变化**：进文件夹（前进）、← 回第一层、↑ 回上一级（都是后退）。
 # 改名/删除/导入这类原地重铺不该有动画 —— 那是刷新，不是换层。
-if ($sourcePage -notmatch 'EnterSourceFolder[\s\S]{0,400}?PlayLayerSlide\(AssetBrowserHost, forward: true\)') {
+if ($sourcePage -notmatch 'EnterSourceFolder[\s\S]{0,900}?PlayLayerSlide\(AssetBrowserHost, forward: true\)') {
     Add-Issue 'Entering a folder must play the forward layer slide.'
 }
 if ($sourcePage -notmatch 'LeaveSourceFolderOrPage[\s\S]{0,900}?PlayLayerSlide\(AssetBrowserHost, forward: false\)') {

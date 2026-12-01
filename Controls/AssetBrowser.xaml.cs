@@ -201,4 +201,161 @@ public sealed partial class AssetBrowser : UserControl
         }
     }
 
+    // ------------------------------------------------------------------
+    // 框选（2026-12-01，源文件分区用；素材页不调这些方法就完全没有存在感）
+    // ------------------------------------------------------------------
+
+    /// <summary>开始画框选矩形。<paramref name="origin"/> 是相对 CardGrid 的坐标。</summary>
+    public void BeginSelectionRect(Windows.Foundation.Point origin)
+    {
+        if (SelectionOverlay is null || SelectionRectangle is null)
+        {
+            return;
+        }
+
+        _selectionOrigin = origin;
+        SelectionOverlay.Visibility = Visibility.Visible;
+        SelectionRectangle.Visibility = Visibility.Visible;
+        ApplySelectionRect(origin, origin);
+    }
+
+    /// <summary>拖动中：更新矩形。</summary>
+    public void UpdateSelectionRect(Windows.Foundation.Point current)
+    {
+        if (SelectionRectangle is null || SelectionRectangle.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        ApplySelectionRect(_selectionOrigin, current);
+    }
+
+    /// <summary>结束框选，返回**被矩形覆盖到的卡片**（按当前 Items 顺序）。</summary>
+    public IReadOnlyList<object> EndSelectionRect()
+    {
+        var hit = new List<object>();
+
+        if (SelectionRectangle is null || SelectionRectangle.Visibility != Visibility.Visible)
+        {
+            HideSelectionRect();
+            return hit;
+        }
+
+        var rect = new Windows.Foundation.Rect(
+            Canvas.GetLeft(SelectionRectangle),
+            Canvas.GetTop(SelectionRectangle),
+            SelectionRectangle.Width,
+            SelectionRectangle.Height);
+
+        // 只是"点了一下空白"（没拖动）→ 当成清空选择，不返回任何卡片。
+        if (rect.Width < 3 && rect.Height < 3)
+        {
+            HideSelectionRect();
+            return hit;
+        }
+
+        foreach (var item in CardGrid.Items)
+        {
+            if (item is not FrameworkElement card)
+            {
+                continue;
+            }
+
+            if (TryGetCardBounds(card, out var bounds) && RectsIntersect(rect, bounds))
+            {
+                hit.Add(item);
+            }
+        }
+
+        HideSelectionRect();
+        return hit;
+    }
+
+    /// <summary>取消框选（Esc、指针被打断时）。</summary>
+    public void CancelSelectionRect() => HideSelectionRect();
+
+    private Windows.Foundation.Point _selectionOrigin;
+
+    private void ApplySelectionRect(Windows.Foundation.Point origin, Windows.Foundation.Point current)
+    {
+        if (SelectionRectangle is null)
+        {
+            return;
+        }
+
+        var left = Math.Min(origin.X, current.X);
+        var top = Math.Min(origin.Y, current.Y);
+        var width = Math.Abs(current.X - origin.X);
+        var height = Math.Abs(current.Y - origin.Y);
+
+        Canvas.SetLeft(SelectionRectangle, left);
+        Canvas.SetTop(SelectionRectangle, top);
+        SelectionRectangle.Width = width;
+        SelectionRectangle.Height = height;
+    }
+
+    private void HideSelectionRect()
+    {
+        if (SelectionRectangle is not null)
+        {
+            SelectionRectangle.Visibility = Visibility.Collapsed;
+            SelectionRectangle.Width = 0;
+            SelectionRectangle.Height = 0;
+        }
+
+        if (SelectionOverlay is not null)
+        {
+            SelectionOverlay.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    /// <summary>一张卡在 CardGrid 坐标系里的位置和大小。</summary>
+    private bool TryGetCardBounds(FrameworkElement card, out Windows.Foundation.Rect bounds)
+    {
+        bounds = default;
+        try
+        {
+            var origin = card.TransformToVisual(CardGrid)
+                .TransformPoint(new Windows.Foundation.Point(0, 0));
+            bounds = new Windows.Foundation.Rect(origin.X, origin.Y, card.ActualWidth, card.ActualHeight);
+            return card.ActualWidth > 0 && card.ActualHeight > 0;
+        }
+        catch (Exception)
+        {
+            // 卡片还没进可视化树（刚加进来、还没布局）：这一张跳过就行，
+            // 不能因为一张卡把整次框选搞崩。
+            return false;
+        }
+    }
+
+    private static bool RectsIntersect(Windows.Foundation.Rect a, Windows.Foundation.Rect b)
+    {
+        return a.X < b.X + b.Width &&
+               a.X + a.Width > b.X &&
+               a.Y < b.Y + b.Height &&
+               a.Y + a.Height > b.Y;
+    }
+
+    /// <summary>
+    /// 给定一个坐标，判断它落在**卡片外面**（空白处）还是某张卡上。
+    /// 框选只从空白处起手 —— 在卡片上按下应该是"点这张卡"，不是拉框。
+    /// </summary>
+    public bool IsPointOnCard(Windows.Foundation.Point pointInCardGrid)
+    {
+        foreach (var item in CardGrid.Items)
+        {
+            if (item is not FrameworkElement card)
+            {
+                continue;
+            }
+
+            if (TryGetCardBounds(card, out var bounds) && bounds.Contains(pointInCardGrid))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
 }
