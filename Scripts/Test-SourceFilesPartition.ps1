@@ -28,6 +28,7 @@ function Read-Source([string]$relativePath) {
 
 $xaml = Read-Source 'MainWindow.xaml'
 $sourcePage = Read-Source 'MainWindow.SourceFiles.cs'
+$taxonomyTable = Read-Source 'Services\SourceFileTaxonomy.cs'
 $paths = Read-Source 'Services\WorkspacePathUtility.cs'
 $gate = Read-Source 'MainWindow.NavigationGate.cs'
 $memory = Read-Source 'MainWindow.ProjectMemory.cs'
@@ -61,17 +62,17 @@ if ($xaml -match 'x:Name="SourceFilesNavItem"[\s\S]{0,300}?Symbol="([A-Za-z]+)"'
 # 图像/影像拆开、界面与包装 + 工程与备份 并成「游戏工程」、文档与设定拆成「文档」「设定」，
 # 周边/宣传升成独立一层，去掉「暂存」。
 foreach ($category in @('图像', '影像', '音频', '立绘', '游戏工程', '周边', '宣传', '文档', '设定')) {
-    if ($sourcePage -notmatch [regex]::Escape("`"$category`"")) {
+    if ($taxonomyTable -notmatch [regex]::Escape("`"$category`"")) {
         Add-Issue "源文件分区缺少固定大类：$category（2026-12-01 定稿）。"
     }
 }
 # 旧名字不许再出现（改名是这次改造的核心，退回去就是全盘错位）。
 foreach ($stale in @('图像与影像', '界面与包装', '工程与备份', '文档与设定', '暂存')) {
-    if ($sourcePage -match [regex]::Escape("`"$stale`"")) {
+    if ($taxonomyTable -match [regex]::Escape("`"$stale`"")) {
         Add-Issue "旧分类名不该再出现：$stale（2026-12-01 已重分类）。"
     }
 }
-if ($sourcePage -notmatch '\(\s*"立绘",\s*(true|false),\s*\[\]\s*\)') {
+if ($taxonomyTable -notmatch '\(\s*"立绘",\s*(true|false),\s*\[\]\s*\)') {
     Add-Issue '「立绘」必须没有固定二层（用户：立绘直接收录源文件，分层和素材功能重复）。'
 }
 if ($sourcePage -notmatch 'SourceFileMaxDepth\s*=\s*5') {
@@ -113,13 +114,13 @@ $expectedCells = @(
 # 曾经写成全文 -notmatch '"ICON"'：PowerShell 的 -match 默认不区分大小写，
 # 于是注释里的 <paramref name="Icon"/> 命中了它 —— 那条断言一直是假通过，
 # 分类表改了名也照样"检查通过"（2026-12-01 发现）。
-$taxStart = $sourcePage.IndexOf('SourceFileTaxonomy =')
-$taxEnd = if ($taxStart -ge 0) { $sourcePage.IndexOf('];', $taxStart) } else { -1 }
+$taxStart = $taxonomyTable.IndexOf('[] All =')
+$taxEnd = if ($taxStart -ge 0) { $taxonomyTable.IndexOf('];', $taxStart) } else { -1 }
 if ($taxStart -lt 0 -or $taxEnd -lt 0) {
-    Add-Issue '找不到 SourceFileTaxonomy 分类表。'
+    Add-Issue '找不到 SourceFileTaxonomy 分类表（Services/SourceFileTaxonomy.cs）。'
 }
 else {
-    $taxBody = $sourcePage.Substring($taxStart, $taxEnd - $taxStart)
+    $taxBody = $taxonomyTable.Substring($taxStart, $taxEnd - $taxStart)
     foreach ($cell in $expectedCells) {
         if ($taxBody -notmatch [regex]::Escape('"' + $cell.Child + '"')) {
             Add-Issue "分类表缺少常驻格子：$($cell.Cat)/$($cell.Child)（2026-12-01 定稿）。"
@@ -136,7 +137,7 @@ else {
     }
 }
 # 分类表必须带 bool 维度，否则染色无从判断。
-if ($sourcePage -notmatch '\(string Name, bool FeedsGame\)\[\] Children') {
+if ($taxonomyTable -notmatch '\(string Name, bool FeedsGame\)\[\] Children') {
     Add-Issue 'SourceFileTaxonomy must carry a per-folder bool (会不会进游戏) — that is what the颜色 answers.'
 }
 # 两色必须是分开的两个常量，别在调用处硬写字面量。
@@ -316,7 +317,7 @@ if ($sourcePage -notmatch 'LinearGradientBrush') {
     Add-Issue '文字分段染色要用渐变刷（同一 offset 两个 Stop 做硬切换）。'
 }
 # 大类自身也要有颜色（用户：「一层也可以染色吧」），取自表里的 bool 而不是推导。
-if ($sourcePage -notmatch '\(string Name, bool FeedsGame, \(string Name, bool FeedsGame\)\[\] Children\)\[\]') {
+if ($taxonomyTable -notmatch '\(string Name, bool FeedsGame, \(string Name, bool FeedsGame\)\[\] Children\)\[\]') {
     Add-Issue '分类表要给第一层也带上 FeedsGame（一层也要染色）。'
 }
 
