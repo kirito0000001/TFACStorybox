@@ -1192,6 +1192,17 @@
                     进移动模式时会主动 Focus 到这里，见 BeginSourceMove。
                 -->
                 <Grid x:Name="AssetLibraryDetailPage" Visibility="Collapsed" RowSpacing="12" IsTabStop="True" KeyDown="AssetLibraryDetailPage_KeyDown">
+                    <!--
+                        Esc 用 KeyboardAccelerator 兜底，不只靠 KeyDown。
+                        KeyDown 要焦点在本页才收得到，而从别的分区切回来时
+                        焦点是丢的（2026-12-01 用户报「从其他界面回来后就无法按 esc 取消了」）。
+                        Accelerator 只要元素在可视化树里且可见就生效，不看焦点。
+                        页面 Collapsed（切到别的分区）时它自然不触发，不会和
+                        剧情编辑器 / 素材查看器的 Esc 抢。
+                    -->
+                    <Grid.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="Escape" Invoked="AssetLibraryDetailPage_EscapeInvoked" />
+                    </Grid.KeyboardAccelerators>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />

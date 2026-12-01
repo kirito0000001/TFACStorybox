@@ -332,13 +332,24 @@ public sealed partial class MainWindow
         // 摆在最前面一下就能点到，不用再找。
         if (_sourceMoveSession is not null)
         {
+            var relativeForLog = Path.GetRelativePath(SourceFileRoot, currentPath)
+                .Replace(Path.DirectorySeparatorChar, '/');
+            var blockReason = IsSourceRootFolder(currentPath)
+                ? "根目录"
+                : IsSourceTopCategory(currentPath)
+                    ? "第一层大类"
+                    : "可放";
+            AppendLog(
+                LogKind.Info,
+                $"[移动] 落点判定：{relativeForLog}（{relativeForLog.Split('/').Length} 段）→ {blockReason}");
+
             if (CanDropIntoFolder(currentPath))
             {
                 cards.Add(CreateMoveHereCard());
             }
             else
             {
-                // 站在固定的第一/二层：这一层不收散件（用户：「1层和2层也不能放置」）。
+                // 只有根和大类不能放（固定二层是装东西的格子，能放）。
                 // 必须给张说明卡 —— 否则用户看到「移动到此处」不见了，会以为功能坏了。
                 cards.Add(CreateMoveBlockedCard());
             }
@@ -498,6 +509,64 @@ public sealed partial class MainWindow
         // 第二层：只有表里明确列出的固定二层才锁。
         // 立绘没有固定二层，所以 `立绘/绮` 是用户的，不锁。
         return IsFixedSecondLevel(segments[0], segments[1]);
+    }
+
+    /// <summary>
+    /// 这个目录是不是**第一层大类**（「图像」「设定」这些）。
+    ///
+    /// 【和 <see cref="IsLockedSourceFolder"/> 的区别 —— 两者口径不同，别混用】
+    /// · 锁死（不能改名/删除）：大类 **和** 固定二层 —— 它们是分类表里定死的骨架，
+    ///   改了工具就按名字找不到目录；
+    /// · 能不能**放文件**：只有根和大类不行。**固定二层能放** ——
+    ///   它本来就是"装东西的格子"，不让放就没意义了
+    ///   （用户真实项目里那 2 个 docx 就直接放在 `设定/角色` 下）。
+    /// 2026-12-01 用户报「第3层被错误的识别为不能放了」就是我把这两件事混成了一件。
+    /// </summary>
+    private bool IsSourceTopCategory(string directoryPath)
+    {
+        if (_currentProject is null)
+        {
+            return false;
+        }
+
+        string relative;
+        try
+        {
+            relative = Path.GetRelativePath(SourceFileRoot, directoryPath)
+                .Replace(Path.DirectorySeparatorChar, '/');
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+
+        if (string.IsNullOrEmpty(relative) || relative == ".")
+        {
+            return false;
+        }
+
+        var segments = relative.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length != 1)
+        {
+            return false;
+        }
+
+        return SourceFileTaxonomy.Any(entry =>
+            string.Equals(entry.Name, segments[0], StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>这个目录是不是源文件区的根（`源文件/` 本身）。</summary>
+    private bool IsSourceRootFolder(string directoryPath)
+    {
+        if (_currentProject is null)
+        {
+            return false;
+        }
+
+        return string.Equals(
+            Path.GetFullPath(directoryPath).TrimEnd(Path.DirectorySeparatorChar),
+            Path.GetFullPath(SourceFileRoot).TrimEnd(Path.DirectorySeparatorChar),
+            StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -1319,12 +1388,14 @@ public sealed partial class MainWindow
     /// <summary>
     /// 这个目录能不能作为移动的落点。
     ///
-    /// 排除四类：
-    /// · **固定的第一/二层**（用户 2026-12-01：「1层和2层也不能放置」）——
-    ///   那是锁死的骨架，往里塞散件会破坏分类。只能在自建的自由层之间搬；
+    /// 排除：
+    /// · **根和大类**（「源文件/」本身、「源文件/设定」）—— 往里直接扔散件等于没分类；
     /// · 自动归档（只读区）；
-    /// · 被移动的文件夹自己；
-    /// · 它的子目录（移到自己里面等于丢文件）。
+    /// · 被移动的文件夹自己 + 它的子目录（移到自己里面等于丢文件）。
+    ///
+    /// ⚠️ **固定二层可以放**（`设定/角色`、`音频/BGM`…）—— 它本来就是装东西的格子。
+    /// 别在这里调 <see cref="IsLockedSourceFolder"/>：那个是"不能改名/删除"的口径，
+    /// 比这里严一层。2026-12-01 把两者混用，导致第 3 层被判成"不能放"。
     /// </summary>
     private bool CanDropIntoFolder(string directoryPath)
     {
@@ -1338,8 +1409,7 @@ public sealed partial class MainWindow
             return false;
         }
 
-        // 固定层只读：第一层（大类）和第二层（固定二层）都不接受投放。
-        if (IsLockedSourceFolder(directoryPath))
+        if (IsSourceRootFolder(directoryPath) || IsSourceTopCategory(directoryPath))
         {
             return false;
         }
@@ -1567,7 +1637,7 @@ public sealed partial class MainWindow
             Children =
             {
                 CardShell.CreateTitle("这一层不能放", null, 14),
-                CardShell.CreateSubtitle("固定分类只读，请进到自建文件夹")
+                CardShell.CreateSubtitle("进到分类里面就能放")
             }
         });
 
@@ -1576,7 +1646,7 @@ public sealed partial class MainWindow
         card.VerticalContentAlignment = VerticalAlignment.Stretch;
         // 不挂 Click、不挂右键菜单：它就是个说明牌。
         card.IsEnabled = false;
-        ToolTipService.SetToolTip(card, "第一、二层是锁死的分类骨架，只能往里建文件夹，不能直接放文件。");
+        ToolTipService.SetToolTip(card, "「源文件」根目录和第一层大类（图像/设定…）不能直接放东西；进到分类里面就可以。");
         return card;
     }
 
@@ -1999,7 +2069,7 @@ public sealed partial class MainWindow
         ColorUtility.ParseColor("#4FB3D9", Microsoft.UI.Colors.SteelBlue);
 
     /// <summary>
-    /// 源文件页的键盘响应：Esc 退出移动模式。
+    /// 源文件页的键盘响应：Esc 退出移动模式 / 清多选。
     ///
     /// 挂在 AssetLibraryDetailPage 上（不是整个窗口）—— 素材页的查看器、
     /// 剧情编辑器都有自己的 Esc 语义，全局挂会互相抢。
@@ -2011,19 +2081,55 @@ public sealed partial class MainWindow
             return;
         }
 
+        if (HandleSourceEscape())
+        {
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>
+    /// Esc 的兜底通道：<see cref="Microsoft.UI.Xaml.Input.KeyboardAccelerator"/>。
+    ///
+    /// 【为什么还要这一条】KeyDown 要求焦点在本页，而"从别的分区切回源文件"
+    /// 之后焦点是丢的 —— 用户 2026-12-01 报「从其他界面回来后就无法按 esc 取消了」。
+    /// Accelerator 只看"元素是否可见"，不看焦点。
+    /// 页面 Collapsed 时不触发，所以不会和别的页面的 Esc 打架。
+    /// </summary>
+    private void AssetLibraryDetailPage_EscapeInvoked(
+        Microsoft.UI.Xaml.Input.KeyboardAccelerator sender,
+        Microsoft.UI.Xaml.Input.KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (HandleSourceEscape())
+        {
+            args.Handled = true;
+        }
+    }
+
+    /// <summary>
+    /// Esc 的统一处理：先退移动模式，再清多选。返回 true = 这一下用掉了。
+    /// 两条入口（KeyDown / Accelerator）都走它，口径不会分叉。
+    /// </summary>
+    private bool HandleSourceEscape()
+    {
+        if (!_browsingSourceFiles)
+        {
+            return false;
+        }
+
         if (_sourceMoveSession is not null)
         {
             EndSourceMove(reason: "Esc");
-            e.Handled = true;
-            return;
+            return true;
         }
 
-        // Esc 也清多选（和资源管理器一致：先退模式，再退选择）。
         if (_sourceSelection.Count > 0)
         {
+            AppendLog(LogKind.User, $"[多选] Esc 清空 {_sourceSelection.Count} 项");
             ClearSourceSelection();
-            e.Handled = true;
+            return true;
         }
+
+        return false;
     }
 
     /// <summary>
@@ -2235,8 +2341,8 @@ public sealed partial class MainWindow
                 continue;
             }
 
-            // 固定的一、二层不能放。
-            if (IsLockedSourceFolder(directory))
+            // 根和大类不能放；**固定二层可以**（它是装东西的格子）。
+            if (IsSourceRootFolder(directory) || IsSourceTopCategory(directory))
             {
                 continue;
             }

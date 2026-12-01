@@ -240,9 +240,18 @@ if ($sourcePage -notmatch '_sourceMoveSession is null[\s\S]{0,200}?card\.Click')
 if ($sourcePage -match 'EnterSourceFolder[\s\S]{0,200}_sourceMoveSession is not null') {
     Add-Issue '移动模式下目录卡仍要能进入 —— 否则没法走到目标目录。'
 }
-# 固定的一、二层不能作为放置目标（用户：「1层和2层也不能放置」）。
-if ($sourcePage -notmatch 'CanDropIntoFolder[\s\S]{0,600}?IsLockedSourceFolder') {
-    Add-Issue 'CanDropIntoFolder 必须排除固定的第一/二层（骨架只读，不接散件）。'
+# 放置目标和锁死是**两个口径**（2026-12-01 用户确认）：
+#   · 锁死（不能改名/删除）：大类 + 固定二层；
+#   · 能不能放文件：只有根和大类不行，**固定二层能放**（它是装东西的格子）。
+# 混用会把第 3 层判成"不能放"。
+if ($sourcePage -notmatch 'CanDropIntoFolder[\s\S]{0,700}?IsSourceTopCategory') {
+    Add-Issue 'CanDropIntoFolder 必须只排除根和大类；固定二层要能放（别调 IsLockedSourceFolder）。'
+}
+if ($sourcePage -notmatch 'private bool IsSourceTopCategory') {
+    Add-Issue '需要 IsSourceTopCategory 把"大类"和"固定二层"分开判断。'
+}
+if ($sourcePage -match 'CanDropIntoFolder[\s\S]{0,700}?IsLockedSourceFolder') {
+    Add-Issue 'CanDropIntoFolder 里不许用 IsLockedSourceFolder —— 那个口径比放置严一层。'
 }
 if ($sourcePage -notmatch 'CreateMoveBlockedCard') {
     Add-Issue '站在固定层时要给一张说明卡，否则用户以为「移动到此处」坏了。'
@@ -284,7 +293,7 @@ if ($sourcePage -notmatch '\(string Name, bool FeedsGame, \(string Name, bool Fe
 # 文件夹都在前面」—— 新建入口 → 文件夹 → 文件，三段不许乱。
 $fillIndex = $sourcePage.IndexOf('private void FillSourceFileFolder')
 if ($fillIndex -ge 0) {
-    $fillBody = $sourcePage.Substring($fillIndex, [Math]::Min(4000, $sourcePage.Length - $fillIndex))
+    $fillBody = $sourcePage.Substring($fillIndex, [Math]::Min(8000, $sourcePage.Length - $fillIndex))
     $newFolderAt = $fillBody.IndexOf('CreateSourceNewFolderCard(')
     $folderAt = $fillBody.IndexOf('CreateSourceFolderCard(')
     $fileAt = $fillBody.IndexOf('CreateSourceFileCard(')
