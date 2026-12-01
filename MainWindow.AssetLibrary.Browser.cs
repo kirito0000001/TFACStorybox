@@ -674,7 +674,6 @@ public sealed partial class MainWindow
         _sourcePreviewCompletion?.TrySetResult(true);
         _sourcePreviewCompletion = null;
     }
-    }
 
     private void FillAssetBrowserWithFunctions(Controls.AssetBrowser browser, AssetLibraryInfo assetLibrary)    {
         var folderPath = GetFunctionFolderPath(assetLibrary);
