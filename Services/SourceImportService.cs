@@ -33,7 +33,7 @@ internal sealed record SourceImportFailure(string Path, string Reason);
 /// <para>
 /// 【为什么要单独拿出来】拖进一个文件夹，用户看到的是"1 项"，
 /// 但进度条要按里面的文件数算 —— 不先展开就永远停在 0%。
-/// 而算清单要枚举目录，不能算两遍：调用方先 <see cref="SourceImportService.PrepareImport"/>
+/// 而算清单要枚举目录，不能算两遍：调用方先 <see cref="SourceImportService.PrepareImportAsync"/>
 /// 拿到它，再 <see cref="SourceImportService.ImportAsync"/> 复用同一份。
 /// </para>
 /// <para>
@@ -108,13 +108,28 @@ internal sealed class SourceImportService
     /// <summary>
     /// 算清单：把拖进来的一批路径展开成"要拷什么"。
     ///
-    /// 纯枚举，不读写内容，可以直接在 UI 线程调；
-    /// 量大时（上万文件的备份）由调用方决定要不要包一层 <c>Task.Run</c>。
+    /// <para>
+    /// 【为什么是 async 且自带 Task.Run】用户 2026-12-01：「导入感觉好卡」——
+    /// 拖一个文件夹进来时这里要枚举整棵树（上万文件就是上万次文件系统调用），
+    /// 早先直接在 UI 线程同步跑，枚举期间界面完全不动，看起来像卡死。
+    /// 现在整段扔到线程池，调用方 await 回来后界面一直是活的。
+    /// </para>
+    /// <para>
+    /// 枚举本身不读内容，所以不会有额外的 IO 压力；慢的是"调用次数多"。
+    /// </para>
     /// </summary>
-    public SourceImportPlan PrepareImport(IReadOnlyList<string> sourcePaths)
+    public Task<SourceImportPlan> PrepareImportAsync(
+        IReadOnlyList<string> sourcePaths,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(sourcePaths);
+        return Task.Run(() => PrepareImportCore(sourcePaths, cancellationToken), cancellationToken);
+    }
 
+    private static SourceImportPlan PrepareImportCore(
+        IReadOnlyList<string> sourcePaths,
+        CancellationToken cancellationToken)
+    {
         var entries = new List<(string Path, bool IsDirectory, long Size)>();
         var failures = new List<SourceImportFailure>();
         var totalBytes = 0L;
@@ -123,6 +138,9 @@ internal sealed class SourceImportService
 
         foreach (var path in sourcePaths)
         {
+            // 统计大目录可能要几十秒，取消按钮在这时按下去必须真的停。
+            cancellationToken.ThrowIfCancellationRequested();
+
             if (string.IsNullOrWhiteSpace(path))
             {
                 continue;
@@ -130,7 +148,7 @@ internal sealed class SourceImportService
 
             if (Directory.Exists(path))
             {
-                var (bytes, fileCount, folderCount) = SafeMeasureDirectory(path);
+                var (bytes, fileCount, folderCount) = SafeMeasureDirectory(path, cancellationToken);
                 entries.Add((path, true, bytes));
                 totalBytes += bytes;
                 // 顶层这个文件夹自己也算一个，其余是它里面的。
@@ -167,7 +185,7 @@ internal sealed class SourceImportService
     /// 目标不存在会**自己建**（拖进一个还没建好的自由层目录时不该报错）。
     /// </summary>
     /// <param name="targetDirectory">落点，绝对路径，必须是源文件区里的目录。</param>
-    /// <param name="plan">由 <see cref="PrepareImport"/> 算好的清单。</param>
+    /// <param name="plan">由 <see cref="PrepareImportAsync"/> 算好的清单。</param>
     /// <param name="progress">进度；小批量时调用方不会显示进度条。</param>
     /// <param name="cancellationToken">全局进度条上的取消按钮。</param>
     public async Task<SourceImportResult> ImportAsync(
@@ -179,62 +197,72 @@ internal sealed class SourceImportService
         ArgumentException.ThrowIfNullOrWhiteSpace(targetDirectory);
         ArgumentNullException.ThrowIfNull(plan);
 
-        Directory.CreateDirectory(targetDirectory);
-
-        var importedFiles = 0;
-        var importedFolders = 0;
-        var failures = new List<SourceImportFailure>(plan.Failures);
-        var completedItems = 0;
-
-        foreach (var (sourcePath, isDirectory, _) in plan.Entries)
+        if (plan.Entries.Count == 0)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            try
-            {
-                // 文件夹和文件走同一个占名逻辑：撞了就换 _2。
-                var uniquePath = GetUniquePath(targetDirectory, Path.GetFileName(sourcePath));
-
-                if (isDirectory)
-                {
-                    CopyDirectoryRecursive(sourcePath, uniquePath);
-                    importedFolders++;
-                }
-                else
-                {
-                    File.Copy(sourcePath, uniquePath);
-                    importedFiles++;
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                // 一个失败不该让整批停下：拷到一半碰到占用/权限是常事，
-                // 剩下的大概率没问题，先搬完再一起报。
-                failures.Add(new SourceImportFailure(sourcePath, error.Message));
-            }
-
-            completedItems++;
-            if (progress is not null)
-            {
-                var percent = plan.TotalItems == 0
-                    ? 100
-                    : Math.Clamp(completedItems * 100d / plan.TotalItems, 0, 100);
-                var detail = $"{completedItems} / {plan.TotalItems}：{Path.GetFileName(sourcePath)}";
-                progress.Report(new SourceImportProgress("正在导入", detail, percent));
-            }
-
-            // 让出一下 UI 线程：上万文件时不然整个窗口僵住（进度条也画不出来）。
-            if (completedItems % 16 == 0)
-            {
-                await Task.Yield();
-            }
+            return new SourceImportResult(0, 0, plan.Failures);
         }
 
-        return new SourceImportResult(importedFiles, importedFolders, failures);
+        Directory.CreateDirectory(targetDirectory);
+
+        // ⚠️ 整个拷贝循环必须在线程池里跑（用户 2026-12-01：「导入感觉好卡」）。
+        //
+        // 以前这里是 async 方法里直接 foreach + File.Copy —— 那是**同步阻塞**，
+        // 跑在 UI 线程上，靠每 16 个文件 await Task.Yield() 让出一次。
+        // 结果：拷一个几百兆的 psd 就硬卡几秒（一个文件都还没让出），
+        // 小批量也卡是因为"让出"本身不等于"拷贝在后台"。
+        //
+        // Progress<T> 会自己把回调 marshal 回 UI 线程，所以进度条不受影响。
+        return await Task.Run(() =>
+        {
+            var importedFiles = 0;
+            var importedFolders = 0;
+            var failures = new List<SourceImportFailure>(plan.Failures);
+            var completedItems = 0;
+
+            foreach (var (sourcePath, isDirectory, _) in plan.Entries)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                try
+                {
+                    // 文件夹和文件走同一个占名逻辑：撞了就换 _2。
+                    var uniquePath = GetUniquePath(targetDirectory, Path.GetFileName(sourcePath));
+
+                    if (isDirectory)
+                    {
+                        CopyDirectoryRecursive(sourcePath, uniquePath, cancellationToken);
+                        importedFolders++;
+                    }
+                    else
+                    {
+                        File.Copy(sourcePath, uniquePath);
+                        importedFiles++;
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    // 一个失败不该让整批停下：拷到一半碰到占用/权限是常事，
+                    // 剩下的大概率没问题，先搬完再一起报。
+                    failures.Add(new SourceImportFailure(sourcePath, error.Message));
+                }
+
+                completedItems++;
+                if (progress is not null)
+                {
+                    var percent = plan.TotalItems == 0
+                        ? 100
+                        : Math.Clamp(completedItems * 100d / plan.TotalItems, 0, 100);
+                    var detail = $"{completedItems} / {plan.TotalItems}：{Path.GetFileName(sourcePath)}";
+                    progress.Report(new SourceImportProgress("正在导入", detail, percent));
+                }
+            }
+
+            return new SourceImportResult(importedFiles, importedFolders, failures);
+        }, cancellationToken);
     }
 
     private static long SafeMeasureFile(string path)
@@ -255,7 +283,9 @@ internal sealed class SourceImportService
     /// 【为什么一次量三样】这三样是给不同地方用的（体积判进度条、文件数给汇总文案），
     /// 分三次枚举同一棵树就是白扫三遍 —— 以后是上万个文件的虚幻备份，这很要命。
     /// </summary>
-    private static (long TotalBytes, int FileCount, int FolderCount) SafeMeasureDirectory(string path)
+    private static (long TotalBytes, int FileCount, int FolderCount) SafeMeasureDirectory(
+        string path,
+        CancellationToken cancellationToken = default)
     {
         long totalBytes = 0;
         var fileCount = 0;
@@ -265,14 +295,22 @@ internal sealed class SourceImportService
         {
             foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
             {
+                // ⚠️ 枚举大目录本身可能要几十秒：每个文件检查一次取消，
+                // 而不是等整棵树走完才响应（那时候用户已经以为程序死了）。
+                cancellationToken.ThrowIfCancellationRequested();
                 totalBytes += SafeMeasureFile(file);
                 fileCount++;
             }
 
             foreach (var _ in Directory.EnumerateDirectories(path, "*", SearchOption.AllDirectories))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 folderCount++;
             }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -291,18 +329,23 @@ internal sealed class SourceImportService
     /// 到这里再判就晚了，而且服务层不该知道源文件区的层级结构。
     /// </para>
     /// </summary>
-    private static void CopyDirectoryRecursive(string sourceDirectory, string targetDirectory)
+    private static void CopyDirectoryRecursive(
+        string sourceDirectory,
+        string targetDirectory,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         Directory.CreateDirectory(targetDirectory);
 
         foreach (var file in Directory.EnumerateFiles(sourceDirectory))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             File.Copy(file, Path.Combine(targetDirectory, Path.GetFileName(file)));
         }
 
         foreach (var child in Directory.EnumerateDirectories(sourceDirectory))
         {
-            CopyDirectoryRecursive(child, Path.Combine(targetDirectory, Path.GetFileName(child)));
+            CopyDirectoryRecursive(child, Path.Combine(targetDirectory, Path.GetFileName(child)), cancellationToken);
         }
     }
 

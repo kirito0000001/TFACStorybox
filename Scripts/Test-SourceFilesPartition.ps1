@@ -297,6 +297,25 @@ if ($sourcePage -notmatch 'IsInsideArchive\(SourceFileCurrentPath\)') {
     Add-Issue 'Imports must be rejected inside 自动归档 (read-only, design §9.7).'
 }
 
+# --- 9. 导入不能阻塞 UI 线程（用户 2026-12-01：「导入感觉好卡」）---
+#
+# 拷贝循环必须真的在后台（Task.Run）。早先是 async 方法里同步 File.Copy
+# + 每 16 个 await Task.Yield()，那不是后台，拷一个大文件就硬卡。
+if ($importService -notmatch 'Task\.Run\(\(\)\s*=>') {
+    Add-Issue 'The copy loop must run inside Task.Run; a sync File.Copy loop on the UI thread freezes the window.'
+}
+# 检查的是**真正的调用行**（行首缩进后直接是它），不是注释里提到的那句说明。
+if ($importService -match '(?m)^\s*await\s+Task\.Yield\(\)\s*;') {
+    Add-Issue 'Task.Yield is not a substitute for running the copy on the thread pool.'
+}
+# 统计（枚举整棵树）同样不能在 UI 线程同步跑。
+if ($importService -notmatch 'PrepareImportAsync[\s\S]{0,400}?Task\.Run') {
+    Add-Issue 'PrepareImportAsync must enumerate on a background thread (big folders freeze the UI otherwise).'
+}
+if ($importService -match 'public SourceImportPlan PrepareImport\(') {
+    Add-Issue 'Do not expose a synchronous PrepareImport — it invites calling it on the UI thread.'
+}
+
 # 防自嵌套：把目录拖进它自己的子目录会无限套娃。
 if ($sourcePage -notmatch 'IsSourceDropIntoSelf') {
     Add-Issue 'Dropping a folder into its own subtree must be rejected.'

@@ -958,6 +958,14 @@ public sealed partial class MainWindow
     /// <summary>拖入导入服务（懒建，只有真的拖了才 new）。</summary>
     private SourceImportService? _sourceImportService;
 
+    /// <summary>
+    /// 统计阶段的宽限时间（毫秒）：这之内跑完就压根不显示进度条。
+    ///
+    /// 小批量（几个文件）统计只要几毫秒，先显示再收起会闪一下 ——
+    /// 比不显示更难看。给 180ms 的机会让它悄悄跑完。
+    /// </summary>
+    private const int StatisticGraceDelayMs = 180;
+
     // ---------------- 拖入导入（设计见 Docs/2026-12-01-源文件分区-拖入导入-设计.md） ----------------
 
     /// <summary>
@@ -1044,20 +1052,84 @@ public sealed partial class MainWindow
 
         _sourceImportService ??= new SourceImportService();
 
-        // 清单只算一遍：先拿它决定"要不要显示进度条"，再原样喂给 ImportAsync。
-        // 算清单要枚举目录（拖文件夹进来才有意义），重复算就是白扫两遍大目录。
-        var plan = _sourceImportService.PrepareImport(sourcePaths);
+        // ⚠️ 统计必须在**后台**跑，而且要**先**把进度条拉起来（用户 2026-12-01：「导入感觉好卡」）。
+        //
+        // 拖一个文件夹进来时，算清单要枚举整棵树（上万文件 = 上万次文件系统调用）。
+        // 早先是同步在 UI 线程算的，算完才知道要不要显示进度条 ——
+        // 于是用户拖进去之后先看到几秒的**完全冻结**，然后进度条才冒出来。
+        // 现在：先显示一个不确定进度条（"正在统计"），统计完再决定留不留。
+        //
+        // 统计很快时（小批量）不该闪一下：给它 180ms 的机会先跑完，
+        // 跑完了就压根不显示进度条；没跑完才把"正在统计"拉起来。
+        //
+        // 【取消】统计用独立 CTS，进度条一露头就把它挂到全局取消上 ——
+        // 这样用户在统计阶段也能按取消（否则那个按钮在这几秒里是死的）。
+        // 不能在 ShowGlobalProgress 之前取全局令牌：它会重建
+        // _globalProgressCancellation，提前取到的是 null（= None）。
+        var statisticService = _sourceImportService;
+        using var statisticCancellation = new CancellationTokenSource();
+        var statisticTask = statisticService.PrepareImportAsync(
+            sourcePaths,
+            statisticCancellation.Token);
+
+        if (await Task.WhenAny(statisticTask, Task.Delay(StatisticGraceDelayMs)) != statisticTask)
+        {
+            ShowGlobalProgress("正在统计", "准备中…");
+            UpdateGlobalProgress("正在统计", 0, null, isIndeterminate: true);
+            // 进度条已经在屏幕上，取消按钮此刻才有意义 —— 把它接到统计任务上。
+            var progressToken = GetGlobalProgressCancellationToken();
+            if (progressToken.CanBeCanceled)
+            {
+                _ = progressToken.Register(() => statisticCancellation.Cancel());
+            }
+        }
+
+        SourceImportPlan plan;
+        try
+        {
+            plan = await statisticTask;
+        }
+        catch (OperationCanceledException)
+        {
+            HideGlobalProgress();
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "统计已取消",
+                "还没有开始拷贝，文件夹里什么都没变。");
+            return;
+        }
+        catch (Exception error)
+        {
+            // 统计本身出意外（盘掉线、权限炸）：进度条必须收掉，
+            // 否则它会一直挂在界面上，看起来像永远在准备。
+            HideGlobalProgress();
+            ShowFloatingTip(
+                InfoBarSeverity.Error,
+                "统计导入内容失败",
+                "详情已写入 Log。",
+                error,
+                "导入源文件：统计阶段失败。");
+            return;
+        }
+
+        // 统计结果：小批量就别留着进度条了（一闪而过比不显示更难看）。
         var showProgress = plan.ShouldShowProgress;
-
-        // ⚠️ 取消 token 必须在 ShowGlobalProgress **之后**取 ——
-        // 它读的是 _globalProgressCancellation，进度条没起来时那个是 null。
-        var cancellationToken = showProgress
-            ? GetGlobalProgressCancellationToken()
-            : CancellationToken.None;
-
         if (showProgress)
         {
-            ShowGlobalProgress("导入源文件", $"共 {plan.TotalItems} 项");
+            // 统计完了改成确定进度：从"准备中"切成"N 项"。
+            // 统计阶段可能压根没显示进度条（见上面的 180ms），所以用 Show 兜一下。
+            if (!_isGlobalProgressVisible)
+            {
+                ShowGlobalProgress("导入源文件", $"共 {plan.TotalItems} 项");
+            }
+            else
+            {
+                UpdateGlobalProgress("导入源文件", 0, $"共 {plan.TotalItems} 项");
+            }
+        }
+        else
+        {
+            HideGlobalProgress();
         }
 
         var progress = new Progress<SourceImportProgress>(update =>
@@ -1068,13 +1140,19 @@ public sealed partial class MainWindow
             }
         });
 
+        // ⚠️ 拷贝阶段的令牌必须在这里取（上面分支里可能刚调过 ShowGlobalProgress，
+        // 它每次都会重建 _globalProgressCancellation —— 早取到的那个已经作废了）。
+        var copyCancellationToken = showProgress
+            ? GetGlobalProgressCancellationToken()
+            : CancellationToken.None;
+
         try
         {
             var result = await _sourceImportService.ImportAsync(
                 targetDirectory,
                 plan,
                 progress,
-                cancellationToken);
+                copyCancellationToken);
 
             // 拷完才重铺：中途重铺会让卡片跳来跳去。
             FillSourceFileFolder();
