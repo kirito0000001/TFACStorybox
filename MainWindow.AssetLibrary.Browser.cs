@@ -824,6 +824,9 @@ public sealed partial class MainWindow
     {
         // 回到分类层 = 离开素材网格：未落地的移动取消，搜索/标签筛选也收起。
         CancelMoveBackgroundImage();
+        // 素材页的 ← 是"离开这个库"，永远是活的；
+        // 源文件分区会把它置灰（第一层没地方可回），切回来必须恢复。
+        AssetLibraryPathBar?.SetBackEnabled(true);
         ResetAssetFilterForLanding();
 
         if (AssetBrowserHost is null)
@@ -1309,6 +1312,14 @@ public sealed partial class MainWindow
 
         _assetLayerStack.RemoveAt(_assetLayerStack.Count - 1);
         await ReplayAssetLayerAsync(_assetLayerStack[^1]);
+
+        // 退到分类卡首页时把记忆里的分类清掉（同 ReturnToAssetCategoryLayer 的理由）。
+        if (_assetLayerStack[^1].Kind == AssetLibraryLayerKind.Categories)
+        {
+            UpdateProjectViewState(state => state.AssetCategoryKey = null);
+            _currentAssetCategoryKey = null;
+        }
+
         UpdateAssetLibraryFilterAvailability();
     }
 
@@ -1464,6 +1475,11 @@ public sealed partial class MainWindow
     {
         if (_currentAssetLibrary is not null)
         {
+            // 回到分类卡首页 = 记住「我在根层」。
+            // 不清的话，下次从别的分区切回素材，会按旧的 AssetCategoryKey 直接钻进某个分类 ——
+            // 用户 2026-12-01：「记录页面不记录根页面，我从其他分区回来后必定在二级页面」。
+            UpdateProjectViewState(state => state.AssetCategoryKey = null);
+            _currentAssetCategoryKey = null;
             FillAssetBrowserWithCategories(_currentAssetLibrary);
             PlayLayerSlide(AssetBrowserHost, forward: false);
         }

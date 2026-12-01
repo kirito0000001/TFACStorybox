@@ -161,9 +161,13 @@ public sealed partial class MainWindow
             Directory.CreateDirectory(currentPath);
         }
 
+        // 路径栏显示「面包屑」，但「打开文件夹」要拿真实绝对路径。
         SetAssetLibraryPathCore(currentPath);
         // 「上一层」在根目录禁用。
-        SetAssetLibraryUpEnabled(!string.IsNullOrEmpty(_sourceRelativePath));
+        var atFirstLevel = string.IsNullOrEmpty(_sourceRelativePath);
+        SetAssetLibraryUpEnabled(!atFirstLevel);
+        // 「返回」= 回本区第一层：已经在第一层就置灰（用户 2026-12-01）。
+        AssetLibraryPathBar?.SetBackEnabled(!atFirstLevel);
         AssetBrowserHost.SetCardsVisible(true);
         AssetBrowserHost.ResetScroll();
 
@@ -189,20 +193,9 @@ public sealed partial class MainWindow
             cards.Add(CreateSourceFileCard(file));
         }
 
-        if (cards.Count == 0)
-        {
-            cards.Add(CardShell.CreateFlatCard(
-                null,
-                new StackPanel
-                {
-                    Spacing = 4,
-                    Children =
-                    {
-                        CardShell.CreateTitle("这个目录还是空的", null, 14),
-                        CardShell.CreateSubtitle("把原始件放进来，或者在这里新建文件夹")
-                    }
-                }));
-        }
+        // 空目录不再摆一张"这个目录还是空的"卡片（用户 2026-12-01：
+        // 「这种空卡片去掉」）—— 目录里只有文件夹卡和「新建文件夹」入口，
+        // 空就是空着，一张占地方的说明卡反而像出错了。
 
         // 新建入口放在最后一张，和项目列表的「新建项目」卡同一个套路 ——
         // 比藏进右键菜单好找。到深度上限就不出现（不是禁用，是根本不给建）。

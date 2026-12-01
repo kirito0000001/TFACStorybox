@@ -74,6 +74,21 @@ public sealed partial class PathBar : UserControl
         }
     }
 
+    /// <summary>
+    /// 「返回」是否可用。
+    ///
+    /// 源文件分区里 ← 的语义是"回本区第一层"，在第一层就没地方可去（用户 2026-12-01：
+    /// 「在一层了就把那个按钮灰掉」）。素材页那边 ← 是"离开这个库"，永远是活的，
+    /// 所以这个开关默认 true，只有明确要置灰的地方才调。
+    /// </summary>
+    public void SetBackEnabled(bool enabled)
+    {
+        if (BackButton is not null)
+        {
+            BackButton.IsEnabled = enabled;
+        }
+    }
+
     /// <summary>整块隐藏"上一层"（角色详情页没有层级，用不上）。</summary>
     public void SetUpVisible(bool visible)
     {
