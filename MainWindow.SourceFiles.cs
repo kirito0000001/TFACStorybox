@@ -2168,6 +2168,37 @@ public sealed partial class MainWindow
 
     // ---------------- 查重（设计 §9.6） ----------------
 
+    // ---------------- 独立窗口（双屏对照，用户 2026-12-01） ----------------
+
+    /// <summary>
+    /// 源文件区独立窗口。**同一个进程**，共享同一份状态 ——
+    /// 双开两个 exe 会让 `Tools/*.json` 互相覆盖（那些都是全量写入）。
+    /// </summary>
+    private SourceBrowserWindow? _sourceBrowserWindow;
+
+    private void OpenSourceBrowserWindow()
+    {
+        if (_currentProject is null)
+        {
+            return;
+        }
+
+        if (_sourceBrowserWindow is not null && !_sourceBrowserWindow.IsClosed)
+        {
+            _sourceBrowserWindow.BringToFront();
+            return;
+        }
+
+        _sourceBrowserWindow = new SourceBrowserWindow(_currentProject.Path);
+    }
+
+    /// <summary>主窗口关了，独立窗口一起关 —— 否则进程退不掉。</summary>
+    private void CloseSourceBrowserWindow()
+    {
+        _sourceBrowserWindow?.Close();
+        _sourceBrowserWindow = null;
+    }
+
     /// <summary>
     /// 查重：源文件区 ↔ 素材区，以及源文件区内部。手动触发，不记忆结果。
     /// </summary>

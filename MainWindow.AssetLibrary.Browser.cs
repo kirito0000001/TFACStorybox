@@ -887,6 +887,13 @@ public sealed partial class MainWindow
 
         // 「查重」只在源文件分区出现（设计 §9.6）：它比的是源文件区 ↔ 素材区。
         AssetLibraryPathBar?.SetFindDuplicateVisible(_browsingSourceFiles);
+        // 「在新窗口打开」同理，只给源文件区（用户 2026-12-01：双屏对照用）。
+        AssetLibraryPathBar?.SetNewWindowVisible(_browsingSourceFiles);
+    }
+
+    private void AssetLibraryPathBar_NewWindowRequested(object? sender, EventArgs e)
+    {
+        OpenSourceBrowserWindow();
     }
 
     private void AssetLibraryPathBar_FindDuplicateRequested(object? sender, EventArgs e)
@@ -1499,6 +1506,8 @@ public sealed partial class MainWindow
         AssetLibraryPathBar.AtlasRequested += AssetLibraryPathBar_AtlasRequested;
         AssetLibraryPathBar.FindDuplicateRequested -= AssetLibraryPathBar_FindDuplicateRequested;
         AssetLibraryPathBar.FindDuplicateRequested += AssetLibraryPathBar_FindDuplicateRequested;
+        AssetLibraryPathBar.NewWindowRequested -= AssetLibraryPathBar_NewWindowRequested;
+        AssetLibraryPathBar.NewWindowRequested += AssetLibraryPathBar_NewWindowRequested;
 
         // 拖入导入：接在卡片网格上（GridView 的 DragOver/Drop 会从子项冒泡上来）。
         var cardsHost = AssetBrowserHost.CardsHost;

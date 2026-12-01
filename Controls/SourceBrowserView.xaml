@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="GalExcleTools.Controls.SourceBrowserView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:GalExcleTools.Controls">
+
+    <!--
+        源文件区自己的浏览壳：路径栏 + 卡片网格。
+        主窗口内嵌一份、独立窗口再开一份 —— 同一个类，不复制。
+    -->
+    <Grid RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <local:PathBar x:Name="BrowserPathBar" />
+
+        <local:AssetBrowser x:Name="BrowserHost" Grid.Row="1" />
+    </Grid>
+</UserControl>

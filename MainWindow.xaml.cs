@@ -457,6 +457,10 @@ namespace GalExcleTools
         {
             InitializeComponent();
 
+            // 源文件区独立窗口是"同一个进程的第二个 Window" ——
+            // 主窗口一关就得把它也关掉，否则进程留着不退。
+            Closed += (_, _) => CloseSourceBrowserWindow();
+
             // 顶部居中轻提示的宿主：挂在根 Grid 上，跨所有行（见 Controls/TipToast.cs）。
             // 必须在任何 ShowFloatingTip 之前 —— 后面的 CheckUpdateOnStartupAsync 之类的
             // 异步流程随时可能弹第一条。

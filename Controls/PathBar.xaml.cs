@@ -55,6 +55,9 @@ public sealed partial class PathBar : UserControl
     /// <summary>点了「查重」。</summary>
     public event EventHandler? FindDuplicateRequested;
 
+    /// <summary>点了「在新窗口打开」（双屏对照用）。</summary>
+    public event EventHandler? NewWindowRequested;
+
     /// <summary>路径栏上那行字。</summary>
     public void SetPath(string path)
     {
@@ -162,4 +165,11 @@ public sealed partial class PathBar : UserControl
     /// <summary>「查重」按钮只在源文件分区出现。</summary>
     public void SetFindDuplicateVisible(bool visible)
         => FindDuplicateButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+
+    private void NewWindowButton_Click(object sender, RoutedEventArgs e)
+        => NewWindowRequested?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>「在新窗口打开」只在源文件分区出现。</summary>
+    public void SetNewWindowVisible(bool visible)
+        => NewWindowButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
 }

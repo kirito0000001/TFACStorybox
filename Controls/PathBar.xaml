@@ -27,6 +27,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <Button
@@ -131,6 +132,24 @@
                 Visibility="Collapsed"
                 ToolTipService.ToolTip="查重：源文件区和素材区内容相同的文件">
                 <FontIcon FontSize="16" Glyph="&#xE8D2;" />
+            </Button>
+
+            <!--
+                独立窗口：只在源文件分区出现（用户 2026-12-01：双屏对照用）。
+                开出去那个窗口只管源文件区，不换分区。
+            -->
+            <Button
+                x:Name="NewWindowButton"
+                Margin="8,0,0,0"
+                Grid.Column="7"
+                Width="40"
+                Height="40"
+                Padding="0"
+                CornerRadius="6"
+                Click="NewWindowButton_Click"
+                Visibility="Collapsed"
+                ToolTipService.ToolTip="在新窗口打开（双屏对照用）">
+                <FontIcon FontSize="16" Glyph="&#xE8A7;" />
             </Button>
         </Grid>
     </Border>

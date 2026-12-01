@@ -1,0 +1,112 @@
+using System;
+using System.Runtime.InteropServices;
+using GalExcleTools.Controls;
+using Microsoft.UI;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
+using Windows.Graphics;
+
+namespace GalExcleTools;
+
+/// <summary>
+/// 源文件区的独立窗口 —— 给双屏用：一屏主窗口（素材区），一屏这个。
+///
+/// 【为什么是"同进程多窗口"而不是"双开程序"】
+/// 用户 2026-12-01：「我是有两个屏的」。双开两个 exe 会让它们各自持有一份状态，
+/// 而项目下的 <c>Tools/*.json</c> 全是**全量写入** —— 谁后写谁覆盖，
+/// A 窗口改的素材名会被 B 窗口的旧副本悄悄盖掉，<c>last-view.json</c> 还会互相打架。
+/// 同一个进程里开第二个 Window 就没有这个问题：共享同一份内存状态。
+///
+/// 【它只管源文件区】左栏导航属于主窗口的壳。这个窗口不换分区，
+/// 要换回主窗口 —— 正好符合"一个分区 = 一个工作台"的分法。
+/// </summary>
+internal sealed class SourceBrowserWindow
+{
+    private readonly Window _window;
+    private readonly SourceBrowserView _view;
+    private bool _closed;
+
+    public SourceBrowserWindow(string projectRootPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectRootPath);
+
+        _view = new SourceBrowserView();
+
+        _window = new Window
+        {
+            Title = "源文件区（独立窗口）",
+            Content = _view
+        };
+
+        _window.Closed += (_, _) => _closed = true;
+
+        // 打开就放在主窗口右边一点，方便拖到第二个屏上。
+        TryPlaceOnSecondaryScreen();
+
+        _view.Load(projectRootPath);
+        _window.Activate();
+    }
+
+    /// <summary>窗口是不是已经关掉了 —— 关了就得重新 new 一个。</summary>
+    public bool IsClosed => _closed;
+
+    /// <summary>用户又点了一次入口：把已有窗口提到前面，不重复开。</summary>
+    public void BringToFront()    {
+        if (_closed)
+        {
+            return;
+        }
+
+        _window.Activate();
+    }
+
+    /// <summary>主窗口关了，这个窗口也得跟着关，否则进程退不掉。</summary>
+    public void Close()
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        _window.Close();
+        _closed = true;
+    }
+
+    private void TryPlaceOnSecondaryScreen()
+    {
+        try
+        {
+            var appWindow = _window.AppWindow;
+            if (appWindow is null)
+            {
+                return;
+            }
+
+            var displays = DisplayArea.FindAll();
+            // 有第二个屏就放第二个屏，没有就居中在第一个屏。
+            var target = displays.Count > 1 ? displays[1] : DisplayArea.GetFromWindowId(
+                appWindow.Id,
+                DisplayAreaFallback.Primary);
+
+            if (target is null)
+            {
+                return;
+            }
+
+            var work = target.WorkArea;
+            var width = Math.Min(1280, Math.Max(720, work.Width - 160));
+            var height = Math.Min(900, Math.Max(520, work.Height - 160));
+
+            appWindow.MoveAndResize(new RectInt32(
+                work.X + (work.Width - width) / 2,
+                work.Y + (work.Height - height) / 2,
+                width,
+                height));
+        }
+        catch (Exception)
+        {
+            // 摆不下就用系统默认位置 —— 摆设失败不该拦住窗口打开。
+        }
+    }
+}
