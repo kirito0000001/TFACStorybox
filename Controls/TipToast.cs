@@ -230,7 +230,15 @@ internal static class TipToast
     // 内部实现
     // ------------------------------------------------------------------
 
-    private sealed class ToastEntry(Border root)
+    /// <summary>
+    /// 一条提示的内部状态。
+    ///
+    /// 【为什么是 internal 而不是 private】<see cref="TipToastHandle"/> 是 public 的
+    /// （调用方要拿着它去关），它的构造参数和属性必须**至少同样可见** ——
+    /// 用 private 会报 CS0051 / CS0053（可访问性不一致）。
+    /// 这里没有把句柄降成 internal，是因为别的项目/控件可能也要用这个组件。
+    /// </summary>
+    internal sealed class ToastEntry(Border root)
     {
         public Border Root { get; } = root;
         public DispatcherQueueTimer? Timer { get; set; }
