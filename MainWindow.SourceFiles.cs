@@ -2528,7 +2528,9 @@ public sealed partial class MainWindow
     /// </summary>
     private async Task ShowDuplicateGroupsAsync(IReadOnlyList<DuplicateGroup> groups)
     {
-        var panel = new StackPanel { Spacing = 18, MinWidth = 560 };
+        // MinWidth 不能给大：ContentDialog 内容区实际只有 ~500 宽，
+        // 设 560 会把右边那列删除按钮挤出可视区（横向滚动被禁用后只剩裁切）。
+        var panel = new StackPanel { Spacing = 18, MinWidth = 420 };
 
         foreach (var group in groups)
         {
@@ -2551,17 +2553,20 @@ public sealed partial class MainWindow
             panel.Children.Add(block);
         }
 
-        await Controls.ToolboxDialog.ShowAsync(
+        // 【不要再包一层 ScrollViewer】ToolboxDialog 内部已经有一个
+        // （MaxHeight = 460）。嵌套两层会出两条滚动条，滚轮还被内层吃掉，
+        // 表现就是"滚不动"。直接交 panel，让那一层负责滚。
+        var clearRequested = await Controls.ToolboxDialog.ShowAsync(
             RootGrid.XamlRoot,
             "查重结果",
-            new ScrollViewer
-            {
-                Content = panel,
-                MaxHeight = 520,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-            },
-            "关闭",
-            string.Empty);
+            panel,
+            "清除重复",
+            "关闭");
+
+        if (clearRequested)
+        {
+            await ClearDuplicateSourcesAsync(groups);
+        }
     }
 
     /// <summary>
@@ -2641,6 +2646,125 @@ public sealed partial class MainWindow
             BorderBrush = TryFindThemeBrush("CardStrokeColorDefaultBrush"),
             BorderThickness = withTopDivider ? new Thickness(0, 1, 0, 0) : new Thickness(0)
         };
+    }
+
+    /// <summary>
+    /// 一键清除：把源文件区那侧的重复全部删掉，素材区一律不动。
+    ///
+    /// 【跨区组】源文件区那份全删 —— 素材区已经有了。
+    /// 【源文件区内部组】每组留一份，其余删。
+    /// 【留哪份】创建时间最早的是原件，复制出来的副本必然更晚；
+    /// 时间读不到就排到最后（不会当成原件留下）。时间相同再比路径长度、
+    /// 再比完整路径 —— 同样的数据每次留下的都是同一份，不会今天删 A 明天删 B。
+    /// 【为什么先问】这是批量删文件，只报"将删除 N 个"不给预览已经够狠了，
+    /// 连确认都不给就太过了。
+    /// </summary>
+    private async Task ClearDuplicateSourcesAsync(IReadOnlyList<DuplicateGroup> groups)
+    {
+        var targets = CollectDuplicateClearTargets(groups);
+        if (targets.Count == 0)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Informational,
+                "没有可清除的",
+                "这次结果里没有能删的源文件区那份。");
+            return;
+        }
+
+        var confirmed = await Controls.ToolboxDialog.ConfirmAsync(
+            RootGrid.XamlRoot,
+            "清除重复",
+            $"将删除源文件区的 {targets.Count} 个文件，素材区一律不动。\n\n"
+            + "源文件区内部的每组只留一份（创建时间最早的），其余删掉。",
+            "删除",
+            "取消");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        var (deleted, failed) = await Task.Run(() =>
+        {
+            var ok = 0;
+            var bad = 0;
+            foreach (var target in targets)
+            {
+                try
+                {
+                    File.Delete(target.FullPath);
+                    ok++;
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    bad++;
+                }
+            }
+
+            return (ok, bad);
+        });
+
+        FillSourceFileFolder();
+
+        if (failed == 0)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Success,
+                "已清除重复",
+                $"删掉 {deleted} 个源文件区文件。要复查再点一次「查重」。");
+            return;
+        }
+
+        ShowFloatingTip(
+            InfoBarSeverity.Warning,
+            "有一部分没删掉",
+            $"删了 {deleted} 个，{failed} 个被占用或没权限。");
+    }
+
+    /// <summary>这次要删哪些：跨区组的源文件区那份 + 内部组除保留项以外的所有。</summary>
+    private static List<DuplicateFileEntry> CollectDuplicateClearTargets(IReadOnlyList<DuplicateGroup> groups)
+    {
+        var targets = new List<DuplicateFileEntry>();
+
+        foreach (var group in groups)
+        {
+            var sourceEntries = group.Files.Where(entry => entry.IsSourceSide).ToList();
+            if (sourceEntries.Count == 0)
+            {
+                continue;
+            }
+
+            if (group.Kind == DuplicateGroupKind.CrossRegion)
+            {
+                targets.AddRange(sourceEntries);
+                continue;
+            }
+
+            var keep = sourceEntries
+                .OrderBy(entry => ReadCreationTicks(entry.FullPath))
+                .ThenBy(entry => entry.RelativePath.Length)
+                .ThenBy(entry => entry.RelativePath, StringComparer.OrdinalIgnoreCase)
+                .First();
+
+            targets.AddRange(sourceEntries.Where(entry => !ReferenceEquals(entry, keep)));
+        }
+
+        return targets;
+    }
+
+    /// <summary>
+    /// 文件的创建时间（UTC ticks）。
+    /// 读不到返回 <see cref="long.MaxValue"/> —— 排到最后，不会被当成"原件"留下。
+    /// </summary>
+    private static long ReadCreationTicks(string path)
+    {
+        try
+        {
+            return File.GetCreationTimeUtc(path).Ticks;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return long.MaxValue;
+        }
     }
 
     /// <summary>查重服务（懒建，只有真的点「查重」才 new）。</summary>
