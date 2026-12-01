@@ -318,15 +318,26 @@ public sealed partial class MainWindow
             : $"{_sourceRelativePath}/{folderName}";
 
         _sourceRelativePath = next;
+        // 🔎 临时诊断（2026-12-01）：确认"进目录"到底有没有生效。
+        AppendLog(LogKind.Info, $"[诊断] 进入源文件目录：'{_sourceRelativePath}'（深度 {SourceFileCurrentDepth}）");
         FillSourceFileFolder();
     }
 
     /// <summary>返回上一级；已在根目录时回项目概览。</summary>
     private void LeaveSourceFolderOrPage()
     {
+        // 🔎 临时诊断（2026-12-01，定位"每一层返回都跳详情页"）：定完就删。
+        AppendLog(
+            LogKind.Info,
+            $"[诊断] 源文件返回：browsing={_browsingSourceFiles} 相对路径='{_sourceRelativePath}' 深度={SourceFileCurrentDepth}");
+
         if (string.IsNullOrEmpty(_sourceRelativePath))
         {
             _browsingSourceFiles = false;
+            // 左栏选中项要跟着换：否则页面上是项目概览、左栏还高亮着「源文件」，
+            // 再点「源文件」也不会触发 SelectionChanged（已经是选中态）——
+            // 看起来就像"点了没反应"（2026-12-01 用户报返回异常时一并修）。
+            SelectShellNavigationItemByModule(ToolboxModuleKey.Workbench);
             if (_currentProject is not null)
             {
                 ShowProjectDetailPage(_projectWorkspaceService.ReadProjectInfo(_currentProject.Path));

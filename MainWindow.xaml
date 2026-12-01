@@ -1198,7 +1198,13 @@
                         让位，补来补去都是错位。
                     -->
                     <Border Style="{StaticResource PanelBorderStyle}" Padding="8">
-                        <Grid ColumnSpacing="8">
+                        <!--
+                            ⚠️ 这里**不能**用 ColumnSpacing：筛选按钮在源文件分区是 Collapsed，
+                            列间距不认 Visibility，照样留 8px，齿轮就被推开
+                            （和路径栏里那次同一个坑，2026-12-01 用户第二次报）。
+                            改成各自带左边距：Collapsed 的元素连边距一起消失。
+                        -->
+                        <Grid ColumnSpacing="0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
@@ -1219,6 +1225,7 @@
                         <Button
                             x:Name="AssetLibraryFilterButton"
                             Grid.Column="1"
+                            Margin="8,0,0,0"
                             Width="40"
                             Height="40"
                             Padding="0"
@@ -1264,6 +1271,7 @@
                         <Button
                             x:Name="AssetLibraryMetadataButton"
                             Grid.Column="2"
+                            Margin="8,0,0,0"
                             Width="40"
                             Height="40"
                             Padding="0"
