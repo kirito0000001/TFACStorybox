@@ -8,14 +8,21 @@
     <!--
         源文件区自己的浏览壳：路径栏 + 卡片网格。
         主窗口内嵌一份、独立窗口再开一份 —— 同一个类，不复制。
+
+        ⚠️ 行间距用 Margin 而不是 Grid.RowSpacing：RowSpacing 和 Auto 行一起用时，
+        独立窗口那边 Auto 行只分到 ~33px（装不下 40px 的路径栏按钮），
+        内容溢出到卡片上，看起来像"按钮叠在卡片里"（2026-12-01 用户截图）。
     -->
-    <Grid RowSpacing="12" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+    <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <local:PathBar x:Name="BrowserPathBar" />
+        <local:PathBar
+            x:Name="BrowserPathBar"
+            VerticalAlignment="Top"
+            Margin="0,0,0,12" />
 
         <local:AssetBrowser x:Name="BrowserHost" Grid.Row="1" />
 

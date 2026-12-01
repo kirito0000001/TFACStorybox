@@ -28,6 +28,10 @@ public sealed partial class PathBar : UserControl
             return;
         }
 
+        // 临时探针（2026-12-01）：确认这行"关外框"是不是被别的路径栏误调了 ——
+        // 表现是无边框 + 高度塌陷。
+        Services.ToolboxLog.Info($"[PathBar#{GetHashCode():X8}] SetChromeVisible({visible})");
+
         if (visible)
         {
             Chrome.Style = (Style)Application.Current.Resources["PanelBorderStyle"];

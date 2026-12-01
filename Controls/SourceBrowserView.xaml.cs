@@ -87,6 +87,9 @@ public sealed partial class SourceBrowserView : UserControl
         EnsureMarqueeHandlers();
         RegisterEscapeAccelerator();
 
+        // 布局探针：首次真正排版完记录一次，和 Fill 之后那次对照。
+        Loaded += (_, _) => LogLayoutProbe("Loaded");
+
         PreviewCloseButton.Click += (_, _) => ClosePreview();
         PreviewPrevButton.Click += (_, _) => ShowPreviewAt(_previewIndex - 1);
         PreviewNextButton.Click += (_, _) => ShowPreviewAt(_previewIndex + 1);
@@ -541,6 +544,34 @@ public sealed partial class SourceBrowserView : UserControl
 
         // 内嵌时外面那条路径栏要跟着更新（面包屑 + ←/↑ 的可用状态）。
         NavigationChanged?.Invoke(this, EventArgs.Empty);
+        LogLayoutProbe("Fill");
+    }
+
+    /// <summary>
+    /// 临时布局探针（2026-12-01）：定位"独立窗口从层级返回后路径栏塌掉、
+    /// 文字和卡片叠一起"。把路径栏和卡片区的实际尺寸打进 Log，多测几轮就能看出
+    /// 是 Visibility 被改、Style 被清、还是行高算成 0。问题确认后删掉。
+    /// </summary>
+    private void LogLayoutProbe(string stage)
+    {
+        var chrome = BrowserPathBar.Content as Border;
+        var rootHeight = XamlRoot?.Content is FrameworkElement root
+            ? $"{root.ActualHeight:0.#}"
+            : "n/a";
+
+        ToolboxLog.Info(
+            $"[源文件视图#{GetHashCode():X8}] {stage}"
+            + $" bar.Vis={BrowserPathBar.Visibility}"
+            + $" bar.H={BrowserPathBar.ActualHeight:0.#}"
+            + $" bar.W={BrowserPathBar.ActualWidth:0.#}"
+            + $" bar.Ds={BrowserPathBar.DesiredSize.Y:0.#}"
+            + $" chrome.Vis={(chrome?.Visibility.ToString() ?? "n/a")}"
+            + $" chrome.H={(chrome?.Height is double h ? h.ToString("0.#") : "n/a")}"
+            + $" chrome.Pad={(chrome is null ? "n/a" : $"{chrome.Padding.Top:0.#}")}"
+            + $" chrome.Style={(chrome?.Style is null ? "null" : "set")}"
+            + $" host.H={BrowserHost.ActualHeight:0.#}"
+            + $" root.H={rootHeight}"
+            + $" rel='{_relativePath}'");
     }
 
     private Button CreateFolderCard(string name)
