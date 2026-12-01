@@ -72,8 +72,6 @@ public sealed partial class MainWindow
     /// <summary>是否正在从空白处拉框。</summary>
     private bool _isMarqueeSelecting;
 
-    /// <summary>Shift 范围选的锚点（上一次点/框到的最后一张卡）。null = 还没锚点。</summary>
-    private string? _sourceSelectionAnchor;
 
     /// <summary>框选事件只挂一次（重铺卡片不会重挂）。</summary>
     private bool _sourceSelectionHandlersAttached;
@@ -1780,13 +1778,10 @@ public sealed partial class MainWindow
 
         var point = e.GetCurrentPoint(cardsHost).Position;
 
-        // 记下这一刻的修饰键：框选和随后的卡片点击都读它
-        //（点完再查键盘状态的话，Ctrl 可能已经松了）。
-        _lastPointerModifiers = ToSelectionModifiers(e.KeyModifiers);
 
         var onCard = browser.IsPointOnCard(point);
 
-        AppendLog(LogKind.Info, $"[框选] 按下 ({point.X:0},{point.Y:0}) 在卡片上={onCard} 修饰键={_lastPointerModifiers}");
+        AppendLog(LogKind.Info, $"[框选] 按下 ({point.X:0},{point.Y:0}) 在卡片上={onCard}");
 
         // 点在卡片上 = 点这张卡，不是拉框。
         if (onCard)
@@ -1836,14 +1831,9 @@ public sealed partial class MainWindow
             return;
         }
 
-        // Ctrl / Shift 时**追加**，否则替换（和资源管理器一致）。
-        var modifiers = _lastPointerModifiers;
-        if (modifiers == SelectionModifiers.None)
-        {
-            _sourceSelection.Clear();
-        }
+        // 框选一律**替换**（不再有 Ctrl/Shift 追加）：想加选就框完之后单击卡片。
+        _sourceSelection.Clear();
 
-        string? lastPath = null;
         foreach (var item in hit)
         {
             if (item is not FrameworkElement { Tag: string path })
@@ -1851,15 +1841,15 @@ public sealed partial class MainWindow
                 continue;
             }
 
-            // 固定的第一/二层不参与多选：它们是骨架，不该被批量删除/移动
-            // （用户 2026-12-01：「1层和2层也不能放置」是同一个道理）。
+            // 固定层的文件夹不参与多选：大类 + 固定二层是骨架，不该被批量删除/移动。
+            // （注意这是"能不能被选中操作"，和"能不能往里放东西"是两个口径，
+            //   后者只排除根和大类 —— 见 CanDropIntoFolder。）
             if (IsLockedSourceFolder(path) || IsInsideArchive(path))
             {
                 continue;
             }
 
             _sourceSelection.Add(path);
-            lastPath = path;
         }
 
         // 全被过滤掉了（框到一堆固定层）→ 选中清空，动作卡也要跟着收掉。
@@ -1870,7 +1860,6 @@ public sealed partial class MainWindow
             return;
         }
 
-        _sourceSelectionAnchor = lastPath ?? _sourceSelectionAnchor;
         AppendLog(LogKind.User, $"[多选] 已选中 {_sourceSelection.Count} 项");
         // 动作卡要出现在最前面、新建文件夹要让位 —— 重铺（选中会保留）。
         RefreshAfterSelectionChange();
@@ -1891,109 +1880,37 @@ public sealed partial class MainWindow
         AssetBrowserHost?.CancelSelectionRect();
     }
 
-    /// <summary>当前按住的修饰键。</summary>
-    [Flags]
-    private enum SelectionModifiers
-    {
-        None = 0,
-        Ctrl = 1,
-        Shift = 2
-    }
 
-    /// <summary>
-    /// 最近一次指针按下时按着的修饰键。
-    ///
-    /// 【为什么用指针事件带的 KeyModifiers，不查键盘状态】
-    /// PointerRoutedEventArgs.KeyModifiers 是事件自带的快照，不依赖
-    /// InputKeyboardSource 之类的额外 API；而且按下那一刻的状态正是我们要的
-    ///（松开手指之后再去查，Ctrl 可能已经被放掉了）。
-    /// </summary>
-    private SelectionModifiers _lastPointerModifiers;
-
-    private static SelectionModifiers ToSelectionModifiers(Windows.System.VirtualKeyModifiers modifiers)
-    {
-        var result = SelectionModifiers.None;
-
-        if (modifiers.HasFlag(Windows.System.VirtualKeyModifiers.Control))
-        {
-            result |= SelectionModifiers.Ctrl;
-        }
-
-        if (modifiers.HasFlag(Windows.System.VirtualKeyModifiers.Shift))
-        {
-            result |= SelectionModifiers.Shift;
-        }
-
-        return result;
-    }
 
     /// <summary>
     /// 点卡片时先问一句：这一下是"多选操作"还是"原来的打开/进入"？
     ///
-    /// 【口径（用户 2026-12-01）】「单击不改」—— 没有选中时，单击永远是打开/进入；
-    /// 只有**已经选中 ≥ 1 个**之后，Ctrl / Shift 才开始生效。
+    /// 【口径（用户 2026-12-01 改）】
+    /// · **没有选中** → 单击还是打开 / 进目录，一个字没改；
+    /// · **已经选中 ≥1** → 进入多选模式，**单击就是切换这一张的选中状态**，
+    ///   不再需要 Ctrl / Shift（用户：「多选模式时，单击就是选择和取消选择，
+    ///   不需要那两个快捷键了」）。
+    ///
+    /// 多选模式靠框选进入；进去之后单击加选/减选，全部取消就自动退回普通模式。
     /// 返回 true = 这一下被多选吃掉了，调用方不要再执行打开。
     /// </summary>
     private bool TryHandleSourceSelectionClick(string path)
     {
-        if (_sourceMoveSession is not null || _sourceSelection.Count == 0)
+        if (_sourceMoveSession is not null)
         {
             return false;
         }
 
-        var modifiers = _lastPointerModifiers;
-        if (modifiers == SelectionModifiers.None)
+        // 没有选中 = 普通模式，单击仍然是打开/进入。
+        if (_sourceSelection.Count == 0)
         {
             return false;
         }
 
-        if (modifiers.HasFlag(SelectionModifiers.Ctrl))
-        {
-            ToggleSourceSelection(path);
-            _sourceSelectionAnchor = path;
-            RefreshAfterSelectionChange();
-            return true;
-        }
-
-        // Shift：从锚点到当前卡的范围选。
-        SelectSourceRange(path);
+        // 多选模式：单击 = 切换这一张。
+        ToggleSourceSelection(path);
         RefreshAfterSelectionChange();
         return true;
-    }
-
-    /// <summary>Shift 范围选：按网格里卡片的顺序，从锚点选到 <paramref name="path"/>。</summary>
-    private void SelectSourceRange(string path)
-    {
-        var order = AssetBrowserHost?.CardsHost.Items
-            .OfType<FrameworkElement>()
-            .Select(item => item.Tag as string)
-            .Where(tag => !string.IsNullOrEmpty(tag))
-            .ToList() ?? [];
-
-        var anchorIndex = _sourceSelectionAnchor is null ? -1 : order.IndexOf(_sourceSelectionAnchor);
-        var targetIndex = order.IndexOf(path);
-        if (targetIndex < 0)
-        {
-            return;
-        }
-
-        if (anchorIndex < 0)
-        {
-            // 没有锚点：这一下就当锚点。
-            _sourceSelection.Add(path);
-            _sourceSelectionAnchor = path;
-            return;
-        }
-
-        var from = Math.Min(anchorIndex, targetIndex);
-        var to = Math.Max(anchorIndex, targetIndex);
-        for (var index = from; index <= to; index++)
-        {
-            if (order[index] is { } item)
-            {
-                _sourceSelection.Add(item);
-            }
-        }
     }
 
     /// <summary>

@@ -166,7 +166,8 @@ if ($sourcePage -notmatch 'IsFixedSecondLevel') {
 # --- 11. 多选（用户 2026-12-01）---
 #
 # 口径：单击不改（还是打开/进入）；多选只能从**空白处拖框**开始；
-# 选中 ≥1 后 Ctrl/Shift 才生效；选中态只改右上角角标，不动卡片结构。
+# 选中 ≥1 后**单击就是切换选中**（用户 2026-12-01 改：不再需要 Ctrl/Shift）；
+# 选中态只改右上角角标，不动卡片结构。
 if ($sourcePage -notmatch 'BeginSelectionRect') {
     Add-Issue '框选必须从空白处起手（BeginSelectionRect）。'
 }
@@ -199,6 +200,10 @@ if ($sourcePage -notmatch 'IsLockedSourceFolder\(path\)') {
 # 单击语义不许改：没有选中时点卡片仍然是打开/进入。
 if ($sourcePage -notmatch 'TryHandleSourceSelectionClick') {
     Add-Issue '卡片点击要先问 TryHandleSourceSelectionClick，没有选中时保持原行为。'
+}
+# 多选模式里单击就是切换选中 —— 不要再引入 Ctrl/Shift 那套修饰键判断。
+if ($sourcePage -match 'VirtualKeyModifiers\.(Control|Shift)') {
+    Add-Issue '多选模式靠单击切换，不再需要 Ctrl/Shift 修饰键（用户 2026-12-01 改）。'
 }
 if ($sourcePage -match 'DoubleTapped') {
     Add-Issue '不要引入双击语义 —— 用户明确「单击不改」。'
@@ -250,8 +255,14 @@ if ($sourcePage -notmatch 'CanDropIntoFolder[\s\S]{0,700}?IsSourceTopCategory') 
 if ($sourcePage -notmatch 'private bool IsSourceTopCategory') {
     Add-Issue '需要 IsSourceTopCategory 把"大类"和"固定二层"分开判断。'
 }
-if ($sourcePage -match 'CanDropIntoFolder[\s\S]{0,700}?IsLockedSourceFolder') {
-    Add-Issue 'CanDropIntoFolder 里不许用 IsLockedSourceFolder —— 那个口径比放置严一层。'
+# 只看**代码调用**（带左括号）；注释里写 <see cref="IsLockedSourceFolder"/> 不算 ——
+# 注释正是在解释"别这么用"。
+$canDropIdx = $sourcePage.IndexOf('private bool CanDropIntoFolder')
+if ($canDropIdx -ge 0) {
+    $canDropBody = $sourcePage.Substring($canDropIdx, [Math]::Min(1600, $sourcePage.Length - $canDropIdx))
+    if ($canDropBody -match 'IsLockedSourceFolder\(') {
+        Add-Issue 'CanDropIntoFolder 里不许调 IsLockedSourceFolder —— 那个口径比放置严一层。'
+    }
 }
 if ($sourcePage -notmatch 'CreateMoveBlockedCard') {
     Add-Issue '站在固定层时要给一张说明卡，否则用户以为「移动到此处」坏了。'
