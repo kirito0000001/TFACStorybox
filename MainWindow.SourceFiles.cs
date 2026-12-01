@@ -886,26 +886,38 @@ public sealed partial class MainWindow
     /// 【文件夹不算项】只数**文件**。子文件夹是"再往里走的一层"，不是内容 ——
     /// 数进去会让"设定（4 个空分类）"看起来像有 4 样东西，反而误导。
     ///
+    /// 【只看这一层】`Directory.EnumerateFiles` 默认就是 TopDirectoryOnly，
+    /// 不往子目录里钻 —— 父层的数字不该被几层以下的文件撑大。
+    ///
     /// 【为什么要带上大小】用户原话：「我刚开始找东西，这些几项几项根本不能拿来参考」——
     /// 只有项数看不出轻重（4 个 2 KB 的配置和 4 个 200 MB 的 PSD 完全两回事）。
     ///
-    /// 【上限 1000】单层超过 1000 个文件就停，标 `1000+项`。
-    /// 每个文件要读一次 FileInfo.Length，上万个文件时这一步会明显变慢，
-    /// 而那种目录本来也不该靠卡片上的数字来判断。
+    /// 【上限 99】用户 2026-12-01：「最多99+」。超过就标 `99+项`，
+    /// 大小也只按前 99 个算 —— 每个文件要读一次 FileInfo.Length，
+    /// 上万个文件时这一步会明显变慢，而那种目录本来也不该靠卡片上的数字判断。
     /// </summary>
     private static string BuildSourceFolderSummary(string directoryPath)
     {
         try
         {
             // 多取一个用来判断"是不是超过上限"。
-            var files = Directory.EnumerateFiles(directoryPath).Take(MaxSourceFolderSummaryFiles + 1).ToList();
-            if (files.Count == 0)
+            var scanned = Directory.EnumerateFiles(directoryPath)
+                .Take(MaxSourceFolderSummaryFiles + 1)
+                .ToList();
+            if (scanned.Count == 0)
             {
                 return "空";
             }
 
+            var exceeded = scanned.Count > MaxSourceFolderSummaryFiles;
+            if (exceeded)
+            {
+                // 超了就把多取的那个丢掉，大小只按前 99 个算。
+                scanned.RemoveAt(scanned.Count - 1);
+            }
+
             long totalBytes = 0;
-            foreach (var file in files)
+            foreach (var file in scanned)
             {
                 try
                 {
@@ -917,9 +929,9 @@ public sealed partial class MainWindow
                 }
             }
 
-            var countText = files.Count > MaxSourceFolderSummaryFiles
+            var countText = exceeded
                 ? $"{MaxSourceFolderSummaryFiles}+项"
-                : $"{files.Count}项";
+                : $"{scanned.Count}项";
 
             return $"{countText} - {FileSystemUtility.FormatFileSize(totalBytes)}";
         }
@@ -930,8 +942,8 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>文件夹卡副标题最多统计多少个文件（超过标 `N+项`）。</summary>
-    private const int MaxSourceFolderSummaryFiles = 1000;
+    /// <summary>文件夹卡副标题最多统计多少个文件（超过标 `99+项`）。</summary>
+    private const int MaxSourceFolderSummaryFiles = 99;
 
     /// <summary>
     /// 一张源文件卡：**通用扁卡** + 右上角一行「• 格式」，格式用专属颜色。
