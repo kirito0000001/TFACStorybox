@@ -8,6 +8,7 @@ using GalExcleTools.Views;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 
 namespace GalExcleTools.Controls;
@@ -47,6 +48,7 @@ public sealed partial class SourceBrowserView : UserControl
     private bool _isMarqueeSelecting;
     private bool _marqueeHandlersAttached;
     private string _sourceRoot = string.Empty;
+    private string _projectRoot = string.Empty;
     private string _relativePath = string.Empty;
 
     /// <summary>选中态的角标文字（用户指定的字面）。</summary>
@@ -74,10 +76,12 @@ public sealed partial class SourceBrowserView : UserControl
         BrowserPathBar.BackRequested += (_, _) => GoBack();
         BrowserPathBar.UpRequested += (_, _) => GoUp();
         BrowserPathBar.OpenFolderRequested += (_, _) => RevealCurrent();
-        // 这个视图不提供导入 / 图集 / 查重入口（那些还在主窗口）。
-        BrowserPathBar.SetImportVisible(false);
+        // 这个视图不提供图集入口（那是素材区立绘层的事），
+        // 也不用对话框导入（拖进来就行）。
         BrowserPathBar.SetAtlasVisible(false);
-        BrowserPathBar.SetFindDuplicateVisible(false);
+        BrowserPathBar.SetImportVisible(false);
+        BrowserPathBar.FindDuplicateRequested += async (_, _) => await RunDuplicateScanAsync();
+        BrowserPathBar.SetFindDuplicateVisible(true);
 
         WireDrop();
         EnsureMarqueeHandlers();
@@ -169,6 +173,7 @@ public sealed partial class SourceBrowserView : UserControl
             projectRootPath,
             WorkspacePathUtility.AssetsFolderNamePublic,
             SourceRootFolderName);
+        _projectRoot = projectRootPath;
         _relativePath = string.Empty;
         _backStack.Clear();
 
@@ -945,6 +950,242 @@ public sealed partial class SourceBrowserView : UserControl
 
     /// <summary>这个绝对路径是不是固定层（根 / 大类 / 固定二层）。</summary>
     private bool IsLockedPath(string fullPath) => IsLockedFolder(GetRelativePath(fullPath));
+
+    // ---------------- 查重（和主窗口同一个服务、同一套判定口径） ----------------
+
+    private SourceDuplicateScanService? _duplicateService;
+
+    private async Task RunDuplicateScanAsync()
+    {
+        if (string.IsNullOrEmpty(_projectRoot))
+        {
+            return;
+        }
+
+        _duplicateService ??= new SourceDuplicateScanService();
+
+        IReadOnlyList<DuplicateGroup> groups;
+        try
+        {
+            groups = await _duplicateService.ScanAsync(_projectRoot);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        if (groups.Count == 0)
+        {
+            await ToolboxDialog.ShowAsync(
+                XamlRoot,
+                "查重",
+                "源文件区和素材区没有内容相同的文件，源文件区内部也没有重复。",
+                "知道了");
+            return;
+        }
+
+        await ShowDuplicateGroupsAsync(groups);
+    }
+
+    private async Task ShowDuplicateGroupsAsync(IReadOnlyList<DuplicateGroup> groups)
+    {
+        var panel = new StackPanel { Spacing = 18, MinWidth = 420 };
+
+        foreach (var group in groups)
+        {
+            var block = new StackPanel { Spacing = 0 };
+
+            block.Children.Add(new TextBlock
+            {
+                Text = $"{FileSystemUtility.FormatFileSize(group.Size)} · {group.Files.Count} 份 · "
+                       + (group.Kind == DuplicateGroupKind.CrossRegion ? "跨区" : "源文件区内部"),
+                FontSize = 12,
+                Opacity = 0.6,
+                Margin = new Thickness(0, 0, 0, 2)
+            });
+
+            for (var index = 0; index < group.Files.Count; index++)
+            {
+                block.Children.Add(CreateDuplicateFileRow(group.Files[index], index > 0));
+            }
+
+            panel.Children.Add(block);
+        }
+
+        var clearRequested = await ToolboxDialog.ShowAsync(
+            XamlRoot,
+            "查重结果",
+            panel,
+            "清除重复",
+            "关闭");
+
+        if (clearRequested)
+        {
+            await ClearDuplicatesAsync(groups);
+        }
+    }
+
+    /// <summary>
+    /// 列表里的一行：名称 + 完整目录，右边删除。
+    /// 素材区那份不给按钮 —— 素材区不动（设计 §9.6）。
+    /// </summary>
+    private Border CreateDuplicateFileRow(DuplicateFileEntry entry, bool withTopDivider)
+    {
+        var row = new Grid
+        {
+            Padding = new Thickness(0, 8, 0, 8),
+            ColumnSpacing = 12
+        };
+        row.ColumnDefinitions.Add(new ColumnDefinition
+        {
+            Width = new GridLength(1, GridUnitType.Star)
+        });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var text = new StackPanel { Spacing = 1 };
+        text.Children.Add(new TextBlock
+        {
+            Text = Path.GetFileName(entry.FullPath),
+            FontSize = 13,
+            TextWrapping = TextWrapping.Wrap
+        });
+        text.Children.Add(new TextBlock
+        {
+            Text = Path.GetDirectoryName(entry.RelativePath) ?? entry.RelativePath,
+            FontSize = 11,
+            Opacity = 0.55,
+            TextWrapping = TextWrapping.Wrap
+        });
+        Grid.SetColumn(text, 0);
+        row.Children.Add(text);
+
+        if (entry.IsSourceSide)
+        {
+            var deleteButton = new Button
+            {
+                Content = "删除",
+                FontSize = 12,
+                Padding = new Thickness(12, 4, 12, 4),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            deleteButton.Click += async (_, _) =>
+            {
+                var confirmed = await ToolboxDialog.ConfirmAsync(
+                    XamlRoot,
+                    "删除这一份",
+                    $"确定删除吗？{Environment.NewLine}{Environment.NewLine}{entry.RelativePath}",
+                    "删除",
+                    "取消");
+                if (!confirmed)
+                {
+                    return;
+                }
+
+                try
+                {
+                    RecycleBinUtility.DeleteFile(entry.FullPath);
+                    deleteButton.IsEnabled = false;
+                    deleteButton.Content = "已删除";
+                    Fill();
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    // 被占用/没权限：按钮留着，用户能再点一次。
+                }
+            };
+            Grid.SetColumn(deleteButton, 1);
+            row.Children.Add(deleteButton);
+        }
+
+        return new Border
+        {
+            Child = row,
+            BorderBrush = Application.Current.Resources["CardStrokeColorDefaultBrush"] as Brush,
+            BorderThickness = withTopDivider ? new Thickness(0, 1, 0, 0) : new Thickness(0)
+        };
+    }
+
+    /// <summary>
+    /// 一键清除：跨区组删源文件区那份，内部组每组留一份（创建时间最早的），素材区一律不动。
+    /// </summary>
+    private async Task ClearDuplicatesAsync(IReadOnlyList<DuplicateGroup> groups)
+    {
+        var targets = CollectClearTargets(groups);
+        if (targets.Count == 0)
+        {
+            return;
+        }
+
+        var confirmed = await ToolboxDialog.ConfirmAsync(
+            XamlRoot,
+            "清除重复",
+            $"将把源文件区的 {targets.Count} 个文件移到回收站，素材区一律不动。\n\n"
+            + "源文件区内部的每组只留一份（创建时间最早的），其余删掉。",
+            "删除",
+            "取消");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        foreach (var target in targets)
+        {
+            try
+            {
+                RecycleBinUtility.DeleteFile(target.FullPath);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // 挪不动的跳过，其余照删。
+            }
+        }
+
+        _selection.Clear();
+        Fill();
+    }
+
+    private static List<DuplicateFileEntry> CollectClearTargets(IReadOnlyList<DuplicateGroup> groups)
+    {
+        var targets = new List<DuplicateFileEntry>();
+
+        foreach (var group in groups)
+        {
+            var sourceEntries = group.Files.Where(entry => entry.IsSourceSide).ToList();
+            if (sourceEntries.Count == 0)
+            {
+                continue;
+            }
+
+            if (group.Kind == DuplicateGroupKind.CrossRegion)
+            {
+                targets.AddRange(sourceEntries);
+                continue;
+            }
+
+            // 创建时间最早的是原件，复制出来的副本更晚；读不到时间排最后（不会当成原件留下）。
+            var keep = sourceEntries
+                .OrderBy(entry => ReadCreationTicks(entry.FullPath))
+                .ThenBy(entry => entry.RelativePath.Length)
+                .ThenBy(entry => entry.RelativePath, StringComparer.OrdinalIgnoreCase)
+                .First();
+
+            targets.AddRange(sourceEntries.Where(entry => !ReferenceEquals(entry, keep)));
+        }
+
+        return targets;
+    }
+
+    private static long ReadCreationTicks(string path)
+    {
+        try
+        {
+            return File.GetCreationTimeUtc(path).Ticks;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return long.MaxValue;
+        }
+    }
 
     // ---------------- 移动 ----------------
 
