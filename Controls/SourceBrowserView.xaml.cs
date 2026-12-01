@@ -7,6 +7,7 @@ using GalExcleTools.Services;
 using GalExcleTools.Views;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace GalExcleTools.Controls;
 
@@ -54,6 +55,79 @@ public sealed partial class SourceBrowserView : UserControl
         BrowserPathBar.SetImportVisible(false);
         BrowserPathBar.SetAtlasVisible(false);
         BrowserPathBar.SetFindDuplicateVisible(false);
+
+        WireDrop();
+    }
+
+    // ---------------- 拖入导入 ----------------
+
+    /// <summary>导入服务（懒建，只有真的拖了才 new）。</summary>
+    private SourceImportService? _importService;
+
+    private void WireDrop()
+    {
+        var host = BrowserHost.CardsHost;
+        if (host is null)
+        {
+            return;
+        }
+
+        host.AllowDrop = true;
+        host.DragOver += CardsHost_DragOver;
+        host.Drop += CardsHost_Drop;
+    }
+
+    /// <summary>自动归档是只读区（设计 §9.7）：不接受拖入。</summary>
+    private bool CanAcceptDrop() =>
+        !string.IsNullOrEmpty(_sourceRoot) && !IsInsideArchive(_relativePath);
+
+    private void CardsHost_DragOver(object sender, DragEventArgs e)
+    {
+        if (!CanAcceptDrop() || !e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            e.AcceptedOperation = DataPackageOperation.None;
+            return;
+        }
+
+        e.AcceptedOperation = DataPackageOperation.Copy;
+        e.DragUIOverride.Caption = "导入到这里";
+        e.DragUIOverride.IsCaptionVisible = true;
+    }
+
+    private async void CardsHost_Drop(object sender, DragEventArgs e)
+    {
+        if (!CanAcceptDrop() || !e.DataView.Contains(StandardDataFormats.StorageItems))
+        {
+            return;
+        }
+
+        var deferral = e.GetDeferral();
+        try
+        {
+            var items = await e.DataView.GetStorageItemsAsync();
+            var paths = items
+                .Select(item => item.Path)
+                .Where(path => !string.IsNullOrWhiteSpace(path)
+                               && (File.Exists(path) || Directory.Exists(path)))
+                .ToList();
+            if (paths.Count == 0)
+            {
+                return;
+            }
+
+            _importService ??= new SourceImportService();
+            var plan = await _importService.PrepareImportAsync(paths);
+            await _importService.ImportAsync(CurrentPath, plan);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // 导入失败（被占用 / 没权限）：保持原样，不打断浏览。
+        }
+        finally
+        {
+            deferral.Complete();
+            Fill();
+        }
     }
 
     /// <summary>当前停在哪（绝对路径）。</summary>
