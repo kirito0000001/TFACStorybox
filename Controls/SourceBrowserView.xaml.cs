@@ -203,6 +203,13 @@ public sealed partial class SourceBrowserView : UserControl
 
         var cards = new List<object>();
 
+        // 「新建文件夹」排最前（用户：「这个新建文件夹要放在第一位。和电脑默认的也一样」）。
+        // 自动归档是只读区，不给入口（设计 §9.7）。
+        if (!IsInsideArchive(_relativePath))
+        {
+            cards.Add(CreateNewFolderCard());
+        }
+
         try
         {
             foreach (var directory in Directory
@@ -237,21 +244,50 @@ public sealed partial class SourceBrowserView : UserControl
     private Button CreateFolderCard(string name)
     {
         var directoryPath = Path.Combine(CurrentPath, name);
+        var relative = string.IsNullOrEmpty(_relativePath) ? name : $"{_relativePath}/{name}";
         var summary = SourceCardFactory.BuildFolderSummary(directoryPath);
         var visuals = SourceCardFactory.CreateFolderContent(
             name,
             summary,
             GetCategoryColor(name),
-            titleBrush: null,
+            null,
             SourceCardFactory.GetFormatColor(string.Empty));
 
         var card = visuals.Card;
         card.Click += (_, _) => EnterFolder(name);
-        card.ContextFlyout = GridViewItemFactory.CreateMenu(
-            GridViewItemFactory.CreateMenuItem("打开", (_, _) => EnterFolder(name)),
-            GridViewItemFactory.CreateMenuItem(
-                "在资源管理器里显示",
-                (_, _) => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{directoryPath}\""))));
+
+        // 三种权限，从紧到松（和主窗口同一套口径）：
+        //   · 自动归档里 → 只读（设计 §9.7）
+        //   · 固定的第一/二层 → 锁死骨架：不能改名/删除，但能往里新建
+        //   · 用户自建的层 → 全都能
+        var inArchive = IsInsideArchive(relative);
+        var locked = IsLockedFolder(relative);
+
+        var openItem = GridViewItemFactory.CreateMenuItem("打开", (_, _) => EnterFolder(name));
+        var revealItem = GridViewItemFactory.CreateMenuItem(
+            "在资源管理器里显示",
+            (_, _) => Process.Start(new ProcessStartInfo("explorer.exe", $"\"{directoryPath}\"")));
+
+        if (inArchive)
+        {
+            card.ContextFlyout = GridViewItemFactory.CreateMenu(openItem, revealItem);
+        }
+        else if (locked)
+        {
+            card.ContextFlyout = GridViewItemFactory.CreateMenu(
+                openItem,
+                GridViewItemFactory.CreateMenuItem("新建子文件夹", async (_, _) => await NewFolderAsync()),
+                revealItem);
+        }
+        else
+        {
+            card.ContextFlyout = GridViewItemFactory.CreateMenu(
+                openItem,
+                GridViewItemFactory.CreateMenuItem("新建子文件夹", async (_, _) => await NewFolderAsync()),
+                GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameFolderAsync(name, relative, directoryPath)),
+                GridViewItemFactory.CreateMenuItem("删除文件夹", async (_, _) => await DeleteFolderAsync(name, directoryPath)),
+                revealItem);
+        }
 
         // 悬停只给名字：完整路径一悬停就糊住半屏。
         ToolTipService.SetToolTip(card, name);
@@ -270,6 +306,222 @@ public sealed partial class SourceBrowserView : UserControl
 
         ToolTipService.SetToolTip(card, Path.GetFileName(path));
         return card;
+    }
+
+    /// <summary>「新建文件夹」入口卡：排在所有卡最前（用户：「和电脑默认的也一样」）。</summary>
+    private Button CreateNewFolderCard()
+    {
+        var visuals = SourceCardFactory.CreateFolderContent(
+            "新建文件夹",
+            "在当前目录建一个子文件夹",
+            default,
+            null,
+            SourceCardFactory.GetFormatColor(string.Empty));
+
+        // 建新文件夹不需要"格式"角标，也不该显示文件夹图标（它本身不是目录）。
+        visuals.Badge.Visibility = Visibility.Collapsed;
+        if (visuals.FolderIcon is not null)
+        {
+            visuals.FolderIcon.Visibility = Visibility.Collapsed;
+        }
+
+        var card = visuals.Card;
+        card.Click += async (_, _) => await NewFolderAsync();
+        return card;
+    }
+
+    // ---------------- 写操作（新建 / 重命名 / 删除） ----------------
+
+    /// <summary>
+    /// 一个最小的单行输入框。不走 <c>WinUiDialogService</c> ——
+    /// 那个要 UiSoundService、音频压低回调、日志回调一整套依赖，
+    /// 这个视图目前只需要"给个名字"。
+    /// </summary>
+    private async Task<string?> PromptAsync(string title, string message, string initial)
+    {
+        var box = new TextBox
+        {
+            Text = initial,
+            MinWidth = 320
+        };
+
+        var panel = new StackPanel { Spacing = 10 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = message,
+            Opacity = 0.75,
+            TextWrapping = TextWrapping.Wrap
+        });
+        panel.Children.Add(box);
+
+        var result = await ToolboxDialog.ShowWithResultAsync(
+            XamlRoot,
+            title,
+            panel,
+            "确定",
+            "取消",
+            _ => { });
+
+        if (result != ContentDialogResult.Primary)
+        {
+            return null;
+        }
+
+        var text = box.Text?.Trim();
+        return string.IsNullOrEmpty(text) ? null : text;
+    }
+
+    private async Task NewFolderAsync()
+    {
+        var name = await PromptAsync("新建文件夹", "名字不能带路径分隔符。", string.Empty);
+        if (name is null)
+        {
+            return;
+        }
+
+        if (!IsValidName(name))
+        {
+            return;
+        }
+
+        try
+        {
+            var target = Path.Combine(CurrentPath, name);
+            if (Directory.Exists(target) || File.Exists(target))
+            {
+                return;
+            }
+
+            Directory.CreateDirectory(target);
+            Fill();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // 建不出来就是建不出来（没权限/名字非法），不弹框打断浏览。
+        }
+    }
+
+    private async Task RenameFolderAsync(string name, string relativePath, string directoryPath)
+    {
+        var input = await PromptAsync("重命名文件夹", $"当前名称：{name}", name);
+        if (input is null || string.Equals(input, name, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (!IsValidName(input))
+        {
+            return;
+        }
+
+        try
+        {
+            var parent = Path.GetDirectoryName(directoryPath)!;
+            var target = Path.Combine(parent, input);
+            if (Directory.Exists(target) || File.Exists(target))
+            {
+                return;
+            }
+
+            Directory.Move(directoryPath, target);
+            Fill();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // 同上：改名失败不打断浏览。
+        }
+    }
+
+    private async Task DeleteFolderAsync(string name, string directoryPath)
+    {
+        var confirmed = await ToolboxDialog.ConfirmAsync(
+            XamlRoot,
+            "删除文件夹",
+            $"确定删除「{name}」吗？\n\n会连同里面的东西一起移到回收站，需要的话还能捞回来。",
+            "删除",
+            "取消");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        try
+        {
+            RecycleBinUtility.DeleteDirectory(directoryPath);
+            Fill();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // 被占用/没权限：什么都不删（回收站失败绝不回退成直接删）。
+        }
+    }
+
+    /// <summary>Windows 不允许的字符 + 结尾的点和空格。</summary>
+    private static bool IsValidName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return false;
+        }
+
+        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            return false;
+        }
+
+        return name.Trim().Length > 0 && name[^1] is not '.' and not ' ';
+    }
+
+    /// <summary>
+    /// 固定的第一/二层锁死（用户 2026-12-01：「1层2层我们定好的不准改名和换位置」）。
+    /// 根目录也算锁死 —— 不能给它改名或删掉。
+    /// </summary>
+    private static bool IsLockedFolder(string relativePath)
+    {
+        if (string.IsNullOrEmpty(relativePath))
+        {
+            return true;
+        }
+
+        var parts = relativePath.Split('/');
+        if (parts.Length == 1)
+        {
+            return true;
+        }
+
+        if (parts.Length != 2)
+        {
+            return false;
+        }
+
+        foreach (var (categoryName, _, children) in SourceFileTaxonomy.All)
+        {
+            if (!string.Equals(categoryName, parts[0], StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            foreach (var (childName, _) in children)
+            {
+                if (string.Equals(childName, parts[1], StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsInsideArchive(string relativePath)
+    {
+        if (string.IsNullOrEmpty(relativePath))
+        {
+            return false;
+        }
+
+        var parts = relativePath.Split('/');
+        return parts[0] == ArchiveFolderName;
     }
 
     /// <summary>面包屑：`源文件 / 音频 / 语音`。</summary>
