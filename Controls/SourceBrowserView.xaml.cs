@@ -197,8 +197,14 @@ public sealed partial class SourceBrowserView : UserControl
     // 内嵌进主窗口时，顶部那条共用路径栏（带素材库 ⚙ 和「在新窗口打开」）才是主角，
     // 这个视图自己的路径栏要收起来，导航交给外面转发过来。
 
-    /// <summary>内嵌时传 false，收掉自带的路径栏。</summary>
-    public void SetPathBarVisible(bool visible) => BrowserPathBar.SetChromeVisible(visible);
+    /// <summary>
+    /// 内嵌时传 false，收掉自带的路径栏。
+    ///
+    /// ⚠️ 不能用 <c>PathBar.SetChromeVisible</c> —— 那个只藏**外框**、内容照样露出来
+    /// （主窗口拿它把素材区路径栏塞进 ⚙ 那条边框里）。要整条消失得设 Visibility。
+    /// </summary>
+    public void SetPathBarVisible(bool visible)
+        => BrowserPathBar.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>能不能回上一级（根目录时 false）。</summary>
     public bool CanGoUp => !string.IsNullOrEmpty(_relativePath);
@@ -506,7 +512,7 @@ public sealed partial class SourceBrowserView : UserControl
         var visuals = SourceCardFactory.CreateFolderContent(
             name,
             summary,
-            GetCategoryColor(name),
+            GetFolderNameColor(name),
             null,
             SourceCardFactory.GetFormatColor(string.Empty));
 
@@ -1527,19 +1533,47 @@ public sealed partial class SourceBrowserView : UserControl
     }
 
     /// <summary>
-    /// 第一层大类按「进不进游戏」染色（蓝 / 绿）；二层的单格和用户自建的目录返回 null
-    /// —— null 走 <c>CardShell.CreateTitle</c> 的默认前景色。
+    /// 文件夹名按「进不进游戏」染色：第一层看大类自己的 bool，第二层看固定二层那一格。
+    /// 用户自建层返回 null（走 <c>CardShell.CreateTitle</c> 的默认前景色）。
     ///
     /// ⚠️ 千万不能返回 `default`：`Windows.UI.Color` 的 default 是 ARGB(0,0,0,0)，
     /// **完全透明**，卡片标题会整个消失（2026-12-01 截图：周边下的二层全是空白卡片）。
     /// </summary>
-    private static Windows.UI.Color? GetCategoryColor(string name)
+    private Windows.UI.Color? GetFolderNameColor(string name)
     {
-        foreach (var (categoryName, feedsGame, _) in SourceFileTaxonomy.All)
+        if (string.IsNullOrEmpty(_relativePath))
         {
-            if (string.Equals(categoryName, name, StringComparison.Ordinal))
+            // 根：name 就是第一层大类，用大类自己那个 bool。
+            foreach (var (categoryName, feedsGame, _) in SourceFileTaxonomy.All)
             {
-                return feedsGame ? FeedsGameColor : NoGameColor;
+                if (string.Equals(categoryName, name, StringComparison.Ordinal))
+                {
+                    return feedsGame ? FeedsGameColor : NoGameColor;
+                }
+            }
+
+            return null;
+        }
+
+        var parentParts = _relativePath.Split('/');
+        if (parentParts.Length == 1)
+        {
+            // 大类下：name 是固定二层，查表里那一格自己的 bool
+            //（影像是个反例：三个二层进游戏，`原始素材` 不进）。
+            foreach (var (categoryName, _, children) in SourceFileTaxonomy.All)
+            {
+                if (!string.Equals(categoryName, parentParts[0], StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                foreach (var (childName, childFeedsGame) in children)
+                {
+                    if (string.Equals(childName, name, StringComparison.Ordinal))
+                    {
+                        return childFeedsGame ? FeedsGameColor : NoGameColor;
+                    }
+                }
             }
         }
 
