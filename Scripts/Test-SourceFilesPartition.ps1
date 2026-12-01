@@ -88,6 +88,37 @@ if ($sourcePage -notmatch '"自动归档"') {
     Add-Issue '源文件分区需要「自动归档」目录（工具备份的替换前版本，设计 §9.7）。'
 }
 
+# --- 2b. 常驻格子按「进不进游戏」染色（用户 2026-12-01）---
+#
+# 「图像与影像」下新增的两个常驻格子（周边、设定图）必须还在。
+foreach ($folder in @('周边', '设定图')) {
+    if ($sourcePage -notmatch [regex]::Escape("`"$folder`"")) {
+        Add-Issue "图像与影像 缺少常驻格子：$folder（用户 2026-12-01 新增）。"
+    }
+}
+# 分类表必须带 bool 维度，否则染色无从判断。
+if ($sourcePage -notmatch '\(string Name, bool FeedsGame\)\[\] Children') {
+    Add-Issue 'SourceFileTaxonomy must carry a per-folder bool (会不会进游戏) — that is what the颜色 answers.'
+}
+# 两色必须是分开的两个常量，别在调用处硬写字面量。
+if ($sourcePage -notmatch 'SourceFeedsGameColor' -or $sourcePage -notmatch 'SourceNoGameColor') {
+    Add-Issue '进游戏 / 不进游戏 需要各自一个颜色常量。'
+}
+# 只染标题文字，不许给卡片铺底色（用户：「只给文字染色就行了」）。
+if ($sourcePage -match 'CreateFlatCard\([\s\S]{0,80}?Background\s*=\s*new SolidColorBrush') {
+    Add-Issue 'Folder tint goes on the title text only, never on the card background.'
+}
+# 用户自建目录必须保持默认色 —— 判断依据是「大类/固定二层」正好两段。
+if ($sourcePage -notmatch 'GetSourceFolderNameColor') {
+    Add-Issue 'Folder cards must ask GetSourceFolderNameColor for their title colour.'
+}
+if ($sourcePage -match 'segments\.Length != 2') {
+    # 有这条说明只认两段路径，用户自建的更深层不会被误染。
+}
+else {
+    Add-Issue 'Only 大类/固定二层 (exactly two segments) may be tinted; user folders must stay default.'
+}
+
 # --- 3. 文件夹操作（设计 §9.8：新建 / 重命名 / 删除 / 深度上限）---
 #
 # 卡片顺序（用户 2026-12-01）：「这个新建文件夹要放在第一位。和电脑默认的也一样，

@@ -60,16 +60,61 @@ public sealed partial class MainWindow
     /// 【立绘为什么没有二层】用户：「立绘直接收录源文件，不需要二层，
     /// 因为分层其实和素材功能重复了」—— 分层结构在素材区已经有了，
     /// 源文件这边再按阶段分一遍是重复。所以立绘的文件直接放在 `立绘/` 下。
+    ///
+    /// 【第二项 bool = 这一格的内容会不会进游戏】（用户 2026-12-01）
+    /// 常驻格子按这个上色，一眼看出"这堆是素材还是资料"：
+    /// true → 蓝（进游戏），false → 绿（不进游戏）；
+    /// 用户自己建的文件夹不在表里，保持默认色。
     /// </summary>
-    private static readonly (string Name, string[] Children)[] SourceFileTaxonomy =
+    private static readonly (string Name, (string Name, bool FeedsGame)[] Children)[] SourceFileTaxonomy =
     [
-        ("图像与影像", ["背景", "事件CG", "道具图", "参考图", "视频"]),
+        ("图像与影像",
+        [
+            ("背景", true),
+            ("事件CG", true),
+            ("道具图", true),
+            // 用户 2026-12-01 点名加的两个常驻格子（原本没有）。
+            ("周边", false),
+            ("设定图", false),
+            ("参考图", false),
+            ("视频", true)
+        ]),
         ("立绘", []),
-        ("音频", ["BGM", "环境音", "音效", "语音", "试音"]),
-        ("界面与包装", ["UI", "Logo与标题", "项目ICON", "宣传与发行"]),
-        ("文档与设定", ["企划与设计", "剧本", "设定", "对照表", "合同与授权"]),
-        ("工程与备份", ["程序源码", "配置与数据", "字体", "插件与工具", "虚幻工程备份"]),
-        ("暂存", ["收件箱"])
+        ("音频",
+        [
+            ("BGM", true),
+            ("环境音", true),
+            ("音效", true),
+            ("语音", true),
+            ("试音", false)
+        ]),
+        ("界面与包装",
+        [
+            ("UI", true),
+            ("Logo与标题", true),
+            ("项目ICON", true),
+            ("宣传与发行", false)
+        ]),
+        ("文档与设定",
+        [
+            ("企划与设计", false),
+            ("剧本", false),
+            ("设定", false),
+            ("对照表", false),
+            ("合同与授权", false)
+        ]),
+        ("工程与备份",
+        [
+            ("程序源码", false),
+            ("配置与数据", false),
+            ("字体", true),
+            ("插件与工具", false),
+            ("虚幻工程备份", false)
+        ]),
+        ("暂存",
+        [
+            ("收件箱", false)
+        ])
     ];
 
     /// <summary>工具自动归档的目录名（替换前的版本）。默认隐藏，见设计 §9.7。</summary>
@@ -242,9 +287,9 @@ public sealed partial class MainWindow
             {
                 var categoryPath = Path.Combine(root, name);
                 Directory.CreateDirectory(categoryPath);
-                foreach (var child in children)
+                foreach (var (childName, _) in children)
                 {
-                    Directory.CreateDirectory(Path.Combine(categoryPath, child));
+                    Directory.CreateDirectory(Path.Combine(categoryPath, childName));
                 }
             }
         }
@@ -381,6 +426,8 @@ public sealed partial class MainWindow
         }
 
         var content = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };
+        // 常驻格子按「进不进游戏」染色，用户自建的文件夹没有颜色（默认色）。
+        var titleColor = GetSourceFolderNameColor(directoryPath);
         var text = new StackPanel
         {
             Spacing = 2,
@@ -388,7 +435,7 @@ public sealed partial class MainWindow
             Margin = new Thickness(0, 0, 48, 0),
             Children =
             {
-                CardShell.CreateTitle(name, null, 14),
+                CardShell.CreateTitle(name, titleColor, 14),
                 CardShell.CreateSubtitle(childCount == 0 ? "空" : $"{childCount} 项")
             }
         };
@@ -422,7 +469,9 @@ public sealed partial class MainWindow
                 GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(directoryPath)),
                 GridViewItemFactory.CreateMenuItem("删除文件夹", async (_, _) => await DeleteSourceFolderAsync(name, directoryPath)));
 
-        ToolTipService.SetToolTip(card, directoryPath);
+        // 悬停只给名字：用户 2026-12-01「只显示文件名吧，格式都不用显示，只是为了看清名字」。
+        // 完整路径太长，一悬停就糊住半屏（选中的那整串路径谁也读不完）。
+        ToolTipService.SetToolTip(card, name);
         return card;
     }
 
@@ -507,9 +556,80 @@ public sealed partial class MainWindow
                 GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameSourceFileAsync(path)),
                 GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteSourceFileAsync(path)));
 
-        ToolTipService.SetToolTip(card, path);
+        // 悬停只给文件名（含扩展名）：用户 2026-12-01「只显示文件名吧，
+        // 格式都不用显示，只是为了看清名字」—— 卡片上已经把扩展名做成角标了，
+        // 悬停看的是**完整名字**（长名字在卡上会被省略号截掉），所以这里保留 .psd 这类后缀，
+        // 但绝不带路径。
+        ToolTipService.SetToolTip(card, Path.GetFileName(path));
         return card;
     }
+
+    /// <summary>
+    /// 常驻文件夹的标题颜色：进游戏 = 蓝，不进游戏 = 绿，用户自建 = null（默认色）。
+    ///
+    /// 【为什么按相对路径判，不按目录名】目录名会重名 ——
+    /// `图像与影像/周边` 和用户自己建的 `暂存/周边` 是两回事，只比名字会误染。
+    /// 相对路径（`图像与影像/周边`）才唯一。
+    ///
+    /// 【只染文字，不染底色】用户 2026-12-01：「只给文字染色就行了」，
+    /// 和源文件卡的格式角标同一条规矩（铺色块反而难看）。
+    /// </summary>
+    private Windows.UI.Color? GetSourceFolderNameColor(string directoryPath)
+    {
+        if (_currentProject is null)
+        {
+            return null;
+        }
+
+        string relative;
+        try
+        {
+            relative = Path.GetRelativePath(SourceFileRoot, directoryPath)
+                .Replace(Path.DirectorySeparatorChar, '/');
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+
+        // 只有「大类/固定二层」这一种形状才可能有颜色（正好两段）。
+        var segments = relative.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length != 2)
+        {
+            return null;
+        }
+
+        foreach (var (categoryName, children) in SourceFileTaxonomy)
+        {
+            if (!string.Equals(categoryName, segments[0], StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            foreach (var (childName, feedsGame) in children)
+            {
+                if (!string.Equals(childName, segments[1], StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                return feedsGame ? SourceFeedsGameColor : SourceNoGameColor;
+            }
+
+            // 大类名对上了但不在固定表里 = 用户在这个大类下自己建的 → 不上色。
+            return null;
+        }
+
+        return null;
+    }
+
+    /// <summary>常驻格子：内容会进游戏（蓝）。</summary>
+    private static Windows.UI.Color SourceFeedsGameColor =>
+        ColorUtility.ParseColor("#5B8DEF", Microsoft.UI.Colors.CornflowerBlue);
+
+    /// <summary>常驻格子：内容不进游戏（绿）。</summary>
+    private static Windows.UI.Color SourceNoGameColor =>
+        ColorUtility.ParseColor("#5BC08A", Microsoft.UI.Colors.MediumSeaGreen);
 
     /// <summary>
     /// 格式 → 角标颜色。同类归一个色系，认色比认字快。
