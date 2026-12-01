@@ -1427,7 +1427,7 @@ public sealed partial class MainWindow
     {
         var confirmed = await ShowDeleteConfirmDialogAsync(
             "删除源文件",
-            $"确定删除 {Path.GetFileName(path)} 吗？这会直接删掉磁盘上的文件，不可撤销。");
+            $"确定删除 {Path.GetFileName(path)} 吗？会移到回收站，需要的话还能捞回来。");
         if (!confirmed)
         {
             return;
@@ -1435,7 +1435,7 @@ public sealed partial class MainWindow
 
         try
         {
-            File.Delete(path);
+            RecycleBinUtility.DeleteFile(path);
             RefreshCurrentSourceFileFolder();
             ShowFloatingTip(InfoBarSeverity.Success, "源文件已删除", Path.GetFileName(path));
         }
@@ -2353,11 +2353,11 @@ public sealed partial class MainWindow
             {
                 if (Directory.Exists(path))
                 {
-                    Directory.Delete(path, recursive: true);
+                    RecycleBinUtility.DeleteDirectory(path);
                 }
                 else if (File.Exists(path))
                 {
-                    File.Delete(path);
+                    RecycleBinUtility.DeleteFile(path);
                 }
                 else
                 {
@@ -2626,7 +2626,7 @@ public sealed partial class MainWindow
 
                 try
                 {
-                    File.Delete(entry.FullPath);
+                    RecycleBinUtility.DeleteFile(entry.FullPath);
                     deleteButton.IsEnabled = false;
                     deleteButton.Content = "已删除";
                     FillSourceFileFolder();
@@ -2674,7 +2674,7 @@ public sealed partial class MainWindow
         var confirmed = await Controls.ToolboxDialog.ConfirmAsync(
             RootGrid.XamlRoot,
             "清除重复",
-            $"将删除源文件区的 {targets.Count} 个文件，素材区一律不动。\n\n"
+            $"将把源文件区的 {targets.Count} 个文件移到回收站，素材区一律不动。\n\n"
             + "源文件区内部的每组只留一份（创建时间最早的），其余删掉。",
             "删除",
             "取消");
@@ -2683,25 +2683,35 @@ public sealed partial class MainWindow
             return;
         }
 
-        var (deleted, failed) = await Task.Run(() =>
+        // 一次批量送进去：SHFileOperation 的 pFrom 本来就是列表，
+        // 211 组逐个调会把 shell 的开销放大 211 倍。
+        var pathsToClear = targets.Select(target => target.FullPath).ToList();
+        await Task.Run(() =>
         {
-            var ok = 0;
-            var bad = 0;
-            foreach (var target in targets)
+            try
             {
-                try
-                {
-                    File.Delete(target.FullPath);
-                    ok++;
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    bad++;
-                }
+                RecycleBinUtility.DeleteAll(pathsToClear);
             }
-
-            return (ok, bad);
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // 批量里有一个失败会返回错误码，但其余的照删。
+                // 不在这里中断 —— 下面按"文件还在不在"统计，比错误码准。
+            }
         });
+
+        var deleted = 0;
+        var failed = 0;
+        foreach (var path in pathsToClear)
+        {
+            if (File.Exists(path))
+            {
+                failed++;
+            }
+            else
+            {
+                deleted++;
+            }
+        }
 
         FillSourceFileFolder();
 
@@ -2710,14 +2720,14 @@ public sealed partial class MainWindow
             ShowFloatingTip(
                 InfoBarSeverity.Success,
                 "已清除重复",
-                $"删掉 {deleted} 个源文件区文件。要复查再点一次「查重」。");
+                $"移到回收站 {deleted} 个源文件区文件。要复查再点一次「查重」。");
             return;
         }
 
         ShowFloatingTip(
             InfoBarSeverity.Warning,
             "有一部分没删掉",
-            $"删了 {deleted} 个，{failed} 个被占用或没权限。");
+            $"移到回收站 {deleted} 个，{failed} 个被占用或没权限。");
     }
 
     /// <summary>这次要删哪些：跨区组的源文件区那份 + 内部组除保留项以外的所有。</summary>
@@ -3231,7 +3241,7 @@ public sealed partial class MainWindow
         var confirmed = await ShowDeleteConfirmDialogAsync(
             "删除文件夹",
             $"确定删除「{name}」吗？\n\n"
-            + $"这里面有 {itemCount} 个文件/子目录，会**一起删掉**，不可撤销。");
+            + $"这里面有 {itemCount} 个文件/子目录，会**一起移到回收站**。");
         if (!confirmed)
         {
             return;
@@ -3239,7 +3249,7 @@ public sealed partial class MainWindow
 
         try
         {
-            Directory.Delete(directoryPath, recursive: true);
+            RecycleBinUtility.DeleteDirectory(directoryPath);
             FillSourceFileFolder();
             ShowFloatingTip(InfoBarSeverity.Success, "文件夹已删除", name);
         }

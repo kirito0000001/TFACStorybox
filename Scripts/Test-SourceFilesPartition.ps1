@@ -355,8 +355,11 @@ if ($createIndex -ge 0) {
 $deleteIndex = $sourcePage.IndexOf('private async Task DeleteSourceFolderAsync')
 if ($deleteIndex -ge 0) {
     $deleteBody = $sourcePage.Substring($deleteIndex, [Math]::Min(1400, $sourcePage.Length - $deleteIndex))
-    if ($deleteBody -notmatch 'recursive:\s*true') {
-        Add-Issue '删除文件夹要递归删除（Directory.Delete recursive: true）。'
+    if ($deleteBody -notmatch 'RecycleBinUtility\.DeleteDirectory') {
+        Add-Issue '删除文件夹要走回收站（RecycleBinUtility.DeleteDirectory，递归由 shell 负责）。'
+    }
+    if ($deleteBody -match '\bDirectory\.Delete\(') {
+        Add-Issue '删除文件夹不能再直接 Directory.Delete —— 会绕过回收站（用户 2026-12-01）。'
     }
     if ($deleteBody -notmatch 'ShowDeleteConfirmDialogAsync') {
         Add-Issue '删除文件夹必须走既有确认弹窗。'
