@@ -410,11 +410,18 @@ if ($scanService -notmatch '"自动归档"') {
 if ($sourcePage -notmatch 'RunSourceDuplicateScanAsync') {
     Add-Issue '源文件页缺少查重入口。'
 }
-if ($sourcePage -notmatch '删除源文件这份') {
-    Add-Issue '查重结果要能删掉源文件区那份（素材区不动）。'
+if ($sourcePage -notmatch 'CreateDuplicateFileRow') {
+    Add-Issue '查重结果要按文件行逐份列出（用户 2026-12-01：每份右边一个删除）。'
 }
-if ($sourcePage -notmatch 'DuplicateGroupKind\.SourceInternal') {
-    Add-Issue '源文件区内部重复要能逐份删除（留哪份用户自己定，用户 2026-12-01）。'
+if ($sourcePage -notmatch '"删除这一份"') {
+    Add-Issue '查重结果每一份都要有删除入口（留哪份用户自己定）。'
+}
+# 素材区那份不给按钮 = 素材区不动（设计 §9.6）。
+if ($sourcePage -notmatch 'if \(entry\.IsSourceSide\)') {
+    Add-Issue '素材区那份不能给删除按钮 —— 删素材区会影响生产（设计 §9.6）。'
+}
+if ($sourcePage -match '两边都打开') {
+    Add-Issue '查重结果不再提供「两边都打开」（用户 2026-12-01：没啥用）。'
 }
 # 不做「已处理」记录 = 不能有一个存这些状态的字段/文件。
 # （注释里出现"已处理"三个字不算，所以查的是**赋值/字段**形态。）

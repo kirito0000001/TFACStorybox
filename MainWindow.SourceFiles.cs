@@ -2516,155 +2516,39 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 结果弹窗：一组一块，显示路径和归属，按情况给动作。
+    /// 结果弹窗：列表式。一组一段，每份一个文件行 ——
+    /// 第一行文件名，第二行小字是完整目录，右边删除。
     ///
-    /// 【跨区组】一个动作：`删除源文件这份`（素材区不动，语义明确）。
-    /// 【源文件区内部组】每份路径后面跟一个 `删除` ——
-    /// 哪份是正主只有用户知道（默认动作 vs 废案、两份试音留谁），不替他挑。
-    ///
+    /// 【为什么每份都能单独删】哪份是正主只有用户知道
+    /// （默认动作 vs 废案、两份试音留谁），不替他挑。
+    /// 【为什么素材区那份没有删除按钮】素材区不动是既定原则（设计 §9.6）：
+    /// 删素材区会影响生产，跨区重复只处理源文件区那一份。
     /// 【为什么不记忆"已处理"】设计 §9.6：下次再查还会列出来 ——
     /// 没有状态就没有漂移。
     /// </summary>
     private async Task ShowDuplicateGroupsAsync(IReadOnlyList<DuplicateGroup> groups)
     {
-        var panel = new StackPanel { Spacing = 10, MinWidth = 560 };
-
-        panel.Children.Add(new TextBlock
-        {
-            Opacity = 0.75,
-            FontSize = 12,
-            TextWrapping = TextWrapping.Wrap,
-            Text = $"共 {groups.Count} 组内容相同。删掉源文件区那份不影响素材区；"
-                   + "源文件区内部的重复，每份都能单独删，留哪份你自己定。"
-                   + "删完这次结果就过期了，要复查再点一次「查重」。"
-        });
+        var panel = new StackPanel { Spacing = 18, MinWidth = 560 };
 
         foreach (var group in groups)
         {
-            var card = new Border
-            {
-                Background = TryFindThemeBrush("LayerFillColorDefaultBrush"),
-                BorderBrush = TryFindThemeBrush("CardStrokeColorDefaultBrush"),
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(12)
-            };
+            var block = new StackPanel { Spacing = 0 };
 
-            var body = new StackPanel { Spacing = 6 };
-            body.Children.Add(new TextBlock
+            block.Children.Add(new TextBlock
             {
                 Text = $"{FileSystemUtility.FormatFileSize(group.Size)} · {group.Files.Count} 份 · "
                        + (group.Kind == DuplicateGroupKind.CrossRegion ? "跨区" : "源文件区内部"),
-                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+                FontSize = 12,
+                Opacity = 0.6,
+                Margin = new Thickness(0, 0, 0, 2)
             });
 
-            foreach (var entry in group.Files)
+            for (var index = 0; index < group.Files.Count; index++)
             {
-                var row = new Grid();
-                row.ColumnDefinitions.Add(new ColumnDefinition
-                {
-                    Width = new GridLength(1, GridUnitType.Star)
-                });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-                var label = new TextBlock
-                {
-                    Text = $"{(entry.IsSourceSide ? "源文件" : "素材区")}：{entry.RelativePath}",
-                    FontSize = 12,
-                    Opacity = 0.8,
-                    TextWrapping = TextWrapping.Wrap,
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                Grid.SetColumn(label, 0);
-                row.Children.Add(label);
-
-                // 源文件区内部重复：每份都能单独删 ——
-                // 哪份是"正主"（默认动作 vs 废案、两份试音谁留）只有用户知道，不替他挑。
-                if (group.Kind == DuplicateGroupKind.SourceInternal && entry.IsSourceSide)
-                {
-                    var deleteRowButton = new Button
-                    {
-                        Content = "删除",
-                        FontSize = 11,
-                        Padding = new Thickness(8, 2, 8, 2),
-                        Margin = new Thickness(8, 0, 0, 0)
-                    };
-                    deleteRowButton.Click += async (_, _) =>
-                    {
-                        var confirmed = await ShowDeleteConfirmDialogAsync(
-                            "删除这一份",
-                            $"确定删除吗？\n\n{entry.RelativePath}");
-                        if (!confirmed)
-                        {
-                            return;
-                        }
-
-                        try
-                        {
-                            File.Delete(entry.FullPath);
-                            deleteRowButton.IsEnabled = false;
-                            deleteRowButton.Content = "已删除";
-                            FillSourceFileFolder();
-                        }
-                        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                        {
-                            ShowFloatingTip(InfoBarSeverity.Error, "删除失败", "详情已写入 Log。", error, "查重删除失败");
-                        }
-                    };
-                    Grid.SetColumn(deleteRowButton, 1);
-                    row.Children.Add(deleteRowButton);
-                }
-
-                body.Children.Add(row);
+                block.Children.Add(CreateDuplicateFileRow(group.Files[index], withTopDivider: index > 0));
             }
 
-            var actions = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 8,
-                Margin = new Thickness(0, 4, 0, 0)
-            };
-
-            var revealButton = new Button { Content = "两边都打开" };
-            revealButton.Click += (_, _) => RevealDuplicateGroup(group);
-            actions.Children.Add(revealButton);
-
-            // 跨区组才给"删源文件那份"（语义明确：素材区已经有了）。
-            // 源文件区内部组的删除按钮在每一行上，不在这里再给一个"删一份"。
-            var sourceEntry = group.Kind == DuplicateGroupKind.CrossRegion
-                ? group.Files.FirstOrDefault(entry => entry.IsSourceSide)
-                : null;
-            if (sourceEntry is not null)
-            {
-                var deleteButton = new Button { Content = "删除源文件这份" };
-                deleteButton.Click += async (_, _) =>
-                {
-                    var confirmed = await ShowDeleteConfirmDialogAsync(
-                        "删除源文件这份",
-                        $"确定删除吗？\n\n{sourceEntry.RelativePath}\n\n"
-                        + "素材区那份不受影响。");
-                    if (!confirmed)
-                    {
-                        return;
-                    }
-
-                    try
-                    {
-                        File.Delete(sourceEntry.FullPath);
-                        FillSourceFileFolder();
-                        ShowFloatingTip(InfoBarSeverity.Success, "已删除源文件那份", Path.GetFileName(sourceEntry.FullPath));
-                    }
-                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                    {
-                        ShowFloatingTip(InfoBarSeverity.Error, "删除失败", "详情已写入 Log。", error, "查重删除失败");
-                    }
-                };
-                actions.Children.Add(deleteButton);
-            }
-
-            body.Children.Add(actions);
-            card.Child = body;
-            panel.Children.Add(card);
+            panel.Children.Add(block);
         }
 
         await Controls.ToolboxDialog.ShowAsync(
@@ -2680,13 +2564,83 @@ public sealed partial class MainWindow
             string.Empty);
     }
 
-    /// <summary>把这一组的文件都在资源管理器里选中（一次只会弹出一个窗口）。</summary>
-    private void RevealDuplicateGroup(DuplicateGroup group)
+    /// <summary>
+    /// 列表里的一行：名称 + 完整目录，右边删除。
+    ///
+    /// 只有源文件区那份有按钮 —— 素材区不动（设计 §9.6），
+    /// 删素材区会影响生产；跨区重复只处理源文件区那份。
+    /// </summary>
+    private Border CreateDuplicateFileRow(DuplicateFileEntry entry, bool withTopDivider)
     {
-        foreach (var entry in group.Files)
+        var row = new Grid
         {
-            RevealInExplorer(entry.FullPath);
+            Padding = new Thickness(0, 8, 0, 8),
+            ColumnSpacing = 12
+        };
+        row.ColumnDefinitions.Add(new ColumnDefinition
+        {
+            Width = new GridLength(1, GridUnitType.Star)
+        });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var text = new StackPanel { Spacing = 1 };
+        text.Children.Add(new TextBlock
+        {
+            Text = Path.GetFileName(entry.FullPath),
+            FontSize = 13,
+            TextWrapping = TextWrapping.Wrap
+        });
+        text.Children.Add(new TextBlock
+        {
+            Text = Path.GetDirectoryName(entry.RelativePath) ?? entry.RelativePath,
+            FontSize = 11,
+            Opacity = 0.55,
+            TextWrapping = TextWrapping.Wrap
+        });
+        Grid.SetColumn(text, 0);
+        row.Children.Add(text);
+
+        if (entry.IsSourceSide)
+        {
+            var deleteButton = new Button
+            {
+                Content = "删除",
+                FontSize = 12,
+                Padding = new Thickness(12, 4, 12, 4),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            deleteButton.Click += async (_, _) =>
+            {
+                var confirmed = await ShowDeleteConfirmDialogAsync(
+                    "删除这一份",
+                    $"确定删除吗？{Environment.NewLine}{Environment.NewLine}{entry.RelativePath}");
+                if (!confirmed)
+                {
+                    return;
+                }
+
+                try
+                {
+                    File.Delete(entry.FullPath);
+                    deleteButton.IsEnabled = false;
+                    deleteButton.Content = "已删除";
+                    FillSourceFileFolder();
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    ShowFloatingTip(InfoBarSeverity.Error, "删除失败", "详情已写入 Log。", error, "查重删除失败");
+                }
+            };
+            Grid.SetColumn(deleteButton, 1);
+            row.Children.Add(deleteButton);
         }
+
+        return new Border
+        {
+            Child = row,
+            BorderBrush = TryFindThemeBrush("CardStrokeColorDefaultBrush"),
+            BorderThickness = withTopDivider ? new Thickness(0, 1, 0, 0) : new Thickness(0)
+        };
     }
 
     /// <summary>查重服务（懒建，只有真的点「查重」才 new）。</summary>
