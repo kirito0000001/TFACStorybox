@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.ApplicationModel.DataTransfer;
 
 namespace GalExcleTools.Controls;
@@ -86,6 +87,12 @@ public sealed partial class SourceBrowserView : UserControl
         WireDrop();
         EnsureMarqueeHandlers();
         RegisterEscapeAccelerator();
+
+        PreviewCloseButton.Click += (_, _) => ClosePreview();
+        PreviewPrevButton.Click += (_, _) => ShowPreviewAt(_previewIndex - 1);
+        PreviewNextButton.Click += (_, _) => ShowPreviewAt(_previewIndex + 1);
+        // 点图片本身也关：看图时手不用离开画面。
+        PreviewImage.Tapped += (_, _) => ClosePreview();
     }
 
     // ---------------- 拖入导入 ----------------
@@ -234,6 +241,18 @@ public sealed partial class SourceBrowserView : UserControl
         }
     }
 
+    /// <summary>图片走内置预览，其余交给系统关联程序。</summary>
+    private void OpenEntry(string path)
+    {
+        if (IsImage(path))
+        {
+            OpenPreview(path);
+            return;
+        }
+
+        OpenFile(path);
+    }
+
     private static void OpenFile(string path)
     {
         if (!File.Exists(path))
@@ -249,6 +268,86 @@ public sealed partial class SourceBrowserView : UserControl
         {
             // 没有关联程序时静默失败 —— 用户看到的就是"双击没反应"。
         }
+    }
+
+    // ---------------- 内置图片预览 ----------------
+
+    private static readonly string[] ImageExtensions =
+    [
+        ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"
+    ];
+
+    private readonly List<string> _previewImages = new();
+    private int _previewIndex = -1;
+
+    private static bool IsImage(string path) =>
+        ImageExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>打开预览：把**当前目录**里的图片收成一个序列，左右就能翻。</summary>
+    private void OpenPreview(string path)
+    {
+        _previewImages.Clear();
+        try
+        {
+            _previewImages.AddRange(Directory
+                .EnumerateFiles(CurrentPath)
+                .Where(IsImage)
+                .OrderBy(file => file, StringComparer.OrdinalIgnoreCase));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // 枚举失败就只预览这一张。
+        }
+
+        _previewIndex = _previewImages.FindIndex(
+            file => string.Equals(file, path, StringComparison.OrdinalIgnoreCase));
+        if (_previewIndex < 0)
+        {
+            _previewImages.Add(path);
+            _previewIndex = _previewImages.Count - 1;
+        }
+
+        ShowPreviewAt(_previewIndex);
+        PreviewOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void ShowPreviewAt(int index)
+    {
+        if (_previewImages.Count == 0)
+        {
+            return;
+        }
+
+        // 环形切换：上一张从第一张往回走会跳到最后一张。
+        _previewIndex = ((index % _previewImages.Count) + _previewImages.Count) % _previewImages.Count;
+        var path = _previewImages[_previewIndex];
+
+        try
+        {
+            PreviewImage.Source = new BitmapImage(
+                new Uri("file:///" + path.Replace('\\', '/')));
+        }
+        catch (Exception)
+        {
+            // 图坏了就留空，别让预览层崩掉。
+            PreviewImage.Source = null;
+        }
+
+        PreviewTitle.Text = $"{Path.GetFileName(path)}　（{_previewIndex + 1}/{_previewImages.Count}）";
+        PreviewPrevButton.IsEnabled = _previewImages.Count > 1;
+        PreviewNextButton.IsEnabled = _previewImages.Count > 1;
+    }
+
+    private bool ClosePreview()
+    {
+        if (PreviewOverlay.Visibility != Visibility.Visible)
+        {
+            return false;
+        }
+
+        PreviewOverlay.Visibility = Visibility.Collapsed;
+        PreviewImage.Source = null;
+        return true;
     }
 
     // ---------------- 填充 ----------------
@@ -455,10 +554,10 @@ public sealed partial class SourceBrowserView : UserControl
                 return;
             }
 
-            OpenFile(path);
+            OpenEntry(path);
         };
         card.ContextFlyout = GridViewItemFactory.CreateMenu(
-            GridViewItemFactory.CreateMenuItem("打开", (_, _) => OpenFile(path)),
+            GridViewItemFactory.CreateMenuItem("打开", (_, _) => OpenEntry(path)),
             GridViewItemFactory.CreateMenuItem("移动到…", async (_, _) => await MoveEntryAsync(path, Path.GetFileName(path), isDirectory: false)),
             GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => Process.Start(
                 new ProcessStartInfo("explorer.exe", $"/select,\"{path}\""))));
@@ -853,9 +952,14 @@ public sealed partial class SourceBrowserView : UserControl
         }
     }
 
-    /// <summary>Esc 取消多选；没有选中时不吃这一下（留给外层）。</summary>
+    /// <summary>Esc：先关预览，再取消多选；都没有就不吃这一下（留给外层）。</summary>
     private bool HandleEscape()
     {
+        if (ClosePreview())
+        {
+            return true;
+        }
+
         if (_selection.Count == 0)
         {
             return false;

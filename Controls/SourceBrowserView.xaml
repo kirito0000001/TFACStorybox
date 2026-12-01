@@ -18,5 +18,46 @@
         <local:PathBar x:Name="BrowserPathBar" />
 
         <local:AssetBrowser x:Name="BrowserHost" Grid.Row="1" />
+
+        <!--
+            内置图片预览：盖住整块（含路径栏）。
+            点击图片文件时打开，左右切换同目录的其他图片，Esc 或「关闭」退出。
+        -->
+        <Grid
+            x:Name="PreviewOverlay"
+            Grid.Row="0"
+            Grid.RowSpan="2"
+            Visibility="Collapsed"
+            Background="#E6000000"
+            Padding="16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <TextBlock
+                x:Name="PreviewTitle"
+                Grid.Row="0"
+                Foreground="White"
+                FontSize="13"
+                TextWrapping="Wrap" />
+
+            <Image
+                x:Name="PreviewImage"
+                Grid.Row="1"
+                Margin="0,12,0,12"
+                Stretch="Uniform" />
+
+            <StackPanel
+                Grid.Row="2"
+                Orientation="Horizontal"
+                Spacing="12"
+                HorizontalAlignment="Center">
+                <Button x:Name="PreviewPrevButton" Content="上一张" />
+                <Button x:Name="PreviewCloseButton" Content="关闭" />
+                <Button x:Name="PreviewNextButton" Content="下一张" />
+            </StackPanel>
+        </Grid>
     </Grid>
 </UserControl>
