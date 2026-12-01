@@ -318,36 +318,33 @@ public sealed partial class MainWindow
             : $"{_sourceRelativePath}/{folderName}";
 
         _sourceRelativePath = next;
-        // 🔎 临时诊断（2026-12-01）：确认"进目录"到底有没有生效。
-        AppendLog(LogKind.Info, $"[诊断] 进入源文件目录：'{_sourceRelativePath}'（深度 {SourceFileCurrentDepth}）");
         FillSourceFileFolder();
     }
 
     /// <summary>返回上一级；已在根目录时回项目概览。</summary>
+    /// <summary>
+    /// 「返回」= 回到**本分区第一层**（<c>源文件/</c> 根），不离开分区。
+    ///
+    /// 【用户 2026-12-01 明确】原来这里是"在根目录就回项目概览"，
+    /// 结果在任意层按返回，页面已经变成分区1（项目概览），左栏却还亮着「源文件」——
+    /// 看着像还在源文件里，其实已经走了。
+    ///
+    /// 现在的语义：
+    ///   · ←  ：回本区第一层（已经在第一层就什么都不做）
+    ///   · ↑  ：回上一级（逐级）
+    ///   · 要离开分区，走左栏导航。
+    ///
+    /// 「返回上一层」的逐级逻辑只留给 ↑，两个按钮别再干同一件事。
+    /// </summary>
     private void LeaveSourceFolderOrPage()
     {
-        // 🔎 临时诊断（2026-12-01，定位"每一层返回都跳详情页"）：定完就删。
-        AppendLog(
-            LogKind.Info,
-            $"[诊断] 源文件返回：browsing={_browsingSourceFiles} 相对路径='{_sourceRelativePath}' 深度={SourceFileCurrentDepth}");
-
         if (string.IsNullOrEmpty(_sourceRelativePath))
         {
-            _browsingSourceFiles = false;
-            // 左栏选中项要跟着换：否则页面上是项目概览、左栏还高亮着「源文件」，
-            // 再点「源文件」也不会触发 SelectionChanged（已经是选中态）——
-            // 看起来就像"点了没反应"（2026-12-01 用户报返回异常时一并修）。
-            SelectShellNavigationItemByModule(ToolboxModuleKey.Workbench);
-            if (_currentProject is not null)
-            {
-                ShowProjectDetailPage(_projectWorkspaceService.ReadProjectInfo(_currentProject.Path));
-            }
-
+            // 已经在第一层：不跳出分区。
             return;
         }
 
-        var slash = _sourceRelativePath.LastIndexOf('/');
-        _sourceRelativePath = slash < 0 ? string.Empty : _sourceRelativePath[..slash];
+        _sourceRelativePath = string.Empty;
         FillSourceFileFolder();
     }
 

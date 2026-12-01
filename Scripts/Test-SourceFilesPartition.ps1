@@ -163,6 +163,20 @@ if ($sourcePage -match '_handledDuplicates|_processedGroups|HandledDuplicateStor
     Add-Issue '查重不做「已处理」记录（设计 §9.6：没有状态就没有漂移）。'
 }
 
+# --- 6. 返回语义（用户 2026-12-01 明确）---
+# ← = 回本分区第一层，**不离开分区**；离开分区只走左栏导航。
+# 出现 ShowProjectDetailPage 就说明又把"返回"当成了"退出分区"。
+$leaveIndex = $sourcePage.IndexOf('private void LeaveSourceFolderOrPage')
+if ($leaveIndex -ge 0) {
+    $leaveBody = $sourcePage.Substring($leaveIndex, [Math]::Min(1200, $sourcePage.Length - $leaveIndex))
+    if ($leaveBody -match 'ShowProjectDetailPage') {
+        Add-Issue '「返回」不能跳去项目概览 —— 它只回本分区第一层（用户 2026-12-01）。'
+    }
+    if ($leaveBody -match '_browsingSourceFiles\s*=\s*false') {
+        Add-Issue '「返回」不能退出源文件分区（离开分区只走左栏导航）。'
+    }
+}
+
 # --- 3. 不做账本 ---
 if ($sourcePage -match 'source-ledger|SourceLedger') {
     Add-Issue 'No source ledger — user cancelled it (容易漂移).'
