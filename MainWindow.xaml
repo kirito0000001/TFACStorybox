@@ -1371,6 +1371,31 @@
                             x:Name="EmbeddedSourceBrowser"
                             Visibility="Collapsed" />
 
+                        <!--
+                            分区已经分离到独立窗口时盖在这里：同一个分区不能同时开两份，
+                            否则两边各改一份就成了双开程序那种状态漂移。
+                        -->
+                        <Grid x:Name="SeparatedNotice" Visibility="Collapsed">
+                            <StackPanel
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Spacing="12">
+                                <TextBlock
+                                    Text="这个分区已经在独立窗口里打开"
+                                    FontSize="16"
+                                    HorizontalAlignment="Center" />
+                                <TextBlock
+                                    Text="关掉那个窗口就会回到这里"
+                                    FontSize="12"
+                                    Opacity="0.65"
+                                    HorizontalAlignment="Center" />
+                                <Button
+                                    Content="把独立窗口叫到前面"
+                                    HorizontalAlignment="Center"
+                                    Click="SeparatedNoticeBringToFront_Click" />
+                            </StackPanel>
+                        </Grid>
+
                     <!--
                         BGM 详情：和角色详情同一种「层」——盖在卡片区上，共用顶部路径栏，
                         不另开整页（用户 2026-11-09：按立绘那边的规范来）。

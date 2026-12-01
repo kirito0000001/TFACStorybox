@@ -9,7 +9,7 @@
         源文件区自己的浏览壳：路径栏 + 卡片网格。
         主窗口内嵌一份、独立窗口再开一份 —— 同一个类，不复制。
     -->
-    <Grid RowSpacing="12">
+    <Grid RowSpacing="12" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />

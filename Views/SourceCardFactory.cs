@@ -49,6 +49,76 @@ internal static class SourceCardFactory
     /// <summary>卡片标题字号（源文件区统一 14，比素材卡小一号）。</summary>
     public const double CardTitleFontSize = 14;
 
+    /// <summary>进游戏的内容用蓝（和主窗口同一个值）。</summary>
+    public static Windows.UI.Color FeedsGameColor { get; } =
+        ColorUtility.ParseColor("#5B8DEF", Microsoft.UI.Colors.CornflowerBlue);
+
+    /// <summary>资料用绿。</summary>
+    public static Windows.UI.Color NoGameColor { get; } =
+        ColorUtility.ParseColor("#5BC08A", Microsoft.UI.Colors.MediumSeaGreen);
+
+    /// <summary>
+    /// 第一层大类的标题刷：按它**下面二层里进游戏的比例**做硬切换渐变。
+    ///
+    /// 【为什么大类要渐变】用户 2026-12-01：「一层也可以染色吧」——
+    /// 「影像」这种大类，四个二层里三个进游戏、`原始素材` 不进，
+    /// 单给一个蓝或绿都是错的。按比例切一刀，一眼看出"这类东西大体上是资产还是资料"。
+    ///
+    /// 【只有第一层分段】第二层自己就是单色（它自己就是一个格子，不需要比例）。
+    ///
+    /// 【全同色不做渐变】gameCount 或 noGameCount 为 0 时返回 null，
+    /// 交给单色路径 —— 一条只有一种颜色的渐变没有意义。
+    /// </summary>
+    public static Brush? CreateTitleBrush(string categoryName)
+    {
+        var entry = SourceFileTaxonomy.All.FirstOrDefault(item =>
+            string.Equals(item.Name, categoryName, StringComparison.OrdinalIgnoreCase));
+        if (entry.Name is null || entry.Children.Length == 0)
+        {
+            return null;
+        }
+
+        var gameCount = entry.Children.Count(child => child.FeedsGame);
+        var noGameCount = entry.Children.Length - gameCount;
+        if (gameCount == 0 || noGameCount == 0)
+        {
+            return null;
+        }
+
+        var gameRatio = (double)gameCount / entry.Children.Length;
+        var brush = new LinearGradientBrush
+        {
+            // 从左到右（字是横排的，横向分段才符合"前几成、后几成"的直觉）。
+            StartPoint = new Windows.Foundation.Point(0, 0.5),
+            EndPoint = new Windows.Foundation.Point(1, 0.5)
+        };
+
+        // 硬切换：两个 Stop 落在同一个 offset 上，中间不会出现过渡色。
+        // 蓝在前、绿在后，和其他地方的颜色语序一致。
+        brush.GradientStops.Add(new GradientStop
+        {
+            Color = FeedsGameColor,
+            Offset = 0
+        });
+        brush.GradientStops.Add(new GradientStop
+        {
+            Color = FeedsGameColor,
+            Offset = gameRatio
+        });
+        brush.GradientStops.Add(new GradientStop
+        {
+            Color = NoGameColor,
+            Offset = gameRatio
+        });
+        brush.GradientStops.Add(new GradientStop
+        {
+            Color = NoGameColor,
+            Offset = 1
+        });
+
+        return brush;
+    }
+
     /// <summary>
     /// 文件夹卡的副标题：`4项 - 56 MB`。
     ///

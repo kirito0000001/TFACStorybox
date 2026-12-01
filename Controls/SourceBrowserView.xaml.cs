@@ -37,12 +37,10 @@ public sealed partial class SourceBrowserView : UserControl
     /// <summary>工具自动归档的目录名，默认不显示（设计 §9.7）。</summary>
     private const string ArchiveFolderName = "自动归档";
 
-    /// <summary>进游戏的内容用蓝，资料用绿（和主窗口同一套口径）。</summary>
-    private static readonly Windows.UI.Color FeedsGameColor =
-        ColorUtility.ParseColor("#4FB3D9", Microsoft.UI.Colors.CornflowerBlue);
+    /// <summary>进游戏 / 不进游戏的两个颜色（和主窗口、工厂同一套）。</summary>
+    private static Windows.UI.Color FeedsGameColor => SourceCardFactory.FeedsGameColor;
 
-    private static readonly Windows.UI.Color NoGameColor =
-        ColorUtility.ParseColor("#5BC08A", Microsoft.UI.Colors.SeaGreen);
+    private static Windows.UI.Color NoGameColor => SourceCardFactory.NoGameColor;
 
     private readonly Stack<string> _backStack = new();
     private readonly HashSet<string> _selection = new(StringComparer.OrdinalIgnoreCase);
@@ -231,6 +229,9 @@ public sealed partial class SourceBrowserView : UserControl
         _backStack.Push(_relativePath);
         _relativePath = string.IsNullOrEmpty(_relativePath) ? name : $"{_relativePath}/{name}";
         Fill();
+        // 前进一层：整片内容从右侧滑入。必须放在填充**之后** ——
+        // 填充前播的话动画跑的是上一层的旧卡片（和素材区同一条规矩）。
+        PlayLayerSlide(forward: true);
     }
 
     private void GoUp()
@@ -243,6 +244,8 @@ public sealed partial class SourceBrowserView : UserControl
         var index = _relativePath.LastIndexOf('/');
         _relativePath = index < 0 ? string.Empty : _relativePath[..index];
         Fill();
+        // 后退：从左侧滑入（全项目统一：前进从右、后退从左）。
+        PlayLayerSlide(forward: false);
     }
 
     private void GoBack()
@@ -254,6 +257,42 @@ public sealed partial class SourceBrowserView : UserControl
 
         _relativePath = _backStack.Pop();
         Fill();
+        PlayLayerSlide(forward: false);
+    }
+
+    /// <summary>
+    /// 层切换动画：28px 横滑 + 淡入，220ms。
+    ///
+    /// 【为什么复制一份】原来是 `MainWindow.PlayLayerSlide`，那是 MainWindow 的私有方法。
+    /// 这个视图要能独立开窗，不能反过来依赖主窗口 —— 而动画参数必须和全项目一致
+    /// （素材区、角色详情、影音详情都是这一套），所以照搬同一组数值。
+    /// </summary>
+    private void PlayLayerSlide(bool forward)
+    {
+        if (BrowserHost.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(BrowserHost);
+        var compositor = visual.Compositor;
+
+        var easing = compositor.CreateCubicBezierEasingFunction(
+            new System.Numerics.Vector2(0.1f, 0.9f),
+            new System.Numerics.Vector2(0.2f, 1f));
+
+        visual.Offset = new System.Numerics.Vector3(forward ? 28f : -28f, 0f, 0f);
+        visual.Opacity = 0.82f;
+
+        var slide = compositor.CreateVector3KeyFrameAnimation();
+        slide.InsertKeyFrame(1f, System.Numerics.Vector3.Zero, easing);
+        slide.Duration = TimeSpan.FromMilliseconds(220);
+        visual.StartAnimation("Offset", slide);
+
+        var fade = compositor.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(1f, 1f, easing);
+        fade.Duration = TimeSpan.FromMilliseconds(220);
+        visual.StartAnimation("Opacity", fade);
     }
 
     private void RevealCurrent()
@@ -513,7 +552,8 @@ public sealed partial class SourceBrowserView : UserControl
             name,
             summary,
             GetFolderNameColor(name),
-            null,
+            // 只有根目录那层是大类，才需要按二层比例渐变；二层和自建层保持单色。
+            string.IsNullOrEmpty(_relativePath) ? SourceCardFactory.CreateTitleBrush(name) : null,
             SourceCardFactory.GetFormatColor(string.Empty));
 
         // 三种权限，从紧到松（和主窗口同一套口径）：

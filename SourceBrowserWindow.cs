@@ -27,7 +27,7 @@ internal sealed class SourceBrowserWindow
     private readonly SourceBrowserView _view;
     private bool _closed;
 
-    public SourceBrowserWindow(string projectRootPath)
+    public SourceBrowserWindow(string projectRootPath, Action? onClosed = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectRootPath);
 
@@ -39,7 +39,12 @@ internal sealed class SourceBrowserWindow
             Content = _view
         };
 
-        _window.Closed += (_, _) => _closed = true;
+        _window.Closed += (_, _) =>
+        {
+            _closed = true;
+            // 主窗口那边据此把「已分离」的提示换回内容。
+            onClosed?.Invoke();
+        };
 
         // 打开就放在主窗口右边一点，方便拖到第二个屏上。
         TryPlaceOnSecondaryScreen();

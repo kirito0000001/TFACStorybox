@@ -150,15 +150,24 @@ public sealed partial class MainWindow
             return;
         }
 
+        AssetBrowserHost.Visibility = Visibility.Collapsed;
+
+        // 同一个分区不能同时开两份（用户 2026-12-01）：
+        // 分离出去时主窗口这边只留一句提示，免得两边各改一份变成状态漂移。
+        var separated = _sourceBrowserWindow is { IsClosed: false };
+        SeparatedNotice.Visibility = separated ? Visibility.Visible : Visibility.Collapsed;
+        EmbeddedSourceBrowser.Visibility = separated ? Visibility.Collapsed : Visibility.Visible;
+        if (separated)
+        {
+            return;
+        }
+
         // 顶部那条共用路径栏**留着**：素材库 ⚙ 和「在新窗口打开」都在上面，
         // 整条藏掉会跟着一起消失（2026-12-01 用户截图）。
         // 改成让新视图别画它自己那条，导航从外面转发进去。
         EmbeddedSourceBrowser.SetPathBarVisible(false);
         EmbeddedSourceBrowser.NavigationChanged -= EmbeddedSourceBrowser_NavigationChanged;
         EmbeddedSourceBrowser.NavigationChanged += EmbeddedSourceBrowser_NavigationChanged;
-
-        AssetBrowserHost.Visibility = Visibility.Collapsed;
-        EmbeddedSourceBrowser.Visibility = Visibility.Visible;
         EmbeddedSourceBrowser.Load(_currentProject.Path);
     }
 
@@ -171,8 +180,12 @@ public sealed partial class MainWindow
 
         EmbeddedSourceBrowser.NavigationChanged -= EmbeddedSourceBrowser_NavigationChanged;
         EmbeddedSourceBrowser.Visibility = Visibility.Collapsed;
+        SeparatedNotice.Visibility = Visibility.Collapsed;
         AssetBrowserHost.Visibility = Visibility.Visible;
     }
+
+    private void SeparatedNoticeBringToFront_Click(object sender, RoutedEventArgs e)
+        => _sourceBrowserWindow?.BringToFront();
 
     private void EmbeddedSourceBrowser_NavigationChanged(object? sender, EventArgs e)
         => UpdateSourceBrowserPathBar();
@@ -2252,7 +2265,25 @@ public sealed partial class MainWindow
             return;
         }
 
-        _sourceBrowserWindow = new SourceBrowserWindow(_currentProject.Path);
+        _sourceBrowserWindow = new SourceBrowserWindow(
+            _currentProject.Path,
+            OnSourceBrowserWindowClosed);
+
+        // 分离出去：主窗口这边立刻切到「已分离」提示。
+        if (_browsingSourceFiles)
+        {
+            ShowEmbeddedSourceBrowser();
+        }
+    }
+
+    /// <summary>独立窗口关掉：主窗口这边把提示换回内容。</summary>
+    private void OnSourceBrowserWindowClosed()
+    {
+        _sourceBrowserWindow = null;
+        if (_browsingSourceFiles)
+        {
+            ShowEmbeddedSourceBrowser();
+        }
     }
 
     /// <summary>主窗口关了，独立窗口一起关 —— 否则进程退不掉。</summary>
