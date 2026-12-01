@@ -71,26 +71,34 @@ public sealed partial class MainWindow
     /// true → 蓝（进游戏），false → 绿（不进游戏）；
     /// 用户自己建的文件夹不在表里，保持默认色。
     ///
+    /// 【两级都有颜色】（用户 2026-12-01：「一层也可以染色吧」）
+    /// 第一层和第二层各带一个 bool，语义都是"这类东西会不会进游戏"：
+    /// true → 蓝，false → 绿。
+    ///
+    /// 【为什么大类单独标、不从二层推导】影像是个反例：三个二层进游戏、`原始素材` 不进，
+    /// 推导出来的结论会随内容变化而摇摆。显式标一次更清楚：
+    /// 大类说的是"这类东西总体上算不算游戏资产"，二层说的是"这一格具体进不进"。
+    ///
     /// 【为什么没有「暂存」】2026-12-01 定稿去掉了 —— 新结构里每个分类都有自己的
     /// 自由层，不确定的东西直接放进对应类的自由层即可，不需要额外的收件箱。
     /// </summary>
-    private static readonly (string Name, (string Name, bool FeedsGame)[] Children)[] SourceFileTaxonomy =
+    private static readonly (string Name, bool FeedsGame, (string Name, bool FeedsGame)[] Children)[] SourceFileTaxonomy =
     [
-        ("图像",
+        ("图像", true,
         [
             ("背景", true),
             ("事件CG", true),
             ("道具图", true)
         ]),
-        ("影像",
+        // 影像整体是游戏资产；只有「原始素材」是剪辑的输入端，成品才进游戏。
+        ("影像", true,
         [
             ("片头片尾", true),
             ("演出动画", true),
             ("L2D与动效", true),
-            // 剪辑的输入端：录屏、空镜、还没用的片段。剪辑完的成品才进游戏。
             ("原始素材", false)
         ]),
-        ("音频",
+        ("音频", true,
         [
             ("BGM", true),
             ("环境音", true),
@@ -98,8 +106,8 @@ public sealed partial class MainWindow
             ("语音", true)
         ]),
         // 立绘无固定二层：用户按角色自建，分层在素材区已经做过一遍。
-        ("立绘", []),
-        ("游戏工程",
+        ("立绘", true, []),
+        ("游戏工程", true,
         [
             ("UI", true),
             ("ICON", true),
@@ -109,19 +117,19 @@ public sealed partial class MainWindow
             ("字体", true),
             ("插件与工具", true)
         ]),
-        ("周边",
+        ("周边", false,
         [
             ("实体周边", false),
             ("同人授权", false)
         ]),
-        ("宣传",
+        ("宣传", false,
         [
             ("PV", false),
             ("商店页", false),
             ("宣传图", false),
             ("展会", false)
         ]),
-        ("文档",
+        ("文档", false,
         [
             ("企划与设计", false),
             ("剧本", false),
@@ -130,7 +138,7 @@ public sealed partial class MainWindow
         ]),
         // 设定横跨文本与图像，所以按**对象**分而不是按媒体分：
         // 找「绮的设定」时，文字和三视图应该在同一个格子下面。
-        ("设定",
+        ("设定", false,
         [
             ("角色", false),
             ("世界观", false),
@@ -305,7 +313,7 @@ public sealed partial class MainWindow
         {
             var root = SourceFileRoot;
             Directory.CreateDirectory(root);
-            foreach (var (name, children) in SourceFileTaxonomy)
+            foreach (var (name, _, children) in SourceFileTaxonomy)
             {
                 var categoryPath = Path.Combine(root, name);
                 Directory.CreateDirectory(categoryPath);
@@ -391,7 +399,7 @@ public sealed partial class MainWindow
     /// </summary>
     private static bool IsFixedSecondLevel(string categoryName, string childName)
     {
-        foreach (var (name, children) in SourceFileTaxonomy)
+        foreach (var (name, _, children) in SourceFileTaxonomy)
         {
             if (!string.Equals(name, categoryName, StringComparison.OrdinalIgnoreCase))
             {
@@ -555,6 +563,14 @@ public sealed partial class MainWindow
             }
         };
         content.Children.Add(text);
+
+        // 第一层的构成条：按固定二层的蓝/绿比例拼出来（用户 2026-12-01）。
+        // 铺在卡片顶部、横跨整宽 —— 当"这一类里游戏资产占几成"的指示器。
+        if (CreateSourceCompositionBar(directoryPath) is { } compositionBar)
+        {
+            content.Children.Add(compositionBar);
+        }
+
         content.Children.Add(new FontIcon
         {
             Glyph = "\uE8B7", // 文件夹
@@ -725,14 +741,30 @@ public sealed partial class MainWindow
             return null;
         }
 
-        // 只有「大类/固定二层」这一种形状才可能有颜色（正好两段）。
+        // 第一层（大类本身）也上色（用户 2026-12-01：「一层也可以染色吧」）。
+        // 颜色取大类自己的 FeedsGame —— 显式标的，不从二层推导
+        //（影像那种 3 蓝 1 绿的大类，推导出来会摇摆）。
         var segments = relative.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 1)
+        {
+            foreach (var (categoryName, feedsGame, _) in SourceFileTaxonomy)
+            {
+                if (string.Equals(categoryName, segments[0], StringComparison.OrdinalIgnoreCase))
+                {
+                    return feedsGame ? SourceFeedsGameColor : SourceNoGameColor;
+                }
+            }
+
+            return null;
+        }
+
+        // 第二层：「大类/固定二层」正好两段才可能有颜色。
         if (segments.Length != 2)
         {
             return null;
         }
 
-        foreach (var (categoryName, children) in SourceFileTaxonomy)
+        foreach (var (categoryName, _, children) in SourceFileTaxonomy)
         {
             if (!string.Equals(categoryName, segments[0], StringComparison.OrdinalIgnoreCase))
             {
@@ -754,6 +786,92 @@ public sealed partial class MainWindow
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// 大类的「构成色条」：按它下面各个固定二层的蓝/绿比例拼一条横条。
+    ///
+    /// 【用户 2026-12-01 的想法】「按照里面二级的颜色来让一层进度条染色，
+    /// 不需要计算，因为已经知道具体比例了」—— 说得对，比例是分类表里现成的，
+    /// 数一下有几个 true、几个 false 就有，不用扫盘、不用估。
+    ///
+    /// 【为什么是"条"不是"一个颜色"】一个大类里的格子未必同色：
+    /// 影像 4 格里 3 格进游戏、1 格不进，整个涂蓝会骗人，涂绿更骗人。
+    /// 按比例拼成条，一眼看出"这一类里游戏资产占几成"。
+    ///
+    /// 【为什么用 Grid 分列而不是画刷】按比例分列就是精确的宽度百分比，
+    /// 不用算像素、不依赖卡片实际宽度（那个值在填充时还是 0）。
+    /// 用户自建的目录、以及没有固定二层的大类（立绘），不画条。
+    /// </summary>
+    private FrameworkElement? CreateSourceCompositionBar(string directoryPath)
+    {
+        if (_currentProject is null)
+        {
+            return null;
+        }
+
+        string relative;
+        try
+        {
+            relative = Path.GetRelativePath(SourceFileRoot, directoryPath)
+                .Replace(Path.DirectorySeparatorChar, '/');
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+
+        // 只有**第一层**才画构成条（第二层自己就是一个颜色，不用拼）。
+        var segments = relative.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length != 1)
+        {
+            return null;
+        }
+
+        var entry = SourceFileTaxonomy.FirstOrDefault(item =>
+            string.Equals(item.Name, segments[0], StringComparison.OrdinalIgnoreCase));
+        if (entry.Name is null || entry.Children.Length == 0)
+        {
+            // 表里没有 = 用户的目录；立绘没有固定二层，也无从拼比例。
+            return null;
+        }
+
+        var gameCount = entry.Children.Count(child => child.FeedsGame);
+        var noGameCount = entry.Children.Length - gameCount;
+        if (gameCount == 0 || noGameCount == 0)
+        {
+            // 全同色：画一条纯色反而像"进度"，不如不画，让标题色说话。
+            return null;
+        }
+
+        var bar = new Grid
+        {
+            Height = 3,
+            // 和卡片圆角对齐一点，别做成一条硬边。
+            CornerRadius = new CornerRadius(1.5),
+            Margin = new Thickness(0, 0, 0, 6),
+            VerticalAlignment = VerticalAlignment.Top,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+
+        // 蓝在前、绿在后，保持全项目一致的颜色语序。
+        AddBarSegment(bar, gameCount, SourceFeedsGameColor);
+        AddBarSegment(bar, noGameCount, SourceNoGameColor);
+        return bar;
+    }
+
+    /// <summary>往构成条里加一段：按"份数"占宽度。</summary>
+    private static void AddBarSegment(Grid bar, int weight, Windows.UI.Color color)
+    {
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(weight, GridUnitType.Star) });
+        var segment = new Border
+        {
+            Background = new SolidColorBrush(color),
+            // 段与段之间不留缝：拼起来才是一条完整的比例条。
+            CornerRadius = new CornerRadius(1.5)
+        };
+        Grid.SetColumn(segment, bar.ColumnDefinitions.Count - 1);
+        bar.Children.Add(segment);
     }
 
     /// <summary>常驻格子：内容会进游戏（蓝）。</summary>

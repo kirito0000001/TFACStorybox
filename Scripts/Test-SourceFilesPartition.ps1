@@ -71,7 +71,7 @@ foreach ($stale in @('图像与影像', '界面与包装', '工程与备份', '�
         Add-Issue "旧分类名不该再出现：$stale（2026-12-01 已重分类）。"
     }
 }
-if ($sourcePage -notmatch '\(\s*"立绘",\s*\[\]\s*\)') {
+if ($sourcePage -notmatch '\(\s*"立绘",\s*(true|false),\s*\[\]\s*\)') {
     Add-Issue '「立绘」必须没有固定二层（用户：立绘直接收录源文件，分层和素材功能重复）。'
 }
 if ($sourcePage -notmatch 'SourceFileMaxDepth\s*=\s*5') {
@@ -158,6 +158,22 @@ foreach ($guard in @(
 # 立绘没有固定二层，所以 `立绘/绮` 这种两段路径**不该**被锁（那是用户按角色建的）。
 if ($sourcePage -notmatch 'IsFixedSecondLevel') {
     Add-Issue '锁死判断必须区分「固定二层」和「用户在固定大类下自建的目录」（立绘/绮 是用户的）。'
+}
+
+# --- 2d. 第一层构成色条（用户 2026-12-01）---
+#
+# 按固定二层的蓝/绿比例拼一条横条。当前 9 个分类里只有「影像」是混色的
+# （3 蓝 + 1 绿），所以这个功能现在基本看不到 —— 但用户明确要**留底层**：
+# 「留个底层是好事，以后万一有变动了就用上了」。别因为"看不见"就当死代码删掉。
+if ($sourcePage -notmatch 'CreateSourceCompositionBar') {
+    Add-Issue '一层构成色条是刻意保留的底层（用户 2026-12-01），不许当死代码删掉。'
+}
+if ($sourcePage -notmatch 'GridUnitType\.Star') {
+    Add-Issue '色条要用 Star 列按份数分宽度（不靠像素计算，卡片宽度填充时还是 0）。'
+}
+# 大类自身也要有颜色（用户：「一层也可以染色吧」），取自表里的 bool 而不是推导。
+if ($sourcePage -notmatch '\(string Name, bool FeedsGame, \(string Name, bool FeedsGame\)\[\] Children\)\[\]') {
+    Add-Issue '分类表要给第一层也带上 FeedsGame（一层也要染色）。'
 }
 
 # --- 3. 文件夹操作（设计 §9.8：新建 / 重命名 / 删除 / 深度上限）---
