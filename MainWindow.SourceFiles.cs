@@ -190,7 +190,18 @@ public sealed partial class MainWindow
 
         var cards = new List<object>();
 
-        // ---- 文件夹在前 ----
+        // ---- 「新建文件夹」在最前 ----
+        // 用户 2026-12-01：「这个新建文件夹要放在第一位。和电脑默认的也一样，
+        // 文件夹都在前面」—— 资源管理器的做法是新建入口和文件夹归一类，摆在文件之前。
+        // 原来放在末尾（学项目列表的「新建项目」卡），但那是"空列表里的引导"；
+        // 这里是"已有内容的目录"，混排到文件后面反而难找。
+        // 到深度上限就不出现（不是禁用，是根本不给建）。
+        if (SourceFileCurrentDepth < SourceFileMaxDepth && !IsInsideArchive(currentPath))
+        {
+            cards.Add(CreateSourceNewFolderCard());
+        }
+
+        // ---- 文件夹 ----
         foreach (var directory in Directory.EnumerateDirectories(currentPath)
                      .OrderBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase))
         {
@@ -203,7 +214,7 @@ public sealed partial class MainWindow
             cards.Add(CreateSourceFolderCard(name, directory));
         }
 
-        // ---- 文件在后 ----
+        // ---- 文件（永远在文件夹后面）----
         foreach (var file in Directory.EnumerateFiles(currentPath)
                      .OrderBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase))
         {
@@ -211,15 +222,7 @@ public sealed partial class MainWindow
         }
 
         // 空目录不再摆一张"这个目录还是空的"卡片（用户 2026-12-01：
-        // 「这种空卡片去掉」）—— 目录里只有文件夹卡和「新建文件夹」入口，
-        // 空就是空着，一张占地方的说明卡反而像出错了。
-
-        // 新建入口放在最后一张，和项目列表的「新建项目」卡同一个套路 ——
-        // 比藏进右键菜单好找。到深度上限就不出现（不是禁用，是根本不给建）。
-        if (SourceFileCurrentDepth < SourceFileMaxDepth && !IsInsideArchive(currentPath))
-        {
-            cards.Add(CreateSourceNewFolderCard());
-        }
+        // 「这种空卡片去掉」）—— 空就是空着，一张占地方的说明卡反而像出错了。
 
         AssetBrowserHost.SetCards(cards, preserveScroll: false);
     }

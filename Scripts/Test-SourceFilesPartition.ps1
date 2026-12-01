@@ -89,6 +89,23 @@ if ($sourcePage -notmatch '"自动归档"') {
 }
 
 # --- 3. 文件夹操作（设计 §9.8：新建 / 重命名 / 删除 / 深度上限）---
+#
+# 卡片顺序（用户 2026-12-01）：「这个新建文件夹要放在第一位。和电脑默认的也一样，
+# 文件夹都在前面」—— 新建入口 → 文件夹 → 文件，三段不许乱。
+$fillIndex = $sourcePage.IndexOf('private void FillSourceFileFolder')
+if ($fillIndex -ge 0) {
+    $fillBody = $sourcePage.Substring($fillIndex, [Math]::Min(4000, $sourcePage.Length - $fillIndex))
+    $newFolderAt = $fillBody.IndexOf('CreateSourceNewFolderCard(')
+    $folderAt = $fillBody.IndexOf('CreateSourceFolderCard(')
+    $fileAt = $fillBody.IndexOf('CreateSourceFileCard(')
+    if ($newFolderAt -lt 0 -or $folderAt -lt 0 -or $fileAt -lt 0) {
+        Add-Issue 'FillSourceFileFolder must build all three card kinds (新建 / 文件夹 / 文件).'
+    }
+    elseif (-not ($newFolderAt -lt $folderAt -and $folderAt -lt $fileAt)) {
+        Add-Issue 'Card order must be 新建文件夹 → 文件夹 → 文件 (user 2026-12-01: 文件夹都在前面，新建放第一位).'
+    }
+}
+
 foreach ($method in @('CreateSourceFolderAsync', 'RenameSourceFolderAsync', 'DeleteSourceFolderAsync')) {
     if ($sourcePage -notmatch $method) {
         Add-Issue "源文件分区缺少文件夹操作：$method（设计 §9.8）"
