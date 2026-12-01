@@ -521,7 +521,7 @@ if ($sourcePage -notmatch 'EnterSourceFolder[\s\S]{0,900}?PlayLayerSlide\(AssetB
 if ($sourcePage -notmatch 'LeaveSourceFolderOrPage[\s\S]{0,900}?PlayLayerSlide\(AssetBrowserHost, forward: false\)') {
     Add-Issue 'Returning to the partition root must play the backward layer slide.'
 }
-if ($browser -notmatch '_browsingSourceFiles[\s\S]{0,500}?PlayLayerSlide\(AssetBrowserHost, forward: false\)') {
+if ($browser -notmatch '_browsingSourceFiles[\s\S]{0,900}?PlayLayerSlide\(AssetBrowserHost, forward: false\)') {
     Add-Issue 'Going up one level in the source-file partition must play the backward slide.'
 }
 # 原地刷新不能带动画：改名/删除/导入之后都会调 FillSourceFileFolder，

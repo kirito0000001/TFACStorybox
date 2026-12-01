@@ -1619,6 +1619,7 @@ public sealed partial class MainWindow
         {
             if (!string.IsNullOrEmpty(_sourceRelativePath))
             {
+                AppendLog(LogKind.Info, $"[导航] ↑ 上一级（移动模式={_sourceMoveSession is not null}，选中={_sourceSelection.Count}）");
                 var slash = _sourceRelativePath.LastIndexOf('/');
                 _sourceRelativePath = slash < 0 ? string.Empty : _sourceRelativePath[..slash];
                 // 换目录：选中作废（不重铺，下面马上 Fill）。

@@ -35,6 +35,14 @@
                 · IsHitTestVisible=False：它只是"画"，指针事件仍由 CardGrid 收；
                 · 默认 Collapsed，没人开框选时它完全不存在感。
             -->
+            <!--
+                框选矩形（源文件分区用，素材页不用）。
+                · IsHitTestVisible=False：它只是"画"，指针事件仍由 CardGrid 收；
+                · 默认 Collapsed，没人开框选时它完全不存在感。
+                · ⚠️ BorderBrush / Background 必须给值 —— 只写 BorderThickness 的话
+                  画笔是 null，画出来完全透明，看起来就是"框选没有任何显示"
+                  （2026-12-01 用户报的第一个问题）。具体颜色在代码里设（跟强调色走）。
+            -->
             <Canvas x:Name="SelectionOverlay" IsHitTestVisible="False" Visibility="Collapsed">
                 <Border
                     x:Name="SelectionRectangle"

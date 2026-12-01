@@ -214,6 +214,7 @@ public sealed partial class AssetBrowser : UserControl
         }
 
         _selectionOrigin = origin;
+        EnsureSelectionVisual();
         SelectionOverlay.Visibility = Visibility.Visible;
         SelectionRectangle.Visibility = Visibility.Visible;
         ApplySelectionRect(origin, origin);
@@ -292,6 +293,27 @@ public sealed partial class AssetBrowser : UserControl
         Canvas.SetTop(SelectionRectangle, top);
         SelectionRectangle.Width = width;
         SelectionRectangle.Height = height;
+    }
+
+    /// <summary>
+    /// 给框选矩形上色（只做一次）。
+    ///
+    /// 【为什么要这一步】XAML 里只写了 BorderThickness，没给 BorderBrush / Background ——
+    /// 画笔是 null 时整个矩形完全透明，拖框时什么都看不见
+    /// （2026-12-01 用户报「框选没有任何显示」）。颜色和移动强调色保持一致。
+    /// </summary>
+    private void EnsureSelectionVisual()
+    {
+        if (SelectionRectangle is null || SelectionRectangle.BorderBrush is not null)
+        {
+            return;
+        }
+
+        var accent = Windows.UI.Color.FromArgb(0xFF, 0x4F, 0xB3, 0xD9);
+        SelectionRectangle.BorderBrush = new SolidColorBrush(accent);
+        // 很淡的一层填充，能看出范围又不挡住底下的卡片。
+        SelectionRectangle.Background = new SolidColorBrush(
+            Windows.UI.Color.FromArgb(0x28, 0x4F, 0xB3, 0xD9));
     }
 
     private void HideSelectionRect()

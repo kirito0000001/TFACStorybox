@@ -90,7 +90,7 @@ public sealed partial class MainWindow
     {
         // 移动模式必须在这里收掉：常驻提示是全局的，人走了它还挂在屏幕上，
         // 而且下次进源文件区会莫名其妙带着"正在移动"的状态（用户 2026-12-01）。
-        EndSourceMove(refresh: false);
+        EndSourceMove(refresh: false, reason: "离开源文件分区");
         _browsingSourceFiles = false;
     }
 
@@ -250,7 +250,7 @@ public sealed partial class MainWindow
         _sourceRelativePath = string.Empty;
         // 进分区时兜一次：上次若因为异常没走 LeaveSourceFilesPartition，
         // 残留的移动模式和常驻提示会带进来（这里 refresh:false，还没铺卡片）。
-        EndSourceMove(refresh: false);
+        EndSourceMove(refresh: false, reason: "进入源文件分区（清理残留）");
 
         ResetAssetLayerStack();
         _currentAssetCategoryKey = null;
@@ -631,19 +631,17 @@ public sealed partial class MainWindow
     /// </summary>
     private void LeaveSourceFolderOrPage()
     {
-        // 移动模式里按 ← 的第一下是**取消移动**，不是回第一层 ——
-        // 常驻提示里承诺的是「按 ← 或 Esc 取消」，行为得对得上。
-        if (_sourceMoveSession is not null)
-        {
-            EndSourceMove();
-            return;
-        }
-
+        // ⚠️ 这里**不能**取消移动（2026-12-01 用户报「点了返回根层级后，移动就被取消了」）。
+        // 移动模式本来就要在目录树里走 —— ← 回第一层、↑ 上一级都是导航，
+        // 手里拿着东西照样能换地方看。取消移动只走 Esc（和常驻提示里写的口径一致）。
         if (string.IsNullOrEmpty(_sourceRelativePath))
         {
             // 已经在第一层：不跳出分区。
             return;
         }
+
+        AppendLog(LogKind.Info, $"[导航] ← 回第一层（移动模式={_sourceMoveSession is not null}，选中={_sourceSelection.Count}）");
+
 
         _sourceRelativePath = string.Empty;
         // 换目录：选中作废（不重铺，下面马上 Fill）。
@@ -1255,6 +1253,8 @@ public sealed partial class MainWindow
     private void BeginSourceMove(SourceMoveSession session)
     {
         _sourceMoveSession = session;
+        AppendLog(LogKind.User, $"[移动] 进入移动模式：{session.DisplayName}（{session.EntryPaths.Count} 项）");
+
         FillSourceFileFolder();
         PlayLayerSlide(AssetBrowserHost, forward: true);
 
@@ -1263,7 +1263,12 @@ public sealed partial class MainWindow
         _sourceMoveTipHandle = TipToast.ShowPersistent(
             TipToastSeverity.Info,
             $"正在移动：{session.DisplayName}",
-            "点目标文件夹上的「移动到此处」；按 ← 或 Esc 取消。");
+            "点目标文件夹上的「移动到此处」；← ↑ 照常导航，Esc 取消。");
+        // ⚠️ ShowPersistent 失败时返回的是 TipToastHandle.None（不是 null），
+        // 所以要看 IsValid，不能判 null。
+        AppendLog(
+            LogKind.Info,
+            $"[移动] 常驻提示：{(_sourceMoveTipHandle is { IsValid: true } ? "已显示" : "创建失败（TipToast 没 Attach？）")}");
 
         // ⚠️ 必须把键盘焦点拿到页面本身，否则 Esc 收不到（2026-12-01 用户报
         // 「取消移动失效」就是这个）：Grid 默认不是 tab 停靠点，
@@ -1273,12 +1278,17 @@ public sealed partial class MainWindow
     }
 
     /// <summary>退出移动模式（完成或取消都走这里）。</summary>
-    private void EndSourceMove(bool refresh = true)
+    private void EndSourceMove(bool refresh = true, string? reason = null)
     {
         if (_sourceMoveSession is null && _sourceMoveTipHandle is null)
         {
             return;
         }
+
+        AppendLog(
+            LogKind.User,
+            $"[移动] 退出移动模式：{_sourceMoveSession?.DisplayName ?? "（无）"}"
+            + $"（原因：{reason ?? "未标注"}）");
 
         _sourceMoveSession = null;
         TipToast.DismissHandle(_sourceMoveTipHandle);
@@ -1387,7 +1397,7 @@ public sealed partial class MainWindow
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             ShowFloatingTip(InfoBarSeverity.Error, "移动失败", "详情已写入 Log。", error, "移动源文件失败");
-            EndSourceMove();
+            EndSourceMove(reason: "目标目录建不出来");
             return;
         }
 
@@ -1426,7 +1436,7 @@ public sealed partial class MainWindow
             }
         }
 
-        EndSourceMove();
+        EndSourceMove(reason: moved > 0 ? $"搬完 {moved} 项" : "一项都没搬成");
 
         if (moved > 0)
         {
@@ -1652,6 +1662,9 @@ public sealed partial class MainWindow
             handledEventsToo: true);
 
         _sourceSelectionHandlersAttached = true;
+
+
+        AppendLog(LogKind.Info, "[框选] 指针事件已挂载到卡片网格");
     }
 
     private void SourceCardsHost_PointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
@@ -1676,8 +1689,12 @@ public sealed partial class MainWindow
         //（点完再查键盘状态的话，Ctrl 可能已经松了）。
         _lastPointerModifiers = ToSelectionModifiers(e.KeyModifiers);
 
+        var onCard = browser.IsPointOnCard(point);
+
+        AppendLog(LogKind.Info, $"[框选] 按下 ({point.X:0},{point.Y:0}) 在卡片上={onCard} 修饰键={_lastPointerModifiers}");
+
         // 点在卡片上 = 点这张卡，不是拉框。
-        if (browser.IsPointOnCard(point))
+        if (onCard)
         {
             return;
         }
@@ -1712,6 +1729,9 @@ public sealed partial class MainWindow
         cardsHost.ReleasePointerCapture(e.Pointer);
 
         var hit = browser.EndSelectionRect();
+
+
+        AppendLog(LogKind.Info, $"[框选] 松开，命中 {hit.Count} 张卡");
 
         // 只是点了一下空白（没拖动）→ 清空选中，回到普通状态。
         if (hit.Count == 0)
@@ -1755,6 +1775,9 @@ public sealed partial class MainWindow
         }
 
         _sourceSelectionAnchor = lastPath ?? _sourceSelectionAnchor;
+
+
+        AppendLog(LogKind.User, $"[多选] 已选中 {_sourceSelection.Count} 项");
         // 动作卡要出现在最前面、新建文件夹要让位 —— 重铺（选中会保留）。
         RefreshAfterSelectionChange();
     }
@@ -1962,7 +1985,7 @@ public sealed partial class MainWindow
 
         if (_sourceMoveSession is not null)
         {
-            EndSourceMove();
+            EndSourceMove(reason: "Esc");
             e.Handled = true;
             return;
         }
@@ -2048,6 +2071,7 @@ public sealed partial class MainWindow
             return Task.CompletedTask;
         }
 
+        AppendLog(LogKind.User, $"[移动] 批量移动：{paths.Count} 项 → 进入移动模式");
         ClearSourceSelection(refresh: false);
         BeginSourceMove(new SourceMoveSession(paths, display, hasDirectory));
         return Task.CompletedTask;
@@ -2085,7 +2109,12 @@ public sealed partial class MainWindow
             return;
         }
 
+        AppendLog(LogKind.User, $"[删除] 批量删除：{paths.Count} 项");
+
+
         var deleted = 0;
+
+
         var failures = new List<string>();
 
         foreach (var path in paths)
