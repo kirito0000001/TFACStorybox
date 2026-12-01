@@ -394,8 +394,15 @@ $scanService = Read-Source 'Services\SourceDuplicateScanService.cs'
 if ($scanService -notmatch 'SHA256') {
     Add-Issue '查重必须比内容哈希（SHA-256），不能只比文件名/大小。'
 }
-if ($scanService -notmatch 'Where\(group => group\.Any\(') {
+if ($scanService -notmatch 'GroupBy\(candidate => candidate\.Size\)') {
     Add-Issue '查重应先按大小分组，只对同大小的文件算哈希（上万文件时否则顶不住）。'
+}
+# 旧口径只留"两边都有"的大小组，源文件区内部重复永远查不到（用户 2026-12-01 指出）。
+if ($scanService -match 'Where\(group => group\.Any\(item => item\.IsSourceSide\)') {
+    Add-Issue '查重不能只保留跨区的大小组 —— 源文件区自己内部也要查（用户 2026-12-01）。'
+}
+if ($scanService -notmatch 'DuplicateGroupKind\.SourceInternal') {
+    Add-Issue '查重要能区分跨区重复与源文件区内部重复。'
 }
 if ($scanService -notmatch '"自动归档"') {
     Add-Issue '自动归档不应参与查重（它是工具自己收的旧版本）。'
@@ -405,6 +412,9 @@ if ($sourcePage -notmatch 'RunSourceDuplicateScanAsync') {
 }
 if ($sourcePage -notmatch '删除源文件这份') {
     Add-Issue '查重结果要能删掉源文件区那份（素材区不动）。'
+}
+if ($sourcePage -notmatch 'DuplicateGroupKind\.SourceInternal') {
+    Add-Issue '源文件区内部重复要能逐份删除（留哪份用户自己定，用户 2026-12-01）。'
 }
 # 不做「已处理」记录 = 不能有一个存这些状态的字段/文件。
 # （注释里出现"已处理"三个字不算，所以查的是**赋值/字段**形态。）

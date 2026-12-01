@@ -19,17 +19,35 @@ internal sealed record DuplicateFileEntry(
     long Size,
     bool IsSourceSide);
 
-/// <summary>一组内容相同的文件（至少跨了源文件区与素材区）。</summary>
+/// <summary>一组重复文件属于哪种情况。</summary>
+internal enum DuplicateGroupKind
+{
+    /// <summary>源文件区和素材区各至少一份 —— 素材区已经有了，源文件区那份是多余的。</summary>
+    CrossRegion = 0,
+
+    /// <summary>只在源文件区内部重复，素材区没有这份内容。</summary>
+    SourceInternal = 1,
+}
+
+/// <summary>一组内容相同的文件（至少两份，且至少一份在源文件区）。</summary>
 internal sealed record DuplicateGroup(
     string Hash,
     long Size,
-    IReadOnlyList<DuplicateFileEntry> Files);
+    IReadOnlyList<DuplicateFileEntry> Files,
+    DuplicateGroupKind Kind);
 
 /// <summary>查重进度。</summary>
 internal sealed record DuplicateScanProgress(string Message, double Percent);
 
 /// <summary>
-/// 源文件区 ↔ 素材区 的重复检测（设计 §9.6）。
+/// 重复检测（设计 §9.6）：源文件区 ↔ 素材区，以及源文件区内部。
+///
+/// 【为什么源文件区内部也要查】用户 2026-12-01：「源文件区自己里面也不能出现重复」。
+/// 跨区重复是"素材区已经有的东西源文件区还留一份"，
+/// 内部重复是"同一份材料在源文件区收了两次"（试音收进两个目录、废案和定稿是同一张图）。
+///
+/// 【为什么不查素材区内部】用户只要求源文件区不重复；
+/// 素材区是生产区，那边的重复由别的流程管，这里不去动它。
 ///
 /// 【为什么比内容不比文件名】素材区会改名（`BG00_xxx.png`），
 /// 源文件里可能叫 `xxx 最终版.png`，名字对不上但内容一样。
@@ -74,9 +92,12 @@ internal sealed class SourceDuplicateScanService
                 .Where(candidate => candidate.Size > 0)
                 .ToList();
 
-            // 只保留"两边都出现过"的大小：只有一边的大小不可能构成跨区重复。
+            // 只算"源文件区沾了边"的大小组：
+            //   · 跨区（源文件区 + 素材区）—— 素材区已经有了，源文件那份多余；
+            //   · 源文件区内部（源文件区 ≥ 2 份）—— 自己跟自己重。
+            // 素材区内部（源文件区 0 份）不管：用户只要求源文件区不重复。
             var bySize = all.GroupBy(candidate => candidate.Size)
-                .Where(group => group.Any(item => item.IsSourceSide) && group.Any(item => !item.IsSourceSide))
+                .Where(group => group.Count(item => item.IsSourceSide) >= 1 && group.Count() >= 2)
                 .ToList();
 
             var totalToHash = bySize.Sum(group => group.Count());
@@ -126,18 +147,26 @@ internal sealed class SourceDuplicateScanService
 
                 foreach (var (hash, entries) in byHash)
                 {
-                    // 只要跨区重复：两边都得有。
-                    if (entries.Any(entry => entry.IsSourceSide) && entries.Any(entry => !entry.IsSourceSide))
+                    // 判定口径和上面一致：至少两份，且至少一份在源文件区。
+                    if (entries.Count < 2 || !entries.Any(entry => entry.IsSourceSide))
                     {
-                        result.Add(new DuplicateGroup(hash, sizeGroup.Key, entries));
+                        continue;
                     }
+
+                    var kind = entries.Any(entry => !entry.IsSourceSide)
+                        ? DuplicateGroupKind.CrossRegion
+                        : DuplicateGroupKind.SourceInternal;
+
+                    result.Add(new DuplicateGroup(hash, sizeGroup.Key, entries, kind));
                 }
             }
 
             progress?.Report(new DuplicateScanProgress("查重完成。", 100));
 
+            // 跨区排前面（素材区已经有了，最该处理），同类里按大小从大到小。
             return (IReadOnlyList<DuplicateGroup>)result
-                .OrderByDescending(group => group.Size)
+                .OrderBy(group => group.Kind)
+                .ThenByDescending(group => group.Size)
                 .ToList();
         }, cancellationToken);
     }

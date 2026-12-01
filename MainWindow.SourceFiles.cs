@@ -2454,7 +2454,9 @@ public sealed partial class MainWindow
 
     // ---------------- 查重（设计 §9.6） ----------------
 
-    /// <summary>源文件区 ↔ 素材区 的重复检测。手动触发，不记忆结果。</summary>
+    /// <summary>
+    /// 查重：源文件区 ↔ 素材区，以及源文件区内部。手动触发，不记忆结果。
+    /// </summary>
     private async Task RunSourceDuplicateScanAsync()
     {
         if (_currentProject is null)
@@ -2487,9 +2489,18 @@ public sealed partial class MainWindow
             return;
         }
 
+        var crossCount = groups.Count(group => group.Kind == DuplicateGroupKind.CrossRegion);
+        var internalCount = groups.Count - crossCount;
+
         CompleteGlobalProgress(
             groups.Count == 0 ? "没有发现重复" : $"发现 {groups.Count} 组重复",
-            groups.Count == 0 ? null : "按大小从大到小排列");
+            groups.Count == 0
+                ? null
+                : crossCount == 0
+                    ? "全部是源文件区内部重复"
+                    : internalCount == 0
+                        ? "全部是源文件区与素材区重复"
+                        : $"源文件区与素材区 {crossCount} 组，源文件区内部 {internalCount} 组");
         await HideGlobalProgressAfterDelayAsync(600);
 
         if (groups.Count == 0)
@@ -2497,7 +2508,7 @@ public sealed partial class MainWindow
             ShowFloatingTip(
                 InfoBarSeverity.Success,
                 "没有发现重复",
-                "源文件区和素材区没有内容相同的文件。");
+                "源文件区和素材区没有内容相同的文件，源文件区内部也没有重复。");
             return;
         }
 
@@ -2505,7 +2516,11 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 结果弹窗：一组一块，显示两边路径，两个动作。
+    /// 结果弹窗：一组一块，显示路径和归属，按情况给动作。
+    ///
+    /// 【跨区组】一个动作：`删除源文件这份`（素材区不动，语义明确）。
+    /// 【源文件区内部组】每份路径后面跟一个 `删除` ——
+    /// 哪份是正主只有用户知道（默认动作 vs 废案、两份试音留谁），不替他挑。
     ///
     /// 【为什么不记忆"已处理"】设计 §9.6：下次再查还会列出来 ——
     /// 没有状态就没有漂移。
@@ -2520,6 +2535,7 @@ public sealed partial class MainWindow
             FontSize = 12,
             TextWrapping = TextWrapping.Wrap,
             Text = $"共 {groups.Count} 组内容相同。删掉源文件区那份不影响素材区；"
+                   + "源文件区内部的重复，每份都能单独删，留哪份你自己定。"
                    + "删完这次结果就过期了，要复查再点一次「查重」。"
         });
 
@@ -2537,19 +2553,69 @@ public sealed partial class MainWindow
             var body = new StackPanel { Spacing = 6 };
             body.Children.Add(new TextBlock
             {
-                Text = $"{FileSystemUtility.FormatFileSize(group.Size)} · {group.Files.Count} 份",
+                Text = $"{FileSystemUtility.FormatFileSize(group.Size)} · {group.Files.Count} 份 · "
+                       + (group.Kind == DuplicateGroupKind.CrossRegion ? "跨区" : "源文件区内部"),
                 FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
             });
 
             foreach (var entry in group.Files)
             {
-                body.Children.Add(new TextBlock
+                var row = new Grid();
+                row.ColumnDefinitions.Add(new ColumnDefinition
+                {
+                    Width = new GridLength(1, GridUnitType.Star)
+                });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var label = new TextBlock
                 {
                     Text = $"{(entry.IsSourceSide ? "源文件" : "素材区")}：{entry.RelativePath}",
                     FontSize = 12,
                     Opacity = 0.8,
-                    TextWrapping = TextWrapping.Wrap
-                });
+                    TextWrapping = TextWrapping.Wrap,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetColumn(label, 0);
+                row.Children.Add(label);
+
+                // 源文件区内部重复：每份都能单独删 ——
+                // 哪份是"正主"（默认动作 vs 废案、两份试音谁留）只有用户知道，不替他挑。
+                if (group.Kind == DuplicateGroupKind.SourceInternal && entry.IsSourceSide)
+                {
+                    var deleteRowButton = new Button
+                    {
+                        Content = "删除",
+                        FontSize = 11,
+                        Padding = new Thickness(8, 2, 8, 2),
+                        Margin = new Thickness(8, 0, 0, 0)
+                    };
+                    deleteRowButton.Click += async (_, _) =>
+                    {
+                        var confirmed = await ShowDeleteConfirmDialogAsync(
+                            "删除这一份",
+                            $"确定删除吗？\n\n{entry.RelativePath}");
+                        if (!confirmed)
+                        {
+                            return;
+                        }
+
+                        try
+                        {
+                            File.Delete(entry.FullPath);
+                            deleteRowButton.IsEnabled = false;
+                            deleteRowButton.Content = "已删除";
+                            FillSourceFileFolder();
+                        }
+                        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                        {
+                            ShowFloatingTip(InfoBarSeverity.Error, "删除失败", "详情已写入 Log。", error, "查重删除失败");
+                        }
+                    };
+                    Grid.SetColumn(deleteRowButton, 1);
+                    row.Children.Add(deleteRowButton);
+                }
+
+                body.Children.Add(row);
             }
 
             var actions = new StackPanel
@@ -2563,7 +2629,11 @@ public sealed partial class MainWindow
             revealButton.Click += (_, _) => RevealDuplicateGroup(group);
             actions.Children.Add(revealButton);
 
-            var sourceEntry = group.Files.FirstOrDefault(entry => entry.IsSourceSide);
+            // 跨区组才给"删源文件那份"（语义明确：素材区已经有了）。
+            // 源文件区内部组的删除按钮在每一行上，不在这里再给一个"删一份"。
+            var sourceEntry = group.Kind == DuplicateGroupKind.CrossRegion
+                ? group.Files.FirstOrDefault(entry => entry.IsSourceSide)
+                : null;
             if (sourceEntry is not null)
             {
                 var deleteButton = new Button { Content = "删除源文件这份" };
