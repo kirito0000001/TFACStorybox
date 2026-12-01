@@ -170,6 +170,11 @@ if ($sourcePage -notmatch 'IsFixedSecondLevel') {
 if ($sourcePage -notmatch 'BeginSelectionRect') {
     Add-Issue '框选必须从空白处起手（BeginSelectionRect）。'
 }
+# ⚠️ 框选方法在 AssetBrowser 控件上，不在 CardsHost（GridView）上。
+# 事件挂 GridView 是为了收指针，但画框/算命中归 AssetBrowser —— 写错会 CS1061。
+if ($sourcePage -match 'cardsHost\.(IsPointOnCard|BeginSelectionRect|UpdateSelectionRect|EndSelectionRect|CancelSelectionRect)') {
+    Add-Issue '框选方法要调 AssetBrowserHost.xxx，不是 CardsHost.xxx（GridView 上没有这些方法）。'
+}
 # 选中态只改角标文字 —— 用户：「选中态只要让右上角的•格式变成•已选中就行了，
 # 最好不要改变结构」。
 if ($sourcePage -notmatch 'SourceSelectedBadgeText') {

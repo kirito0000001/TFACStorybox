@@ -1480,7 +1480,7 @@ public sealed partial class MainWindow
     /// </summary>
     private Button CreateMoveHereCard()
     {
-        var moveTarget = _sourceMoveSession?.Name ?? "这个文件";
+        var moveTarget = _sourceMoveSession?.DisplayName ?? "这个文件";
         var content = new Grid
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -1662,7 +1662,10 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (AssetBrowserHost?.CardsHost is not { } cardsHost)
+        // ⚠️ 框选的几个方法在 **AssetBrowser 控件**上（它管覆盖层和坐标换算），
+        // 不在 CardsHost（GridView）上 —— 事件挂在 GridView 是为了收到指针，
+        // 但"画框、算命中"是 AssetBrowser 的活。
+        if (AssetBrowserHost is not { } browser || browser.CardsHost is not { } cardsHost)
         {
             return;
         }
@@ -1674,29 +1677,33 @@ public sealed partial class MainWindow
         _lastPointerModifiers = ToSelectionModifiers(e.KeyModifiers);
 
         // 点在卡片上 = 点这张卡，不是拉框。
-        if (cardsHost.IsPointOnCard(point))
+        if (browser.IsPointOnCard(point))
         {
             return;
         }
 
         _isMarqueeSelecting = true;
-        cardsHost.BeginSelectionRect(point);
+        browser.BeginSelectionRect(point);
         cardsHost.CapturePointer(e.Pointer);
     }
 
     private void SourceCardsHost_PointerMoved(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
     {
-        if (!_isMarqueeSelecting || AssetBrowserHost?.CardsHost is not { } cardsHost)
+        if (!_isMarqueeSelecting ||
+            AssetBrowserHost is not { } browser ||
+            browser.CardsHost is not { } cardsHost)
         {
             return;
         }
 
-        cardsHost.UpdateSelectionRect(e.GetCurrentPoint(cardsHost).Position);
+        browser.UpdateSelectionRect(e.GetCurrentPoint(cardsHost).Position);
     }
 
     private void SourceCardsHost_PointerReleased(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
     {
-        if (!_isMarqueeSelecting || AssetBrowserHost?.CardsHost is not { } cardsHost)
+        if (!_isMarqueeSelecting ||
+            AssetBrowserHost is not { } browser ||
+            browser.CardsHost is not { } cardsHost)
         {
             return;
         }
@@ -1704,7 +1711,7 @@ public sealed partial class MainWindow
         _isMarqueeSelecting = false;
         cardsHost.ReleasePointerCapture(e.Pointer);
 
-        var hit = cardsHost.EndSelectionRect();
+        var hit = browser.EndSelectionRect();
 
         // 只是点了一下空白（没拖动）→ 清空选中，回到普通状态。
         if (hit.Count == 0)
@@ -1760,7 +1767,7 @@ public sealed partial class MainWindow
         }
 
         _isMarqueeSelecting = false;
-        AssetBrowserHost?.CardsHost.CancelSelectionRect();
+        AssetBrowserHost?.CancelSelectionRect();
     }
 
     /// <summary>当前按住的修饰键。</summary>
