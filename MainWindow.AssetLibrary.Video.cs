@@ -1001,7 +1001,7 @@ public sealed partial class MainWindow
             var oldAudioOriginal = GetVideoAudioOriginalPath(audioPath);
             if (oldAudioOriginal is not null)
             {
-                TryDeleteFile(oldAudioOriginal);
+                TryDeleteFileToRecycleBin(oldAudioOriginal);
             }
 
             if (File.Exists(audioPath))
@@ -1101,12 +1101,12 @@ public sealed partial class MainWindow
         var audioPath = VideoAssetService.GetAudioPath(folderPath, videoPath);
         new VideoAssetService().DeleteAndNormalize(folderPath, videoPath);
         MigrateAssetTagPaths(remainingPaths, VideoAssetService.GetFilePaths(folderPath));
-        TryDeleteFile(audioPath);
+        TryDeleteFileToRecycleBin(audioPath);
         DeleteVideoOriginal(videoPath);
         var audioOriginal = GetVideoAudioOriginalPath(audioPath);
         if (audioOriginal is not null)
         {
-            TryDeleteFile(audioOriginal);
+            TryDeleteFileToRecycleBin(audioOriginal);
         }
 
         TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
@@ -1205,7 +1205,7 @@ public sealed partial class MainWindow
         var target = GetVideoOriginalPath(videoPath);
         if (target is not null)
         {
-            TryDeleteFile(target);
+            TryDeleteFileToRecycleBin(target);
         }
     }
 

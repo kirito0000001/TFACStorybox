@@ -429,7 +429,7 @@ internal sealed class ProjectPackageImportService
                     continue;
                 }
 
-                File.Delete(file);
+                RecycleBinUtility.DeleteFile(file);
                 deleted++;
             }
         }

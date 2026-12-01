@@ -370,7 +370,7 @@ namespace GalExcleTools
 
                 foreach (var oldExportName in oldExports[oldCode])
                 {
-                    File.Delete(Path.Combine(chapter.Path, oldExportName));
+                    RecycleBinUtility.DeleteFile(Path.Combine(chapter.Path, oldExportName));
                 }
             }
             if (renamedCount > 0)

@@ -65,7 +65,7 @@ internal sealed class ProjectRootMigrationService
         VerifyMigratedFiles(oldProjectRootPath, newProjectRootPath, sourceFiles, progress, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         progress?.Report(new ProgressUpdate("正在删除旧目录...", 96, oldProjectRootPath));
-        Directory.Delete(oldProjectRootPath, recursive: true);
+        RecycleBinUtility.DeleteDirectory(oldProjectRootPath);
         progress?.Report(new ProgressUpdate("目录迁移完成", 100, newProjectRootPath));
 
         return new MigrationResult(sourceFiles.Count, sourceDirectories.Count);

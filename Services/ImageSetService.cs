@@ -104,7 +104,7 @@ internal sealed class ImageSetService
             {
                 pngPath = Path.Combine(folderPath, $"__bg_convert_{Guid.NewGuid():N}.png");
                 await convertToPngAsync(sourcePath, pngPath);
-                File.Delete(sourcePath);
+                RecycleBinUtility.DeleteFile(sourcePath);
                 convertedCount++;
             }
 
@@ -137,7 +137,7 @@ internal sealed class ImageSetService
 
     public void DeleteAndNormalize(string folderPath, string imagePath)
     {
-        File.Delete(imagePath);
+        RecycleBinUtility.DeleteFile(imagePath);
         // ⚠️ 这里必须写成 lambda，**不能**写 `.Select(ParseFileName)`。
         // `ParseFileName` 现在带一个可选参数（prefix），而**方法组转委托时不认可选参数** ——
         // 直接传方法组会得到 CS0411（无法推断 Select 的类型参数）。

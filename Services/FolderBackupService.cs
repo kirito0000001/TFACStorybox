@@ -166,7 +166,7 @@ internal sealed class FolderBackupService
         Directory.CreateDirectory(exportDirectory);
         if (File.Exists(exportFullPath))
         {
-            File.Delete(exportFullPath);
+            RecycleBinUtility.DeleteFile(exportFullPath);
         }
 
         var backupsPath = GetFolderBackupsPath(folderPath, ProjectBackupsFolderName);
@@ -375,13 +375,13 @@ internal sealed class FolderBackupService
     {
         if (File.Exists(backup.Path))
         {
-            File.Delete(backup.Path);
+            RecycleBinUtility.DeleteFile(backup.Path);
         }
 
         var metaPath = GetBackupMetaPath(backup.Path);
         if (File.Exists(metaPath))
         {
-            File.Delete(metaPath);
+            RecycleBinUtility.DeleteFile(metaPath);
         }
     }
 
@@ -430,7 +430,7 @@ internal sealed class FolderBackupService
                 continue;
             }
 
-            File.Delete(filePath);
+            RecycleBinUtility.DeleteFile(filePath);
         }
 
         foreach (var directoryPath in Directory.EnumerateDirectories(folderRoot, "*", SearchOption.AllDirectories).OrderByDescending(path => path.Length))

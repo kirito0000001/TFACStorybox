@@ -161,7 +161,7 @@ namespace GalExcleTools
                 _storyDocumentRepository.UpdateChapterCode(updatedChapter);
                 foreach (var oldExportName in oldExportNames)
                 {
-                    File.Delete(Path.Combine(updatedChapter.Path, oldExportName));
+                    RecycleBinUtility.DeleteFile(Path.Combine(updatedChapter.Path, oldExportName));
                 }
             }
             catch (IOException ex)

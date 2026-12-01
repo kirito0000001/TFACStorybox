@@ -1466,6 +1466,25 @@ namespace GalExcleTools
             }
         }
 
+        /// <summary>
+        /// 同上，但走回收站 —— 给"用户数据"用（原文件备份、旧音轨、重复文件）。
+        ///
+        /// 【为什么不直接改 <see cref="TryDeleteFile"/>】那个函数还被临时文件和
+        /// 缓存调用着；临时文件进回收站只会撑爆回收站，还把速度拖慢。
+        /// 两个语义分开，混用一次就会悄悄把临时垃圾堆进回收站。
+        /// </summary>
+        private static void TryDeleteFileToRecycleBin(string path)
+        {
+            try
+            {
+                RecycleBinUtility.DeleteFile(path);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // 删不掉就算了，下次覆盖写会自然失效。
+            }
+        }
+
         private void ReportVoiceStep(string message, double localFraction, string? detail = null)
         {
             var percent = Math.Clamp(

@@ -164,7 +164,7 @@ internal sealed class CharacterLayerAssetService
     {
         if (File.Exists(filePath))
         {
-            File.Delete(filePath);
+            RecycleBinUtility.DeleteFile(filePath);
         }
 
         return GetImagePaths(folderPath)

@@ -302,7 +302,7 @@ internal sealed class ProjectWorkspaceService
 
     public void DeleteChapter(ChapterInfo chapter)
     {
-        Directory.Delete(chapter.Path, recursive: true);
+        RecycleBinUtility.DeleteDirectory(chapter.Path);
     }
 
     public int UpdateChapterProjectCodePrefix(string projectPath, string oldProjectCode, string newProjectCode)
@@ -544,13 +544,13 @@ internal sealed class ProjectWorkspaceService
 
     public void DeleteProject(ProjectInfo project)
     {
-        Directory.Delete(project.Path, recursive: true);
+        RecycleBinUtility.DeleteDirectory(project.Path);
     }
 
     public void DeleteAssetLibrary(string projectRootPath, AssetLibraryInfo assetLibrary)
     {
         ClearProjectAssetLibraryReferences(projectRootPath, assetLibrary.FolderName, assetLibrary.Name);
-        Directory.Delete(assetLibrary.Path, recursive: true);
+        RecycleBinUtility.DeleteDirectory(assetLibrary.Path);
     }
 
     public void SetProjectAssetLibrary(ProjectInfo project, AssetLibraryInfo assetLibrary)

@@ -58,7 +58,7 @@ internal sealed class StoryCsvImporter
             importedCount++;
             if (deleteSourceFiles && !IsGeneratedCsv(chapter, csvPath))
             {
-                File.Delete(csvPath);
+                RecycleBinUtility.DeleteFile(csvPath);
             }
         }
 

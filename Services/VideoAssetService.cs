@@ -171,7 +171,7 @@ internal sealed class VideoAssetService
 
     public void DeleteAndNormalize(string folderPath, string videoPath)
     {
-        File.Delete(videoPath);
+        RecycleBinUtility.DeleteFile(videoPath);
         RenameEntries(GetFilePaths(folderPath).Select(ParseFileName).ToList());
     }
 

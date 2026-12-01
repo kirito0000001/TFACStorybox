@@ -94,7 +94,7 @@ internal sealed class ProjectVoiceAssetService
             !state.Voices.Values.Any(path => FileSystemUtility.PathsEqual(path, removedPath)) &&
             File.Exists(removedPath))
         {
-            File.Delete(removedPath);
+            RecycleBinUtility.DeleteFile(removedPath);
         }
 
         // 语音都删了，原始版留着就是孤儿。同一个工作文件被别的行复用时不动它。
@@ -220,7 +220,7 @@ internal sealed class ProjectVoiceAssetService
             return;
         }
 
-        File.Delete(oldPath);
+        RecycleBinUtility.DeleteFile(oldPath);
     }
 
     private static bool IsManagedVoicePath(ProjectInfo project, string path)

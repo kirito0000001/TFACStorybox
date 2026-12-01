@@ -718,7 +718,7 @@ internal sealed class ProjectSelfContainedMigrationService
         {
             foreach (var folder in Directory.EnumerateDirectories(toolsPath, "VoiceOriginals_孤儿_*"))
             {
-                Directory.Delete(folder, recursive: true);
+                RecycleBinUtility.DeleteDirectory(folder);
                 deleted.Add(folder);
             }
         }
@@ -728,7 +728,7 @@ internal sealed class ProjectSelfContainedMigrationService
         {
             foreach (var file in Directory.EnumerateFiles(rootTools, "函数备份-*.zip"))
             {
-                File.Delete(file);
+                RecycleBinUtility.DeleteFile(file);
                 deleted.Add(file);
             }
         }

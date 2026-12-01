@@ -1095,7 +1095,7 @@ namespace GalExcleTools
             }
             catch (Exception error)
             {
-                TryDeleteFile(duplicatePath);
+                TryDeleteFileToRecycleBin(duplicatePath);
                 ShowFloatingTip(InfoBarSeverity.Error, "创建副本失败", Path.GetFileName(sourcePath), error);
             }
         }

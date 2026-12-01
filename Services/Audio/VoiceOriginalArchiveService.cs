@@ -133,7 +133,7 @@ internal sealed class VoiceOriginalArchiveService
         {
             if (File.Exists(originalPath))
             {
-                File.Delete(originalPath);
+                RecycleBinUtility.DeleteFile(originalPath);
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -170,7 +170,7 @@ internal sealed class VoiceOriginalArchiveService
 
             try
             {
-                File.Delete(path);
+                RecycleBinUtility.DeleteFile(path);
                 removed++;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)

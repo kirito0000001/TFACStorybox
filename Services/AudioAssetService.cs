@@ -119,7 +119,7 @@ internal sealed class AudioAssetService
 
     public void DeleteAndNormalize(AudioAssetKind kind, string folderPath, string audioPath)
     {
-        File.Delete(audioPath);
+        RecycleBinUtility.DeleteFile(audioPath);
         NormalizeFiles(kind, folderPath);
     }
 

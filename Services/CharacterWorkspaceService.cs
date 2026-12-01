@@ -162,7 +162,7 @@ internal sealed class CharacterWorkspaceService
             throw new DirectoryNotFoundException(character.Path);
         }
 
-        Directory.Delete(character.Path, recursive: true);
+        RecycleBinUtility.DeleteDirectory(character.Path);
         InvalidateCharacterCache();
     }
 
