@@ -177,11 +177,12 @@ internal static class SourceCardFactory
 
     /// <summary>
     /// 文件夹卡：标题（可带渐变刷）+ 摘要 + 右上角文件夹图标 + 隐藏的选中角标位。
+    /// <paramref name="nameColor"/> 可空 —— 认不出归属的目录就用默认前景色。
     /// </summary>
     public static SourceCardVisuals CreateFolderContent(
         string name,
         string summary,
-        Windows.UI.Color nameColor,
+        Windows.UI.Color? nameColor,
         Brush? titleBrush,
         Windows.UI.Color accentColor)
     {
