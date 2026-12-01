@@ -119,7 +119,7 @@ public sealed partial class MainWindow
 
         SetAssetLibraryPath(GetChaptersFolderPath(_currentProject));
         // 章节卡页是栈底：没有更上一层可回，按钮留着只会让人按了没反应。
-        SetAssetLibraryUpEnabled(false);
+        SetAssetLibraryBackEnabled(false);
 
         List<ChapterInfo> chapters;
         try

@@ -42,7 +42,6 @@ public sealed partial class SourceBrowserView : UserControl
 
     private static Windows.UI.Color NoGameColor => SourceCardFactory.NoGameColor;
 
-    private readonly Stack<string> _backStack = new();
     private readonly HashSet<string> _selection = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, CardBadge> _badges = new(StringComparer.OrdinalIgnoreCase);
     private bool _isMarqueeSelecting;
@@ -73,25 +72,19 @@ public sealed partial class SourceBrowserView : UserControl
     {
         InitializeComponent();
 
-        BrowserPathBar.BackRequested += (_, _) => GoBack();
-        BrowserPathBar.UpRequested += (_, _) => GoUp();
+        BrowserPathBar.RootRequested += (_, _) => GoRoot();
+        BrowserPathBar.BackRequested += (_, _) => GoUp();
         BrowserPathBar.OpenFolderRequested += (_, _) => RevealCurrent();
-        // 这个视图不提供图集入口（那是素材区立绘层的事），
-        // 也不用对话框导入（拖进来就行）。
-        BrowserPathBar.SetAtlasVisible(false);
-        BrowserPathBar.SetImportVisible(false);
         BrowserPathBar.FindDuplicateRequested += async (_, _) => await RunDuplicateScanAsync();
+        // 这个视图不提供图集入口（那是素材区立绘层的事），也不用对话框导入（拖进来就行）——
+        // 两个按钮默认就是藏着的，不用再关。
         BrowserPathBar.SetFindDuplicateVisible(true);
 
         WireDrop();
         EnsureMarqueeHandlers();
         RegisterEscapeAccelerator();
 
-        // 和主窗口同一条做法：外框由外面那层 Border 提供，PathBar 自己关掉描边/底色/内边距。
-        BrowserPathBar.SetChromeVisible(false);
-
-        // 布局探针：首次真正排版完记录一次，和 Fill 之后那次对照。
-        Loaded += (_, _) => LogLayoutProbe("Loaded");
+        // 外框归路径栏控件自己画（2026-12-01 抽出来的），这里不再关描边/底色/内边距。
 
         PreviewCloseButton.Click += (_, _) => ClosePreview();
         PreviewPrevButton.Click += (_, _) => ShowPreviewAt(_previewIndex - 1);
@@ -187,7 +180,6 @@ public sealed partial class SourceBrowserView : UserControl
             SourceRootFolderName);
         _projectRoot = projectRootPath;
         _relativePath = string.Empty;
-        _backStack.Clear();
 
         EnsureCategoryFolders();
         Fill();
@@ -201,25 +193,15 @@ public sealed partial class SourceBrowserView : UserControl
     // 内嵌进主窗口时，顶部那条共用路径栏（带素材库 ⚙ 和「在新窗口打开」）才是主角，
     // 这个视图自己的路径栏要收起来，导航交给外面转发过来。
 
-    /// <summary>
-    /// 内嵌时传 false，收掉自带的路径栏。
-    ///
-    /// ⚠️ 要连外层那个 <c>PathBarChrome</c> Border 一起收 ——
-    /// 只收 PathBar 控件的话，Border 还留在那儿，就是路径栏底下多出来的一条横线
-    /// （2026-12-01 用户截图）。
-    /// </summary>
+    /// <summary>内嵌时传 false，收掉自带的路径栏（连它那层外框一起，框在控件里）。</summary>
     public void SetPathBarVisible(bool visible)
-    {
-        var state = visible ? Visibility.Visible : Visibility.Collapsed;
-        PathBarChrome.Visibility = state;
-        BrowserPathBar.Visibility = state;
-    }
+        => BrowserPathBar.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>能不能回上一级（根目录时 false）。</summary>
     public bool CanGoUp => !string.IsNullOrEmpty(_relativePath);
 
-    /// <summary>能不能「返回」本区第一层。</summary>
-    public bool CanGoBack => _backStack.Count > 0;
+    /// <summary>能不能回本区第一层（已经在根目录时 false）。</summary>
+    public bool CanGoRoot => !string.IsNullOrEmpty(_relativePath);
 
     /// <summary>面包屑文字：`源文件 / 音频 / 语音`。</summary>
     public string Breadcrumb => BuildBreadcrumb();
@@ -227,7 +209,7 @@ public sealed partial class SourceBrowserView : UserControl
     /// <summary>导航状态变了（外面据此刷它那条路径栏）。</summary>
     public event EventHandler? NavigationChanged;
 
-    public void GoBackExternal() => GoBack();
+    public void GoRootExternal() => GoRoot();
 
     public void GoUpExternal() => GoUp();
 
@@ -237,7 +219,6 @@ public sealed partial class SourceBrowserView : UserControl
 
     private void EnterFolder(string name)
     {
-        _backStack.Push(_relativePath);
         _relativePath = string.IsNullOrEmpty(_relativePath) ? name : $"{_relativePath}/{name}";
         Fill();
         // 前进一层：整片内容从右侧滑入。必须放在填充**之后** ——
@@ -259,14 +240,20 @@ public sealed partial class SourceBrowserView : UserControl
         PlayLayerSlide(forward: false);
     }
 
-    private void GoBack()
+    /// <summary>
+    /// ← 回本区根：直接跳回 <c>Assets/源文件</c>。
+    ///
+    /// 不是"返回上一步"（用户 2026-12-01：左起第一个是"返回到当前区的根路径"）。
+    /// 所以这里不留历史栈 —— 上级路径是由相对路径本身算出来的，栈是多余的。
+    /// </summary>
+    private void GoRoot()
     {
-        if (_backStack.Count == 0)
+        if (string.IsNullOrEmpty(_relativePath))
         {
             return;
         }
 
-        _relativePath = _backStack.Pop();
+        _relativePath = string.Empty;
         Fill();
         PlayLayerSlide(forward: false);
     }
@@ -483,9 +470,10 @@ public sealed partial class SourceBrowserView : UserControl
         }
 
         BrowserPathBar.SetPath(BuildBreadcrumb());
-        BrowserPathBar.SetUpEnabled(!string.IsNullOrEmpty(_relativePath));
-        // 「返回」回本区第一层，已经在第一层就置灰。
+        // ↑ 上一层：在根目录置灰。
         BrowserPathBar.SetBackEnabled(!string.IsNullOrEmpty(_relativePath));
+        // ← 回本区根：已经在根目录就置灰。
+        BrowserPathBar.SetRootEnabled(!string.IsNullOrEmpty(_relativePath));
 
         var cards = new List<object>();
         _badges.Clear();
@@ -552,48 +540,6 @@ public sealed partial class SourceBrowserView : UserControl
 
         // 内嵌时外面那条路径栏要跟着更新（面包屑 + ←/↑ 的可用状态）。
         NavigationChanged?.Invoke(this, EventArgs.Empty);
-        LogLayoutProbe("Fill");
-    }
-
-    /// <summary>
-    /// 临时布局探针（2026-12-01）：定位"独立窗口从层级返回后路径栏塌掉、
-    /// 文字和卡片叠一起"。把路径栏和卡片区的实际尺寸打进 Log，多测几轮就能看出
-    /// 是 Visibility 被改、Style 被清、还是行高算成 0。问题确认后删掉。
-    /// </summary>
-    private void LogLayoutProbe(string stage)
-    {
-        var chrome = BrowserPathBar.Content as Border;
-        var rootHeight = XamlRoot?.Content is FrameworkElement root
-            ? $"{root.ActualHeight:0.#}"
-            : "n/a";
-
-        // 卡片区相对整个视图的起点 —— 路径栏要是和卡片重叠，这个值会明显小于 bar.H。
-        var hostTop = "n/a";
-        try
-        {
-            var y = BrowserHost.TransformToVisual(this)
-                .TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
-            hostTop = $"{y:0.#}";
-        }
-        catch (InvalidOperationException)
-        {
-            // 还没进可视化树，取不到。
-        }
-
-        ToolboxLog.Info(
-            $"[源文件视图#{GetHashCode():X8}] {stage}"
-            + $" bar.Vis={BrowserPathBar.Visibility}"
-            + $" bar.H={BrowserPathBar.ActualHeight:0.#}"
-            + $" bar.W={BrowserPathBar.ActualWidth:0.#}"
-            + $" bar.Ds={BrowserPathBar.DesiredSize.Height:0.#}"
-            + $" chrome.Vis={(chrome?.Visibility.ToString() ?? "n/a")}"
-            + $" chrome.H={(chrome?.Height is double h ? h.ToString("0.#") : "n/a")}"
-            + $" chrome.Pad={(chrome is null ? "n/a" : $"{chrome.Padding.Top:0.#}")}"
-            + $" chrome.Style={(chrome?.Style is null ? "null" : "set")}"
-            + $" host.Top={hostTop}"
-            + $" host.H={BrowserHost.ActualHeight:0.#}"
-            + $" root.H={rootHeight}"
-            + $" rel='{_relativePath}'");
     }
 
     private Button CreateFolderCard(string name)

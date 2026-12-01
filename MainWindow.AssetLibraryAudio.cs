@@ -116,7 +116,7 @@ namespace GalExcleTools
             AssetBrowserHost?.SetCardsVisible(false);
             // 路径栏定位到文件；「在资源管理器打开」会 /select 这一条。
             SetAssetLibraryPath(path);
-            SetAssetLibraryUpEnabled(true);
+            SetAssetLibraryBackEnabled(true);
             // 上一曲/下一曲只替换栈顶：连点之后「上一层」直接回列表，而不是一首首退。
             PushAssetLayerEntry(new AssetLibraryLayerEntry(
                 AssetLibraryLayerKind.AudioDetail,

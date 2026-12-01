@@ -5,10 +5,23 @@ using Microsoft.UI.Xaml.Controls;
 namespace GalExcleTools.Controls;
 
 /// <summary>
-/// 统一路径栏（返回 / 上一层 / 路径 / 打开文件夹）。
+/// 全项目唯一的路径栏：←回根 / ↑上一层 / 路径 / 在资源管理器打开 / 页面功能 / ⚙ 设置。
 ///
-/// 素材浏览器与角色立绘详情页共用：这两处原来各写一套，按钮尺寸 36 vs 40、
-/// 排版也不一样，切页面时看着像两个软件。
+/// 【为什么收成一个控件】以前这一行是"半截控件 + 宿主补料"拼出来的：
+/// ← ↑ 路径在 <see cref="PathBar"/> 里，⚙ 和筛选按钮写死在 MainWindow.xaml，
+/// 源文件视图又自己画一条。三处各写一遍的结果是尺寸、外框、按钮顺序全对不齐
+/// （2026-11-30、2026-12-01 连着两次截图都是这个）。现在整行归这一个控件，
+/// 主窗口和独立窗口用的就是同一份。
+///
+/// 【页面怎么接】控件不认识任何业务：
+/// <list type="bullet">
+/// <item>导航：<c>RootRequested</c> 回本区根、<c>BackRequested</c> 上一层；</item>
+/// <item>固定功能：<c>OpenFolderRequested</c>；</item>
+/// <item>分区功能：<c>ImportRequested</c> / <c>AtlasRequested</c> /
+/// <c>FindDuplicateRequested</c> / <c>NewWindowRequested</c>，默认藏着，页面按位置显隐；</item>
+/// <item>页面自定义按钮：<see cref="Commands"/>（塞一个横向 StackPanel 进去就行）；</item>
+/// <item>设置面板：<see cref="SettingsContent"/>，不给就是空的。</item>
+/// </list>
 /// </summary>
 public sealed partial class PathBar : UserControl
 {
@@ -18,141 +31,128 @@ public sealed partial class PathBar : UserControl
     }
 
     /// <summary>
-    /// 关掉自带的描边/底色/内边距。
-    /// 宿主想把路径栏和别的按钮画进**同一条边框**时用（素材库里 ⚙ 就并在这一行）。
+    /// 页面自定义的功能区（例如素材库的「筛选」）。
+    ///
+    /// 位置固定在「在资源管理器中打开」之后、「设置」之前 —— 用户 2026-12-01：
+    /// 「右侧的第一个永远是在资源管理器中打开，最后一个永远是设置」。
+    /// 里面每个按钮自己带 <c>Margin="8,0,0,0"</c>，藏起来时连边距一起消失。
     /// </summary>
-    public void SetChromeVisible(bool visible)
+    public static readonly DependencyProperty CommandsProperty =
+        DependencyProperty.Register(
+            nameof(Commands),
+            typeof(UIElement),
+            typeof(PathBar),
+            new PropertyMetadata(null, OnCommandsChanged));
+
+    /// <summary>
+    /// ⚙ 里的内容。不设置 = 这个页面没有专属设置（弹窗里就一句提示）。
+    ///
+    /// 一个控件只服务一个页面，内容归页面自己维护，路径栏不猜
+    /// （用户 2026-12-01：「设置也会根据当前页面来改变，默认就是空的」）。
+    /// </summary>
+    public static readonly DependencyProperty SettingsContentProperty =
+        DependencyProperty.Register(
+            nameof(SettingsContent),
+            typeof(UIElement),
+            typeof(PathBar),
+            new PropertyMetadata(null, OnSettingsContentChanged));
+
+    public UIElement? Commands
     {
-        if (Chrome is null)
-        {
-            return;
-        }
-
-        // 临时探针（2026-12-01）：确认这行"关外框"是不是被别的路径栏误调了 ——
-        // 表现是无边框 + 高度塌陷。
-        Services.ToolboxLog.Info($"[PathBar#{GetHashCode():X8}] SetChromeVisible({visible})");
-
-        if (visible)
-        {
-            Chrome.Style = (Style)Application.Current.Resources["PanelBorderStyle"];
-            return;
-        }
-
-        Chrome.Style = null;
-        Chrome.BorderThickness = new Thickness(0);
-        Chrome.Padding = new Thickness(0);
-        Chrome.Background = null;
+        get => (UIElement?)GetValue(CommandsProperty);
+        set => SetValue(CommandsProperty, value);
     }
 
+    public UIElement? SettingsContent
+    {
+        get => (UIElement?)GetValue(SettingsContentProperty);
+        set => SetValue(SettingsContentProperty, value);
+    }
+
+    /// <summary>点了 ← 回本分区根路径。</summary>
+    public event EventHandler? RootRequested;
+
+    /// <summary>点了 ↑ 返回上一层。</summary>
     public event EventHandler? BackRequested;
 
-    public event EventHandler? UpRequested;
-
+    /// <summary>点了「在资源管理器中打开」。</summary>
     public event EventHandler? OpenFolderRequested;
 
-    /// <summary>路径栏的「导入」：只在支持导入的分类里显示，按当前分类分发。</summary>
+    /// <summary>点了「导入」。</summary>
     public event EventHandler? ImportRequested;
 
-    /// <summary>路径栏的「图集」：只在表情图层浏览层显示。</summary>
+    /// <summary>点了「图集」。</summary>
     public event EventHandler? AtlasRequested;
 
     /// <summary>点了「查重」。</summary>
     public event EventHandler? FindDuplicateRequested;
 
-    /// <summary>点了「在新窗口打开」（双屏对照用）。</summary>
+    /// <summary>点了「在新窗口打开」。</summary>
     public event EventHandler? NewWindowRequested;
 
-    /// <summary>路径栏上那行字。</summary>
+    /// <summary>⚙ 弹出来了（宿主在这里把面板刷成"当前位置该显示的内容"）。</summary>
+    public event EventHandler? SettingsOpened;
+
+    private static void OnCommandsChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is PathBar bar && bar.CommandsHost is not null)
+        {
+            bar.CommandsHost.Content = e.NewValue;
+        }
+    }
+
+    private static void OnSettingsContentChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is not PathBar bar || bar.SettingsPresenter is null)
+        {
+            return;
+        }
+
+        bar.SettingsPresenter.Content = e.NewValue;
+        // 空的时候别弹一个空白框。
+        var hasContent = e.NewValue is not null;
+        bar.SettingsPresenter.Visibility = hasContent ? Visibility.Visible : Visibility.Collapsed;
+        bar.SettingsEmptyText.Visibility = hasContent ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>路径栏上那行字（面包屑）。</summary>
     public void SetPath(string path)
     {
-        if (PathText is not null)
-        {
-            PathText.Text = path ?? string.Empty;
-            ToolTipService.SetToolTip(PathText, path ?? string.Empty);
-        }
+        PathText.Text = path ?? string.Empty;
+        ToolTipService.SetToolTip(PathText, path ?? string.Empty);
     }
 
-    /// <summary>"上一层"是否可用（根分类时置 false，按钮变灰）。</summary>
-    public void SetUpEnabled(bool enabled)
-    {
-        if (UpButton is not null)
-        {
-            UpButton.IsEnabled = enabled;
-        }
-    }
+    /// <summary>← 回根：已经在根路径上就没有地方可回，置灰。</summary>
+    public void SetRootEnabled(bool enabled) => RootButton.IsEnabled = enabled;
 
-    /// <summary>
-    /// 「返回」是否可用。
-    ///
-    /// 源文件分区里 ← 的语义是"回本区第一层"，在第一层就没地方可去（用户 2026-12-01：
-    /// 「在一层了就把那个按钮灰掉」）。素材页那边 ← 是"离开这个库"，永远是活的，
-    /// 所以这个开关默认 true，只有明确要置灰的地方才调。
-    /// </summary>
-    public void SetBackEnabled(bool enabled)
-    {
-        if (BackButton is not null)
-        {
-            BackButton.IsEnabled = enabled;
-        }
-    }
+    /// <summary>↑ 上一层：在第一层置灰。</summary>
+    public void SetBackEnabled(bool enabled) => BackButton.IsEnabled = enabled;
 
-    /// <summary>整块隐藏"上一层"（角色详情页没有层级，用不上）。</summary>
-    public void SetUpVisible(bool visible)
-    {
-        if (UpButton is not null)
-        {
-            UpButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        }
-    }
+    public void SetRootToolTip(string toolTip) => ToolTipService.SetToolTip(RootButton, toolTip);
 
-    public void SetBackToolTip(string toolTip)
-    {
-        if (BackButton is not null)
-        {
-            ToolTipService.SetToolTip(BackButton, toolTip);
-        }
-    }
-
-    public void SetOpenFolderToolTip(string toolTip)
-    {
-        if (OpenFolderButton is not null)
-        {
-            ToolTipService.SetToolTip(OpenFolderButton, toolTip);
-        }
-    }
-
-    /// <summary>没有"打开文件夹"的场景（比如还没定位到具体目录）可以藏掉。</summary>
-    public void SetOpenFolderVisible(bool visible)
-    {
-        if (OpenFolderButton is not null)
-        {
-            OpenFolderButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        }
-    }
+    public void SetOpenFolderToolTip(string toolTip) => ToolTipService.SetToolTip(OpenFolderButton, toolTip);
 
     /// <summary>「导入」只在支持拖入的分类里出现（分类层、函数/滤镜/立绘都藏掉）。</summary>
     public void SetImportVisible(bool visible)
-    {
-        if (ImportButton is not null)
-        {
-            ImportButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        }
-    }
+        => ImportButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>「图集」只在表情图层浏览层出现。</summary>
     public void SetAtlasVisible(bool visible)
-    {
-        if (AtlasButton is not null)
-        {
-            AtlasButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        }
-    }
+        => AtlasButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>「查重」只在源文件分区出现。</summary>
+    public void SetFindDuplicateVisible(bool visible)
+        => FindDuplicateButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>「在新窗口打开」只在源文件分区出现。</summary>
+    public void SetNewWindowVisible(bool visible)
+        => NewWindowButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+
+    private void RootButton_Click(object sender, RoutedEventArgs e)
+        => RootRequested?.Invoke(this, EventArgs.Empty);
 
     private void BackButton_Click(object sender, RoutedEventArgs e)
         => BackRequested?.Invoke(this, EventArgs.Empty);
-
-    private void UpButton_Click(object sender, RoutedEventArgs e)
-        => UpRequested?.Invoke(this, EventArgs.Empty);
 
     private void OpenFolderButton_Click(object sender, RoutedEventArgs e)
         => OpenFolderRequested?.Invoke(this, EventArgs.Empty);
@@ -166,14 +166,9 @@ public sealed partial class PathBar : UserControl
     private void FindDuplicateButton_Click(object sender, RoutedEventArgs e)
         => FindDuplicateRequested?.Invoke(this, EventArgs.Empty);
 
-    /// <summary>「查重」按钮只在源文件分区出现。</summary>
-    public void SetFindDuplicateVisible(bool visible)
-        => FindDuplicateButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-
     private void NewWindowButton_Click(object sender, RoutedEventArgs e)
         => NewWindowRequested?.Invoke(this, EventArgs.Empty);
 
-    /// <summary>「在新窗口打开」只在源文件分区出现。</summary>
-    public void SetNewWindowVisible(bool visible)
-        => NewWindowButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+    private void SettingsFlyout_Opened(object? sender, object e)
+        => SettingsOpened?.Invoke(this, EventArgs.Empty);
 }

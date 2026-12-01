@@ -1209,154 +1209,130 @@
                     </Grid.RowDefinitions>
 
                     <!--
-                        全页唯一固定的一行：路径栏 + 素材库设置（⚙）。
-                        原则（用户 2026-11-06）：顶部永远不动，底下所有内容在这行下面切换，
-                        两者互不影响 —— 之前的做法是把元数据条也钉在上面，再靠 Margin 给子面板
-                        让位，补来补去都是错位。
+                        全页唯一固定的一行 = 路径栏（← 回根 / ↑ 上一层 / 路径 / 打开资源管理器 / 页面功能 / ⚙）。
+                        原则（用户 2026-11-06）：顶部永远不动，底下所有内容在这行下面切换，两者互不影响。
+                        这一整行现在归 Controls/PathBar：外框、间距、按钮顺序都在控件里，
+                        主窗口和源文件独立窗口用的是同一份（用户 2026-12-01：统一管理）。
                     -->
-                    <Border x:Name="AssetLibraryTopBar" Style="{StaticResource PanelBorderStyle}" Padding="8">
+                    <controls:PathBar x:Name="AssetLibraryPathBar">
                         <!--
-                            ⚠️ 这里**不能**用 ColumnSpacing：筛选按钮在源文件分区是 Collapsed，
-                            列间距不认 Visibility，照样留 8px，齿轮就被推开
-                            （和路径栏里那次同一个坑，2026-12-01 用户第二次报）。
-                            改成各自带左边距：Collapsed 的元素连边距一起消失。
+                            页面自己的功能按钮：排在「在资源管理器中打开」之后、⚙ 之前。
+                            ⚠️ 每个按钮自己带左边距（不带 ColumnSpacing）：藏起来时连边距一起消失，
+                            不然筛选按钮一 Collapsed，右边就多出一段莫名其妙的空隙（2026-12-01 用户报过两次）。
                         -->
-                        <Grid ColumnSpacing="0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-
-                        <controls:PathBar x:Name="AssetLibraryPathBar" Grid.Column="0" />
-
-                        <!--
-                            兼容垫片：原来页面底部有一条常驻状态条，现在按用户要求去掉了。
-                            但代码里有十几处 `AssetLibraryDetailStatusText.Text = ...`，
-                            与其全部改签名，不如留一个**隐藏**的文本，赋值时转成轻提示。
-                        -->
-                        <TextBlock
-                            x:Name="AssetLibraryDetailStatusText"
-                            Visibility="Collapsed" />
-
-                        <Button
-                            x:Name="AssetLibraryFilterButton"
-                            Grid.Column="1"
-                            Margin="8,0,0,0"
-                            Width="40"
-                            Height="40"
-                            Padding="0"
-                            CornerRadius="6"
-                            VerticalAlignment="Center"
-                            Visibility="Collapsed"
-                            ToolTipService.ToolTip="筛选和搜索当前分类">
-                            <Button.Flyout>
-                                <Flyout
-                                    x:Name="AssetLibraryFilterFlyout"
-                                    Placement="BottomEdgeAlignedRight"
-                                    Opened="AssetLibraryFilterFlyout_Opened">
-                                    <StackPanel Width="340" Spacing="10">
-                                        <TextBlock Text="筛选" Style="{StaticResource SectionTitleStyle}" />
-                                        <TextBox
-                                            x:Name="AssetLibraryFilterSearchBox"
-                                            PlaceholderText="搜索名称 / 编号 / 标签"
-                                            TextChanged="AssetLibraryFilterSearchBox_TextChanged" />
-                                        <TextBlock
-                                            x:Name="AssetLibraryFilterTagsHeader"
-                                            Text="标签"
-                                            Style="{StaticResource SubtleTextStyle}" />
-                                        <ScrollViewer
-                                            MaxHeight="220"
-                                            VerticalScrollBarVisibility="Auto">
-                                            <StackPanel
-                                                x:Name="AssetLibraryFilterTagsPanel"
-                                                Spacing="2" />
-                                        </ScrollViewer>
-                                        <TextBlock
-                                            x:Name="AssetLibraryFilterCountText"
-                                            Style="{StaticResource SubtleTextStyle}" />
-                                        <Button
-                                            Content="清除筛选"
-                                            HorizontalAlignment="Right"
-                                            Click="AssetLibraryFilterClearButton_Click" />
-                                    </StackPanel>
-                                </Flyout>
-                            </Button.Flyout>
-                            <FontIcon FontSize="16" Glyph="&#xE71C;" />
-                        </Button>
-
-                        <Button
-                            x:Name="AssetLibraryMetadataButton"
-                            Grid.Column="2"
-                            Margin="8,0,0,0"
-                            Width="40"
-                            Height="40"
-                            Padding="0"
-                            CornerRadius="6"
-                            VerticalAlignment="Center"
-                            ToolTipService.ToolTip="素材库设置">
-                            <Button.Flyout>
+                        <controls:PathBar.Commands>
+                            <StackPanel Orientation="Horizontal">
                                 <!--
-                                    原来这块是页面顶部一条常驻的折叠条，白占一行高度。
-                                    现在收进弹窗，并按当前位置只显示对应设置：
-                                    第一层是小预览，可折叠分类的网格是“展开所有差分”，其余位置没有专属设置。
-                                    磁盘占用仍然作为公共信息保留。
+                                    兼容垫片：原来页面底部有一条常驻状态条，现在按用户要求去掉了。
+                                    但代码里有十几处 `AssetLibraryDetailStatusText.Text = ...`，
+                                    与其全部改签名，不如留一个**隐藏**的文本，赋值时转成轻提示。
                                 -->
-                                <Flyout x:Name="AssetLibraryMetadataFlyout" Placement="BottomEdgeAlignedRight" Opened="AssetLibraryMetadataFlyout_Opened">
-                                    <StackPanel Spacing="12" MaxWidth="420">
-                                        <TextBlock Text="素材库设置" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock
+                                    x:Name="AssetLibraryDetailStatusText"
+                                    Visibility="Collapsed" />
 
-                                        <!--
-                                            设置按**当前位置**显示（用户 2026-11-26）：
-                                            · 素材库第一层（分类卡）：小预览；
-                                            · 可折叠分类的网格：只有「展开所有差分」；
-                                            · 其余位置：没有专属设置，只留占用这类公共信息。
-                                            以前的固定面板把“小预览”和差分显示混在一起，用户明确要求拆开。
-                                        -->
-                                        <StackPanel
-                                            x:Name="AssetLibraryPortraitPreviewSettingsSection"
-                                            Spacing="12">
-                                            <CheckBox
-                                                x:Name="AssetLibraryPortraitPreviewEnabledCheckBox"
-                                                Content="本素材库是否启用小预览"
-                                                Checked="AssetLibraryPortraitPreviewEnabledCheckBox_Changed"
-                                                Unchecked="AssetLibraryPortraitPreviewEnabledCheckBox_Changed" />
-                                            <TextBlock
-                                                Text="启用后，服装、表情和装饰图层需要在右键菜单里设置对应小预览；同步时会写入 LustrationPreview_Image，并落到 DA_LustrationPreviewInfor 的 Infor 表里。"
-                                                Style="{StaticResource SubtleTextStyle}" />
-                                        </StackPanel>
+                                <Button
+                                    x:Name="AssetLibraryFilterButton"
+                                    Margin="8,0,0,0"
+                                    Width="40"
+                                    Height="40"
+                                    Padding="0"
+                                    CornerRadius="6"
+                                    VerticalAlignment="Center"
+                                    Visibility="Collapsed"
+                                    ToolTipService.ToolTip="筛选和搜索当前分类">
+                                    <Button.Flyout>
+                                        <Flyout
+                                            x:Name="AssetLibraryFilterFlyout"
+                                            Placement="BottomEdgeAlignedRight"
+                                            Opened="AssetLibraryFilterFlyout_Opened">
+                                            <StackPanel Width="340" Spacing="10">
+                                                <TextBlock Text="筛选" Style="{StaticResource SectionTitleStyle}" />
+                                                <TextBox
+                                                    x:Name="AssetLibraryFilterSearchBox"
+                                                    PlaceholderText="搜索名称 / 编号 / 标签"
+                                                    TextChanged="AssetLibraryFilterSearchBox_TextChanged" />
+                                                <TextBlock
+                                                    x:Name="AssetLibraryFilterTagsHeader"
+                                                    Text="标签"
+                                                    Style="{StaticResource SubtleTextStyle}" />
+                                                <ScrollViewer
+                                                    MaxHeight="220"
+                                                    VerticalScrollBarVisibility="Auto">
+                                                    <StackPanel
+                                                        x:Name="AssetLibraryFilterTagsPanel"
+                                                        Spacing="2" />
+                                                </ScrollViewer>
+                                                <TextBlock
+                                                    x:Name="AssetLibraryFilterCountText"
+                                                    Style="{StaticResource SubtleTextStyle}" />
+                                                <Button
+                                                    Content="清除筛选"
+                                                    HorizontalAlignment="Right"
+                                                    Click="AssetLibraryFilterClearButton_Click" />
+                                            </StackPanel>
+                                        </Flyout>
+                                    </Button.Flyout>
+                                    <FontIcon FontSize="16" Glyph="&#xE71C;" />
+                                </Button>
+                            </StackPanel>
+                        </controls:PathBar.Commands>
 
-                                        <StackPanel
-                                            x:Name="AssetVariantSettingsSection"
-                                            Spacing="8"
-                                            Visibility="Collapsed">
-                                            <TextBlock Text="差分显示" FontWeight="SemiBold" />
-                                            <ToggleSwitch
-                                                x:Name="ExpandAllVariantsToggleSwitch"
-                                                Header="展开所有差分"
-                                                OffContent="折叠"
-                                                OnContent="逐张"
-                                                Toggled="ExpandAllVariantsToggleSwitch_Toggled" />
-                                            <TextBlock
-                                                Text="关闭时按备注里的 - 分组折叠（如 街道-白天 / 街道-晚上，立绘如 JK-十指交叉）；打开后按文件逐张显示，恢复原来的右键和上一张/下一张。"
-                                                Style="{StaticResource SubtleTextStyle}"
-                                                TextWrapping="Wrap" />
-                                        </StackPanel>
+                        <!--
+                            ⚙ 的内容：以前齿轮和它的弹窗都写在这一行里；现在齿轮归路径栏，
+                            面板从这儿递进去（用户 2026-12-01：设置也会根据当前页面改变）。
+                        -->
+                        <controls:PathBar.SettingsContent>
+                            <StackPanel Spacing="12" MaxWidth="420">
+                                <TextBlock Text="素材库设置" Style="{StaticResource SectionTitleStyle}" />
 
-                                        <TextBlock
-                                            x:Name="AssetLibraryNoContextSettingsText"
-                                            Text="当前页面没有专属设置。"
-                                            Style="{StaticResource SubtleTextStyle}"
-                                            Visibility="Collapsed" />
+                                <!--
+                                    设置按**当前位置**显示（用户 2026-11-26）：
+                                    · 素材库第一层（分类卡）：小预览；
+                                    · 可折叠分类的网格：只有「展开所有差分」；
+                                    · 其余位置：没有专属设置，只留占用这类公共信息。
+                                    以前的固定面板把“小预览”和差分显示混在一起，用户明确要求拆开。
+                                -->
+                                <StackPanel
+                                    x:Name="AssetLibraryPortraitPreviewSettingsSection"
+                                    Spacing="12">
+                                    <CheckBox
+                                        x:Name="AssetLibraryPortraitPreviewEnabledCheckBox"
+                                        Content="本素材库是否启用小预览"
+                                        Checked="AssetLibraryPortraitPreviewEnabledCheckBox_Changed"
+                                        Unchecked="AssetLibraryPortraitPreviewEnabledCheckBox_Changed" />
+                                    <TextBlock
+                                        Text="启用后，服装、表情和装饰图层需要在右键菜单里设置对应小预览；同步时会写入 LustrationPreview_Image，并落到 DA_LustrationPreviewInfor 的 Infor 表里。"
+                                        Style="{StaticResource SubtleTextStyle}" />
+                                </StackPanel>
 
-                                        <TextBlock x:Name="AssetLibraryDiskUsageText" Style="{StaticResource SubtleTextStyle}" />
-                                    </StackPanel>
-                                </Flyout>
-                            </Button.Flyout>
-                            <FontIcon FontSize="16" Glyph="&#xE713;" />
-                        </Button>
-                                            </Grid>
-                    </Border>
+                                <StackPanel
+                                    x:Name="AssetVariantSettingsSection"
+                                    Spacing="8"
+                                    Visibility="Collapsed">
+                                    <TextBlock Text="差分显示" FontWeight="SemiBold" />
+                                    <ToggleSwitch
+                                        x:Name="ExpandAllVariantsToggleSwitch"
+                                        Header="展开所有差分"
+                                        OffContent="折叠"
+                                        OnContent="逐张"
+                                        Toggled="ExpandAllVariantsToggleSwitch_Toggled" />
+                                    <TextBlock
+                                        Text="关闭时按备注里的 - 分组折叠（如 街道-白天 / 街道-晚上，立绘如 JK-十指交叉）；打开后按文件逐张显示，恢复原来的右键和上一张/下一张。"
+                                        Style="{StaticResource SubtleTextStyle}"
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+
+                                <TextBlock
+                                    x:Name="AssetLibraryNoContextSettingsText"
+                                    Text="当前页面没有专属设置。"
+                                    Style="{StaticResource SubtleTextStyle}"
+                                    Visibility="Collapsed" />
+
+                                <TextBlock x:Name="AssetLibraryDiskUsageText" Style="{StaticResource SubtleTextStyle}" />
+                            </StackPanel>
+                        </controls:PathBar.SettingsContent>
+                    </controls:PathBar>
 
                     <!-- 内容区：分类卡 / 素材卡 / 角色详情都在这一格里切换，顶部那行不受影响 -->
                     <Grid Grid.Row="1">

@@ -95,7 +95,7 @@ namespace GalExcleTools
             // 不换页：查看器和角色详情同一种「层」，盖在卡片区上，顶部路径栏与设置始终在。
             ShowBackgroundImageViewerLayer();
             SetAssetLibraryPath(imagePath);
-            SetAssetLibraryUpEnabled(true);
+            SetAssetLibraryBackEnabled(true);
 
             // 入返回栈：关闭时弹栈回背景图/道具图片网格，并记住是哪一张（用来滚回可见位置）。
             // 前后翻图不重复压栈，只把栈顶那条换成新的。
@@ -159,7 +159,7 @@ namespace GalExcleTools
 
             ShowBackgroundImageViewerLayer();
             SetAssetLibraryPath(layerPath);
-            SetAssetLibraryUpEnabled(true);
+            SetAssetLibraryBackEnabled(true);
             // 查看器也是返回栈的一层：关闭/上一层统一走弹栈，不再靠 Close 里猜来源。
             PushAssetLayerEntry(new AssetLibraryLayerEntry(
                 AssetLibraryLayerKind.CharacterLayerDetail,
@@ -215,7 +215,7 @@ namespace GalExcleTools
 
             ShowBackgroundImageViewerLayer();
             SetAssetLibraryPath(_currentCharacter.Path);
-            SetAssetLibraryUpEnabled(true);
+            SetAssetLibraryBackEnabled(true);
             PushAssetLayerEntry(new AssetLibraryLayerEntry(
                 AssetLibraryLayerKind.CharacterCompositeDetail,
                 Character: _currentCharacter),

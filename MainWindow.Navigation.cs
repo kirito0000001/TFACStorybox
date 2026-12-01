@@ -237,7 +237,7 @@ namespace GalExcleTools
             ApplyAssetLibraryMetadataToUi(assetLibrary);
             if (!restoreSession)
             {
-                // 占用统计不在打开页面时跑：Flyout 打开时才后台递归统计（见 AssetLibraryMetadataFlyout_Opened）。
+                // 占用统计不在打开页面时跑：Flyout 打开时才后台递归统计（见 OnAssetLibrarySettingsOpened）。
                 // 打开素材库时跑一次规范化 + 位置索引同步（背景图 + 音频三类）。
                 // 2026-11-24 接回：2026-10-17 迁移时这条链被搬进 RefreshAssetLibraryDetailSections，
                 // 但它唯一的调用点在延迟刷新计时器里，而那个开关全项目没人打开过 —— 等于规范化断了。

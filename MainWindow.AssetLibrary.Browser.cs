@@ -378,7 +378,7 @@ public sealed partial class MainWindow
     {
         var folderPath = GetCharacterFolderPath(assetLibrary);
         SetAssetLibraryPath(folderPath);
-        SetAssetLibraryUpEnabled(true);
+        SetAssetLibraryBackEnabled(true);
         // ⚠️ 这里**不要**再显示卡片区（SetCardsVisible）：可见性归导航层
         //（ShowAssetBrowserLayer / 分类页）管。填充函数一旦顺手打开卡片区，
         //"详情页里编辑完刷新"就会把底下那层重新翻上来、和详情页重叠（2026-11-25 的重叠 BUG）。
@@ -439,7 +439,7 @@ public sealed partial class MainWindow
     {
         var folderPath = GetCharacterFilterFolderPath(assetLibrary);
         SetAssetLibraryPath(folderPath);
-        SetAssetLibraryUpEnabled(true);
+        SetAssetLibraryBackEnabled(true);
         // 「移动素材」的两个零件：滤镜的条目身份就是 CharacterFilterEntry（卡片 Tag 也是它），
         // 落地走 ApplyCharacterFilterOrderAsync（写清单 + 同步所有章节的 VFX 索引）。
         ConfigureMoveAsset(
@@ -500,7 +500,7 @@ public sealed partial class MainWindow
     {
         var folderPath = GetProjectIconFolderPath(assetLibrary.Path);
         SetAssetLibraryPath(folderPath);
-        SetAssetLibraryUpEnabled(true);
+        SetAssetLibraryBackEnabled(true);
 
         var images = Directory.Exists(folderPath)
             ? Directory.EnumerateFiles(folderPath)
@@ -571,7 +571,7 @@ public sealed partial class MainWindow
         SetAssetLibraryPath(folderPath);
         // 和其他分类保持一致：进入分类一定在 Categories 之上，上一层的回退由中央的
         // OpenAssetCategoryAsync / GoBackOneAssetLayerAsync 负责，这里只负责按钮可见。
-        SetAssetLibraryUpEnabled(true);
+        SetAssetLibraryBackEnabled(true);
 
         // 函数的来源是**素材库自己的函数目录**（StoryFunctionService.ReadFunctions）。
         // 函数只管自己的 JSON：**不扫剧情章节、不自动收录、不后台刷新** ——
@@ -673,7 +673,7 @@ public sealed partial class MainWindow
         var orderedPaths = AudioAssetService.GetFilePaths(folderPath);
         AppendLog(LogKind.Info, $"已加载{AudioAssetService.GetDisplayName(kind)}：{orderedPaths.Count} 个文件。");
         SetAssetLibraryPath(folderPath);
-        SetAssetLibraryUpEnabled(true);
+        SetAssetLibraryBackEnabled(true);
         // 「移动素材」的两个零件：取这一类的路径列表 + 用 ApplyAudioOrderAsync 落地
         //（音乐 BGM、环境音 Scene、特殊音效 Scene_n —— 落地方自己按 kind 分）。
         ConfigureMoveAsset(
@@ -804,9 +804,9 @@ public sealed partial class MainWindow
     {
         // 回到分类层 = 离开素材网格：未落地的移动取消，搜索/标签筛选也收起。
         CancelMoveBackgroundImage();
-        // 素材页的 ← 是"离开这个库"，永远是活的；
-        // 源文件分区会把它置灰（第一层没地方可回），切回来必须恢复。
-        AssetLibraryPathBar?.SetBackEnabled(true);
+        // 路径栏 ← = 回本区根，永远可点：分类层是比任何详情都高的层级，
+        // 从详情里按它一定能退回来。源文件分区会在第一层把它置灰，切回来必须恢复。
+        AssetLibraryPathBar?.SetRootEnabled(true);
         ResetAssetFilterForLanding();
 
         if (AssetBrowserHost is null)
@@ -827,7 +827,7 @@ public sealed partial class MainWindow
         // 分类页是导航动作，通常该露出卡片区；但如果此刻栈顶还盖着详情/查看器（比如从详情里
         // 触发的刷新走到这里），就不能把卡片区翻出来 —— 否则会和详情页重叠。
         AssetBrowserHost.SetCardsVisible(!IsAssetDetailLayerOnTop);
-        SetAssetLibraryUpEnabled(false);
+        SetAssetLibraryBackEnabled(false);
         var buildWatch = Stopwatch.StartNew();
         var categoryCards = BuildAssetCategoryCards(assetLibrary);
         var buildMilliseconds = buildWatch.ElapsedMilliseconds;
@@ -1494,10 +1494,10 @@ public sealed partial class MainWindow
         }
 
         // 路径栏已经提升到页面级（AssetLibraryPathBar），事件也挂它。
+        AssetLibraryPathBar.RootRequested -= AssetBrowser_RootRequested;
+        AssetLibraryPathBar.RootRequested += AssetBrowser_RootRequested;
         AssetLibraryPathBar.BackRequested -= AssetBrowser_BackRequested;
         AssetLibraryPathBar.BackRequested += AssetBrowser_BackRequested;
-        AssetLibraryPathBar.UpRequested -= AssetBrowser_UpRequested;
-        AssetLibraryPathBar.UpRequested += AssetBrowser_UpRequested;
         AssetLibraryPathBar.OpenFolderRequested -= AssetBrowser_OpenFolderRequested;
         AssetLibraryPathBar.OpenFolderRequested += AssetBrowser_OpenFolderRequested;
         AssetLibraryPathBar.ImportRequested -= AssetLibraryPathBar_ImportRequested;
@@ -1533,38 +1533,52 @@ public sealed partial class MainWindow
         _currentAssetLibraryPath = path;
     }
 
-    private void SetAssetLibraryUpEnabled(bool enabled)
+    private void SetAssetLibraryBackEnabled(bool enabled)
     {
-        AssetLibraryPathBar?.SetUpEnabled(enabled);
+        AssetLibraryPathBar?.SetBackEnabled(enabled);
     }
 
-    private void AssetBrowser_BackRequested(object? sender, EventArgs e)
+    /// <summary>
+    /// 路径栏 ←：回到**本分区的根**（用户 2026-12-01 的口径）。
+    ///
+    /// 「根」按分区算，不是按栈算：素材库的根是分类卡层，源文件区的根是 源文件/ 目录。
+    /// 已经在根上就没地方可回了，这时才恢复成"离开这个库/这一页"，
+    /// 否则人会卡在最外面一层出不去。
+    /// </summary>
+    private async void AssetBrowser_RootRequested(object? sender, EventArgs e)
     {
-        // 源文件区已经交给 SourceBrowserView：层级状态在它里面，
-        // 这里只负责"还有没有上一级"。
+        // 源文件区已经交给 SourceBrowserView：层级状态在它里面。
         if (_browsingSourceFiles && EmbeddedSourceBrowser is { Visibility: Visibility.Visible })
         {
-            if (EmbeddedSourceBrowser.CanGoBack)
+            if (EmbeddedSourceBrowser.CanGoRoot)
             {
-                EmbeddedSourceBrowser.GoBackExternal();
-                return;
+                EmbeddedSourceBrowser.GoRootExternal();
+            }
+            else
+            {
+                LeaveSourceFolderOrPage();
             }
 
+            return;
+        }
+
+        // 源文件分区（旧填充路径）：← 回第一层，已经在第一层就什么都不做。
+        if (_browsingSourceFiles)
+        {
             LeaveSourceFolderOrPage();
             return;
         }
 
-        // 两级语义（用户最早的设计，2026-11-06 又被提了一次）：
-        //   左键「返回」= 回素材主页面（库列表）；
-        //   右键「上一层」= 只在当前库里往上退一级。
-        // 之前两个按钮都接 ReturnToAssetCategoryLayer，等于重复。
-        // 左侧「返回」= 离开这个库，回素材库列表。
-
-        // 源文件分区复用同一个路径栏：源文件的层级是自己管的，不走素材层栈。
-        // 「返回」= 回上一级；在根目录时回项目概览。
-        if (_browsingSourceFiles)
+        // 素材库：在分类层之上就先退回分类层。
+        // 一层一层退（而不是直接重铺分类卡）：查看器要关、播放要停、详情页要收，
+        // 这些都在各层自己的回放里，跳着退会留下一个"卡片藏起来了但详情还挂着"的半截状态。
+        if (CanPopAssetLayer)
         {
-            LeaveSourceFolderOrPage();
+            while (CanPopAssetLayer)
+            {
+                await GoBackOneAssetLayerAsync();
+            }
+
             return;
         }
 
@@ -1576,9 +1590,8 @@ public sealed partial class MainWindow
             return;
         }
 
-        // 项目自包含：素材是项目的一部分，没有"库列表"可以回。
-        // 这时「返回」回项目概览；否则会重新进同一次 ShowAssetLibraryDetailPage，
-        // 看起来像按了没反应。
+        // 已经在分类层 = 这个库的根。项目自包含之后没有"库列表"可回，
+        // 直接回项目概览；否则会重新进同一次 ShowAssetLibraryDetailPage，看起来像按了没反应。
         if (_currentAssetLibrary?.IsProjectScoped == true && _currentProject is not null)
         {
             ShowProjectDetailPage(_projectWorkspaceService.ReadProjectInfo(_currentProject.Path));
@@ -1616,7 +1629,11 @@ public sealed partial class MainWindow
         }
     }
 
-    private async void AssetBrowser_UpRequested(object? sender, EventArgs e)    {
+    /// <summary>
+    /// 路径栏 ↑：返回上一层。素材库退一层层栈，源文件区退一级目录。
+    /// </summary>
+    private async void AssetBrowser_BackRequested(object? sender, EventArgs e)
+    {
         // 源文件区已经交给 SourceBrowserView：层级在它里面。
         if (_browsingSourceFiles && EmbeddedSourceBrowser is { Visibility: Visibility.Visible })
         {

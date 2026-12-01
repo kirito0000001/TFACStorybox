@@ -135,7 +135,7 @@ public sealed partial class MainWindow
         AssetBrowserHost?.SetCardsVisible(false);
         PortraitNormalizePage.Visibility = Visibility.Visible;
         SetAssetLibraryPath(imagePath);
-        SetAssetLibraryUpEnabled(true);
+        SetAssetLibraryBackEnabled(true);
         PushAssetLayerEntry(new AssetLibraryLayerEntry(
             AssetLibraryLayerKind.PortraitNormalize,
             Character: character,

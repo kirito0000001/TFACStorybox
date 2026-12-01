@@ -201,8 +201,8 @@ public sealed partial class MainWindow
         }
 
         AssetLibraryPathBar.SetPath(EmbeddedSourceBrowser.Breadcrumb);
-        AssetLibraryPathBar.SetBackEnabled(EmbeddedSourceBrowser.CanGoBack);
-        AssetLibraryPathBar.SetUpEnabled(EmbeddedSourceBrowser.CanGoUp);
+        AssetLibraryPathBar.SetRootEnabled(EmbeddedSourceBrowser.CanGoRoot);
+        AssetLibraryPathBar.SetBackEnabled(EmbeddedSourceBrowser.CanGoUp);
     }
 
     /// <summary>当前目录，相对 <c>Assets/源文件</c>；空串 = 根。</summary>
@@ -334,9 +334,9 @@ public sealed partial class MainWindow
         SetAssetLibraryPathCore(currentPath);
         // 「上一层」在根目录禁用。
         var atFirstLevel = string.IsNullOrEmpty(_sourceRelativePath);
-        SetAssetLibraryUpEnabled(!atFirstLevel);
+        SetAssetLibraryBackEnabled(!atFirstLevel);
         // 「返回」= 回本区第一层：已经在第一层就置灰（用户 2026-12-01）。
-        AssetLibraryPathBar?.SetBackEnabled(!atFirstLevel);
+        AssetLibraryPathBar?.SetRootEnabled(!atFirstLevel);
         // 「导入」在自动归档里必须收掉（那是只读区）。每次换目录都重算 ——
         // 只算一次的话，从普通目录走进自动归档，按钮会一直挂着。
         UpdateAssetLibraryImportAvailability();

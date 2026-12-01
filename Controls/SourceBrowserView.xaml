@@ -21,9 +21,11 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Border x:Name="PathBarChrome" Style="{StaticResource PanelBorderStyle}" Padding="8">
-            <local:PathBar x:Name="BrowserPathBar" />
-        </Border>
+        <!--
+            路径栏自带外框（Controls/PathBar 里那层 PanelBorderStyle）：
+            宿主不要再包一层 Border，包了就是"两条路径栏"或者底下多一条横线。
+        -->
+        <local:PathBar x:Name="BrowserPathBar" />
 
         <Grid Grid.Row="1">
             <local:AssetBrowser x:Name="BrowserHost" />

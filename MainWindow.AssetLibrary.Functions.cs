@@ -66,7 +66,7 @@ public sealed partial class MainWindow
 
         AssetBrowserHost?.SetCardsVisible(false);
         SetAssetLibraryPath(GetFunctionFolderPath(_currentAssetLibrary));
-        SetAssetLibraryUpEnabled(true);
+        SetAssetLibraryBackEnabled(true);
         PushAssetLayerEntry(
             new AssetLibraryLayerEntry(
                 AssetLibraryLayerKind.FunctionDetail,

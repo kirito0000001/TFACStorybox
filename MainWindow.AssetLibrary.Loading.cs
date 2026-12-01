@@ -264,7 +264,7 @@ namespace GalExcleTools
             }
         }
 
-        private async void AssetLibraryMetadataFlyout_Opened(object? sender, object e)
+        private async void OnAssetLibrarySettingsOpened(object? sender, EventArgs e)
         {
             if (_currentAssetLibrary is null)
             {
