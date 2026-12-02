@@ -530,19 +530,45 @@ namespace GalExcleTools
 
         private void ZoomBackgroundImageViewer(double factor)
         {
-            SetBackgroundImageViewerScale(_backgroundImageViewerScale * factor);
+            // 按钮缩放以画布中心为锚点；滚轮缩放走鼠标锚点。
+            ZoomBackgroundImageViewerAt(
+                new Windows.Foundation.Point(
+                    BackgroundImageViewerCanvas.ActualWidth / 2,
+                    BackgroundImageViewerCanvas.ActualHeight / 2),
+                factor);
         }
 
-        private void SetBackgroundImageViewerScale(double scale)
+        /// <summary>
+        /// 以画布坐标里的 <paramref name="anchor"/> 为固定点缩放。
+        /// 图片的 RenderTransformOrigin 是中心，所以给 CompositeTransform 反推一个新位移：
+        /// 缩放前后，锚点下面的图片像素保持不动。
+        /// </summary>
+        private void ZoomBackgroundImageViewerAt(Windows.Foundation.Point anchor, double factor)
         {
-            _backgroundImageViewerScale = Math.Clamp(scale, 0.1, 32);
+            var previousScale = _backgroundImageViewerScale;
+            var nextScale = Math.Clamp(previousScale * factor, 0.1, 32);
+            if (Math.Abs(nextScale - previousScale) < 0.0001)
+            {
+                return;
+            }
+
+            var ratio = nextScale / previousScale;
+            var centerX = BackgroundImageViewerCanvas.ActualWidth / 2;
+            var centerY = BackgroundImageViewerCanvas.ActualHeight / 2;
             var translateX = BackgroundImageViewerTransform.TranslateX;
             var translateY = BackgroundImageViewerTransform.TranslateY;
-            ClampBackgroundImageTranslation(ref translateX, ref translateY);
-            BackgroundImageViewerTransform.ScaleX = _backgroundImageViewerScale;
-            BackgroundImageViewerTransform.ScaleY = _backgroundImageViewerScale;
-            BackgroundImageViewerTransform.TranslateX = translateX;
-            BackgroundImageViewerTransform.TranslateY = translateY;
+
+            // P = C + (P-C-t)*ratio + t'  =>  t' = P-C - (P-C-t)*ratio
+            var nextTranslateX = anchor.X - centerX - (anchor.X - centerX - translateX) * ratio;
+            var nextTranslateY = anchor.Y - centerY - (anchor.Y - centerY - translateY) * ratio;
+
+            // 滚轮缩放时不做 clamp：否则靠近图片边缘时会被拉回中心，锚点就会漂移。
+            // 拖动时仍然 clamp，避免图片被拖到完全离开视口。
+            _backgroundImageViewerScale = nextScale;
+            BackgroundImageViewerTransform.ScaleX = nextScale;
+            BackgroundImageViewerTransform.ScaleY = nextScale;
+            BackgroundImageViewerTransform.TranslateX = nextTranslateX;
+            BackgroundImageViewerTransform.TranslateY = nextTranslateY;
             UpdateBackgroundImageViewerZoomText();
         }
 
@@ -953,27 +979,8 @@ namespace GalExcleTools
         private void BackgroundImageViewerCanvas_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
         {
             var point = e.GetCurrentPoint(BackgroundImageViewerCanvas);
-            var pointerPosition = point.Position;
-            var previousScale = _backgroundImageViewerScale;
-            var zoomFactor = point.Properties.MouseWheelDelta > 0 ? 1.1 : 0.9;
-            _backgroundImageViewerScale = Math.Clamp(_backgroundImageViewerScale * zoomFactor, 0.1, 32);
-
-            var actualZoomFactor = _backgroundImageViewerScale / previousScale;
-            var canvasCenterX = BackgroundImageViewerCanvas.ActualWidth / 2;
-            var canvasCenterY = BackgroundImageViewerCanvas.ActualHeight / 2;
-            var offsetFromCenterX = pointerPosition.X - canvasCenterX - BackgroundImageViewerTransform.TranslateX;
-            var offsetFromCenterY = pointerPosition.Y - canvasCenterY - BackgroundImageViewerTransform.TranslateY;
-            var proposedTranslateX =
-                BackgroundImageViewerTransform.TranslateX - offsetFromCenterX * (actualZoomFactor - 1);
-            var proposedTranslateY =
-                BackgroundImageViewerTransform.TranslateY - offsetFromCenterY * (actualZoomFactor - 1);
-            ClampBackgroundImageTranslation(ref proposedTranslateX, ref proposedTranslateY);
-
-            BackgroundImageViewerTransform.ScaleX = _backgroundImageViewerScale;
-            BackgroundImageViewerTransform.ScaleY = _backgroundImageViewerScale;
-            BackgroundImageViewerTransform.TranslateX = proposedTranslateX;
-            BackgroundImageViewerTransform.TranslateY = proposedTranslateY;
-            UpdateBackgroundImageViewerZoomText();
+            var zoomFactor = point.Properties.MouseWheelDelta > 0 ? 1.1 : 1 / 1.1;
+            ZoomBackgroundImageViewerAt(point.Position, zoomFactor);
             e.Handled = true;
         }
 

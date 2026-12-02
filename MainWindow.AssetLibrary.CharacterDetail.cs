@@ -1188,7 +1188,8 @@ namespace GalExcleTools
 
         private void CharacterPreviewSurface_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
         {
-            var delta = e.GetCurrentPoint(CharacterPreviewSurface).Properties.MouseWheelDelta;
+            var point = e.GetCurrentPoint(CharacterPreviewSurface);
+            var delta = point.Properties.MouseWheelDelta;
             if (delta == 0)
             {
                 return;
@@ -1196,10 +1197,35 @@ namespace GalExcleTools
 
             // 每格 10%：一次滚动一格滚轮，手感比"每格 1.2 倍"细腻。
             var factor = delta > 0 ? 1.1 : 1 / 1.1;
-            var next = Math.Clamp(CharacterPreviewScale.ScaleX * factor, PreviewMinScale, PreviewMaxScale);
-            CharacterPreviewScale.ScaleX = next;
-            CharacterPreviewScale.ScaleY = next;
+            ZoomCharacterPreviewAt(point.Position, factor);
             e.Handled = true;
+        }
+
+        /// <summary>
+        /// 角色详情左栏预览的鼠标锚点缩放。内容 Grid 的变换原点是 0.5,0.5，
+        /// 和背景图查看器用同一套位移反推公式。
+        /// </summary>
+        private void ZoomCharacterPreviewAt(Windows.Foundation.Point anchor, double factor)
+        {
+            var previousScale = CharacterPreviewScale.ScaleX;
+            var nextScale = Math.Clamp(previousScale * factor, PreviewMinScale, PreviewMaxScale);
+            if (Math.Abs(nextScale - previousScale) < 0.0001)
+            {
+                return;
+            }
+
+            var ratio = nextScale / previousScale;
+            var centerX = CharacterPreviewSurface.ActualWidth / 2;
+            var centerY = CharacterPreviewSurface.ActualHeight / 2;
+            var translateX = CharacterPreviewTranslate.X;
+            var translateY = CharacterPreviewTranslate.Y;
+            var nextTranslateX = anchor.X - centerX - (anchor.X - centerX - translateX) * ratio;
+            var nextTranslateY = anchor.Y - centerY - (anchor.Y - centerY - translateY) * ratio;
+
+            CharacterPreviewScale.ScaleX = nextScale;
+            CharacterPreviewScale.ScaleY = nextScale;
+            CharacterPreviewTranslate.X = nextTranslateX;
+            CharacterPreviewTranslate.Y = nextTranslateY;
         }
 
         private void CharacterPreviewSurface_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
