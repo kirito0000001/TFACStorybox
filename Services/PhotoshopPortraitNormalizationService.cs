@@ -2,10 +2,12 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Win32;
 
 namespace GalExcleTools.Services;
 
@@ -29,7 +31,7 @@ internal sealed class PhotoshopPortraitNormalizationService
         double offsetY,
         CancellationToken cancellationToken)
     {
-        if (!OperatingSystem.IsWindows() || _disabledForSession || !IsPhotoshopRunning())
+        if (!OperatingSystem.IsWindows() || _disabledForSession || !IsRunning())
         {
             return false;
         }
@@ -104,7 +106,7 @@ internal sealed class PhotoshopPortraitNormalizationService
         }
     }
 
-    private static bool IsPhotoshopRunning()
+    public static bool IsRunning()
     {
         try
         {
@@ -125,6 +127,102 @@ internal sealed class PhotoshopPortraitNormalizationService
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// 启动 Photoshop 并等它真正起来。只负责启动，不负责 COM 是否已经初始化；
+    /// 调用方拿到 true 后仍由 <see cref="TryNormalizeAsync"/> 自己判断成败并回退。
+    /// </summary>
+    public static async Task<(bool Success, string Message)> EnsureStartedAsync(
+        CancellationToken cancellationToken)
+    {
+        if (IsRunning())
+        {
+            return (true, string.Empty);
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            return (false, "当前系统不是 Windows。");
+        }
+
+        if (!TryFindPhotoshopExecutable(out var executablePath))
+        {
+            return (false, "找不到 Photoshop.exe。");
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = executablePath,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception error)
+        {
+            return (false, $"启动 Photoshop 失败：{error.Message}");
+        }
+
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+        while (DateTime.UtcNow < deadline)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (IsRunning())
+            {
+                // 进程起来后 Photoshop 还要初始化 COM/工作区，留一点缓冲。
+                await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+                return (true, string.Empty);
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);
+        }
+
+        return (false, "等了 30 秒，Photoshop 还没有启动完成。");
+    }
+
+    private static bool TryFindPhotoshopExecutable(out string executablePath)
+    {
+        executablePath = string.Empty;
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(
+                @"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\Photoshop.exe");
+            if (key?.GetValue(null) is string registeredPath &&
+                File.Exists(registeredPath))
+            {
+                executablePath = registeredPath;
+                return true;
+            }
+        }
+        catch
+        {
+            // 注册表读不到就继续找常见安装目录。
+        }
+
+        try
+        {
+            var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            var adobeRoot = Path.Combine(programFiles, "Adobe");
+            if (Directory.Exists(adobeRoot))
+            {
+                var candidate = Directory.EnumerateDirectories(adobeRoot, "Adobe Photoshop*")
+                    .OrderByDescending(path => path, StringComparer.OrdinalIgnoreCase)
+                    .Select(path => Path.Combine(path, "Photoshop.exe"))
+                    .FirstOrDefault(File.Exists);
+                if (candidate is not null)
+                {
+                    executablePath = candidate;
+                    return true;
+                }
+            }
+        }
+        catch
+        {
+            // 目录枚举失败只是找不到启动器。
+        }
+
+        return false;
     }
 
     private static string BuildJsx(

@@ -230,6 +230,64 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>
+    /// 规整前决定走 Photoshop 还是内置。只有在 PS 没启动时才弹选择；
+    /// PS 已经在跑就直接用，避免每次点应用都多一个确认。
+    /// </summary>
+    private async Task<bool?> ChoosePortraitNormalizeBackendAsync()
+    {
+        if (PhotoshopPortraitNormalizationService.IsRunning())
+        {
+            return true;
+        }
+
+        var choice = await _dialogService.ShowAsync(new DialogRequest(
+            "Photoshop 未运行",
+            "立绘规整可以使用 Photoshop 的 Bicubic Sharper 重采样，也可以直接使用内置算法。要现在启动 Photoshop 吗？",
+            "打开 Photoshop",
+            "取消",
+            "使用内置"));
+        if (choice == DialogResultKind.Secondary)
+        {
+            return false;
+        }
+
+        if (choice != DialogResultKind.Primary)
+        {
+            return null;
+        }
+
+        ShowGlobalProgress("启动 Photoshop", "正在等待 Photoshop 就绪…");
+        (bool Success, string Message) startResult;
+        try
+        {
+            startResult = await PhotoshopPortraitNormalizationService.EnsureStartedAsync(
+                GetGlobalProgressCancellationToken());
+        }
+        catch (OperationCanceledException)
+        {
+            CompleteGlobalProgress("已取消", "没有启动 Photoshop。");
+            await HideGlobalProgressAfterDelayAsync();
+            return null;
+        }
+
+        CompleteGlobalProgress(
+            startResult.Success ? "Photoshop 已启动" : "Photoshop 启动失败",
+            startResult.Success ? "继续规整" : startResult.Message);
+        await HideGlobalProgressAfterDelayAsync();
+        if (startResult.Success)
+        {
+            return true;
+        }
+
+        var fallback = await _dialogService.ConfirmAsync(new DialogRequest(
+            "Photoshop 启动失败",
+            $"{startResult.Message}\n要改用内置重采样继续吗？",
+            "使用内置",
+            "取消"));
+        return fallback ? false : null;
+    }
+
     private async Task<bool> ApplyPortraitNormalizationAsync(
         CharacterInfo character,
         CharacterLayerKind currentKind,
@@ -240,6 +298,12 @@ public sealed partial class MainWindow
         var currentLayer = new CharacterLayerViewerState(currentKind, currentPath);
         var targets = CollectPortraitNormalizeTargets(character, currentLayer, applyAll);
         if (targets.Count == 0)
+        {
+            return false;
+        }
+
+        var usePhotoshop = await ChoosePortraitNormalizeBackendAsync();
+        if (usePhotoshop is null)
         {
             return false;
         }
@@ -294,13 +358,14 @@ public sealed partial class MainWindow
                     throw new IOException($"备份初始文件失败：{Path.GetFileName(target.Path)}");
                 }
 
-                var normalizedByPhotoshop = await _photoshopPortraitNormalizationService.TryNormalizeAsync(
-                    target.Path,
-                    target.Path,
-                    transform.Scale,
-                    transform.OffsetX,
-                    transform.OffsetY,
-                    cancellationToken);
+                var normalizedByPhotoshop = usePhotoshop == true &&
+                    await _photoshopPortraitNormalizationService.TryNormalizeAsync(
+                        target.Path,
+                        target.Path,
+                        transform.Scale,
+                        transform.OffsetX,
+                        transform.OffsetY,
+                        cancellationToken);
                 if (normalizedByPhotoshop)
                 {
                     photoshopCount++;
