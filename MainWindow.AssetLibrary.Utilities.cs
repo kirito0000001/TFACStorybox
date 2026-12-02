@@ -446,9 +446,10 @@ namespace GalExcleTools
                         group.CoverPath,
                         AssetCardContentFactory.CreateImageAssetCardContent(
                             group.CoverPath,
-                            thumbnailWidth: 148,
-                            thumbnailHeight: 148,
-                            decodePixelWidth: ImageSetThumbnailDecodePixelWidth));
+                            thumbnailWidth: 160,
+                            thumbnailHeight: 160,
+                            decodePixelWidth: ImageSetThumbnailDecodePixelWidth),
+                        padding: 8);
                     // 单张不是组：无论分类是否展开，都保持单文件右键/移动。
                     AttachImageSetCardInteractions(singleCard, group.CoverPath);
                     cards.Add(singleCard);
@@ -457,8 +458,8 @@ namespace GalExcleTools
 
                 var preview = new Image
                 {
-                    Width = 140,
-                    Height = 140,
+                    Width = 150,
+                    Height = 150,
                     Stretch = Stretch.UniformToFill
                 };
                 _ = ThumbnailFactory.LoadThumbnailFromFileAsync(
@@ -477,7 +478,7 @@ namespace GalExcleTools
                         CardShell.CreateSubtitle($"{group.Paths.Count} 个版本")
                     }
                 };
-                var groupCard = CardShell.CreateImageCard(group, content);
+                var groupCard = CardShell.CreateImageCard(group, content, padding: 8);
                 AttachVariantCardInteractions(
                     groupCard,
                     group,

@@ -72,9 +72,9 @@ internal static class CardShell
     }
 
     /// <summary>190×220 带缩略图卡。</summary>
-    public static Button CreateImageCard(object? tag = null, UIElement? content = null)
+    public static Button CreateImageCard(object? tag = null, UIElement? content = null, double padding = 12)
     {
-        var button = CreateCardShell(ImageCardWidth, ImageCardHeight, new Thickness(12), tag, content);
+        var button = CreateCardShell(ImageCardWidth, ImageCardHeight, new Thickness(padding), tag, content);
         // 卡片样式默认 HorizontalContentAlignment=Left；带图卡的内容（图 + 居中文件名）
         // 需要撑满内容区才能左右对称，否则整块会贴在左边、右边留一大截（2026-11-24 用户截图）。
         button.HorizontalContentAlignment = HorizontalAlignment.Stretch;

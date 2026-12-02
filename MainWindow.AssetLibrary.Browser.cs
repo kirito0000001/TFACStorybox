@@ -23,8 +23,8 @@ namespace GalExcleTools;
 /// 旧的 Expander 那一套先**隐藏不删**，方便对照与回退；叶子层按分类一个一个迁
 /// （背景图 → 音频三类 → 道具/函数/滤镜 → 立绘两级）。
 ///
-/// 计数只填**能立刻核实的**几类（背景图 / 音频三类 / 立绘）；函数、角色滤镜、道具图片
-/// 的计数等它们各自那一层迁移时再接（别在这里凭记忆写访问器）。
+/// 计数覆盖九个分类：背景图、道具图片、立绘、音频三类、视频、函数、角色滤镜。
+/// 不在分类卡这里凭记忆写访问器：每类都从自己的目录/JSON 读当前数量。
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -57,6 +57,10 @@ public sealed partial class MainWindow
         var backgroundCount = ImageSetService.GetFilePaths(GetBackgroundFolderPath(assetLibrary)).Count;
         var backgroundMilliseconds = backgroundWatch.ElapsedMilliseconds;
 
+        var propWatch = Stopwatch.StartNew();
+        var propCount = ImageSetService.GetFilePaths(GetPropImageFolderPath(assetLibrary)).Count;
+        var propMilliseconds = propWatch.ElapsedMilliseconds;
+
         var characterWatch = Stopwatch.StartNew();
         var characterCount = _characterWorkspaceService.GetCharactersByFolderName(assetLibrary).Count;
         var characterMilliseconds = characterWatch.ElapsedMilliseconds;
@@ -75,22 +79,27 @@ public sealed partial class MainWindow
         var functionCount = StoryFunctionService.ReadFunctions(assetLibrary, _jsonOptions).Count;
         var functionMilliseconds = functionWatch.ElapsedMilliseconds;
 
+        var filterWatch = Stopwatch.StartNew();
+        var filterCount = CharacterFilterService.Normalize(
+            _characterFilterService.ReadStored(assetLibrary)).Count;
+        var filterMilliseconds = filterWatch.ElapsedMilliseconds;
+
         var entries = new List<AssetCategoryEntry>
         {
             new("backgrounds", "背景图", $"{backgroundCount} 张", SupportsTags: true),
-            new("props", "道具图片", "待迁移", SupportsTags: true),
+            new("props", "道具图片", $"{propCount} 张", SupportsTags: true),
             new("portraits", "立绘", $"{characterCount} 个角色"),
             new("music", "音乐", $"{musicCount} 首", SupportsTags: true),
             new("ambient", "环境音", $"{ambientCount} 个", SupportsTags: true),
             new("soundeffects", "特殊音效", $"{soundEffectCount} 个", SupportsTags: true),
             new("videos", "视频", $"{videoCount} 个", SupportsTags: true),
             new("functions", "函数", $"{functionCount} 个"),
-            new("filters", "角色滤镜", "待迁移")
+            new("filters", "角色滤镜", $"{filterCount} 个")
         };
 
         AppendLog(
             LogKind.Info,
-            $"[性能] 分类计数：背景 {backgroundMilliseconds} / 立绘 {characterMilliseconds} / 音频 {audioMilliseconds} / 视频 {videoMilliseconds} / 函数 {functionMilliseconds} ms，总计 {totalWatch.ElapsedMilliseconds} ms");
+            $"[性能] 分类计数：背景 {backgroundMilliseconds} / 道具 {propMilliseconds} / 立绘 {characterMilliseconds} / 音频 {audioMilliseconds} / 视频 {videoMilliseconds} / 函数 {functionMilliseconds} / 滤镜 {filterMilliseconds} ms，总计 {totalWatch.ElapsedMilliseconds} ms");
         return entries;
     }
 
