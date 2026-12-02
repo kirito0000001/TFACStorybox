@@ -395,7 +395,7 @@ namespace GalExcleTools
                 return;
             }
 
-            var fileName = Path.GetFileNameWithoutExtension(path);
+            var fileName = CharacterLayerAssetService.GetDisplayFileName(path, layerKind);
             button.Value = fileName;
             ToolTipService.SetToolTip(button, fileName);
         }
@@ -463,6 +463,7 @@ namespace GalExcleTools
             var character = _currentCharacter;
             var folderPath = CharacterLayerAssetService.GetCharacterFolderPath(character, layerKind);
             Directory.CreateDirectory(folderPath);
+            CharacterLayerAssetService.CleanupTemporaryFiles(folderPath);
             var imagePaths = CharacterLayerAssetService.GetImagePaths(folderPath);
             if (pushLayer)
             {
@@ -644,7 +645,10 @@ namespace GalExcleTools
                 }
             };
             content.Children.Add(previewHost);
-            content.Children.Add(CreateBackgroundCardTitleBand(group, titleFontSize));
+            content.Children.Add(CreateBackgroundCardTitleBand(
+                group,
+                titleFontSize,
+                CharacterLayerAssetService.GetDisplayFileName(imagePath, layerKind)));
 
             var warningMessage = GetCharacterLayerPortraitPreviewWarningMessage(imagePath, layerKind);
             var cardContent = warningMessage is null
@@ -795,7 +799,9 @@ namespace GalExcleTools
             card.ContextRequested += Card_ContextRequested;
             card.RightTapped += Card_RightTapped;
             card.ContextFlyout = CreateCharacterLayerMenu(imagePath, layerKind, () => card);
-            ToolTipService.SetToolTip(card, Path.GetFileNameWithoutExtension(imagePath));
+            ToolTipService.SetToolTip(
+                card,
+                CharacterLayerAssetService.GetDisplayFileName(imagePath, layerKind));
         }
 
         private GridViewItem CreateCharacterImageLayerCard(string imagePath, CharacterLayerKind layerKind)
@@ -937,7 +943,7 @@ namespace GalExcleTools
                 92,
                 AssetCardContentFactory.CreateIconAssetCardContent(
                     Symbol.Filter,
-                    Path.GetFileNameWithoutExtension(vfxPath)),
+                    CharacterLayerAssetService.GetDisplayFileName(vfxPath, CharacterLayerKind.Vfx)),
                 vfxPath,
                 async (_, _) =>
                 {

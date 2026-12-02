@@ -668,8 +668,45 @@ internal sealed class CharacterLayerAssetService
         return Directory
             .EnumerateFiles(folderPath)
             .Where(ImageSetService.IsSupportedExtension)
+            .Where(path => !IsInternalTemporaryFile(path))
             .OrderBy(Path.GetFileName)
             .ToList();
+    }
+
+    /// <summary>
+    /// 清理旧版本直接写在图层目录里的临时文件（PS 规整输出、改名中转）。
+    /// 只处理带内部前缀的文件；正在被占用的文件删不掉就留到下次。
+    /// </summary>
+    public static void CleanupTemporaryFiles(string folderPath)
+    {
+        if (!Directory.Exists(folderPath))
+        {
+            return;
+        }
+
+        foreach (var path in Directory.EnumerateFiles(folderPath))
+        {
+            if (!IsInternalTemporaryFile(path))
+            {
+                continue;
+            }
+
+            try
+            {
+                File.Delete(path);
+            }
+            catch
+            {
+                // 文件还被 Photoshop 或改名流程占着，下次浏览再清。
+            }
+        }
+    }
+
+    private static bool IsInternalTemporaryFile(string path)
+    {
+        var name = Path.GetFileName(path);
+        return name.Contains(".ps-normalize-", StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("__character_layer_rename_", StringComparison.OrdinalIgnoreCase);
     }
 
     public static List<string> GetLayerPaths(CharacterInfo character, CharacterLayerKind layerKind)
@@ -704,8 +741,33 @@ internal sealed class CharacterLayerAssetService
         return Directory
             .EnumerateFiles(folderPath)
             .Where(path => layerKind == CharacterLayerKind.Vfx || ImageSetService.IsSupportedExtension(path))
+            .Where(path => !IsInternalTemporaryFile(path))
             .OrderBy(Path.GetFileName)
             .ToList();
+    }
+
+    /// <summary>
+    /// 卡片标题用的文件名：装饰/VFX 的 _ALL、_DN00-DN03 是可用范围标记，
+    /// 显示时去掉；磁盘文件名和范围元数据保持不变。
+    /// </summary>
+    public static string GetDisplayFileName(string layerPath, CharacterLayerKind layerKind)
+    {
+        var fileName = Path.GetFileNameWithoutExtension(layerPath);
+        if (!UsesScope(layerKind))
+        {
+            return fileName;
+        }
+
+        var entry = ParseFileName(layerPath, layerKind, string.Empty);
+        if (string.IsNullOrWhiteSpace(entry.Scope))
+        {
+            return fileName;
+        }
+
+        var suffix = "_" + entry.Scope;
+        return fileName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)
+            ? fileName[..^suffix.Length]
+            : fileName;
     }
 
     public static CharacterLayerEntry ParseFileName(

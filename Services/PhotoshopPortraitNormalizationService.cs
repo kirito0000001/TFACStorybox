@@ -58,12 +58,16 @@ internal sealed class PhotoshopPortraitNormalizationService
         var jsxPath = Path.Combine(tempRoot, "normalize.jsx");
         var ps1Path = Path.Combine(tempRoot, "run.ps1");
         // 输出放在目标同盘：5282×4500 的 PNG 可能有几十 MB，跨盘 File.Move 会变成整份复制。
-        var outputPath = Path.Combine(
+        // 但必须放进隐藏子目录：直接写在素材目录里，取消/失败时残留的 PNG 会被图层列表当成素材。
+        var outputDirectory = Path.Combine(
             Path.GetDirectoryName(targetPath) ?? tempRoot,
-            $".ps-normalize-{Guid.NewGuid():N}.png");
+            ".ps-normalize-tmp",
+            Guid.NewGuid().ToString("N"));
+        var outputPath = Path.Combine(outputDirectory, "output.png");
         try
         {
             Directory.CreateDirectory(tempRoot);
+            Directory.CreateDirectory(outputDirectory);
             var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
             await File.WriteAllTextAsync(
                 jsxPath,
@@ -102,6 +106,7 @@ internal sealed class PhotoshopPortraitNormalizationService
         finally
         {
             TryDeleteFile(outputPath);
+            TryDeleteDirectory(outputDirectory);
             TryDeleteDirectory(tempRoot);
         }
     }

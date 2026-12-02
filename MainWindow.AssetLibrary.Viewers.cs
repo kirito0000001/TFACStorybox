@@ -304,7 +304,8 @@ namespace GalExcleTools
 
         private void UpdateCharacterLayerViewerTitle(CharacterLayerKind layerKind, string layerPath)
         {
-            BackgroundImageViewerTabTitleText.Text = $"{GetCharacterLayerDisplayName(layerKind)} {Path.GetFileNameWithoutExtension(layerPath)}";
+            BackgroundImageViewerTabTitleText.Text =
+                $"{GetCharacterLayerDisplayName(layerKind)} {CharacterLayerAssetService.GetDisplayFileName(layerPath, layerKind)}";
         }
 
         private async Task SetViewingCharacterLayerRemarkAsync(CharacterLayerKind layerKind, string layerPath)
