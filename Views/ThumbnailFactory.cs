@@ -84,6 +84,43 @@ internal static class ThumbnailFactory
     }
 
     /// <summary>
+    /// 用文件流强制重新解码到一个 <see cref="BitmapImage"/>。
+    ///
+    /// 立绘图层卡以前直接给 BitmapImage 设 UriSource；还原/替换后路径不变，
+    /// WinUI 可能继续复用旧 URI 的解码结果，卡片就停在旧图。这里绕开 URI 缓存。
+    /// </summary>
+    public static async Task LoadBitmapFromFileAsync(
+        BitmapImage target,
+        string imagePath,
+        int decodePixelWidth = 0)
+    {
+        try
+        {
+            target.UriSource = null;
+            if (decodePixelWidth > 0)
+            {
+                target.DecodePixelWidth = decodePixelWidth;
+            }
+
+            var file = await StorageFile.GetFileFromPathAsync(imagePath);
+            using var stream = await file.OpenReadAsync();
+            await target.SetSourceAsync(stream);
+        }
+        catch
+        {
+            // 流解码失败才回退 URI；正常路径不会走这里。
+            try
+            {
+                target.UriSource = new Uri(imagePath);
+            }
+            catch
+            {
+                target.UriSource = null;
+            }
+        }
+    }
+
+    /// <summary>
     /// 把一张图加载进 <see cref="Image"/>。
     ///
     /// <paramref name="decodePixelWidth"/> &gt; 0 时走**缩略图**这条路：

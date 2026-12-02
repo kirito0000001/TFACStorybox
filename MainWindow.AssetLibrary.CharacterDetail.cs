@@ -581,12 +581,10 @@ namespace GalExcleTools
             var contentHeight = Math.Max(1, cardHeight - 16);
             var titleFontSize = cardWidth < 230 ? 13 : 14;
 
-            var previewBitmap = new BitmapImage
-            {
-                // 卡片只是浏览缩略图，1080 宽解码足够；详情/合成预览仍走原分辨率。
-                DecodePixelWidth = 1080
-            };
-            previewBitmap.UriSource = new Uri(imagePath);
+            var previewBitmap = new BitmapImage();
+            // 卡片只是浏览缩略图，1080 宽解码足够；详情/合成预览仍走原分辨率。
+            // 走文件流而不是 UriSource：还原/替换后路径不变，URI 缓存会残留旧图。
+            _ = ThumbnailFactory.LoadBitmapFromFileAsync(previewBitmap, imagePath, 1080);
 
             UIElement previewHost;
             Image? faceImage = null;
