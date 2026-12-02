@@ -194,29 +194,30 @@ namespace GalExcleTools
             var beforeClothPaths = CharacterLayerAssetService.GetLayerPaths(clothFolderPath, CharacterLayerKind.Cloth);
             var beforeFacePaths = CharacterLayerAssetService.GetLayerPaths(faceFolderPath, CharacterLayerKind.Face);
             var beforeAdornPaths = CharacterLayerAssetService.GetLayerPaths(adornFolderPath, CharacterLayerKind.Adorn);
+            var beforeVfxPaths = CharacterLayerAssetService.GetLayerPaths(vfxFolderPath, CharacterLayerKind.Vfx);
+            _characterLayerAssetService.EnsureAssetMap(character);
             _characterLayerAssetService.NormalizeFiles(clothFolderPath, CharacterLayerKind.Cloth, CharacterLayerAssetService.GetDefaultScope(0), character.Code);
             var costumeCount = CharacterLayerAssetService.GetImagePaths(clothFolderPath).Count;
             var defaultCostumeScope = CharacterLayerAssetService.GetDefaultScope(costumeCount);
             _characterLayerAssetService.NormalizeFiles(faceFolderPath, CharacterLayerKind.Face, defaultCostumeScope);
             _characterLayerAssetService.NormalizeFiles(adornFolderPath, CharacterLayerKind.Adorn, defaultCostumeScope);
             _characterLayerAssetService.NormalizeFiles(vfxFolderPath, CharacterLayerKind.Vfx, "ALL");
-            MigrateCharacterLayerOriginalsByPosition(
-                CharacterLayerKind.Cloth,
-                beforeClothPaths,
-                CharacterLayerAssetService.GetLayerPaths(clothFolderPath, CharacterLayerKind.Cloth));
-            MigrateCharacterLayerOriginalsByPosition(
-                CharacterLayerKind.Face,
-                beforeFacePaths,
-                CharacterLayerAssetService.GetLayerPaths(faceFolderPath, CharacterLayerKind.Face));
-            MigrateCharacterLayerOriginalsByPosition(
-                CharacterLayerKind.Adorn,
-                beforeAdornPaths,
-                CharacterLayerAssetService.GetLayerPaths(adornFolderPath, CharacterLayerKind.Adorn));
 
-            var clothPaths = CharacterLayerAssetService.GetLayerPaths(character, CharacterLayerKind.Cloth);
-            var facePaths = CharacterLayerAssetService.GetLayerPaths(character, CharacterLayerKind.Face);
-            var adornPaths = CharacterLayerAssetService.GetLayerPaths(character, CharacterLayerKind.Adorn);
-            var vfxPaths = CharacterLayerAssetService.GetLayerPaths(character, CharacterLayerKind.Vfx);
+            var clothPaths = CharacterLayerAssetService.GetLayerPaths(clothFolderPath, CharacterLayerKind.Cloth);
+            var facePaths = CharacterLayerAssetService.GetLayerPaths(faceFolderPath, CharacterLayerKind.Face);
+            var adornPaths = CharacterLayerAssetService.GetLayerPaths(adornFolderPath, CharacterLayerKind.Adorn);
+            var vfxPaths = CharacterLayerAssetService.GetLayerPaths(vfxFolderPath, CharacterLayerKind.Vfx);
+
+            MigrateCharacterLayerOriginalsByPosition(CharacterLayerKind.Cloth, beforeClothPaths, clothPaths);
+            MigrateCharacterLayerOriginalsByPosition(CharacterLayerKind.Face, beforeFacePaths, facePaths);
+            MigrateCharacterLayerOriginalsByPosition(CharacterLayerKind.Adorn, beforeAdornPaths, adornPaths);
+            MigrateAssetTagPaths(beforeClothPaths, clothPaths);
+            MigrateAssetTagPaths(beforeFacePaths, facePaths);
+            MigrateAssetTagPaths(beforeAdornPaths, adornPaths);
+            MigrateAssetTagPaths(beforeVfxPaths, vfxPaths);
+            RenameCharacterAssetsByPosition(character, CharacterLayerKind.Cloth, beforeClothPaths, clothPaths);
+            RenameCharacterAssetsByPosition(character, CharacterLayerKind.Face, beforeFacePaths, facePaths);
+            RenameCharacterAssetsByPosition(character, CharacterLayerKind.Adorn, beforeAdornPaths, adornPaths);
 
             _selectedCharacterClothPath = ResolveSelectedCharacterLayerPath(_selectedCharacterClothPath, clothPaths);
             _selectedCharacterFacePath = ResolveSelectedCharacterLayerPath(_selectedCharacterFacePath, facePaths);
@@ -229,6 +230,24 @@ namespace GalExcleTools
             await LoadCharacterDetailLayerAsync(character, CharacterLayerKind.Vfx, cancellationToken);
             await UpdateCharacterLayerPreviewAsync();
             _ = UpdateCharacterPortraitComplianceAsync(character);
+        }
+
+        private void RenameCharacterAssetsByPosition(
+            CharacterInfo character,
+            CharacterLayerKind layerKind,
+            IReadOnlyList<string> beforePaths,
+            IReadOnlyList<string> afterPaths)
+        {
+            for (var index = 0; index < Math.Min(beforePaths.Count, afterPaths.Count); index++)
+            {
+                _characterLayerAssetService.RenameAsset(
+                    character,
+                    layerKind,
+                    beforePaths[index],
+                    afterPaths[index]);
+            }
+
+            _characterLayerAssetService.SyncAssetOrder(character, layerKind);
         }
 
         private int _characterPortraitComplianceRequest;

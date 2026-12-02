@@ -827,15 +827,12 @@ internal sealed class CharacterLayerAssetService
         string? characterCode = null)
     {
         var safeRemark = TextUtility.SanitizeRemark(remark);
-        var safeCharacterName = string.IsNullOrWhiteSpace(characterCode) ? string.Empty : TextUtility.SanitizeRemark(characterCode);
-        var normalizedIndexName = layerKind == CharacterLayerKind.Cloth && !string.IsNullOrWhiteSpace(safeCharacterName)
-            ? $"{safeCharacterName}_{indexName}"
-            : indexName;
 
-        // 文件名只留编号和备注；适配范围只写 asset-map.json。
+        // 服装/表情/装饰统一格式：编号_备注.ext。
+        // 角色代号已经在目录名里，不再重复塞进文件名。
         return string.IsNullOrWhiteSpace(safeRemark)
-            ? $"{normalizedIndexName}{extension}"
-            : $"{normalizedIndexName}_{safeRemark}{extension}";
+            ? $"{indexName}{extension}"
+            : $"{indexName}_{safeRemark}{extension}";
     }
 
     public static string GetTargetPath(
