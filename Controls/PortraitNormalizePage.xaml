@@ -20,10 +20,10 @@
         <KeyboardAccelerator Key="Down" Invoked="NudgeAccelerator_Invoked" />
     </UserControl.KeyboardAccelerators>
 
-    <Grid ColumnSpacing="14">
+    <Grid ColumnSpacing="10">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="360" />
+            <ColumnDefinition Width="380" />
         </Grid.ColumnDefinitions>
 
         <Border Style="{StaticResource PanelBorderStyle}" Padding="10">
@@ -71,13 +71,10 @@
             </Grid>
         </Border>
 
-        <Grid Grid.Column="1" RowSpacing="10">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <ScrollViewer
+            Grid.Column="1"
+            VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="10">
                 <Border Style="{StaticResource PanelBorderStyle}">
                     <StackPanel Padding="12" Spacing="12">
                         <TextBlock Text="规整图片" Style="{StaticResource SectionTitleStyle}" />
@@ -215,37 +212,36 @@
 
                     </StackPanel>
                 </Border>
-            </ScrollViewer>
 
-            <Border
-                Grid.Row="1"
-                Style="{StaticResource PanelBorderStyle}"
-                Padding="12">
-                <StackPanel Spacing="8">
-                    <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
-                    <controls:SettingRowButton
-                        x:Name="SaveCheckpointRow"
-                        Label="保存标签坐标"
-                        Value="未保存"
-                        ToolTipService.ToolTip="保存当前缩放和位置；保存后按 Ctrl+Z 可恢复。"
-                        Click="SaveCheckpointRow_Click" />
-                    <controls:SettingRowButton
-                        x:Name="ApplyCurrentRow"
-                        Label="应用当前图片"
-                        Value="输出 5282 × 4500"
-                        Click="ApplyCurrentButton_Click" />
-                    <controls:SettingRowButton
-                        x:Name="ApplyAllRow"
-                        Label="应用整个角色"
-                        Value="同角色全部图层"
-                        Click="ApplyAllButton_Click" />
-                    <controls:SettingRowButton
-                        x:Name="CancelRow"
-                        Label="取消"
-                        Value="返回查看器"
-                        Click="CancelButton_Click" />
-                </StackPanel>
-            </Border>
-        </Grid>
+                <Border
+                    Style="{StaticResource PanelBorderStyle}"
+                    Padding="12">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
+                        <controls:SettingRowButton
+                            x:Name="SaveCheckpointRow"
+                            Label="保存标签坐标"
+                            Value="未保存"
+                            ToolTipService.ToolTip="保存当前缩放和位置；保存后按 Ctrl+Z 可恢复。"
+                            Click="SaveCheckpointRow_Click" />
+                        <controls:SettingRowButton
+                            x:Name="ApplyCurrentRow"
+                            Label="应用当前图片"
+                            Value="输出 5282 × 4500"
+                            Click="ApplyCurrentButton_Click" />
+                        <controls:SettingRowButton
+                            x:Name="ApplyAllRow"
+                            Label="应用整个角色"
+                            Value="同角色全部图层"
+                            Click="ApplyAllButton_Click" />
+                        <controls:SettingRowButton
+                            x:Name="CancelRow"
+                            Label="取消"
+                            Value="返回查看器"
+                            Click="CancelButton_Click" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
     </Grid>
 </UserControl>
