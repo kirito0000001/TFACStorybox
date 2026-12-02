@@ -677,22 +677,15 @@ namespace GalExcleTools
                     return false;
                 }
 
-                if (!BackupCharacterLayerOriginal(layerKind, layerPath))
-                {
-                    ShowFloatingTip(
-                        InfoBarSeverity.Warning,
-                        $"{displayName}未替换",
-                        "初始文件备份失败，已中止（原文件未改动）。",
-                        logMessage: $"替换{displayName}失败：初始文件备份失败 {Path.GetFileName(layerPath)}");
-                    return false;
-                }
-
                 var oldCostumeHash = layerKind == CharacterLayerKind.Cloth
                     ? ComputeFileHash(layerPath)
                     : null;
                 var restoreHorizontalOffset = CharacterDetailScrollViewer.HorizontalOffset;
                 var restoreVerticalOffset = CharacterDetailScrollViewer.VerticalOffset;
                 File.Copy(sourcePath, layerPath, overwrite: true);
+                // 替换不是“处理”：新文件就是新的初版。旧的初始文件必须丢掉，
+                // 否则「还原初始文件」会把刚换进来的素材又覆盖回旧版。
+                DeleteCharacterLayerOriginal(layerKind, layerPath);
                 var newCostumeHash = layerKind == CharacterLayerKind.Cloth
                     ? ComputeFileHash(layerPath)
                     : null;

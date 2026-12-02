@@ -888,8 +888,11 @@ namespace GalExcleTools
                 BeginMoveBackgroundImage(imagePath, getSourceCard())));
             menuItems.Add(GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) =>
                 await ReplaceCharacterLayerAsync(layerKind, imagePath)));
-            menuItems.Add(GridViewItemFactory.CreateMenuItem("还原初始文件", async (_, _) =>
-                await RestoreCharacterLayerAsync(layerKind, imagePath)));
+            if (HasCharacterLayerOriginal(layerKind, imagePath))
+            {
+                menuItems.Add(GridViewItemFactory.CreateMenuItem("还原初始文件", async (_, _) =>
+                    await RestoreCharacterLayerAsync(layerKind, imagePath)));
+            }
             menuItems.Add(GridViewItemFactory.CreateMenuItem("查找引用", async (_, _) =>
             {
                 ShowCharacterLayerViewerPage(imagePath, layerKind);
