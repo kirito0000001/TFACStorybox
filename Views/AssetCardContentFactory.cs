@@ -13,7 +13,8 @@ internal static class AssetCardContentFactory
         double thumbnailWidth,
         double thumbnailHeight,
         bool tagWithPath = false,
-        int decodePixelWidth = 0)
+        int decodePixelWidth = 0,
+        bool transparentBackground = false)
     {
         var panel = new StackPanel
         {
@@ -26,7 +27,8 @@ internal static class AssetCardContentFactory
             thumbnailWidth,
             thumbnailHeight,
             showAddIcon: false,
-            decodePixelWidth: decodePixelWidth);
+            decodePixelWidth: decodePixelWidth,
+            transparentBackground: transparentBackground);
         // 缩略图壳有固定宽高：在撑满的 StackPanel 里显式居中，避免"左窄右宽"。
         thumbnail.HorizontalAlignment = HorizontalAlignment.Center;
         panel.Children.Add(thumbnail);

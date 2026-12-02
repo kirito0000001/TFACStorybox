@@ -31,7 +31,8 @@ internal static class ThumbnailFactory
         double width,
         double height,
         bool showAddIcon,
-        int decodePixelWidth = 0)
+        int decodePixelWidth = 0,
+        bool transparentBackground = false)
     {
         var grid = new Grid
         {
@@ -42,7 +43,10 @@ internal static class ThumbnailFactory
         grid.Children.Add(new Border
         {
             CornerRadius = new CornerRadius(6),
-            Background = new SolidColorBrush(Microsoft.UI.Colors.White),
+            // 带透明通道的素材（道具图、透明背景立绘）要透出卡片底色；
+            // 白底会把 alpha 直接盖住，看起来像图片自带白边。
+            Background = new SolidColorBrush(
+                transparentBackground ? Microsoft.UI.Colors.Transparent : Microsoft.UI.Colors.White),
             BorderBrush = Application.Current.Resources["CardStrokeColorDefaultBrush"] as Brush,
             BorderThickness = new Thickness(1)
         });

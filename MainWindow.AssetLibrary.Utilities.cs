@@ -448,7 +448,8 @@ namespace GalExcleTools
                             group.CoverPath,
                             thumbnailWidth: 160,
                             thumbnailHeight: 160,
-                            decodePixelWidth: ImageSetThumbnailDecodePixelWidth),
+                            decodePixelWidth: ImageSetThumbnailDecodePixelWidth,
+                            transparentBackground: true),
                         padding: 8);
                     // 单张不是组：无论分类是否展开，都保持单文件右键/移动。
                     AttachImageSetCardInteractions(singleCard, group.CoverPath);
