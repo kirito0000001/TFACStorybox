@@ -1284,14 +1284,17 @@
                         -->
                         <controls:PathBar.SettingsContent>
                             <StackPanel Spacing="12" MaxWidth="420">
-                                <TextBlock Text="素材库设置" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock
+                                    x:Name="AssetLibrarySettingsTitle"
+                                    Text="素材库设置"
+                                    Style="{StaticResource SectionTitleStyle}" />
 
                                 <!--
                                     设置按**当前位置**显示（用户 2026-11-26）：
                                     · 素材库第一层（分类卡）：小预览；
                                     · 可折叠分类的网格：只有「展开所有差分」；
-                                    · 其余位置：没有专属设置，只留占用这类公共信息。
-                                    以前的固定面板把“小预览”和差分显示混在一起，用户明确要求拆开。
+                                    · 立绘图层网格：批量还原初版；
+                                    · 其余位置：没有专属设置。
                                 -->
                                 <StackPanel
                                     x:Name="AssetLibraryPortraitPreviewSettingsSection"
@@ -1301,9 +1304,7 @@
                                         Content="本素材库是否启用小预览"
                                         Checked="AssetLibraryPortraitPreviewEnabledCheckBox_Changed"
                                         Unchecked="AssetLibraryPortraitPreviewEnabledCheckBox_Changed" />
-                                    <TextBlock
-                                        Text="启用后，服装、表情和装饰图层需要在右键菜单里设置对应小预览；同步时会写入 LustrationPreview_Image，并落到 DA_LustrationPreviewInfor 的 Infor 表里。"
-                                        Style="{StaticResource SubtleTextStyle}" />
+
                                 </StackPanel>
 
                                 <StackPanel
@@ -1328,10 +1329,6 @@
                                         Content="还原当前列表到初版"
                                         HorizontalAlignment="Stretch"
                                         Click="RestoreAllCharacterLayersButton_Click" />
-                                    <TextBlock
-                                        Text="只还原当前服装 / 表情 / 装饰列表里有初始文件的素材；其他图层不动。"
-                                        Style="{StaticResource SubtleTextStyle}"
-                                        TextWrapping="Wrap" />
                                 </StackPanel>
 
                                 <TextBlock
@@ -1339,8 +1336,6 @@
                                     Text="当前页面没有专属设置。"
                                     Style="{StaticResource SubtleTextStyle}"
                                     Visibility="Collapsed" />
-
-                                <TextBlock x:Name="AssetLibraryDiskUsageText" Style="{StaticResource SubtleTextStyle}" />
                             </StackPanel>
                         </controls:PathBar.SettingsContent>
                     </controls:PathBar>

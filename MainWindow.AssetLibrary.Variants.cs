@@ -153,14 +153,20 @@ public sealed partial class MainWindow
     /// </summary>
     private void UpdateAssetLibrarySettingsSectionsForCurrentLocation()
     {
-        var isCategoryLanding =
+        var hasAssetContext =
             _currentAssetLibrary is not null &&
+            !_browsingSourceFiles &&
+            _chapterBrowserMode is null &&
+            (AssetLibraryDetailPage.Visibility == Visibility.Visible ||
+                AssetLibraryPage.Visibility == Visibility.Visible);
+        var isCategoryLanding =
+            hasAssetContext &&
             _isAssetCategoryLayerOpen &&
             !IsAssetDetailLayerOnTop;
 
-        var isPortraitLayerGrid = IsCurrentPortraitLayerGrid();
+        var isPortraitLayerGrid = hasAssetContext && IsCurrentPortraitLayerGrid();
         var isVariantGrid =
-            _currentAssetLibrary is not null &&
+            hasAssetContext &&
             !_isAssetCategoryLayerOpen &&
             BackgroundImageViewerPage.Visibility != Visibility.Visible &&
             (isPortraitLayerGrid ||
@@ -168,6 +174,8 @@ public sealed partial class MainWindow
                     !string.Equals(_currentAssetCategoryKey, PortraitLayerVariantCategoryKey, StringComparison.OrdinalIgnoreCase) &&
                     !IsAssetDetailLayerOnTop));
 
+        AssetLibrarySettingsTitle.Visibility =
+            hasAssetContext ? Visibility.Visible : Visibility.Collapsed;
         AssetLibraryPortraitPreviewSettingsSection.Visibility =
             isCategoryLanding ? Visibility.Visible : Visibility.Collapsed;
         AssetVariantSettingsSection.Visibility =
@@ -178,6 +186,8 @@ public sealed partial class MainWindow
                 ? Visibility.Visible
                 : Visibility.Collapsed;
         AssetLibraryNoContextSettingsText.Visibility =
-            isCategoryLanding || isVariantGrid ? Visibility.Collapsed : Visibility.Visible;
+            hasAssetContext && (isCategoryLanding || isVariantGrid)
+                ? Visibility.Collapsed
+                : Visibility.Visible;
     }
 }

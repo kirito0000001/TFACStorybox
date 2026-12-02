@@ -254,9 +254,6 @@ namespace GalExcleTools
             try
             {
                 AssetLibraryPortraitPreviewEnabledCheckBox.IsChecked = assetLibrary.IsPortraitPreviewEnabled;
-                // 占用统计要递归扫整个素材库（G: 盘上能到秒级），不能放在打开页面时同步跑。
-                // 改成用户打开「素材库设置」Flyout 时后台统计。
-                AssetLibraryDiskUsageText.Text = "当前占用：打开设置后统计";
             }
             finally
             {
@@ -264,40 +261,11 @@ namespace GalExcleTools
             }
         }
 
-        private async void OnAssetLibrarySettingsOpened(object? sender, EventArgs e)
+        private void OnAssetLibrarySettingsOpened(object? sender, EventArgs e)
         {
-            if (_currentAssetLibrary is null)
-            {
-                return;
-            }
-
-            // 设置面板跟着当前位置走：第一层显示小预览，可折叠分类的网格只显示“展开所有差分”。
+            // 设置面板跟着当前位置走：素材库页面显示对应设置，源文件/章节页只显示无专属设置。
             UpdateAssetLibrarySettingsSectionsForCurrentLocation();
             SyncVariantToggle();
-
-            var assetLibrary = _currentAssetLibrary;
-            AssetLibraryDiskUsageText.Text = "当前占用：统计中…";
-            var watch = Stopwatch.StartNew();
-            try
-            {
-                // 统计的应该是**素材**占多大，不是整个项目：
-                // 项目自包含之后 AssetLibrary.Path 就是项目根，直接统计它会把
-                // 语音、章节、派生数据全算进来（数字会大得莫名其妙）。
-                var measurePath = assetLibrary.IsProjectScoped
-                    ? WorkspacePathUtility.GetProjectAssetsFolderPath(assetLibrary.ProjectPath!)
-                    : assetLibrary.Path;
-                var bytes = await Task.Run(() => CountDirectoryBytes(measurePath));
-                if (ReferenceEquals(_currentAssetLibrary, assetLibrary))
-                {
-                    AssetLibraryDiskUsageText.Text = $"当前占用：{FormatFileSize(bytes)}";
-                    AppendLog(LogKind.Info, $"[性能] 素材占用统计：{watch.ElapsedMilliseconds} ms（{assetLibrary.Name}）");
-                }
-            }
-            catch (Exception error)
-            {
-                AssetLibraryDiskUsageText.Text = "当前占用：统计失败";
-                AppendLog(LogKind.Warning, "统计素材占用失败。", error);
-            }
         }
 
         /// <summary>
