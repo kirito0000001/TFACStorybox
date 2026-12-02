@@ -49,7 +49,7 @@
                             Height="4500">
                             <Image
                                 x:Name="PreviewImage"
-                                Stretch="Fill"
+                                Stretch="Uniform"
                                 HorizontalAlignment="Left"
                                 VerticalAlignment="Top" />
                             <Image
