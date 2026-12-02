@@ -8,7 +8,7 @@ using Microsoft.UI.Xaml.Controls;
 namespace GalExcleTools.Views;
 
 /// <summary>
-/// 特殊音效、立绘图层共用的「英文 / 中文」重命名弹窗。
+/// 特殊音效、立绘图层、背景图 / 道具图、角色滤镜共用的「英文 / 中文」重命名弹窗。
 ///
 /// 参数顺序必须和 <see cref="AudioAssetService.SplitRemarkParts"/> /
 /// <see cref="AudioAssetService.ComposeRemark"/> 保持一致：中文在前、英文在后。
@@ -22,7 +22,8 @@ internal static class TwoPartRemarkDialog
         string currentRemark,
         Func<string, string> buildPreview,
         string englishPlaceholder = "例如：GetMoney",
-        string chinesePlaceholder = "例如：收银")
+        string chinesePlaceholder = "例如：收银",
+        string previewLabel = "文件名")
     {
         var (initialChinese, initialEnglish) = AudioAssetService.SplitRemarkParts(currentRemark);
 
@@ -56,11 +57,11 @@ internal static class TwoPartRemarkDialog
 
             try
             {
-                preview.Text = $"文件名：{buildPreview(remark)}";
+                preview.Text = $"{previewLabel}：{buildPreview(remark)}";
             }
             catch
             {
-                preview.Text = "文件名：—";
+                preview.Text = $"{previewLabel}：—";
             }
         }
 

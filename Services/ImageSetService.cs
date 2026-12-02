@@ -30,6 +30,14 @@ internal sealed class ImageSetService
         return match.Success ? int.Parse(match.Groups["index"].Value) : null;
     }
 
+    /// <summary>文件名里的代号段：第一个下划线之前（BG04 / Item00）。重命名预览用。</summary>
+    public static string GetBaseCode(string imagePath)
+    {
+        var name = Path.GetFileNameWithoutExtension(imagePath);
+        var underscore = name.IndexOf('_');
+        return underscore > 0 ? name[..underscore] : name;
+    }
+
     public async Task<int> ImportFilesAsync(
         string folderPath,
         IEnumerable<string> sourcePaths,

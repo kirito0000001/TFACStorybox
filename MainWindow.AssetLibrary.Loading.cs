@@ -417,13 +417,16 @@ namespace GalExcleTools
                 return;
             }
 
-            var remark = await ShowCharacterFilterRemarkDialogAsync("新建滤镜", string.Empty);
+            var filters = _characterFilterService.Read(_currentAssetLibrary);
+            var remark = await ShowCharacterFilterRemarkDialogAsync(
+                "新建滤镜",
+                string.Empty,
+                filters.Count);
             if (remark is null)
             {
                 return;
             }
 
-            var filters = _characterFilterService.Read(_currentAssetLibrary);
             filters.Add(new CharacterFilterEntry(Guid.NewGuid().ToString("N"), remark));
             _characterFilterService.Write(_currentAssetLibrary, CharacterFilterService.Normalize(filters));
             TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
@@ -444,14 +447,19 @@ namespace GalExcleTools
                 return;
             }
 
-            var remark = await ShowCharacterFilterRemarkDialogAsync("修改滤镜备注", filter.Remark);
+            var filtersBefore = _characterFilterService.Read(_currentAssetLibrary);
+            var filterIndex = filtersBefore.FindIndex(entry => entry.Id == filter.Id);
+            var remark = await ShowCharacterFilterRemarkDialogAsync(
+                "重命名滤镜",
+                filter.Remark,
+                Math.Max(0, filterIndex));
             if (remark is null)
             {
                 return;
             }
 
             var oldRemark = filter.Remark;
-            var filters = _characterFilterService.Read(_currentAssetLibrary)
+            var filters = filtersBefore
                 .Select(entry => entry.Id == filter.Id ? entry with { Remark = remark } : entry)
                 .ToList();
             _characterFilterService.Write(_currentAssetLibrary, CharacterFilterService.Normalize(filters));
@@ -503,20 +511,20 @@ namespace GalExcleTools
             AppendLog(LogKind.User, $"已删除角色滤镜：{filter.Remark}");
         }
 
-        private async Task<string?> ShowCharacterFilterRemarkDialogAsync(string title, string currentRemark)
+        private async Task<string?> ShowCharacterFilterRemarkDialogAsync(
+            string title,
+            string currentRemark,
+            int previewIndex)
         {
-            var input = await _dialogService.PromptTextAsync(new TextInputDialogRequest(
+            var input = await TwoPartRemarkDialog.ShowAsync(
+                RootGrid.XamlRoot,
                 title,
-                "备注",
                 currentRemark,
-                "例如：冷色调（下雨）"));
-            if (input is null)
-            {
-                return null;
-            }
-
-            var remark = SanitizeRemark(input);
-            return string.IsNullOrWhiteSpace(remark) ? null : remark;
+                remark => $"VFX{previewIndex:00}_{remark}",
+                "例如：RainCold",
+                "例如：冷色调（下雨）",
+                "滤镜名");
+            return string.IsNullOrWhiteSpace(input) ? null : input;
         }
 
         // CreateAddCharacterCard 与 CreateCharacterCard 已删：旧立绘网格的卡片工厂

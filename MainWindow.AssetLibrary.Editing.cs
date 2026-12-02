@@ -76,20 +76,34 @@ namespace GalExcleTools
             }
         }
 
-        private async Task<string?> SetBackgroundImageRemarkAsync(string imagePath)
+        private async Task<string?> RenameImageSetAssetAsync(string imagePath)
         {
             if (_currentAssetLibrary is null || !File.Exists(imagePath))
             {
                 return null;
             }
 
+            var isBackground = string.Equals(
+                GetImageSetFolderOf(imagePath),
+                GetBackgroundFolderPath(_currentAssetLibrary),
+                StringComparison.OrdinalIgnoreCase);
+            var displayName = isBackground ? "背景图" : "道具图片";
             var parsed = ImageSetService.ParseFileName(imagePath);
-            var remarkInput = await _dialogService.PromptTextAsync(new TextInputDialogRequest(
-                "设置背景图备注",
-                "备注",
+            var baseCode = ImageSetService.GetBaseCode(imagePath);
+            var (englishPlaceholder, chinesePlaceholder) = isBackground
+                ? ("例如：BathhouseNight", "例如：澡堂夜晚")
+                : ("例如：KeyItem", "例如：钥匙");
+
+            // 和特殊音效共用同一个双字段弹窗：英文在前、中文在后，
+            // 文件名预览跟着基名走，避免手写第二套命名规则。
+            var remarkInput = await TwoPartRemarkDialog.ShowAsync(
+                RootGrid.XamlRoot,
+                $"重命名{displayName}",
                 parsed.Remark,
-                "例如：我是备注"));
-            if (remarkInput is null)
+                remark => $"{baseCode}_{remark}.png",
+                englishPlaceholder,
+                chinesePlaceholder);
+            if (string.IsNullOrWhiteSpace(remarkInput))
             {
                 return null;
             }
@@ -106,7 +120,7 @@ namespace GalExcleTools
                 _isNormalizingBackgroundImages = false;
             }
 
-            // 改备注换掉的是文件名里的标签：号与位置都没变（剧情索引不用动），
+            // 重命名换掉的是文件名里的标签：号与位置都没变（剧情索引不用动），
             // 但**身份指纹记的就是文件名**，必须跟着改 —— 否则下次打开章节会报一片
             // 「记录里那张素材已不在列表里」（用户 2026-10-17 遇到的就是这个）。
             if (_currentAssetLibrary is not null && updatedPath is not null)
@@ -126,7 +140,7 @@ namespace GalExcleTools
                     identityResult);
                 if (identityResult.ChangedChapterCount > 0)
                 {
-                    AppendLog(LogKind.Info, $"背景图改备注：已更新 {identityResult.ChangedChapterCount} 个章节里的素材引用指纹。");
+                    AppendLog(LogKind.Info, $"{displayName}重命名：已更新 {identityResult.ChangedChapterCount} 个章节里的素材引用指纹。");
                 }
             }
 
@@ -138,9 +152,9 @@ namespace GalExcleTools
             RequestDelayedRefresh();
             ShowFloatingTip(
                 InfoBarSeverity.Success,
-                "背景图备注已保存",
+                $"{displayName}已重命名",
                 Path.GetFileName(updatedPath ?? imagePath),
-                logMessage: $"已设置背景图备注：{Path.GetFileName(imagePath)}");
+                logMessage: $"已重命名{displayName}：{Path.GetFileName(imagePath)} → {Path.GetFileName(updatedPath ?? imagePath)}");
             return updatedPath;
         }
 

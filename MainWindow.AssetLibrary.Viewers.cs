@@ -54,6 +54,13 @@ namespace GalExcleTools
             // 标签条、替换、查找引用、前后翻图（都依赖素材分类与编号），
             // 留下的只有信息面板（尺寸/格式/大小/时间）+ 改名 + 删除。
             var isSourceFile = _browsingSourceFiles;
+            // 项目图标在素材页里是只读展示（更换入口在项目详情的「操作」里），
+            // 不能复用背景图的改名/替换/删除 —— 那会按图集编号规则改坏图标文件名。
+            var isProjectIcon = _currentAssetLibrary is not null &&
+                string.Equals(
+                    GetImageSetFolderOf(imagePath),
+                    GetProjectIconFolderPath(_currentAssetLibrary.Path),
+                    StringComparison.OrdinalIgnoreCase);
 
             _viewingBackgroundImagePath = imagePath;
             _viewingCharacterLayer = null;
@@ -68,20 +75,24 @@ namespace GalExcleTools
                 BackgroundImageViewerNormalizeButton.Visibility = Visibility.Collapsed;
             }
 
-            // ---- 素材页专属的操作在源文件区收起 ----
-            BackgroundImageViewerTagStrip.Visibility = isSourceFile ? Visibility.Collapsed : Visibility.Visible;
-            BackgroundImageViewerReplaceButton.Visibility = isSourceFile ? Visibility.Collapsed : Visibility.Visible;
-            BackgroundImageViewerFindReferencesButton.Visibility = isSourceFile ? Visibility.Collapsed : Visibility.Visible;
+            // ---- 素材页专属的操作在源文件区 / 项目图标上收起 ----
+            var showMaterialActions = !isSourceFile && !isProjectIcon;
+            BackgroundImageViewerTagStrip.Visibility = showMaterialActions ? Visibility.Visible : Visibility.Collapsed;
+            BackgroundImageViewerReplaceButton.Visibility = showMaterialActions ? Visibility.Visible : Visibility.Collapsed;
+            BackgroundImageViewerFindReferencesButton.Visibility = showMaterialActions ? Visibility.Visible : Visibility.Collapsed;
             // 前后翻图是按素材分类/编号算的，源文件区没有那套编号，收掉免得点出乱子。
             BackgroundImageViewerPreviousButton.Visibility = isSourceFile ? Visibility.Collapsed : Visibility.Visible;
             BackgroundImageViewerNextButton.Visibility = isSourceFile ? Visibility.Collapsed : Visibility.Visible;
             BackgroundImageViewerPositionText.Visibility = isSourceFile ? Visibility.Collapsed : Visibility.Visible;
+            // 项目图标只读：改名/替换/删除都收掉。
+            BackgroundImageViewerRenameButton.Visibility = isProjectIcon ? Visibility.Collapsed : Visibility.Visible;
+            BackgroundImageViewerDeleteButton.Visibility = isProjectIcon ? Visibility.Collapsed : Visibility.Visible;
 
             BackgroundImageViewerTabTitleText.Text = Path.GetFileNameWithoutExtension(imagePath);
-            BackgroundImageViewerTagCard.Visibility = Visibility.Visible;
+            BackgroundImageViewerTagCard.Visibility = showMaterialActions ? Visibility.Visible : Visibility.Collapsed;
             BackgroundImageViewerPreviewCard.Visibility = Visibility.Collapsed;
             BackgroundImageViewerReferencesCard.Visibility = Visibility.Collapsed;
-            if (!isSourceFile)
+            if (showMaterialActions)
             {
                 RefreshAssetTagStrip(BackgroundImageViewerTagStrip, imagePath);
             }
@@ -1180,7 +1191,7 @@ namespace GalExcleTools
                 return;
             }
 
-            var updatedPath = await SetBackgroundImageRemarkAsync(_viewingBackgroundImagePath);
+            var updatedPath = await RenameImageSetAssetAsync(_viewingBackgroundImagePath);
             if (string.IsNullOrWhiteSpace(updatedPath) || !File.Exists(updatedPath))
             {
                 return;

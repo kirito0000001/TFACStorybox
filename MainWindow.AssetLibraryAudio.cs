@@ -290,7 +290,7 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 设置备注：走抽出来的文本输入弹窗（_dialogService.PromptTextAsync），
+        /// 重命名：走和特殊音效同一套「英文 / 中文」双字段弹窗，
         /// 改完会重命名文件 —— 所以和语音那边一样，重开一次详情但不再压栈。
         /// </summary>
         private async void BgmDetailRemarkButton_Click(object sender, RoutedEventArgs e)
