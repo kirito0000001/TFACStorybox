@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace GalExcleTools.Services;
 
@@ -28,6 +29,10 @@ internal sealed record AssetVariantGroup(
 /// 备注里用 <c>-</c> 分隔「组名 / 差分名」——
 /// <c>街道-白天</c>、<c>街道-晚上</c> 自动并成「街道」组；
 /// 把 <c>街道-晚上</c> 改成 <c>街边</c> 后，它自然退出「街道」组。
+///
+/// 组名本身也可以当**默认张**：<c>教室</c> + <c>教室-黄昏</c> 并成「教室」组，
+/// 无后缀的那张放封面（第一张通常就是默认状态，不需要额外说明）。
+/// 但只有同组里存在带后缀的差分时才折叠；普通单张仍然是一张卡。
 ///
 /// ⚠️ **不要**改成图像相似度或“白天/晚上”词典：那样改名不能控制分组，
 /// 误判也没法解释。分组只看名字，规则一眼能看懂。
@@ -72,27 +77,56 @@ internal static class AssetVariantGroupingService
         IReadOnlyList<string> orderedPaths,
         Func<string, string> remarkSelector)
     {
-        var atoms = new List<GroupAtom>();
-        var atomsByKey = new Dictionary<string, GroupAtom>(StringComparer.OrdinalIgnoreCase);
-
+        // 先拆一遍名字：单独的无后缀项是“默认张”候选，带后缀的是差分。
+        var parsed = new List<(string Path, string? Key, bool IsBase)>();
         foreach (var path in orderedPaths)
         {
             var remark = remarkSelector(path);
-            if (!TrySplitRemark(remark, out var groupKey, out _))
+            if (TrySplitRemark(remark, out var groupKey, out _))
             {
-                atoms.Add(new GroupAtom(null, path));
+                parsed.Add((path, groupKey, false));
                 continue;
             }
 
-            if (atomsByKey.TryGetValue(groupKey, out var existingAtom))
+            var baseKey = (remark ?? string.Empty).Trim();
+            parsed.Add((path, baseKey.Length == 0 ? null : baseKey, true));
+        }
+
+        // 只有真的出现过带后缀差分的组名才允许折叠。
+        // 这样普通无后缀素材（以及同名的重复单张）不会被误收进组里。
+        var variantKeys = parsed
+            .Where(item => !item.IsBase && item.Key is not null)
+            .Select(item => item.Key!)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var atoms = new List<GroupAtom>();
+        var atomsByKey = new Dictionary<string, GroupAtom>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in parsed)
+        {
+            if (item.Key is not null && variantKeys.Contains(item.Key))
             {
-                existingAtom.Paths.Add(path);
+                if (!atomsByKey.TryGetValue(item.Key, out var atom))
+                {
+                    atom = new GroupAtom(item.Key);
+                    atomsByKey[item.Key] = atom;
+                    atoms.Add(atom);
+                }
+
+                // 无后缀的默认张放在组内最前面，作为封面；后出现的默认张也插到前面。
+                if (item.IsBase)
+                {
+                    atom.Paths.Insert(0, item.Path);
+                }
+                else
+                {
+                    atom.Paths.Add(item.Path);
+                }
+
                 continue;
             }
 
-            var atom = new GroupAtom(groupKey, path);
-            atomsByKey[groupKey] = atom;
-            atoms.Add(atom);
+            // 没有差分的单张 / 同名重复单张 / 空备注：逐张保留。
+            atoms.Add(new GroupAtom(null, item.Path));
         }
 
         var groups = new List<AssetVariantGroup>(atoms.Count);
@@ -109,14 +143,17 @@ internal static class AssetVariantGroupingService
 
     private sealed class GroupAtom
     {
-        public GroupAtom(string? key, string path)
+        public GroupAtom(string? key, string? path = null)
         {
             Key = key;
-            Paths = [path];
+            if (path is not null)
+            {
+                Paths.Add(path);
+            }
         }
 
         public string? Key { get; }
 
-        public List<string> Paths { get; }
+        public List<string> Paths { get; } = [];
     }
 }
