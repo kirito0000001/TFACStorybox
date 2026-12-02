@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using GalExcleTools.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using static GalExcleTools.Services.FileSystemUtility;
 using static GalExcleTools.Services.WorkspacePathUtility;
 
 namespace GalExcleTools;
@@ -58,6 +59,50 @@ public sealed partial class MainWindow
         for (var index = from; index <= to; index++)
         {
             StoryAssetIdentityService.Recapture(_storyRows[index], paths);
+        }
+    }
+
+    /// <summary>
+    /// 素材改名已经把磁盘上的身份指纹改了；如果当前正开着受影响章节，
+    /// 只改内存里的指纹，**不重载正文、不清撤回栈**。
+    ///
+    /// 不这样做的话：改名时编辑器里的 _storyRows 还是旧文件名，之后任何一次保存
+    /// 都会把旧指纹又写回磁盘（索引号本身不受影响，坏的是下次打开时的校验）。
+    /// </summary>
+    private void SyncOpenStoryAssetIdentitiesAfterRename(
+        string columnName,
+        string oldFileName,
+        string newFileName,
+        StoryAssetIdentityRenameResult renameResult)
+    {
+        if (_currentStoryChapter is null ||
+            _storyRows.Count == 0 ||
+            !renameResult.ChangedChapterPaths.Any(path => PathsEqual(path, _currentStoryChapter.Path)))
+        {
+            return;
+        }
+
+        var updated = 0;
+        foreach (var row in _storyRows)
+        {
+            if (!row.AssetIdentities.TryGetValue(columnName, out var recorded) ||
+                !string.Equals(recorded, oldFileName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            row.AssetIdentities[columnName] = newFileName;
+            updated++;
+        }
+
+        if (updated > 0)
+        {
+            // 改名动作本身已经改过磁盘；这里再入队一次，是为了把改名之前可能已经
+            // 排队的旧文档保存顶掉，避免 900ms 后把旧指纹又写回磁盘。
+            QueueCurrentStoryDocumentSave();
+            AppendLog(
+                LogKind.Info,
+                $"素材改名：当前打开章节的引用指纹已同步 {updated} 句（{columnName}）。");
         }
     }
 

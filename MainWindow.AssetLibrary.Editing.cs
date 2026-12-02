@@ -112,14 +112,21 @@ namespace GalExcleTools
             if (_currentAssetLibrary is not null && updatedPath is not null)
             {
                 MigrateAssetTagPath(imagePath, updatedPath);
-                var identityCount = _storyAssetIndexSyncService.RenameAssetIdentity(
+                var oldIdentityName = Path.GetFileNameWithoutExtension(imagePath);
+                var newIdentityName = Path.GetFileNameWithoutExtension(updatedPath);
+                var identityResult = _storyAssetIndexSyncService.RenameAssetIdentity(
                     _currentAssetLibrary,
                     "BGindex",
-                    Path.GetFileNameWithoutExtension(imagePath),
-                    Path.GetFileNameWithoutExtension(updatedPath));
-                if (identityCount > 0)
+                    oldIdentityName,
+                    newIdentityName);
+                SyncOpenStoryAssetIdentitiesAfterRename(
+                    "BGindex",
+                    oldIdentityName,
+                    newIdentityName,
+                    identityResult);
+                if (identityResult.ChangedChapterCount > 0)
                 {
-                    AppendLog(LogKind.Info, $"背景图改备注：已更新 {identityCount} 个章节里的素材引用指纹。");
+                    AppendLog(LogKind.Info, $"背景图改备注：已更新 {identityResult.ChangedChapterCount} 个章节里的素材引用指纹。");
                 }
             }
 
@@ -860,14 +867,21 @@ namespace GalExcleTools
             };
             if (_currentAssetLibrary is not null && renamedPath is not null && audioIdentityColumn is not null)
             {
-                var identityCount = _storyAssetIndexSyncService.RenameAssetIdentity(
+                var oldIdentityName = Path.GetFileNameWithoutExtension(musicPath);
+                var newIdentityName = Path.GetFileNameWithoutExtension(renamedPath);
+                var identityResult = _storyAssetIndexSyncService.RenameAssetIdentity(
                     _currentAssetLibrary,
                     audioIdentityColumn,
-                    Path.GetFileNameWithoutExtension(musicPath),
-                    Path.GetFileNameWithoutExtension(renamedPath));
-                if (identityCount > 0)
+                    oldIdentityName,
+                    newIdentityName);
+                SyncOpenStoryAssetIdentitiesAfterRename(
+                    audioIdentityColumn,
+                    oldIdentityName,
+                    newIdentityName,
+                    identityResult);
+                if (identityResult.ChangedChapterCount > 0)
                 {
-                    AppendLog(LogKind.Info, $"{AudioAssetService.GetDisplayName(kind)}重命名：已更新 {identityCount} 个章节里的素材引用指纹。");
+                    AppendLog(LogKind.Info, $"{AudioAssetService.GetDisplayName(kind)}重命名：已更新 {identityResult.ChangedChapterCount} 个章节里的素材引用指纹。");
                 }
             }
 

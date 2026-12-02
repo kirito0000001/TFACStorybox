@@ -46,6 +46,16 @@ internal sealed record AssetIndexWarning(
     string ColumnName,
     string Message);
 
+/// <summary>
+/// 素材改名后身份指纹的落盘结果：哪些章节的文件真的被改过。
+/// 当前打开的章节不在这个列表里时，不需要动内存。
+/// </summary>
+internal sealed record StoryAssetIdentityRenameResult(
+    IReadOnlyList<string> ChangedChapterPaths)
+{
+    public int ChangedChapterCount => ChangedChapterPaths.Count;
+}
+
 internal sealed record RelatedStoryCsvFile(
     ProjectInfo Project,
     ChapterInfo Chapter,

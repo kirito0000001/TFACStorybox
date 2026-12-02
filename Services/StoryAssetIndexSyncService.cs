@@ -608,7 +608,7 @@ internal sealed class StoryAssetIndexSyncService
     /// 但**身份指纹记的是文件名**，必须跟着改 —— 否则下次打开章节会报一片
     /// 「记录里那张素材已不在列表里」（用户 2026-10-17 在工具箱里改备注后遇到的就是这个）。
     /// </summary>
-    public int RenameAssetIdentity(
+    public StoryAssetIdentityRenameResult RenameAssetIdentity(
         AssetLibraryInfo assetLibrary,
         string columnName,
         string oldFileName,
@@ -618,7 +618,7 @@ internal sealed class StoryAssetIndexSyncService
             string.IsNullOrWhiteSpace(newFileName) ||
             string.Equals(oldFileName, newFileName, StringComparison.OrdinalIgnoreCase))
         {
-            return 0;
+            return new StoryAssetIdentityRenameResult([]);
         }
 
         return UpdateStoryRowsForAssetLibrary(assetLibrary, row =>
@@ -634,9 +634,11 @@ internal sealed class StoryAssetIndexSyncService
         });
     }
 
-    private int UpdateStoryRowsForAssetLibrary(AssetLibraryInfo assetLibrary, Func<StoryRow, bool> updateRow)
+    private StoryAssetIdentityRenameResult UpdateStoryRowsForAssetLibrary(
+        AssetLibraryInfo assetLibrary,
+        Func<StoryRow, bool> updateRow)
     {
-        var changedFileCount = 0;
+        var changedChapterPaths = new List<string>();
         foreach (var project in _getProjects())
         {
             var projectAssetLibrary = _resolveProjectAssetLibrary(project);
@@ -671,11 +673,11 @@ internal sealed class StoryAssetIndexSyncService
                 }
 
                 _storyDocumentRepository.Save(chapter, document);
-                changedFileCount++;
+                changedChapterPaths.Add(chapter.Path);
             }
         }
 
-        return changedFileCount;
+        return new StoryAssetIdentityRenameResult(changedChapterPaths);
     }
 
     private static bool TryRecordStoryLayerRemap(
