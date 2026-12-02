@@ -204,6 +204,11 @@ public sealed partial class MainWindow
         }
 
         AssetLibraryPathBar.SetPath(EmbeddedSourceBrowser.Breadcrumb);
+        // 路径栏显示的是面包屑，但“在资源管理器打开”用的是 _currentAssetLibraryPath。
+        // 这里只更新面包屑会留下上一页的旧路径（例如从章节目录进来时仍是 Chapters），
+        // 点文件夹图标就会打开错的目录。
+        AssetLibraryPathBar.SetOpenFolderToolTip("在资源管理器中打开文件夹");
+        _currentAssetLibraryPath = EmbeddedSourceBrowser.CurrentPath;
         AssetLibraryPathBar.SetRootEnabled(EmbeddedSourceBrowser.CanGoRoot);
         AssetLibraryPathBar.SetBackEnabled(EmbeddedSourceBrowser.CanGoUp);
     }
