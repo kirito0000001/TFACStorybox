@@ -374,23 +374,40 @@ internal static class PaintingAppLauncher
     /// <summary>.psd 当前的默认打开命令指向哪个 exe。</summary>
     private static string? DetectDefaultPsdHandler()
     {
+        var progId = ReadDefaultString(
+                Registry.CurrentUser,
+                @"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.psd\UserChoice",
+                "ProgId")
+            // 没有 UserChoice（协会是安装程序写的那种）就看 .psd 类本身登记的 ProgId。
+            ?? ReadDefaultString(Registry.CurrentUser, @"Software\Classes\.psd", string.Empty)
+            ?? ReadDefaultString(Registry.LocalMachine, @"SOFTWARE\Classes\.psd", string.Empty);
+
+        if (string.IsNullOrWhiteSpace(progId))
+        {
+            return null;
+        }
+
+        var command = ReadDefaultString(
+                Registry.CurrentUser,
+                $@"Software\Classes\{progId}\shell\open\command",
+                string.Empty)
+            ?? ReadDefaultString(
+                Registry.LocalMachine,
+                $@"SOFTWARE\Classes\{progId}\shell\open\command",
+                string.Empty);
+
+        return ExtractExecutablePath(command);
+    }
+
+    /// <summary>读某个注册表键的默认值（或指定值）；读不到 / 没权限都返回 null。</summary>
+    private static string? ReadDefaultString(RegistryKey root, string subKey, string valueName)
+    {
         try
         {
-            using var userChoice = Registry.CurrentUser.OpenSubKey(
-                @"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.psd\UserChoice");
-            if (userChoice?.GetValue("ProgId") as string is not { } progId)
-            {
-                return null;
-            }
-
-            // ProgId 可能在 HKCU，也可能在 HKLM（系统装的软件通常写 HKLM）。
-            using var command =
-                Registry.CurrentUser.OpenSubKey($@"Software\Classes\{progId}\shell\open\command")
-                ?? Registry.LocalMachine.OpenSubKey($@"SOFTWARE\Classes\{progId}\shell\open\command");
-
-            return ExtractExecutablePath(command?.GetValue(string.Empty) as string);
+            using var key = root.OpenSubKey(subKey);
+            return key?.GetValue(valueName) as string;
         }
-        catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException)
+        catch (Exception error) when (error is System.Security.SecurityException or UnauthorizedAccessException or IOException)
         {
             return null;
         }
