@@ -921,6 +921,17 @@ public sealed partial class SourceBrowserView : UserControl
 
     private async Task NewFolderAsync()
     {
+        // 深度上限：到这儿就不给建（不是禁用，是根本不给）。
+        if (CurrentDepth >= MaxDepth)
+        {
+            TipToast.Show(
+                TipToastSeverity.Warning,
+                "目录太深了",
+                $"最多 {MaxDepth} 层（含「源文件」这一层）。再深的目录找东西反而更慢。",
+                owner: this);
+            return;
+        }
+
         var name = await PromptAsync("新建文件夹", "名字不能带路径分隔符。", string.Empty);
         if (name is null)
         {
@@ -937,15 +948,18 @@ public sealed partial class SourceBrowserView : UserControl
             var target = Path.Combine(CurrentPath, name);
             if (Directory.Exists(target) || File.Exists(target))
             {
+                TipToast.Show(TipToastSeverity.Warning, "同名文件夹已存在", name, owner: this);
                 return;
             }
 
             Directory.CreateDirectory(target);
             Fill();
+            TipToast.Show(TipToastSeverity.Success, "文件夹已创建", name, owner: this);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            // 建不出来就是建不出来（没权限/名字非法），不弹框打断浏览。
+            // 建不出来就是建不出来（没权限/名字非法），不打断浏览。
+            TipToast.Show(TipToastSeverity.Error, "新建文件夹失败", error.Message, owner: this);
         }
     }
 
@@ -968,24 +982,39 @@ public sealed partial class SourceBrowserView : UserControl
             var target = Path.Combine(parent, input);
             if (Directory.Exists(target) || File.Exists(target))
             {
+                TipToast.Show(TipToastSeverity.Warning, "同名文件夹已存在", input, owner: this);
                 return;
             }
 
             Directory.Move(directoryPath, target);
             Fill();
+            TipToast.Show(TipToastSeverity.Success, "已重命名", input, owner: this);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             // 同上：改名失败不打断浏览。
+            TipToast.Show(TipToastSeverity.Error, "重命名失败", error.Message, owner: this);
         }
     }
 
     private async Task DeleteFolderAsync(string name, string directoryPath)
     {
+        // 确认框里写明**有多少项**，不然「删除文件夹」听着像只删空目录。
+        var itemCount = 0;
+        try
+        {
+            itemCount = Directory.EnumerateFileSystemEntries(directoryPath, "*", SearchOption.AllDirectories).Count();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // 数不出来就按 0 报，确认框里少一个数字不影响判断。
+        }
+
         var confirmed = await ToolboxDialog.ConfirmAsync(
             XamlRoot,
             "删除文件夹",
-            $"确定删除「{name}」吗？\n\n会连同里面的东西一起移到回收站，需要的话还能捞回来。",
+            $"确定删除「{name}」吗？\n\n"
+            + $"这里面有 {itemCount} 个文件/子目录，会**一起移到回收站**。",
             "删除",
             "取消");
         if (!confirmed)
@@ -997,10 +1026,12 @@ public sealed partial class SourceBrowserView : UserControl
         {
             RecycleBinUtility.DeleteDirectory(directoryPath);
             Fill();
+            TipToast.Show(TipToastSeverity.Success, "文件夹已删除", name, owner: this);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             // 被占用/没权限：什么都不删（回收站失败绝不回退成直接删）。
+            TipToast.Show(TipToastSeverity.Error, "删除失败", error.Message, owner: this);
         }
     }
 
@@ -1747,16 +1778,30 @@ public sealed partial class SourceBrowserView : UserControl
             return;
         }
 
+        // 确认框里列出前几项 —— 只报个数字的话，用户不知道自己要删的是什么。
+        var preview = string.Join(
+            "\n",
+            targets.Take(5).Select(path => "· " + Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar))));
+        if (targets.Count > 5)
+        {
+            preview += $"\n……还有 {targets.Count - 5} 项";
+        }
+
         var confirmed = await ToolboxDialog.ConfirmAsync(
             XamlRoot,
-            "删除选中项",
-            $"确定删除这 {targets.Count} 项吗？\n\n会移到回收站，需要的话还能捞回来。",
+            $"删除选中的 {targets.Count} 项",
+            $"确定删除这些吗？\n\n{preview}\n\n会移到回收站，需要的话还能捞回来。",
             "删除",
             "取消");
         if (!confirmed)
         {
             return;
         }
+
+        ToolboxLog.Info($"[删除] 批量删除：{targets.Count} 项");
+
+        var deleted = 0;
+        var failures = new List<string>();
 
         foreach (var path in targets)
         {
@@ -1770,15 +1815,36 @@ public sealed partial class SourceBrowserView : UserControl
                 {
                     RecycleBinUtility.DeleteFile(path);
                 }
+                else
+                {
+                    continue;
+                }
+
+                deleted++;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                // 被占用/没权限：跳过这一项，其余照删。
+                failures.Add($"{Path.GetFileName(path)}（{error.Message}）");
             }
         }
 
         _selection.Clear();
         Fill();
+
+        if (deleted > 0)
+        {
+            TipToast.Show(TipToastSeverity.Success, "已删除", $"{deleted} 项", owner: this);
+        }
+
+        if (failures.Count > 0)
+        {
+            ToolboxLog.Info($"[删除] {failures.Count} 项没删掉 —— {string.Join("；", failures)}");
+            TipToast.Show(
+                TipToastSeverity.Warning,
+                $"{failures.Count} 项没删掉",
+                string.Join("；", failures.Take(3)),
+                owner: this);
+        }
     }
 
     /// <summary>绝对路径 → 相对源文件根的路径（`/` 分隔）。</summary>
