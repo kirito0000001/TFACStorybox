@@ -432,6 +432,101 @@ namespace GalExcleTools
             };
         }
 
+        private async void CharacterRangeMappingRow_Click(object sender, RoutedEventArgs e)
+        {
+            if (_currentCharacter is null)
+            {
+                return;
+            }
+
+            var character = _currentCharacter;
+            var parts = new List<CharacterRangePartOption>();
+            var partFolder = new Dictionary<CharacterLayerKind, string>
+            {
+                [CharacterLayerKind.Face] = CharacterLayerAssetService.GetCharacterFolderPath(character, CharacterLayerKind.Face),
+                [CharacterLayerKind.Adorn] = CharacterLayerAssetService.GetCharacterFolderPath(character, CharacterLayerKind.Adorn)
+            };
+            foreach (var kind in new[] { CharacterLayerKind.Face, CharacterLayerKind.Adorn })
+            {
+                foreach (var asset in _characterLayerAssetService.GetPartAssets(character, kind))
+                {
+                    var path = Path.Combine(partFolder[kind], asset.FileName);
+                    if (!File.Exists(path))
+                    {
+                        continue;
+                    }
+
+                    parts.Add(new CharacterRangePartOption(
+                        kind,
+                        path,
+                        CharacterLayerAssetService.GetDisplayFileName(path, kind)));
+                }
+            }
+
+            if (parts.Count == 0)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "没有可配置的部件",
+                    "当前角色还没有表情或装饰。");
+                return;
+            }
+
+            var clothFolder = CharacterLayerAssetService.GetCharacterFolderPath(character, CharacterLayerKind.Cloth);
+            var outfits = _characterLayerAssetService.GetClothAssets(character)
+                .Select(asset => new
+                {
+                    Asset = asset,
+                    Path = Path.Combine(clothFolder, asset.FileName)
+                })
+                .Where(item => File.Exists(item.Path))
+                .Select(item => new CharacterRangeOutfitOption(
+                    item.Asset.Id,
+                    item.Path,
+                    CharacterLayerAssetService.GetDisplayFileName(item.Path, CharacterLayerKind.Cloth)))
+                .ToList();
+            var content = new CharacterRangeMappingDialogContent(
+                parts,
+                outfits,
+                part => _characterLayerAssetService.GetPartRange(character, part.Path, part.Kind),
+                path => ThumbnailFactory.CreateThumbnail(path, 86, 108, showAddIcon: false),
+                PlaySelectionSound);
+            var result = await _dialogService.ShowContentAsync(new ContentDialogRequest(
+                "范围适配",
+                content.Content,
+                "保存",
+                "取消"));
+            if (result != DialogResultKind.Primary)
+            {
+                return;
+            }
+
+            foreach (var selection in content.ReadSelections())
+            {
+                _characterLayerAssetService.SetPartRange(
+                    character,
+                    selection.PartPath,
+                    selection.Kind,
+                    selection.AppliesToAllOutfits,
+                    selection.OutfitIds);
+            }
+
+            if (_currentAssetLibrary is not null)
+            {
+                TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
+            }
+
+            await UpdateCharacterLayerPreviewAsync();
+            ReloadCharacterDetailLayersPreservingScroll();
+            RefreshCharacterLayerBrowseIfActive(CharacterLayerKind.Face);
+            RefreshCharacterLayerBrowseIfActive(CharacterLayerKind.Adorn);
+            RequestDelayedRefresh();
+            ShowFloatingTip(
+                InfoBarSeverity.Success,
+                "范围适配已保存",
+                "表情和装饰的服装范围已更新。");
+        }
+
         private void CharacterClothButton_Click(object sender, RoutedEventArgs e) => OpenCharacterLayerBrowse(CharacterLayerKind.Cloth);
 
         private void CharacterFaceButton_Click(object sender, RoutedEventArgs e) => OpenCharacterLayerBrowse(CharacterLayerKind.Face);
@@ -874,21 +969,6 @@ namespace GalExcleTools
                 GridViewItemFactory.CreateMenuItem("设置预览", async (_, _) =>
                     await SetCharacterPortraitPreviewAsync(layerKind, imagePath))
             };
-
-            if (layerKind is CharacterLayerKind.Face or CharacterLayerKind.Adorn)
-            {
-                menuItems.Add(GridViewItemFactory.CreateMenuItem("可用范围", async (_, _) =>
-                {
-                    if (layerKind == CharacterLayerKind.Face)
-                    {
-                        await SetCharacterFaceAvailabilityAsync(imagePath);
-                    }
-                    else
-                    {
-                        await SetCharacterAdornAvailabilityAsync(imagePath);
-                    }
-                }));
-            }
 
             menuItems.Add(GridViewItemFactory.CreateMenuItem("移动素材", (_, _) =>
                 BeginMoveBackgroundImage(imagePath, getSourceCard())));

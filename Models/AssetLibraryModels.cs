@@ -259,6 +259,40 @@ internal sealed class CharacterLayerScopeEntry
     public List<string> CostumeHashes { get; set; } = [];
 }
 
+/// <summary>
+/// 角色资产清单：服装、表情、装饰的稳定身份，以及部件→服装的适配关联。
+/// 文件名只用于找文件，不参与身份和适配判断。
+/// </summary>
+internal sealed class CharacterAssetMap
+{
+    public List<CharacterAssetRecord> Assets { get; set; } = [];
+
+    public List<CharacterPartOutfitLink> PartOutfits { get; set; } = [];
+}
+
+internal sealed class CharacterAssetRecord
+{
+    public string Id { get; set; } = string.Empty;
+
+    public CharacterLayerKind Kind { get; set; }
+
+    public string FileName { get; set; } = string.Empty;
+
+    public int Order { get; set; }
+
+    /// <summary>仅表情/装饰使用：true 表示对全部服装（含以后新增的）生效。</summary>
+    public bool AppliesToAllOutfits { get; set; } = true;
+}
+
+internal sealed class CharacterPartOutfitLink
+{
+    public string PartId { get; set; } = string.Empty;
+
+    public string OutfitId { get; set; } = string.Empty;
+}
+
+internal sealed record CharacterPartRange(string PartId, bool AppliesToAllOutfits, IReadOnlyList<string> OutfitIds);
+
 internal sealed class CharacterMeta
 {
     public string? Name { get; set; }

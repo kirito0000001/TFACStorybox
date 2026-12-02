@@ -443,10 +443,9 @@ namespace GalExcleTools
         /// 各 60 多行，**逐行只差一个 layerKind 参数**（2026-11-30 复核确认）。
         /// 三份并存意味着修一次要改三遍，漏一处就是行为不一致。
         ///
-        /// 【有一处差异是**有意**的，不能抹平】
         /// 服装走 <see cref="CharacterLayerAssetService.RenameEntries"/>，
-        /// 表情 / 装饰走 <c>RenameEntriesAndScopeMeta</c> —— scope meta（适用范围）
-        /// 只对表情和装饰有意义。见下面的分支。
+        /// 表情/装饰走 <c>RenameEntriesAndScopeMeta</c>；范围数据只写 asset-map.json，
+        /// 文件名只保留编号和备注。
         ///
         /// 【滚动位置必须保住】改完备注要回到原来那一条，不能跳回顶部。
         /// </summary>
@@ -490,10 +489,15 @@ namespace GalExcleTools
             SetCharacterLayerNormalizing(layerKind, true);
             try
             {
+                if (_currentCharacter is not null)
+                {
+                    _characterLayerAssetService.EnsureAssetMap(_currentCharacter);
+                }
+
                 // 服装没有 scope meta；表情 / 装饰有。这是唯一实质差异。
                 if (layerKind == CharacterLayerKind.Cloth)
                 {
-                    _characterLayerAssetService.RenameEntries(updatedEntries, layerKind, _currentCharacter.Code);
+                    _characterLayerAssetService.RenameEntries(updatedEntries, layerKind, _currentCharacter!.Code);
                 }
                 else
                 {
@@ -524,6 +528,15 @@ namespace GalExcleTools
             if (updatedPath is not null)
             {
                 RenameCharacterLayerOriginal(layerKind, layerPath, updatedPath);
+                if (_currentCharacter is not null)
+                {
+                    _characterLayerAssetService.RenameAsset(
+                        _currentCharacter,
+                        layerKind,
+                        layerPath,
+                        updatedPath);
+                }
+
                 if (GetSelectedCharacterLayerPath(layerKind) is { } selectedLayer &&
                     PathsEqual(selectedLayer, layerPath))
                 {
@@ -559,82 +572,6 @@ namespace GalExcleTools
         private Task<bool> DeleteCharacterFaceAsync(string facePath)
         {
             return DeleteCharacterLayerAsync(CharacterLayerKind.Face, facePath);
-        }
-
-        private async Task SetCharacterFaceAvailabilityAsync(string facePath)
-        {
-            if (_currentCharacter is null || !File.Exists(facePath))
-            {
-                return;
-            }
-
-            var faceFolderPath = CharacterLayerAssetService.GetCharacterFolderPath(_currentCharacter, CharacterLayerKind.Face);
-            await SetCharacterLayerAvailabilityAsync(
-                facePath,
-                faceFolderPath,
-                CharacterLayerKind.Face,
-                "表情可用范围",
-                "表情");
-        }
-
-        private async Task SetCharacterLayerAvailabilityAsync(
-            string layerPath,
-            string layerFolderPath,
-            CharacterLayerKind layerKind,
-            string title,
-            string logLabel)
-        {
-            if (_currentCharacter is null || !File.Exists(layerPath))
-            {
-                return;
-            }
-
-            var clothFolderPath = CharacterLayerAssetService.GetCharacterFolderPath(_currentCharacter, CharacterLayerKind.Cloth);
-            var clothPaths = CharacterLayerAssetService.GetImagePaths(clothFolderPath);
-            if (clothPaths.Count == 0)
-            {
-                ShowFloatingTip(
-                    InfoBarSeverity.Warning,
-                    $"无法设置{logLabel}",
-                    "请先导入至少一套服装。",
-                    logMessage: $"还没有服装，暂时无法设置{logLabel}可用范围。");
-                return;
-            }
-
-            var meta = _characterLayerAssetService.ReadScopeMeta(layerFolderPath, layerKind);
-            var layerFileName = Path.GetFileName(layerPath);
-            var existingEntry = meta.Entries.TryGetValue(layerFileName, out var savedEntry)
-                ? savedEntry
-                : new CharacterLayerScopeEntry { UseAllCostumes = true };
-            var dialogContent = CharacterDialogContentFactory.CreateCharacterLayerAvailabilityContent(
-                clothPaths,
-                existingEntry,
-                ComputeFileHash,
-                clothPath => ThumbnailFactory.CreateThumbnail(clothPath, 120, 150, showAddIcon: false),
-                PlaySelectionSound);
-
-            var result = await _dialogService.ShowContentAsync(new ContentDialogRequest(
-                title,
-                dialogContent.Content,
-                "确定",
-                "取消"));
-            if (result != DialogResultKind.Primary)
-            {
-                return;
-            }
-
-            var checkedHashes = dialogContent.ReadCheckedHashes();
-            _characterLayerAssetService.SaveScopeEntry(layerFolderPath, layerKind, layerFileName, new CharacterLayerScopeEntry
-            {
-                UseAllCostumes = checkedHashes.Count == clothPaths.Count,
-                CostumeHashes = checkedHashes.Count == clothPaths.Count ? [] : checkedHashes
-            });
-            await UpdateCharacterLayerPreviewAsync();
-            ShowFloatingTip(
-                InfoBarSeverity.Success,
-                $"{logLabel}范围已保存",
-                layerFileName,
-                logMessage: $"已设置{logLabel}可用范围：{layerFileName}");
         }
 
         private Task<bool> DeleteCharacterAdornAsync(string adornPath)
@@ -677,30 +614,12 @@ namespace GalExcleTools
                     return false;
                 }
 
-                var oldCostumeHash = layerKind == CharacterLayerKind.Cloth
-                    ? ComputeFileHash(layerPath)
-                    : null;
                 var restoreHorizontalOffset = CharacterDetailScrollViewer.HorizontalOffset;
                 var restoreVerticalOffset = CharacterDetailScrollViewer.VerticalOffset;
                 File.Copy(sourcePath, layerPath, overwrite: true);
                 // 替换不是“处理”：新文件就是新的初版。旧的初始文件必须丢掉，
                 // 否则「还原初始文件」会把刚换进来的素材又覆盖回旧版。
                 DeleteCharacterLayerOriginal(layerKind, layerPath);
-                var newCostumeHash = layerKind == CharacterLayerKind.Cloth
-                    ? ComputeFileHash(layerPath)
-                    : null;
-
-                if (oldCostumeHash is not null && newCostumeHash is not null)
-                {
-                    var migrated = _characterLayerAssetService.MigrateCostumeHash(
-                        _currentCharacter,
-                        oldCostumeHash,
-                        newCostumeHash);
-                    if (migrated > 0)
-                    {
-                        AppendLog(LogKind.Info, $"服装替换后已迁移 {migrated} 条表情/装饰可用范围。");
-                    }
-                }
 
                 if (_currentAssetLibrary is not null)
                 {
@@ -795,22 +714,6 @@ namespace GalExcleTools
                 $"{displayName}小预览已设置",
                 Path.GetFileName(layerPath),
                 logMessage: $"已设置{displayName}小预览：{Path.GetFileName(layerPath)} <- {Path.GetFileName(sourcePath)}");
-        }
-
-        private async Task SetCharacterAdornAvailabilityAsync(string adornPath)
-        {
-            if (_currentCharacter is null || !File.Exists(adornPath))
-            {
-                return;
-            }
-
-            var adornFolderPath = CharacterLayerAssetService.GetCharacterFolderPath(_currentCharacter, CharacterLayerKind.Adorn);
-            await SetCharacterLayerAvailabilityAsync(
-                adornPath,
-                adornFolderPath,
-                CharacterLayerKind.Adorn,
-                "装饰可用范围",
-                "装饰");
         }
 
         // SetMusicRemarkAsync 已删：它只是转调 RenameAudioAsync(Music, …)。

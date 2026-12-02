@@ -1922,6 +1922,17 @@
                                     </StackPanel>
                                 </Border>
 
+                                <Border Style="{StaticResource PanelBorderStyle}">
+                                    <StackPanel Padding="12" Spacing="8">
+                                        <TextBlock Text="配置" Style="{StaticResource SectionTitleStyle}" />
+                                        <controls:SettingRowButton
+                                            x:Name="CharacterRangeMappingRow"
+                                            Label="范围适配"
+                                            Value="表情 / 装饰"
+                                            Click="CharacterRangeMappingRow_Click" />
+                                    </StackPanel>
+                                </Border>
+
                                 <Expander x:Name="CharacterClothExpander" Visibility="Collapsed" Header="服装 DN_Cloth">
                                     <StackPanel
                                         x:Name="CharacterClothDropZone"

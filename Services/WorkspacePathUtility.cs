@@ -156,6 +156,11 @@ internal static class WorkspacePathUtility
         return Path.Combine(adornFolderPath, "adorn-scope.meta.json");
     }
 
+    public static string GetCharacterAssetMapPath(CharacterInfo character)
+    {
+        return Path.Combine(character.Path, "asset-map.json");
+    }
+
     public static string GetCharacterPortraitPreviewFolderPath(CharacterInfo character)
     {
         return Path.Combine(character.Path, "Log_Preview");

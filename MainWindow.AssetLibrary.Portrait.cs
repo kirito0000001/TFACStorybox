@@ -264,6 +264,7 @@ public sealed partial class MainWindow
         var entries = orderedPaths
             .Select(path => CharacterLayerAssetService.ParseFileName(path, layerKind, string.Empty))
             .ToList();
+        _characterLayerAssetService.EnsureAssetMap(character);
         SetCharacterLayerNormalizing(layerKind, true);
         try
         {
@@ -281,7 +282,14 @@ public sealed partial class MainWindow
         for (var index = 0; index < Math.Min(orderedPaths.Count, finalOrderedPaths.Count); index++)
         {
             RenameCharacterLayerOriginal(layerKind, orderedPaths[index], finalOrderedPaths[index]);
+            _characterLayerAssetService.RenameAsset(
+                character,
+                layerKind,
+                orderedPaths[index],
+                finalOrderedPaths[index]);
         }
+
+        _characterLayerAssetService.SyncAssetOrder(character, layerKind);
 
         // 标签路径跟着重排走。
         //
@@ -384,7 +392,7 @@ public sealed partial class MainWindow
             return false;
         }
 
-        var oldCostumeHash = layerKind == CharacterLayerKind.Cloth ? ComputeFileHash(layerPath) : null;
+        _characterLayerAssetService.EnsureAssetMap(character);
         SetCharacterLayerNormalizing(layerKind, true);
         try
         {
@@ -394,11 +402,8 @@ public sealed partial class MainWindow
                 layerKind,
                 string.Empty);
 
-            // 文件删成功后再清旁挂数据：万一文件被占用，原图和范围/预览都还在。
-            if (layerKind is CharacterLayerKind.Face or CharacterLayerKind.Adorn)
-            {
-                _characterLayerAssetService.RemoveScopeEntry(folderPath, layerKind, Path.GetFileName(layerPath));
-            }
+            // 文件删成功后再清旁挂数据：万一文件被占用，原图和预览都还在。
+            _characterLayerAssetService.DeleteAsset(character, layerKind, layerPath);
 
             // 小预览先摘掉：否则重编号后旧 key 可能和新 key 撞上，预览会串到别的图层。
             _characterLayerAssetService.RemovePortraitPreview(character, Path.GetFileName(layerPath));
@@ -414,15 +419,6 @@ public sealed partial class MainWindow
             SetCharacterLayerNormalizing(layerKind, false);
         }
 
-        if (layerKind == CharacterLayerKind.Cloth && oldCostumeHash is not null)
-        {
-            var migrated = _characterLayerAssetService.MigrateCostumeHash(character, oldCostumeHash, newHash: null);
-            if (migrated > 0)
-            {
-                AppendLog(LogKind.Info, $"已清理 {migrated} 条引用这套服装的表情/装饰可用范围。");
-            }
-        }
-
         var finalOrderedPaths = CharacterLayerAssetService.GetLayerPaths(character, layerKind);
         for (var oldIndex = 0; oldIndex < beforeOrderedPaths.Count; oldIndex++)
         {
@@ -435,8 +431,15 @@ public sealed partial class MainWindow
             if (newIndex >= 0 && newIndex < finalOrderedPaths.Count)
             {
                 RenameCharacterLayerOriginal(layerKind, beforeOrderedPaths[oldIndex], finalOrderedPaths[newIndex]);
+                _characterLayerAssetService.RenameAsset(
+                    character,
+                    layerKind,
+                    beforeOrderedPaths[oldIndex],
+                    finalOrderedPaths[newIndex]);
             }
         }
+
+        _characterLayerAssetService.SyncAssetOrder(character, layerKind);
 
         var indexRemap = BuildPositionalAssetIndexRemap(beforeOrderedPaths, finalOrderedPaths);
         var oldLabels = BuildPositionalLabelMaps(beforeOrderedPaths, finalOrderedPaths).OldLabels;
@@ -585,8 +588,6 @@ public sealed partial class MainWindow
             return false;
         }
 
-        var currentCostumeHash = layerKind == CharacterLayerKind.Cloth ? ComputeFileHash(layerPath) : null;
-        var originalCostumeHash = layerKind == CharacterLayerKind.Cloth ? ComputeFileHash(originalPath) : null;
         try
         {
             File.Copy(originalPath, layerPath, overwrite: true);
@@ -595,13 +596,6 @@ public sealed partial class MainWindow
         {
             error = $"覆盖文件失败：{copyError.Message}";
             return false;
-        }
-
-        if (layerKind == CharacterLayerKind.Cloth &&
-            currentCostumeHash is not null &&
-            originalCostumeHash is not null)
-        {
-            _characterLayerAssetService.MigrateCostumeHash(character, currentCostumeHash, originalCostumeHash);
         }
 
         DeleteCharacterLayerOriginal(layerKind, layerPath);

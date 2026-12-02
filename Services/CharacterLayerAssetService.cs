@@ -10,6 +10,7 @@ namespace GalExcleTools.Services;
 internal sealed class CharacterLayerAssetService
 {
     private readonly JsonSerializerOptions _jsonOptions;
+    private readonly CharacterAssetMapService _assetMapService = new();
 
     public CharacterLayerAssetService()
         : this(new JsonSerializerOptions { WriteIndented = true })
@@ -96,11 +97,6 @@ internal sealed class CharacterLayerAssetService
         var renameMap = BuildRenameMap(entries, layerKind, characterCode);
 
         RenameEntries(entries, layerKind, characterCode);
-        if (UsesScopeMeta(layerKind))
-        {
-            RemapScopeMeta(folderPath, layerKind, renameMap);
-        }
-
         if (layerKind is CharacterLayerKind.Cloth or CharacterLayerKind.Face or CharacterLayerKind.Adorn)
         {
             RemapPortraitPreviewMeta(folderPath, layerKind, renameMap);
@@ -593,41 +589,13 @@ internal sealed class CharacterLayerAssetService
             return false;
         }
 
-        var clothIndex = GetIndex(clothPath, CharacterLayerKind.Cloth);
-        if (clothIndex is null)
-        {
-            return true;
-        }
-
         var layerKind = GetKindFromPath(layerPath);
-        if (layerKind is null || layerKind == CharacterLayerKind.Cloth)
+        if (layerKind is null or CharacterLayerKind.Cloth or CharacterLayerKind.Vfx)
         {
             return true;
         }
 
-        if (layerKind is CharacterLayerKind.Face or CharacterLayerKind.Adorn)
-        {
-            var layerFolderPath = GetCharacterFolderPath(character, layerKind.Value);
-            var meta = ReadScopeMeta(layerFolderPath, layerKind.Value);
-            if (meta.Entries.TryGetValue(Path.GetFileName(layerPath), out var metaEntry))
-            {
-                if (metaEntry.UseAllCostumes || string.IsNullOrWhiteSpace(clothPath) || !File.Exists(clothPath))
-                {
-                    return true;
-                }
-
-                var selectedCostumeHash = computeFileHash(clothPath);
-                return metaEntry.CostumeHashes.Contains(selectedCostumeHash, StringComparer.OrdinalIgnoreCase);
-            }
-        }
-
-        if (!UsesScope(layerKind.Value))
-        {
-            return true;
-        }
-
-        var entry = ParseFileName(layerPath, layerKind.Value, "ALL");
-        return IsScopeMatchingCostume(entry.Scope, clothIndex.Value);
+        return _assetMapService.IsCompatible(character, clothPath, layerPath, layerKind.Value);
     }
 
     public bool IsScopeMetaCompatibleWithCloth(
@@ -637,26 +605,58 @@ internal sealed class CharacterLayerAssetService
         CharacterLayerKind layerKind,
         Func<string, string> computeFileHash)
     {
-        if (clothPath is null)
-        {
-            return true;
-        }
-
-        var layerFolderPath = GetCharacterFolderPath(character, layerKind);
-        var meta = ReadScopeMeta(layerFolderPath, layerKind);
-        if (!meta.Entries.TryGetValue(Path.GetFileName(layerPath), out var entry) || entry.UseAllCostumes)
-        {
-            return true;
-        }
-
-        if (!File.Exists(clothPath))
-        {
-            return true;
-        }
-
-        var selectedCostumeHash = computeFileHash(clothPath);
-        return entry.CostumeHashes.Contains(selectedCostumeHash, StringComparer.OrdinalIgnoreCase);
+        return _assetMapService.IsCompatible(character, clothPath, layerPath, layerKind);
     }
+
+    // ---------------- 配置 / 范围适配 ----------------
+
+    public void EnsureAssetMap(CharacterInfo character) =>
+        _assetMapService.EnsureAssets(character);
+
+    public IReadOnlyList<CharacterAssetRecord> GetClothAssets(CharacterInfo character) =>
+        _assetMapService.GetAssets(character, CharacterLayerKind.Cloth);
+
+    public IReadOnlyList<CharacterAssetRecord> GetPartAssets(
+        CharacterInfo character,
+        CharacterLayerKind layerKind) =>
+        _assetMapService.GetAssets(character, layerKind);
+
+    public CharacterPartRange GetPartRange(
+        CharacterInfo character,
+        string partPath,
+        CharacterLayerKind layerKind) =>
+        _assetMapService.GetPartRange(character, partPath, layerKind);
+
+    public void SetPartRange(
+        CharacterInfo character,
+        string partPath,
+        CharacterLayerKind layerKind,
+        bool appliesToAllOutfits,
+        IEnumerable<string> outfitIds) =>
+        _assetMapService.SetPartRange(
+            character,
+            partPath,
+            layerKind,
+            appliesToAllOutfits,
+            outfitIds);
+
+    public void RenameAsset(
+        CharacterInfo character,
+        CharacterLayerKind layerKind,
+        string oldPath,
+        string newPath) =>
+        _assetMapService.RenameAsset(character, layerKind, oldPath, newPath);
+
+    public void DeleteAsset(
+        CharacterInfo character,
+        CharacterLayerKind layerKind,
+        string path) =>
+        _assetMapService.DeleteAsset(character, layerKind, path);
+
+    public void SyncAssetOrder(
+        CharacterInfo character,
+        CharacterLayerKind layerKind) =>
+        _assetMapService.SyncOrder(character, layerKind);
 
     public static List<string> GetImagePaths(string folderPath)
     {
@@ -827,24 +827,15 @@ internal sealed class CharacterLayerAssetService
         string? characterCode = null)
     {
         var safeRemark = TextUtility.SanitizeRemark(remark);
-        var normalizedScope = UsesScope(layerKind)
-            ? NormalizeScope(string.IsNullOrWhiteSpace(scope) ? "ALL" : scope)
-            : string.Empty;
         var safeCharacterName = string.IsNullOrWhiteSpace(characterCode) ? string.Empty : TextUtility.SanitizeRemark(characterCode);
         var normalizedIndexName = layerKind == CharacterLayerKind.Cloth && !string.IsNullOrWhiteSpace(safeCharacterName)
             ? $"{safeCharacterName}_{indexName}"
             : indexName;
 
-        if (!UsesScope(layerKind))
-        {
-            return string.IsNullOrWhiteSpace(safeRemark)
-                ? $"{normalizedIndexName}{extension}"
-                : $"{normalizedIndexName}_{safeRemark}{extension}";
-        }
-
+        // 文件名只留编号和备注；适配范围只写 asset-map.json。
         return string.IsNullOrWhiteSpace(safeRemark)
-            ? $"{normalizedIndexName}_{normalizedScope}{extension}"
-            : $"{normalizedIndexName}_{safeRemark}_{normalizedScope}{extension}";
+            ? $"{normalizedIndexName}{extension}"
+            : $"{normalizedIndexName}_{safeRemark}{extension}";
     }
 
     public static string GetTargetPath(
