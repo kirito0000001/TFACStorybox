@@ -172,6 +172,11 @@ public sealed partial class MainWindow
             isCategoryLanding ? Visibility.Visible : Visibility.Collapsed;
         AssetVariantSettingsSection.Visibility =
             isVariantGrid ? Visibility.Visible : Visibility.Collapsed;
+        // 批量还原只对可编辑的服装/表情/装饰图层网格显示，避免在背景图/项目图标等页面误操作。
+        AssetLayerRestoreSettingsSection.Visibility =
+            isPortraitLayerGrid && GetCurrentCharacterLayerBrowseKind() is not null
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         AssetLibraryNoContextSettingsText.Visibility =
             isCategoryLanding || isVariantGrid ? Visibility.Collapsed : Visibility.Visible;
     }

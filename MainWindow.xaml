@@ -1310,15 +1310,26 @@
                                     x:Name="AssetVariantSettingsSection"
                                     Spacing="8"
                                     Visibility="Collapsed">
-                                    <TextBlock Text="差分显示" FontWeight="SemiBold" />
                                     <ToggleSwitch
                                         x:Name="ExpandAllVariantsToggleSwitch"
                                         Header="展开所有差分"
                                         OffContent="折叠"
                                         OnContent="逐张"
                                         Toggled="ExpandAllVariantsToggleSwitch_Toggled" />
+                                </StackPanel>
+
+                                <StackPanel
+                                    x:Name="AssetLayerRestoreSettingsSection"
+                                    Spacing="8"
+                                    Visibility="Collapsed">
+                                    <TextBlock Text="初始文件" FontWeight="SemiBold" />
+                                    <Button
+                                        x:Name="RestoreAllCharacterLayersButton"
+                                        Content="还原当前列表到初版"
+                                        HorizontalAlignment="Stretch"
+                                        Click="RestoreAllCharacterLayersButton_Click" />
                                     <TextBlock
-                                        Text="关闭时按备注里的 - 分组折叠（如 街道-白天 / 街道-晚上，立绘如 JK-十指交叉）；打开后按文件逐张显示，恢复原来的右键和上一张/下一张。"
+                                        Text="只还原当前服装 / 表情 / 装饰列表里有初始文件的素材；其他图层不动。"
                                         Style="{StaticResource SubtleTextStyle}"
                                         TextWrapping="Wrap" />
                                 </StackPanel>

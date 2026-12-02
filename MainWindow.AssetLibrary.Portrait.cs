@@ -533,32 +533,16 @@ public sealed partial class MainWindow
             return false;
         }
 
-        var currentCostumeHash = layerKind == CharacterLayerKind.Cloth ? ComputeFileHash(layerPath) : null;
-        var originalCostumeHash = layerKind == CharacterLayerKind.Cloth ? ComputeFileHash(originalPath) : null;
-        try
-        {
-            File.Copy(originalPath, layerPath, overwrite: true);
-        }
-        catch (Exception error)
+        if (!RestoreCharacterLayerFromOriginal(layerKind, layerPath, character, out var restoreError))
         {
             ShowFloatingTip(
                 InfoBarSeverity.Error,
                 "还原失败",
-                "错误详情已复制到剪贴板，并写入 Log。",
-                error,
-                $"还原{GetCharacterLayerDisplayName(layerKind)}失败：{Path.GetFileName(layerPath)}");
+                restoreError,
+                logMessage: $"还原{GetCharacterLayerDisplayName(layerKind)}失败：{Path.GetFileName(layerPath)}");
             return false;
         }
 
-        if (layerKind == CharacterLayerKind.Cloth &&
-            currentCostumeHash is not null &&
-            originalCostumeHash is not null)
-        {
-            _characterLayerAssetService.MigrateCostumeHash(character, currentCostumeHash, originalCostumeHash);
-        }
-
-        DeleteCharacterLayerOriginal(layerKind, layerPath);
-        _characterWorkspaceService.ClearPortraitCheckpoints(character, [layerPath]);
         TouchAssetLibraryLastEditedAt(library);
         ReloadCharacterDetailLayersPreservingScroll();
         RefreshCharacterLayerBrowseIfActive(layerKind);
@@ -584,6 +568,168 @@ public sealed partial class MainWindow
             Path.GetFileName(layerPath),
             logMessage: $"已还原{GetCharacterLayerDisplayName(layerKind)}初始文件：{Path.GetFileName(layerPath)}");
         return true;
+    }
+
+    /// <summary>把单张图层从初始文件还原。调用方负责刷新 UI / 进度。</summary>
+    private bool RestoreCharacterLayerFromOriginal(
+        CharacterLayerKind layerKind,
+        string layerPath,
+        CharacterInfo character,
+        out string error)
+    {
+        error = string.Empty;
+        var originalPath = GetCharacterLayerOriginalPath(layerKind, layerPath);
+        if (originalPath is null || !File.Exists(originalPath))
+        {
+            error = "没有初始文件，已跳过。";
+            return false;
+        }
+
+        var currentCostumeHash = layerKind == CharacterLayerKind.Cloth ? ComputeFileHash(layerPath) : null;
+        var originalCostumeHash = layerKind == CharacterLayerKind.Cloth ? ComputeFileHash(originalPath) : null;
+        try
+        {
+            File.Copy(originalPath, layerPath, overwrite: true);
+        }
+        catch (Exception copyError)
+        {
+            error = $"覆盖文件失败：{copyError.Message}";
+            return false;
+        }
+
+        if (layerKind == CharacterLayerKind.Cloth &&
+            currentCostumeHash is not null &&
+            originalCostumeHash is not null)
+        {
+            _characterLayerAssetService.MigrateCostumeHash(character, currentCostumeHash, originalCostumeHash);
+        }
+
+        DeleteCharacterLayerOriginal(layerKind, layerPath);
+        _characterWorkspaceService.ClearPortraitCheckpoints(character, [layerPath]);
+        return true;
+    }
+
+    private async void RestoreAllCharacterLayersButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (GetCurrentCharacterLayerBrowseKind() is { } layerKind)
+        {
+            await RestoreAllCharacterLayersAsync(layerKind);
+        }
+    }
+
+    /// <summary>
+    /// 批量还原**当前图层列表**（服装/表情/装饰之一），不跨图层。
+    /// 没有初始文件的素材跳过，不会把它们当成待还原项。
+    /// </summary>
+    private async Task<bool> RestoreAllCharacterLayersAsync(CharacterLayerKind layerKind)
+    {
+        if (_currentAssetLibrary is null || _currentCharacter is null)
+        {
+            return false;
+        }
+
+        var library = _currentAssetLibrary;
+        var character = _currentCharacter;
+        var displayName = GetCharacterLayerDisplayName(layerKind);
+        var paths = CharacterLayerAssetService.GetLayerPaths(character, layerKind);
+        var targets = paths
+            .Where(path => HasCharacterLayerOriginal(layerKind, path))
+            .ToList();
+        var skipped = paths.Count - targets.Count;
+        if (targets.Count == 0)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "没有可还原的初始文件",
+                $"当前{displayName}列表里没有带初始文件的素材。");
+            return false;
+        }
+
+        var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
+            $"还原{displayName}列表",
+            $"将还原当前列表中有初始文件的 {targets.Count} 张素材；没有初始文件的 {skipped} 张会跳过，其他图层不会动。",
+            "还原",
+            "取消"));
+        if (!confirmed ||
+            _currentAssetLibrary is null ||
+            !PathsEqual(_currentAssetLibrary.Path, library.Path) ||
+            _currentCharacter is null ||
+            !PathsEqual(_currentCharacter.Path, character.Path))
+        {
+            return false;
+        }
+
+        ShowGlobalProgress($"还原{displayName}", $"{targets.Count} 张");
+        var restored = 0;
+        var failed = 0;
+        string? lastError = null;
+        try
+        {
+            foreach (var path in targets)
+            {
+                var cancellationToken = GetGlobalProgressCancellationToken();
+                cancellationToken.ThrowIfCancellationRequested();
+                UpdateGlobalProgress(
+                    $"正在还原 {Path.GetFileName(path)}",
+                    restored * 100d / targets.Count,
+                    $"{restored + failed + 1} / {targets.Count}");
+                if (RestoreCharacterLayerFromOriginal(layerKind, path, character, out var error))
+                {
+                    restored++;
+                }
+                else
+                {
+                    failed++;
+                    lastError = error;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            CompleteGlobalProgress("已取消", "已还原的素材不会回滚。");
+            await HideGlobalProgressAfterDelayAsync();
+            FinishRestoreAllCharacterLayers(layerKind, library);
+            return false;
+        }
+
+        CompleteGlobalProgress(
+            failed == 0 ? $"已还原 {restored} 张" : $"还原完成：成功 {restored}，失败 {failed}",
+            failed == 0 ? displayName : lastError);
+        await HideGlobalProgressAfterDelayAsync();
+        FinishRestoreAllCharacterLayers(layerKind, library);
+
+        if (failed == 0)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Success,
+                $"{displayName}已还原",
+                $"当前列表 {restored} 张已回到初版。");
+        }
+        else
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "还原完成，但有失败项",
+                $"成功 {restored} 张，失败 {failed} 张。{lastError}",
+                logMessage: $"{displayName}批量还原：成功 {restored}，失败 {failed}。");
+        }
+
+        return restored > 0;
+    }
+
+    private void FinishRestoreAllCharacterLayers(CharacterLayerKind layerKind, AssetLibraryInfo library)
+    {
+        if (_currentAssetLibrary is null || !PathsEqual(_currentAssetLibrary.Path, library.Path))
+        {
+            return;
+        }
+
+        TouchAssetLibraryLastEditedAt(library);
+        ReloadCharacterDetailLayersPreservingScroll();
+        RefreshCharacterLayerBrowseIfActive(layerKind);
+        UpdateCharacterLayerRestoreButton();
+        _ = UpdatePortraitNormalizeButtonAsync();
+        RequestDelayedRefresh();
     }
 
     private void SelectCharacterLayerAt(
