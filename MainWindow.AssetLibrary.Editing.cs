@@ -539,6 +539,9 @@ namespace GalExcleTools
             }
 
             ReloadCharacterDetailLayersPreservingScroll(restoreHorizontalOffset, restoreVerticalOffset);
+            // 改名可能发生在「图层浏览」整页网格里；这里只刷角色详情页的话，
+            // 卡片标题仍绑着旧路径（用户 2026-12-02 报的“重命名后名字还是旧的”）。
+            RefreshCharacterLayerBrowseIfActive(layerKind);
             RequestDelayedRefresh();
             ShowFloatingTip(
                 InfoBarSeverity.Success,
