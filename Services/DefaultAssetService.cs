@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace GalExcleTools.Services;
 
@@ -46,8 +47,15 @@ internal static class DefaultAssetService
     /// 【为什么不能认编号】用户库里的实际顺序是 `BG00_BlackTex` / `BG01_AirTex` /
     /// `BG02_WhiteTex`（日志 2026-11-24 17:20 实证）—— 编号和纹理的对应关系不是固定的；
     /// 按编号写死会漏保护（那次 `BG02_WhiteTex` 就被成功移动了）。
+    ///
+    /// 【为什么不能再用 Contains】`BG12_AirTex11` 这种“拿默认图当占位、名字后面加序号”的
+    /// 文件也被 `Contains("AirTex")` 算成默认素材，导致用户想删占位时被拦住
+    ///（2026-12-02）。这里只认「默认纹理名 + 可选备注」：备注必须以 `_`、空格、`(`、`（`
+    /// 开头；`AirTex11` 这种直接跟数字的不算。
     /// </summary>
-    private static readonly string[] DefaultTextureMarkers = ["BlackTex", "WhiteTex", "AirTex"];
+    private static readonly Regex DefaultBackgroundNamePattern = new(
+        @"^(?:BG[0-9]+_)?(?:BlackTex|WhiteTex|AirTex)(?:[_(（ ].*)?$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>
     /// 这个素材是不是"默认素材"（不可删 / 不可移）。只认文件名，不碰内容。
@@ -63,11 +71,10 @@ internal static class DefaultAssetService
         return IsDefaultBackgroundName(name) || IsSilenceAudioName(name);
     }
 
-    /// <summary>默认背景：文件名里带 BlackTex / WhiteTex / AirTex（编号任意）。</summary>
+    /// <summary>默认背景：默认纹理名，或默认纹理名后面带备注（编号任意）。</summary>
     public static bool IsDefaultBackgroundName(string fileNameWithoutExtension)
     {
-        return DefaultTextureMarkers.Any(marker =>
-            fileNameWithoutExtension.Contains(marker, StringComparison.OrdinalIgnoreCase));
+        return DefaultBackgroundNamePattern.IsMatch(fileNameWithoutExtension);
     }
 
     /// <summary>BGM / 环境音的静音素材（前缀匹配，允许带「（无声音）」备注）。</summary>
