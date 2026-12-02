@@ -35,33 +35,42 @@ internal sealed class SourceBrowserWindow
 
         _view = new SourceBrowserView();
 
+        // 独立窗口铺那张壁纸；上面盖 50% 黑压暗，卡片和字才看得清。
+        // 主窗口内嵌时用的是主窗口自己的背景，这块不参与。
+        var root = new Grid
+        {
+            Background = new ImageBrush
+            {
+                ImageSource = new BitmapImage(
+                    new Uri("ms-appx:///Assets/SeparatedPartitionBackground.png")),
+                Stretch = Stretch.UniformToFill
+            },
+            Children =
+            {
+                new Microsoft.UI.Xaml.Shapes.Rectangle
+                {
+                    Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(0x80, 0, 0, 0))
+                },
+                _view
+            }
+        };
+
+        // 提示层：这个窗口也挂一份，不然在这儿点「移动到此处」的提示会飘到
+        // 另一个屏的主窗口上去（用户 2026-12-02 要求改）。
+        TipToast.Attach(root);
+
         _window = new Window
         {
             Title = "源文件区（独立窗口）",
-            // 独立窗口铺那张壁纸；上面盖 50% 黑压暗，卡片和字才看得清。
-            // 主窗口内嵌时用的是主窗口自己的背景，这块不参与。
-            Content = new Grid
-            {
-                Background = new ImageBrush
-                {
-                    ImageSource = new BitmapImage(
-                        new Uri("ms-appx:///Assets/SeparatedPartitionBackground.png")),
-                    Stretch = Stretch.UniformToFill
-                },
-                Children =
-                {
-                    new Microsoft.UI.Xaml.Shapes.Rectangle
-                    {
-                        Fill = new SolidColorBrush(Windows.UI.Color.FromArgb(0x80, 0, 0, 0))
-                    },
-                    _view
-                }
-            }
+            Content = root
         };
 
         _window.Closed += (_, _) =>
         {
             _closed = true;
+            // 常驻提示挂在窗口上的：这个窗口没了就得把宿主和里面的提示一起摘掉。
+            _view.ResetTransientState();
+            TipToast.Detach(root);
             // 主窗口那边据此把「已分离」的提示换回内容。
             onClosed?.Invoke();
         };

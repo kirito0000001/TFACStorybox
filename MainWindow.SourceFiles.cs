@@ -178,6 +178,9 @@ public sealed partial class MainWindow
             return;
         }
 
+        // 人离开这个分区了：移动模式、多选、常驻提示都在这儿收掉
+        //（常驻提示是全进程的，人走了它还挂着 —— 下次进来会带着残留状态）。
+        EmbeddedSourceBrowser.ResetTransientState();
         EmbeddedSourceBrowser.NavigationChanged -= EmbeddedSourceBrowser_NavigationChanged;
         EmbeddedSourceBrowser.Visibility = Visibility.Collapsed;
         SeparatedNotice.Visibility = Visibility.Collapsed;
@@ -1992,6 +1995,17 @@ public sealed partial class MainWindow
         if (!_browsingSourceFiles)
         {
             return false;
+        }
+
+        // 源文件区已经交给 SourceBrowserView：移动模式、多选状态都在它里面。
+        // 先问它一句 —— 它自己那条 Accelerator 只在焦点落在视图里时才触发，
+        // 点完右键菜单 / 刚重铺完卡片时焦点是丢的，得靠这条页面级通道兜住。
+        if (EmbeddedSourceBrowser is { Visibility: Visibility.Visible } view)
+        {
+            if (view.HandleEscapeExternal())
+            {
+                return true;
+            }
         }
 
         if (_sourceMoveSession is not null)

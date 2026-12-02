@@ -33,9 +33,11 @@ internal enum TipToastSeverity
 /// 拷走这一个文件、改掉 namespace 就能跑，长相不随目标项目的主题资源漂移。
 ///
 /// 【用法】
-///   TipToast.Attach(RootGrid);                                   // 窗口根 Grid，构造里一次
+///   TipToast.Attach(RootGrid);                                   // 每个窗口一次（第二个窗口也调）
 ///   TipToast.Show(TipToastSeverity.Warning, "标题", "说明文字");
 ///   TipToast.Show(TipToastSeverity.Error, "失败", ex.Message, TimeSpan.FromSeconds(6));
+///   // 多窗口：让提示落在自己窗口里，传 owner（任意一个窗口内的元素）
+///   TipToast.ShowPersistent(TipToastSeverity.Info, "正在移动", "…", owner: this);
 ///
 /// 【配色（用户 2026-11-04 定）】
 ///   普通 / 成功 → 白字；警告 → 黄字；报错 → 红字。
@@ -54,16 +56,24 @@ internal static class TipToast
     private const double CornerRadiusValue = 8;
 
     private static readonly List<ToastEntry> Live = new();
-    private static StackPanel? _host;
+    /// <summary>
+    /// 挂过的宿主：一层 = 一个窗口。
+    ///
+    /// 【为什么不是单个宿主】源文件区能拆出独立窗口（2026-12-01 双屏用）——
+    /// 在第二个窗口里点「移动到此处」，提示要是飘到另一个屏幕上，人根本看不见。
+    /// 现在按窗口各挂一层，<c>Show</c> 传 owner 就能落到对应的那个窗口。
+    /// 不传 owner 的老调用仍落到第一个挂的宿主（主窗口）。
+    /// </summary>
+    private static readonly List<(Panel Layer, StackPanel Host)> Hosts = new();
 
     /// <summary>
-    /// 把提示层挂到某个容器上（一般就是窗口根 Grid），整个进程调一次即可。
-    /// 重复调用是安全的：只认第一次，后面的直接返回。
+    /// 把提示层挂到某个容器上（一般就是窗口根 Grid）。**每个窗口调一次**。
+    /// 重复对同一个容器调用是安全的：已经挂过就直接返回。
     /// </summary>
     public static void Attach(Panel layer)
     {
         ArgumentNullException.ThrowIfNull(layer);
-        if (_host is not null)
+        if (Hosts.Any(item => ReferenceEquals(item.Layer, layer)))
         {
             return;
         }
@@ -94,17 +104,73 @@ internal static class TipToast
         // UWP/WinUI 里 Canvas.ZIndex 对任意 Panel 的子元素都生效，不限于 Canvas。
         Canvas.SetZIndex(host, 9000);
         layer.Children.Add(host);
-        _host = host;
+        Hosts.Add((layer, host));
+    }
+
+    /// <summary>
+    /// 挑一个宿主：给了 owner 就按**同一个 XamlRoot**（同一个窗口）找，否则用主窗口那个。
+    /// 找不到对应的就退回主窗口 —— 提示掉到隔壁屏也比彻底没有强。
+    /// </summary>
+    private static StackPanel? ResolveHost(FrameworkElement? owner)
+    {
+        if (Hosts.Count == 0)
+        {
+            return null;
+        }
+
+        if (owner?.XamlRoot is { } root)
+        {
+            foreach (var (_, host) in Hosts)
+            {
+                if (ReferenceEquals(host.XamlRoot, root))
+                {
+                    return host;
+                }
+            }
+        }
+
+        return Hosts[0].Host;
+    }
+
+    /// <summary>
+    /// 拆掉某个窗口的提示层（窗口关掉时调）。
+    ///
+    /// 【为什么必须调】宿主是静态表里的引用：窗口关了不摘，那张表会越攒越长，
+    /// 里面还挂着已经死掉的 XamlRoot。顺手把住在这个宿主里的提示一起收掉，
+    /// 免得它们在没人看的树里等到超时。
+    /// </summary>
+    public static void Detach(Panel layer)
+    {
+        ArgumentNullException.ThrowIfNull(layer);
+
+        var index = Hosts.FindIndex(item => ReferenceEquals(item.Layer, layer));
+        if (index < 0)
+        {
+            return;
+        }
+
+        var host = Hosts[index].Host;
+        foreach (var entry in Live.Where(item => ReferenceEquals(item.Host, host)).ToArray())
+        {
+            Dismiss(entry, immediate: true);
+        }
+
+        layer.Children.Remove(host);
+        Hosts.RemoveAt(index);
     }
 
     /// <summary>弹一条提示。可以从任意线程调用。</summary>
+    /// <param name="owner">
+    /// 想让它出现在哪个窗口里（传窗口里的任意元素）。不传 = 主窗口。
+    /// </param>
     public static void Show(
         TipToastSeverity severity,
         string title,
         string? message = null,
-        TimeSpan? duration = null)
+        TimeSpan? duration = null,
+        FrameworkElement? owner = null)
     {
-        ShowCore(severity, title, message, duration, persistent: false);
+        ShowCore(severity, title, message, duration, persistent: false, owner);
     }
 
     /// <summary>
@@ -117,23 +183,26 @@ internal static class TipToast
     /// 【返回值】拿它去调 <see cref="DismissHandle"/> 关掉。
     /// 句柄是**幂等**的：重复关不会炸，提前关也不会留下幽灵提示。
     /// </summary>
+    /// <param name="owner">想让它出现在哪个窗口里（传窗口里的任意元素）。不传 = 主窗口。</param>
     public static TipToastHandle ShowPersistent(
         TipToastSeverity severity,
         string title,
-        string? message = null)
+        string? message = null,
+        FrameworkElement? owner = null)
     {
-        return ShowCore(severity, title, message, duration: null, persistent: true)
+        return ShowCore(severity, title, message, duration: null, persistent: true, owner)
             ?? TipToastHandle.None;
     }
 
     /// <summary>关掉一条常驻提示。句柄已失效时什么也不做（幂等）。</summary>
-    public static void DismissHandle(TipToastHandle? handle)    {
+    public static void DismissHandle(TipToastHandle? handle)
+    {
         if (handle is null || !handle.IsValid)
         {
             return;
         }
 
-        var host = _host;
+        var host = handle.Entry?.Host;
         if (host is null || host.DispatcherQueue is not { } dispatcher)
         {
             handle.IsValid = false;
@@ -168,7 +237,7 @@ internal static class TipToast
             return;
         }
 
-        var host = _host;
+        var host = handle.Entry?.Host;
         if (host?.DispatcherQueue is not { } dispatcher)
         {
             return;
@@ -192,14 +261,15 @@ internal static class TipToast
         string title,
         string? message,
         TimeSpan? duration,
-        bool persistent)
+        bool persistent,
+        FrameworkElement? owner)
     {
         if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(message))
         {
             return null;
         }
 
-        var host = _host;
+        var host = ResolveHost(owner);
         if (host is null)
         {
             // 没 Attach 就当没这回事：提示丢了不影响主流程（日志那边另有记录）。
@@ -214,11 +284,11 @@ internal static class TipToast
 
         if (!dispatcher.HasThreadAccess)
         {
-            dispatcher.TryEnqueue(() => ShowCore(severity, title, message, duration, persistent));
+            dispatcher.TryEnqueue(() => ShowCore(severity, title, message, duration, persistent, owner));
             return null;
         }
 
-        Trim();
+        Trim(host);
 
         var root = BuildToast(
             severity,
@@ -227,7 +297,7 @@ internal static class TipToast
             out var transform,
             out var titleBlock,
             out var messageBlock);
-        var entry = new ToastEntry(root, titleBlock, messageBlock) { IsPersistent = persistent };
+        var entry = new ToastEntry(host, root, titleBlock, messageBlock) { IsPersistent = persistent };
         host.Children.Add(root);
         Live.Add(entry);
 
@@ -276,8 +346,15 @@ internal static class TipToast
     /// 用 private 会报 CS0051 / CS0053（可访问性不一致）。
     /// 这里没有把句柄降成 internal，是因为别的项目/控件可能也要用这个组件。
     /// </summary>
-    internal sealed class ToastEntry(Border root, TextBlock titleBlock, TextBlock messageBlock)
+    internal sealed class ToastEntry(
+        StackPanel host,
+        Border root,
+        TextBlock titleBlock,
+        TextBlock messageBlock)
     {
+        /// <summary>这条提示住在哪个窗口的宿主里（关的时候要用它摘孩子）。</summary>
+        public StackPanel Host { get; } = host;
+
         public Border Root { get; } = root;
 
         /// <summary>标题行：常驻提示改文案时直接改它的 Text。</summary>
@@ -321,15 +398,18 @@ internal static class TipToast
     /// 状态指示，被挤掉会让人以为操作没在进行。
     /// 实在只剩常驻的，也挤掉最旧的 —— 总比堆满屏幕强。
     /// </summary>
-    private static void Trim()
+    private static void Trim(StackPanel host)
     {
-        while (Live.Count >= MaxVisible)
+        // 只看**这个窗口**里的条目：主窗口堆着两条不该把独立窗口那条挤掉。
+        bool InHost(ToastEntry item) => ReferenceEquals(item.Host, host);
+
+        while (Live.Where(InHost).Count() >= MaxVisible)
         {
             var victim =
-                Live.Find(item => !item.Removed && !item.IsPersistent && item.Root.Tag as string != "error")
-                ?? Live.Find(item => !item.Removed && item.Root.Tag as string != "error")
-                ?? Live.Find(item => !item.Removed && !item.IsPersistent)
-                ?? Live.Find(item => !item.Removed);
+                Live.Find(item => InHost(item) && !item.Removed && !item.IsPersistent && item.Root.Tag as string != "error")
+                ?? Live.Find(item => InHost(item) && !item.Removed && item.Root.Tag as string != "error")
+                ?? Live.Find(item => InHost(item) && !item.Removed && !item.IsPersistent)
+                ?? Live.Find(item => InHost(item) && !item.Removed);
             if (victim is null)
             {
                 break;
@@ -453,11 +533,7 @@ internal static class TipToast
         entry.Timer?.Stop();
         Live.Remove(entry);
 
-        var host = _host;
-        if (host is null)
-        {
-            return;
-        }
+        var host = entry.Host;
 
         if (immediate)
         {
