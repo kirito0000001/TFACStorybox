@@ -22,6 +22,7 @@ namespace GalExcleTools;
 public sealed partial class MainWindow
 {
     private readonly PortraitCanvasNormalizationService _portraitCanvasNormalizationService = new();
+    private readonly PhotoshopPortraitNormalizationService _photoshopPortraitNormalizationService = new();
     private int _portraitNormalizeRequest;
     private CharacterInfo? _portraitNormalizeCharacter;
     private CharacterLayerKind _portraitNormalizeLayerKind;
@@ -276,6 +277,7 @@ public sealed partial class MainWindow
 
         ShowGlobalProgress("规整立绘图片", $"{targets.Count} 张");
         var completed = 0;
+        var photoshopCount = 0;
         try
         {
             foreach (var target in targets)
@@ -292,13 +294,28 @@ public sealed partial class MainWindow
                     throw new IOException($"备份初始文件失败：{Path.GetFileName(target.Path)}");
                 }
 
-                await _portraitCanvasNormalizationService.NormalizeAsync(
+                var normalizedByPhotoshop = await _photoshopPortraitNormalizationService.TryNormalizeAsync(
                     target.Path,
                     target.Path,
                     transform.Scale,
                     transform.OffsetX,
                     transform.OffsetY,
                     cancellationToken);
+                if (normalizedByPhotoshop)
+                {
+                    photoshopCount++;
+                }
+                else
+                {
+                    await _portraitCanvasNormalizationService.NormalizeAsync(
+                        target.Path,
+                        target.Path,
+                        transform.Scale,
+                        transform.OffsetX,
+                        transform.OffsetY,
+                        cancellationToken);
+                }
+
                 completed++;
                 UpdateGlobalProgress(
                     $"已规整 {Path.GetFileName(target.Path)}",
@@ -330,10 +347,13 @@ public sealed partial class MainWindow
             DeleteRollbackFolder(rollbackFolder);
             CompleteGlobalProgress("立绘已规整", $"{completed} 张");
             _ = HideGlobalProgressAfterDelayAsync();
+            var backendNote = photoshopCount > 0
+                ? $"，其中 Photoshop {photoshopCount} 张、内置 {completed - photoshopCount} 张"
+                : "，使用内置重采样";
             ShowFloatingTip(
                 InfoBarSeverity.Success,
                 "立绘已规整",
-                $"已输出 {completed} 张 {PortraitCanvasSpec.Width}×{PortraitCanvasSpec.Height} 图片。");
+                $"已输出 {completed} 张 {PortraitCanvasSpec.Width}×{PortraitCanvasSpec.Height} 图片{backendNote}。");
             return true;
         }
         catch (OperationCanceledException)
