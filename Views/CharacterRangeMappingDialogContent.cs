@@ -26,10 +26,10 @@ internal sealed record CharacterRangeSelection(
     IReadOnlyList<string> OutfitIds);
 
 /// <summary>
-/// 「配置 → 范围适配」的弹窗内容。
+/// 表情/装饰详情页的「范围适配」弹窗内容。
 ///
-/// 左侧选表情/装饰，右侧勾服装；关系只写稳定 ID，和文件名无关。
-/// 可以在一次弹窗里切换多个对象，确定时统一保存。
+/// 单张详情页只配置当前这一张；服装关系只写稳定 ID，和文件名无关。
+/// 参数 <c>singlePart</c> 为 true 时隐藏左侧素材列表，只保留服装勾选。
 /// </summary>
 internal sealed class CharacterRangeMappingDialogContent
 {
@@ -52,7 +52,8 @@ internal sealed class CharacterRangeMappingDialogContent
         IReadOnlyList<CharacterRangeOutfitOption> outfits,
         Func<CharacterRangePartOption, CharacterPartRange> readRange,
         Func<string, UIElement> createThumbnail,
-        Action playSelectionSound)
+        Action playSelectionSound,
+        bool singlePart = false)
     {
         _parts = parts.ToList();
         _outfits = outfits;
@@ -118,15 +119,24 @@ internal sealed class CharacterRangeMappingDialogContent
 
         var grid = new Grid
         {
-            Width = 760,
+            Width = singlePart ? 560 : 760,
             Height = 500,
             ColumnSpacing = 18
         };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.Children.Add(_partList);
-        Grid.SetColumn(rightPanel, 1);
-        grid.Children.Add(rightPanel);
+        if (singlePart)
+        {
+            _partList.Visibility = Visibility.Collapsed;
+            grid.Children.Add(rightPanel);
+        }
+        else
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(250) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.Children.Add(_partList);
+            Grid.SetColumn(rightPanel, 1);
+            grid.Children.Add(rightPanel);
+        }
+
         Content = grid;
 
         if (_parts.Count > 0)

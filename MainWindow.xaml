@@ -1922,17 +1922,6 @@
                                     </StackPanel>
                                 </Border>
 
-                                <Border Style="{StaticResource PanelBorderStyle}">
-                                    <StackPanel Padding="12" Spacing="8">
-                                        <TextBlock Text="配置" Style="{StaticResource SectionTitleStyle}" />
-                                        <controls:SettingRowButton
-                                            x:Name="CharacterRangeMappingRow"
-                                            Label="范围适配"
-                                            Value="表情 / 装饰"
-                                            Click="CharacterRangeMappingRow_Click" />
-                                    </StackPanel>
-                                </Border>
-
                                 <Expander x:Name="CharacterClothExpander" Visibility="Collapsed" Header="服装 DN_Cloth">
                                     <StackPanel
                                         x:Name="CharacterClothDropZone"
@@ -2178,6 +2167,13 @@
                                                 Value="选择新文件…"
                                                 Click="BackgroundImageViewerReplaceButton_Click"
                                                 ToolTipService.ToolTip="用新图覆盖当前素材，文件名与编号不变。" />
+                                            <controls:SettingRowButton
+                                                x:Name="BackgroundImageViewerRangeMappingButton"
+                                                Label="范围适配"
+                                                Value="全部服装"
+                                                Visibility="Collapsed"
+                                                Click="BackgroundImageViewerRangeMappingButton_Click"
+                                                ToolTipService.ToolTip="设置当前这张表情/装饰适用的服装范围。" />
                                             <controls:SettingRowButton
                                                 x:Name="BackgroundImageViewerNormalizeButton"
                                                 Label="规整图片"

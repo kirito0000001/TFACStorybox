@@ -162,6 +162,7 @@ namespace GalExcleTools
             UpdateCharacterLayerViewerTitle(layerKind, layerPath);
             SetBackgroundImageViewerEditingEnabled(true);
             UpdateCharacterLayerRestoreButton();
+            UpdateCharacterRangeMappingButton();
             _ = UpdatePortraitNormalizeButtonAsync();
             ResetBackgroundImageViewerTransform();
             ClearBackgroundImageViewerLayerImages();
@@ -306,6 +307,100 @@ namespace GalExcleTools
         {
             BackgroundImageViewerTabTitleText.Text =
                 $"{GetCharacterLayerDisplayName(layerKind)} {CharacterLayerAssetService.GetDisplayFileName(layerPath, layerKind)}";
+        }
+
+        private async void BackgroundImageViewerRangeMappingButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_currentCharacter is null ||
+                _viewingCharacterLayer is not { Kind: CharacterLayerKind.Face or CharacterLayerKind.Adorn } layer ||
+                !File.Exists(layer.Path))
+            {
+                return;
+            }
+
+            var character = _currentCharacter;
+            var clothFolder = CharacterLayerAssetService.GetCharacterFolderPath(character, CharacterLayerKind.Cloth);
+            var outfits = _characterLayerAssetService.GetClothAssets(character)
+                .Select(asset => new
+                {
+                    Asset = asset,
+                    Path = Path.Combine(clothFolder, asset.FileName)
+                })
+                .Where(item => File.Exists(item.Path))
+                .Select(item => new CharacterRangeOutfitOption(
+                    item.Asset.Id,
+                    item.Path,
+                    CharacterLayerAssetService.GetDisplayFileName(item.Path, CharacterLayerKind.Cloth)))
+                .ToList();
+            var part = new CharacterRangePartOption(
+                layer.Kind,
+                layer.Path,
+                CharacterLayerAssetService.GetDisplayFileName(layer.Path, layer.Kind));
+            var content = new CharacterRangeMappingDialogContent(
+                [part],
+                outfits,
+                selected => _characterLayerAssetService.GetPartRange(character, selected.Path, selected.Kind),
+                path => ThumbnailFactory.CreateThumbnail(path, 72, 90, showAddIcon: false),
+                PlaySelectionSound,
+                singlePart: true);
+            var result = await _dialogService.ShowContentAsync(new ContentDialogRequest(
+                $"范围适配 · {part.DisplayName}",
+                content.Content,
+                "保存",
+                "取消"));
+            if (result != DialogResultKind.Primary)
+            {
+                return;
+            }
+
+            var selection = content.ReadSelections().FirstOrDefault();
+            if (selection is null)
+            {
+                return;
+            }
+
+            _characterLayerAssetService.SetPartRange(
+                character,
+                selection.PartPath,
+                selection.Kind,
+                selection.AppliesToAllOutfits,
+                selection.OutfitIds);
+            if (_currentAssetLibrary is not null)
+            {
+                TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
+            }
+
+            UpdateCharacterRangeMappingButton();
+            await UpdateCharacterLayerPreviewAsync();
+            RequestDelayedRefresh();
+            ShowFloatingTip(
+                InfoBarSeverity.Success,
+                "范围适配已保存",
+                $"{part.DisplayName} 的适用服装已更新。");
+        }
+
+        private void UpdateCharacterRangeMappingButton()
+        {
+            if (BackgroundImageViewerRangeMappingButton is null)
+            {
+                return;
+            }
+
+            if (_currentCharacter is null ||
+                _viewingCharacterLayer is not { Kind: CharacterLayerKind.Face or CharacterLayerKind.Adorn } layer ||
+                !File.Exists(layer.Path))
+            {
+                BackgroundImageViewerRangeMappingButton.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            var range = _characterLayerAssetService.GetPartRange(_currentCharacter, layer.Path, layer.Kind);
+            BackgroundImageViewerRangeMappingButton.Visibility = Visibility.Visible;
+            BackgroundImageViewerRangeMappingButton.Value = range.AppliesToAllOutfits
+                ? "全部服装"
+                : range.OutfitIds.Count == 0
+                    ? "未适配"
+                    : $"{range.OutfitIds.Count} 套服装";
         }
 
         private async Task SetViewingCharacterLayerRemarkAsync(CharacterLayerKind layerKind, string layerPath)
@@ -715,6 +810,7 @@ namespace GalExcleTools
         /// </summary>
         private async Task RefreshBackgroundImageViewerInfoAsync()
         {
+            UpdateCharacterRangeMappingButton();
             var imagePath = _viewingBackgroundImagePath ?? _viewingCharacterLayer?.Path;
             if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
             {
