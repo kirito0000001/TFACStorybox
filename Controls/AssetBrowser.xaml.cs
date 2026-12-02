@@ -27,6 +27,15 @@ public sealed partial class AssetBrowser : UserControl
     {
         InitializeComponent();
 
+        // ⚠️ GridView 默认给每一项挂 ItemContainerTransitions —— 新加的卡片会从**下方**淡入。
+        // 我们整片内容本来就有自己的横滑（PlayLayerSlide / PlayPageEntrance），
+        // 两个叠在一起就是"进页面时又横移又上下"（用户 2026-12-02 报的"动画叠了两份"）。
+        //
+        // 【为什么关在控件里】主窗口以前是逐个 GridView 手写这句的
+        //（MainWindow.DisableListItemEntranceTransitions），源文件视图那份网格漏了 ——
+        // 于是只有源文件分区多出一份上下动画，素材库那边是正常的。
+        // 关在壳里，以后谁再开一个浏览器都不会漏。
+        CardGrid.ItemContainerTransitions = null;
     }
 
     /// <summary>当前分类的全部卡片（未筛选），筛选只改 GridView.Items，不销毁卡片。</summary>

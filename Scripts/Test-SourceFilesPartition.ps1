@@ -612,6 +612,18 @@ foreach ($name in @('MainWindow.Navigation.cs', 'MainWindow.ChapterBrowser.cs'))
     }
 }
 
+# --- 9. 卡片网格不许自带入场动画 ---
+#
+# 用户 2026-12-02：「页面进入的动画好像被叠了两份，默认应该只有左右横移的那个，
+# 现在好像有上下（应该是 winui 默认的动画）」。
+# GridView 默认给每一项挂 ItemContainerTransitions（新卡从下方淡入），
+# 和整片横滑（PlayLayerSlide / PlayPageEntrance）叠在一起就是两份动画。
+# 主窗口以前是逐个 GridView 手写关掉的，源文件视图那份网格漏了 ——
+# 现在关在 Controls/AssetBrowser 的构造里，钉住它，别再漏第三次。
+if ((Read-Source 'Controls/AssetBrowser.xaml.cs') -notmatch 'CardGrid\.ItemContainerTransitions = null') {
+    Add-Issue 'AssetBrowser must null ItemContainerTransitions so cards do not animate on their own.'
+}
+
 if ($issues.Count -gt 0) {
     $issues | ForEach-Object { Write-Host "  · $_" -ForegroundColor Red }
     Write-Error "$($issues.Count) 个检查未通过（明细见上面列出的条目）。"
