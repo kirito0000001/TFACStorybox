@@ -107,14 +107,15 @@ namespace GalExcleTools
             IReadOnlyDictionary<int, int> indexRemap,
             IReadOnlyDictionary<int, string> oldLabels,
             IReadOnlyDictionary<int, string> newLabels,
-            int assetCount)
+            int assetCount,
+            int? deletedAssetIndex = null)
         {
             // 特殊音效函数的主代号可以改：从函数表里拿当前代号，别写死 "Scene"。
             var soundEffectIndicator = StoryFunctionService.ResolveSoundEffectIndicator(
                 StoryFunctionService.ReadFunctions(assetLibrary, _jsonOptions));
             var result = await ShowAssetIndexSyncProgressDialogAsync(
                 "特殊音效索引同步",
-                progress => Task.Run(() => _storyAssetIndexSyncService.SyncSoundEffectIndexes(assetLibrary, soundEffectIndicator, indexRemap, oldLabels, newLabels, assetCount, progress)));
+                progress => Task.Run(() => _storyAssetIndexSyncService.SyncSoundEffectIndexes(assetLibrary, soundEffectIndicator, indexRemap, oldLabels, newLabels, assetCount, progress, deletedAssetIndex)));
             RefreshOpenStoryRowsAfterIndexSync(result.ChangedCsvPaths);
             await ShowAssetIndexSyncResultDialogAsync(result);
             return result;
@@ -129,13 +130,14 @@ namespace GalExcleTools
             IReadOnlyDictionary<int, int> indexRemap,
             IReadOnlyDictionary<int, string> oldLabels,
             IReadOnlyDictionary<int, string> newLabels,
-            int assetCount)
+            int assetCount,
+            int? deletedAssetIndex = null)
         {
             var videoIndicator = StoryFunctionService.ResolveVideoIndicator(
                 StoryFunctionService.ReadFunctions(assetLibrary, _jsonOptions));
             var result = await ShowAssetIndexSyncProgressDialogAsync(
                 "视频索引同步",
-                progress => Task.Run(() => _storyAssetIndexSyncService.SyncVideoIndexes(assetLibrary, videoIndicator, indexRemap, oldLabels, newLabels, assetCount, progress)));
+                progress => Task.Run(() => _storyAssetIndexSyncService.SyncVideoIndexes(assetLibrary, videoIndicator, indexRemap, oldLabels, newLabels, assetCount, progress, deletedAssetIndex)));
             RefreshOpenStoryRowsAfterIndexSync(result.ChangedCsvPaths);
             await ShowAssetIndexSyncResultDialogAsync(result);
             return result;

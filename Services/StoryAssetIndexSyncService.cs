@@ -153,7 +153,8 @@ internal sealed class StoryAssetIndexSyncService
         IReadOnlyDictionary<int, string> oldLabels,
         IReadOnlyDictionary<int, string> newLabels,
         int assetCount,
-        IProgress<AssetIndexSyncProgress>? progress)
+        IProgress<AssetIndexSyncProgress>? progress,
+        int? deletedAssetIndex = null)
     {
         return SyncIndexedFunctionValues(
             assetLibrary,
@@ -167,7 +168,8 @@ internal sealed class StoryAssetIndexSyncService
             oldLabels,
             newLabels,
             assetCount,
-            progress);
+            progress,
+            deletedAssetIndex);
     }
 
     /// <summary>视频顺序变了：把剧情里 <c>MedPlay_n</c> 的 n 一起改掉（和特殊音效同一套）。</summary>
@@ -178,7 +180,8 @@ internal sealed class StoryAssetIndexSyncService
         IReadOnlyDictionary<int, string> oldLabels,
         IReadOnlyDictionary<int, string> newLabels,
         int assetCount,
-        IProgress<AssetIndexSyncProgress>? progress)
+        IProgress<AssetIndexSyncProgress>? progress,
+        int? deletedAssetIndex = null)
     {
         return SyncIndexedFunctionValues(
             assetLibrary,
@@ -192,7 +195,8 @@ internal sealed class StoryAssetIndexSyncService
             oldLabels,
             newLabels,
             assetCount,
-            progress);
+            progress,
+            deletedAssetIndex);
     }
 
     /// <summary>
@@ -209,7 +213,8 @@ internal sealed class StoryAssetIndexSyncService
         IReadOnlyDictionary<int, string> oldLabels,
         IReadOnlyDictionary<int, string> newLabels,
         int assetCount,
-        IProgress<AssetIndexSyncProgress>? progress)
+        IProgress<AssetIndexSyncProgress>? progress,
+        int? deletedAssetIndex = null)
     {
         return SyncStoryRowsForAssetLibrary(
             assetLibrary,
@@ -228,6 +233,23 @@ internal sealed class StoryAssetIndexSyncService
                 {
                     if (tryParseIndex(functions[index], indicator) is not int oldIndex)
                     {
+                        continue;
+                    }
+
+                    // 删除特殊音效 / 视频时，被删项没有“默认素材”可以回退：
+                    // 把这一条函数整个摘掉，比硬改成 0 号（会误播第一条音效 / 视频）安全。
+                    if (deletedAssetIndex is not null && oldIndex == deletedAssetIndex.Value)
+                    {
+                        var removedFunction = functions[index];
+                        functions.RemoveAt(index);
+                        index--;
+                        changed = true;
+                        rowContext.Changes.Add(rowContext.CreateChange(
+                            "Custom",
+                            removedFunction,
+                            string.Empty,
+                            $"{assetLabel} {FormatAssetIndexLabel(oldIndex, oldLabels.TryGetValue(oldIndex, out var removedLabel) ? removedLabel : string.Empty)}",
+                            "已移除（素材被删除）"));
                         continue;
                     }
 

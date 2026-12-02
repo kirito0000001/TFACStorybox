@@ -154,10 +154,47 @@ namespace GalExcleTools
                 return false;
             }
 
+            var library = _currentAssetLibrary!;
+            var folderPath = GetImageSetFolderOf(imagePath);
+            var isBackground = string.Equals(
+                folderPath,
+                GetBackgroundFolderPath(library),
+                StringComparison.OrdinalIgnoreCase);
+            var beforeOrderedPaths = ImageSetService.GetFilePaths(folderPath);
+            var deletedIndex = FindPathIndex(beforeOrderedPaths, imagePath);
+            if (deletedIndex < 0)
+            {
+                return false;
+            }
+
+            List<StoryAssetReference> references = [];
+            var referenceImpact = string.Empty;
+            if (isBackground)
+            {
+                try
+                {
+                    references = await Task.Run(() => CollectBackgroundReferences(library, imagePath));
+                }
+                catch (Exception error)
+                {
+                    ShowFloatingTip(
+                        InfoBarSeverity.Error,
+                        "无法统计背景图引用",
+                        "为避免删完后剧情索引错位，这次删除已取消。错误详情已写入 Log。",
+                        error,
+                        $"删除背景图前统计引用失败：{Path.GetFileName(imagePath)}");
+                    return false;
+                }
+
+                referenceImpact = BuildAssetReferenceImpactText(
+                    references,
+                    "删除后这些句子的 BGindex 会改为 0（黑屏默认背景），其余引用自动前移。");
+            }
+
             var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
                 "删除背景图",
-                $"确定删除 {Path.GetFileName(imagePath)} 吗？",
-                "删除",
+                $"确定删除 {Path.GetFileName(imagePath)} 吗？{referenceImpact}",
+                references.Count > 0 ? "删除并处理引用" : "删除",
                 "取消",
                 PrimaryButtonStyle: CreateDestructivePrimaryButtonStyle()));
             if (!confirmed)
@@ -165,11 +202,11 @@ namespace GalExcleTools
                 return false;
             }
 
-            var folderPath = GetImageSetFolderOf(imagePath);
-            var isBackground = string.Equals(
-                folderPath,
-                GetBackgroundFolderPath(_currentAssetLibrary),
-                StringComparison.OrdinalIgnoreCase);
+            if (_currentAssetLibrary is null ||
+                !PathsEqual(_currentAssetLibrary.Path, library.Path))
+            {
+                return false;
+            }
 
             // 删除会把后面的文件整体左移重命名 —— 剧情里的 BGindex 是**位置**，
             // 不跟着改就是静默错位（2026-11-24）。照「移动素材」同一条链：
@@ -180,7 +217,6 @@ namespace GalExcleTools
             // 校验用的是**删除前**的张数：同步方法会拿它判"旧索引越界"，
             // 传删除后的张数会把旧列表末尾那张（旧索引 = 新张数）误判成越界、跳过迁移。
             var sourceAssetCount = 0;
-            var beforeOrderedPaths = ImageSetService.GetFilePaths(folderPath);
             var remainingPaths = beforeOrderedPaths
                 .Where(path => !PathsEqual(path, imagePath))
                 .ToList();
@@ -188,6 +224,9 @@ namespace GalExcleTools
             {
                 sourceAssetCount = beforeOrderedPaths.Count;
                 indexRemap = BuildPositionalAssetIndexRemap(beforeOrderedPaths, remainingPaths);
+                // 被删掉的那个号本身没有“新位置”，必须显式映射到默认背景 0。
+                // 否则引用原样留着：中间删一张会静默指到补位图，删末尾会越界。
+                indexRemap[deletedIndex] = 0;
                 oldLabels = BuildPositionalLabelMaps(beforeOrderedPaths, remainingPaths).OldLabels;
                 LogAssetIndexRemapEvidence("背景图（删除）", beforeOrderedPaths, remainingPaths);
             }
@@ -228,10 +267,13 @@ namespace GalExcleTools
             TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
             RefreshImageSetCardsFor(imagePath);
             RequestDelayedRefresh();
+            var referenceNote = references.Count > 0
+                ? $"，已处理 {references.Count} 处剧情引用"
+                : string.Empty;
             ShowFloatingTip(
                 InfoBarSeverity.Success,
                 "背景图已删除",
-                Path.GetFileName(imagePath),
+                $"{Path.GetFileName(imagePath)}{referenceNote}",
                 logMessage: $"已删除背景图：{Path.GetFileName(imagePath)}");
             return true;
         }
@@ -864,10 +906,44 @@ namespace GalExcleTools
                 return false;
             }
 
+            var library = _currentAssetLibrary!;
+            var displayName = AudioAssetService.GetDisplayName(kind);
+            var folderPath = GetAudioFolderPath(library, kind);
+            var beforeOrderedPaths = AudioAssetService.GetFilePaths(folderPath);
+            var deletedIndex = FindPathIndex(beforeOrderedPaths, musicPath);
+            if (deletedIndex < 0)
+            {
+                return false;
+            }
+
+            List<StoryAssetReference> references;
+            try
+            {
+                references = await Task.Run(() => CollectAudioReferences(library, kind, musicPath));
+            }
+            catch (Exception error)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    $"无法统计{displayName}引用",
+                    "为避免删完后剧情索引错位，这次删除已取消。错误详情已写入 Log。",
+                    error,
+                    $"删除{displayName}前统计引用失败：{Path.GetFileName(musicPath)}");
+                return false;
+            }
+
+            var consequence = kind switch
+            {
+                AudioAssetKind.Music => "删除后这些句子的 BGM 会改为 0（无声音），其余引用自动前移。",
+                AudioAssetKind.Ambient => "删除后这些句子的 Scene 会改为 0（无声音），其余引用自动前移。",
+                AudioAssetKind.SoundEffect => "删除后这些函数里的特殊音效引用会被移除，不会改播 0 号音效。",
+                _ => string.Empty
+            };
+            var referenceImpact = BuildAssetReferenceImpactText(references, consequence);
             var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
-                $"删除{AudioAssetService.GetDisplayName(kind)}",
-                $"确定删除 {Path.GetFileName(musicPath)} 吗？",
-                "删除",
+                $"删除{displayName}",
+                $"确定删除 {Path.GetFileName(musicPath)} 吗？{referenceImpact}",
+                references.Count > 0 ? "删除并处理引用" : "删除",
                 "取消",
                 PrimaryButtonStyle: CreateDestructivePrimaryButtonStyle()));
             if (!confirmed)
@@ -875,15 +951,25 @@ namespace GalExcleTools
                 return false;
             }
 
-            var displayName = AudioAssetService.GetDisplayName(kind);
-            var folderPath = GetAudioFolderPath(_currentAssetLibrary, kind);
-            var beforeOrderedPaths = AudioAssetService.GetFilePaths(folderPath);
+            if (_currentAssetLibrary is null ||
+                !PathsEqual(_currentAssetLibrary.Path, library.Path))
+            {
+                return false;
+            }
+
             var remainingPaths = beforeOrderedPaths
                 .Where(path => !PathsEqual(path, musicPath))
                 .ToList();
             // 删除会把后面的文件整体左移重命名 —— BGM / Scene / Scene_n 全是位置，
             // 不跟着改就会指向别的音频（和背景图删除同一个坑）。
             var indexRemap = BuildPositionalAssetIndexRemap(beforeOrderedPaths, remainingPaths);
+            // 音乐/环境音有「无声音」兜底：被删掉的号显式回到 0。
+            // 特殊音效没有空项，不能这样补，交给 SyncSoundEffectIndexes 摘函数。
+            if (kind is AudioAssetKind.Music or AudioAssetKind.Ambient)
+            {
+                indexRemap[deletedIndex] = 0;
+            }
+
             var oldLabels = BuildPositionalLabelMaps(beforeOrderedPaths, remainingPaths).OldLabels;
             LogAssetIndexRemapEvidence(displayName, beforeOrderedPaths, remainingPaths);
 
@@ -904,17 +990,14 @@ namespace GalExcleTools
             }
 
             DeleteBgmOriginal(kind, musicPath);
-            if (_currentAssetLibrary is not null)
-            {
-                new BgmLoudnessCacheService().Remove(
-                    _currentAssetLibrary.Path,
-                    AudioAssetService.GetDisplayName(kind),
-                    Path.GetFileName(musicPath));
-            }
+            new BgmLoudnessCacheService().Remove(
+                library.Path,
+                displayName,
+                Path.GetFileName(musicPath));
 
             var finalOrderedPaths = AudioAssetService.GetFilePaths(folderPath);
             MigrateAssetTagPaths(remainingPaths, finalOrderedPaths);
-            if (indexRemap.Count > 0)
+            if (indexRemap.Count > 0 || references.Count > 0)
             {
                 var newLabels = finalOrderedPaths
                     .Select((path, index) => (index, Name: Path.GetFileNameWithoutExtension(path)))
@@ -923,31 +1006,38 @@ namespace GalExcleTools
                 {
                     case AudioAssetKind.Music:
                         await SyncStoryGlobalAssetIndexesWithProgressAsync(
-                            _currentAssetLibrary, displayName, "BGM",
+                            library, displayName, "BGM",
                             indexRemap, oldLabels, newLabels, beforeOrderedPaths.Count);
                         break;
                     case AudioAssetKind.Ambient:
                         await SyncStoryGlobalAssetIndexesWithProgressAsync(
-                            _currentAssetLibrary, displayName, "Scene",
+                            library, displayName, "Scene",
                             indexRemap, oldLabels, newLabels, beforeOrderedPaths.Count);
                         break;
                     case AudioAssetKind.SoundEffect:
                         await SyncStorySoundEffectIndexesWithProgressAsync(
-                            _currentAssetLibrary,
-                            indexRemap, oldLabels, newLabels, beforeOrderedPaths.Count);
+                            library,
+                            indexRemap,
+                            oldLabels,
+                            newLabels,
+                            beforeOrderedPaths.Count,
+                            deletedAssetIndex: deletedIndex);
                         break;
                 }
 
                 AppendLog(LogKind.Info, $"删除{displayName}后已同步章节索引：{Path.GetFileName(musicPath)}");
             }
 
-            TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
+            TouchAssetLibraryLastEditedAt(library);
             RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
             RequestDelayedRefresh();
+            var referenceNote = references.Count > 0
+                ? $"，已处理 {references.Count} 处剧情引用"
+                : string.Empty;
             ShowFloatingTip(
                 InfoBarSeverity.Success,
                 $"{displayName}已删除",
-                Path.GetFileName(musicPath),
+                $"{Path.GetFileName(musicPath)}{referenceNote}",
                 logMessage: $"已删除{displayName}：{Path.GetFileName(musicPath)}");
             return true;
         }

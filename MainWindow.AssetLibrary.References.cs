@@ -231,6 +231,54 @@ public sealed partial class MainWindow
 
     // ---------------- 背景图 ----------------
 
+    private List<StoryAssetReference> CollectBackgroundReferences(
+        AssetLibraryInfo assetLibrary,
+        string imagePath)
+    {
+        var orderedPaths = ImageSetService.GetFilePaths(GetBackgroundFolderPath(assetLibrary));
+        var assetIndex = FindPathIndex(orderedPaths, imagePath);
+        return assetIndex < 0
+            ? []
+            : _storyAssetIndexSyncService.CollectAssetReferences(assetLibrary, "BGindex", assetIndex);
+    }
+
+    /// <summary>
+    /// 删除确认框里的影响面：多少句、几个章节、举两行。
+    /// 删除本身不可撤销，先让人看到会动到谁，而不是只问“确定吗”。
+    /// </summary>
+    private static string BuildAssetReferenceImpactText(
+        IReadOnlyList<StoryAssetReference> references,
+        string consequence)
+    {
+        if (references.Count == 0)
+        {
+            return "\n\n没有剧情引用；删除不会改动章节索引。";
+        }
+
+        var chapters = references
+            .GroupBy(reference => (reference.ProjectName, reference.ChapterCode, reference.ChapterName))
+            .OrderBy(group => group.Key.ProjectName)
+            .ThenBy(group => group.Key.ChapterCode)
+            .ToList();
+        var chapterPreview = string.Join(
+            "、",
+            chapters.Take(3).Select(group => $"{group.Key.ChapterName} {group.Count()} 处"));
+        if (chapters.Count > 3)
+        {
+            chapterPreview += " 等";
+        }
+
+        var examples = references
+            .Take(2)
+            .Select(reference =>
+            {
+                var rowName = string.IsNullOrWhiteSpace(reference.RowName) ? "未命名" : reference.RowName;
+                return $"第 {reference.RowIndex + 1} 句「{rowName}」";
+            });
+        return $"\n\n有 {references.Count} 处剧情引用，分布在 {chapters.Count} 个章节（{chapterPreview}）。" +
+               $"{consequence}\n例如：{string.Join("；", examples)}";
+    }
+
     private void ResetBackgroundReferencesUi(bool showFindButton)
     {
         _backgroundImageViewerReferencesRequest++;

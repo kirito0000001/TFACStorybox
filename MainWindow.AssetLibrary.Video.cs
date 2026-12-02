@@ -1082,10 +1082,38 @@ public sealed partial class MainWindow
             return false;
         }
 
+        var library = _currentAssetLibrary!;
+        var folderPath = GetVideoFolderPath(library);
+        var beforePaths = VideoAssetService.GetFilePaths(folderPath);
+        var deletedIndex = FindPathIndex(beforePaths, videoPath);
+        if (deletedIndex < 0)
+        {
+            return false;
+        }
+
+        List<StoryAssetReference> references;
+        try
+        {
+            references = await Task.Run(() => CollectVideoReferences(library, videoPath));
+        }
+        catch (Exception error)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Error,
+                "无法统计视频引用",
+                "为避免删完后剧情索引错位，这次删除已取消。错误详情已写入 Log。",
+                error,
+                $"删除视频前统计引用失败：{Path.GetFileName(videoPath)}");
+            return false;
+        }
+
+        var referenceImpact = BuildAssetReferenceImpactText(
+            references,
+            "删除后这些函数里的 MedPlay 引用会被移除，不会改播 0 号视频。");
         var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
             "删除视频",
-            $"确定删除 {Path.GetFileName(videoPath)} 吗？",
-            "删除",
+            $"确定删除 {Path.GetFileName(videoPath)} 吗？{referenceImpact}",
+            references.Count > 0 ? "删除并处理引用" : "删除",
             "取消",
             PrimaryButtonStyle: CreateDestructivePrimaryButtonStyle()));
         if (!confirmed)
@@ -1093,14 +1121,19 @@ public sealed partial class MainWindow
             return false;
         }
 
-        var folderPath = GetVideoFolderPath(_currentAssetLibrary);
-        var beforePaths = VideoAssetService.GetFilePaths(folderPath);
+        if (_currentAssetLibrary is null ||
+            !PathsEqual(_currentAssetLibrary.Path, library.Path))
+        {
+            return false;
+        }
+
         var remainingPaths = beforePaths
             .Where(path => !PathsEqual(path, videoPath))
             .ToList();
         var audioPath = VideoAssetService.GetAudioPath(folderPath, videoPath);
         new VideoAssetService().DeleteAndNormalize(folderPath, videoPath);
-        MigrateAssetTagPaths(remainingPaths, VideoAssetService.GetFilePaths(folderPath));
+        var afterPaths = VideoAssetService.GetFilePaths(folderPath);
+        MigrateAssetTagPaths(remainingPaths, afterPaths);
         TryDeleteFileToRecycleBin(audioPath);
         DeleteVideoOriginal(videoPath);
         var audioOriginal = GetVideoAudioOriginalPath(audioPath);
@@ -1109,10 +1142,32 @@ public sealed partial class MainWindow
             TryDeleteFileToRecycleBin(audioOriginal);
         }
 
-        TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
+        // 视频顺序也是位置（MedPlay_n）。以前删除只挪文件、不碰剧情，
+        // 被删号的引用会留在原地，补位上来的视频就顶了它的位置。
+        // 删除不能像 BGM 那样回到 0（0 也是合法视频），所以由同步服务把整条函数摘掉。
+        var indexRemap = BuildPositionalAssetIndexRemap(beforePaths, afterPaths);
+        var oldLabels = BuildPositionalLabelMaps(beforePaths, afterPaths).OldLabels;
+        var newLabels = afterPaths
+            .Select((path, index) => (index, Name: Path.GetFileNameWithoutExtension(path)))
+            .ToDictionary(item => item.index, item => item.Name);
+        await SyncStoryVideoIndexesWithProgressAsync(
+            library,
+            indexRemap,
+            oldLabels,
+            newLabels,
+            beforePaths.Count,
+            deletedAssetIndex: deletedIndex);
+
+        TouchAssetLibraryLastEditedAt(library);
         RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
         RequestDelayedRefresh();
-        ShowFloatingTip(InfoBarSeverity.Success, "视频已删除", Path.GetFileName(videoPath));
+        var referenceNote = references.Count > 0
+            ? $"，已处理 {references.Count} 处剧情引用"
+            : string.Empty;
+        ShowFloatingTip(
+            InfoBarSeverity.Success,
+            "视频已删除",
+            $"{Path.GetFileName(videoPath)}{referenceNote}");
         return true;
     }
 
