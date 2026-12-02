@@ -228,6 +228,72 @@ namespace GalExcleTools
             await LoadCharacterDetailLayerAsync(character, CharacterLayerKind.Adorn, cancellationToken);
             await LoadCharacterDetailLayerAsync(character, CharacterLayerKind.Vfx, cancellationToken);
             await UpdateCharacterLayerPreviewAsync();
+            _ = UpdateCharacterPortraitComplianceAsync(character);
+        }
+
+        private int _characterPortraitComplianceRequest;
+
+        /// <summary>
+        /// 只读统计：当前角色的服装/表情/装饰是否都已输出为统一画布。
+        /// 与「规整图片」按钮使用同一判据：像素尺寸等于 5282×4500。
+        /// </summary>
+        private async Task UpdateCharacterPortraitComplianceAsync(CharacterInfo character)
+        {
+            if (CharacterPortraitComplianceRow is null)
+            {
+                return;
+            }
+
+            var request = ++_characterPortraitComplianceRequest;
+            CharacterPortraitComplianceRow.Value = "检查中…";
+            var paths = new List<string>();
+            foreach (var kind in new[] { CharacterLayerKind.Cloth, CharacterLayerKind.Face, CharacterLayerKind.Adorn })
+            {
+                paths.AddRange(CharacterLayerAssetService.GetLayerPaths(character, kind));
+            }
+
+            var total = paths.Count;
+            var compliant = 0;
+            var unreadable = 0;
+            foreach (var path in paths)
+            {
+                var size = await ReadImagePixelSizeAsync(path);
+                if (request != _characterPortraitComplianceRequest ||
+                    _currentCharacter is null ||
+                    !PathsEqual(_currentCharacter.Path, character.Path))
+                {
+                    return;
+                }
+
+                if (size is null)
+                {
+                    unreadable++;
+                }
+                else if (size.Value.Width == PortraitCanvasSpec.Width &&
+                         size.Value.Height == PortraitCanvasSpec.Height)
+                {
+                    compliant++;
+                }
+            }
+
+            if (total == 0)
+            {
+                CharacterPortraitComplianceRow.Value = "没有图片";
+                ToolTipService.SetToolTip(
+                    CharacterPortraitComplianceRow,
+                    "当前角色还没有服装、表情或装饰图片。");
+                return;
+            }
+
+            var needNormalize = total - compliant;
+            CharacterPortraitComplianceRow.Value = needNormalize == 0
+                ? "已全部合规"
+                : $"{needNormalize} 张未合规";
+            ToolTipService.SetToolTip(
+                CharacterPortraitComplianceRow,
+                unreadable == 0
+                    ? $"共 {total} 张，已合规 {compliant} 张；判据为 {PortraitCanvasSpec.Width}×{PortraitCanvasSpec.Height}。"
+                    : $"共 {total} 张，已合规 {compliant} 张，{unreadable} 张尺寸读取失败。判据为 {PortraitCanvasSpec.Width}×{PortraitCanvasSpec.Height}。");
         }
 
         private void LoadCharacterDetailLayers(CharacterInfo character)

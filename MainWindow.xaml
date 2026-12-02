@@ -1890,6 +1890,12 @@
                                                 x:Name="CharacterPreviewRangeRow"
                                                 Label="查看范围"
                                                 Value="默认" />
+                                            <controls:SettingRowButton
+                                                x:Name="CharacterPortraitComplianceRow"
+                                                Label="合规状态"
+                                                Value="检查中…"
+                                                IsReadOnly="True"
+                                                ToolTipService.ToolTip="只读：统计当前角色服装、表情、装饰是否都已输出为 5282×4500。" />
                                         </StackPanel>
                                     </Border>
 
