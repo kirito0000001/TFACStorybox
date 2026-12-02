@@ -659,10 +659,13 @@ public sealed partial class MainWindow
             browser,
             folderPath,
             "道具图片",
-            BuildPropImageCards,
+            paths => BuildPropImageCards(browser, paths),
             // 「移动素材」的两个零件：取道具图片列表 + 只重排编号（无 CSV 同步）。
             moveItemProvider: () => ImageSetService.GetFilePaths(GetPropImageFolderPath(assetLibrary)).Cast<object>().ToList(),
             moveOrderApplier: items => ApplyPropImageOrderAsync(items.Cast<string>().ToList()));
+
+        // 首帧 ActualWidth 可能还是 0/旧值；等这一轮布局落定后再校一次卡宽。
+        QueuePropCardWidthRefresh(browser);
         return Task.CompletedTask;
     }
 

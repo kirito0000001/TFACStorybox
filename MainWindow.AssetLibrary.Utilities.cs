@@ -118,8 +118,29 @@ namespace GalExcleTools
         /// <summary>素材浏览器的左右内边距（Controls/AssetBrowser.xaml：Padding="2,4,16,16"）。</summary>
         private const double AssetBrowserGridHorizontalPadding = 18;
 
+        /// <summary>道具图片卡目标列数：用户 2026-12-02「一行放下 7 个」。</summary>
+        private const int PropCardColumns = 7;
+
+        /// <summary>道具卡别窄到看不清，也别在宽屏上拉得太夸张。</summary>
+        private const double PropCardMinWidth = 120;
+
+        private const double PropCardMaxWidth = 320;
+
+        /// <summary>
+        /// GridView 的实际占位比卡片自身宽：卡片 12 右边距之外，项容器还会多占约 8。
+        /// 和 CardShell 注释里的 5 列扁卡实测口径一致（有效行距 = 卡宽 + 20）。
+        /// </summary>
+        private const double PropCardEffectiveGap = 20;
+
         /// <summary>最近一次背景图卡宽；布局稳定后用它判断要不要补一次尺寸修正。</summary>
         private double _lastBackgroundCardWidth = double.NaN;
+
+        /// <summary>最近一次道具卡宽；首帧布局偏了时用它决定要不要重铺一次。</summary>
+        private double _lastPropCardWidth = double.NaN;
+
+        private bool _isRefreshingPropCards;
+
+        private bool _isPropCardWidthRefreshQueued;
 
         /// <summary>改卡尺寸会再次触发 SizeChanged，借这个开关避免自己套自己。</summary>
         private bool _isResizingBackgroundCards;
@@ -169,6 +190,77 @@ namespace GalExcleTools
         }
 
         /// <summary>
+        /// 道具图片卡宽：和背景图同一套“可用宽度 ÷ 目标列数”，只是目标是 7 列。
+        /// 道具卡本身没有 16:9 限制，高度沿用原来的 190:220。
+        /// </summary>
+        private static double ComputePropCardWidth(Controls.AssetBrowser browser)
+        {
+            var available = browser.CardsHost.ActualWidth;
+            if (double.IsNaN(available) || available <= 0)
+            {
+                available = browser.ActualWidth;
+            }
+
+            if (double.IsNaN(available) || available <= 0)
+            {
+                available = 1120;
+            }
+
+            var usable = available - AssetBrowserGridHorizontalPadding - AssetBrowserGridWrapSlack;
+            var width = Math.Floor(usable / PropCardColumns) - PropCardEffectiveGap;
+            return Math.Clamp(width, PropCardMinWidth, PropCardMaxWidth);
+        }
+
+        /// <summary>
+        /// 首帧可能还没量出最终宽度；道具卡尺寸是嵌在内容里的（缩略图也按卡宽算），
+        /// 不能像背景图那样只改外壳尺寸，所以宽度变了就重铺一次当前道具分类。
+        /// </summary>
+        private void RefreshPropCardWidthIfNeeded(Controls.AssetBrowser browser)
+        {
+            if (_isRefreshingPropCards ||
+                _isAssetCategoryLayerOpen ||
+                !string.Equals(_currentAssetCategoryKey, "props", StringComparison.OrdinalIgnoreCase) ||
+                browser.TotalCardCount == 0)
+            {
+                return;
+            }
+
+            var width = ComputePropCardWidth(browser);
+            if (!double.IsNaN(_lastPropCardWidth) &&
+                Math.Abs(width - _lastPropCardWidth) < 0.5)
+            {
+                return;
+            }
+
+            _isRefreshingPropCards = true;
+            try
+            {
+                RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
+            }
+            finally
+            {
+                _isRefreshingPropCards = false;
+            }
+        }
+
+        /// <summary>等下一拍布局落定再量道具卡宽；重复的 SizeChanged 只排一次。</summary>
+        private void QueuePropCardWidthRefresh(Controls.AssetBrowser browser)
+        {
+            if (_isPropCardWidthRefreshQueued)
+            {
+                return;
+            }
+
+            _isPropCardWidthRefreshQueued = true;
+            browser.CardsHost.DispatcherQueue.TryEnqueue(() =>
+            {
+                _isPropCardWidthRefreshQueued = false;
+                browser.CardsHost.UpdateLayout();
+                RefreshPropCardWidthIfNeeded(browser);
+            });
+        }
+
+        /// <summary>
         /// 背景图网格宽度变了（首帧布局、窗口缩放、滚动条出现）时，按最终宽度把
         /// 已经铺好的卡统一改成 5 列对应的尺寸。
         ///
@@ -176,10 +268,18 @@ namespace GalExcleTools
         /// </summary>
         private void AssetBrowserCardsHost_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            if (AssetBrowserHost is not null)
+            if (AssetBrowserHost is null)
             {
-                ResizeBackgroundCardsIfNeeded(AssetBrowserHost);
+                return;
             }
+
+            if (string.Equals(_currentAssetCategoryKey, "props", StringComparison.OrdinalIgnoreCase))
+            {
+                QueuePropCardWidthRefresh(AssetBrowserHost);
+                return;
+            }
+
+            ResizeBackgroundCardsIfNeeded(AssetBrowserHost);
         }
 
         private void ResizeBackgroundCardsIfNeeded(Controls.AssetBrowser browser)
@@ -426,11 +526,18 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 道具图片分类的卡片：190×220 带图卡（道具图通常不是宽幅，用 16:9 会裁掉内容）。
+        /// 道具图片分类的卡片：按可用宽度排 7 列，高度沿用原来的 190:220 比例。
         /// 除卡片壳外，交互、移动、缩略图策略与背景图完全同一套。
         /// </summary>
-        private List<object> BuildPropImageCards(IReadOnlyList<string> orderedPaths)
+        private List<object> BuildPropImageCards(
+            Controls.AssetBrowser browser,
+            IReadOnlyList<string> orderedPaths)
         {
+            var cardWidth = ComputePropCardWidth(browser);
+            _lastPropCardWidth = cardWidth;
+            var cardHeight = Math.Round(cardWidth * 220 / 190);
+            var thumbnailSize = Math.Max(96, Math.Floor(cardWidth - 30));
+
             var groups = IsVariantsExpanded("props")
                 ? orderedPaths.Select(path => AssetVariantGroup.Single(path)).ToList()
                 : AssetVariantGroupingService.BuildGroups(
@@ -443,11 +550,13 @@ namespace GalExcleTools
                 if (!group.IsVariantGroup)
                 {
                     var singleCard = CardShell.CreateImageCard(
+                        cardWidth,
+                        cardHeight,
                         group.CoverPath,
                         AssetCardContentFactory.CreateImageAssetCardContent(
                             group.CoverPath,
-                            thumbnailWidth: 160,
-                            thumbnailHeight: 160,
+                            thumbnailWidth: thumbnailSize,
+                            thumbnailHeight: thumbnailSize,
                             decodePixelWidth: ImageSetThumbnailDecodePixelWidth,
                             transparentBackground: true),
                         padding: 8);
@@ -459,8 +568,8 @@ namespace GalExcleTools
 
                 var preview = new Image
                 {
-                    Width = 150,
-                    Height = 150,
+                    Width = thumbnailSize,
+                    Height = thumbnailSize,
                     Stretch = Stretch.UniformToFill
                 };
                 _ = ThumbnailFactory.LoadThumbnailFromFileAsync(
@@ -479,7 +588,12 @@ namespace GalExcleTools
                         CardShell.CreateSubtitle($"{group.Paths.Count} 个版本")
                     }
                 };
-                var groupCard = CardShell.CreateImageCard(group, content, padding: 8);
+                var groupCard = CardShell.CreateImageCard(
+                    cardWidth,
+                    cardHeight,
+                    group,
+                    content,
+                    padding: 8);
                 AttachVariantCardInteractions(
                     groupCard,
                     group,
