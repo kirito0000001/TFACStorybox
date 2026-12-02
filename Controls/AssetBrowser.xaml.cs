@@ -69,6 +69,22 @@ public sealed partial class AssetBrowser : UserControl
     }
 
     /// <summary>
+    /// 按新的卡宽/卡高重排现有卡片（不重建、不重新解码缩略图）。
+    ///
+    /// 背景图卡宽要按可用宽度算 5 列；首次填充时网格还没量出最终宽度，
+    /// 先按旧宽度造出来的卡会在网格展开后塞成 6 列（2026-12-02 用户报的间歇问题）。
+    /// 布局稳定后只改尺寸，比整批重造卡轻，也不会把缩略图重新加载一遍。
+    /// </summary>
+    public void ResizeCards(double width, double height)
+    {
+        foreach (var card in _allCards.OfType<FrameworkElement>())
+        {
+            card.Width = width;
+            card.Height = height;
+        }
+    }
+
+    /// <summary>
     /// 设置卡片筛选器。筛选只增删 **CardGrid.Items** 里的现有卡片对象，
     /// 不重新造卡、不换 ItemsSource —— 输入时列表不会闪，缩略图也不会重新解码。
     /// 传 null = 清除筛选。

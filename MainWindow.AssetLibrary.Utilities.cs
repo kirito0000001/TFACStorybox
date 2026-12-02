@@ -118,6 +118,12 @@ namespace GalExcleTools
         /// <summary>素材浏览器的左右内边距（Controls/AssetBrowser.xaml：Padding="2,4,16,16"）。</summary>
         private const double AssetBrowserGridHorizontalPadding = 18;
 
+        /// <summary>最近一次背景图卡宽；布局稳定后用它判断要不要补一次尺寸修正。</summary>
+        private double _lastBackgroundCardWidth = double.NaN;
+
+        /// <summary>改卡尺寸会再次触发 SizeChanged，借这个开关避免自己套自己。</summary>
+        private bool _isResizingBackgroundCards;
+
         /// <summary>
         /// 换行余量：垂直滚动条占位、取整误差、GridViewItem 自身边距都会偷偷吃掉几个像素。
         /// 不扣这一截时，"刚好整除"会让第 5 张被挤到下一行（2026-11-24 用户截图就是这个：
@@ -160,6 +166,49 @@ namespace GalExcleTools
             var usable = available - AssetBrowserGridHorizontalPadding - AssetBrowserGridWrapSlack;
             var width = Math.Floor(usable / BackgroundCardColumns) - CardShell.CardGap;
             return Math.Clamp(width, BackgroundCardMinWidth, BackgroundCardMaxWidth);
+        }
+
+        /// <summary>
+        /// 背景图网格宽度变了（首帧布局、窗口缩放、滚动条出现）时，按最终宽度把
+        /// 已经铺好的卡统一改成 5 列对应的尺寸。
+        ///
+        /// 只改 Width/Height，不重建卡片：缩略图不用重新解码，滚动位置也不会被甩回顶部。
+        /// </summary>
+        private void AssetBrowserCardsHost_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (AssetBrowserHost is not null)
+            {
+                ResizeBackgroundCardsIfNeeded(AssetBrowserHost);
+            }
+        }
+
+        private void ResizeBackgroundCardsIfNeeded(Controls.AssetBrowser browser)
+        {
+            if (_isResizingBackgroundCards ||
+                _isAssetCategoryLayerOpen ||
+                !string.Equals(_currentAssetCategoryKey, "backgrounds", StringComparison.OrdinalIgnoreCase) ||
+                browser.TotalCardCount == 0)
+            {
+                return;
+            }
+
+            var width = ComputeBackgroundCardWidth(browser);
+            if (!double.IsNaN(_lastBackgroundCardWidth) &&
+                Math.Abs(width - _lastBackgroundCardWidth) < 0.5)
+            {
+                return;
+            }
+
+            _lastBackgroundCardWidth = width;
+            _isResizingBackgroundCards = true;
+            try
+            {
+                browser.ResizeCards(width, Math.Round(width * 9 / 16));
+            }
+            finally
+            {
+                _isResizingBackgroundCards = false;
+            }
         }
 
         /// <summary>
@@ -226,6 +275,7 @@ namespace GalExcleTools
         private List<object> BuildBackgroundImageCards(Controls.AssetBrowser browser, IReadOnlyList<string> orderedPaths)
         {
             var cardWidth = ComputeBackgroundCardWidth(browser);
+            _lastBackgroundCardWidth = cardWidth;
             var cardHeight = Math.Round(cardWidth * 9 / 16);
             // 卡变窄后 16 号字会吃掉太多画面，跟着缩一档（230 是 5 列在 1080p 上的典型宽度）。
             var titleFontSize = cardWidth < 230 ? 13 : 14;
@@ -449,6 +499,13 @@ namespace GalExcleTools
                 paths => BuildBackgroundImageCards(browser, paths),
                 moveItemProvider: () => ImageSetService.GetFilePaths(GetBackgroundFolderPath(assetLibrary)).Cast<object>().ToList(),
                 moveOrderApplier: items => ApplyBackgroundImageOrderAsync(items.Cast<string>().ToList()));
+
+            // 首帧 ActualWidth 可能还是 0/旧值；等这一轮布局落定后再校一次卡宽。
+            browser.CardsHost.DispatcherQueue.TryEnqueue(() =>
+            {
+                browser.CardsHost.UpdateLayout();
+                ResizeBackgroundCardsIfNeeded(browser);
+            });
             return Task.CompletedTask;
         }
 

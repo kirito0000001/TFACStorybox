@@ -487,6 +487,12 @@ namespace GalExcleTools
                 ProjectsScrollViewer.SizeChanged += ProjectsScrollViewer_SizeChanged;
             }
 
+            // 背景图卡宽按网格实际宽度算，但首帧可能还没量出来；布局一稳定就补一次尺寸修正。
+            if (AssetBrowserHost?.CardsHost is { } assetBrowserCardsHost)
+            {
+                assetBrowserCardsHost.SizeChanged += AssetBrowserCardsHost_SizeChanged;
+            }
+
             // 角色详情面板**不重挂**：UIElement 换父节点在 WinUI 里会抛 0x800F1000，
             // 而构造期抛异常 = 启动即退出。改成"给它让出路径栏的高度"，见
             // ShowCharacterDetailPage 里的 ApplyCharacterDetailInset。
