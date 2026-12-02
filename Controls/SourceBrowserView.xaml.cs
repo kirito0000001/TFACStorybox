@@ -195,6 +195,12 @@ public sealed partial class SourceBrowserView : UserControl
         ? _sourceRoot
         : Path.Combine(_sourceRoot, _relativePath.Replace('/', Path.DirectorySeparatorChar));
 
+    /// <summary>
+    /// 这个视图所在的窗口：文件选择器（选 exe）要拿它的 HWND 才能模态挂对地方。
+    /// 内嵌时是主窗口，独立窗口里是它自己 —— 两处都在创建时赋值。
+    /// </summary>
+    public Window? HostWindow { get; set; }
+
     /// <summary>指向某个项目。传项目根目录，不是 <c>Assets/源文件</c>。</summary>
     public void Load(string projectRootPath)
     {
@@ -419,6 +425,35 @@ public sealed partial class SourceBrowserView : UserControl
         }
 
         OpenFile(path);
+    }
+
+    /// <summary>是不是 Photoshop 文档（右键要多给三条「用哪个画图软件打开」）。</summary>
+    private static bool IsPhotoshopDocument(string path) =>
+        string.Equals(Path.GetExtension(path), ".psd", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 用指定的画图软件打开（PSD 右键的三条入口）。
+    ///
+    /// 程序路径由 <see cref="PaintingAppLauncher"/> 解析：记过的就用、没记过就自动探测、
+    /// 都找不到时让用户点一次 exe 并记住 —— 用户 2026-12-02：「现在默认是 sai」，
+    /// 但修图/画稿经常要换个软件开，每次去资源管理器的「打开方式」里翻太远。
+    /// </summary>
+    private async Task OpenWithPaintingAppAsync(PaintingApp app, string path)
+    {
+        var result = await PaintingAppLauncher.OpenAsync(HostWindow, app, path);
+        if (result == PaintingAppOpenResult.Opened)
+        {
+            return;
+        }
+
+        var name = PaintingAppLauncher.DisplayName(app);
+        TipToast.Show(
+            result == PaintingAppOpenResult.Cancelled ? TipToastSeverity.Info : TipToastSeverity.Warning,
+            result == PaintingAppOpenResult.Cancelled ? $"还没有指定 {name}" : $"打开失败：{name}",
+            result == PaintingAppOpenResult.Cancelled
+                ? $"再点一次「用 {name} 打开」，选它的 exe 即可，之后会记住。"
+                : "详情已写入 Log。",
+            owner: this);
     }
 
     private static void OpenFile(string path)
@@ -759,16 +794,42 @@ public sealed partial class SourceBrowserView : UserControl
 
         // 自动归档里的文件**只读**（设计 §9.7）：只给「打开 / 在资源管理器里显示」。
         var inArchive = IsInsideArchive(GetRelativePath(path));
-        card.ContextFlyout = inArchive
-            ? GridViewItemFactory.CreateMenu(
+        if (inArchive)
+        {
+            card.ContextFlyout = GridViewItemFactory.CreateMenu(
                 GridViewItemFactory.CreateMenuItem("打开", (_, _) => OpenEntry(path)),
-                GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(path)))
-            : GridViewItemFactory.CreateMenu(
-                GridViewItemFactory.CreateMenuItem("打开", (_, _) => OpenEntry(path)),
-                GridViewItemFactory.CreateMenuItem("移动到…", (_, _) => BeginMoveFromEntry(path, isDirectory: false)),
-                GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(path)),
-                GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameFileAsync(path)),
-                GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteFileAsync(path)));
+                GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(path)));
+        }
+        else
+        {
+            var items = new List<MenuFlyoutItem>
+            {
+                GridViewItemFactory.CreateMenuItem("打开", (_, _) => OpenEntry(path))
+            };
+
+            // PSD 多给三条「用哪个画图软件打开」（用户 2026-12-02）。
+            // 系统关联只能有一个默认值（他这儿是 SAI），但修图/画稿经常要换个软件开，
+            // 每次去资源管理器「打开方式」里翻太远。
+            if (IsPhotoshopDocument(path))
+            {
+                items.Add(GridViewItemFactory.CreateMenuItem(
+                    "用画世界打开",
+                    async (_, _) => await OpenWithPaintingAppAsync(PaintingApp.Huashijie, path)));
+                items.Add(GridViewItemFactory.CreateMenuItem(
+                    "用 PS 打开",
+                    async (_, _) => await OpenWithPaintingAppAsync(PaintingApp.Photoshop, path)));
+                items.Add(GridViewItemFactory.CreateMenuItem(
+                    "用 SAI 打开",
+                    async (_, _) => await OpenWithPaintingAppAsync(PaintingApp.Sai, path)));
+            }
+
+            items.Add(GridViewItemFactory.CreateMenuItem("移动到…", (_, _) => BeginMoveFromEntry(path, isDirectory: false)));
+            items.Add(GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(path)));
+            items.Add(GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameFileAsync(path)));
+            items.Add(GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteFileAsync(path)));
+
+            card.ContextFlyout = GridViewItemFactory.CreateMenu(items.ToArray());
+        }
 
         if (_moveSession is null)
         {

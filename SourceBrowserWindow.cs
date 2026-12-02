@@ -65,6 +65,9 @@ internal sealed class SourceBrowserWindow
             Content = root
         };
 
+        // 文件选择器（比如"用 PS 打开"第一次要选 exe）要靠窗口句柄模态到本窗口。
+        _view.HostWindow = _window;
+
         _window.Closed += (_, _) =>
         {
             _closed = true;

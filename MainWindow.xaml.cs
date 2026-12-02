@@ -473,6 +473,13 @@ namespace GalExcleTools
                 AssetLibraryPathBar.SettingsOpened += OnAssetLibrarySettingsOpened;
             }
 
+            // 内嵌的源文件视图要知道自己在哪个窗口：文件选择器（"用 PS 打开"第一次要选 exe）
+            // 靠窗口句柄才能模态到主窗口上。
+            if (EmbeddedSourceBrowser is not null)
+            {
+                EmbeddedSourceBrowser.HostWindow = this;
+            }
+
             // 状态条垫片：把旧代码里的 .Text 赋值转成轻提示（TextBlock 没有 TextChanged 事件）。
             HookAssetLibraryStatusShim();
 
