@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -44,28 +45,80 @@ internal static class DialogContentFactory
     public static UIElement CreateAssetIndexSyncResultContent(AssetIndexSyncResult result)
     {
         var panel = CreateResultPanel();
+        var chapterCount = result.Changes
+            .Select(change => (change.ProjectName, change.ChapterCode))
+            .Distinct()
+            .Count();
         panel.Children.Add(new TextBlock
         {
             Text = $"已扫描 {result.ScannedCsvCount} 个 CSV，更新 {result.ChangedCsvCount} 个 CSV，变更 {result.ChangeCount} 处，异常 {result.WarningCount} 处。",
             TextWrapping = TextWrapping.Wrap
         });
 
-        if (result.Changes.Count > 0)
+        if (result.ChangeCount > 0)
         {
-            panel.Children.Add(CreateResultHeading("变更前后对比"));
-            panel.Children.Add(CreateScrollableTextBlock(string.Join("\n", result.Changes.Take(80).Select(change =>
-                $"{change.ProjectName}/{change.ChapterName}/{change.CsvName} 行{change.RowName} {change.ColumnName}: {change.OldValueLabel} -> {change.NewValueLabel}"))));
+            panel.Children.Add(CreateSubtleParagraph(
+                $"涉及 {chapterCount} 个章节。改动已经写进章节文件，不需要再保存。"));
+            panel.Children.Add(CreateResultHeading("变更明细（按章节摘要）"));
+            panel.Children.Add(CreateScrollableTextBlock(BuildAssetIndexChangeGroups(result)));
+            panel.Children.Add(CreateSubtleParagraph(
+                "每章最多列 8 条；完整清单可以点下方“复制变更清单”。"));
         }
 
         if (result.Warnings.Count > 0)
         {
             panel.Children.Add(CreateResultHeading("需要注意的数据"));
             panel.Children.Add(CreateScrollableTextBlock(string.Join("\n", result.Warnings.Take(80).Select(warning =>
-                $"{warning.ProjectName}/{warning.ChapterName}/{warning.CsvName} 行{warning.RowName} {warning.ColumnName}: {warning.Message}"))));
-            panel.Children.Add(CreateSubtleParagraph("这些数据没有被强行改动。可以在章节卡右键点击“修复”做单章体检和保守修复。"));
+                $"{warning.ChapterName}（{warning.ChapterCode}）第 {warning.RowNumber} 句「{FormatRowName(warning.RowName)}」 {warning.ColumnName}: {warning.Message}"))));
+            panel.Children.Add(CreateSubtleParagraph(
+                "这些行没有被强行改动。可以打开对应章节逐句确认，或在章节卡右键「修复」做单章检查。"));
         }
 
+        panel.Children.Add(CreateResultHeading("接下来可以做什么"));
+        panel.Children.Add(CreateSubtleParagraph(
+            result.WarningCount > 0
+                ? "先处理上面的异常，再打开章节复核；需要换素材的句子可以在剧情编辑器里手动改。索引同步不会覆盖剧情文本。"
+                : "可以打开受影响章节复核；如果这次改动不符合预期，到章节卡右键「修复」检查，或按变更清单手工改回。"));
+
         return panel;
+    }
+
+    /// <summary>
+    /// 同步结果里只给“按章节摘要”，不再把 1700 多行完整路径平铺出来。
+    /// 每章先给列分布，再列前 8 条；完整清单走“复制变更清单”。
+    /// </summary>
+    private static string BuildAssetIndexChangeGroups(AssetIndexSyncResult result)
+    {
+        var builder = new StringBuilder();
+        foreach (var group in result.Changes
+            .GroupBy(change => new { change.ProjectName, change.ChapterName, change.ChapterCode })
+            .OrderBy(group => group.Key.ProjectName)
+            .ThenBy(group => group.Key.ChapterCode))
+        {
+            builder.AppendLine($"{group.Key.ChapterName}（{group.Key.ChapterCode}） · {group.Count()} 处");
+            var columns = group
+                .GroupBy(change => change.ColumnName)
+                .OrderBy(column => column.Key)
+                .Select(column => $"{column.Key} {column.Count()} 处");
+            builder.AppendLine($"  列：{string.Join("、", columns)}");
+            foreach (var change in group.Take(8))
+            {
+                builder.AppendLine(
+                    $"  第 {change.RowNumber} 句「{FormatRowName(change.RowName)}」 {change.ColumnName}: {change.OldValueLabel} → {change.NewValueLabel}");
+            }
+
+            if (group.Count() > 8)
+            {
+                builder.AppendLine($"  ……还有 {group.Count() - 8} 处");
+            }
+        }
+
+        return builder.ToString().TrimEnd();
+    }
+
+    private static string FormatRowName(string? rowName)
+    {
+        return string.IsNullOrWhiteSpace(rowName) ? "未命名" : rowName;
     }
 
     public static UIElement CreateChapterRepairResultContent(ChapterRepairResult result)

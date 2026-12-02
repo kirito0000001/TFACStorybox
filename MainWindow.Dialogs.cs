@@ -164,13 +164,55 @@ namespace GalExcleTools
                 return;
             }
 
-            await _dialogService.ShowContentAsync(new ContentDialogRequest(
+            var dialogResult = await _dialogService.ShowContentAsync(new ContentDialogRequest(
                 result.WarningCount > 0 ? $"{result.Title}：有异常数据" : $"{result.Title}完成",
                 DialogContentFactory.CreateAssetIndexSyncResultContent(result),
                 "知道了",
                 string.Empty,
+                result.ChangeCount > 0 ? "复制变更清单" : null,
                 DefaultButton: ContentDialogButton.Primary,
                 CloseSound: DialogSoundIntent.None));
+            if (dialogResult == DialogResultKind.Secondary)
+            {
+                CopyTextToClipboard(BuildAssetIndexSyncClipboardText(result), flush: true);
+                ShowFloatingTip(
+                    InfoBarSeverity.Success,
+                    "变更清单已复制",
+                    $"{result.ChangeCount} 处改动，粘贴到文本里就能逐条核对。",
+                    logMessage: $"{result.Title}：变更清单已复制到剪贴板。");
+            }
+        }
+
+        private static string BuildAssetIndexSyncClipboardText(AssetIndexSyncResult result)
+        {
+            var builder = new StringBuilder();
+            builder.AppendLine(result.Title);
+            builder.AppendLine($"已扫描 {result.ScannedCsvCount} 个 CSV，更新 {result.ChangedCsvCount} 个 CSV，变更 {result.ChangeCount} 处，异常 {result.WarningCount} 处。");
+            if (result.Changes.Count > 0)
+            {
+                builder.AppendLine();
+                builder.AppendLine("变更明细：");
+                foreach (var change in result.Changes)
+                {
+                    var rowName = string.IsNullOrWhiteSpace(change.RowName) ? "未命名" : change.RowName;
+                    builder.AppendLine(
+                        $"{change.ProjectName}/{change.ChapterName}/{change.CsvName} 第 {change.RowNumber} 句「{rowName}」 {change.ColumnName}: {change.OldValueLabel} -> {change.NewValueLabel}");
+                }
+            }
+
+            if (result.Warnings.Count > 0)
+            {
+                builder.AppendLine();
+                builder.AppendLine("需要注意的数据：");
+                foreach (var warning in result.Warnings)
+                {
+                    var rowName = string.IsNullOrWhiteSpace(warning.RowName) ? "未命名" : warning.RowName;
+                    builder.AppendLine(
+                        $"{warning.ProjectName}/{warning.ChapterName}/{warning.CsvName} 第 {warning.RowNumber} 句「{rowName}」 {warning.ColumnName}: {warning.Message}");
+                }
+            }
+
+            return builder.ToString();
         }
 
         private async Task<ChapterRepairResult> ShowChapterRepairProgressDialogAsync(
