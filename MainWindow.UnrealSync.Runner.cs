@@ -194,10 +194,24 @@ namespace GalExcleTools
                 ? GetMissingPortraitPreviewLayerNames(assetLibrary).Count
                 : 0;
             var lustrationRowCount = GetCharactersForAssetLibrary(assetLibrary).Count;
-            var existingBackgroundCount = UnrealSyncService.CountAssets(Path.Combine(contentFolderPath, "BackGround"));
-            var existingMusicCount = UnrealSyncService.CountAssets(Path.Combine(contentFolderPath, "BGM"));
-            var existingSceneCount = UnrealSyncService.CountAssets(Path.Combine(contentFolderPath, "Scene_Effect"));
-            var existingVoiceCount = UnrealSyncService.CountAssetsRecursive(Path.Combine(contentFolderPath, "Voice"));
+            // ⚠️ 这里的目录必须跟着 UnrealSyncPathPolicy 的落点走。
+            //
+            // 2026-10-12 落点整体搬到 Content/AssetMaterial 之后，这段还在数
+            // "BackGround / BGM / Scene_Effect / Voice" 这些**旧布局**的名字 ——
+            // 它们在新落点下根本不存在，于是四个"引擎内已有 N 个 .uasset"恒为 0。
+            // 数字本身不拦路，但它会让人以为"引擎里一个都没有、这次是全量导入"，
+            // 而实际上增量同步只补了少数几个 —— 这是**假信息**，比不显示更糟。
+            //
+            // 所以路径一律从 Policy 的常量换算，别再在这边手拼目录名：
+            // 以后落点再挪，改 Policy 一处就够了。
+            var existingBackgroundCount = UnrealSyncService.CountAssets(
+                ResolveTargetFolderOnDisk(contentFolderPath, UnrealSyncPathPolicy.BackgroundFolder));
+            var existingMusicCount = UnrealSyncService.CountAssets(
+                ResolveTargetFolderOnDisk(contentFolderPath, UnrealSyncPathPolicy.BgmFolder));
+            var existingSceneCount = UnrealSyncService.CountAssets(
+                ResolveTargetFolderOnDisk(contentFolderPath, UnrealSyncPathPolicy.SceneEffectFolder));
+            var existingVoiceCount = UnrealSyncService.CountAssetsRecursive(
+                ResolveTargetFolderOnDisk(contentFolderPath, UnrealSyncPathPolicy.VoiceFolder));
 
             return
             [
@@ -214,6 +228,40 @@ namespace GalExcleTools
                     : "小预览：当前素材库未启用。",
                 $"立绘信息表：{lustrationRowCount} 个角色，将同步到 Lustration_Image/DA_LustrationInfor。"
             ];
+        }
+
+        /// <summary>
+        /// 把 <c>/Game/...</c> 落点换成磁盘目录。
+        ///
+        /// <para><paramref name="targetContentFolderPath"/> 是**目标内容夹**
+        /// （<c>&lt;工程&gt;/Content/AssetMaterial</c>，由 .uproject 推导），
+        /// 与 <see cref="UnrealSyncPathPolicy.AssetMaterialRoot"/> 是成对的。</para>
+        ///
+        /// <para>背景图 / BGM / 环境音 / 语音四类都在 AssetMaterial 下，直接剥掉前缀再拼；
+        /// 不在 AssetMaterial 下的落点（例如 <c>/Game/Movies</c>）按 <c>Content</c> 根换算 ——
+        /// 目前没有调用点会走那条，留着是为了以后加分类时不会悄悄算成"目录不存在"。</para>
+        /// </summary>
+        private static string ResolveTargetFolderOnDisk(string targetContentFolderPath, string destination)
+        {
+            var materialRoot = UnrealSyncPathPolicy.AssetMaterialRoot;
+            if (destination.StartsWith(materialRoot + "/", StringComparison.OrdinalIgnoreCase))
+            {
+                return Path.Combine(
+                    targetContentFolderPath,
+                    destination[(materialRoot.Length + 1)..].Replace('/', Path.DirectorySeparatorChar));
+            }
+
+            var contentRoot = Path.GetDirectoryName(
+                Path.GetFullPath(targetContentFolderPath.TrimEnd(
+                    Path.DirectorySeparatorChar,
+                    Path.AltDirectorySeparatorChar)))
+                ?? targetContentFolderPath;
+            var relative = destination.StartsWith(
+                UnrealSyncPathPolicy.GameRoot + "/",
+                StringComparison.OrdinalIgnoreCase)
+                ? destination[(UnrealSyncPathPolicy.GameRoot.Length + 1)..]
+                : destination.Trim('/');
+            return Path.Combine(contentRoot, relative.Replace('/', Path.DirectorySeparatorChar));
         }
 
         private static string CreateUnrealSyncSummary(ProjectInfo project, AssetLibraryInfo assetLibrary)
