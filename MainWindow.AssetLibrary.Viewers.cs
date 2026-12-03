@@ -321,6 +321,16 @@ namespace GalExcleTools
                 return;
             }
 
+            if (!HasCharacterLayerOriginal(layer.Kind, layer.Path) &&
+                !BackupCharacterLayerOriginal(layer.Kind, layer.Path))
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "无法打开处理页面",
+                    "初始文件备份失败，已中止。");
+                return;
+            }
+
             var result = await _photoshopOlMFilterService.OpenForAdjustmentAsync(
                 layer.Path,
                 CancellationToken.None);
@@ -336,7 +346,7 @@ namespace GalExcleTools
             ShowFloatingTip(
                 InfoBarSeverity.Informational,
                 "已在 Photoshop 打开",
-                "请在 Photoshop 的 滤镜 → OLM → OLM Smoother 里调整；保存后回到这里刷新。");
+                "请点 滤镜 → OLM → OLM Smoother 调整；保存后回到详情页重新打开即可看到新图。");
         }
 
         private void UpdateAntiAliasButton()

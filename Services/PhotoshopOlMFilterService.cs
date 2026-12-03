@@ -8,11 +8,10 @@ using System.Threading.Tasks;
 namespace GalExcleTools.Services;
 
 /// <summary>
-/// 用 Photoshop 的 OLM Smoother 8BF 滤镜处理当前图层。
+/// 用 Photoshop 的 OLM Smoother 8BF 滤镜打开调整页。
 ///
-/// Photoshop ExtendScript 没有“按滤镜名直接调用第三方插件”的 API，因此这里走
-/// Actions：用户在 PS 里录一次 <c>GalExcleTools / OLM Smoother</c>，脚本播放这个动作。
-/// 滤镜安装、COM 不可用、动作未录制或 PS 没运行都会返回失败信息，由调用方提示。
+/// 通过 ScriptListener 录到的 <c>invokeCommand / commandID -530</c> 调起 OLM 的模态窗口。
+/// 调整和保存由用户在 Photoshop 里完成；这里不写文件。
 /// </summary>
 internal sealed class PhotoshopOlMFilterService
 {
@@ -54,7 +53,18 @@ internal sealed class PhotoshopOlMFilterService
                 BuildPowerShell(jsxPath),
                 encoding,
                 cancellationToken);
-            return await RunPowerShellAsync(ps1Path, cancellationToken);
+            // OLM 调整窗口是模态的：这里不能等 PowerShell 退出，否则工具箱会一直卡到用户点确定。
+            if (!StartPowerShellDetached(ps1Path))
+            {
+                return (false, "无法启动 Photoshop 脚本。");
+            }
+
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(TimeSpan.FromSeconds(15));
+                TryDeleteDirectory(tempRoot);
+            });
+            return (true, string.Empty);
         }
         catch (OperationCanceledException)
         {
@@ -64,9 +74,24 @@ internal sealed class PhotoshopOlMFilterService
         {
             return (false, error.Message);
         }
-        finally
+    }
+
+    private static bool StartPowerShellDetached(string scriptPath)
+    {
+        try
         {
-            TryDeleteDirectory(tempRoot);
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = "powershell.exe",
+                Arguments = $"-NoProfile -ExecutionPolicy Bypass -File \"{scriptPath}\"",
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            return Process.Start(startInfo) is not null;
+        }
+        catch
+        {
+            return false;
         }
     }
 
