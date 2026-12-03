@@ -1894,8 +1894,8 @@
                                                 x:Name="CharacterPortraitComplianceRow"
                                                 Label="合规状态"
                                                 Value="检查中…"
-                                                IsReadOnly="True"
-                                                ToolTipService.ToolTip="只读：统计当前角色服装、表情、装饰是否都已输出为 5282×4500。" />
+                                                Click="CharacterPortraitComplianceRow_Click"
+                                                ToolTipService.ToolTip="统计当前角色服装、表情、装饰是否都已输出为 5282×4500。点这一行可以把整个角色还原成规整前的初版。" />
                                         </StackPanel>
                                     </Border>
 

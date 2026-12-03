@@ -253,8 +253,13 @@ namespace GalExcleTools
         private int _characterPortraitComplianceRequest;
 
         /// <summary>
-        /// 只读统计：当前角色的服装/表情/装饰是否都已输出为统一画布。
+        /// 统计：当前角色的服装/表情/装饰是否都已输出为统一画布。
         /// 与「规整图片」按钮使用同一判据：像素尺寸等于 5282×4500。
+        ///
+        /// 【这一行现在可点】用户 2026-12-03：「把右栏的合规状态打开吧，现在可以点击，
+        /// 点击后会弹窗提示是否全部还原原件。」后续又明确「没有判断了，无论什么时候都可以点击」，
+        /// 所以这里**不**再按"有没有初版"决定可点性 —— 永远可点，
+        /// 点了就把整个角色全部图层还原成规整前的初版；没有初版的那次由点击处理里如实报出来。
         /// </summary>
         private async Task UpdateCharacterPortraitComplianceAsync(CharacterInfo character)
         {
@@ -265,6 +270,8 @@ namespace GalExcleTools
 
             var request = ++_characterPortraitComplianceRequest;
             CharacterPortraitComplianceRow.Value = "检查中…";
+            // 统计期间压暗但**不**改可点性：这一行任何时候都点得动。
+            CharacterPortraitComplianceRow.IsReadOnly = false;
             var paths = new List<string>();
             foreach (var kind in new[] { CharacterLayerKind.Cloth, CharacterLayerKind.Face, CharacterLayerKind.Adorn })
             {
@@ -311,8 +318,8 @@ namespace GalExcleTools
             ToolTipService.SetToolTip(
                 CharacterPortraitComplianceRow,
                 unreadable == 0
-                    ? $"共 {total} 张，已合规 {compliant} 张；判据为 {PortraitCanvasSpec.Width}×{PortraitCanvasSpec.Height}。"
-                    : $"共 {total} 张，已合规 {compliant} 张，{unreadable} 张尺寸读取失败。判据为 {PortraitCanvasSpec.Width}×{PortraitCanvasSpec.Height}。");
+                    ? $"共 {total} 张，已合规 {compliant} 张；判据为 {PortraitCanvasSpec.Width}×{PortraitCanvasSpec.Height}。点这一行可把整个角色还原成规整前的初版。"
+                    : $"共 {total} 张，已合规 {compliant} 张，{unreadable} 张尺寸读取失败。判据为 {PortraitCanvasSpec.Width}×{PortraitCanvasSpec.Height}。点这一行可把整个角色还原成规整前的初版。");
         }
 
         private void LoadCharacterDetailLayers(CharacterInfo character)

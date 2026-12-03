@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using GalExcleTools.Controls;
 using GalExcleTools.Services;
+using GalExcleTools.Views;
 using static GalExcleTools.Services.FileSystemUtility;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -654,5 +655,180 @@ public sealed partial class MainWindow
         }
 
         return targets;
+    }
+
+    // ---------------- 合规状态：整角色还原原件 ----------------
+
+    /*
+     * 用户 2026-12-03：「把右栏的合规状态打开吧，现在可以点击，点击后会弹窗提示是否全部还原原件。」
+     * 之后又补一句：「没有判断了，无论什么时候都可以点击，全部回到初始。」
+     *
+     * 所以这一行**永远可点**，不按"有没有初版"做门槛。点下去：
+     *   1. 先弹确认框，说清楚这会动到多少张、当前文件会丢；
+     *   2. 确认后把服装 / 表情 / 装饰**三类全部图层**的初版覆盖回去。
+     *
+     * 【为什么是"整个角色"而不是"当前这一类"】
+     * 现有的 RestoreAllCharacterLayersAsync 只认单一图层类型（宣传语也是按单类写的），
+     * 而合规状态算的是三类合起来的状态 —— 既然统计口径是整角色，还原口径也得是整角色，
+     * 否则"已全部合规"点下去只还了服装，状态还是不合规，那这一行就没有意义。
+     *
+     * 【初版从哪来】规整前会走 BackupCharacterLayerOriginal 存一份（已有初版就不覆盖），
+     * 所以还原 = 回到规整前。替换素材也会存初版（同样是第一次之前的那版）。
+     */
+
+    private async void CharacterPortraitComplianceRow_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentAssetLibrary is null || _currentCharacter is null)
+        {
+            return;
+        }
+
+        var library = _currentAssetLibrary;
+        var character = _currentCharacter;
+
+        // 先把"有几张带初版"数清楚，确认框里要报实数 —— 只说"全部还原"会让人以为一定能成。
+        var targets = new List<(CharacterLayerKind Kind, string Path)>();
+        var withoutOriginal = 0;
+        foreach (var kind in new[] { CharacterLayerKind.Cloth, CharacterLayerKind.Face, CharacterLayerKind.Adorn })
+        {
+            foreach (var path in CharacterLayerAssetService.GetLayerPaths(character, kind))
+            {
+                if (HasCharacterLayerOriginal(kind, path))
+                {
+                    targets.Add((kind, path));
+                }
+                else
+                {
+                    withoutOriginal++;
+                }
+            }
+        }
+
+        if (targets.Count == 0)
+        {
+            // 一张初版都没有：如实说，别装作还原成功。
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "没有初始文件可还原",
+                "这个角色的服装 / 表情 / 装饰都还没有保存过初版。");
+            return;
+        }
+
+        var message = withoutOriginal == 0
+            ? $"将把这个角色的 {targets.Count} 张图层全部还原成初始文件，当前已规整/替换的内容会丢失。"
+            : $"将把这个角色的 {targets.Count} 张图层还原成初始文件；另有 {withoutOriginal} 张没有初版会跳过。当前已规整/替换的内容会丢失。";
+
+        var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
+            "全部还原原件",
+            message,
+            "还原",
+            "取消"));
+        if (!confirmed ||
+            _currentAssetLibrary is null ||
+            !PathsEqual(_currentAssetLibrary.Path, library.Path) ||
+            _currentCharacter is null ||
+            !PathsEqual(_currentCharacter.Path, character.Path))
+        {
+            return;
+        }
+
+        ShowGlobalProgress("还原立绘原件", $"{targets.Count} 张");
+        var restored = 0;
+        var failed = 0;
+        string? lastError = null;
+        try
+        {
+            foreach (var target in targets)
+            {
+                var cancellationToken = GetGlobalProgressCancellationToken();
+                cancellationToken.ThrowIfCancellationRequested();
+                UpdateGlobalProgress(
+                    $"正在还原 {Path.GetFileName(target.Path)}",
+                    restored * 100d / targets.Count,
+                    $"{restored + failed + 1} / {targets.Count}");
+
+                if (RestoreCharacterLayerFromOriginal(target.Kind, target.Path, character, out var error))
+                {
+                    restored++;
+                }
+                else
+                {
+                    failed++;
+                    lastError = error;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            CompleteGlobalProgress("已取消", "已还原的图层不会回滚。");
+            await HideGlobalProgressAfterDelayAsync();
+            FinishRestorePortraitOriginals(library);
+            return;
+        }
+
+        CompleteGlobalProgress(
+            failed == 0 ? $"已还原 {restored} 张" : $"还原完成：成功 {restored}，失败 {failed}",
+            failed == 0 ? "全部回到初始文件" : lastError);
+        await HideGlobalProgressAfterDelayAsync();
+        FinishRestorePortraitOriginals(library);
+
+        if (failed == 0)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Success,
+                "已全部还原原件",
+                withoutOriginal == 0
+                    ? $"{restored} 张图层已回到初始文件。"
+                    : $"{restored} 张已回到初始文件，{withoutOriginal} 张没有初版已跳过。");
+        }
+        else
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "还原完成，但有失败项",
+                $"成功 {restored} 张，失败 {failed} 张。{lastError}",
+                logMessage: $"立绘整角色还原原件：成功 {restored}，失败 {failed}。");
+        }
+    }
+
+    /// <summary>
+    /// 整角色还原之后的收尾：把详情页、提到的那几处、合规状态都重新算一遍。
+    ///
+    /// 和单类的 FinishRestoreAllCharacterLayers 的差别就在这里 ——
+    /// 那个只管一种图层的浏览列表，这个要同时照顾服装 / 表情 / 装饰三者，
+    /// 所以逐个 RefreshCharacterLayerBrowseIfActive（它自己会判断当前停在哪个列表）。
+    /// </summary>
+    private void FinishRestorePortraitOriginals(AssetLibraryInfo library)
+    {
+        if (_currentAssetLibrary is null || !PathsEqual(_currentAssetLibrary.Path, library.Path))
+        {
+            return;
+        }
+
+        TouchAssetLibraryLastEditedAt(library);
+        ReloadCharacterDetailLayersPreservingScroll();
+        foreach (var kind in new[] { CharacterLayerKind.Cloth, CharacterLayerKind.Face, CharacterLayerKind.Adorn })
+        {
+            RefreshCharacterLayerBrowseIfActive(kind);
+        }
+
+        UpdateCharacterLayerRestoreButton();
+        _ = UpdatePortraitNormalizeButtonAsync();
+        if (_currentCharacter is { } character)
+        {
+            _ = UpdateCharacterPortraitComplianceAsync(character);
+        }
+
+        // 查看器正开着的话，尺寸和内容都变了：清掉旧图重载，并重置缩放，
+        // 否则会沿用规整后的缩放基准，看起来又糊又偏（和单张还原里那段同一个道理）。
+        if (_viewingCharacterLayer is { } viewingLayer)
+        {
+            BackgroundImageViewerImage.Source = null;
+            _ = ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, viewingLayer.Path);
+            ResetBackgroundImageViewerTransform();
+            _ = RefreshBackgroundImageViewerInfoAsync();
+        }
+
+        RequestDelayedRefresh();
     }
 }
