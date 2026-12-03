@@ -60,6 +60,10 @@ internal sealed class UnrealSyncService
         UnrealSyncContext context,
         IReadOnlyList<CharacterInfo> characters)
     {
+        // ⚠️ 这里收的是**全量角色**（含别名）：别名必须有自己的行 ——
+        // 游戏里 TalkChar = 别名代号 要查得到。行的 Key/Name/Color 用别名自己的；
+        // 贴图引用由 GetLustrationLayerDestinationPath → EffectiveAssetCode 指到本体目录。
+        // 文件清单那边相反（BuildImportGroups 用 ForAssetScan 剔别名），两件事别混。
         return characters
             .Select(character =>
             {
@@ -93,6 +97,9 @@ internal sealed class UnrealSyncService
         IReadOnlyList<CharacterInfo> characters,
         Func<CharacterInfo, IReadOnlyDictionary<string, string>> getPortraitPreviewPathsByLayerFileName)
     {
+        // 同上：别名要有自己的预览信息行。预览图本身是本体那份 ——
+        // GetPortraitPreviewPathsByLayerFileName 内部走 ResolvedAssetPath，
+        // 平铺目录里不会为别名多出一套 Preview-* 文件。
         return characters
             .Select(character =>
             {
