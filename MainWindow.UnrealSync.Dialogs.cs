@@ -55,23 +55,50 @@ namespace GalExcleTools
         private async Task ShowUnrealSyncFinishedDialogAsync(
             UnrealSyncContext context,
             UnrealSyncResult result,
-            UnrealSyncChangePlan changePlan)
+            UnrealSyncChangePlan changePlan,
+            bool succeeded)
         {
+            // 标题与正文跟状态条走**同一套判据**（succeeded = 窗口算出的 reportSuccess），
+            // 不再看退出码：commandlet 只要工程别处有编译错误就会返回非 0，
+            // 那是"工程的问题"，不是"这一轮同步没做成"。以前这里按退出码说话，
+            // 于是会出现"状态条说完成、弹窗却让你去查退出码"的自相矛盾。
+            //
+            // 按钮也按结论换位：成功时主按钮是「打开虚幻项目」（该去看结果了）；
+            // 没完整完成时主按钮是「打开日志目录」（该去查没过的项了）。
+            // 同一个位置说不同的话，比固定文案更贴合此刻要做的事。
+            var primaryText = succeeded ? "打开虚幻项目" : "打开日志目录";
+            var secondaryText = succeeded ? "打开日志目录" : "打开虚幻项目";
+            var detail = succeeded
+                ? $"本次同步处理 {changePlan.TotalChangedItems} 项。现在可以直接打开虚幻项目检查结果。"
+                : $"本次同步没有完整完成（退出码 {result.ExitCode}，仅作参考）。"
+                  + "状态条里写了没过的项，日志里有逐条明细。";
             var dialogResult = await _dialogService.ShowAsync(new DialogRequest(
-                result.ExitCode == 0 ? "虚幻同步完成" : "虚幻同步已结束",
-                result.ExitCode == 0
-                    ? $"本次同步处理 {changePlan.TotalChangedItems} 项。现在可以直接打开虚幻项目检查结果。"
-                    : $"Unreal Editor 返回退出码 {result.ExitCode}。可以打开项目或查看日志继续确认。",
-                "打开虚幻项目",
+                succeeded ? "虚幻同步完成" : "虚幻同步未完整完成",
+                detail,
+                primaryText,
                 "知道了",
-                "打开日志目录"));
+                secondaryText));
             if (dialogResult == DialogResultKind.Primary)
             {
-                OpenUnrealProject(context);
+                if (succeeded)
+                {
+                    OpenUnrealProject(context);
+                }
+                else
+                {
+                    OpenUnrealLogFolder(context);
+                }
             }
             else if (dialogResult == DialogResultKind.Secondary)
             {
-                OpenUnrealLogFolder(context);
+                if (succeeded)
+                {
+                    OpenUnrealLogFolder(context);
+                }
+                else
+                {
+                    OpenUnrealProject(context);
+                }
             }
         }
 

@@ -670,7 +670,10 @@ namespace GalExcleTools
                 {
                     _unrealSyncService.WriteState(validation.Context, changePlan);
                     SetUnrealSyncProgress(true, "同步完成 100%", false, 100);
-                    CompleteGlobalProgress("虚幻同步完成", $"处理 {changePlan.TotalChangedItems} 项，退出码 {result.ExitCode}");
+                    // 成功文案不再带退出码：退出码只是参考值，可能因为工程别处的编译错误
+                    // 返回非 0。既然判据已经不采信它，就别把它摆在"完成"的结论旁边，
+                    // 否则用户会以为"完成"和"退出码非 0"是两件互相矛盾的事。
+                    CompleteGlobalProgress("虚幻同步完成", $"处理 {changePlan.TotalChangedItems} 项");
                 }
                 else
                 {
@@ -703,14 +706,17 @@ namespace GalExcleTools
                           + string.Join("；", report.Errors.DefaultIfEmpty("部分计划项没有完成。")));
                 }
 
-                AppendLog(result.ExitCode == 0 ? LogKind.User : LogKind.Warning, $"虚幻同步结束，退出码：{result.ExitCode}");
+                // 日志颜色也跟**同一套判据**走。以前这里看退出码，于是会出现
+                // 「状态条说同步完成、日志却标黄并写着退出码」的自相矛盾 ——
+                // 而用户恰恰会拿日志去和状态条对账。
+                AppendLog(reportSuccess ? LogKind.User : LogKind.Warning, $"虚幻同步结束，退出码：{result.ExitCode}（仅作参考）");
                 // 给这一步收尾，并写清结论 —— 结论就是上面那条状态条上的话，
                 // 不另造一套说法（零境那边也是复用各步已有的摘要文案）。
                 EndLogStep(reportSuccess
                     ? $"完成，导入 {report!.ImportedCount} 项、复扫 {report.Verification.Count} 项全部通过"
                     : "未完整完成，详情见上");
-                NotifyUnrealSyncFinishedIfInactive(result, changePlan);
-                await ShowUnrealSyncFinishedDialogAsync(validation.Context, result, changePlan);
+                NotifyUnrealSyncFinishedIfInactive(result, changePlan, reportSuccess);
+                await ShowUnrealSyncFinishedDialogAsync(validation.Context, result, changePlan, reportSuccess);
             }
             catch (OperationCanceledException)
             {
@@ -979,7 +985,7 @@ namespace GalExcleTools
             }
         }
 
-        private void NotifyUnrealSyncFinishedIfInactive(UnrealSyncResult result, UnrealSyncChangePlan changePlan)
+        private void NotifyUnrealSyncFinishedIfInactive(UnrealSyncResult result, UnrealSyncChangePlan changePlan, bool succeeded)
         {
             if (_isWindowActive)
             {
@@ -1006,9 +1012,16 @@ namespace GalExcleTools
                 var manager = AppNotificationManager.Default;
                 manager.Register();
 
-                var title = result.ExitCode == 0 ? "虚幻同步完成" : "虚幻同步结束";
-                var status = result.ExitCode == 0 ? "同步成功" : $"退出码 {result.ExitCode}";
-                var body = $"{status}，处理 {changePlan.TotalChangedItems} 项。";
+                // ⚠️ 标题与状态跟**状态条同一套判据**（调用方传进来的 succeeded），
+                // 不看退出码：commandlet 只要工程别处有编译错误就会返回非 0，
+                // 那是工程的问题，不是这一轮同步没做成。
+                var title = succeeded ? "虚幻同步完成" : "虚幻同步未完整完成";
+                var status = succeeded ? "同步成功" : "同步未完整完成";
+                // 失败时把退出码附在括号里并**标注"仅作参考"**：它可能只是工程别处的
+                // 编译错误导致的非 0，不能当成失败结论；但排查时它又是个有用的线索。
+                var body = succeeded
+                    ? $"{status}，处理 {changePlan.TotalChangedItems} 项。"
+                    : $"{status}，处理 {changePlan.TotalChangedItems} 项（退出码 {result.ExitCode}，仅作参考）。";
                 var notification = new AppNotificationBuilder()
                     .AddText(title)
                     .AddText(body)
