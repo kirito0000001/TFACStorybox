@@ -228,7 +228,7 @@ internal sealed class CharacterWorkspaceService
 
     public void SavePortraitCanvasProfile(CharacterInfo character, CharacterPortraitCanvasProfile profile)
     {
-        var meta = ReadOrCreateCharacterMeta(character.ResolvedAssetPath);
+        var meta = ReadOrCreateCharacterMeta(character.ResolvedAssetPath, character);
         meta.PortraitCanvas = profile;
         WriteCharacterMetaFile(character.ResolvedAssetPath, meta);
     }
@@ -248,7 +248,7 @@ internal sealed class CharacterWorkspaceService
         string imagePath,
         CharacterPortraitCheckpoint checkpoint)
     {
-        var meta = ReadOrCreateCharacterMeta(character.ResolvedAssetPath);
+        var meta = ReadOrCreateCharacterMeta(character.ResolvedAssetPath, character);
         meta.PortraitCheckpoints ??= new Dictionary<string, CharacterPortraitCheckpoint>(StringComparer.OrdinalIgnoreCase);
         meta.PortraitCheckpoints[GetPortraitCheckpointKey(character, imagePath)] = checkpoint;
         WriteCharacterMetaFile(character.ResolvedAssetPath, meta);
@@ -279,7 +279,14 @@ internal sealed class CharacterWorkspaceService
         }
     }
 
-    private CharacterMeta ReadOrCreateCharacterMeta(string characterPath)
+    /// <summary>
+    /// 读角色 meta；没有就兜一个新对象（**不落盘**，由调用方决定何时写）。
+    ///
+    /// 【两个参数为什么要分开】meta 文件在 <paramref name="characterPath"/>（别名是自己的目录），
+    /// 而兜底对象的 Name/Code/ColorHex 要用**逻辑角色** <paramref name="character"/> 的值 ——
+    /// 别名读写的是被绑定角色的那份 meta，用别名自己的目录名去填名字就错了。
+    /// </summary>
+    private CharacterMeta ReadOrCreateCharacterMeta(string characterPath, CharacterInfo character)
     {
         return ReadCharacterMeta(characterPath) ?? new CharacterMeta
         {
