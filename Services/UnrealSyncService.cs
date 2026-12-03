@@ -400,6 +400,23 @@ internal sealed class UnrealSyncService
                     "Total": int(total)
                 })
 
+            # 逐项循环专用的节流版进度：write_progress 每次都要 fsync + os.replace，
+            # 导入 / 删除几百个素材时逐项写盘会白花很多时间，而界面只需要"大概每
+            # 0.25 秒动一下"。阶段切换和"最后一项"仍然必写 —— 否则进度条会停在倒数第二格。
+            _last_progress_write = 0.0
+            _last_progress_stage = ""
+
+            def write_progress_throttled(stage, message, percent, completed=0, total=0):
+                global _last_progress_write, _last_progress_stage
+                now = time.monotonic()
+                stage_changed = stage != _last_progress_stage
+                finished = total > 0 and completed >= total
+                if not stage_changed and not finished and now - _last_progress_write < 0.25:
+                    return
+                _last_progress_write = now
+                _last_progress_stage = stage
+                write_progress(stage, message, percent, completed, total)
+
             def add_warning(message):
                 warnings.append(str(message))
                 unreal.log_warning(str(message))
@@ -746,7 +763,7 @@ internal sealed class UnrealSyncService
                     # 这里以前会 for 一遍 imported_paths 逐个 save_asset_path_with_retry。
                     # 那和任务上的 save 是重复的（两边都在写盘），已经一起去掉了 ——
                     # 写盘统一挪到全部导入之后，只做一次。
-                    write_progress("ImportAssets", "正在导入并保存素材", 65 + 15.0 * (task_index + 1) / len(tasks), task_index + 1, len(tasks))
+                    write_progress_throttled("ImportAssets", "正在导入并保存素材", 65 + 15.0 * (task_index + 1) / len(tasks), task_index + 1, len(tasks))
 
                 # 视频裸文件不做自动清理：增量同步时 manifest 只带"这次要导的"文件，
                 # 按它清理会把没变的 MV 文件误删。旧文件留着不影响播放，等全量同步/手工处理。
@@ -1600,7 +1617,7 @@ internal sealed class UnrealSyncService
                     elif asset_file_exists(asset_path):
                         still_present.append(asset_path)
 
-                    write_progress("DeleteAssets", "正在清理虚幻中的多余素材",
+                    write_progress_throttled("DeleteAssets", "正在清理虚幻中的多余素材",
                                    97 + (1.0 * (delete_index + 1) / max(len(pending_deletes), 1)),
                                    delete_index + 1, len(pending_deletes))
 
