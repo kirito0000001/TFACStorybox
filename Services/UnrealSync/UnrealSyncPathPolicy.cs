@@ -81,12 +81,13 @@ internal static class UnrealSyncPathPolicy
     public const string LustrationRoot = AssetMaterialRoot + "/Lustration_Image";
 
     /// <summary>
-    /// 小预览落点。
+    /// 小预览落点。**已按目标工程磁盘实况确认（2026-12-03）：平铺，不按角色分目录。**
     ///
-    /// ⚠️ **待确认**：目标工程里 <c>Content/AssetMaterial/LustrationPreview_Image</c>
-    /// 目前是**空的、没有角色子目录**，而口述只给了这一层路径、没给 {角色} 段，
-    /// 所以这里按"平铺"处理。<see cref="GetPortraitPreviewFolder"/> 是唯一的改点，
-    /// 若实际上要按角色分目录，只改那一个方法。
+    /// 证据：<c>MyWhiteHairedKiller/Content/AssetMaterial/LustrationPreview_Image/</c>
+    /// 根下直接是 <c>DA_LustrationPreviewInfor.uasset</c> 与
+    /// <c>Preview-&lt;角色码&gt;-&lt;图层码&gt;.uasset</c>，没有角色子目录。
+    /// 所以 <see cref="GetPortraitPreviewFolder"/> 对所有角色返回同一个目录；
+    /// 若以后改成按角色分目录，**只改那一个方法**（删除组那边也是按它算的）。
     /// </summary>
     public const string LustrationPreviewRoot = AssetMaterialRoot + "/LustrationPreview_Image";
 
@@ -205,8 +206,9 @@ internal static class UnrealSyncPathPolicy
     }
 
     /// <summary>
-    /// 小预览的落点。见 <see cref="LustrationPreviewRoot"/> 上的待确认说明 ——
-    /// 要改成按角色分目录，**只改这里**。
+    /// 小预览的落点。**平铺**（已按目标工程磁盘实况确认，见
+    /// <see cref="LustrationPreviewRoot"/> 上的说明）—— 角色码只进文件名，
+    /// 不参与目录。要改成按角色分目录，只改这里。
     /// </summary>
     public static string GetPortraitPreviewFolder(string characterCode)
     {
