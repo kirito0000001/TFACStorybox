@@ -461,6 +461,11 @@ internal sealed class UnrealSyncService
                     "VoiceMapsUpdated": voice_maps_updated,
                     "LustrationUpdated": lustration_updated,
                     "PortraitsUpdated": portraits_updated,
+                    # 变量写入的确认数。C# 那边拿它和计划里的请求数对账 ——
+                    # "写了几组"必须等于"计划几组"，否则这次同步不能算完整完成。
+                    # （以前这两个数只写进日志，判成败时看不到。）
+                    "VariablesWritten": variables_written,
+                    "VariablesUnchanged": variables_unchanged,
                     "Errors": errors,
                     "Warnings": warnings,
                     # 执行后复扫的逐项结果。C# 那边拿它判成败 ——
@@ -1284,6 +1289,9 @@ internal sealed class UnrealSyncService
                 variable_name = variable_request.get("VariableName") or ""
                 variable_route = variable_request.get("Route") or ""
                 if not variable_asset_path or not variable_name:
+                    # 清单里缺字段是 C# 侧计划的 bug，不能静默跳过 ——
+                    # 跳过会让"写入数对不上"变成一条没有上下文的失败。
+                    add_error("GalExcleTools 变量写入：请求缺少目标资产或变量名 {}".format(variable_request))
                     continue
 
                 if variable_route == "BlueprintDefault":

@@ -175,6 +175,19 @@ internal sealed class UnrealSyncExecutionReport
 
     public bool PortraitsUpdated { get; set; }
 
+    /// <summary>
+    /// 变量列表里**这次真的写入（或确认已是最新）**的组数。
+    ///
+    /// 变量写入是最容易"看起来跑了、其实没写进去"的一段：C++ UPROPERTY 走 CDO 赋值、
+    /// 蓝图自建变量走 GALLBlueprintVariableWriter，两条路都可能半途失败。
+    /// 脚本现在把两个计数写进结果，C# 拿它和 <c>VariablePlan.Requests.Count</c> 对账 ——
+    /// 写了几组必须等于计划几组，否则不能算完整完成。
+    /// </summary>
+    public int VariablesWritten { get; set; }
+
+    /// <summary>值本来就一致、GALL 写入器直接跳过的组数（也算"确认过"）。</summary>
+    public int VariablesUnchanged { get; set; }
+
     public List<string> Errors { get; set; } = [];
 
     public List<string> Warnings { get; set; } = [];

@@ -637,6 +637,15 @@ namespace GalExcleTools
                     report.Verification.Count >= expectedVerificationCount &&
                     failedVerifications.Count == 0;
 
+                // 变量列表也要对账：脚本写入 / 确认未变的组数，必须等于计划里的请求数。
+                // 这一段以前完全不在判据里 —— 写变量失败会 add_error，但"脚本根本没走到
+                // 变量段"（异常吞掉 / 清单缺字段）时可能一条 error 都没有，最后报成功。
+                var plannedVariableCount = changePlan.VariablePlan.Requests.Count;
+                var confirmedVariableCount = report is null
+                    ? 0
+                    : report.VariablesWritten + report.VariablesUnchanged;
+                var variablesComplete = report is not null && confirmedVariableCount == plannedVariableCount;
+
                 var reportSuccess =
                     report is { ProtocolVersion: 1, Completed: true, Success: true } &&
                     report.ImportedCount == changePlan.ImportGroups.Sum(group => group.Files.Count) &&
@@ -646,18 +655,21 @@ namespace GalExcleTools
                     (!changePlan.VoiceMapsChanged || report.VoiceMapsUpdated) &&
                     (!changePlan.LustrationChanged || report.LustrationUpdated) &&
                     (!changePlan.PortraitsChanged || report.PortraitsUpdated) &&
+                    variablesComplete &&
                     verificationPassed;
                 SetUnrealSyncStatus(
                     reportSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
                     reportSuccess ? "同步完成" : "同步未完整完成",
                     reportSuccess
-                        ? $"Unreal 已确认导入 {report!.ImportedCount} 项、更新 {report.StoryTableCount + report.AssetIndexTableCount} 张表{(report.StoryBranchesUpdated ? "，并刷新剧情选项分支" : string.Empty)}{(report.VoiceMapsUpdated ? "，并刷新剧情语音映射" : string.Empty)}，复扫 {report.Verification.Count} 项全部核对通过。"
+                        ? $"Unreal 已确认导入 {report!.ImportedCount} 项、更新 {report.StoryTableCount + report.AssetIndexTableCount} 张表{(report.StoryBranchesUpdated ? "，并刷新剧情选项分支" : string.Empty)}{(report.VoiceMapsUpdated ? "，并刷新剧情语音映射" : string.Empty)}{(plannedVariableCount > 0 ? $"，并确认 {confirmedVariableCount} 组变量" : string.Empty)}，复扫 {report.Verification.Count} 项全部核对通过。"
                         : report is null
                             ? $"退出码 {result.ExitCode}，但没有收到结构化结果文件：{result.ResultPath}"
                             : failedVerifications.Count > 0
                                 ? $"复扫验证没通过：{string.Join("；", failedVerifications.Take(6))}"
                                   + (failedVerifications.Count > 6 ? $" 等 {failedVerifications.Count} 项" : string.Empty)
-                                : string.Join(" ", report.Errors.DefaultIfEmpty($"退出码 {result.ExitCode}，部分计划项没有完成。")));
+                                : !variablesComplete
+                                    ? $"变量列表没有全部确认：计划 {plannedVariableCount} 组，结果只确认了 {confirmedVariableCount} 组。"
+                                    : string.Join(" ", report.Errors.DefaultIfEmpty($"退出码 {result.ExitCode}，部分计划项没有完成。")));
                 // 回退点那一行：以前是 zip 备份路径，现在是本地提交的 HEAD。
                 // 完成后不再往面板里铺清单：结果看上面那条状态，明细看日志。
                 SyncPanel.SummaryText = string.Empty;
