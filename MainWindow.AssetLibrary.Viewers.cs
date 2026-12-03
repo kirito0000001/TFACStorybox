@@ -42,8 +42,6 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
-        private readonly PhotoshopOlMFilterService _photoshopOlMFilterService = new();
-
         private void ShowBackgroundImageViewerPage(string imagePath)
         {
             if (_currentAssetLibrary is null || !File.Exists(imagePath))
@@ -165,7 +163,6 @@ namespace GalExcleTools
             SetBackgroundImageViewerEditingEnabled(true);
             UpdateCharacterLayerRestoreButton();
             UpdateCharacterRangeMappingButton();
-            UpdateAntiAliasButton();
             _ = UpdatePortraitNormalizeButtonAsync();
             ResetBackgroundImageViewerTransform();
             ClearBackgroundImageViewerLayerImages();
@@ -310,56 +307,6 @@ namespace GalExcleTools
         {
             BackgroundImageViewerTabTitleText.Text =
                 $"{GetCharacterLayerDisplayName(layerKind)} {CharacterLayerAssetService.GetDisplayFileName(layerPath, layerKind)}";
-        }
-
-        private async void BackgroundImageViewerAntiAliasButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_viewingCharacterLayer is not { } layer ||
-                !IsCharacterLayerAssetEditable(layer.Kind) ||
-                !File.Exists(layer.Path))
-            {
-                return;
-            }
-
-            if (!HasCharacterLayerOriginal(layer.Kind, layer.Path) &&
-                !BackupCharacterLayerOriginal(layer.Kind, layer.Path))
-            {
-                ShowFloatingTip(
-                    InfoBarSeverity.Warning,
-                    "无法打开处理页面",
-                    "初始文件备份失败，已中止。");
-                return;
-            }
-
-            var result = await _photoshopOlMFilterService.OpenForAdjustmentAsync(
-                layer.Path,
-                CancellationToken.None);
-            if (!result.Success)
-            {
-                ShowFloatingTip(
-                    InfoBarSeverity.Error,
-                    "无法打开 Photoshop",
-                    result.Message);
-                return;
-            }
-
-            ShowFloatingTip(
-                InfoBarSeverity.Informational,
-                "已在 Photoshop 打开",
-                "请点 滤镜 → OLM → OLM Smoother 调整；保存后回到详情页重新打开即可看到新图。");
-        }
-
-        private void UpdateAntiAliasButton()
-        {
-            if (BackgroundImageViewerAntiAliasButton is null)
-            {
-                return;
-            }
-
-            BackgroundImageViewerAntiAliasButton.Visibility =
-                _viewingCharacterLayer is { } layer && IsCharacterLayerAssetEditable(layer.Kind)
-                    ? Visibility.Visible
-                    : Visibility.Collapsed;
         }
 
         private async void BackgroundImageViewerRangeMappingButton_Click(object sender, RoutedEventArgs e)
@@ -864,7 +811,6 @@ namespace GalExcleTools
         private async Task RefreshBackgroundImageViewerInfoAsync()
         {
             UpdateCharacterRangeMappingButton();
-            UpdateAntiAliasButton();
             var imagePath = _viewingBackgroundImagePath ?? _viewingCharacterLayer?.Path;
             if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
             {
