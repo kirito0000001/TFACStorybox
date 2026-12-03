@@ -13,6 +13,25 @@ using Microsoft.UI.Xaml.Controls;
 namespace GalExcleTools;
 
 /// <summary>
+/// 规整应用的范围。三种口径对应底部三个按钮。
+///
+/// 【为什么用枚举不用 bool】原来只有一个 applyAll，只能表达"这一张 / 全部"；
+/// 加了"当前合集"之后三种情况用两个布尔位既要判又容易写反，
+/// 直接列出三个值，读代码和读界面一一对应。
+/// </summary>
+internal enum PortraitNormalizeScope
+{
+    /// <summary>应用当前图片：只这一张。</summary>
+    Current,
+
+    /// <summary>应用当前合集：同一组差分（同一次动作 / 同一套表情位）。</summary>
+    Group,
+
+    /// <summary>应用整个角色：服装、表情、装饰三类全部。</summary>
+    Character
+}
+
+/// <summary>
 /// 立绘「规整图片」：把当前图层（或同角色全部图层）按 5282×4500 画布重新输出。
 ///
 /// 编辑器是独立页（PortraitNormalizePage），不是弹窗；关闭/上一层走统一层栈。
@@ -298,15 +317,20 @@ public sealed partial class MainWindow
 
     private async void PortraitNormalizePage_ApplyCurrentRequested(object? sender, EventArgs e)
     {
-        await ApplyPortraitNormalizePageAsync(applyAll: false);
+        await ApplyPortraitNormalizePageAsync(PortraitNormalizeScope.Current);
+    }
+
+    private async void PortraitNormalizePage_ApplyGroupRequested(object? sender, EventArgs e)
+    {
+        await ApplyPortraitNormalizePageAsync(PortraitNormalizeScope.Group);
     }
 
     private async void PortraitNormalizePage_ApplyAllRequested(object? sender, EventArgs e)
     {
-        await ApplyPortraitNormalizePageAsync(applyAll: true);
+        await ApplyPortraitNormalizePageAsync(PortraitNormalizeScope.Character);
     }
 
-    private async Task ApplyPortraitNormalizePageAsync(bool applyAll)
+    private async Task ApplyPortraitNormalizePageAsync(PortraitNormalizeScope scope)
     {
         if (_portraitNormalizeApplying ||
             _portraitNormalizeCharacter is not { } character ||
@@ -324,7 +348,7 @@ public sealed partial class MainWindow
                 _portraitNormalizeLayerKind,
                 imagePath,
                 transform,
-                applyAll);
+                scope);
             if (applied)
             {
                 await GoBackOneAssetLayerAsync();
@@ -399,10 +423,10 @@ public sealed partial class MainWindow
         CharacterLayerKind currentKind,
         string currentPath,
         PortraitNormalizeTransform transform,
-        bool applyAll)
+        PortraitNormalizeScope scope)
     {
         var currentLayer = new CharacterLayerViewerState(currentKind, currentPath);
-        var targets = CollectPortraitNormalizeTargets(character, currentLayer, applyAll);
+        var targets = CollectPortraitNormalizeTargets(character, currentLayer, scope);
         if (targets.Count == 0)
         {
             return false;
@@ -521,9 +545,15 @@ public sealed partial class MainWindow
             var backendNote = photoshopCount > 0
                 ? $"，其中 Photoshop {photoshopCount} 张、内置 {completed - photoshopCount} 张"
                 : "，使用内置重采样";
+            var scopeNote = scope switch
+            {
+                PortraitNormalizeScope.Current => "当前图片",
+                PortraitNormalizeScope.Group => "当前合集",
+                _ => "整个角色"
+            };
             ShowFloatingTip(
                 InfoBarSeverity.Success,
-                "立绘已规整",
+                $"立绘已规整（{scopeNote}）",
                 $"已输出 {completed} 张 {PortraitCanvasSpec.Width}×{PortraitCanvasSpec.Height} 图片{backendNote}。");
             return true;
         }
@@ -626,15 +656,28 @@ public sealed partial class MainWindow
         return options;
     }
 
+    /// <summary>
+    /// 这次规整要落到哪些图层上。
+    ///
+    /// <see cref="PortraitNormalizeScope.Current"/> 只当前这张；
+    /// <see cref="PortraitNormalizeScope.Group"/> 只**当前这张所在的差分合集**；
+    /// <see cref="PortraitNormalizeScope.Character"/> 整个角色三类全部。
+    /// </summary>
     private List<(CharacterLayerKind Kind, string Path)> CollectPortraitNormalizeTargets(
         CharacterInfo character,
         CharacterLayerViewerState currentLayer,
-        bool applyAll)
+        PortraitNormalizeScope scope)
     {
         var targets = new List<(CharacterLayerKind Kind, string Path)>();
-        if (!applyAll)
+        if (scope == PortraitNormalizeScope.Current)
         {
             targets.Add((currentLayer.Kind, currentLayer.Path));
+            return targets;
+        }
+
+        if (scope == PortraitNormalizeScope.Group)
+        {
+            targets.AddRange(CollectPortraitGroupTargets(character, currentLayer));
             return targets;
         }
 
@@ -652,6 +695,50 @@ public sealed partial class MainWindow
         if (!targets.Any(item => PathsEqual(item.Path, currentLayer.Path)))
         {
             targets.Add((currentLayer.Kind, currentLayer.Path));
+        }
+
+        return targets;
+    }
+
+    /// <summary>
+    /// 当前这张图所在的**差分合集**。
+    ///
+    /// 用户 2026-12-03：「我不同的服装有不同的动作，不同的表情位置也有不同的表情，
+    /// 所以需要这个功能」—— 一个变换只该套到同一套动作上，不是整个角色。
+    ///
+    /// 【怎么算同组】复用卡片折叠那套规则（<see cref="AssetVariantGroupingService.BuildGroups"/>），
+    /// 所以"界面上折叠成一张组卡的那些图"就是这里要规整的范围，视觉和操作完全对得上。
+    /// 备注里用 - 或括号分隔的（JK(十指交叉) / Kimona-抬手）会归到同名组；
+    /// 单张没有分组的，就只有它自己（这时和「应用当前图片」等价，符合直觉）。
+    ///
+    /// 【只在本图层类型里找】不会跨到别的类型去：服装的组不会把表情一起规整。
+    /// </summary>
+    private List<(CharacterLayerKind Kind, string Path)> CollectPortraitGroupTargets(
+        CharacterInfo character,
+        CharacterLayerViewerState currentLayer)
+    {
+        var targets = new List<(CharacterLayerKind Kind, string Path)>();
+        var paths = CharacterLayerAssetService.GetLayerPaths(character, currentLayer.Kind);
+        if (paths.Count == 0)
+        {
+            targets.Add((currentLayer.Kind, currentLayer.Path));
+            return targets;
+        }
+
+        var groups = AssetVariantGroupingService.BuildGroups(
+            paths,
+            path => CharacterLayerAssetService.ParseFileName(path, currentLayer.Kind, string.Empty).Remark);
+        var currentGroup = groups.FirstOrDefault(
+            group => group.Paths.Any(path => PathsEqual(path, currentLayer.Path)));
+        if (currentGroup is null)
+        {
+            targets.Add((currentLayer.Kind, currentLayer.Path));
+            return targets;
+        }
+
+        foreach (var path in currentGroup.Paths)
+        {
+            targets.Add((currentLayer.Kind, path));
         }
 
         return targets;

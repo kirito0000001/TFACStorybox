@@ -76,6 +76,15 @@ public sealed partial class PortraitNormalizePage : UserControl
 
     public event EventHandler? ApplyCurrentRequested;
 
+    /// <summary>
+    /// 应用当前合集：只规整**当前这张图所在的那一组差分**。
+    ///
+    /// 用户 2026-12-03：「不同的服装有不同的动作，不同的表情位置也有不同的表情，所以需要这个功能」
+    /// —— 同一个变换不需要套到整个角色，套到同一套动作/同一套表情就够了。
+    /// 分组的判定和卡片折叠完全一致（AssetVariantGroupingService）。
+    /// </summary>
+    public event EventHandler? ApplyGroupRequested;
+
     public event EventHandler? ApplyAllRequested;
 
     public event EventHandler? SaveCheckpointRequested;
@@ -574,6 +583,11 @@ public sealed partial class PortraitNormalizePage : UserControl
     private void ApplyCurrentButton_Click(object sender, RoutedEventArgs e)
     {
         ApplyCurrentRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ApplyGroupButton_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyGroupRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private void ApplyAllButton_Click(object sender, RoutedEventArgs e)

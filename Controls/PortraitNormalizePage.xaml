@@ -230,6 +230,12 @@
                             Value="输出 5282 × 4500"
                             Click="ApplyCurrentButton_Click" />
                         <controls:SettingRowButton
+                            x:Name="ApplyGroupRow"
+                            Label="应用当前合集"
+                            Value="同组差分"
+                            Click="ApplyGroupButton_Click"
+                            ToolTipService.ToolTip="只规整当前这张图所在的那一组（同名的差分，如 JK(十指交叉) / JK(扶胳膊)）。适合不同服装有不同动作、不同表情位有不同表情的情况。" />
+                        <controls:SettingRowButton
                             x:Name="ApplyAllRow"
                             Label="应用整个角色"
                             Value="同角色全部图层"
