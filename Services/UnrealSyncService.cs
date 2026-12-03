@@ -145,7 +145,11 @@ internal sealed class UnrealSyncService
         AddImportGroup(groups, UnrealSyncPathPolicy.SceneEffectFolder, ambientPaths.Concat(soundEffectPaths).ToList());
         AddProjectVoiceImportGroups(groups, context, voicePaths);
 
-        foreach (var character in characters)
+        // 图层导入只按**本体**走：别名和本体的 ResolvedAssetPath 是同一个目录，
+        // 遍历别名会把同一批文件再列一遍（AddImportGroup 虽然会按 destination 合并，
+        // 但每个别名仍要扫一次图层目录；素材多、别名多时是纯浪费）。
+        // 立绘信息行仍然用全量角色，见 BuildLustrationSyncEntries —— 两件事的口径不同。
+        foreach (var character in StoryCharacterAvailabilityService.ForAssetScan(characters))
         {
             AddImportGroup(groups, GetLustrationLayerDestinationPath(context, character, CharacterLayerKind.Cloth), GetCharacterLayerImportPaths(character, CharacterLayerKind.Cloth));
             AddImportGroup(groups, GetLustrationLayerDestinationPath(context, character, CharacterLayerKind.Face), GetCharacterLayerImportPaths(character, CharacterLayerKind.Face));
@@ -161,7 +165,9 @@ internal sealed class UnrealSyncService
         Func<CharacterInfo, IReadOnlyDictionary<string, string>> getPortraitPreviewPathsByLayerFileName)
     {
         var groups = new List<UnrealSyncImportGroup>();
-        foreach (var character in characters)
+        // 预览图同理：别名读到的就是本体那份（ResolvedAssetPath），只扫本体一次；
+        // 数据行那边（BuildPortraitSyncEntries）仍然用全量角色，别名要有自己的行。
+        foreach (var character in StoryCharacterAvailabilityService.ForAssetScan(characters))
         {
             var previewPaths = getPortraitPreviewPathsByLayerFileName(character).Values.ToList();
             AddImportGroup(groups, GetPortraitPreviewDestinationPath(context, character), previewPaths);
@@ -3251,7 +3257,10 @@ internal sealed class UnrealSyncService
         // 于是第一个角色的那一份就把别人的预览、以及数据资产
         // DA_LustrationPreviewInfor 全当成"多余的"删掉。
         // 2026-10-13 实测就是这么把它弄丢的（已从快照恢复）。
-        var previewAssetNames = characters
+        // 先按**本体**收一遍：别名读到的预览就是本体那份（ResolvedAssetPath），
+        // 再扫一遍只会把同样的名字重复加进 HashSet，顺带多跑一次 meta 清理。
+        var assetScanCharacters = StoryCharacterAvailabilityService.ForAssetScan(characters);
+        var previewAssetNames = assetScanCharacters
             .SelectMany(character => getPortraitPreviewPathsByLayerFileName(character).Values)
             .Select(GetExpectedImportedAssetName)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -3273,7 +3282,12 @@ internal sealed class UnrealSyncService
             return;
         }
 
-        var activeCharacterCodes = characters.Select(character => character.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // ⚠️ 活跃集合只该有**本体代号**：Unreal 里的角色目录是按 EffectiveAssetCode
+        // 建的（别名指到本体），所以别名代号下面出现 Log_Preview 只可能是历史遗留目录，
+        // 不能因为它“有代号”就保下来。孤儿别名同理 —— 它的目标已经不在了，目录也该清。
+        var activeCharacterCodes = assetScanCharacters
+            .Select(character => character.Code)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var logPreviewFolderPath in Directory.EnumerateDirectories(lustrationFolderPath, "Log_Preview", SearchOption.AllDirectories))
         {
             var characterFolderName = Directory.GetParent(logPreviewFolderPath)?.Name;
