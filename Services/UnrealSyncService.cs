@@ -2570,7 +2570,10 @@ internal sealed class UnrealSyncService
 
     public static string GetPortraitPreviewDestinationPath(UnrealSyncContext context, CharacterInfo character)
     {
-        return UnrealSyncPathPolicy.GetPortraitPreviewFolder(character.Code);
+        // 现在是**平铺**目录，传哪个代号结果都一样；但仍然按 EffectiveAssetCode 取 ——
+        // 以后若 UnrealSyncPathPolicy.GetPortraitPreviewFolder 改成按角色分目录，
+        // 别名也会跟着落到本体目录，不会凭空多出一套预览资产。
+        return UnrealSyncPathPolicy.GetPortraitPreviewFolder(EffectiveAssetCode(character));
     }
 
     private static string? BuildPortraitPreviewAssetReference(

@@ -100,6 +100,10 @@ if ($syncService -notmatch 'GetLustrationLayerDestinationPath[\s\S]{0,900}?Effec
 if ($syncService -notmatch 'private static string EffectiveAssetCode\(CharacterInfo character\)[\s\S]{0,400}?character\.LinkedToCode') {
     $issues.Add('EffectiveAssetCode must return LinkedToCode for aliases and Code otherwise.')
 }
+# 预览目录现在是平铺，但取目录也按本体代号：以后改成分角色目录时别名不会多一套。
+if ($syncService -notmatch 'GetPortraitPreviewDestinationPath[\s\S]{0,800}?EffectiveAssetCode\(character\)') {
+    $issues.Add('Portrait preview destinations must resolve alias codes to the bound character too.')
+}
 # 同一目标目录只能一组：别名和本体算出来是同一个 destination。
 if ($syncService -notmatch 'AddImportGroup[\s\S]{0,1200}?FirstOrDefault\(group =>[\s\S]{0,200}?string\.Equals\(group\.Destination, destination') {
     $issues.Add('Import groups must merge by destination, otherwise alias and host import the same files twice.')
