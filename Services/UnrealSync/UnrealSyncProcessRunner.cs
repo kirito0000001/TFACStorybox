@@ -295,7 +295,10 @@ internal sealed class UnrealProgressFileWatcher<TState>
             }
 
             _lastWriteUtc = info.LastWriteTimeUtc;
-            var state = JsonSerializer.Deserialize<TState>(File.ReadAllText(_path, Encoding.UTF8), _jsonOptions);
+            // 用**共享删除**的方式读：Python 侧是用 os.replace 原子替换进度文件的，
+            // 普通 File.ReadAllText 只共享读，替换端会拿到 PermissionError（然后靠它的
+            // 40 次重试硬扛）；共享 ReadWrite/Delete 才能让"边读边替换"不互相卡。
+            var state = JsonSerializer.Deserialize<TState>(ReadSharedText(_path), _jsonOptions);
             if (state is not null)
             {
                 _progress.Report(state);
@@ -305,5 +308,20 @@ internal sealed class UnrealProgressFileWatcher<TState>
         {
             // 正在被写的进度文件读不全是常态，下一轮再读。
         }
+    }
+
+    /// <summary>
+    /// 与 <c>UnrealSyncService.ReadSharedText</c> 同一套共享读语义（FileShare.ReadWrite | Delete）。
+    /// 进度文件和结果文件都会在 Unreal 进程运行期间被原子替换，读的一侧必须让出删除权限。
+    /// </summary>
+    private static string ReadSharedText(string path)
+    {
+        using var stream = new FileStream(
+            path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
     }
 }

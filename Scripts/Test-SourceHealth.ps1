@@ -186,7 +186,8 @@ Require-MethodPattern "Services/UnrealSyncService.cs" "WritePythonScript" 'if sa
 Require-SourcePattern "Models/UnrealSyncModels.cs" 'int StateVersion' "Unreal sync state must include a migration version."
 Require-MethodPattern "Services/UnrealSyncService.cs" "BuildChangePlan" 'requiresVerifiedTableSync[\s\S]*?storyTables[\s\S]*?assetIndexTablesChanged' "Older sync state must force a verified table refresh."
 Require-MethodPattern "Services/UnrealSyncService.cs" "RunAsync" 'UnrealSyncProcessRunner\.RunAsync\([\s\S]*?progressPath[\s\S]*?ReadExecutionReport\(resultPath\)' "Unreal sync runner must consume structured progress and result files."
-Require-MethodPattern "Services/UnrealSyncService.cs" "ReadProgressUpdate" 'ReadSharedText' "Unreal progress polling must use replace-safe shared file reads."
+Require-MethodPattern "Services/UnrealSync/UnrealSyncProcessRunner.cs" "Poll" 'ReadSharedText\(_path\)' "Unreal progress polling must use replace-safe shared file reads."
+Require-MethodPattern "Services/UnrealSync/UnrealSyncProcessRunner.cs" "ReadSharedText" 'FileShare\.ReadWrite\s*\|\s*FileShare\.Delete' "Unreal progress polling must open the file with FileShare.Delete so the writer can replace it."
 Require-MethodPattern "Services/UnrealSyncService.cs" "ReadSharedText" 'FileShare\.ReadWrite\s*\|\s*FileShare\.Delete' "Structured Unreal sync JSON reads must allow atomic replacement on Windows."
 Require-MethodPattern "Services/UnrealSyncService.cs" "RunAsync" 'elapsed\.TotalSeconds' "Unreal sync runner still uses elapsed time to estimate progress." -NotMatch
 Require-MethodPattern "Services/UnrealSyncService.cs" "BuildChangePlan" 'ComputeSourceHashes[\s\S]*?SourceHashes' "Unreal sync planning must compare source SHA-256 hashes."
