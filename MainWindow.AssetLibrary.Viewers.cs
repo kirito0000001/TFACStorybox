@@ -70,10 +70,8 @@ namespace GalExcleTools
                 BackgroundImageViewerRestoreButton.Visibility = Visibility.Collapsed;
             }
 
-            if (BackgroundImageViewerNormalizeButton is not null)
-            {
-                BackgroundImageViewerNormalizeButton.Visibility = Visibility.Collapsed;
-            }
+            // 源文件区查看的不是图层（上面已把 _viewingCharacterLayer 置空），《编辑》整张卡片自然收起。
+            UpdateBackgroundImageViewerEditCard();
 
             // ---- 素材页专属的操作在源文件区 / 项目图标上收起 ----
             var showMaterialActions = !isSourceFile && !isProjectIcon;
@@ -163,6 +161,8 @@ namespace GalExcleTools
             SetBackgroundImageViewerEditingEnabled(true);
             UpdateCharacterLayerRestoreButton();
             UpdateCharacterRangeMappingButton();
+            // 《编辑》卡片（规整 + 三个打开）和规整那行同一个判据，先算显隐再填值。
+            UpdateBackgroundImageViewerEditCard();
             _ = UpdatePortraitNormalizeButtonAsync();
             ResetBackgroundImageViewerTransform();
             ClearBackgroundImageViewerLayerImages();
@@ -215,10 +215,8 @@ namespace GalExcleTools
                 BackgroundImageViewerRestoreButton.Visibility = Visibility.Collapsed;
             }
 
-            if (BackgroundImageViewerNormalizeButton is not null)
-            {
-                BackgroundImageViewerNormalizeButton.Visibility = Visibility.Collapsed;
-            }
+            // 合成预览不是"一个文件"（上面已把 _viewingCharacterLayer 置空），《编辑》整张卡片自然收起。
+            UpdateBackgroundImageViewerEditCard();
 
             BackgroundImageViewerTabTitleText.Text = $"{_currentCharacter.Name} / 分层预览";
             SetBackgroundImageViewerEditingEnabled(false);
@@ -810,6 +808,9 @@ namespace GalExcleTools
         /// </summary>
         private async Task RefreshBackgroundImageViewerInfoAsync()
         {
+            // 右栏那些"按当前查看对象决定在不在"的行，统一在这里重算。
+            // 《编辑》卡片（规整 + 三个打开）跟着走，替换/改名/翻图之后都能自动对上。
+            UpdateBackgroundImageViewerEditCard();
             UpdateCharacterRangeMappingButton();
             var imagePath = _viewingBackgroundImagePath ?? _viewingCharacterLayer?.Path;
             if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))

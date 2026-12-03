@@ -2181,13 +2181,6 @@
                                                 Click="BackgroundImageViewerRangeMappingButton_Click"
                                                 ToolTipService.ToolTip="设置当前这张表情/装饰适用的服装范围。" />
                                             <controls:SettingRowButton
-                                                x:Name="BackgroundImageViewerNormalizeButton"
-                                                Label="规整图片"
-                                                Value="检查中…"
-                                                Visibility="Collapsed"
-                                                Click="BackgroundImageViewerNormalizeButton_Click"
-                                                ToolTipService.ToolTip="按 5282×4500 画布重新输出，可拖动和缩放定位。" />
-                                            <controls:SettingRowButton
                                                 x:Name="BackgroundImageViewerRestoreButton"
                                                 Label="还原初始文件"
                                                 Value="无初始文件"
@@ -2206,6 +2199,44 @@
                                                 Value="不可撤销"
                                                 Click="BackgroundImageViewerDeleteButton_Click"
                                                 ToolTipService.ToolTip="删除这张素材（会重新编号并同步章节索引）。" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!--
+                                        编辑：会改动这张图本身的动手活（规整、换软件去画）。
+                                        和上面那张【操作】分开 —— 那边是文件层面的增删改查（改名/替换/还原/删除），
+                                        这边是"拿这张图去做什么"。以后往这里加"重新导出尺寸""生成缩略图"之类也顺手。
+                                    -->
+                                    <Border
+                                        x:Name="BackgroundImageViewerEditCard"
+                                        Style="{StaticResource PanelBorderStyle}"
+                                        Visibility="Collapsed">
+                                        <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="编辑" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:SettingRowButton
+                                                x:Name="BackgroundImageViewerNormalizeButton"
+                                                Label="规整图片"
+                                                Value="检查中…"
+                                                Click="BackgroundImageViewerNormalizeButton_Click"
+                                                ToolTipService.ToolTip="按 5282×4500 画布重新输出，可拖动和缩放定位。" />
+                                            <controls:SettingRowButton
+                                                x:Name="BackgroundImageViewerOpenWithHuashijieButton"
+                                                Label="用画世界打开"
+                                                Value="点击打开"
+                                                Click="BackgroundImageViewerOpenWithHuashijieButton_Click"
+                                                ToolTipService.ToolTip="把这张图交给画世界继续画；没指定过程序时会让你点一次它的 exe，之后记住。" />
+                                            <controls:SettingRowButton
+                                                x:Name="BackgroundImageViewerOpenWithPhotoshopButton"
+                                                Label="用 PS 打开"
+                                                Value="点击打开"
+                                                Click="BackgroundImageViewerOpenWithPhotoshopButton_Click"
+                                                ToolTipService.ToolTip="把这张图交给 Photoshop 继续画；没指定过程序时会让你点一次它的 exe，之后记住。" />
+                                            <controls:SettingRowButton
+                                                x:Name="BackgroundImageViewerOpenWithSaiButton"
+                                                Label="用 SAI 打开"
+                                                Value="点击打开"
+                                                Click="BackgroundImageViewerOpenWithSaiButton_Click"
+                                                ToolTipService.ToolTip="把这张图交给 SAI 继续画；没指定过程序时会让你点一次它的 exe，之后记住。" />
                                         </StackPanel>
                                     </Border>
 

@@ -36,15 +36,16 @@ public sealed partial class MainWindow
             return;
         }
 
-        var viewingLayer = _viewingCharacterLayer;
-        if (viewingLayer is null || !IsCharacterLayerAssetEditable(viewingLayer.Kind))
+        // 显隐归 UpdateBackgroundImageViewerEditCard 管（整张卡片一起判），
+        // 这里只管"值显示什么" —— 一个判据只写一遍，才不会出现
+        // "卡片出来了、这行还是藏着的"不一致。
+        if (_viewingCharacterLayer is not { } viewingLayer ||
+            !IsCharacterLayerAssetEditable(viewingLayer.Kind))
         {
-            BackgroundImageViewerNormalizeButton.Visibility = Visibility.Collapsed;
             return;
         }
 
         var request = ++_portraitNormalizeRequest;
-        BackgroundImageViewerNormalizeButton.Visibility = Visibility.Visible;
         BackgroundImageViewerNormalizeButton.Value = "检查中…";
         BackgroundImageViewerNormalizeButton.IsReadOnly = true;
         var size = await ReadImagePixelSizeAsync(viewingLayer.Path);
@@ -67,6 +68,41 @@ public sealed partial class MainWindow
                 : $"当前文件不是 {PortraitCanvasSpec.Width}×{PortraitCanvasSpec.Height}，点开拖动/缩放后输出。");
     }
 
+    /// <summary>
+    /// 《编辑》卡片的显隐 —— **唯一**的判据就在这里。
+    ///
+    /// 用户 2026-12-03：「规整和打开都是在服装/表情/装饰详情页层级的，所以是统一的。」
+    /// 意思是：这张卡片出现的层级 == 规整出现的层级，都是"可编辑的立绘图层详情"
+    /// （服装 / 表情 / 装饰）。源文件区、背景图查看、立绘合成预览都没有"这张图层"这个概念，
+    /// 所以那三处整张收起。
+    ///
+    /// 【为什么整张卡片一起判、里面几行不再各自设 Visibility】
+    /// 两张卡片分工是固定的：
+    ///   《操作》= 文件层面的增删改查（改名 / 替换 / 还原 / 查找引用 / 删除）；
+    ///   《编辑》= 拿这张图去干什么（规整 / 换软件继续画）。
+    /// 只要"这张图层能不能编辑"这一件事成立，里面 4 行就都该在 ——
+    /// 让每行各判一次，就会出现"卡片出来了、某行还藏着"的不一致。
+    /// </summary>
+    private void UpdateBackgroundImageViewerEditCard()
+    {
+        if (BackgroundImageViewerEditCard is null)
+        {
+            return;
+        }
+
+        var editableLayer = _viewingCharacterLayer is { } layer &&
+            IsCharacterLayerAssetEditable(layer.Kind);
+        BackgroundImageViewerEditCard.Visibility = editableLayer
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        if (!editableLayer)
+        {
+            // 收起来时把过期请求作废，免得看不见的按钮还在背后读尺寸。
+            _portraitNormalizeRequest++;
+        }
+    }
+
     private async void BackgroundImageViewerNormalizeButton_Click(object sender, RoutedEventArgs e)
     {
         if (_currentCharacter is null || _viewingCharacterLayer is not { } viewingLayer)
@@ -75,6 +111,75 @@ public sealed partial class MainWindow
         }
 
         await ShowPortraitNormalizePageAsync(viewingLayer.Path, viewingLayer.Kind);
+    }
+
+    // ---------------- 编辑：交给画图软件打开 ----------------
+
+    /*
+     * 用户 2026-12-03：「规整和打开都是在服装/表情/装饰详情页层级的，所以是统一的。」
+     *
+     * 这里的「统一」= **出现条件统一**，不是三行按钮各判一次：
+     * 整张《编辑》卡片跟「规整图片」用同一个判据（IsCharacterLayerAssetEditable），
+     * 由本文件的 UpdateBackgroundImageViewerEditCard 一处显隐；这里只负责"点了之后干什么"。
+     *
+     * 【为什么复用 PaintingAppLauncher，不再写一套启动逻辑】
+     * 那个服务已经处理掉三个坑：
+     *   1. 不改系统文件关联（.psd 的关联是机器级副作用，而且只能有一个默认值）；
+     *   2. 记过的 exe 路径写在独立的 painting-apps.json，不会被 settings.json 整份写回冲掉；
+     *   3. 自动探测覆盖 App Paths 注册表 / .psd 当前关联 / Program Files 扫描。
+     * 再写一套等于把这些重新踩一遍。
+     *
+     * 和源文件区右键菜单的区别只在入口：那边是右键，这边是右栏整行按钮。
+     */
+
+    private async void BackgroundImageViewerOpenWithHuashijieButton_Click(
+        object sender,
+        RoutedEventArgs e) =>
+        await OpenViewedLayerWithPaintingAppAsync(PaintingApp.Huashijie);
+
+    private async void BackgroundImageViewerOpenWithPhotoshopButton_Click(
+        object sender,
+        RoutedEventArgs e) =>
+        await OpenViewedLayerWithPaintingAppAsync(PaintingApp.Photoshop);
+
+    private async void BackgroundImageViewerOpenWithSaiButton_Click(
+        object sender,
+        RoutedEventArgs e) =>
+        await OpenViewedLayerWithPaintingAppAsync(PaintingApp.Sai);
+
+    /// <summary>
+    /// 把当前正在看的这张图层交给指定画图软件。
+    ///
+    /// 路径取 <see cref="_viewingCharacterLayer"/>，而不是复用按钮上缓存的字符串 ——
+    /// 前后翻图/改完图层名之后按钮还在，字段才是那一刻的真相。
+    /// </summary>
+    private async Task OpenViewedLayerWithPaintingAppAsync(PaintingApp app)
+    {
+        if (_viewingCharacterLayer is not { } layer || !File.Exists(layer.Path))
+        {
+            ShowFloatingTip(InfoBarSeverity.Warning, "无法打开", "当前没有可打开的图层文件。");
+            return;
+        }
+
+        var result = await PaintingAppLauncher.OpenAsync(this, app, layer.Path);
+        if (result == PaintingAppOpenResult.Opened)
+        {
+            AppendLog(LogKind.User, $"用 {PaintingAppLauncher.DisplayName(app)} 打开图层：{Path.GetFileName(layer.Path)}");
+            return;
+        }
+
+        var name = PaintingAppLauncher.DisplayName(app);
+        if (result == PaintingAppOpenResult.Cancelled)
+        {
+            // 取消不是错误，只是这次没配。别弹"失败"，用 Info 档。
+            ShowFloatingTip(
+                InfoBarSeverity.Informational,
+                $"还没有指定 {name}",
+                $"再点一次「用 {name} 打开」，选它的 exe 即可，之后会记住。");
+            return;
+        }
+
+        ShowFloatingTip(InfoBarSeverity.Warning, $"打开失败：{name}", "详情已写入 Log。");
     }
 
     private async Task ShowPortraitNormalizePageAsync(string imagePath, CharacterLayerKind layerKind)
