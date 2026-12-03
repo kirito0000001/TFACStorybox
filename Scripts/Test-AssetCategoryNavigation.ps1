@@ -54,7 +54,7 @@ if ($null -eq $functionFillBody) {
     if ($functionFillBody -notmatch 'StoryFunctionService\.ReadFunctions') {
         Add-Issue 'FillAssetBrowserWithFunctions must read the library function JSON.'
     }
-    if ($functionFillBody -notmatch 'SetAssetLibraryUpEnabled\(true\)') {
+    if ($functionFillBody -notmatch 'SetAssetLibraryBackEnabled\(true\)') {
         Add-Issue 'FillAssetBrowserWithFunctions must enable the same Up button as other categories.'
     }
 }
@@ -84,11 +84,11 @@ if (($assetLibrarySources -join "`n") -match 'CollectFunctionsFromChapters') {
 }
 
 # 5) 上一层必须走统一弹栈，不允许分类自己返回。
-$upBody = Get-MethodBody $browser 'private async void AssetBrowser_UpRequested'
+$upBody = Get-MethodBody $browser 'private async void AssetBrowser_BackRequested'
 if ($null -eq $upBody) {
-    Add-Issue 'AssetBrowser_UpRequested was not found.'
+    Add-Issue 'AssetBrowser_BackRequested was not found.'
 } elseif ($upBody -notmatch 'GoBackOneAssetLayerAsync') {
-    Add-Issue 'AssetBrowser_UpRequested must go through GoBackOneAssetLayerAsync.'
+    Add-Issue 'AssetBrowser_BackRequested must go through GoBackOneAssetLayerAsync.'
 }
 
 # 6) 分类层是栈底：Up 关闭，重铺时只允许在非回放状态下重置。
@@ -96,7 +96,7 @@ $categoriesBody = Get-MethodBody $browser 'private void FillAssetBrowserWithCate
 if ($null -eq $categoriesBody) {
     Add-Issue 'FillAssetBrowserWithCategories was not found.'
 } else {
-    if ($categoriesBody -notmatch 'SetAssetLibraryUpEnabled\(false\)') {
+    if ($categoriesBody -notmatch 'SetAssetLibraryBackEnabled\(false\)') {
         Add-Issue 'FillAssetBrowserWithCategories must disable the Up button.'
     }
     if ($categoriesBody -notmatch '_suppressAssetLayerPush[\s\S]*?ResetAssetLayerStack') {

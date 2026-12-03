@@ -57,8 +57,17 @@ if ($appSettings -notmatch 'LastModuleKey') {
 if ($viewState -notmatch 'StoryChapterCode' -or
     $viewState -notmatch 'VoiceChapterCode' -or
     $viewState -notmatch 'LocalizationChapterCode' -or
-    $viewState -notmatch 'AssetCategoryKey') {
-    Add-Issue 'ProjectViewState must cover story/voice/localization chapters and the asset category.'
+    $viewState -notmatch 'AssetCategoryKey' -or
+    $viewState -notmatch 'SourceFolderPath') {
+    Add-Issue 'ProjectViewState must cover story/voice/localization chapters, the asset category, and the source-file folder.'
+}
+# 源文件分区也要记住停在哪一层（用户 2026-12-03：「各个页面的记录功能又丢了」）。
+# 光有字段不够 —— 必须有人写、有人读，否则等同于没有。
+if ((Read-Source 'MainWindow.SourceFiles.cs') -notmatch 'state\.SourceFolderPath = ') {
+    Add-Issue 'The source-file partition must persist its current folder.'
+}
+if ((Read-Source 'MainWindow.SourceFiles.cs') -notmatch 'ReadProjectViewState\(\)\.SourceFolderPath') {
+    Add-Issue 'The source-file partition must restore its last folder on entry.'
 }
 if ($paths -notmatch 'GetProjectViewStatePath') {
     Add-Issue 'Project view state must live under <project>/Tools (it travels with the project).'

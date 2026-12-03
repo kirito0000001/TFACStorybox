@@ -61,6 +61,24 @@ internal sealed class ProjectViewState
     /// </summary>
     public string? AssetCategoryKey { get; set; }
 
+    /// <summary>
+    /// 源文件分区上次停留的目录，**相对 <c>Assets/源文件</c>**，用 <c>/</c> 分隔。
+    /// 空 = 停在根目录。
+    ///
+    /// <para>
+    /// 【为什么记相对路径】绝对路径在换机器、挪项目之后就不对了；
+    /// 而 <c>图像/背景</c> 这种相对路径两边都对得上，找不到就当根目录。
+    /// </para>
+    /// <para>
+    /// 【为什么现在才加】源文件分区 2026-11-30 建起来时就没接这条记忆
+    ///（其它分区都有：剧情记章节、素材记分类），于是每次进分区都从根目录开始翻。
+    /// 2026-12-03 用户：「各个页面的记录功能又丢了，我每次都得从根目录开始翻」。
+    /// 实测 <c>last-view.json</c> 里确实只有 <c>AssetCategoryKey</c>，没有这个——
+    /// 不是丢了，是从来没写过。
+    /// </para>
+    /// </summary>
+    public string? SourceFolderPath { get; set; }
+
     /// <summary>复制一份，避免调用方拿到内部引用后随手改。</summary>
     public ProjectViewState Clone()
     {
@@ -72,6 +90,7 @@ internal sealed class ProjectViewState
             LocalizationChapterCode = LocalizationChapterCode,
             LocalizationLanguage = LocalizationLanguage,
             AssetCategoryKey = AssetCategoryKey,
+            SourceFolderPath = SourceFolderPath,
             StoryInDetail = StoryInDetail,
             VoiceInDetail = VoiceInDetail,
             LocalizationInDetail = LocalizationInDetail
@@ -91,6 +110,7 @@ internal sealed class ProjectViewState
                string.Equals(LocalizationChapterCode, other.LocalizationChapterCode, StringComparison.Ordinal) &&
                string.Equals(LocalizationLanguage, other.LocalizationLanguage, StringComparison.Ordinal) &&
                string.Equals(AssetCategoryKey, other.AssetCategoryKey, StringComparison.Ordinal) &&
+               string.Equals(SourceFolderPath, other.SourceFolderPath, StringComparison.Ordinal) &&
                StoryInDetail == other.StoryInDetail &&
                VoiceInDetail == other.VoiceInDetail &&
                LocalizationInDetail == other.LocalizationInDetail;

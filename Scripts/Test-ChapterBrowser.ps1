@@ -53,7 +53,7 @@ if ($chapter -notmatch 'CreateChapterCardForTextTool\(') {
 }
 
 # 4) 栈底：上一层必须禁用。
-if ($chapter -notmatch 'SetAssetLibraryUpEnabled\(false\)') {
+if ($chapter -notmatch 'SetAssetLibraryBackEnabled\(false\)') {
     Add-Issue 'The chapter browser is the bottom of the stack; the Up button must be disabled.'
 }
 

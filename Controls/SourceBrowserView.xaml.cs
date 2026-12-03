@@ -443,6 +443,19 @@ public sealed partial class SourceBrowserView : UserControl
     /// <summary>指向某个项目。传项目根目录，不是 <c>Assets/源文件</c>。</summary>
     public void Load(string projectRootPath)
     {
+        Load(projectRootPath, startRelativePath: null);
+    }
+
+    /// <summary>
+    /// 指向某个项目，并**恢复到某个目录**。
+    ///
+    /// 【为什么要这一条】分区记忆（项目里的 <c>last-view.json</c>）存的是相对路径，
+    /// 重新进分区时得能直接落回去 —— 否则每次都要从根目录一层层点下来
+    ///（用户 2026-12-03：「各个页面的记录功能又丢了，我每次都得从根目录开始翻」）。
+    /// 路径不存在（目录被删/改名）就退回根目录，不报错。
+    /// </summary>
+    public void Load(string projectRootPath, string? startRelativePath)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectRootPath);
 
         _sourceRoot = Path.Combine(
@@ -450,7 +463,7 @@ public sealed partial class SourceBrowserView : UserControl
             WorkspacePathUtility.AssetsFolderNamePublic,
             SourceRootFolderName);
         _projectRoot = projectRootPath;
-        _relativePath = string.Empty;
+        _relativePath = NormalizeRelative(startRelativePath);
 
         // 换项目：上一轮的移动模式/多选/常驻提示都不能带过来。
         _moveSession = null;
@@ -460,7 +473,32 @@ public sealed partial class SourceBrowserView : UserControl
         UpdateSelectionTip();
 
         EnsureCategoryFolders();
+
+        // 记的目录已经不在了（被删/改名）：退回根目录，并把这个失效的记忆冲掉。
+        if (!string.IsNullOrEmpty(_relativePath) && !Directory.Exists(CurrentPath))
+        {
+            ToolboxLog.Info($"[源文件视图] 记忆的目录已不存在，回根目录：{_relativePath}");
+            _relativePath = string.Empty;
+        }
+
         Fill();
+    }
+
+    /// <summary>
+    /// 当前停在哪个目录（相对 <c>Assets/源文件</c>，<c>/</c> 分隔；根 = 空串）。
+    /// 外面拿它去写分区记忆。
+    /// </summary>
+    public string RelativePath => _relativePath;
+
+    /// <summary>把外面传进来的路径收拾干净：反斜杠折成 <c>/</c>、去掉首尾分隔符。</summary>
+    private static string NormalizeRelative(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return string.Empty;
+        }
+
+        return path.Trim().Replace('\\', '/').Trim('/');
     }
 
     /// <summary>原地刷新（外部删了/加了东西之后调）。</summary>

@@ -127,6 +127,15 @@ public sealed partial class MainWindow
     /// </summary>
     private void LeaveSourceFilesPartition()
     {
+        // 离开前先把"停在哪一层"落盘 —— 内嵌时位置在视图里，旧路径时在 _sourceRelativePath，
+        // 两边都兜一次（内容一致时 ProjectViewStateService 不会真写盘）。
+        if (_browsingSourceFiles)
+        {
+            RememberSourceFolder(EmbeddedSourceBrowser is { Visibility: Visibility.Visible }
+                ? EmbeddedSourceBrowser.RelativePath
+                : _sourceRelativePath);
+        }
+
         // 移动模式必须在这里收掉：常驻提示是全局的，人走了它还挂在屏幕上，
         // 而且下次进源文件区会莫名其妙带着"正在移动"的状态（用户 2026-12-01）。
         EndSourceMove(refresh: false, reason: "离开源文件分区");
@@ -168,7 +177,13 @@ public sealed partial class MainWindow
         EmbeddedSourceBrowser.SetPathBarVisible(false);
         EmbeddedSourceBrowser.NavigationChanged -= EmbeddedSourceBrowser_NavigationChanged;
         EmbeddedSourceBrowser.NavigationChanged += EmbeddedSourceBrowser_NavigationChanged;
-        EmbeddedSourceBrowser.Load(_currentProject.Path);
+        // 传上次停的那一层：分区记忆在 last-view.json 里（SourceFolderPath）。
+        EmbeddedSourceBrowser.Load(_currentProject.Path, _sourceRelativePath);
+
+        // 视图可能因为"目录不在了"退回根目录 —— 把实际结果同步回主窗口那份状态，
+        // 否则 _sourceRelativePath 和界面对不上（旧填充路径、面包屑都读它）。
+        _sourceRelativePath = EmbeddedSourceBrowser.RelativePath;
+        RememberSourceFolder(_sourceRelativePath);
     }
 
     private void HideEmbeddedSourceBrowser()
@@ -191,7 +206,33 @@ public sealed partial class MainWindow
         => _sourceBrowserWindow?.BringToFront();
 
     private void EmbeddedSourceBrowser_NavigationChanged(object? sender, EventArgs e)
-        => UpdateSourceBrowserPathBar();
+    {
+        // 每次换层都要落盘：分区记忆靠它（用户 2026-12-03：「各个页面的记录功能又丢了」）。
+        // 只在 Fill 之后触发，所以"打开文件/改名/删除"这类原地刷新不会多写字 ——
+        // ProjectViewStateService.Write 里还有一层 ContentEquals，内容没变就不碰磁盘。
+        RememberSourceFolder(EmbeddedSourceBrowser?.RelativePath);
+        UpdateSourceBrowserPathBar();
+    }
+
+    /// <summary>
+    /// 记住源文件区停在哪一层（写进项目的 <c>last-view.json</c>）。
+    ///
+    /// 【为什么按"相对路径"记】绝对路径换机器/挪项目就失效，而 <c>图像/背景</c>
+    /// 这种相对路径两边都对得上；找不到就当根目录（见 SourceBrowserView.Load）。
+    /// </summary>
+    private void RememberSourceFolder(string? relativePath)
+    {
+        if (_currentProject is null)
+        {
+            return;
+        }
+
+        var normalized = string.IsNullOrWhiteSpace(relativePath)
+            ? null
+            : relativePath.Trim().Replace('\\', '/').Trim('/');
+
+        UpdateProjectViewState(state => state.SourceFolderPath = normalized);
+    }
 
     /// <summary>把新视图的导航状态刷到顶部那条共用路径栏上。</summary>
     private void UpdateSourceBrowserPathBar()
@@ -270,7 +311,9 @@ public sealed partial class MainWindow
         _chapterBrowserMode = null;
         _browsingSourceFiles = true;
         _workbenchReturnPage = WorkbenchReturnPage.ChapterBrowser;
-        _sourceRelativePath = string.Empty;
+        // 回到上次停的那一层（用户 2026-12-03：「各个页面的记录功能又丢了」）。
+        // 目录被删/改名时视图会自己退回根目录，并把失效的记忆冲掉。
+        _sourceRelativePath = ReadProjectViewState().SourceFolderPath ?? string.Empty;
         // 进分区时兜一次：上次若因为异常没走 LeaveSourceFilesPartition，
         // 残留的移动模式和常驻提示会带进来（这里 refresh:false，还没铺卡片）。
         EndSourceMove(refresh: false, reason: "进入源文件分区（清理残留）");
@@ -721,6 +764,8 @@ public sealed partial class MainWindow
         ClearSourceSelection(refresh: false);
         _sourceRelativePath = next;
         FillSourceFileFolder();
+        // 进新目录即落盘：下次进分区直接回到这一层。
+        RememberSourceFolder(_sourceRelativePath);
         // 前进一层：整片内容从右侧滑入。放在填充**之后** ——
         // 填充前播的话动画跑的是上一层的旧卡片（素材区同一条规矩）。
         PlayLayerSlide(AssetBrowserHost, forward: true);
@@ -759,6 +804,8 @@ public sealed partial class MainWindow
         // 换目录：选中作废（不重铺，下面马上 Fill）。
         ClearSourceSelection(refresh: false);
         FillSourceFileFolder();
+        // 回到根目录也要落盘：下次进分区就在根，而不是回到走之前的深处。
+        RememberSourceFolder(_sourceRelativePath);
         // 后退：从左侧滑回来。和「↑ 上一级」同一个方向感
         //（前进从右、后退从左，全项目统一，见 MainWindow.AssetLibrary.Browser 的 PlayLayerSlide）。
         PlayLayerSlide(AssetBrowserHost, forward: false);
@@ -2284,9 +2331,13 @@ public sealed partial class MainWindow
             return;
         }
 
+        // 拆出去时把当前这一层带上：人正看着某个目录，新窗口回到根目录等于白拆。
+        // 反方向也接上（onNavigated）：在那个窗口里走一圈，主窗口这边也要记住。
         _sourceBrowserWindow = new SourceBrowserWindow(
             _currentProject.Path,
-            OnSourceBrowserWindowClosed);
+            startRelativePath: _sourceRelativePath,
+            onClosed: OnSourceBrowserWindowClosed,
+            onNavigated: RememberSourceFolder);
 
         // 分离出去：主窗口这边立刻切到「已分离」提示。
         if (_browsingSourceFiles)
@@ -2299,6 +2350,10 @@ public sealed partial class MainWindow
     private void OnSourceBrowserWindowClosed()
     {
         _sourceBrowserWindow = null;
+        // 先把记忆读回来当主窗口那份状态：人在独立窗口里走到的最后一层，
+        // 关窗之后内嵌视图要从那儿接上，而不是跳回拆出去之前的位置。
+        _sourceRelativePath = ReadProjectViewState().SourceFolderPath ?? string.Empty;
+
         if (_browsingSourceFiles)
         {
             ShowEmbeddedSourceBrowser();

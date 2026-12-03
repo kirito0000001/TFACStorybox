@@ -29,11 +29,30 @@ internal sealed class SourceBrowserWindow
     private readonly SourceBrowserView _view;
     private bool _closed;
 
-    public SourceBrowserWindow(string projectRootPath, Action? onClosed = null)
+    /// <param name="startRelativePath">
+    /// 从哪一层开始（相对 <c>Assets/源文件</c>）。传主窗口当前停的那层 ——
+    /// 拆出去的时候人正看着某个目录，新窗口要是回到根目录，等于白拆。
+    /// </param>
+    /// <param name="onClosed">窗口关掉时回调（主窗口据此把「已分离」换回内容）。</param>
+    /// <param name="onNavigated">
+    /// 用户在**这个窗口里**换了目录。主窗口拿它更新分区记忆 ——
+    /// 不然在这个窗口走了一圈，回到主窗口还是老位置（2026-12-03）。
+    /// </param>
+    public SourceBrowserWindow(
+        string projectRootPath,
+        string? startRelativePath = null,
+        Action? onClosed = null,
+        Action<string>? onNavigated = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectRootPath);
 
         _view = new SourceBrowserView();
+
+        // 每次换层都回报：主窗口靠它写 last-view.json。
+        if (onNavigated is not null)
+        {
+            _view.NavigationChanged += (_, _) => onNavigated(_view.RelativePath);
+        }
 
         // 独立窗口铺那张壁纸；上面盖 50% 黑压暗，卡片和字才看得清。
         // 主窗口内嵌时用的是主窗口自己的背景，这块不参与。
@@ -80,7 +99,7 @@ internal sealed class SourceBrowserWindow
         // 打开就放在主窗口右边一点，方便拖到第二个屏上。
         TryPlaceOnSecondaryScreen();
 
-        _view.Load(projectRootPath);
+        _view.Load(projectRootPath, startRelativePath);
         _window.Activate();
     }
 

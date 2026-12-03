@@ -1676,6 +1676,8 @@ public sealed partial class MainWindow
                 // 换目录：选中作废（不重铺，下面马上 Fill）。
                 ClearSourceSelection(refresh: false);
                 FillSourceFileFolder();
+                // ↑ 也是换层：落盘，下次进分区回到这一层。
+                RememberSourceFolder(_sourceRelativePath);
                 // 「上一层」也是后退，方向和「返回第一层」一致。
                 PlayLayerSlide(AssetBrowserHost, forward: false);
             }
