@@ -200,7 +200,11 @@ namespace GalExcleTools
             var missingPortraitPreviewCount = assetLibrary.IsPortraitPreviewEnabled
                 ? GetMissingPortraitPreviewLayerNames(assetLibrary).Count
                 : 0;
-            var lustrationRowCount = GetCharactersForAssetLibrary(assetLibrary).Count;
+            var allCharacters = GetCharactersForAssetLibrary(assetLibrary);
+            var lustrationRowCount = allCharacters.Count;
+            // 别名只影响"数据行 vs 文件清单"的口径，值得在同步前说清楚：
+            // 行要保留（游戏里按别名代号查得到），文件不重复导入（贴图指到本体）。
+            var aliasCount = allCharacters.Count(character => character.IsLinked);
             // ⚠️ 这里的目录必须跟着 UnrealSyncPathPolicy 的落点走。
             //
             // 2026-10-12 落点整体搬到 Content/AssetMaterial 之后，这段还在数
@@ -233,6 +237,9 @@ namespace GalExcleTools
                 assetLibrary.IsPortraitPreviewEnabled
                     ? $"小预览：源文件 {portraitPreviewCount} 个，缺失设置 {missingPortraitPreviewCount} 个，将同步到 LustrationPreview_Image 与 DA_LustrationPreviewInfor。"
                     : "小预览：当前素材库未启用。",
+                aliasCount > 0
+                    ? $"别名角色：{aliasCount} 个 —— 立绘信息表里各占一行（Key 用别名代号），贴图引用指到本体目录，不重复导入文件。"
+                    : "别名角色：无。",
                 $"立绘信息表：{lustrationRowCount} 个角色，将同步到 Lustration_Image/DA_LustrationInfor。"
             ];
         }
