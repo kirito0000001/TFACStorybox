@@ -706,7 +706,8 @@ public sealed partial class MainWindow
 
         if (targets.Count == 0)
         {
-            // 一张初版都没有：如实说，别装作还原成功。
+            // 兜底：正常点不到这里（"有没有初版"已经决定这一行可不可点），
+            // 但统计到点击之间文件可能被外部删掉，那就要如实说，别装作还原成功。
             ShowFloatingTip(
                 InfoBarSeverity.Warning,
                 "没有初始文件可还原",

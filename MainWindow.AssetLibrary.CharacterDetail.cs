@@ -253,13 +253,14 @@ namespace GalExcleTools
         private int _characterPortraitComplianceRequest;
 
         /// <summary>
-        /// 统计：当前角色的服装/表情/装饰是否都已输出为统一画布。
-        /// 与「规整图片」按钮使用同一判据：像素尺寸等于 5282×4500。
+        /// 统计：当前角色的服装/表情/装饰是否都已输出为统一画布，
+        /// 同时数出有多少张带初始文件 —— 有初版才让「合规状态」这一行可点。
+        /// 合规判据与「规整图片」按钮一致：像素尺寸等于 5282×4500。
         ///
-        /// 【这一行现在可点】用户 2026-12-03：「把右栏的合规状态打开吧，现在可以点击，
-        /// 点击后会弹窗提示是否全部还原原件。」后续又明确「没有判断了，无论什么时候都可以点击」，
-        /// 所以这里**不**再按"有没有初版"决定可点性 —— 永远可点，
-        /// 点了就把整个角色全部图层还原成规整前的初版；没有初版的那次由点击处理里如实报出来。
+        /// 【可点条件】用户 2026-12-03 先要这一行可点、点了整角色还原原件，
+        /// 随后补一句「如果没有可还原的话就不让点，补一下吧」。
+        /// 所以：restorable == 0 时保持只读（压暗、点不动），
+        /// 免得点下去只弹一句"没有初始文件可还原"。
         /// </summary>
         private async Task UpdateCharacterPortraitComplianceAsync(CharacterInfo character)
         {
@@ -270,8 +271,24 @@ namespace GalExcleTools
 
             var request = ++_characterPortraitComplianceRequest;
             CharacterPortraitComplianceRow.Value = "检查中…";
-            // 统计期间压暗但**不**改可点性：这一行任何时候都点得动。
-            CharacterPortraitComplianceRow.IsReadOnly = false;
+            // 还没数清楚之前先别让人点：否则可能在统计途中点到上一次的结论。
+            CharacterPortraitComplianceRow.IsReadOnly = true;
+
+            // CountRestorablePortraitLayers 走 HasCharacterLayerOriginal，那个读的是 _currentCharacter；
+            // 先确认要数的就是当前这个角色，否则数出来的数不是这个角色的。
+            if (_currentCharacter is null || !PathsEqual(_currentCharacter.Path, character.Path))
+            {
+                return;
+            }
+
+            var restorable = CountRestorablePortraitLayers(character);
+            if (request != _characterPortraitComplianceRequest ||
+                _currentCharacter is null ||
+                !PathsEqual(_currentCharacter.Path, character.Path))
+            {
+                return;
+            }
+
             var paths = new List<string>();
             foreach (var kind in new[] { CharacterLayerKind.Cloth, CharacterLayerKind.Face, CharacterLayerKind.Adorn })
             {
@@ -305,6 +322,7 @@ namespace GalExcleTools
             if (total == 0)
             {
                 CharacterPortraitComplianceRow.Value = "没有图片";
+                CharacterPortraitComplianceRow.IsReadOnly = true;
                 ToolTipService.SetToolTip(
                     CharacterPortraitComplianceRow,
                     "当前角色还没有服装、表情或装饰图片。");
@@ -315,11 +333,40 @@ namespace GalExcleTools
             CharacterPortraitComplianceRow.Value = needNormalize == 0
                 ? "已全部合规"
                 : $"{needNormalize} 张未合规";
+
+            // 没有初版就没得还原：压暗且点不动，别让人点了才看到"没有可还原的"。
+            CharacterPortraitComplianceRow.IsReadOnly = restorable == 0;
+
+            var sizeNote = unreadable == 0
+                ? $"共 {total} 张，已合规 {compliant} 张"
+                : $"共 {total} 张，已合规 {compliant} 张，{unreadable} 张尺寸读取失败";
+            var criteria = $"判据为 {PortraitCanvasSpec.Width}×{PortraitCanvasSpec.Height}。";
             ToolTipService.SetToolTip(
                 CharacterPortraitComplianceRow,
-                unreadable == 0
-                    ? $"共 {total} 张，已合规 {compliant} 张；判据为 {PortraitCanvasSpec.Width}×{PortraitCanvasSpec.Height}。点这一行可把整个角色还原成规整前的初版。"
-                    : $"共 {total} 张，已合规 {compliant} 张，{unreadable} 张尺寸读取失败。判据为 {PortraitCanvasSpec.Width}×{PortraitCanvasSpec.Height}。点这一行可把整个角色还原成规整前的初版。");
+                restorable == 0
+                    ? $"{sizeNote}；{criteria}当前没有带初始文件的图层，没有可还原的内容。"
+                    : $"{sizeNote}；{criteria}点这一行可把 {restorable} 张还原成规整前的初版。");
+        }
+
+        /// <summary>
+        /// 数出这个角色服装/表情/装饰里有多少张带初始文件。
+        /// 只看文件在不在（File.Exists），不读像素 —— 比统计尺寸便宜得多。
+        /// </summary>
+        private int CountRestorablePortraitLayers(CharacterInfo character)
+        {
+            var count = 0;
+            foreach (var kind in new[] { CharacterLayerKind.Cloth, CharacterLayerKind.Face, CharacterLayerKind.Adorn })
+            {
+                foreach (var path in CharacterLayerAssetService.GetLayerPaths(character, kind))
+                {
+                    if (HasCharacterLayerOriginal(kind, path))
+                    {
+                        count++;
+                    }
+                }
+            }
+
+            return count;
         }
 
         private void LoadCharacterDetailLayers(CharacterInfo character)
