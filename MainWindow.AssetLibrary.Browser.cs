@@ -1160,8 +1160,269 @@ public sealed partial class MainWindow
 
     private readonly List<AssetLibraryLayerEntry> _assetLayerStack = [];
 
+    // ---------------- 层栈持久化（写进 last-view.json） ----------------
+    //
+    // 【为什么要把整条栈存下来】以前只存 AssetCategoryKey，于是"素材 → 立绘 → 某个角色
+    // → 某一层"这种位置，从别的分区回来只能落回角色列表（用户 2026-12-03：
+    // 「立绘的页面记录也没有」—— 截图正停在角色卡列表）。
+    // 栈本身就是"我怎么走到这儿的"，把它原样存下来最省事，也不用再为每种层各加字段。
+
+    /// <summary>运行时层栈 → 可存描述。路径全部折成**相对项目根**（换机器也对得上）。</summary>
+    private List<AssetLayerState> CaptureAssetLayers()
+    {
+        var states = new List<AssetLayerState>(_assetLayerStack.Count);
+        foreach (var entry in _assetLayerStack)
+        {
+            states.Add(new AssetLayerState(
+                Kind: entry.Kind.ToString(),
+                CategoryKey: entry.CategoryKey,
+                CharacterCode: entry.Character?.Code,
+                LayerKind: entry.LayerKind is { } layerKind ? (int)layerKind : null,
+                RelativePath: ToProjectRelative(entry.ImagePath ?? entry.VideoPath ?? entry.AudioPath),
+                FunctionId: entry.FunctionId,
+                AudioKind: entry.AudioKind is { } audioKind ? (int)audioKind : null,
+                IsNewFunction: entry.IsNewFunction));
+        }
+
+        return states;
+    }
+
     /// <summary>
-    /// 素材库导航版本。用于丢弃“切走后才慢吞吞回来的”详情/恢复任务：
+    /// 可存描述 → 运行时层栈。**解析不出来的层连同它后面的全部丢弃** ——
+    /// 栈必须是连通的，中间断一层就没法回放了（比如角色被删，后面的图层浏览也没有意义）。
+    /// </summary>
+    private List<AssetLibraryLayerEntry> ResolveAssetLayers(IReadOnlyList<AssetLayerState>? states)
+    {
+        var entries = new List<AssetLibraryLayerEntry>();
+        if (states is null || _currentAssetLibrary is null)
+        {
+            return entries;
+        }
+
+        foreach (var state in states)
+        {
+            if (!Enum.TryParse<AssetLibraryLayerKind>(state.Kind, ignoreCase: true, out var kind))
+            {
+                break;
+            }
+
+            var entry = BuildLayerEntry(kind, state);
+            if (entry is null)
+            {
+                break;
+            }
+
+            entries.Add(entry);
+        }
+
+        return entries;
+    }
+
+    /// <summary>把一条存下来的描述还原成运行时 entry；还原不出来返回 null。</summary>
+    private AssetLibraryLayerEntry? BuildLayerEntry(AssetLibraryLayerKind kind, AssetLayerState state)
+    {
+        switch (kind)
+        {
+            case AssetLibraryLayerKind.Categories:
+                return new AssetLibraryLayerEntry(kind);
+
+            case AssetLibraryLayerKind.CategoryItems:
+                return state.CategoryKey is { } key ? new AssetLibraryLayerEntry(kind, CategoryKey: key) : null;
+
+            case AssetLibraryLayerKind.CharacterDetail:
+            {
+                // 角色按**代号**找，不按路径：项目挪过了，代号仍然对得上。
+                if (state.CharacterCode is not { } code || FindCharacterByCode(code) is not { } character)
+                {
+                    return null;
+                }
+
+                return new AssetLibraryLayerEntry(kind, Character: character);
+            }
+
+            case AssetLibraryLayerKind.LayerBrowse when state.LayerKind is { } layerBrowseValue:
+            {
+                if (state.CharacterCode is not { } code || FindCharacterByCode(code) is not { } character)
+                {
+                    return null;
+                }
+
+                return new AssetLibraryLayerEntry(
+                    kind,
+                    Character: character,
+                    LayerKind: (CharacterLayerKind)layerBrowseValue);
+            }
+
+            default:
+                // 详情类层（图片 / 音频 / 视频 / 函数 / 规整）靠路径或 id 还原；
+                // 文件被删就返回 null，栈在那里截断。
+                var absolutePath = FromProjectRelative(state.RelativePath);
+                switch (kind)
+                {
+                    case AssetLibraryLayerKind.BackgroundDetail:
+                        return absolutePath is not null && File.Exists(absolutePath)
+                            ? new AssetLibraryLayerEntry(kind, ImagePath: absolutePath)
+                            : null;
+
+                    case AssetLibraryLayerKind.CharacterLayerDetail:
+                    case AssetLibraryLayerKind.PortraitNormalize:
+                    {
+                        if (absolutePath is null || !File.Exists(absolutePath) ||
+                            state.CharacterCode is not { } code || state.LayerKind is not { } layerValue ||
+                            FindCharacterByCode(code) is not { } character)
+                        {
+                            return null;
+                        }
+
+                        return new AssetLibraryLayerEntry(
+                            kind,
+                            Character: character,
+                            LayerKind: (CharacterLayerKind)layerValue,
+                            ImagePath: absolutePath);
+                    }
+
+                    case AssetLibraryLayerKind.CharacterCompositeDetail:
+                        return state.CharacterCode is { } compositeCode &&
+                               FindCharacterByCode(compositeCode) is { } compositeCharacter
+                            ? new AssetLibraryLayerEntry(kind, Character: compositeCharacter)
+                            : null;
+
+                    case AssetLibraryLayerKind.AudioDetail:
+                        return absolutePath is not null && File.Exists(absolutePath)
+                            ? new AssetLibraryLayerEntry(
+                                kind,
+                                AudioPath: absolutePath,
+                                AudioKind: state.AudioKind is { } audioValue
+                                    ? (AudioAssetKind)audioValue
+                                    : AudioAssetKind.Music)
+                            : null;
+
+                    case AssetLibraryLayerKind.VideoDetail:
+                        return absolutePath is not null && File.Exists(absolutePath)
+                            ? new AssetLibraryLayerEntry(kind, VideoPath: absolutePath)
+                            : null;
+
+                    case AssetLibraryLayerKind.FunctionDetail:
+                        return state.FunctionId is { } functionId
+                            ? new AssetLibraryLayerEntry(
+                                kind,
+                                FunctionId: functionId,
+                                IsNewFunction: state.IsNewFunction)
+                            : null;
+
+                    default:
+                        return null;
+                }
+        }
+    }
+
+    /// <summary>绝对路径 → 相对项目根（`/` 分隔）。已经在项目外或为空时返回 null。</summary>
+    private string? ToProjectRelative(string? absolutePath)
+    {
+        if (_currentProject is null || string.IsNullOrWhiteSpace(absolutePath))
+        {
+            return null;
+        }
+
+        try
+        {
+            var relative = Path.GetRelativePath(_currentProject.Path, absolutePath);
+            // ".." 开头 = 跑到项目外面去了，那种路径不该进项目自己的记忆。
+            if (relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative))
+            {
+                return null;
+            }
+
+            return relative.Replace(Path.DirectorySeparatorChar, '/');
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>相对项目根 → 绝对路径；空值返回 null。</summary>
+    private string? FromProjectRelative(string? relativePath)
+    {
+        if (_currentProject is null || string.IsNullOrWhiteSpace(relativePath))
+        {
+            return null;
+        }
+
+        var combined = Path.Combine(
+            _currentProject.Path,
+            relativePath.Replace('/', Path.DirectorySeparatorChar));
+        // GetFullPath 顺手把 ".." 折平，防止存进去的路径把记录指到项目外面。
+        return Path.GetFullPath(combined);
+    }
+
+    /// <summary>按英文代号找角色（层栈恢复用）。</summary>
+    private CharacterInfo? FindCharacterByCode(string code)
+    {
+        if (_currentAssetLibrary is null)
+        {
+            return null;
+        }
+
+        return _characterWorkspaceService
+            .GetCharactersByName(_currentAssetLibrary)
+            .FirstOrDefault(character => string.Equals(character.Code, code, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// 恢复素材分区上次停的位置（层栈）。**替代**原来只按分类 key 恢复的做法。
+    ///
+    /// <para>
+    /// 【两条路】有层栈就整条回放（一层都不重走，直接回到栈顶）；
+    /// 没有层栈（老项目只存了 <see cref="ProjectViewState.AssetCategoryKey"/>）就退回老做法。
+    /// 不写"兼容层"是刻意的：这不是兼容旧版，是同一条链路的两种**当前有效**的入口 ——
+    /// 用户手上的项目里躺着的就是只有 key 的状态，不认它等于让人回一次分类卡首页。
+    /// </para>
+    /// </summary>
+    private async Task RestoreAssetLocationAsync()
+    {
+        if (_currentAssetLibrary is null)
+        {
+            return;
+        }
+
+        var state = ReadProjectViewState();
+        var entries = ResolveAssetLayers(state.AssetLayers);
+
+        // 栈必须从分类层开始 —— 中途解析断掉时 entries 会比存的短，这没关系；
+        // 但第一层不是 Categories 说明这条记录压根不能用。
+        if (entries.Count > 0 && entries[0].Kind == AssetLibraryLayerKind.Categories)
+        {
+            var target = entries[^1];
+            _assetLayerStack.Clear();
+            _assetLayerStack.AddRange(entries);
+            _currentAssetCategoryKey = target.CategoryKey
+                ?? entries.LastOrDefault(item => item.CategoryKey is not null)?.CategoryKey;
+            _isAssetCategoryLayerOpen = target.Kind == AssetLibraryLayerKind.Categories;
+
+            // 回放期间别再往记忆里写（正在读它，会互相踩）。
+            _suppressAssetLayerPush = true;
+            try
+            {
+                await ReplayAssetLayerAsync(target);
+            }
+            finally
+            {
+                _suppressAssetLayerPush = false;
+            }
+
+            AppendLog(LogKind.User, $"已恢复素材分区位置：{_assetLayerStack[^1].Kind}（{_assetLayerStack.Count} 层）");
+            return;
+        }
+
+        // 老状态：只有分类 key。
+        if (IsKnownAssetCategoryKey(state.AssetCategoryKey))
+        {
+            await OpenAssetCategoryAsync(state.AssetCategoryKey!);
+        }
+    }
+
+    /// <summary>
     /// 每次真正换页/回放一层都 +1，异步详情在 await 回来时对不上就自己退出，
     /// 否则慢的 AudioDetail 恢复会把刚恢复好的分类网格重新盖住（空白界面）。
     /// </summary>
@@ -1304,6 +1565,7 @@ public sealed partial class MainWindow
         if (replaceSameKind && _assetLayerStack.Count > 0 && _assetLayerStack[^1].Kind == entry.Kind)
         {
             _assetLayerStack[^1] = entry;
+            RememberAssetLayerStack();
             return;
         }
 
@@ -1315,12 +1577,33 @@ public sealed partial class MainWindow
 
         _assetLayerStack.Add(entry);
         UpdateAssetLibraryFilterAvailability();
+        RememberAssetLayerStack();
+    }
+
+    /// <summary>
+    /// 把当前层栈写进项目记忆（<c>last-view.json</c>）。
+    ///
+    /// 【为什么在 Push 里立刻写，不等切分区时写】切分区前不一定走得到某个统一出口
+    ///（左栏、返回、直接关窗…），漏一处就少记一层。Push 是所有"往前走一层"的唯一入口，
+    /// 在这儿写最不容易漏；内容没变时 <see cref="ProjectViewStateService"/> 不会真写盘，
+    /// 所以代价只是一次内存比较。
+    /// </summary>
+    private void RememberAssetLayerStack()
+    {
+        if (_currentProject is null || _suppressAssetLayerPush)
+        {
+            return;
+        }
+
+        var layers = CaptureAssetLayers();
+        UpdateProjectViewState(state => state.AssetLayers = layers);
     }
 
     private void ResetAssetLayerStack()
     {
         _assetLayerStack.Clear();
         _assetLayerStack.Add(new AssetLibraryLayerEntry(AssetLibraryLayerKind.Categories));
+        RememberAssetLayerStack();
     }
 
     /// <summary>弹一层并回放上一层。</summary>
@@ -1332,6 +1615,8 @@ public sealed partial class MainWindow
         }
 
         _assetLayerStack.RemoveAt(_assetLayerStack.Count - 1);
+        // 退回上一层也是换位置：记忆要跟着退，不然下次回来又跳进刚才那层。
+        RememberAssetLayerStack();
         await ReplayAssetLayerAsync(_assetLayerStack[^1]);
 
         // 退到分类卡首页时把记忆里的分类清掉（同 ReturnToAssetCategoryLayer 的理由）。

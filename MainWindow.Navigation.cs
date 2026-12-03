@@ -145,16 +145,29 @@ namespace GalExcleTools
             if (_currentProject is not null &&
                 Directory.Exists(WorkspacePathUtility.GetProjectAssetsFolderPath(_currentProject)))
             {
-                ShowAssetLibraryDetailPage(
-                    ProjectWorkspaceService.BuildSelfContainedAssetLibrary(_currentProject));
-
-                // 恢复「素材分区上次停在哪个分类」（跟项目走，重启也在）。
-                // 分类被删/改名时找不到就停在分类卡首页。
-                var rememberedCategory = ReadProjectViewState().AssetCategoryKey;
-                if (IsKnownAssetCategoryKey(rememberedCategory))
+                // ⚠️ 打开库这一下要压制"写记忆"：
+                // ShowAssetLibraryDetailPage → FillAssetBrowserWithCategories → ResetAssetLayerStack
+                // 会把栈重置成分类层，那时若照常写盘，**刚读出来的记录立刻被自己覆盖掉**
+                //（读和写踩同一份文件）。所以压制只包这一下同步调用 ——
+                // 恢复本身是异步的（RunAssetLibraryLoad 不 await），
+                // 它内部自己会再压制一次，这里包住它没有意义。
+                _suppressAssetLayerPush = true;
+                try
                 {
-                    RunAssetLibraryLoad(OpenAssetCategoryAsync(rememberedCategory!));
+                    ShowAssetLibraryDetailPage(
+                        ProjectWorkspaceService.BuildSelfContainedAssetLibrary(_currentProject));
                 }
+                finally
+                {
+                    _suppressAssetLayerPush = false;
+                }
+
+                // 恢复上次停在的位置（跟项目走，重启也在）。
+                // 现在恢复的是**整条层栈**，不只是分类 key —— 只记分类的话，
+                // "素材 → 立绘 → 某个角色 → 某一层"回来只能落回角色列表
+                //（用户 2026-12-03：「立绘的页面记录也没有」）。
+                // 栈里解析不出来的层会在那里截断，最差退成分类卡首页。
+                RunAssetLibraryLoad(RestoreAssetLocationAsync());
 
                 return;
             }

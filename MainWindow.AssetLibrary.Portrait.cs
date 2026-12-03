@@ -222,6 +222,9 @@ public sealed partial class MainWindow
             (entry.Kind is AssetLibraryLayerKind.CharacterDetail or AssetLibraryLayerKind.LayerBrowse) &&
             entry.Character is { } layerCharacter &&
             PathsEqual(layerCharacter.Path, character.Path));
+        // 角色删了 = 栈里那几层没了：记忆要立刻跟着改，
+        // 否则下次进分区会尝试恢复一个已经不存在的角色（然后整条栈截断）。
+        RememberAssetLayerStack();
         TouchAssetLibraryLastEditedAt(library);
         RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
         RequestDelayedRefresh();

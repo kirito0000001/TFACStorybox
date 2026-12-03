@@ -58,8 +58,9 @@ if ($viewState -notmatch 'StoryChapterCode' -or
     $viewState -notmatch 'VoiceChapterCode' -or
     $viewState -notmatch 'LocalizationChapterCode' -or
     $viewState -notmatch 'AssetCategoryKey' -or
-    $viewState -notmatch 'SourceFolderPath') {
-    Add-Issue 'ProjectViewState must cover story/voice/localization chapters, the asset category, and the source-file folder.'
+    $viewState -notmatch 'SourceFolderPath' -or
+    $viewState -notmatch 'AssetLayers') {
+    Add-Issue 'ProjectViewState must cover story/voice/localization chapters, the asset category, the asset layer stack, and the source-file folder.'
 }
 # 源文件分区也要记住停在哪一层（用户 2026-12-03：「各个页面的记录功能又丢了」）。
 # 光有字段不够 —— 必须有人写、有人读，否则等同于没有。
@@ -146,8 +147,16 @@ if ($chapterBrowser -notmatch 'state\.StoryInDetail = false') {
 if ($browser -notmatch 'state\.AssetCategoryKey = key') {
     Add-Issue 'Opening an asset category must remember it.'
 }
-if ($navigation -notmatch 'state\.AssetCategoryKey|ReadProjectViewState\(\)\.AssetCategoryKey') {
-    Add-Issue 'The asset entry must restore the remembered category.'
+if ($navigation -notmatch 'RestoreAssetLocationAsync') {
+    Add-Issue 'The asset entry must restore the remembered location (whole layer stack, not just the category).'
+}
+# 恢复要真的用上层的记录：读栈 + 逐层还原，两个都得在。
+if ((Read-Source 'MainWindow.AssetLibrary.Browser.cs') -notmatch 'ResolveAssetLayers\(state\.AssetLayers\)') {
+    Add-Issue 'Restoring the asset location must resolve the saved layer stack.'
+}
+# 老状态（只有分类 key 的项目）不能丢：那是用户手上真实存在的文件内容。
+if ((Read-Source 'MainWindow.AssetLibrary.Browser.cs') -notmatch 'IsKnownAssetCategoryKey\(state\.AssetCategoryKey\)') {
+    Add-Issue 'Restoring must still honour a state file that only has AssetCategoryKey.'
 }
 if ($browser -notmatch 'IsKnownAssetCategoryKey') {
     Add-Issue 'Restoring an asset category must validate the key (categories can be renamed or removed).'

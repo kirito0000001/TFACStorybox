@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace GalExcleTools;
 
@@ -62,6 +63,23 @@ internal sealed class ProjectViewState
     public string? AssetCategoryKey { get; set; }
 
     /// <summary>
+    /// 素材分区上次停留的**整条层栈**（分类 → 角色详情 → 图层浏览 …）。
+    ///
+    /// <para>
+    /// 【为什么光有 <see cref="AssetCategoryKey"/> 不够】那个只记"进过哪个分类"，
+    /// 记不出"是不是点进了某个角色、又在看哪一层"。于是从别的分区回来、
+    /// 或者重启之后，人只能落回立绘的角色列表，之前买进去的那一层白走了
+    ///（用户 2026-12-03：「立绘的页面记录也没有」—— 截图正停在 立绘 的角色列表）。
+    /// </para>
+    /// <para>
+    /// 【存的是描述，不是对象】只留"能重新打开它"的最小信息：层类型 + 角色代号 +
+    /// 图层种类 + 相对路径。路径一律**相对项目根**存，换机器、挪项目都还对得上。
+    /// 恢复时解析不出来（角色被删、文件没了）就把整条栈截到还能用的最后一层。
+    /// </para>
+    /// </summary>
+    public List<AssetLayerState> AssetLayers { get; set; } = [];
+
+    /// <summary>
     /// 源文件分区上次停留的目录，**相对 <c>Assets/源文件</c>**，用 <c>/</c> 分隔。
     /// 空 = 停在根目录。
     ///
@@ -91,6 +109,7 @@ internal sealed class ProjectViewState
             LocalizationLanguage = LocalizationLanguage,
             AssetCategoryKey = AssetCategoryKey,
             SourceFolderPath = SourceFolderPath,
+            AssetLayers = AssetLayers.Select(layer => layer with { }).ToList(),
             StoryInDetail = StoryInDetail,
             VoiceInDetail = VoiceInDetail,
             LocalizationInDetail = LocalizationInDetail
@@ -111,8 +130,40 @@ internal sealed class ProjectViewState
                string.Equals(LocalizationLanguage, other.LocalizationLanguage, StringComparison.Ordinal) &&
                string.Equals(AssetCategoryKey, other.AssetCategoryKey, StringComparison.Ordinal) &&
                string.Equals(SourceFolderPath, other.SourceFolderPath, StringComparison.Ordinal) &&
+               LayerListsEqual(AssetLayers, other.AssetLayers) &&
                StoryInDetail == other.StoryInDetail &&
                VoiceInDetail == other.VoiceInDetail &&
                LocalizationInDetail == other.LocalizationInDetail;
     }
+
+    /// <summary>层栈逐项比。record 的 == 是按值比，所以直接 SequenceEqual 就够。</summary>
+    private static bool LayerListsEqual(List<AssetLayerState>? left, List<AssetLayerState>? right)
+    {
+        if (left is null || right is null)
+        {
+            return left is null && right is null;
+        }
+
+        return left.SequenceEqual(right);
+    }
 }
+
+/// <summary>
+/// 素材层栈里的一层的**可存描述**。
+///
+/// <para>
+/// 【为什么不用 <c>AssetLibraryLayerEntry</c> 直接序列化】那是运行期的 record，
+/// 里面挂着 <c>CharacterInfo</c> / 枚举 / 绝对路径 —— 存进 json 又长又脆
+///（换机器路径全废）。这里只留"重新打开它需要的最小信息"：
+/// 层类型 + 角色代号 + 图层种类 + 相对路径。
+/// </para>
+/// </summary>
+internal sealed record AssetLayerState(
+    string Kind,
+    string? CategoryKey = null,
+    string? CharacterCode = null,
+    int? LayerKind = null,
+    string? RelativePath = null,
+    string? FunctionId = null,
+    int? AudioKind = null,
+    bool IsNewFunction = false);
