@@ -2026,7 +2026,10 @@ internal sealed class UnrealSyncService
             allAssetIndexTables.Any(entry => !File.Exists(AssetObjectPathToFilePath(context, entry.TableAsset)));
         var assetIndexTables = assetIndexTablesChanged ? allAssetIndexTables : [];
 
-        var storyBranches = BuildStoryBranchSyncEntries(context, allStoryTables);
+        // 剧情选项分支和语音行号都要读全部章节文档；这里**只加载一次**，两段共用。
+        // 原先两段各自 new ProjectWorkspaceService + 逐章 Load，同一份 JSON 每轮计划读两遍。
+        var chapterDocuments = LoadChapterDocuments(context);
+        var storyBranches = BuildStoryBranchSyncEntries(context, allStoryTables, chapterDocuments);
         var storyBranchesHash = ComputeSha256Hex(
             "story-branches-v2|" + JsonSerializer.Serialize(storyBranches, _jsonOptions));
         var storyBranchAssetFilePath = UnrealObjectPathToContentFilePath(context, StoryBranchDataTableAssetPath);
@@ -2040,7 +2043,7 @@ internal sealed class UnrealSyncService
              !string.Equals(syncState.StoryBranchesAssetHash, currentStoryBranchAssetHash, StringComparison.OrdinalIgnoreCase) ||
              !File.Exists(storyBranchAssetFilePath));
 
-        var voiceMaps = BuildVoiceMapSyncEntries(context, allStoryTables, voiceMapState);
+        var voiceMaps = BuildVoiceMapSyncEntries(context, allStoryTables, voiceMapState, chapterDocuments);
         var voiceMapsHash = ComputeSha256Hex("music-player-voice-maps-v1|" + JsonSerializer.Serialize(voiceMaps, _jsonOptions));
         var voiceMapsChanged =
             allStoryTables.Count > 0 &&
@@ -2192,11 +2195,21 @@ internal sealed class UnrealSyncService
             unchangedItems);
     }
 
-    public List<UnrealStoryBranchSourceSyncEntry> BuildStoryBranchSyncEntries(
-        UnrealSyncContext context,
-        IReadOnlyList<UnrealStoryTableSyncEntry> storyTables)
+    /// <summary>
+    /// 一次变更计划内**只加载一遍**章节文档。
+    ///
+    /// 原先 <see cref="BuildStoryBranchSyncEntries"/> 和 <see cref="BuildStableVoiceRowIds"/>
+    /// 各自 <c>new ProjectWorkspaceService()</c> + 逐章反序列化，同一份
+    /// <c>story.document.json</c> 每轮计划读两遍；章节多时这一段的耗时很可观。
+    ///
+    /// 【为什么只收"存在的"文档】
+    /// 分支那段本来就要先 Exists 再 Load；语音那段原来是无条件 Load（缺文档会抛）。
+    /// 缓存只装存在的文档，语音那段拿不到缓存项时会自己 Load 一次 —— 严格性不变。
+    /// 键用章节路径（大小写不敏感），换项目也不会串。
+    /// </summary>
+    private Dictionary<string, StoryDocument> LoadChapterDocuments(UnrealSyncContext context)
     {
-        var result = new List<UnrealStoryBranchSourceSyncEntry>();
+        var documents = new Dictionary<string, StoryDocument>(StringComparer.OrdinalIgnoreCase);
         var workspaceService = new ProjectWorkspaceService();
         foreach (var chapter in workspaceService.GetChapters(context.Project))
         {
@@ -2205,7 +2218,28 @@ internal sealed class UnrealSyncService
                 continue;
             }
 
-            var document = _storyDocumentRepository.Load(chapter);
+            documents[chapter.Path] = _storyDocumentRepository.Load(chapter);
+        }
+
+        return documents;
+    }
+
+    public List<UnrealStoryBranchSourceSyncEntry> BuildStoryBranchSyncEntries(
+        UnrealSyncContext context,
+        IReadOnlyList<UnrealStoryTableSyncEntry> storyTables,
+        IReadOnlyDictionary<string, StoryDocument> chapterDocuments)
+    {
+        var result = new List<UnrealStoryBranchSourceSyncEntry>();
+        var workspaceService = new ProjectWorkspaceService();
+        foreach (var chapter in workspaceService.GetChapters(context.Project))
+        {
+            // 缓存里只会收**存在的**文档（见 LoadChapterDocuments）——
+            // 和原先"先 Exists 再 Load"的语义一致：没有文档的章节不出分支。
+            if (!chapterDocuments.TryGetValue(chapter.Path, out var document))
+            {
+                continue;
+            }
+
             var chapterBaseCode = StoryCsvService.RemoveChapterSectionSuffix(chapter.Code);
             var projectPrefix = context.Project.Code.Trim() + "-";
             var managerRow = chapterBaseCode.StartsWith(projectPrefix, StringComparison.OrdinalIgnoreCase)
@@ -2317,10 +2351,11 @@ internal sealed class UnrealSyncService
     public List<UnrealVoiceMapSyncEntry> BuildVoiceMapSyncEntries(
         UnrealSyncContext context,
         IReadOnlyList<UnrealStoryTableSyncEntry> storyTables,
-        ProjectVoiceMapState voiceMapState)
+        ProjectVoiceMapState voiceMapState,
+        IReadOnlyDictionary<string, StoryDocument>? chapterDocuments)
     {
         var result = new List<UnrealVoiceMapSyncEntry>();
-        var stableRowIds = BuildStableVoiceRowIds(context);
+        var stableRowIds = BuildStableVoiceRowIds(context, chapterDocuments);
         foreach (var table in storyTables)
         {
             if (!File.Exists(table.CsvPath))
@@ -2384,13 +2419,20 @@ internal sealed class UnrealSyncService
             .ToList();
     }
 
-    private Dictionary<string, string> BuildStableVoiceRowIds(UnrealSyncContext context)
+    private Dictionary<string, string> BuildStableVoiceRowIds(
+        UnrealSyncContext context,
+        IReadOnlyDictionary<string, StoryDocument>? chapterDocuments)
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var workspaceService = new ProjectWorkspaceService();
         foreach (var chapter in workspaceService.GetChapters(context.Project))
         {
-            var document = _storyDocumentRepository.Load(chapter);
+            // 缓存里只有"存在的文档"（分支那段的语义）；语音这一段以前是**无条件 Load**，
+            // 缺文档时会抛 —— 所以缓存没有时必须补一次 Load，保持原来的严格行为。
+            var document = chapterDocuments is not null &&
+                           chapterDocuments.TryGetValue(chapter.Path, out var cachedDocument)
+                ? cachedDocument
+                : _storyDocumentRepository.Load(chapter);
             var localIndexes = new Dictionary<int, int>();
             foreach (var row in document.Rows)
             {
