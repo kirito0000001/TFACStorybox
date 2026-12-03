@@ -31,6 +31,7 @@ $availability = Read-Source 'Services\StoryCharacterAvailabilityService.cs'
 $storyAssets = Read-Source 'MainWindow.Story.Assets.cs'
 $storyPreview = Read-Source 'MainWindow.Story.Preview.cs'
 $syncRunner = Read-Source 'MainWindow.UnrealSync.Runner.cs'
+$syncService = Read-Source 'Services\UnrealSyncService.cs'
 $repair = Read-Source 'Services\ChapterRepairService.cs'
 $detail = Read-Source 'MainWindow.AssetLibrary.CharacterDetail.cs'
 $portrait = Read-Source 'MainWindow.AssetLibrary.Portrait.cs'
@@ -84,11 +85,24 @@ if ($storyAssets -match 'GetStoryCharacters\(\)[\s\S]{0,400}?Where\(character =>
 if ($availability -notmatch 'ForAssetScan\([\s\S]*?characters\.Where\(character => !character\.IsLinked\)') {
     $issues.Add('ForAssetScan must drop aliases so shared files are not counted or imported twice.')
 }
-if ($syncRunner -notmatch 'GetAssetScanCharacters\(AssetLibraryInfo assetLibrary\)[\s\S]{0,400}?ForAssetScan') {
-    $issues.Add('Unreal sync must use the alias-free character list.')
+# ⚠️ 但**同步计划**要拿全量角色：别名得有自己的立绘信息行，
+# 否则游戏里 TalkChar = 别名代号 查不到立绘。目录那侧由 EffectiveAssetCode 收口。
+if ($syncRunner -notmatch 'var characters = GetCharactersForAssetLibrary\(context\.AssetLibrary\);') {
+    $issues.Add('Unreal change planning must receive ALL characters: aliases need their own lustration row so the game can look them up.')
 }
-if ($syncRunner -notmatch 'var characters = GetAssetScanCharacters\(context\.AssetLibrary\);') {
-    $issues.Add('Unreal change planning must not feed aliases into lustration rows or per-code import paths.')
+if ($syncRunner -match 'var characters = GetAssetScanCharacters\(context\.AssetLibrary\);') {
+    $issues.Add('Do not feed the alias-free list into change planning: aliases would vanish from the lustration table.')
+}
+# 别名行有、但贴图落到本体目录 —— 这是"省一份素材"的关键。
+if ($syncService -notmatch 'GetLustrationLayerDestinationPath[\s\S]{0,900}?EffectiveAssetCode\(character\)') {
+    $issues.Add('Unreal layer destinations must resolve alias codes to the bound character (EffectiveAssetCode).')
+}
+if ($syncService -notmatch 'private static string EffectiveAssetCode\(CharacterInfo character\)[\s\S]{0,400}?character\.LinkedToCode') {
+    $issues.Add('EffectiveAssetCode must return LinkedToCode for aliases and Code otherwise.')
+}
+# 同一目标目录只能一组：别名和本体算出来是同一个 destination。
+if ($syncService -notmatch 'AddImportGroup[\s\S]{0,1200}?FirstOrDefault\(group =>[\s\S]{0,200}?string\.Equals\(group\.Destination, destination') {
+    $issues.Add('Import groups must merge by destination, otherwise alias and host import the same files twice.')
 }
 if ($syncRunner -notmatch 'GetProjectCharacterLayerImportPaths[\s\S]{0,400}?GetAssetScanCharacters') {
     $issues.Add('Layer import list must be built from the alias-free list.')
@@ -155,6 +169,7 @@ foreach ($file in @(
     'Services\StorySpeakerService.cs',
     'Services\CharacterWorkspaceService.cs',
     'Services\WorkspacePathUtility.cs',
+    'Services\UnrealSyncService.cs',
     'MainWindow.Story.Preview.cs',
     'MainWindow.UnrealSync.Runner.cs')) {
     $text = Read-Source $file

@@ -40,11 +40,16 @@ internal static class StoryCharacterAvailabilityService
     /// <summary>
     /// 给**按文件干活**的地方用的角色列表：别名全部剔除，只留本体。
     ///
-    /// <para>用于：Unreal 同步的图层导入、立绘信息 CSV、预览图导入、素材索引、
-    /// 以及任何"A 角色对应哪几个文件"的统计。理由见类注释第三条 ——
-    /// 别名和本体共用同一批文件，按角色各算一遍就是重复。</para>
+    /// <para>用于"有哪些目录里真的有图层"这类问题 —— 别名目录里只有一个
+    /// <c>character.json</c>，不剔就会把同一批文件数两遍
+    /// （立绘预览图导入清单、缺预览清单、图层导入文件清单）。</para>
     ///
-    /// <para>⚠️ 顺序保持传入顺序。这个方法是<b>幂等</b>的：已经过滤过的列表再传进来没有副作用。</para>
+    /// <para>⚠️ <b>别拿它去算立绘信息表 / 同步计划的人物列表</b>：别名在那两个地方
+    /// <b>必须存在</b>，因为它要有自己的数据行（游戏里 <c>TalkChar = QiTwilight</c> 要查得到），
+    /// 只是行里的贴图引用要指向本体目录。那件事由
+    /// <c>UnrealSyncService.EffectiveAssetCode</c> 负责（行用别名 Code、目录用本体 Code）。</para>
+    ///
+    /// <para>顺序保持传入顺序。这个方法是<b>幂等</b>的：已经过滤过的列表再传进来没有副作用。</para>
     /// </summary>
     public static List<CharacterInfo> ForAssetScan(IReadOnlyList<CharacterInfo> characters)
     {

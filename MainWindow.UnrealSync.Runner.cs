@@ -275,14 +275,13 @@ namespace GalExcleTools
             IProgress<UnrealSyncProgressUpdate>? progress = null,
             CancellationToken cancellationToken = default)
         {
-            var filters = File.Exists(GetCharacterFilterIndexPath(context.AssetLibrary))
-                ? _characterFilterService.Read(context.AssetLibrary)
-                : [];
+            // 不再读角色滤镜表：它只服务素材库侧的立绘预览，**不进 Unreal**。
+            // 这里以前会读一份塞进清单的 Filters 字段，而同步脚本从头到尾没消费过它 ——
+            // 白读一次索引、白写一份载荷。真正要同步的是立绘图层的引用（ResolveEditor 段）。
             // 不再包 Task.Run：进程编排本身已经是 async 的（UnrealSyncProcessRunner）。
             return await _unrealSyncService.RunAsync(
                 context,
                 changePlan,
-                filters,
                 progress,
                 // 没匹配到在线编辑器时留一行痕。不留的话用户只会觉得"这次怎么又慢又报错" ——
                 // 离线冷启动要多等十几到 40 秒，而且离线实例读不到某些资产。
@@ -316,11 +315,13 @@ namespace GalExcleTools
             // 传路径会在根下建出九个分类文件夹（位置全错）。
             ProjectWorkspaceService.EnsureAssetLibraryCategoryFolders(context.AssetLibrary);
 
-            // ⚠️ 这里传的是**过滤版**（别名已剔除）。BuildChangePlan 会拿它：
-            //   · 建立绘信息表 / 预览图表的行 —— 别名行会指向同一批贴图，重复；
-            //   · 按 character.Code 算每个图层的 Unreal 目标路径 —— 别名会多出一整套资产。
-            // 剧情表里的别名代号不受影响（那是数据层的值，不是文件）。
-            var characters = GetAssetScanCharacters(context.AssetLibrary);
+            // ⚠️ 这里传**全部**角色（含别名），不要在这里过滤。
+            //   · 立绘信息表要给别名建自己的行（Code/Name/Color 是别名的），
+            //     否则游戏里 TalkChar = QiTwilight 查不到立绘；
+            //   · 但那一行的贴图引用要指向**本体**的目录（别名目录里没有图）。
+            // 两件事分开处理：行的口径在 UnrealSyncService.BuildLustrationSyncEntries，
+            // 目录的口径在 UnrealSyncService.GetLustrationLayerDestinationPath（走 EffectiveAssetCode）。
+            var characters = GetCharactersForAssetLibrary(context.AssetLibrary);
             var allStoryTables = BuildStoryTableSyncEntries(context);
             var assetIndexTableCacheFolder = WorkspacePathUtility.GetProjectDerivedUnrealIndexTablesFolderPath(context.Project);
 
@@ -361,19 +362,16 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 本文件里**按文件干活**的角色列表：别名已被剔除。
+        /// **按文件**干活的角色列表：每个物理角色只出现一次。
         ///
-        /// <para>⚠️ 别拿 <see cref="GetCharactersForAssetLibrary"/> 直接用来做这个 ——
-        /// 那个是给"选择 / 校验"用的（AI 说话人白名单、章节修复认代号、素材库轮换），
-        /// 别名在那里<b>必须存在</b>；只有"这个角色对应哪几个文件"才该过滤。</para>
+        /// <para>⚠️ 和"给界面选角色的列表"不是一回事 —— 那个要含别名（表格里
+        /// <c>TalkChar</c> 存别名代号是合法的）。这里只关心"有哪些目录里有图"，
+        /// 别名目录里没有图层，所以不列。</para>
         ///
-        /// <para><b>为什么必须过滤</b>：别名目录里只有 character.json，图层共用本体的。
-        /// 不过滤会出两种重复：图层按 <c>character.Code</c> 建目标路径，
-        /// 同一张图被导入到 <c>QiTwilight/DN_Cloth</c> 和 <c>Qi/DN_Cloth</c> 两份；
-        /// 立绘信息 CSV 里出现两行指向同一批贴图。</para>
-        ///
-        /// <para>剧情表里仍然可以用别名代号（<c>TalkChar = QiTwilight</c>）——
-        /// 那是**表格层的别名**，和这里"按文件干活"是两件事。</para>
+        /// <para><b>别名不进这里，但照样有自己的立绘信息行</b>：
+        /// 行的内容由 <see cref="UnrealSyncService.BuildLustrationSyncEntries"/> 生成
+        /// （它拿的是全量角色），贴图引用则通过 <c>EffectiveAssetCode</c> 指到本体目录。
+        /// 两个口径分开，才不会要么"别名查不到立绘"、要么"同一批图导两份"。</para>
         /// </summary>
         private List<CharacterInfo> GetAssetScanCharacters(AssetLibraryInfo assetLibrary)
         {
