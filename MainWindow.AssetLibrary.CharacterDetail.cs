@@ -1082,20 +1082,14 @@ namespace GalExcleTools
 
             // 范围适配只在表情/装饰上有意义（服装没有"适用哪些服装"这回事）。
             // 放右键里是为了不必先进查看器再点右栏 —— 用户 2026-12-03 要求。
+            //
+            // ⚠️ 标签就写「范围适配」四个字，不带当前配了几套 ——
+            // 之前试过 `范围适配（1 套服装）`，菜单按最宽那一项撑开，整列全变宽了。
+            // 想知道现状点开看即可，菜单不该为了一个按钮变形。
             if (layerKind is CharacterLayerKind.Face or CharacterLayerKind.Adorn)
             {
-                var range = _currentCharacter is null
-                    ? null
-                    : _characterLayerAssetService.GetPartRange(_currentCharacter, imagePath, layerKind);
-                var rangeValue = range is null
-                    ? "设置…"
-                    : range.AppliesToAllOutfits
-                        ? "全部服装"
-                        : range.OutfitIds.Count == 0
-                            ? "未适配"
-                            : $"{range.OutfitIds.Count} 套服装";
                 menuItems.Add(GridViewItemFactory.CreateMenuItem(
-                    $"范围适配（{rangeValue}）",
+                    "范围适配",
                     async (_, _) => await ShowCharacterRangeMappingDialogAsync(layerKind, imagePath)));
             }
 
