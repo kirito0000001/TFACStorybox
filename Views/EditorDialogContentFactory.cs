@@ -191,7 +191,7 @@ internal sealed class CharacterEditorDialogContent
             layout.Children.Add(_linkBox);
 
             var hint = DialogContentFactory.CreateSubtleParagraph(
-                "绑定后：新角色只读，共用被绑定角色的全部立绘/表情/装饰；";
+                "绑定后：新角色只读，共用被绑定角色的全部立绘/表情/装饰；");
             layout.Children.Add(hint);
             layout.Children.Add(DialogContentFactory.CreateSubtleParagraph(
                 "只有名字、英文名字和代表色能改。用于同一个人有两个名字的情况。"));
