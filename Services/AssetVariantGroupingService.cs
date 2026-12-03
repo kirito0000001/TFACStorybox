@@ -39,7 +39,18 @@ internal sealed record AssetVariantGroup(
 /// </summary>
 internal static class AssetVariantGroupingService
 {
-    /// <summary>组名与差分名之间的分隔符。半角、全角都认，破折号不认（容易误拆普通标题）。</summary>
+    /// <summary>
+    /// 组名与差分名之间的分隔符。
+    ///
+    /// 【认哪些】<c>-</c> / <c>－</c> / <c>( )</c> / <c>（ ）</c>。
+    /// 2026-12-03 用户要求：「统一一下，用英文括号。」——
+    /// 素材备注的规范写法是 <c>English(中文)</c>（见 AudioAssetService.ComposeRemark），
+    /// 括号里放中文翻译，<c>-</c> 放差分名。两者都是"同一张素材的不同状态"，
+    /// 分组时按同一个语义处理，才不会出现"按规范命名反而折叠不了"。
+    ///
+    /// 【优先级】先找括号（它在备注里更靠前、语义更强），找不到再找连字符。
+    /// 破折号 <c>—</c> 仍然不认 —— 那个容易出现在普通标题里，拆了就错。
+    /// </summary>
     public static bool TrySplitRemark(string? remark, out string groupKey, out string variantName)
     {
         groupKey = string.Empty;
@@ -49,24 +60,66 @@ internal static class AssetVariantGroupingService
             return false;
         }
 
-        var separatorIndex = -1;
+        // 先试括号：English(中文) → 组名 English、差分名 中文。
+        var openIndex = remark.IndexOf('(');
+        if (openIndex > 0)
+        {
+            var closeIndex = remark.IndexOf(')', openIndex + 1);
+            if (closeIndex > openIndex)
+            {
+                var outside = remark[..openIndex].Trim();
+                var inside = remark[(openIndex + 1)..closeIndex].Trim();
+                if (outside.Length > 0 && inside.Length > 0)
+                {
+                    groupKey = outside;
+                    variantName = inside;
+                    return true;
+                }
+            }
+        }
+
+        // 兼容老文件里的全角括号：拆分口径同上，只是括号写法不同。
+        openIndex = remark.IndexOf('（');
+        if (openIndex > 0)
+        {
+            var closeIndex = remark.IndexOf('）', openIndex + 1);
+            if (closeIndex > openIndex)
+            {
+                var outside = remark[..openIndex].Trim();
+                var inside = remark[(openIndex + 1)..closeIndex].Trim();
+                if (outside.Length > 0 && inside.Length > 0)
+                {
+                    groupKey = outside;
+                    variantName = inside;
+                    return true;
+                }
+            }
+        }
+
+        // 再试连字符（半角 / 全角）。
         for (var index = 0; index < remark.Length; index++)
         {
             if (remark[index] == '-' || remark[index] == '－')
             {
-                separatorIndex = index;
-                break;
+                if (index <= 0 || index >= remark.Length - 1)
+                {
+                    return false;
+                }
+
+                var key = remark[..index].Trim();
+                var variant = remark[(index + 1)..].Trim();
+                if (key.Length == 0 || variant.Length == 0)
+                {
+                    return false;
+                }
+
+                groupKey = key;
+                variantName = variant;
+                return true;
             }
         }
 
-        if (separatorIndex <= 0 || separatorIndex >= remark.Length - 1)
-        {
-            return false;
-        }
-
-        groupKey = remark[..separatorIndex].Trim();
-        variantName = remark[(separatorIndex + 1)..].Trim();
-        return groupKey.Length > 0 && variantName.Length > 0;
+        return false;
     }
 
     /// <summary>

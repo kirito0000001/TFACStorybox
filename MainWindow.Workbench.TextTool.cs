@@ -1117,11 +1117,21 @@ namespace GalExcleTools
                 return;
             }
 
-            var remarkInput = await _dialogService.PromptTextAsync(new TextInputDialogRequest(
+            // 和立绘图层、背景图、道具、音效、视频、滤镜统一走同一个两段式弹窗（英文 / 中文）。
+            // 以前这里是单字段「备注」，是项目里最后几处还没统一的重命名入口之一。
+            //
+            // 预览按语音的真实命名走：`Vo-02-备注.wav`（key 是 Vo-02，用连字符接备注），
+            // 不是下划线 —— 写错预览就和实际改出来的名字对不上。
+            var voiceKey = ProjectVoiceAssetService.GetVoiceRowKey(voicePath);
+            var remarkInput = await TwoPartRemarkDialog.ShowAsync(
+                RootGrid.XamlRoot,
                 "更改语音备注",
-                "备注",
                 ProjectVoiceAssetService.ParseRemark(voicePath),
-                "例如：不要S3"));
+                remark => string.IsNullOrWhiteSpace(remark)
+                    ? $"{voiceKey}{Path.GetExtension(voicePath)}"
+                    : $"{voiceKey}-{remark}{Path.GetExtension(voicePath)}",
+                "例如：NoS3",
+                "例如：不要S3");
             if (remarkInput is null)
             {
                 return;

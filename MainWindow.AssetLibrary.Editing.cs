@@ -358,15 +358,6 @@ namespace GalExcleTools
             }
         }
 
-        private async Task<string?> PromptRemarkAsync(string title, string currentRemark, string placeholderText)
-        {
-            return await _dialogService.PromptTextAsync(new TextInputDialogRequest(
-                title,
-                "备注",
-                currentRemark,
-                placeholderText));
-        }
-
         private async Task<bool> ConfirmDeleteAsync(string title, string message)
         {
             return await _dialogService.ConfirmAsync(new DialogRequest(
@@ -463,15 +454,11 @@ namespace GalExcleTools
             var restoreHorizontalOffset = CharacterDetailScrollViewer.HorizontalOffset;
             var restoreVerticalOffset = CharacterDetailScrollViewer.VerticalOffset;
             var parsed = CharacterLayerAssetService.ParseFileName(layerPath, layerKind, string.Empty);
-            var remark = remarkOverride ?? await PromptRemarkAsync(
-                $"重命名{displayName}",
-                parsed.Remark,
-                layerKind switch
-                {
-                    CharacterLayerKind.Cloth => "例如：校服",
-                    CharacterLayerKind.Face => "例如：微笑",
-                    _ => "例如：帽子"
-                });
+
+            // 重命名弹窗统一走两段式（英文 / 中文）——和背景图、道具、音效、视频、滤镜同一套。
+            // 以前这里退到 PromptRemarkAsync 的单字段输入，但它其实永远走不到
+            // （能进来的调用方都已经把 remarkOverride 填好了）；留着只会让人以为还有第二条命名路径。
+            var remark = remarkOverride;
             if (remark is null)
             {
                 return null;

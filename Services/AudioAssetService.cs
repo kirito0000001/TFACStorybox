@@ -236,8 +236,11 @@ internal sealed class AudioAssetService
     }
 
     /// <summary>
-    /// 把中文/英文两段拼回文件名备注：两段都有 → <c>English（中文）</c>；
-    /// 只有一段就用那一段；括号会被去掉，免得拼出二义性。
+    /// 把「中文 / 英文」两段拼成备注。约定英文在前、中文在后，括号用**半角** <c>()</c>。
+    ///
+    /// 【为什么是半角】用户 2026-12-03：「统一一下，用英文括号。」
+    /// 全角 <c>（）</c> 在文件名里占两个字符宽度，和半角混用时排序、搜索都对不齐；
+    /// 而 <see cref="SplitRemarkParts"/> 两种都认，所以老文件不用改名也能继续拆。
     /// </summary>
     public static string ComposeRemark(string? chinese, string? english)
     {
@@ -245,7 +248,7 @@ internal sealed class AudioAssetService
         var cleanEnglish = CleanRemarkPart(english);
         if (cleanEnglish.Length > 0 && cleanChinese.Length > 0)
         {
-            return $"{cleanEnglish}（{cleanChinese}）";
+            return $"{cleanEnglish}({cleanChinese})";
         }
 
         return cleanEnglish.Length > 0 ? cleanEnglish : cleanChinese;
