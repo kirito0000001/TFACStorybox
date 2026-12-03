@@ -2188,6 +2188,13 @@
                                                 Click="BackgroundImageViewerNormalizeButton_Click"
                                                 ToolTipService.ToolTip="按 5282×4500 画布重新输出，可拖动和缩放定位。" />
                                             <controls:SettingRowButton
+                                                x:Name="BackgroundImageViewerAntiAliasButton"
+                                                Label="处理锯齿"
+                                                Value="打开 PS"
+                                                Visibility="Collapsed"
+                                                Click="BackgroundImageViewerAntiAliasButton_Click"
+                                                ToolTipService.ToolTip="在 Photoshop 打开当前图层，手动使用 滤镜 → OLM → OLM Smoother 调整。" />
+                                            <controls:SettingRowButton
                                                 x:Name="BackgroundImageViewerRestoreButton"
                                                 Label="还原初始文件"
                                                 Value="无初始文件"
