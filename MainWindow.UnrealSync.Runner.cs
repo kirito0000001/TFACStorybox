@@ -268,7 +268,11 @@ namespace GalExcleTools
             // 传路径会在根下建出九个分类文件夹（位置全错）。
             ProjectWorkspaceService.EnsureAssetLibraryCategoryFolders(context.AssetLibrary);
 
-            var characters = GetCharactersForAssetLibrary(context.AssetLibrary);
+            // ⚠️ 这里传的是**过滤版**（别名已剔除）。BuildChangePlan 会拿它：
+            //   · 建立绘信息表 / 预览图表的行 —— 别名行会指向同一批贴图，重复；
+            //   · 按 character.Code 算每个图层的 Unreal 目标路径 —— 别名会多出一整套资产。
+            // 剧情表里的别名代号不受影响（那是数据层的值，不是文件）。
+            var characters = GetAssetScanCharacters(context.AssetLibrary);
             var allStoryTables = BuildStoryTableSyncEntries(context);
             var assetIndexTableCacheFolder = WorkspacePathUtility.GetProjectDerivedUnrealIndexTablesFolderPath(context.Project);
 
@@ -308,15 +312,37 @@ namespace GalExcleTools
             return _unrealSyncService.GetProjectStoryCsvPaths(_projectWorkspaceService.GetChapters(project));
         }
 
+        /// <summary>
+        /// 本文件里**按文件干活**的角色列表：别名已被剔除。
+        ///
+        /// <para>⚠️ 别拿 <see cref="GetCharactersForAssetLibrary"/> 直接用来做这个 ——
+        /// 那个是给"选择 / 校验"用的（AI 说话人白名单、章节修复认代号、素材库轮换），
+        /// 别名在那里<b>必须存在</b>；只有"这个角色对应哪几个文件"才该过滤。</para>
+        ///
+        /// <para><b>为什么必须过滤</b>：别名目录里只有 character.json，图层共用本体的。
+        /// 不过滤会出两种重复：图层按 <c>character.Code</c> 建目标路径，
+        /// 同一张图被导入到 <c>QiTwilight/DN_Cloth</c> 和 <c>Qi/DN_Cloth</c> 两份；
+        /// 立绘信息 CSV 里出现两行指向同一批贴图。</para>
+        ///
+        /// <para>剧情表里仍然可以用别名代号（<c>TalkChar = QiTwilight</c>）——
+        /// 那是**表格层的别名**，和这里"按文件干活"是两件事。</para>
+        /// </summary>
+        private List<CharacterInfo> GetAssetScanCharacters(AssetLibraryInfo assetLibrary)
+        {
+            return StoryCharacterAvailabilityService.ForAssetScan(
+                _characterWorkspaceService.GetCharactersByCode(assetLibrary));
+        }
+
         private List<CharacterInfo> GetCharactersForAssetLibrary(AssetLibraryInfo assetLibrary)
         {
             return _characterWorkspaceService.GetCharactersByCode(assetLibrary);
         }
 
+        /// <summary>同步要导入的图层文件清单。**走过滤版**，否则别名会把同一批图再列一遍。</summary>
         private List<string> GetProjectCharacterLayerImportPaths(AssetLibraryInfo assetLibrary)
         {
             var result = new List<string>();
-            foreach (var character in GetCharactersForAssetLibrary(assetLibrary))
+            foreach (var character in GetAssetScanCharacters(assetLibrary))
             {
                 result.AddRange(UnrealSyncService.GetCharacterLayerImportPaths(character, CharacterLayerKind.Cloth));
                 result.AddRange(UnrealSyncService.GetCharacterLayerImportPaths(character, CharacterLayerKind.Face));
@@ -334,7 +360,7 @@ namespace GalExcleTools
 
         private List<string> GetProjectPortraitPreviewImportPaths(AssetLibraryInfo assetLibrary)
         {
-            return GetCharactersForAssetLibrary(assetLibrary)
+            return GetAssetScanCharacters(assetLibrary)
                 .SelectMany(character => GetPortraitPreviewPathsByLayerFileName(character).Values)
                 .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -342,7 +368,7 @@ namespace GalExcleTools
 
         private List<string> GetMissingPortraitPreviewLayerNames(AssetLibraryInfo assetLibrary)
         {
-            return GetCharactersForAssetLibrary(assetLibrary)
+            return GetAssetScanCharacters(assetLibrary)
                 .SelectMany(character => _characterLayerAssetService
                     .GetMissingPortraitPreviewLayerNames(character)
                     .Select(fileName => $"{character.Code}/{fileName}"))

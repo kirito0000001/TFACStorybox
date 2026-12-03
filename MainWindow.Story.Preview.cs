@@ -417,6 +417,10 @@ namespace GalExcleTools
             cancellationToken.ThrowIfCancellationRequested();
             var showFull = ShowFullCharacterArtCheckBox?.IsChecked == true;
             var previewSlotIndex = slot.Tag is int tagIndex ? tagIndex : -1;
+            // 绑定状态也进 key：主角色被删 / 被找回来时，角色的代号和图号可能一个都没变，
+            // 只有"绑得上"变成"绑不上"（或反过来）—— 不带上它就不会重画，
+            // 会一直显示旧的那块"绑定失效"标签（或该有的提示出不来）。
+            var brokenLinkMarker = IsStoryCharacterLinkBroken(ResolveStoryCharacter(characterName)) ? "1" : "0";
             var previewKey = string.Join(
                 "|",
                 characterName,
@@ -427,6 +431,7 @@ namespace GalExcleTools
                 positionLabel,
                 compact,
                 showFull,
+                brokenLinkMarker,
                 GetVisibleStoryCharacterSlotCount());
             if (_storyCharacterPreviewKeys.TryGetValue(previewSlotIndex, out var existingKey) &&
                 string.Equals(existingKey, previewKey, StringComparison.Ordinal) &&
@@ -442,7 +447,10 @@ namespace GalExcleTools
             var character = ResolveStoryCharacter(characterName);
             var displayName = character?.Name ?? (string.IsNullOrWhiteSpace(characterName) ? "无角色" : characterName);
             var filterName = character is null ? null : ResolveStoryCharacterFilterName(vfxIndex);
-            var label = CreateStoryCharacterPreviewLabel(displayName, positionLabel, compact, filterName);
+            // 别名绑不上目标（主角色被删/改了代号）时，预览里就是一片空白 ——
+            // 必须和"这位本来就没填角色"区分开，否则用户以为是自己填错了。
+            var brokenLink = character is null ? null : DescribeStoryCharacterBrokenLink(character);
+            var label = CreateStoryCharacterPreviewLabel(displayName, positionLabel, compact, filterName, brokenLink is not null);
 
             if (_currentStoryAssetLibrary is null || string.IsNullOrWhiteSpace(characterName) || character is null)
             {
@@ -491,11 +499,48 @@ namespace GalExcleTools
             grid.Children.Add(label);
         }
 
-        private static Border CreateStoryCharacterPreviewLabel(string displayName, string positionLabel, bool compact, string? filterName)
+        /// <summary>
+        /// 立绘位上那块文字标签（显示名 / 位置 / 滤镜名）。
+        ///
+        /// <para><paramref name="brokenLink"/> = 这是个别名、但绑定的主角色不见了。
+        /// 这时标签描一圈警示色 —— 只看"图没出来"分不清是没填角色还是绑定断了。</para>
+        /// </summary>
+        /// <summary>
+        /// 这个角色的别名绑定还成立吗。
+        ///
+        /// <para>两个调用点（预览 key 和标签）共用它，免得"判一次"和"画一次"两套口径 ——
+        /// 那样迟早出现"key 说是好的、标签说断了"这种对不上的状态。</para>
+        /// </summary>
+        private bool IsStoryCharacterLinkBroken(CharacterInfo? character)
+        {
+            return character is not null && DescribeStoryCharacterBrokenLink(character) is not null;
+        }
+
+        /// <summary>别名绑不上时的那条提示；正常角色 / 独立角色返回 <c>null</c>。</summary>
+        private string? DescribeStoryCharacterBrokenLink(CharacterInfo character)
+        {
+            return StoryCharacterAvailabilityService.DescribeBrokenLink(
+                character,
+                code => _currentStoryAssetLibrary is null
+                    ? null
+                    : _characterWorkspaceService.FindCharacterByCode(_currentStoryAssetLibrary, code));
+        }
+
+        private static Border CreateStoryCharacterPreviewLabel(
+            string displayName,
+            string positionLabel,
+            bool compact,
+            string? filterName,
+            bool brokenLink = false)
         {
             var text = string.IsNullOrWhiteSpace(filterName)
                 ? $"{displayName}\n{positionLabel}"
                 : $"{displayName}\n{positionLabel}\n{filterName}";
+            if (brokenLink)
+            {
+                text += "\n绑定失效";
+            }
+
             return new Border
             {
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -503,6 +548,10 @@ namespace GalExcleTools
                 Padding = new Thickness(8, 4, 8, 4),
                 CornerRadius = new CornerRadius(4),
                 Background = new SolidColorBrush(Windows.UI.Color.FromArgb(148, 0, 0, 0)),
+                BorderBrush = brokenLink
+                    ? new SolidColorBrush(Windows.UI.Color.FromArgb(255, 230, 160, 60))
+                    : null,
+                BorderThickness = brokenLink ? new Thickness(1) : new Thickness(0),
                 Child = new TextBlock
                 {
                     Text = text,

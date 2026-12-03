@@ -496,6 +496,14 @@ namespace GalExcleTools
                 : _characterWorkspaceService.ResolveCharacter(_currentStoryAssetLibrary, characterName);
         }
 
+        /// <summary>
+        /// 剧情编辑器里"可以选的角色"，按名字排序。
+        ///
+        /// <para>⚠️ <b>别名也要在</b>（走 <see cref="StoryCharacterAvailabilityService.ForSelection"/>
+        /// 明示这一点）：表格里 <c>TalkChar</c> 存的是代号，`绮` 和 `绮-twilight` 是两个不同的值，
+        /// 各自匹配自己的角色记录 —— 让用户在"绮"和"绮-twilight"之间选，正是别名存在的意义。
+        /// 别名只是<b>不能编辑图层</b>（那由素材库页的只读约束管），不影响剧情里用它说话。</para>
+        /// </summary>
         private List<CharacterInfo> GetStoryCharacters()
         {
             if (_currentStoryAssetLibrary is null)
@@ -503,9 +511,16 @@ namespace GalExcleTools
                 return [];
             }
 
-            return _characterWorkspaceService.GetCharactersByName(_currentStoryAssetLibrary);
+            return StoryCharacterAvailabilityService.ForSelection(
+                _characterWorkspaceService.GetCharactersByName(_currentStoryAssetLibrary));
         }
 
+        /// <summary>
+        /// 剧情编辑器里"按 ←/→ 循环换角色"用的列表，按文件夹名排序。
+        ///
+        /// <para>同样要包含别名（理由见 <see cref="GetStoryCharacters"/>）。
+        /// 用文件夹顺序是为了让"下一个角色"和素材库页里看到的排列一致。</para>
+        /// </summary>
         private List<CharacterInfo> GetStoryCharactersByFolderOrder()
         {
             if (_currentStoryAssetLibrary is null)
@@ -513,7 +528,8 @@ namespace GalExcleTools
                 return [];
             }
 
-            return _characterWorkspaceService.GetCharactersByFolderName(_currentStoryAssetLibrary);
+            return StoryCharacterAvailabilityService.ForSelection(
+                _characterWorkspaceService.GetCharactersByFolderName(_currentStoryAssetLibrary));
         }
 
         private List<StoryAssetChoice> GetStoryBackgroundChoices()

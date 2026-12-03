@@ -156,14 +156,32 @@ internal static class WorkspacePathUtility
         return Path.Combine(adornFolderPath, "adorn-scope.meta.json");
     }
 
+    /// <summary>
+    /// 角色的「资产映射表」（服装 ↔ 表情/装饰的适配关系）。
+    ///
+    /// <para>⚠️ 用 <see cref="CharacterInfo.ResolvedAssetPath"/> 而不是 <c>Path</c>：
+    /// 别名角色的目录里只有 <c>character.json</c>，图层和这张映射表都在被绑定的那个角色下。</para>
+    ///
+    /// <para><b>不修会怎样</b>（2026-12-03 实测）：别名打开剧情预览时，
+    /// <c>CharacterAssetMapService.IsCompatible</c> 读到一张空表 → 每个表情/装饰都判成
+    /// "没有适配关系" → 预览里只剩一件服装。更糟的是它还会往别名目录里
+    /// <b>写一份新的 asset-map.json</b>，等于给同一个角色建了两份索引。</para>
+    /// </summary>
     public static string GetCharacterAssetMapPath(CharacterInfo character)
     {
-        return Path.Combine(character.Path, "asset-map.json");
+        return Path.Combine(character.ResolvedAssetPath, "asset-map.json");
     }
 
+    /// <summary>
+    /// 立绘预览图缓存目录。
+    ///
+    /// <para>同样用 <see cref="CharacterInfo.ResolvedAssetPath"/>：预览图是<b>图层的派生数据</b>，
+    /// 图层在哪它就该在哪。别名共用的正是本体那批图层，预览图也该共用，
+    /// 否则别名目录里会长出一个空的 Log_Preview。</para>
+    /// </summary>
     public static string GetCharacterPortraitPreviewFolderPath(CharacterInfo character)
     {
-        return Path.Combine(character.Path, "Log_Preview");
+        return Path.Combine(character.ResolvedAssetPath, "Log_Preview");
     }
 
     public static string GetCharacterPortraitPreviewMetaPath(CharacterInfo character)
