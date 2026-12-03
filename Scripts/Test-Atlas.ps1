@@ -28,7 +28,7 @@ $packService = Read-Source "Services/Atlas/AtlasPackService.cs"
 $folderPack = Read-Source "Services/Atlas/AtlasFolderPackService.cs"
 $extract = Read-Source "Services/Atlas/AtlasExtractService.cs"
 $sequenceReader = Read-Source "Services/Atlas/AtlasSequenceManifestReader.cs"
-$faceSync = Read-Source "Services/Atlas/FaceAtlasSyncService.cs"
+$layerAtlas = Read-Source "Services/Atlas/CharacterLayerAtlasService.cs"
 $page = Read-Source "MainWindow.AssetLibrary.Atlas.cs"
 $pathBarXaml = Read-Source "Controls/PathBar.xaml"
 $pathBarCs = Read-Source "Controls/PathBar.xaml.cs"
@@ -94,14 +94,18 @@ if ($sequenceReader -notmatch "IsFreshOutput") {
     $issues.Add("AtlasSequenceManifestReader must reject stale sequence manifests.")
 }
 
-# 表情图集缓存要每轮先清。
-if ($faceSync -notmatch "ClearCache" -or
-    $faceSync -notmatch "AtlasCache" -or
-    $faceSync -notmatch "BuildSpriteNames") {
-    $issues.Add("FaceAtlasSyncService must clear cache per run and build sprite names.")
+# 合集图集：只认 IsVariantGroup（单张不打包）；缓存每轮先清；
+# 精灵名带**全局图层下标**，同步时才能放回数组对应位置。
+if ($layerAtlas -notmatch "!group.IsVariantGroup" -or
+    $layerAtlas -notmatch "packable.Count < 2" -or
+    $layerAtlas -notmatch "ClearCache" -or
+    $layerAtlas -notmatch "AtlasCache" -or
+    $layerAtlas -notmatch "BuildSpriteNames" -or
+    $layerAtlas -notmatch "LayerIndices") {
+    $issues.Add("CharacterLayerAtlasService must pack only variant groups, clear cache per run, and keep global layer indices.")
 }
 
-# UI：图集按钮只在表情层出现。
+# UI：图集按钮在服装 / 表情 / 装饰三类图层浏览层出现。
 if ($pathBarXaml -notmatch 'x:Name="AtlasButton"' -or
     $pathBarCs -notmatch "SetAtlasVisible" -or
     $pathBarCs -notmatch "AtlasRequested") {
@@ -109,15 +113,17 @@ if ($pathBarXaml -notmatch 'x:Name="AtlasButton"' -or
 }
 
 if ($browser -notmatch "SetAtlasVisible" -or
+    $browser -notmatch "CharacterLayerKind\.Cloth" -or
     $browser -notmatch "CharacterLayerKind\.Face" -or
-    $browser -notmatch "PackCurrentFaceLayerAtlasAsync") {
-    $issues.Add("Atlas button must only show on the face layer browse.")
+    $browser -notmatch "CharacterLayerKind\.Adorn" -or
+    $browser -notmatch "PackCurrentLayerCollectionsAtlasAsync") {
+    $issues.Add("Atlas button must show on cloth / face / adorn layer browse and pack collections.")
 }
 
-if ($page -notmatch "PackCurrentFaceLayerAtlasAsync" -or
+if ($page -notmatch "PackCurrentLayerCollectionsAtlasAsync" -or
     $page -notmatch "ShowGlobalProgress" -or
-    $page -notmatch "AtlasFolderPackService") {
-    $issues.Add("Face atlas packing must run with the global progress bar.")
+    $page -notmatch "CharacterLayerAtlasService") {
+    $issues.Add("Collection atlas packing must run with the global progress bar.")
 }
 
 # 模型和工具请求要有必需字段。

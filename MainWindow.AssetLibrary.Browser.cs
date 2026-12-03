@@ -892,9 +892,11 @@ public sealed partial class MainWindow
 
         AssetLibraryPathBar?.SetImportVisible(visible);
 
-        // 「图集」只在表情图层浏览层出现：表情是一张张同画布的小脸片，
-        // 打图集之后才能一张贴图切 N 个 sprite。
-        var atlasVisible = !detailOpen && layerBrowseKind == CharacterLayerKind.Face;
+        // 「图集」只在服装 / 表情 / 装饰的图层浏览层出现：这三类都是
+        // "同一组差分要合并成一张贴图 + 坐标"的场景；单张素材不打包，
+        // 具体由 CharacterLayerAtlasService 按合集过滤。
+        var atlasVisible = !detailOpen &&
+            layerBrowseKind is CharacterLayerKind.Cloth or CharacterLayerKind.Face or CharacterLayerKind.Adorn;
         AssetLibraryPathBar?.SetAtlasVisible(atlasVisible);
 
         // 「查重」只在源文件分区出现（设计 §9.6）：它比的是源文件区 ↔ 素材区。
@@ -915,7 +917,7 @@ public sealed partial class MainWindow
 
     private async void AssetLibraryPathBar_AtlasRequested(object? sender, EventArgs e)
     {
-        await PackCurrentFaceLayerAtlasAsync();
+        await PackCurrentLayerCollectionsAtlasAsync();
     }
 
     private async void AssetLibraryPathBar_ImportRequested(object? sender, EventArgs e)
