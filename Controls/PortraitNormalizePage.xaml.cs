@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Threading.Tasks;
 using GalExcleTools.Services;
+using GalExcleTools.Views;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -84,7 +86,7 @@ public sealed partial class PortraitNormalizePage : UserControl
 
     internal CharacterLayerKind LayerKind { get; private set; }
 
-    internal void Load(
+    internal async Task LoadAsync(
         string imagePath,
         int sourceWidth,
         int sourceHeight,
@@ -103,12 +105,17 @@ public sealed partial class PortraitNormalizePage : UserControl
         _offsetX = profile?.OffsetX ?? 0;
         _offsetY = profile?.OffsetY ?? 0;
 
-        var bitmap = new BitmapImage
-        {
-            DecodePixelWidth = 1600
-        };
-        bitmap.UriSource = new Uri(imagePath);
+        // 不能走 UriSource：WinUI 按 URI 缓存解码结果，规整把文件覆盖后
+        // 再打开同一路径会拿回规整前的旧图，画布上就成了“文件对了但预览错位”。
+        var bitmap = new BitmapImage();
         PreviewImage.Source = bitmap;
+        await ThumbnailFactory.LoadBitmapFromFileAsync(bitmap, imagePath, 1600);
+        if (!ReferenceEquals(PreviewImage.Source, bitmap))
+        {
+            // 期间又打开了别的图层，这次的结果不要覆盖新页面。
+            return;
+        }
+
         FileNameText.Text = System.IO.Path.GetFileName(imagePath);
 
         SetSelectedPreset(PortraitCanvasGuidePresets.Find(profile?.ReferencePreset));
@@ -204,7 +211,7 @@ public sealed partial class PortraitNormalizePage : UserControl
         ReferenceRow.Value = "未选择";
     }
 
-    private void ReferenceMenuItem_Click(object sender, RoutedEventArgs e)
+    private async void ReferenceMenuItem_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not MenuFlyoutItem item)
         {
@@ -219,12 +226,15 @@ public sealed partial class PortraitNormalizePage : UserControl
             return;
         }
 
-        var bitmap = new BitmapImage
-        {
-            DecodePixelWidth = 1600,
-            UriSource = new Uri(option.Path)
-        };
+        // 参考图同样按流解码：参考图层被规整覆盖后，URI 缓存会继续显示旧图。
+        var bitmap = new BitmapImage();
         ReferenceImage.Source = bitmap;
+        await ThumbnailFactory.LoadBitmapFromFileAsync(bitmap, option.Path, 1600);
+        if (!ReferenceEquals(ReferenceImage.Source, bitmap))
+        {
+            return;
+        }
+
         ReferenceImage.Visibility = Visibility.Visible;
         ReferenceRow.Value = option.Label;
     }

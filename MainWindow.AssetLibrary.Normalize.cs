@@ -122,7 +122,7 @@ public sealed partial class MainWindow
         _portraitNormalizeCharacter = character;
         _portraitNormalizeLayerKind = layerKind;
         _portraitNormalizePath = imagePath;
-        PortraitNormalizePage.Load(
+        await PortraitNormalizePage.LoadAsync(
             imagePath,
             size.Value.Width,
             size.Value.Height,
