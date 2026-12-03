@@ -510,26 +510,18 @@ namespace GalExcleTools
         private Dictionary<string, CharacterInfo> _speakerDirectory = new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
-        /// 说话人的**归一化键**：NFKC 归一（全角 → 半角）+ 去首尾空白 + 折叠内部空白。
+        /// 说话人的**归一化键**。
         ///
-        /// 归一的目的只有一个：**同一种写法的不同形式要合并**。
-        /// 同一章里同时存在 `？`(U+FF1F) 和 `?`(U+003F)，不归一列表里会出现两个
-        /// 长得一模一样的「？」，谁也分不清（2026-11-04 用户截图指出）。
+        /// <para>⚠️ 规则**不在这个文件里** —— 唯一实现是
+        /// <see cref="StorySpeakerService.NormalizeKey"/>。以前这里自己写了一份
+        /// （NFKC + 折叠空白），而剧情编辑器查角色走的是"只 trim + 忽略大小写"，
+        /// 同一个「？」的全角写法和半角写法于是两边判得不一样。
+        /// 现在两边都走 Service 那一份，改口径只改一个地方。</para>
         ///
-        /// ⚠️ 但 `?` 和 `???` 是**两个不同的角色**（用户明确说过），
-        /// 所以只归一化，**不做"纯标点合并"** —— 那会把人家两个角色并成一个。
+        /// <para>保留这个薄壳是为了让本文件里 7 处调用点不用改（读起来也仍然是
+        /// "把这一行的话者算成键"这件事）。</para>
         /// </summary>
-        private static string ToSpeakerKey(string? raw)
-        {
-            var text = (raw ?? string.Empty).Trim();
-            if (text.Length == 0)
-            {
-                return string.Empty;
-            }
-
-            text = text.Normalize(NormalizationForm.FormKC);
-            return Regex.Replace(text, @"\s+", " ").Trim();
-        }
+        private static string ToSpeakerKey(string? raw) => StorySpeakerService.NormalizeKey(raw);
 
         /// <summary>
         /// 这一行的说话人是否在**本章**被勾成"有语音"。

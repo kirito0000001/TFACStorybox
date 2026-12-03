@@ -52,9 +52,20 @@ namespace GalExcleTools
                 GridViewItemFactory.CreateMenuItem("滤镜", async (_, _) => await ChooseStoryCharacterLayerAsync(slotIndex, CharacterLayerKind.Vfx)));
         }
 
+        /// <summary>
+        /// 说话人立绘位（0 号位）的右键菜单。
+        ///
+        /// <para>⚠️ 和其他 1~5 号位不同：0 号位<b>还能"换角色"</b>，就是第一项。
+        /// 以前这里没有角色项 —— 想换说话人只能点左下的整行按钮，鼠标停在立绘上右键反而换不了，
+        /// 同一个"换说话人"在两个位置的手感对不上。</para>
+        ///
+        /// <para>走的是和其他位同一条 <see cref="ChooseStoryCharacterAsync"/>，
+        /// 所以"连续更换 + 清图层"那套后果完全一样，不会多出一条口径。</para>
+        /// </summary>
         private MenuFlyout CreateStorySpeakerSlotMenu()
         {
             return GridViewItemFactory.CreateMenu(
+                GridViewItemFactory.CreateMenuItem("角色", async (_, _) => await ChooseStoryCharacterAsync(0)),
                 GridViewItemFactory.CreateMenuItem("服装", async (_, _) => await ChooseStoryCharacterLayerAsync(0, CharacterLayerKind.Cloth)),
                 GridViewItemFactory.CreateMenuItem("表情", async (_, _) => await ChooseStoryCharacterLayerAsync(0, CharacterLayerKind.Face)),
                 GridViewItemFactory.CreateMenuItem("装饰", async (_, _) => await ChooseStoryCharacterLayerAsync(0, CharacterLayerKind.Adorn)),
@@ -245,6 +256,8 @@ namespace GalExcleTools
                 plan =>
                 {
                     // 角色换了 → 这一段的服装 / 表情 / 装饰 / 滤镜都归零（旧角色的分层号对新角色没意义）。
+                    // 和说话人弹窗同一个后果，判定口径的权威版本见
+                    // StorySpeakerService.CreateWritePlan（StorySpeakerIntent.ReplaceSlot）。
                     for (var index = plan.StartIndex; index <= plan.EndIndex; index++)
                     {
                         StoryCharacterSlotService.ResetLayerColumns(_storyRows[index], slotIndex);
@@ -442,11 +455,16 @@ namespace GalExcleTools
             return CharacterLayerAssetService.GetStoryLayerPath(character, layerKind, index);
         }
 
+        /// <summary>
+        /// 把用户选的名字翻成**要落进 CSV 的值**（能对上角色 = 英文代号，否则原样）。
+        ///
+        /// <para>规则在 <see cref="StorySpeakerService.ResolveStorageValue"/>。
+        /// 保留这个薄壳是因为保存当前句的热路径上它是按行调的，
+        /// 而且这个文件里到处在用（图层兼容判断也走它）。</para>
+        /// </summary>
         private string NormalizeStoryCharacterNameForCsv(string characterName)
         {
-            var trimmed = characterName.Trim();
-            var character = ResolveStoryCharacter(trimmed);
-            return character?.Code ?? trimmed;
+            return StorySpeakerService.ResolveStorageValue(characterName, ResolveStoryCharacter);
         }
 
         /// <summary>

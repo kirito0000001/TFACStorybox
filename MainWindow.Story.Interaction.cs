@@ -741,6 +741,10 @@ namespace GalExcleTools
                 return;
             }
 
+            // 换角色 = 一定清那四列图层（旧角色的服装号对新角色没意义）。
+            // ⚠️ 这条判定的"权威版本"在 StorySpeakerService.CreateWritePlan ——
+            // 说话人弹窗走那条；这里因为"循环一定是换人"，直接沿用同样的后果。
+            // 改口径时两处要一起看（CreateWritePlan 里 StorySpeakerIntent.ReplaceSlot 那段）。
             CaptureStoryRowUndoState($"快捷切换{StoryCharacterSlotService.GetSlotDisplayName(slotIndex)}角色");
             row.Set(characterColumn, characters[nextIndex].Code);
             StoryCharacterSlotService.ResetLayerColumns(row, slotIndex);
@@ -748,7 +752,6 @@ namespace GalExcleTools
             QueueCurrentStoryDocumentSave();
             await RefreshStoryPreviewAsync();
         }
-
         private void ClearStoryCharacterSlot(int slotIndex)
         {
             if (!CanEditStoryData())

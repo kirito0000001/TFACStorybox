@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using GalExcleTools.Controls;
+using GalExcleTools.Services;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -11,8 +12,14 @@ namespace GalExcleTools;
 
 public sealed partial class MainWindow
 {
-    /// <summary>上一次弹窗里用过的候选（只用于给弹窗做默认列表，不参与焦点逻辑）。</summary>
-    private List<StorySpeakerNameSuggestion> _storySpeakerNameSuggestions = [];
+    /// <summary>
+    /// 上一次弹窗里用过的候选。
+    ///
+    /// <para>只用来给<b>同一个弹窗</b>做"输入即筛选"的原始列表 —— 弹窗关掉就没用了。
+    /// 每次点开都会重算（<see cref="BuildStorySpeakerNameSuggestions"/>），所以角色改名、
+    /// 本章又用了新角色之后，下一次点开就是新的。</para>
+    /// </summary>
+    private List<StorySpeakerCandidate> _storySpeakerNameSuggestions = [];
 
     private bool SaveCurrentStoryRow()
     {
@@ -103,41 +110,31 @@ public sealed partial class MainWindow
         SaveStoryTodosIfDirty();
     }
 
-    private List<StorySpeakerNameSuggestion> BuildStorySpeakerNameSuggestions()
+    /// <summary>
+    /// 弹窗的候选列表。
+    ///
+    /// <para>规则（排序、去重、素材库补全）全在
+    /// <see cref="StorySpeakerService.BuildCandidates"/>，这里只负责把"当前项目的数据"
+    /// 取出来递进去 —— 这样它才测得了、也才有唯一一份。</para>
+    ///
+    /// <para><b>2026-12-03 改</b>：以前只扫本章出现过的 <c>TalkChar</c>，素材库里还没出场的
+    /// 角色搜不到，只能凭记忆手打名字。现在整份角色表都并进来（没用过的排后面、计数记 0）。</para>
+    /// </summary>
+    private List<StorySpeakerCandidate> BuildStorySpeakerNameSuggestions()
     {
-        return _storyRows
-            .Select((row, index) => new
-            {
-                RawValue = row.Get("TalkChar").Trim(),
-                Index = index
-            })
-            .Where(item => !string.IsNullOrWhiteSpace(item.RawValue))
-            .Select(item =>
-            {
-                var character = ResolveStoryCharacter(item.RawValue);
-                return new
-                {
-                    Value = character?.Code ?? item.RawValue,
-                    DisplayName = character?.Name ?? item.RawValue,
-                    SecondaryText = character?.Code ?? "nullptr",
-                    item.Index
-                };
-            })
-            .GroupBy(item => item.Value, StringComparer.OrdinalIgnoreCase)
-            .Select(group => new
-            {
-                Item = group.First(),
-                UsageCount = group.Count(),
-                FirstIndex = group.Min(item => item.Index)
-            })
-            .OrderByDescending(item => item.UsageCount)
-            .ThenBy(item => item.FirstIndex)
-            .Select(item => new StorySpeakerNameSuggestion(
-                item.Item.Value,
-                item.Item.DisplayName,
-                item.Item.SecondaryText,
-                item.UsageCount))
-            .ToList();
+        // 没有绑定素材库时传 null：认不出角色，候选就只有本章用过的那些原始写法。
+        // 显式声明成可空委托 —— 方法组不能直接进条件表达式，这里也别指望编译器猜。
+        Func<string, CharacterInfo?>? resolveCharacter = null;
+        if (_currentStoryAssetLibrary is not null)
+        {
+            resolveCharacter = ResolveStoryCharacter;
+        }
+
+        return StorySpeakerService.BuildCandidates(
+            StorySpeakerService.CollectUsedNames(_storyRows),
+            resolveCharacter,
+            // 按文件夹顺序给"没用过的角色"，和素材库页里看到的顺序一致。
+            GetStoryCharactersByFolderOrder());
     }
 
     /// <summary>把当前说话人刷到按钮上（留空 = 旁白）。</summary>
@@ -162,6 +159,11 @@ public sealed partial class MainWindow
     ///   再点一次选中→再点应用"，同一个角色要点四下，纯属自找。
     /// - **只有输入框里手写的名字才需要「应用」**：那是"这个角色素材库里没有 / 想临时写一个"的情况。
     /// - 键盘：方向键挪到某个角色后按回车，等价于点一下。
+    ///
+    /// 【2026-12-03 改】
+    /// - 打开时把**当前说话人**选中并滚到可见处：长章节里不用再自己往下找。
+    /// - 候选里包含"素材库里还没出场"的角色（排序和来源见
+    ///   <see cref="StorySpeakerService.BuildCandidates"/>）。
     ///
     /// 换掉原来的 AutoSuggestBox 是因为它在"程序性聚焦"时会把下拉弹出来 ——
     /// 连点「下一句」时候选列表自己蹦出来，还会卡一下（见旧代码里的长注释）。
@@ -210,15 +212,18 @@ public sealed partial class MainWindow
         ContentDialog? speakerDialog = null;
         string? clickedName = null;
 
-        void CommitFromList(StorySpeakerNameSuggestion suggestion)
+        // ⚠️ 传的是 candidate.Value（写入值），不是 DisplayName ——
+        // 显示名是中文，落盘要代号；虽然 ApplyStorySpeakerSelection 还会再翻一次，
+        // 但这里给对了，写"只差写法"的情况才判得准。
+        void CommitFromList(StorySpeakerCandidate suggestion)
         {
-            clickedName = suggestion.DisplayName;
+            clickedName = suggestion.Value;
             speakerDialog?.Hide();
         }
 
         list.ItemClick += (_, args) =>
         {
-            if (args.ClickedItem is StorySpeakerNameSuggestion suggestion)
+            if (args.ClickedItem is StorySpeakerCandidate suggestion)
             {
                 CommitFromList(suggestion);
             }
@@ -229,13 +234,27 @@ public sealed partial class MainWindow
             new KeyEventHandler((_, args) =>
             {
                 if (args.Key == Windows.System.VirtualKey.Enter &&
-                    list.SelectedItem is StorySpeakerNameSuggestion suggestion)
+                    list.SelectedItem is StorySpeakerCandidate suggestion)
                 {
                     CommitFromList(suggestion);
                     args.Handled = true;
                 }
             }),
             handledEventsToo: true);
+
+        // 打开时就停在当前说话人那一行：选中（高亮）+ 滚进可视区。
+        // 列表会自己带出这个选中项，用户一眼看到"现在是这句在说话的人"；
+        // 想换成别人时方向键也从这个位置接着走。
+        var currentValue = _storyEditorViewModel.SpeakerText?.Trim() ?? string.Empty;
+        var currentCandidate = string.IsNullOrEmpty(currentValue)
+            ? null
+            : _storySpeakerNameSuggestions.FirstOrDefault(candidate =>
+                string.Equals(candidate.Value, currentValue, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(candidate.DisplayName, currentValue, StringComparison.OrdinalIgnoreCase));
+        if (currentCandidate is not null)
+        {
+            list.SelectedItem = currentCandidate;
+        }
 
         var content = new StackPanel
         {
@@ -244,13 +263,25 @@ public sealed partial class MainWindow
         content.Children.Add(input);
         content.Children.Add(list);
 
+        // 滚到选中项必须在**弹窗已经显示之后**做 —— 那时候 ListView 才量过尺寸，
+        // 提前调 ScrollIntoView 是空转（容器还没生成）。
         var result = await ToolboxDialog.ShowWithResultAsync(
             RootGrid.XamlRoot,
             "选择说话人",
             content,
             "应用",
             "取消",
-            dialog => speakerDialog = dialog);
+            dialog =>
+            {
+                speakerDialog = dialog;
+                dialog.Opened += (_, _) =>
+                {
+                    if (currentCandidate is not null)
+                    {
+                        list.ScrollIntoView(currentCandidate);
+                    }
+                };
+            });
 
         // 点了候选：用它。否则只有按了「应用」才用手写的名字（取消 / 关掉都不改）。
         var chosen = clickedName;
@@ -267,38 +298,76 @@ public sealed partial class MainWindow
         ApplyStorySpeakerSelection(chosen);
     }
 
-    /// <summary>把说话人写进当前句：撤销 → 视图 → 自动保存 → 按钮显示，一处统一。</summary>
+    /// <summary>
+    /// 把说话人写进当前句：判定 → 撤销 → 视图 → 自动保存 → 按钮显示，一处统一。
+    ///
+    /// <para><b>为什么"要不要清图层"也得走这里</b>：说话人在数据上只是 <c>TalkChar</c> 一列，
+    /// 但换成另一个角色之后，<c>TalkBody / TalkFace / TalkAdorn / TalkVfx</c> 里存的
+    /// 还是<b>上一个角色</b>的号 —— 新角色的身体号多半越界（立绘直接不显示），
+    /// 表情 / 装饰则会被兼容性检查滤掉，表现就是"换个说话人，立绘少了半截"。
+    /// 预览区 Ctrl+←/→ 和右键「角色 → 连续更换」两条路径一直是清的，
+    /// 只有这个弹窗不清，于是同一个动作三种结果。</para>
+    ///
+    /// <para>现在判定只有一份：<see cref="StorySpeakerService.CreateWritePlan"/>。
+    /// 它同时回答"写成什么值"和"要不要清图层"，这里照着执行，不再自己判一遍。</para>
+    /// </summary>
     private void ApplyStorySpeakerSelection(string chosen)
     {
-        var trimmed = chosen.Trim();
-        if (string.Equals(trimmed, _storyEditorViewModel.SpeakerText?.Trim(), StringComparison.Ordinal))
+        // 没有绑定素材库时认不出角色 —— 传 null，按"认不出来就保留原样"处理（和归一服务一个口径）。
+        Func<string, CharacterInfo?>? resolveCharacter = null;
+        if (_currentStoryAssetLibrary is not null)
         {
+            resolveCharacter = ResolveStoryCharacter;
+        }
+
+        // 拿"这一行现在真正的值"做基准，不是 ViewModel 里那份显示名 ——
+        // 两者可能差一次归一（中文名 ↔ 代号），用 ViewModel 判会把"没变"误判成"变了"。
+        var previousValue = _currentStoryDocumentPath is not null && _storyRows.Count > 0
+            ? _storyRows[_currentStoryRowIndex].Get("TalkChar")
+            : _storyEditorViewModel.SpeakerText;
+
+        var plan = StorySpeakerService.CreateWritePlan(previousValue, chosen, resolveCharacter);
+        if (plan.Intent == StorySpeakerIntent.None)
+        {
+            // 同一个说话人（只差全角/半角或大小写）：什么都不做，
+            // 连撤销快照都不拍 —— 拍进去就是一条"点了一下没变化"的空记录。
             return;
         }
 
-        CaptureStoryRowUndoState("编辑当前说话人");
-        _storyEditorViewModel.SpeakerText = trimmed;
+        // 界面上显示的名字：能对上角色就显示中文名，否则原样（和切句 LoadStoryRowIntoUi 同一个口径）。
+        // 这里刻意用 Service 算出来的 StorageValue 去反查，而不是用户传来的原始输入 ——
+        // 手写「梦凪」和选候选「MengZhi」最后都要显示成同一个中文名。
+        var character = resolveCharacter?.Invoke(plan.StorageValue);
+        var displayName = character is null || string.IsNullOrWhiteSpace(character.Name)
+            ? plan.StorageValue
+            : character.Name;
+
+        CaptureStoryRowUndoState(plan.ResetLayerColumns ? "更换当前说话人" : "编辑当前说话人");
+
+        // 图层要清就现在清（还在同一个撤销快照里，一次 Ctrl+Z 能整个撤回）。
+        if (plan.ResetLayerColumns && _currentStoryDocumentPath is not null && _storyRows.Count > 0)
+        {
+            StoryCharacterSlotService.ResetLayerColumns(_storyRows[_currentStoryRowIndex], 0);
+        }
+
+        _storyEditorViewModel.SpeakerText = displayName;
         ScheduleStoryRowSave();
         UpdateStorySpeakerButton();
     }
 
 
+    /// <summary>
+    /// 把行里存的 <c>TalkChar</c>（英文代号）翻成界面显示用的名字。
+    ///
+    /// <para>查不到角色就原样返回（`？`、`店员` 这类自定义名字本来就没有中文名）。
+    /// 查询口径走 <see cref="ResolveStoryCharacter"/>，和弹窗、预览、归一完全同一份。</para>
+    /// </summary>
     private string GetStorySpeakerDisplayName(string characterValue)
     {
         var trimmed = characterValue.Trim();
         var character = ResolveStoryCharacter(trimmed);
         return string.IsNullOrWhiteSpace(character?.Name) ? trimmed : character.Name;
     }
-
-    /// <summary>
-    /// 说话人弹窗里的一条候选：值是写进 TalkChar 的代号，显示名优先用角色的中文名。
-    /// <c>UsageCount</c> 是本章用了几次（列表按它排序：常用的排前面）。
-    /// </summary>
-    private sealed record StorySpeakerNameSuggestion(
-        string Value,
-        string DisplayName,
-        string SecondaryText,
-        int? UsageCount);
 
     private void StoryTextTextBox_TextChanged(object sender, TextChangedEventArgs e)
     {
