@@ -102,7 +102,6 @@ namespace GalExcleTools
         private bool _isStoryPreviewAudioDucking;
         private readonly ApplicationViewModel _applicationViewModel;
         private SettingsViewModel Settings => _applicationViewModel.Settings;
-        private GlobalProgressViewModel GlobalProgress => _applicationViewModel.GlobalProgress;
         private AppSettings _appSettings => Settings.CurrentSettings;
         private string _projectRootPath => Settings.ProjectRootPath;
         private ProjectWorkbenchViewModel Workbench => _applicationViewModel.Workbench;
@@ -414,7 +413,6 @@ namespace GalExcleTools
         private readonly DispatcherQueueTimer _refreshDelayTimer;
         private readonly DispatcherQueueTimer? _storyEditSaveTimer;
         private readonly DispatcherQueueTimer _globalProgressElapsedTimer;
-        private readonly Stopwatch _globalProgressStopwatch = new();
         private string _globalProgressOperationTitle = string.Empty;
         private bool _isGlobalProgressVisible;
         private double _globalProgressLastPercent;
@@ -509,8 +507,7 @@ namespace GalExcleTools
             SettingsAppVersionText.Text = $"版本 {displayVersion}";
             SettingsVersionNamingText.Text = $"采用 主版本.功能版本.修订版本。{displayVersion} 表示当前功能版本；当天同一批修补合并进同一个版本号。";
             _applicationViewModel = new ApplicationViewModel(
-                new SettingsViewModel(_appSettingsService, _projectRootMigrationService),
-                new GlobalProgressViewModel());
+                new SettingsViewModel(_appSettingsService, _projectRootMigrationService));
             RootGrid.DataContext = _applicationViewModel;
             StoryEditorPage.DataContext = _storyEditorViewModel;
             _characterWorkspaceService = new CharacterWorkspaceService(_jsonOptions);
@@ -669,6 +666,8 @@ namespace GalExcleTools
             _globalProgressElapsedTimer = DispatcherQueue.CreateTimer();
             _globalProgressElapsedTimer.Interval = TimeSpan.FromSeconds(1);
             _globalProgressElapsedTimer.Tick += GlobalProgressElapsedTimer_Tick;
+            // 点环形百分比 = 取消当前操作。控件只负责抛事件，确认框和令牌在主窗口这边。
+            GlobalProgressPanel.CancelRequested += GlobalProgressPanel_CancelRequested;
 
             // 语音试听的进度与收尾。
             // PositionChanged 是从**后台线程**发出来的，直接动 UI 会 0x8001010E，

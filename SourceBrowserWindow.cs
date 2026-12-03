@@ -58,7 +58,6 @@ internal sealed class SourceBrowserWindow
         // 提示层：这个窗口也挂一份，不然在这儿点「移动到此处」的提示会飘到
         // 另一个屏的主窗口上去（用户 2026-12-02 要求改）。
         TipToast.Attach(root);
-
         _window = new Window
         {
             Title = "源文件区（独立窗口）",

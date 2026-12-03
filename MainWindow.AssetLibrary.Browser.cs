@@ -921,8 +921,16 @@ public sealed partial class MainWindow
     private async void AssetLibraryPathBar_ImportRequested(object? sender, EventArgs e)
     {
         // 源文件分区：选文件（不限格式）落到当前目录，和拖入共用同一个落点。
+        // 内嵌视图在显示时，落点和进度都在它里面 —— 从它那儿走，
+        // 免得"按钮走旧路径（主窗口进度条）、拖入走新路径（视图进度条）"出现两种观感。
         if (_browsingSourceFiles)
         {
+            if (EmbeddedSourceBrowser is { Visibility: Visibility.Visible } view)
+            {
+                await view.PickAndImportAsync();
+                return;
+            }
+
             await PickAndImportSourceFilesAsync();
             return;
         }

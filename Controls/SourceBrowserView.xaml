@@ -71,5 +71,16 @@
                 <Button x:Name="PreviewNextButton" Content="下一张" />
             </StackPanel>
         </Grid>
+
+        <!--
+            导入进度条：**盖住整块**（含路径栏），和主窗口那条是同一个控件。
+            源文件区拆出独立窗口之后，那边的导入一度完全没有进度显示
+            （2026-12-03 用户：「素材导入源文件时的进度条丢了」）——
+            主窗口那份长在 MainWindow.xaml 上，第二个窗口里看不到。
+        -->
+        <local:ProgressPanel
+            x:Name="ImportProgress"
+            Grid.Row="0"
+            Grid.RowSpan="2" />
     </Grid>
 </UserControl>

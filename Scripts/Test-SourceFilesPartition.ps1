@@ -598,8 +598,14 @@ if ($refillWithSlide -gt 2) {
 if ($browser -notmatch '_browsingSourceFiles[\s\S]{0,200}?CanAcceptSourceImport') {
     Add-Issue 'UpdateAssetLibraryImportAvailability must show 导入 in the source-file partition.'
 }
-if ($browser -notmatch 'AssetLibraryPathBar_ImportRequested[\s\S]{0,400}?PickAndImportSourceFilesAsync') {
-    Add-Issue 'The 导入 button must route to the source-file picker when browsing source files.'
+# 「导入」按钮：内嵌视图在显示时必须转给视图（那里才有落点和进度条），
+# 旧路径只在视图没显示时兜底。两条都留着 —— 只写视图那一半的话，
+# "已分离"状态下按按钮会静默无响应。
+if ($browser -notmatch 'AssetLibraryPathBar_ImportRequested[\s\S]{0,600}?view\.PickAndImportAsync') {
+    Add-Issue 'The 导入 button must forward to the embedded view when it is visible.'
+}
+if ($browser -notmatch 'AssetLibraryPathBar_ImportRequested[\s\S]{0,900}?PickAndImportSourceFilesAsync') {
+    Add-Issue 'The 导入 button must still fall back to the source-file picker when the view is hidden.'
 }
 
 # 离开分区的开关收成了一个入口，四处各写一遍容易漏。
@@ -622,6 +628,22 @@ foreach ($name in @('MainWindow.Navigation.cs', 'MainWindow.ChapterBrowser.cs'))
 # 现在关在 Controls/AssetBrowser 的构造里，钉住它，别再漏第三次。
 if ((Read-Source 'Controls/AssetBrowser.xaml.cs') -notmatch 'CardGrid\.ItemContainerTransitions = null') {
     Add-Issue 'AssetBrowser must null ItemContainerTransitions so cards do not animate on their own.'
+}
+
+# --- 10. 导入必须有进度反馈（用户 2026-12-03：「素材导入源文件时的进度条丢了」）---
+#
+# 拖入走的那条路必须在统计和拷贝两端都接上进度：
+#   · 统计前先给一个"很快就不用显示"的宽限，超时了才把不确定进度条拉起来；
+#   · 拷贝阶段要把 IProgress 传给 ImportAsync —— 不传的话进度永远是 0。
+$viewPage = Read-Source 'Controls/SourceBrowserView.xaml.cs'
+if ($viewPage -notmatch 'StatisticsGraceDelayMs') {
+    Add-Issue 'Source import must give statistics a short grace period before showing progress.'
+}
+if ($viewPage -notmatch 'ImportAsync\(targetDirectory,\s*plan,\s*progress') {
+    Add-Issue 'Source import must pass IProgress to ImportAsync, otherwise the bar never moves.'
+}
+if ($viewPage -notmatch 'ImportProgress\.Start') {
+    Add-Issue 'The embedded view must drive its own progress panel; the main window one is not visible there.'
 }
 
 if ($issues.Count -gt 0) {

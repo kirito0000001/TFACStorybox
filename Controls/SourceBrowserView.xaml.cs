@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using GalExcleTools.Services;
 using GalExcleTools.Views;
@@ -106,6 +107,9 @@ public sealed partial class SourceBrowserView : UserControl
         // 两个按钮默认就是藏着的，不用再关。
         BrowserPathBar.SetFindDuplicateVisible(true);
 
+        // 进度条上的环被点 = 取消这次导入。令牌归视图，确认框也走视图自己的提示。
+        ImportProgress.CancelRequested += ImportProgress_CancelRequested;
+
         WireDrop();
         EnsureMarqueeHandlers();
         RegisterEscapeAccelerator();
@@ -123,6 +127,46 @@ public sealed partial class SourceBrowserView : UserControl
 
     /// <summary>导入服务（懒建，只有真的拖了才 new）。</summary>
     private SourceImportService? _importService;
+
+    /// <summary>导入的取消令牌（进度条露头时才有）。</summary>
+    private CancellationTokenSource? _importCancellation;
+
+    /// <summary>
+    /// 统计阶段的宽限时间（毫秒）：这之内跑完就压根不显示进度条。
+    /// 小批量统计只要几毫秒，先显示再收起会闪一下 —— 比不显示更难看。
+    /// 和主窗口的 StatisticGraceDelayMs 同一个口径。
+    /// </summary>
+    private const int StatisticsGraceDelayMs = 180;
+
+    /// <summary>进度条收起来之前留一眼的时间（"100%" 得让人看见）。</summary>
+    private async Task HideImportProgressAfterDelayAsync()
+    {
+        await Task.Delay(1400);
+        ImportProgress.Hide();
+    }
+
+    /// <summary>进度环被点：确认后取消这次的拷贝。</summary>
+    private async void ImportProgress_CancelRequested(object? sender, EventArgs e)
+    {
+        if (_importCancellation is null || _importCancellation.IsCancellationRequested)
+        {
+            return;
+        }
+
+        var confirmed = await ToolboxDialog.ConfirmAsync(
+            XamlRoot,
+            "取消导入？",
+            "已经拷进来的文件会留着，没拷完的会停下。",
+            "取消导入",
+            "继续等待");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        _importCancellation.Cancel();
+        ImportProgress.Update("正在取消...", 0, "等待当前文件拷完。");
+    }
 
     private void WireDrop()
     {
@@ -175,9 +219,7 @@ public sealed partial class SourceBrowserView : UserControl
                 return;
             }
 
-            _importService ??= new SourceImportService();
-            var plan = await _importService.PrepareImportAsync(paths);
-            await _importService.ImportAsync(CurrentPath, plan);
+            await ImportAsync(paths);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -188,6 +230,203 @@ public sealed partial class SourceBrowserView : UserControl
             deferral.Complete();
             Fill();
         }
+    }
+
+    /// <summary>
+    /// 把一批路径导入当前目录。
+    ///
+    /// 【为什么整段照抄主窗口的流程】这套东西不是"多几行代码"，是几条踩过的结论
+    ///（见 MainWindow.SourceFiles.cs 里 ImportFilesIntoSourceFolderAsync 的注释）：
+    ///   · 统计要在后台跑，但进度条要**先**拉起来 —— 否则枚举上万文件时界面是冻的；
+    ///   · 小批量（180ms 内跑完 / 不够大）不显示进度条 —— 闪一下比不闪更烦；
+    ///   · 统计阶段也要能取消，所以统计用独立 CTS，进度条一露头就接到全局取消上。
+    /// 我自己重写一遍时把这些全丢了，于是"导入没有任何反馈"（2026-12-03 用户报的就是这个）。
+    /// </summary>
+    private async Task ImportAsync(IReadOnlyList<string> paths)
+    {
+        if (string.IsNullOrEmpty(_sourceRoot) || paths.Count == 0)
+        {
+            return;
+        }
+
+        // 防自嵌套：把目录拖进它自己的子目录会无限套娃，递归拷贝能把盘写满。
+        if (IsDropIntoSelf(paths))
+        {
+            TipToast.Show(
+                TipToastSeverity.Warning,
+                "不能拖进它自己里面",
+                "选中的文件夹就在这个目录里，拖进来会无限套娃。换个目录。",
+                owner: this);
+            return;
+        }
+
+        var targetDirectory = CurrentPath;
+        try
+        {
+            // 拖进一个还没建的自由层目录时自己补上，不然 Copy 会报"找不到路径"。
+            Directory.CreateDirectory(targetDirectory);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        _importService ??= new SourceImportService();
+
+        // 统计放在后台，同时给"很快就能跑完"留一个不显示进度条的机会。
+        using var statisticCancellation = new CancellationTokenSource();
+        var statisticTask = _importService.PrepareImportAsync(paths, statisticCancellation.Token);
+
+        if (await Task.WhenAny(statisticTask, Task.Delay(StatisticsGraceDelayMs)) != statisticTask)
+        {
+            ImportProgress.Start("正在统计", "准备中…");
+            ImportProgress.Update("正在统计", 0, null, isIndeterminate: true);
+
+            _importCancellation?.Dispose();
+            _importCancellation = new CancellationTokenSource();
+            if (_importCancellation.Token.CanBeCanceled)
+            {
+                _ = _importCancellation.Token.Register(() => statisticCancellation.Cancel());
+            }
+        }
+
+        SourceImportPlan plan;
+        try
+        {
+            plan = await statisticTask;
+        }
+        catch (OperationCanceledException)
+        {
+            ImportProgress.Hide();
+            TipToast.Show(
+                TipToastSeverity.Warning,
+                "统计已取消",
+                "还没有开始拷贝，文件夹里什么都没变。",
+                owner: this);
+            return;
+        }
+        catch (Exception error)
+        {
+            // 统计出意外（盘掉线、权限炸）：进度条必须收掉，否则看着像永远在准备。
+            ImportProgress.Hide();
+            TipToast.Show(TipToastSeverity.Error, "统计导入内容失败", error.Message, owner: this);
+            return;
+        }
+
+        var showProgress = plan.ShouldShowProgress;
+        if (showProgress)
+        {
+            ImportProgress.Start("导入源文件", $"共 {plan.TotalItems} 项");
+        }
+        else
+        {
+            ImportProgress.Hide();
+        }
+
+        var progress = new Progress<SourceImportProgress>(update =>
+        {
+            if (showProgress)
+            {
+                ImportProgress.Update(update.Message, update.Percent, update.Detail);
+            }
+        });
+
+        // 令牌必须在这儿取：上面 Start 会重建 CTS，早取到的已经作废。
+        if (showProgress)
+        {
+            _importCancellation?.Dispose();
+            _importCancellation = new CancellationTokenSource();
+        }
+
+        var copyToken = showProgress
+            ? (_importCancellation?.Token ?? CancellationToken.None)
+            : CancellationToken.None;
+
+        try
+        {
+            var result = await _importService.ImportAsync(targetDirectory, plan, progress, copyToken);
+
+            // 拷完才重铺：中途重铺会让卡片跳来跳去。
+            Fill();
+
+            var location = BuildBreadcrumb();
+            var summary = result.FolderCount > 0
+                ? $"{result.FileCount} 个文件 / {result.FolderCount} 个文件夹"
+                : $"{result.FileCount} 个文件";
+
+            if (result.HasImported)
+            {
+                TipToast.Show(
+                    TipToastSeverity.Success,
+                    "已导入源文件",
+                    $"{summary} → {location}",
+                    owner: this);
+                ToolboxLog.Info($"[导入] {summary} → {location}");
+
+                if (result.Failures.Count > 0)
+                {
+                    ToolboxLog.Info($"[导入] {result.Failures.Count} 项没搬成 —— "
+                        + string.Join("；", result.Failures.Take(5).Select(item => $"{Path.GetFileName(item.Path)}（{item.Reason}）")));
+                }
+            }
+            else
+            {
+                var reason = result.Failures.Count > 0
+                    ? result.Failures[0].Reason
+                    : "拖进来的内容里没有文件或文件夹。";
+                TipToast.Show(TipToastSeverity.Warning, "没有导入任何东西", reason, owner: this);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            TipToast.Show(
+                TipToastSeverity.Warning,
+                "导入已取消",
+                "已经拷进来的文件留着了，没拷完的没有。",
+                owner: this);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            TipToast.Show(TipToastSeverity.Error, "导入源文件失败", error.Message, owner: this);
+        }
+        finally
+        {
+            if (showProgress)
+            {
+                _ = HideImportProgressAfterDelayAsync();
+            }
+
+            _importCancellation?.Dispose();
+            _importCancellation = null;
+        }
+    }
+
+    /// <summary>
+    /// 这批路径里有没有"把目录拖进它自己的子目录"这种自嵌套。
+    ///
+    /// 把 <c>文档/</c> 拖进 <c>文档/剧本/</c>，递归拷到一半无限套娃，最后磁盘爆掉。
+    /// </summary>
+    private bool IsDropIntoSelf(IReadOnlyList<string> sourcePaths)
+    {
+        var target = Path.GetFullPath(CurrentPath)
+            .TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
+        foreach (var path in sourcePaths)
+        {
+            if (!Directory.Exists(path))
+            {
+                continue;
+            }
+
+            var source = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar)
+                + Path.DirectorySeparatorChar;
+            if (target.StartsWith(source, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>当前停在哪（绝对路径）。</summary>
@@ -268,6 +507,42 @@ public sealed partial class SourceBrowserView : UserControl
     public void GoUpExternal() => GoUp();
 
     public void RevealCurrentExternal() => RevealCurrent();
+
+    /// <summary>
+    /// 路径栏「导入」：弹文件选择器，落到当前这一层。
+    ///
+    /// 内嵌时主窗口那条路径栏是主角，按钮点下来会转发到这里 ——
+    /// 这样"拖进来"和"点按钮选"走的是同一个落点、同一套进度与提示。
+    /// </summary>
+    public async Task PickAndImportAsync()
+    {
+        if (HostWindow is null || !CanAcceptDrop())
+        {
+            return;
+        }
+
+        var picker = new Windows.Storage.Pickers.FileOpenPicker
+        {
+            SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary,
+            // 源文件什么格式都有，不能按扩展名过滤 —— psd/clip 正是这个分区要收的东西。
+            ViewMode = Windows.Storage.Pickers.PickerViewMode.List
+        };
+        // ⚠️ FileOpenPicker 至少要一个过滤器，否则 PickMultipleFilesAsync 直接返回空。
+        picker.FileTypeFilter.Add("*");
+
+        WinRT.Interop.InitializeWithWindow.Initialize(
+            picker,
+            WinRT.Interop.WindowNative.GetWindowHandle(HostWindow));
+
+        var selected = await picker.PickMultipleFilesAsync();
+        if (selected.Count == 0)
+        {
+            return;
+        }
+
+        await ImportAsync(selected.Select(file => file.Path).ToList());
+        Fill();
+    }
 
     /// <summary>
     /// 外面（主窗口的 Esc 通道）把 Esc 转进来。返回 true = 这一下用掉了。

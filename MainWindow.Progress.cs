@@ -1,85 +1,47 @@
 using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Globalization;
-using System.IO;
-using System.IO.Compression;
-using System.Linq;
-using System.Text;
-using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using GalExcleTools.Services;
-using GalExcleTools.ViewModels;
-using GalExcleTools.Views;
-using static GalExcleTools.Services.ColorUtility;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml.Controls;
+using GalExcleTools.Controls;
 using static GalExcleTools.Services.FileSystemUtility;
 using static GalExcleTools.Services.TextUtility;
-using static GalExcleTools.Services.WorkspacePathUtility;
-using Microsoft.UI.Windowing;
-using Microsoft.UI.Dispatching;
-using Microsoft.UI.Input;
-using Microsoft.Windows.AppNotifications;
-using Microsoft.Windows.AppNotifications.Builder;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Animation;
-using Microsoft.UI.Xaml.Media.Imaging;
-using Windows.ApplicationModel.DataTransfer;
-using Windows.Graphics;
-using Windows.Graphics.Imaging;
-using Windows.Media.Core;
-using Windows.Media.Playback;
-using Windows.Storage;
-using Windows.Storage.Pickers;
-using Windows.Storage.Streams;
-using WinRT.Interop;
 
 namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
+        // 进度条的实现拆到了两个地方：
+        //   · 视觉与动效 → Controls/ProgressPanel（主窗口和源文件独立窗口共用同一份）；
+        //   · 取消令牌、用时定时器、"小批量不显示"这些"操作"属性 → 留在这里。
+        //
+        // 2026-12-03 用户报「素材导入源文件时的进度条丢了」：
+        // 源文件区 2026-12-01 拆出独立窗口之后，那边的导入走的是视图自己的一套，
+        // 而进度条长在 MainWindow.xaml 上、绑 MainWindow 的视图模型 —— 第二个窗口里没有。
+        // 现在两侧各挂一个 ProgressPanel，操作方自己往里写。
+
         private void ShowGlobalProgress(string title, string detail)
         {
             _globalProgressCancellation?.Dispose();
             _globalProgressCancellation = new CancellationTokenSource();
             _globalProgressOperationTitle = title;
-            _globalProgressStopwatch.Restart();
-            _globalProgressElapsedTimer.Start();
             _isGlobalProgressVisible = true;
-            GlobalProgress.Start(title, detail);
-
-            GlobalProgressHost.Visibility = Visibility.Visible;
             _globalProgressLastPercent = 0;
-            UpdateGlobalProgressRing(0);
-            AnimateGlobalProgressHost(show: true);
+            GlobalProgressPanel.Start(title, detail);
+            _globalProgressElapsedTimer.Start();
         }
 
         private void UpdateGlobalProgress(string message, double percent, string? detail = null, bool isIndeterminate = false)
         {
-            if (!_isGlobalProgressVisible)
-            {
-                ShowGlobalProgress(_globalProgressOperationTitle.Length == 0 ? "正在处理" : _globalProgressOperationTitle, message);
-            }
-
-            var clampedPercent = Math.Clamp(percent, 0, 100);
-            GlobalProgress.Update(message, clampedPercent, detail, isIndeterminate);
-            _globalProgressLastPercent = clampedPercent;
-            UpdateGlobalProgressRing(clampedPercent);
-            UpdateGlobalProgressElapsedText();
+            _globalProgressLastPercent = Math.Clamp(percent, 0, 100);
+            GlobalProgressPanel.Update(message, percent, detail, isIndeterminate);
         }
 
         private void CompleteGlobalProgress(string message, string? detail = null)
         {
-            _globalProgressStopwatch.Stop();
             _globalProgressElapsedTimer.Stop();
-            GlobalProgress.Complete(message, detail);
             _globalProgressLastPercent = 100;
-            UpdateGlobalProgressRing(100);
-            UpdateGlobalProgressElapsedText();
+            GlobalProgressPanel.Complete(message, detail);
         }
 
         private async Task HideGlobalProgressAfterDelayAsync(int delayMilliseconds = 1400)
@@ -90,13 +52,11 @@ namespace GalExcleTools
 
         private void HideGlobalProgress()
         {
-            _globalProgressStopwatch.Reset();
             _globalProgressElapsedTimer.Stop();
             _isGlobalProgressVisible = false;
-            GlobalProgress.Hide();
+            GlobalProgressPanel.Hide();
             _globalProgressCancellation?.Dispose();
             _globalProgressCancellation = null;
-            AnimateGlobalProgressHost(show: false);
         }
 
         private CancellationToken GetGlobalProgressCancellationToken()
@@ -104,10 +64,12 @@ namespace GalExcleTools
             return _globalProgressCancellation?.Token ?? CancellationToken.None;
         }
 
-        private async void GlobalProgressRing_Tapped(object sender, TappedRoutedEventArgs e)
+        /// <summary>进度条上那个环被点了：确认后取消当前操作。</summary>
+        private async void GlobalProgressPanel_CancelRequested(object? sender, EventArgs e)
         {
-            e.Handled = true;
-            if (!_isGlobalProgressVisible || _globalProgressCancellation is null || _globalProgressCancellation.IsCancellationRequested)
+            if (!_isGlobalProgressVisible ||
+                _globalProgressCancellation is null ||
+                _globalProgressCancellation.IsCancellationRequested)
             {
                 return;
             }
@@ -127,68 +89,16 @@ namespace GalExcleTools
 
         private void GlobalProgressElapsedTimer_Tick(DispatcherQueueTimer sender, object args)
         {
-            UpdateGlobalProgressElapsedText();
+            GlobalProgressPanel.UpdateElapsed();
         }
 
-        private void UpdateGlobalProgressElapsedText()
-        {
-            GlobalProgress.UpdateElapsed(_globalProgressStopwatch.Elapsed);
-        }
-
-        private void UpdateGlobalProgressRing(double percent)
-        {
-            var clampedPercent = Math.Clamp(percent, 0, 100);
-            const double size = 86;
-            const double stroke = 7;
-            var radius = (size - stroke) / 2;
-            var center = size / 2;
-
-            if (clampedPercent <= 0)
-            {
-                GlobalProgressRingPath.Data = null;
-                return;
-            }
-
-            if (clampedPercent >= 99.9)
-            {
-                var geometryGroup = new GeometryGroup();
-                geometryGroup.Children.Add(CreateProgressRingArc(center, radius, 359.9));
-                GlobalProgressRingPath.Data = geometryGroup;
-                return;
-            }
-
-            GlobalProgressRingPath.Data = CreateProgressRingArc(center, radius, clampedPercent / 100d * 360d);
-        }
-
-        private static Geometry CreateProgressRingArc(double center, double radius, double angleDegrees)
-        {
-            var startPoint = new Windows.Foundation.Point(center, center - radius);
-            var radians = (angleDegrees - 90) * Math.PI / 180d;
-            var endPoint = new Windows.Foundation.Point(
-                center + radius * Math.Cos(radians),
-                center + radius * Math.Sin(radians));
-            var figure = new PathFigure
-            {
-                StartPoint = startPoint,
-                IsClosed = false
-            };
-            figure.Segments.Add(new ArcSegment
-            {
-                Point = endPoint,
-                Size = new Windows.Foundation.Size(radius, radius),
-                SweepDirection = SweepDirection.Clockwise,
-                IsLargeArc = angleDegrees > 180
-            });
-
-            return new PathGeometry
-            {
-                Figures = { figure }
-            };
-        }
-
+        /// <summary>
+        /// 传输速度文案（"12.3 MB/s"）。备份那类操作要在细节里带上它，
+        /// 时间基准是进度条自己的秒表 —— 所以这两条留在窗口这边，控件不管业务文案。
+        /// </summary>
         private string FormatProgressSpeed(long completedBytes)
         {
-            var elapsedSeconds = Math.Max(0.1, _globalProgressStopwatch.Elapsed.TotalSeconds);
+            var elapsedSeconds = Math.Max(0.1, GlobalProgressPanel.Elapsed.TotalSeconds);
             if (completedBytes <= 0 || elapsedSeconds <= 0)
             {
                 return string.Empty;
@@ -197,6 +107,7 @@ namespace GalExcleTools
             return $"{FormatFileSize((long)(completedBytes / elapsedSeconds))}/s";
         }
 
+        /// <summary>剩余时间。算不出来就返回 "--:--"（比显示 0 秒诚实）。</summary>
         private string FormatRemainingTime(long completedBytes, long totalBytes)
         {
             if (completedBytes <= 0 || totalBytes <= 0 || completedBytes >= totalBytes)
@@ -204,7 +115,7 @@ namespace GalExcleTools
                 return "--:--";
             }
 
-            var elapsedSeconds = Math.Max(0.1, _globalProgressStopwatch.Elapsed.TotalSeconds);
+            var elapsedSeconds = Math.Max(0.1, GlobalProgressPanel.Elapsed.TotalSeconds);
             var bytesPerSecond = completedBytes / elapsedSeconds;
             if (bytesPerSecond <= 0)
             {
@@ -213,53 +124,5 @@ namespace GalExcleTools
 
             return FormatElapsedTime(TimeSpan.FromSeconds((totalBytes - completedBytes) / bytesPerSecond));
         }
-
-        private void AnimateGlobalProgressHost(bool show)
-        {
-            var transform = GlobalProgressHostTransform;
-            var fromY = show ? 130 : 0;
-            var toY = show ? 0 : 130;
-            var fromOpacity = show ? 0 : 1;
-            var toOpacity = show ? 1 : 0;
-            GlobalProgressHost.Visibility = Visibility.Visible;
-            transform.Y = fromY;
-            GlobalProgressHost.Opacity = fromOpacity;
-
-            var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
-            var slideAnimation = new DoubleAnimation
-            {
-                From = fromY,
-                To = toY,
-                Duration = TimeSpan.FromMilliseconds(show ? 240 : 180),
-                EasingFunction = easing
-            };
-            Storyboard.SetTarget(slideAnimation, transform);
-            Storyboard.SetTargetProperty(slideAnimation, nameof(TranslateTransform.Y));
-
-            var fadeAnimation = new DoubleAnimation
-            {
-                From = fromOpacity,
-                To = toOpacity,
-                Duration = TimeSpan.FromMilliseconds(show ? 220 : 160),
-                EasingFunction = easing
-            };
-            Storyboard.SetTarget(fadeAnimation, GlobalProgressHost);
-            Storyboard.SetTargetProperty(fadeAnimation, nameof(UIElement.Opacity));
-
-            var storyboard = new Storyboard();
-            storyboard.Children.Add(slideAnimation);
-            storyboard.Children.Add(fadeAnimation);
-            storyboard.Completed += (_, _) =>
-            {
-                transform.Y = toY;
-                GlobalProgressHost.Opacity = toOpacity;
-                if (!show)
-                {
-                    GlobalProgressHost.Visibility = Visibility.Collapsed;
-                }
-            };
-            storyboard.Begin();
-        }
-
     }
 }

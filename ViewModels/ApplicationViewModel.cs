@@ -7,10 +7,9 @@ internal sealed class ApplicationViewModel : ObservableObject
 {
     private ToolboxModuleKey _selectedModule = ToolboxModuleKey.Workbench;
 
-    public ApplicationViewModel(SettingsViewModel settings, GlobalProgressViewModel globalProgress)
+    public ApplicationViewModel(SettingsViewModel settings)
     {
         Settings = settings;
-        GlobalProgress = globalProgress;
         Workbench = new ProjectWorkbenchViewModel();
         AssetLibrary = new AssetLibraryViewModel();
         StoryEditor = new StoryEditorViewModel();
@@ -23,8 +22,6 @@ internal sealed class ApplicationViewModel : ObservableObject
     }
 
     public SettingsViewModel Settings { get; }
-
-    public GlobalProgressViewModel GlobalProgress { get; }
 
     public ProjectWorkbenchViewModel Workbench { get; }
 

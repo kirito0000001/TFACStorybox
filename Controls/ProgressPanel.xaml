@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="GalExcleTools.Controls.ProgressPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!--
+        进度浮条：贴在窗口底部的一条，左边文字 + 进度条，右边一个可点的环形百分比（点它取消）。
+
+        【为什么抽成控件】它原来直接写在 MainWindow.xaml 里，绑的是 MainWindow 的
+        GlobalProgress 视图模型 —— 于是只有主窗口能有进度条。
+        源文件区拆了独立窗口之后，那边导入东西就**没有进度显示**（2026-12-03 用户报
+        「素材导入源文件时的进度条丢了」）。控件自带全部视觉、只暴露几个方法，
+        主窗口和源文件视图各挂一份，谁的活谁显示。
+
+        【数据绑定去掉了】原来靠 {Binding GlobalProgress.xxx}，那要求宿主有对应的
+        DataContext。控件自己管这几个 TextBlock，调用方只管调方法。
+    -->
+    <Border
+        x:Name="Chrome"
+        MaxWidth="1540"
+        Margin="28"
+        Padding="22,18"
+        HorizontalAlignment="Stretch"
+        VerticalAlignment="Bottom"
+        Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"
+        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+        BorderThickness="1"
+        CornerRadius="8"
+        Opacity="0"
+        RenderTransformOrigin="0.5,1"
+        Visibility="Collapsed">
+        <Border.RenderTransform>
+            <TranslateTransform x:Name="ChromeTransform" />
+        </Border.RenderTransform>
+
+        <Grid ColumnSpacing="24">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <Grid RowSpacing="10" VerticalAlignment="Center">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Grid ColumnSpacing="18">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        Text="当前进度:"
+                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                        FontSize="24"
+                        FontWeight="SemiBold"
+                        VerticalAlignment="Center" />
+                    <TextBlock
+                        x:Name="TitleText"
+                        Grid.Column="1"
+                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                        FontSize="24"
+                        FontWeight="SemiBold"
+                        TextTrimming="CharacterEllipsis"
+                        VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBlock
+                            Text="用时:"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                            FontSize="22"
+                            FontWeight="SemiBold" />
+                        <TextBlock
+                            x:Name="ElapsedText"
+                            Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                            FontSize="22"
+                            FontWeight="SemiBold"
+                            Text="00:00" />
+                    </StackPanel>
+                </Grid>
+
+                <ProgressBar
+                    x:Name="Bar"
+                    Grid.Row="1"
+                    Height="11"
+                    Minimum="0"
+                    Maximum="100"
+                    Foreground="#008F8D"
+                    Background="#1A008F8D" />
+
+                <TextBlock
+                    x:Name="DetailText"
+                    Grid.Row="2"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    TextTrimming="CharacterEllipsis" />
+            </Grid>
+
+            <Grid
+                x:Name="Ring"
+                Grid.Column="1"
+                Width="86"
+                Height="86"
+                Background="Transparent"
+                Tapped="Ring_Tapped"
+                ToolTipService.ToolTip="取消当前操作">
+                <Ellipse
+                    Stroke="#22008F8D"
+                    StrokeThickness="7" />
+                <Path
+                    x:Name="RingPath"
+                    Stroke="#008F8D"
+                    StrokeThickness="7"
+                    StrokeStartLineCap="Round"
+                    StrokeEndLineCap="Round" />
+                <TextBlock
+                    x:Name="PercentText"
+                    Foreground="#008F8D"
+                    FontSize="24"
+                    FontWeight="Bold"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    TextAlignment="Center"
+                    LineHeight="28"
+                    Text="0%" />
+            </Grid>
+        </Grid>
+    </Border>
+</UserControl>
