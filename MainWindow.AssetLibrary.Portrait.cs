@@ -179,7 +179,7 @@ public sealed partial class MainWindow
 
         var referenceWarning = references.Count == 0
             ? string.Empty
-            : $"\n\n有 {references.Count} 处剧情引用这个角色。删除后这些位会变成空角色，章节可能无法正常预览。";
+            : $"\n\n有 {references.Count} 处剧情引用这个角色。删除后这些位会被清空（台词会变成旁白）。";
         var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
             "删除角色",
             $"确定删除角色“{character.Name}（{character.Code}）”吗？整个角色目录和所有图层都会被删除，且不可撤销。{referenceWarning}",
@@ -208,6 +208,34 @@ public sealed partial class MainWindow
             return;
         }
 
+        // 角色目录删掉之后，剧情表格里指向它的格子必须一起清 ——
+        // 用户 2026-12-03 报的就是"秒删除、好像没更新表格"：
+        // 以前这里只统计引用写进警告，删完表格没动，进章节看到空角色。
+        // 表格存的是代号/名字字符串，和目录是否存在无关，所以放在删除之后清不影响匹配。
+        var clearedChapters = Array.Empty<string>();
+        var clearedReferences = true;
+        try
+        {
+            clearedChapters = _storyAssetIndexSyncService
+                .ClearCharacterReferences(library, character)
+                .ToArray();
+        }
+        catch (Exception error)
+        {
+            // 表格没清成功不能把角色"复活"，但要如实报出来 —— 否则用户以为都干净了。
+            clearedReferences = false;
+            AppendLog(
+                LogKind.Warning,
+                $"清理角色剧情引用失败：{character.Name}（{character.Code}）",
+                error);
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "角色已删除，但剧情引用没清干净",
+                "详情已写入 Log，可在对应章节手动处理。",
+                error,
+                $"清理角色剧情引用失败：{character.Name}（{character.Code}）");
+        }
+
         DeleteCharacterOriginals(character);
         if (_currentCharacter is not null && PathsEqual(_currentCharacter.Path, character.Path))
         {
@@ -228,11 +256,19 @@ public sealed partial class MainWindow
         TouchAssetLibraryLastEditedAt(library);
         RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
         RequestDelayedRefresh();
-        ShowFloatingTip(
-            InfoBarSeverity.Success,
-            "角色已删除",
-            $"{character.Name}（{character.Code}）",
-            logMessage: $"已删除角色：{character.Name}（{character.Code}）");
+        // 清理失败时上面已经弹过警告了，这里不再叠一条"成功"，免得两条提示互相打架。
+        if (clearedReferences)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Success,
+                "角色已删除",
+                clearedChapters.Length == 0
+                    ? $"{character.Name}（{character.Code}）"
+                    : $"{character.Name}（{character.Code}），已清理 {clearedChapters.Length} 章里的引用",
+                logMessage: clearedChapters.Length == 0
+                    ? $"已删除角色：{character.Name}（{character.Code}）"
+                    : $"已删除角色：{character.Name}（{character.Code}），清理剧情引用 {clearedChapters.Length} 章。");
+        }
     }
 
     // ---------------- 排序 ----------------

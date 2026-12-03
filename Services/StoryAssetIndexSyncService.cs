@@ -386,6 +386,58 @@ internal sealed class StoryAssetIndexSyncService
         return references;
     }
 
+    /// <summary>
+    /// 角色被删掉之后，把剧情表格里指向它的格子清空。
+    ///
+    /// 【为什么必须有这一步】用户 2026-12-03：「我刚才删除了一个角色，结果是秒删除，
+    /// 好像没有做对应的剧情表格更新？」
+    /// 原来的删除只**统计**引用写进警告文案，然后直接删目录 ——
+    /// 表格里 TalkChar / Chara1..5 仍然留着这个名字，进章节看到的就是"空角色"，
+    /// 而那些台词再也绑不回任何人。
+    ///
+    /// 【清空而不是删行】台词本身是内容，不能因为角色没了就丢；
+    /// 清空后这一句退化成旁白（见 StoryRowNormalizationService 对空 TalkChar 的处理）。
+    ///
+    /// 【图层列一起清】角色没了，TalkBody / Body1 这些下标指向的图层也不存在了。
+    /// 留着的话下次规整/删除图层时会按"引用了被删的图层"报一堆警告。
+    ///
+    /// 返回改动过的章节路径，调用方拿去提示"更新了哪几章"。
+    /// </summary>
+    public IReadOnlyList<string> ClearCharacterReferences(
+        AssetLibraryInfo assetLibrary,
+        CharacterInfo character)
+    {
+        var result = UpdateStoryRowsForAssetLibrary(assetLibrary, row =>
+        {
+            var changed = false;
+            for (var slotIndex = 0; slotIndex <= 5; slotIndex++)
+            {
+                var characterColumn = GetStoryCharacterColumn(slotIndex);
+                if (!StoryCharacterMatches(row.Get(characterColumn), character))
+                {
+                    continue;
+                }
+
+                row.Set(characterColumn, string.Empty);
+                changed = true;
+
+                // 角色位空了，这一位上的图层下标也该跟着清 —— 否则会留下"没有角色却有表情编号"的脏数据。
+                foreach (var prefix in new[] { "Body", "Face", "Adorn", "Vfx" })
+                {
+                    var layerColumn = GetStoryLayerColumn(slotIndex, prefix);
+                    if (!string.IsNullOrWhiteSpace(row.Get(layerColumn)))
+                    {
+                        row.Set(layerColumn, string.Empty);
+                    }
+                }
+            }
+
+            return changed;
+        });
+
+        return result.ChangedChapterPaths;
+    }
+
     /// <summary>角色被哪些句子引用（六个位：说话人 + 1~5 号位）。只读。</summary>
     public List<StoryAssetReference> CollectCharacterReferences(
         AssetLibraryInfo assetLibrary,
