@@ -309,13 +309,35 @@ namespace GalExcleTools
 
         private async void BackgroundImageViewerRangeMappingButton_Click(object sender, RoutedEventArgs e)
         {
-            if (_currentCharacter is null ||
-                _viewingCharacterLayer is not { Kind: CharacterLayerKind.Face or CharacterLayerKind.Adorn } layer ||
-                !File.Exists(layer.Path))
+            if (_viewingCharacterLayer is not { } layer)
             {
                 return;
             }
 
+            await ShowCharacterRangeMappingDialogAsync(layer.Kind, layer.Path);
+        }
+
+        /// <summary>
+        /// 打开「范围适配」对话框并保存。
+        ///
+        /// 【为什么抽出来】(kind, path) 参数化之后，两个入口共用同一份实现：
+        ///   · 查看器右栏「预览」区的整行按钮（当前在看的这一张）；
+        ///   · 图层卡片的右键菜单（还没点进去的那一张，用户 2026-12-03 要求）。
+        /// 不抽的话就是两份"建选项 → 弹窗 → 保存 → 刷新"，
+        /// 改一处漏一处，最后两边行为不一致。
+        ///
+        /// 只处理表情和装饰 —— 服装没有"适用哪些服装"这回事。
+        /// </summary>
+        private async Task ShowCharacterRangeMappingDialogAsync(CharacterLayerKind layerKind, string layerPath)
+        {
+            if (_currentCharacter is null ||
+                layerKind is not (CharacterLayerKind.Face or CharacterLayerKind.Adorn) ||
+                !File.Exists(layerPath))
+            {
+                return;
+            }
+
+            var layer = new CharacterLayerViewerState(layerKind, layerPath);
             var character = _currentCharacter;
             var clothFolder = CharacterLayerAssetService.GetCharacterFolderPath(character, CharacterLayerKind.Cloth);
             var outfits = _characterLayerAssetService.GetClothAssets(character)
@@ -370,6 +392,8 @@ namespace GalExcleTools
 
             UpdateCharacterRangeMappingButton();
             await UpdateCharacterLayerPreviewAsync();
+            // 右键菜单里改完，卡片上的角标/标题也要跟着变。
+            RefreshCharacterLayerBrowseIfActive(layerKind);
             RequestDelayedRefresh();
             ShowFloatingTip(
                 InfoBarSeverity.Success,

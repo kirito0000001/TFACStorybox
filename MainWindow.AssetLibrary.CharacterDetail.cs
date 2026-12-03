@@ -1079,6 +1079,26 @@ namespace GalExcleTools
                 BeginMoveBackgroundImage(imagePath, getSourceCard())));
             menuItems.Add(GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) =>
                 await ReplaceCharacterLayerAsync(layerKind, imagePath)));
+
+            // 范围适配只在表情/装饰上有意义（服装没有"适用哪些服装"这回事）。
+            // 放右键里是为了不必先进查看器再点右栏 —— 用户 2026-12-03 要求。
+            if (layerKind is CharacterLayerKind.Face or CharacterLayerKind.Adorn)
+            {
+                var range = _currentCharacter is null
+                    ? null
+                    : _characterLayerAssetService.GetPartRange(_currentCharacter, imagePath, layerKind);
+                var rangeValue = range is null
+                    ? "设置…"
+                    : range.AppliesToAllOutfits
+                        ? "全部服装"
+                        : range.OutfitIds.Count == 0
+                            ? "未适配"
+                            : $"{range.OutfitIds.Count} 套服装";
+                menuItems.Add(GridViewItemFactory.CreateMenuItem(
+                    $"范围适配（{rangeValue}）",
+                    async (_, _) => await ShowCharacterRangeMappingDialogAsync(layerKind, imagePath)));
+            }
+
             if (HasCharacterLayerOriginal(layerKind, imagePath))
             {
                 menuItems.Add(GridViewItemFactory.CreateMenuItem("还原初始文件", async (_, _) =>

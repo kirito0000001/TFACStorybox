@@ -2134,6 +2134,11 @@
                                         </StackPanel>
                                     </Border>
 
+                                    <!--
+                                        预览：这一层在立绘预览里怎么用。
+                                        「范围适配」放这里 —— 它管的就是"这张图会出现在哪些服装的预览里"，
+                                        和"选择当前作为预览"是同一类事，放一起才对。
+                                    -->
                                     <Border
                                         x:Name="BackgroundImageViewerPreviewCard"
                                         Style="{StaticResource PanelBorderStyle}"
@@ -2146,6 +2151,13 @@
                                                 Value="返回预览页"
                                                 Click="BackgroundImageViewerSetPreviewButton_Click"
                                                 ToolTipService.ToolTip="把当前图层设为立绘预览的选中层，并直接返回预览页。" />
+                                            <controls:SettingRowButton
+                                                x:Name="BackgroundImageViewerRangeMappingButton"
+                                                Label="范围适配"
+                                                Value="全部服装"
+                                                Visibility="Collapsed"
+                                                Click="BackgroundImageViewerRangeMappingButton_Click"
+                                                ToolTipService.ToolTip="设置当前这张表情/装饰适用的服装。也可以在图层的右键菜单里直接改。" />
                                         </StackPanel>
                                     </Border>
 
@@ -2173,13 +2185,6 @@
                                                 Value="选择新文件…"
                                                 Click="BackgroundImageViewerReplaceButton_Click"
                                                 ToolTipService.ToolTip="用新图覆盖当前素材，文件名与编号不变。" />
-                                            <controls:SettingRowButton
-                                                x:Name="BackgroundImageViewerRangeMappingButton"
-                                                Label="范围适配"
-                                                Value="全部服装"
-                                                Visibility="Collapsed"
-                                                Click="BackgroundImageViewerRangeMappingButton_Click"
-                                                ToolTipService.ToolTip="设置当前这张表情/装饰适用的服装范围。" />
                                             <controls:SettingRowButton
                                                 x:Name="BackgroundImageViewerRestoreButton"
                                                 Label="还原初始文件"
