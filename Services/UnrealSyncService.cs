@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -3322,18 +3323,47 @@ internal sealed class UnrealSyncService
         IReadOnlyList<UnrealSyncImportGroup> importGroups,
         IReadOnlyList<UnrealStoryTableSyncEntry> storyTables)
     {
-        var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // 先把"哪些源文件要算、算完记到哪个对象路径"列出来，再统一跑。
+        // 顺序固定（导入组的顺序 + 剧情表顺序），最后按这个顺序回填字典 ——
+        // 这样状态文件里的键顺序不会因为并行完成的先后而抖动。
+        var work = new List<(string ObjectPath, string SourcePath)>();
         foreach (var group in importGroups)
         {
             foreach (var sourcePath in group.Files.Where(File.Exists))
             {
-                hashes[BuildAssetObjectPath(group.Destination, sourcePath)] = ComputeFileSha256Hex(sourcePath);
+                work.Add((BuildAssetObjectPath(group.Destination, sourcePath), sourcePath));
             }
         }
 
         foreach (var table in storyTables.Where(table => File.Exists(table.CsvPath)))
         {
-            hashes[table.TableAsset] = ComputeFileSha256Hex(table.CsvPath);
+            work.Add((table.TableAsset, table.CsvPath));
+        }
+
+        if (work.Count == 0)
+        {
+            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        // ⚠️ 有上限的并行，不是"有多少核开多少"：
+        // 这一步一半的瓶颈在磁盘 I/O，线程开太多在机械盘 / 网络盘上只会互相抢；
+        // SHA-256 本身又是纯 CPU。素材库几百个文件时 4 路已经能把墙钟时间压到
+        // 接近 I/O 上限；文件数少于 4 时 Parallel 自己会收敛。
+        var computed = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        Parallel.ForEach(
+            work,
+            new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 1, 4) },
+            item => computed[item.ObjectPath] = ComputeFileSha256Hex(item.SourcePath));
+
+        // 按 work 的顺序回填：JSON 里字典的键顺序跟这里一致，
+        // 状态文件不会因为并行完成次序不同而每次写出不同的排列。
+        var hashes = new Dictionary<string, string>(work.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var item in work)
+        {
+            if (computed.TryGetValue(item.ObjectPath, out var hash))
+            {
+                hashes[item.ObjectPath] = hash;
+            }
         }
 
         return hashes;
