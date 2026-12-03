@@ -325,6 +325,26 @@ namespace GalExcleTools
             var allStoryTables = BuildStoryTableSyncEntries(context);
             var assetIndexTableCacheFolder = WorkspacePathUtility.GetProjectDerivedUnrealIndexTablesFolderPath(context.Project);
 
+            // 同一次变更计划里，"小预览映射"会被服务用三处：导入组、小预览行、删除组。
+            // 每调用一次都要走 CleanupPortraitPreviewMeta —— 它会扫角色的三个图层目录
+            // 和 Log_Preview，必要的时候还会删文件、写 meta。同一个角色在一份只读快照里
+            // 扫三遍纯属浪费，所以这里按角色码缓存：**一次计划内一个角色只扫一遍**。
+            //
+            // ⚠️ 缓存的生命周期只在这一个方法里，别提到字段上：素材库随时可能被别处改
+            // （换图、改名、增删），拿上一轮计划的结果会把差异算错。
+            var portraitPreviewCache = new Dictionary<string, IReadOnlyDictionary<string, string>>(
+                StringComparer.OrdinalIgnoreCase);
+            IReadOnlyDictionary<string, string> GetCachedPortraitPreviewPaths(CharacterInfo character)
+            {
+                if (!portraitPreviewCache.TryGetValue(character.Code, out var previewPaths))
+                {
+                    previewPaths = GetPortraitPreviewPathsByLayerFileName(character);
+                    portraitPreviewCache[character.Code] = previewPaths;
+                }
+
+                return previewPaths;
+            }
+
             return _unrealSyncService.BuildChangePlan(
                 context,
                 forceFullSync,
@@ -353,7 +373,7 @@ namespace GalExcleTools
                 _projectTextDataService.ReadVoiceMap(context.Project),
                 allStoryTables,
                 assetIndexTableCacheFolder,
-                GetPortraitPreviewPathsByLayerFileName);
+                GetCachedPortraitPreviewPaths);
         }
 
         private List<string> GetProjectStoryCsvPaths(ProjectInfo project)
