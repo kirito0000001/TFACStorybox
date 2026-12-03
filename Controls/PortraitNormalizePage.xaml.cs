@@ -85,6 +85,12 @@ public sealed partial class PortraitNormalizePage : UserControl
     /// </summary>
     public event EventHandler? ApplyGroupRequested;
 
+    /// <summary>
+    /// 应用当前套装：合集 + 配套的那一套（表情 ↔ 适配的服装）。
+    /// 适配关系来自 asset-map.json，和详情页「范围适配」是同一份数据。
+    /// </summary>
+    public event EventHandler? ApplyOutfitRequested;
+
     public event EventHandler? ApplyAllRequested;
 
     public event EventHandler? SaveCheckpointRequested;
@@ -588,6 +594,11 @@ public sealed partial class PortraitNormalizePage : UserControl
     private void ApplyGroupButton_Click(object sender, RoutedEventArgs e)
     {
         ApplyGroupRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ApplyOutfitButton_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyOutfitRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private void ApplyAllButton_Click(object sender, RoutedEventArgs e)

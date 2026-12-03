@@ -2318,6 +2318,7 @@
                         SaveCheckpointRequested="PortraitNormalizePage_SaveCheckpointRequested"
                         ApplyCurrentRequested="PortraitNormalizePage_ApplyCurrentRequested"
                         ApplyGroupRequested="PortraitNormalizePage_ApplyGroupRequested"
+                        ApplyOutfitRequested="PortraitNormalizePage_ApplyOutfitRequested"
                         ApplyAllRequested="PortraitNormalizePage_ApplyAllRequested"
                         CancelRequested="PortraitNormalizePage_CancelRequested" />
 

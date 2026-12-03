@@ -27,6 +27,16 @@ internal enum PortraitNormalizeScope
     /// <summary>应用当前合集：同一组差分（同一次动作 / 同一套表情位）。</summary>
     Group,
 
+    /// <summary>
+    /// 应用当前套装：合集 + **配套的那一套**。
+    ///
+    /// 用户 2026-12-03：「这个和上一轮的合集是一个功能，但是附带了对应可用表情的合规，
+    /// 如果是表情点的那就也会合规适配的服装」——
+    /// 也就是"这套衣服配这几张表情"整个一起规整，否则衣服换了动作、配套表情没跟上，
+    /// 叠起来就会错位。
+    /// </summary>
+    Outfit,
+
     /// <summary>应用整个角色：服装、表情、装饰三类全部。</summary>
     Character
 }
@@ -323,6 +333,11 @@ public sealed partial class MainWindow
     private async void PortraitNormalizePage_ApplyGroupRequested(object? sender, EventArgs e)
     {
         await ApplyPortraitNormalizePageAsync(PortraitNormalizeScope.Group);
+    }
+
+    private async void PortraitNormalizePage_ApplyOutfitRequested(object? sender, EventArgs e)
+    {
+        await ApplyPortraitNormalizePageAsync(PortraitNormalizeScope.Outfit);
     }
 
     private async void PortraitNormalizePage_ApplyAllRequested(object? sender, EventArgs e)
@@ -681,6 +696,12 @@ public sealed partial class MainWindow
             return targets;
         }
 
+        if (scope == PortraitNormalizeScope.Outfit)
+        {
+            targets.AddRange(CollectPortraitOutfitTargets(character, currentLayer));
+            return targets;
+        }
+
         foreach (var kind in new[] { CharacterLayerKind.Cloth, CharacterLayerKind.Face, CharacterLayerKind.Adorn })
         {
             foreach (var path in CharacterLayerAssetService.GetLayerPaths(character, kind))
@@ -695,6 +716,84 @@ public sealed partial class MainWindow
         if (!targets.Any(item => PathsEqual(item.Path, currentLayer.Path)))
         {
             targets.Add((currentLayer.Kind, currentLayer.Path));
+        }
+
+        return targets;
+    }
+
+    /// <summary>
+    /// 当前这张图所在的**套装**：合集本身 + 配套的那一类。
+    ///
+    /// 用户 2026-12-03：「这个和上一轮的合集是一个功能，但是附带了对应可用表情的合规，
+    /// 如果是表情点的那就也会合规适配的服装」。
+    ///
+    /// 【口径】先把当前合集整组收进来（和「应用当前合集」完全一样），
+    /// 再看它是服装还是表情，把**配套的另一类**找齐：
+    ///
+    ///   · 点的是一套服装 → 带上所有"适配这套服装"的表情。
+    ///   · 点的是一张表情 → 带上它适配的服装。
+    ///   · 装饰同理（和表情一样是"挂在服装上的部件"）。
+    ///
+    /// 【适配关系哪来】asset-map.json 的 PartOutfits，就是详情页「范围适配」写的那份。
+    /// 这里**只读不写**：规整一整套不该顺手改用户的适配配置。
+    /// </summary>
+    private List<(CharacterLayerKind Kind, string Path)> CollectPortraitOutfitTargets(
+        CharacterInfo character,
+        CharacterLayerViewerState currentLayer)
+    {
+        // 合集先整组收进来，后面的配套项再往里加。
+        var targets = CollectPortraitGroupTargets(character, currentLayer);
+
+        void Add(CharacterLayerKind kind, string path)
+        {
+            if (!targets.Any(item => PathsEqual(item.Path, path)))
+            {
+                targets.Add((kind, path));
+            }
+        }
+
+        if (currentLayer.Kind == CharacterLayerKind.Cloth)
+        {
+            // 服装侧：把"适配这套衣服"的表情/装饰找出来。
+            // 判定走 IsCompatible —— 它就是详情页预览时用的同一个口径
+            // （AppliesToAllOutfits 直接放行，否则查 PartOutfits）。
+            foreach (var kind in new[] { CharacterLayerKind.Face, CharacterLayerKind.Adorn })
+            {
+                foreach (var path in CharacterLayerAssetService.GetLayerPaths(character, kind))
+                {
+                    if (_characterLayerAssetService.IsCompatibleWithCloth(
+                        character,
+                        currentLayer.Path,
+                        path,
+                        ComputeFileHash))
+                    {
+                        Add(kind, path);
+                    }
+                }
+            }
+
+            return targets;
+        }
+
+        if (currentLayer.Kind is CharacterLayerKind.Face or CharacterLayerKind.Adorn)
+        {
+            // 表情/装饰侧：找它适配的服装。合集里可能不止一张，每一张都要算，
+            // 因为同一组的差分（微笑 / 微笑(闭眼)）可能被配到不同服装上。
+            var clothPaths = CharacterLayerAssetService.GetLayerPaths(character, CharacterLayerKind.Cloth);
+            foreach (var partPath in targets.Select(item => item.Path).ToList())
+            {
+                foreach (var clothPath in clothPaths)
+                {
+                    if (_characterLayerAssetService.IsCompatibleWithCloth(
+                        character,
+                        clothPath,
+                        partPath,
+                        ComputeFileHash))
+                    {
+                        Add(CharacterLayerKind.Cloth, clothPath);
+                    }
+                }
+            }
         }
 
         return targets;
