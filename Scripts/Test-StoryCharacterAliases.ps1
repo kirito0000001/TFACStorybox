@@ -110,6 +110,26 @@ if ($syncRunner -notmatch 'GetProjectCharacterLayerImportPaths[\s\S]{0,400}?GetA
 if ($syncRunner -notmatch 'GetProjectPortraitPreviewImportPaths[\s\S]{0,400}?GetAssetScanCharacters') {
     $issues.Add('Portrait preview import list must be built from the alias-free list.')
 }
+# Change planning 拿的是全量角色（别名要有行），所以**服务内部**必须自己再过一遍
+# ForAssetScan：否则 BuildImportGroups 仍然会把同一批图层按别名再列一遍。
+if ($syncService -notmatch 'BuildImportGroups[\s\S]{0,1800}?StoryCharacterAvailabilityService\.ForAssetScan\(characters\)') {
+    $issues.Add('BuildImportGroups must drop aliases internally; change planning passes ALL characters in.')
+}
+if ($syncService -notmatch 'BuildPortraitPreviewImportGroups[\s\S]{0,1200}?StoryCharacterAvailabilityService\.ForAssetScan\(characters\)') {
+    $issues.Add('Portrait preview import groups must drop aliases internally as well.')
+}
+# 清理侧：Unreal 角色目录按本体代号建，别名代号目录只可能是历史遗留。
+if ($syncService -notmatch 'AddPortraitPreviewDeleteGroups[\s\S]{0,2800}?var activeCharacterCodes = assetScanCharacters') {
+    $issues.Add('Preview cleanup must treat only host codes as active; alias-named folders are stale.')
+}
+# 预览扫描按 ResolvedAssetPath 缓存：别名和本体指同一份目录，应该只扫一遍。
+if ($syncRunner -notmatch 'portraitPreviewCache[\s\S]{0,900}?ResolvedAssetPath') {
+    $issues.Add('Portrait preview scanning must share cache by ResolvedAssetPath between alias and host.')
+}
+# 孤儿别名要能提前说清楚，否则同步完只是"这个角色没图了"。
+if ($syncRunner -notmatch 'DescribeBrokenLinks') {
+    $issues.Add('Unreal sync validation must warn about broken alias links.')
+}
 
 # --- 5. 表格匹配不改（TalkChar 里别名是独立的值）---
 # 这条是"反向断言"：确保没人为了"合并别名和本体"去改匹配逻辑。

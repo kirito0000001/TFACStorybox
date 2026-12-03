@@ -68,6 +68,36 @@ internal static class StoryCharacterAvailabilityService
     }
 
     /// <summary>
+    /// 一次性列出所有"绑定失效"的别名，给同步前校验 / 状态条这类**批量提示**用。
+    ///
+    /// <para>提示语复用 <see cref="DescribeBrokenLink"/> —— 界面、编辑器、同步台看到的
+    /// 应该是同一句话，别在调用方再拼一套。正常角色和绑定正常的别名不会出现在结果里。</para>
+    /// </summary>
+    /// <param name="characters">要检查的角色列表（通常来自 <see cref="ForSelection"/>）。</param>
+    /// <param name="resolveByCode">按代号查角色；找不到返回 null。</param>
+    public static List<string> DescribeBrokenLinks(
+        IReadOnlyList<CharacterInfo> characters,
+        Func<string, CharacterInfo?>? resolveByCode)
+    {
+        var result = new List<string>();
+        if (characters is null)
+        {
+            return result;
+        }
+
+        foreach (var character in characters)
+        {
+            var message = DescribeBrokenLink(character, resolveByCode);
+            if (!string.IsNullOrWhiteSpace(message))
+            {
+                result.Add(message);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// 这一位（0 = 说话人，1~5 = 立绘位）现在读不读得到图层。
     ///
     /// <para>和"能不能编辑"是两件事：别名<b>能读</b>（共用本体的图层）、

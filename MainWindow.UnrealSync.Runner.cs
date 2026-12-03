@@ -94,6 +94,13 @@ namespace GalExcleTools
                 }
             }
 
+            // 绑定失效的别名：同步仍会跑（别名行照写，只是贴图数组为空），
+            // 但必须提前说清楚，否则用户只会看到"同步完这个角色没图了"。
+            if (assetLibrary is not null)
+            {
+                AppendBrokenAliasWarnings(assetLibrary, warnings);
+            }
+
             // 目标内容夹不再由用户手选 —— 固定是 <工程>/Content/AssetMaterial，由 .uproject 推导。
             //
             // 老方案是「手选一个夹 + 硬性要求它叫 Narrative」，那条校验的注释原话是
@@ -332,14 +339,18 @@ namespace GalExcleTools
             //
             // ⚠️ 缓存的生命周期只在这一个方法里，别提到字段上：素材库随时可能被别处改
             // （换图、改名、增删），拿上一轮计划的结果会把差异算错。
+            // 缓存键用 **ResolvedAssetPath** 而不是 Code：别名和本体指向同一个素材目录，
+            // 预览映射也完全一样（GetPortraitPreviewPathsByLayerFileName 内部读的就是
+            // ResolvedAssetPath 下的 Log_Preview）。用 Code 会让同一份目录被扫两遍，
+            // 还多跑一次 CleanupPortraitPreviewMeta 的 meta 清理/写盘。
             var portraitPreviewCache = new Dictionary<string, IReadOnlyDictionary<string, string>>(
                 StringComparer.OrdinalIgnoreCase);
             IReadOnlyDictionary<string, string> GetCachedPortraitPreviewPaths(CharacterInfo character)
             {
-                if (!portraitPreviewCache.TryGetValue(character.Code, out var previewPaths))
+                if (!portraitPreviewCache.TryGetValue(character.ResolvedAssetPath, out var previewPaths))
                 {
                     previewPaths = GetPortraitPreviewPathsByLayerFileName(character);
-                    portraitPreviewCache[character.Code] = previewPaths;
+                    portraitPreviewCache[character.ResolvedAssetPath] = previewPaths;
                 }
 
                 return previewPaths;
@@ -402,6 +413,45 @@ namespace GalExcleTools
         private List<CharacterInfo> GetCharactersForAssetLibrary(AssetLibraryInfo assetLibrary)
         {
             return _characterWorkspaceService.GetCharactersByCode(assetLibrary);
+        }
+
+        /// <summary>
+        /// 把"绑定失效的别名"收成一条 warning。
+        ///
+        /// <para>同步不会因为这条停下：别名在立绘信息表里**必须有自己的行**
+        /// （游戏里 <c>TalkChar = 别名代号</c> 要查得到），只是它的贴图数组为空。
+        /// 不提示的话，用户只会觉得"同步之后这个角色突然没图了"，
+        /// 和"本来就没填素材"混在一起。</para>
+        ///
+        /// <para>提示语复用 <see cref="StoryCharacterAvailabilityService.DescribeBrokenLink"/>，
+        /// 与剧情编辑器里那条保持同一句话。</para>
+        /// </summary>
+        private void AppendBrokenAliasWarnings(AssetLibraryInfo assetLibrary, List<string> warnings)
+        {
+            var characters = GetCharactersForAssetLibrary(assetLibrary);
+            if (characters.Count == 0)
+            {
+                return;
+            }
+
+            var byCode = new Dictionary<string, CharacterInfo>(StringComparer.OrdinalIgnoreCase);
+            foreach (var character in characters)
+            {
+                byCode[character.Code] = character;
+            }
+
+            var broken = StoryCharacterAvailabilityService.DescribeBrokenLinks(
+                characters,
+                code => byCode.TryGetValue(code, out var target) ? target : null);
+            if (broken.Count == 0)
+            {
+                return;
+            }
+
+            warnings.Add(
+                $"有 {broken.Count} 个别名绑定失效，同步后它们的立绘行会是空的："
+                + string.Join("；", broken.Take(3))
+                + (broken.Count > 3 ? $" 等 {broken.Count} 个" : string.Empty));
         }
 
         /// <summary>同步要导入的图层文件清单。**走过滤版**，否则别名会把同一批图再列一遍。</summary>
