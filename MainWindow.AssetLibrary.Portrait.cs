@@ -180,9 +180,16 @@ public sealed partial class MainWindow
         var referenceWarning = references.Count == 0
             ? string.Empty
             : $"\n\n有 {references.Count} 处剧情引用这个角色。删除后这些位会被清空（台词会变成旁白）。";
+
+        // 有别名绑着它的话，删了主角色这些别名就成孤儿（素材全空但还在列表里）。
+        var aliases = _characterWorkspaceService.GetLinkedAliases(library, character);
+        var aliasWarning = aliases.Count == 0
+            ? string.Empty
+            : $"\n\n有 {aliases.Count} 个别名角色绑定到它（{string.Join("、", aliases.Select(item => $"{item.Name}（{item.Code}）"))}）。"
+              + "删除后这些别名会失去素材，建议先把它们删掉或改成独立角色。";
         var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
             "删除角色",
-            $"确定删除角色“{character.Name}（{character.Code}）”吗？整个角色目录和所有图层都会被删除，且不可撤销。{referenceWarning}",
+            $"确定删除角色“{character.Name}（{character.Code}）”吗？整个角色目录和所有图层都会被删除，且不可撤销。{referenceWarning}{aliasWarning}",
             "删除角色",
             "取消",
             PrimaryButtonStyle: CreateDestructivePrimaryButtonStyle()));

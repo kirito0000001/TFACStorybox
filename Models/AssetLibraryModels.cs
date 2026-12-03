@@ -217,7 +217,31 @@ internal sealed class CharacterFilterIndex
 
 internal sealed record CharacterFilterEntry(string Id, string Remark);
 
-internal sealed record CharacterInfo(string Name, string Code, string ColorHex, string Path);
+/// <summary>
+/// 一个角色。<paramref name="Path"/> 是**角色自己的目录**（存 character.json）。
+///
+/// <paramref name="AssetPath"/> 是**素材实际所在的目录**：
+/// 普通角色两者相同；别名角色（<paramref name="LinkedToCode"/> 非空）的
+/// AssetPath 指向被绑定的那个角色，图层/规整/预览全部读那边。
+///
+/// 【为什么分成两个路径】别名要有自己的名字和代号（剧情里是不同的 TalkChar 值），
+/// 所以得有自己的一席之地；但素材不能复制两份，否则改一处要同步两处。
+/// 读素材一律用 <paramref name="AssetPath"/>，读写 meta 一律用 <paramref name="Path"/>。
+/// </summary>
+internal sealed record CharacterInfo(
+    string Name,
+    string Code,
+    string ColorHex,
+    string Path,
+    string? LinkedToCode = null,
+    string? AssetPath = null)
+{
+    /// <summary>素材目录：别名指向被绑定角色，普通角色就是自己。</summary>
+    public string ResolvedAssetPath => string.IsNullOrWhiteSpace(AssetPath) ? Path : AssetPath;
+
+    /// <summary>是不是别名（只读角色）。</summary>
+    public bool IsLinked => !string.IsNullOrWhiteSpace(LinkedToCode);
+}
 
 internal sealed record CharacterEditorInput(string Name, string Code, string ColorHex);
 
@@ -300,6 +324,19 @@ internal sealed class CharacterMeta
     public string? Code { get; set; }
 
     public string? ColorHex { get; set; }
+
+    /// <summary>
+    /// 绑定的角色代号（英文名）。非空 = 这个角色是"别名"，共用被绑定角色的全部素材。
+    ///
+    /// 【为什么要有这个】用户 2026-12-03：「有些角色是有两个名字的」——
+    /// 同一个人的两个名字（本名 / 化名、真名 / 假名）在剧情里是不同的 TalkChar 值，
+    /// 但立绘、表情、装饰完全是同一套。复制一份素材既占空间又要同步两处，
+    /// 所以别名只存自己的名字/代号/代表色，素材一律指向被绑定的那个角色。
+    ///
+    /// 【只读】别名除了 Name / Code / ColorHex 三样，其它都不能改（图层、规整、替换、删除都禁用）。
+    /// 判断入口见 CharacterWorkspaceService.IsCharacterLinked。
+    /// </summary>
+    public string? LinkedToCode { get; set; }
 
     /// <summary>
     /// 立绘统一画布变换。服装、表情、装饰共用这一组参数；

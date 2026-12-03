@@ -99,10 +99,12 @@ internal sealed class CharacterWorkspaceService
             return _cachedCharacters;
         }
 
-        var characters = Directory
-            .EnumerateDirectories(characterFolderPath)
-            .Select(ReadCharacterInfo)
-            .ToList();
+        var directories = Directory.EnumerateDirectories(characterFolderPath).ToList();
+        var characters = directories.Select(ReadCharacterInfo).ToList();
+
+        // 别名要解析出"素材到底在哪个目录"，而解析得先知道全部角色（按代号找被绑定的那个）。
+        // 所以放在枚举完成后做一遍，而不是塞进 ReadCharacterInfo —— 那个只看得到一个目录。
+        characters = ResolveCharacterLinks(characters);
         _cachedCharacterFolderPath = characterFolderPath;
         _cachedCharacterFolderWriteTimeUtc = writeTimeUtc;
         _cachedCharacters = characters;
@@ -149,7 +151,14 @@ internal sealed class CharacterWorkspaceService
             Directory.Move(character.Path, newPath);
         }
 
-        EnsureCharacterSubfolders(newPath);
+        // 别名不建自己的图层子目录（素材在被绑定角色那边），
+        // 只补普通角色的四层目录 + 预览目录。
+        var linkedCode = ReadLinkedCodeFromMeta(newPath);
+        if (string.IsNullOrWhiteSpace(linkedCode))
+        {
+            EnsureCharacterSubfolders(newPath);
+        }
+
         WriteCharacterMeta(newPath, input);
         return ReadCharacterInfo(newPath);
     }
@@ -162,8 +171,27 @@ internal sealed class CharacterWorkspaceService
             throw new DirectoryNotFoundException(character.Path);
         }
 
+        // 别名只删自己那个目录（里面只有 character.json），不碰被绑定角色的素材 ——
+        // 这正是别名设计成"独立目录 + 指针"的好处。
         RecycleBinUtility.DeleteDirectory(character.Path);
         InvalidateCharacterCache();
+    }
+
+    /// <summary>
+    /// 有哪些别名绑定到了这个角色。删主角色之前要问一句 ——
+    /// 主角色删了，这些别名会变成孤儿（素材全空，列表里还在）。
+    /// </summary>
+    public List<CharacterInfo> GetLinkedAliases(AssetLibraryInfo assetLibrary, CharacterInfo character)
+    {
+        if (character.IsLinked)
+        {
+            return [];
+        }
+
+        return GetCharactersCached(assetLibrary, ensureFolder: false)
+            .Where(candidate => candidate.IsLinked &&
+                string.Equals(candidate.LinkedToCode, character.Code, StringComparison.OrdinalIgnoreCase))
+            .ToList();
     }
 
     public void EnsureCharacterSubfolders(string characterPath)
@@ -195,19 +223,19 @@ internal sealed class CharacterWorkspaceService
 
     public CharacterPortraitCanvasProfile? GetPortraitCanvasProfile(CharacterInfo character)
     {
-        return ReadCharacterMeta(character.Path)?.PortraitCanvas;
+        return ReadCharacterMeta(character.ResolvedAssetPath)?.PortraitCanvas;
     }
 
     public void SavePortraitCanvasProfile(CharacterInfo character, CharacterPortraitCanvasProfile profile)
     {
-        var meta = ReadOrCreateCharacterMeta(character);
+        var meta = ReadOrCreateCharacterMeta(character.ResolvedAssetPath);
         meta.PortraitCanvas = profile;
-        WriteCharacterMetaFile(character.Path, meta);
+        WriteCharacterMetaFile(character.ResolvedAssetPath, meta);
     }
 
     public CharacterPortraitCheckpoint? GetPortraitCheckpoint(CharacterInfo character, string imagePath)
     {
-        var meta = ReadCharacterMeta(character.Path);
+        var meta = ReadCharacterMeta(character.ResolvedAssetPath);
         var key = GetPortraitCheckpointKey(character, imagePath);
         return meta?.PortraitCheckpoints is { } checkpoints &&
             checkpoints.TryGetValue(key, out var checkpoint)
@@ -220,10 +248,10 @@ internal sealed class CharacterWorkspaceService
         string imagePath,
         CharacterPortraitCheckpoint checkpoint)
     {
-        var meta = ReadOrCreateCharacterMeta(character);
+        var meta = ReadOrCreateCharacterMeta(character.ResolvedAssetPath);
         meta.PortraitCheckpoints ??= new Dictionary<string, CharacterPortraitCheckpoint>(StringComparer.OrdinalIgnoreCase);
         meta.PortraitCheckpoints[GetPortraitCheckpointKey(character, imagePath)] = checkpoint;
-        WriteCharacterMetaFile(character.Path, meta);
+        WriteCharacterMetaFile(character.ResolvedAssetPath, meta);
     }
 
     public void ClearPortraitCheckpoints(CharacterInfo character, IReadOnlyList<string> imagePaths)
@@ -233,7 +261,7 @@ internal sealed class CharacterWorkspaceService
             return;
         }
 
-        var meta = ReadCharacterMeta(character.Path);
+        var meta = ReadCharacterMeta(character.ResolvedAssetPath);
         if (meta?.PortraitCheckpoints is not { } checkpoints)
         {
             return;
@@ -247,13 +275,13 @@ internal sealed class CharacterWorkspaceService
 
         if (removed)
         {
-            WriteCharacterMetaFile(character.Path, meta);
+            WriteCharacterMetaFile(character.ResolvedAssetPath, meta);
         }
     }
 
-    private CharacterMeta ReadOrCreateCharacterMeta(CharacterInfo character)
+    private CharacterMeta ReadOrCreateCharacterMeta(string characterPath)
     {
-        return ReadCharacterMeta(character.Path) ?? new CharacterMeta
+        return ReadCharacterMeta(characterPath) ?? new CharacterMeta
         {
             Name = character.Name,
             Code = character.Code,
@@ -263,7 +291,9 @@ internal sealed class CharacterWorkspaceService
 
     private static string GetPortraitCheckpointKey(CharacterInfo character, string imagePath)
     {
-        var relativePath = Path.GetRelativePath(character.Path, imagePath);
+        // 基准必须是**素材目录**：别名角色的图层躺在被绑定角色的目录下，
+        // 用 character.Path 算会得到带 ../ 的路径，检查点键就对不上了。
+        var relativePath = Path.GetRelativePath(character.ResolvedAssetPath, imagePath);
         return relativePath.Replace('\\', '/');
     }
 
@@ -302,6 +332,8 @@ internal sealed class CharacterWorkspaceService
             Name = input.Name,
             Code = input.Code,
             ColorHex = input.ColorHex,
+            // ⚠️ 绑定关系必须原样带过去：别名改个名不该把自己变成独立角色。
+            LinkedToCode = existingMeta?.LinkedToCode,
             PortraitCanvas = existingMeta?.PortraitCanvas,
             PortraitCheckpoints = existingMeta?.PortraitCheckpoints
         };
@@ -309,5 +341,136 @@ internal sealed class CharacterWorkspaceService
         // 名字 / 代号 / 颜色写过了 —— 目录 mtime 这一条兜不住（改的是文件不是目录），
         // 所以显式作废一次，免得界面还拿着旧的显示名。
         InvalidateCharacterCache();
+    }
+
+    // ---------------- 角色绑定（别名） ----------------
+
+    /// <summary>
+    /// 解析别名角色的素材目录。
+    ///
+    /// 规则：<c>LinkedToCode</c> 非空 → 在同一个素材库里按**代号**找那个角色，
+    /// 把它的目录填进 <c>AssetPath</c>。找不到（被绑定的角色被删了、代号改过）
+    /// 就当作未绑定处理，免得整个角色从列表里消失。
+    ///
+    /// 【为什么按代号不按目录名】代号是角色的稳定标识（目录名由它 sanitize 而来，
+    /// 但改名时不保证还能对上）；而且界面上选的就是代号。
+    /// </summary>
+    private List<CharacterInfo> ResolveCharacterLinks(List<CharacterInfo> characters)
+    {
+        if (characters.Count == 0 ||
+            !characters.Any(character => ReadLinkedCodeFromMeta(character.Path) is not null))
+        {
+            return characters;
+        }
+
+        var byCode = characters
+            .GroupBy(character => character.Code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+
+        var resolved = new List<CharacterInfo>(characters.Count);
+        foreach (var character in characters)
+        {
+            var linkedCode = ReadLinkedCodeFromMeta(character.Path);
+            if (string.IsNullOrWhiteSpace(linkedCode) ||
+                !byCode.TryGetValue(linkedCode, out var target) ||
+                FileSystemUtility.PathsEqual(target.Path, character.Path))
+            {
+                resolved.Add(character);
+                continue;
+            }
+
+            resolved.Add(character with
+            {
+                LinkedToCode = linkedCode,
+                AssetPath = target.Path
+            });
+        }
+
+        return resolved;
+    }
+
+    /// <summary>
+    /// 判断一条角色信息是不是别名（只读角色）。
+    /// 判定口径只此一处，界面与编辑入口都用它。
+    /// </summary>
+    public static bool IsCharacterLinked(CharacterInfo character) => character.IsLinked;
+
+    /// <summary>按代号在素材库里找角色（别名解析目标用）。</summary>
+    public CharacterInfo? FindCharacterByCode(AssetLibraryInfo assetLibrary, string code)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            return null;
+        }
+
+        return GetCharactersCached(assetLibrary, ensureFolder: false)
+            .FirstOrDefault(character => string.Equals(character.Code, code, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// 创建**别名角色**：只写自己的 character.json，不建图层目录、不复制素材。
+    ///
+    /// 别名可以修改的只有名字 / 代号 / 代表色（用户 2026-12-03 的规矩），
+    /// 其它数据全部沿用被绑定的那个角色，因此这里不碰它的素材。
+    /// </summary>
+    public CharacterInfo CreateLinkedCharacter(
+        AssetLibraryInfo assetLibrary,
+        CharacterEditorInput input,
+        string linkedToCode)
+    {
+        if (string.IsNullOrWhiteSpace(linkedToCode))
+        {
+            throw new ArgumentException("绑定目标不能为空。", nameof(linkedToCode));
+        }
+
+        var target = FindCharacterByCode(assetLibrary, linkedToCode);
+        if (target is null)
+        {
+            throw new DirectoryNotFoundException($"要绑定的角色不存在：{linkedToCode}");
+        }
+
+        if (target.IsLinked)
+        {
+            // 别名不能再被绑定：否则链式解析要递归，而且"改一处同步两处"的坑又回来了。
+            throw new InvalidOperationException($"不能绑定到别名角色：{target.Name}（{target.Code}）");
+        }
+
+        var characterFolderName = TextUtility.SanitizeCharacterFolderName(input.Code);
+        var characterPath = Path.Combine(WorkspacePathUtility.GetCharacterFolderPath(assetLibrary), characterFolderName);
+        if (Directory.Exists(characterPath))
+        {
+            throw new IOException($"同名英文代号已存在：{input.Code}");
+        }
+
+        Directory.CreateDirectory(characterPath);
+        var meta = new CharacterMeta
+        {
+            Name = input.Name,
+            Code = input.Code,
+            ColorHex = input.ColorHex,
+            LinkedToCode = target.Code
+        };
+        File.WriteAllText(
+            Path.Combine(characterPath, CharacterMetaFileName),
+            JsonSerializer.Serialize(meta, _jsonOptions));
+        InvalidateCharacterCache();
+
+        return new CharacterInfo(input.Name, input.Code, input.ColorHex, characterPath, target.Code, target.Path);
+    }
+
+    /// <summary>读出角色记的绑定代号（公开版，给界面判断用）。</summary>
+    public string? GetLinkedCode(CharacterInfo character) =>
+        string.IsNullOrWhiteSpace(character.LinkedToCode)
+            ? ReadLinkedCodeFromMeta(character.Path)
+            : character.LinkedToCode;
+
+    /// <summary>
+    /// 读角色目录里记的绑定代号。统一走 ReadCharacterMeta（同一套反序列化口径），
+    /// 读坏了当作没绑定 —— 宁可多显示一个空角色，也不让它从列表里消失。
+    /// </summary>
+    private string? ReadLinkedCodeFromMeta(string characterPath)
+    {
+        var linked = ReadCharacterMeta(characterPath)?.LinkedToCode;
+        return string.IsNullOrWhiteSpace(linked) ? null : linked;
     }
 }

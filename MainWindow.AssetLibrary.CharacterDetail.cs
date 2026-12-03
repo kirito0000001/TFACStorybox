@@ -51,7 +51,17 @@ namespace GalExcleTools
                 return;
             }
 
-            var input = await ShowCharacterEditorDialogAsync("创建角色", null);
+            // 绑定目标：只列**独立角色**（别名不能再被绑定，否则链式解析要递归，
+            // 而且"改一处同步两处"的坑又回来了）。
+            var linkTargets = _characterWorkspaceService
+                .GetCharactersByName(_currentAssetLibrary)
+                .Where(character => !character.IsLinked)
+                .ToList();
+
+            var (input, linkedCode) = await ShowCharacterEditorDialogAsync(
+                "创建角色",
+                null,
+                linkTargets);
             if (input is null)
             {
                 return;
@@ -59,9 +69,21 @@ namespace GalExcleTools
 
             try
             {
-                _characterWorkspaceService.CreateCharacter(_currentAssetLibrary, input);
+                if (string.IsNullOrWhiteSpace(linkedCode))
+                {
+                    _characterWorkspaceService.CreateCharacter(_currentAssetLibrary, input);
+                }
+                else
+                {
+                    _characterWorkspaceService.CreateLinkedCharacter(_currentAssetLibrary, input, linkedCode);
+                }
             }
             catch (IOException ex)
+            {
+                AppendLog(LogKind.Warning, $"无法创建角色：{ex.Message}");
+                return;
+            }
+            catch (InvalidOperationException ex)
             {
                 AppendLog(LogKind.Warning, $"无法创建角色：{ex.Message}");
                 return;
@@ -69,12 +91,17 @@ namespace GalExcleTools
 
             TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
             RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
-            AppendLog(LogKind.User, $"创建角色：{input.Name}（{input.Code}）");
+            AppendLog(
+                LogKind.User,
+                string.IsNullOrWhiteSpace(linkedCode)
+                    ? $"创建角色：{input.Name}（{input.Code}）"
+                    : $"创建别名角色：{input.Name}（{input.Code}），绑定 {linkedCode}");
         }
 
         private async Task RenameCharacterAsync(CharacterInfo character)
         {
-            var input = await ShowCharacterEditorDialogAsync("重命名角色", character);
+            // 重命名不传 linkTargets：绑定关系建好之后不该在这里改。
+            var (input, _) = await ShowCharacterEditorDialogAsync("重命名角色", character);
             if (input is not null)
             {
                 await RenameCharacterAsync(character, input);
@@ -124,9 +151,18 @@ namespace GalExcleTools
             await Task.CompletedTask;
         }
 
-        private async Task<CharacterEditorInput?> ShowCharacterEditorDialogAsync(string title, CharacterInfo? character)
+        /// <summary>
+        /// 角色编辑弹窗。<paramref name="linkTargets"/> 非 null = 创建（带绑定下拉）；
+        /// null = 重命名（不显示绑定下拉，绑定关系建好之后不在这里改）。
+        ///
+        /// 返回 (输入, 绑定代号)；取消时输入为 null。
+        /// </summary>
+        private async Task<(CharacterEditorInput? Input, string? LinkedCode)> ShowCharacterEditorDialogAsync(
+            string title,
+            CharacterInfo? character,
+            IReadOnlyList<CharacterInfo>? linkTargets = null)
         {
-            var editorContent = EditorDialogContentFactory.CreateCharacterEditorContent(character);
+            var editorContent = EditorDialogContentFactory.CreateCharacterEditorContent(character, linkTargets);
 
             var result = await _dialogService.ShowContentAsync(new ContentDialogRequest(
                 title,
@@ -135,17 +171,17 @@ namespace GalExcleTools
                 "取消"));
             if (result != DialogResultKind.Primary)
             {
-                return null;
+                return (null, null);
             }
 
             var input = editorContent.ReadInput();
             if (string.IsNullOrWhiteSpace(input.Name) || string.IsNullOrWhiteSpace(input.Code))
             {
                 AppendLog(LogKind.Warning, "角色名字和英文代号不能为空。");
-                return null;
+                return (null, null);
             }
 
-            return input;
+            return (input, editorContent.ReadLinkedCode());
         }
 
         private void ShowCharacterDetailPage(CharacterInfo character, bool replaceCurrentLayer = false)
@@ -154,6 +190,8 @@ namespace GalExcleTools
             EnsureCharacterPreviewRangeMenu();
             var cancellationToken = ResetCharacterDetailLoadCancellation();
             RefreshCharacterSettingButtons(character.Name, character.Code, character.ColorHex);
+            // 别名（同一人物两个名字）：名字/代号/代表色可改，其余只读。
+            ApplyCharacterLinkedState(character);
             RunCharacterDetailLoad(LoadCharacterDetailLayersAsync(character, cancellationToken));
 
             // 不再切页面：详情作为子面板盖在卡片区上，外层（元数据条 / 路径栏 / 状态栏）不动。
@@ -184,7 +222,13 @@ namespace GalExcleTools
 
         private async Task LoadCharacterDetailLayersAsync(CharacterInfo character, CancellationToken cancellationToken)
         {
-            _characterWorkspaceService.EnsureCharacterSubfolders(character.Path);
+            // ⚠️ 别名不建自己的图层子目录：它的素材全在被绑定角色那边，
+            // 在这儿建 DN_Cloth 之类的空目录会让它看着像独立角色，
+            // 也容易让后续按目录判断的逻辑走岔。
+            if (!character.IsLinked)
+            {
+                _characterWorkspaceService.EnsureCharacterSubfolders(character.Path);
+            }
 
             var clothFolderPath = CharacterLayerAssetService.GetCharacterFolderPath(character, CharacterLayerKind.Cloth);
             var faceFolderPath = CharacterLayerAssetService.GetCharacterFolderPath(character, CharacterLayerKind.Face);
@@ -682,8 +726,25 @@ namespace GalExcleTools
             }
         }
 
-        private static bool IsCharacterLayerAssetEditable(CharacterLayerKind layerKind)
+        /// <summary>
+        /// 这个图层类型在当前角色下能不能改。
+        ///
+        /// 两个条件：类型本身可编辑（服装/表情/装饰）+ 当前角色**不是别名**。
+        /// 用户 2026-12-03 的规矩：别名角色只读，「无法改变里面的任何数据，
+        /// 除了代表色和名字，英文名字/中文名字」。
+        ///
+        /// 【为什么把别名判断并进这个方法、而不是每个调用点各加一次】
+        /// 导入、替换、删除、排序、规整、范围适配、合成预览……十几个入口都调它。
+        /// 只改这里，全部入口的只读约束一起生效；散开写必然漏一处，
+        /// 而漏掉的那处就是绕过只读的后门。
+        /// </summary>
+        private bool IsCharacterLayerAssetEditable(CharacterLayerKind layerKind)
         {
+            if (_currentCharacter is { IsLinked: true })
+            {
+                return false;
+            }
+
             return layerKind is CharacterLayerKind.Cloth or CharacterLayerKind.Face or CharacterLayerKind.Adorn;
         }
 
@@ -1608,6 +1669,48 @@ namespace GalExcleTools
             CharacterColorButton.ValueSwatch = new SolidColorBrush(
                 ParseColor(colorHex, Windows.UI.Color.FromArgb(255, 0, 0x8F, 0x8D)));
             ToolTipService.SetToolTip(CharacterColorButton, $"代表色 {colorHex}，点击修改");
+        }
+
+        /// <summary>
+        /// 别名角色的只读表现：图层那四个按钮压暗、点不动，并说明原因。
+        ///
+        /// 用户 2026-12-03：「绑定新建的角色只能只读，无法改变里面的任何数据，
+        /// 除了代表色和名字，英文名字/中文名字。」
+        /// 名字/代号/代表色三个按钮照旧可点（那是别名唯一能改的），只收图层的入口。
+        ///
+        /// 【为什么连 Vfx 也收】VFX 目录同样属于"被绑定角色的素材"，改了会影响本体。
+        /// </summary>
+        private void ApplyCharacterLinkedState(CharacterInfo character)
+        {
+            var linked = character.IsLinked;
+            var layerButtons = new[]
+            {
+                CharacterClothButton,
+                CharacterFaceButton,
+                CharacterAdornButton,
+                CharacterVfxButton
+            };
+
+            foreach (var button in layerButtons)
+            {
+                if (button is null)
+                {
+                    continue;
+                }
+
+                button.IsReadOnly = linked;
+            }
+
+            if (linked)
+            {
+                ToolTipService.SetToolTip(
+                    CharacterClothButton,
+                    $"别名角色：素材共用 {character.LinkedToCode}，只读。");
+            }
+
+            // 合规状态那一行点下去是"整角色还原原件" —— 对别名来说就是在改本体的素材，
+            // 所以别名一律收起它（不是压暗：这个动作本来就不属于别名）。
+            CharacterPortraitComplianceRow.IsReadOnly = linked || CharacterPortraitComplianceRow.IsReadOnly;
         }
 
         /// <summary>

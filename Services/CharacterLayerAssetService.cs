@@ -1184,7 +1184,11 @@ internal sealed class CharacterLayerAssetService
 
     public static string GetCharacterFolderPath(CharacterInfo character, CharacterLayerKind layerKind)
     {
-        return Path.Combine(character.Path, GetFolderName(layerKind));
+        // 用 **ResolvedAssetPath** 而不是 Path：别名角色（同一人物两个名字）
+        // 自己的目录里只有 character.json，素材全部放在被绑定的那个角色下。
+        // 这是唯一需要改的地方 —— 其它所有读图层的代码都经过这里，
+        // 所以别名天然共用同一套服装/表情/装饰，不需要任何同步逻辑。
+        return Path.Combine(character.ResolvedAssetPath, GetFolderName(layerKind));
     }
 
     public static bool IsValidImagePath(string path)
