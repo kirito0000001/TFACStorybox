@@ -356,7 +356,9 @@ internal sealed class UnrealSyncService
             # 而 write_result 定义得比填充它的那段早（Python 里读的是调用时的值，没问题，
             # 但先声明一下更清楚）。
             verification = []
-            # 改名成功的那些（旧包路径 / 新包路径），收尾时逐条复扫。
+            # 参与复扫的改名项（旧包路径 / 新包路径）。**成功、跳过、失败都收进来** ——
+            # C# 那边按计划里的改名数核对验证条数，少收一条就会把整次同步判成未完成；
+            # 而"旧路径已经不在"这种跳过是不是正常，只有复扫看新路径在不在才判得准。
             renamed_packages = []
             # 这次保存过的资产。清理前要用它刷新资产注册表的依赖图 ——
             # 不然刚改写过的 AllRoad / MusicPlayer 还挂着旧依赖，旧表会被误判成"仍被引用"。
@@ -503,19 +505,23 @@ internal sealed class UnrealSyncService
                     continue
                 try:
                     if not unreal.EditorAssetLibrary.does_asset_exist(rename_source):
-                        # 旧资产已经不在（比如上一轮就改过了）—— 不是错误，跳过。
+                        # 旧资产已经不在（比如上一轮就改过了）—— 先别当失败，也别直接走，
+                        # 交给复扫判：新路径在 = 上一轮确实改过（Ok），不在 = 真丢了（失败）。
                         unreal.log("GalExcleTools rename skipped, source missing: {}".format(rename_source))
+                        renamed_packages.append((rename_display, rename_source, rename_target))
                         continue
                     rename_folder = rename_target.rsplit("/", 1)[0]
                     if not unreal.EditorAssetLibrary.does_directory_exist(rename_folder):
                         unreal.EditorAssetLibrary.make_directory(rename_folder)
                     if not unreal.EditorAssetLibrary.rename_asset(rename_source, rename_target):
                         add_error("GalExcleTools 改名失败：{} -> {}".format(rename_source, rename_target))
+                        renamed_packages.append((rename_display, rename_source, rename_target))
                         continue
                     renamed_packages.append((rename_display, rename_source, rename_target))
                     unreal.log("GalExcleTools renamed: {} -> {}".format(rename_source, rename_target))
                 except Exception as rename_error:
                     add_error("GalExcleTools 改名失败 {} -> {}：{}".format(rename_source, rename_target, rename_error))
+                    renamed_packages.append((rename_display, rename_source, rename_target))
 
             def asset_path_to_disk_file(asset_path):
                 # /Game/A/B.C  →  <工程>/Content/A/B.uasset
@@ -1488,12 +1494,16 @@ internal sealed class UnrealSyncService
                 package = str(entry[1] or "").split(".")[0].lower()
                 if package:
                     just_written.add(package)
+            # 被这条安全过滤摘掉的路径。复扫时要为它们补一条 Ok=True 的记录：
+            # C# 那边按"计划里的删除数"核对验证条数，少一条会把整次同步判成未完成。
+            skipped_just_written_paths = []
             if just_written and pending_deletes:
                 kept = []
                 skipped_just_written = 0
                 for asset_path in pending_deletes:
                     if str(asset_path).split(".")[0].lower() in just_written:
                         skipped_just_written += 1
+                        skipped_just_written_paths.append(asset_path)
                         continue
                     kept.append(asset_path)
                 if skipped_just_written:
@@ -1673,7 +1683,17 @@ internal sealed class UnrealSyncService
             for asset_path in pending_deletes:
                 if asset_path in skipped_purges:
                     # 被引用着、这次**主动没删**的：不是失败，别在这里判红。
-                    # 已经在清理段留过一条 warning，下次同步会再试。
+                    # 但**必须留一条 Ok=True 的记录** —— C# 按"计划里的删除数"核对
+                    # 验证条数，少一条就会把整次同步判成"未完整完成"。
+                    # （2026-11-03 的约定本来就是"skipped 不参与判定"，这里让条数也对得上。）
+                    still_there = asset_file_exists(asset_path)
+                    verification.append({
+                        "DisplayName": "跳过清理 {}".format(asset_path.rsplit("/", 1)[-1]),
+                        "ObjectPath": asset_path,
+                        "ExpectPresent": True,
+                        "Present": still_there,
+                        "Ok": True
+                    })
                     continue
 
                 # **以磁盘为准**：does_asset_exist 查的是资产注册表，而删除这件事上
@@ -1689,6 +1709,18 @@ internal sealed class UnrealSyncService
                 })
                 if still_there:
                     add_error("GalExcleTools 复扫验证未通过：{} 删除后文件仍在磁盘上".format(asset_path))
+
+            # 这次刚导入、因而从清理名单里摘掉的：它们在导入阶段已经有一条验证记录，
+            # 但 C# 的"计划验证条数"把删除组里的它们也算了一份 —— 这里补一条 Ok=True
+            # 的"跳过清理"记录，把条数补齐，别让安全过滤变成假失败。
+            for asset_path in skipped_just_written_paths:
+                verification.append({
+                    "DisplayName": "跳过清理（本次刚导入） {}".format(asset_path.rsplit("/", 1)[-1]),
+                    "ObjectPath": asset_path,
+                    "ExpectPresent": True,
+                    "Present": asset_file_exists(asset_path),
+                    "Ok": True
+                })
 
             # 改名：旧路径必须没了、新路径必须在了 —— 两条都要查，
             # 只查一条的话"改到一半"（旧没了新也没有）会被当成功。
