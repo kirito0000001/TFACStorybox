@@ -339,11 +339,17 @@ internal static class CharacterLayerAtlasService
         var manifest = AtlasSequenceManifestReader.Read(
             AtlasSequenceManifestReader.GetManifestPath(packed.OutputDirectory, plan.AtlasName),
             packedAt);
+        var frames = AtlasSequenceManifestReader.IndexByOrdinal(manifest);
+        if (frames.Count != plan.Paths.Count)
+        {
+            // 少一帧就说明有图没进图集；后续按序号切图会整体错位。
+            // 宁可在这里失败，也不要把一份缺格的图集交给同步。
+            throw new InvalidOperationException(
+                $"图集 {plan.AtlasName} 的帧表有 {frames.Count} 格，合集却有 {plan.Paths.Count} 张图。"
+                + $"产物目录：{packed.OutputDirectory}");
+        }
 
-        return new CharacterLayerAtlasResult(
-            plan,
-            packed,
-            AtlasSequenceManifestReader.IndexByOrdinal(manifest));
+        return new CharacterLayerAtlasResult(plan, packed, frames);
     }
 
     /// <summary>
