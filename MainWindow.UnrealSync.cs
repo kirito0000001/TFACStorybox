@@ -555,10 +555,15 @@ namespace GalExcleTools
                         commitResult.Detail + " 建议把 Unreal 工程纳入 git，或在同步前自行备份。");
                 }
 
-                // Unreal 执行这一段：脚本自己会报 0-100，还带 Stage 与"已完成/总数"。
-                // 把它**映射进"执行"那一段**，而不是直接当全局百分比用 ——
-                // 否则前面准备阶段的百分号和脚本自己的百分号会互相打架。
+                // Unreal 这一段有**两个进度来源**，必须分开映射：
+                //   · Prepare —— C# 在写清单、写脚本、构造启动参数（RunAsync 早期那几条，
+                //     Stage 标成 prepare）；
+                //   · 脚本自己 —— 它的百分比从 60 起步（60 之后才到 100），
+                //     见 UnrealSyncProgressPlan.NormalizeScriptPercent。
+                // 以前不区分来源、一律按 Execute 段算，于是"写清单"那一刻进度条会直接
+                // 顶到执行段的 60% 位置，脚本一启动又跳一次；Prepare 段成了永远走不到的摆设。
                 var executeBand = progressPlan[UnrealSyncProgressPlan.Execute];
+                var prepareBand = progressPlan[UnrealSyncProgressPlan.Prepare];
                 EnterLogStep(4, "执行 Unreal 同步（导入 / 改名 / 清理 / 写变量）");
                 // 记"上一个报过的阶段名"，只在阶段**变了**的时候写日志 ——
                 // 进度文件每几百毫秒更新一次，每次都写会把日志刷爆。
@@ -569,13 +574,25 @@ namespace GalExcleTools
                     var countText = string.IsNullOrWhiteSpace(update.CountText)
                         ? string.Empty
                         : $"（{update.CountText}）";
+                    var isPreparePhase = string.Equals(
+                        update.Stage,
+                        UnrealSyncProgressPlan.Prepare,
+                        StringComparison.Ordinal);
+                    var phase = isPreparePhase
+                        ? UnrealSyncProgressPlan.Prepare
+                        : UnrealSyncProgressPlan.Execute;
+                    var phaseBand = isPreparePhase ? prepareBand : executeBand;
+                    // 准备段直接用它自己的 0..100；脚本段要把 60..100 摊成 0..100。
+                    var subPercent = isPreparePhase
+                        ? update.Percent
+                        : UnrealSyncProgressPlan.NormalizeScriptPercent(update.Percent);
                     SetUnrealSyncProgress(
                         true,
-                        progressPlan.Caption(UnrealSyncProgressPlan.Execute, update.Message + countText),
+                        progressPlan.Caption(phase, update.Message + countText),
                         false,
-                        executeBand.At(update.Percent));
+                        phaseBand.At(subPercent));
 
-                    // 脚本每换一个阶段就记一行 —— 报错时看得出现在走到哪了。
+                    // 每换一个阶段就记一行 —— 报错时看得出现在走到哪了。
                     // 以前只有进度条会动、日志不跟着记，出了错看不出是在哪一段出的
                     // （2026-10-12 就是这个问题：报错在状态条上，日志里却没有上下文）。
                     if (!string.IsNullOrWhiteSpace(update.Stage) &&
@@ -586,9 +603,10 @@ namespace GalExcleTools
                         // `[Backup] character=... path=...`、`[Step5 Detection Summary] added=1 ...`）。
                         // 这样是**机器可读**的：出问题时一眼看得出在哪个阶段、第几项，
                         // 也方便事后按 stage= 去搜。界面上给人看的话在状态条那边，不冲突。
+                        var logPhase = isPreparePhase ? "Prepare" : "Execute";
                         AppendLog(
                             LogKind.Info,
-                            $"[Sync Execute] stage={update.Stage} completed={update.Completed} total={update.Total} message={update.Message}");
+                            $"[Sync {logPhase}] stage={update.Stage} completed={update.Completed} total={update.Total} message={update.Message}");
                     }
                 });
                 var result = await RunUnrealSyncAsync(validation.Context, changePlan, progress, cancellationToken);

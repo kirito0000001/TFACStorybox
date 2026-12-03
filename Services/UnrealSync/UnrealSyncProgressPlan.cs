@@ -52,6 +52,31 @@ internal sealed class UnrealSyncProgressPlan
     /// <summary>Unreal 执行：在线（远程执行）或离线（冷启无头编辑器）。脚本自己会报 0-100。</summary>
     public const string Execute = "execute";
 
+    /// <summary>
+    /// Unreal 脚本自己的进度**从 60 起步**（脚本第一句
+    /// <c>write_progress("ReadManifest", ..., 60)</c>），最高到 100。
+    ///
+    /// 【为什么不能直接塞进 Execute 段】
+    /// 60 之前那 60% 是脚本给"编辑器启动 / 读清单"留的余量，冷启时也许用得上；
+    /// 但 C# 这边的准备阶段已经单独占了一段（<see cref="Prepare"/>），
+    /// 再把 60 当 0 用，进度条会在脚本刚启动时直接跳过 Execute 段的 60%，
+    /// 看起来像"忽然跑了一大半"。所以这里把它摊成 0..100。
+    ///
+    /// ⚠️ 这个数必须和脚本开头那句 <c>write_progress(..., 60)</c> 一致 ——
+    /// 脚本是 C# 里的一段内嵌字符串，没有编译期关联，只能靠注释互相指认。
+    /// </summary>
+    public const double ScriptProgressStart = 60d;
+
+    /// <summary>
+    /// 把脚本自己的 60..100 线性映射成 0..100，供 Execute 段使用。
+    /// 小于起点的一律按 0（脚本以后若提前报百分比，不该让进度条倒退）。
+    /// </summary>
+    public static double NormalizeScriptPercent(double scriptPercent) =>
+        Math.Clamp(
+            (scriptPercent - ScriptProgressStart) / (100d - ScriptProgressStart) * 100d,
+            0d,
+            100d);
+
     private const double FinalizeReserve = 2d;
 
     private readonly Dictionary<string, UnrealSyncProgressBand> _bands;

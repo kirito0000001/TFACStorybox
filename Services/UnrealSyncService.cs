@@ -1285,7 +1285,10 @@ internal sealed class UnrealSyncService
             #   BlueprintDefault —— 蓝图自建的变量，必须写 FBPVariableDescription::DefaultValue。
             #                       脚本层做不可靠（蓝图下次编译会把 CDO 改动盖回去），
             #                       所以调 GALLibrary 里那个 C++ 写入器。
-            write_progress("UpdateVariables", "正在写入素材变量列表", 94)
+            # 脚本内的百分比要**单调递增**：界面把它当执行段的子进度用，
+            # 往回走会让进度条倒退。当前顺序：
+            #   变量 92 → 立绘 93 → 小预览 94 → 资产类型 96 → 删除 97-98 → 复扫 99 → 100
+            write_progress("UpdateVariables", "正在写入素材变量列表", 92)
             variable_requests = manifest.get("Variables", []) or []
             variables_written = 0
             variables_unchanged = 0
@@ -1388,7 +1391,7 @@ internal sealed class UnrealSyncService
                 return item
 
             lustration_info = manifest.get("LustrationInfo", {})
-            write_progress("UpdateLustration", "正在更新立绘数据", 92)
+            write_progress("UpdateLustration", "正在更新立绘数据", 93)
             data_asset_path = lustration_info.get("DataAsset")
             map_property = lustration_info.get("MapProperty", "Infor")
             lustration_rows = lustration_info.get("Rows", [])
@@ -1522,7 +1525,7 @@ internal sealed class UnrealSyncService
             # （它们报的类名是 Blueprint，不是 DataAsset），更认不出 PaperZD 那种细类名。
             # 检测那张表的价值全在"标红的就真要去处理"，所以类型必须是**问来的**。
             # 这一段不额外花时间 —— 脚本本来就在 Unreal 里跑着。
-            write_progress("WriteAssetTypes", "正在记录资产类型", 98)
+            write_progress("WriteAssetTypes", "正在记录资产类型", 96)
             type_paths = []
             for variable_request in manifest.get("Variables", []) or []:
                 type_paths.append(variable_request.get("TargetAssetPath") or "")
@@ -1659,7 +1662,7 @@ internal sealed class UnrealSyncService
             # 该在的在不在、该没的是不是真没了。
             # 这一层是零境那边最值得学的：它专门有个 UnrealBridgeVerificationService 干这个，
             # 而且核对不过就**拒绝写入成功状态**（下面 errors 非空 → Success=false）。
-            write_progress("Verify", "正在复扫验证同步结果", 98)
+            write_progress("Verify", "正在复扫验证同步结果", 99)
             for display_name, package_path in task_targets:
                 present = bool(unreal.EditorAssetLibrary.does_asset_exist(package_path))
                 verification.append({
@@ -1774,10 +1777,20 @@ internal sealed class UnrealSyncService
         UnrealSyncProcessRunner.TryClearStaleFile(progressPath);
         UnrealSyncProcessRunner.TryClearStaleFile(resultPath);
 
-        progress?.Report(new UnrealSyncProgressUpdate("正在写入同步清单...", 40));
+        // 这三条是 **C# 侧的准备段**，统一带 Stage=prepare，让界面把它们放进
+        // Prepare 那一段（见 UnrealSyncProgressPlan）。以前它们分别是 40/48/55，
+        // 而窗口把收到的一切都当 Execute 段的子进度 —— 于是进度条会在"写清单"
+        // 这一瞬间从提交完的 ~44% 直接跳到 ~66%，看起来像跳过了整个准备阶段。
+        progress?.Report(new UnrealSyncProgressUpdate("正在写入同步清单...", 0)
+        {
+            Stage = UnrealSyncProgressPlan.Prepare
+        });
         WriteManifest(context, changePlan, filters, manifestPath, progressPath, resultPath);
         cancellationToken.ThrowIfCancellationRequested();
-        progress?.Report(new UnrealSyncProgressUpdate("正在写入 Unreal Python 脚本...", 48));
+        progress?.Report(new UnrealSyncProgressUpdate("正在写入 Unreal Python 脚本...", 40)
+        {
+            Stage = UnrealSyncProgressPlan.Prepare
+        });
         WritePythonScript(scriptPath, manifestPath);
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -1818,7 +1831,11 @@ internal sealed class UnrealSyncService
             launch.UsesRunningEditor
                 ? "正在通过运行中的编辑器执行（在线）..."
                 : "正在启动 Unreal Editor 命令进程（离线，较慢）...",
-            55));
+            80)
+        {
+            // 构造启动参数的收尾，仍属于"准备"；随后脚本自己从 60 开始报执行进度。
+            Stage = UnrealSyncProgressPlan.Prepare
+        });
 
         var processResult = await UnrealPythonTaskExecutionService.RunWithOfflineFallbackAsync(
             launch,
@@ -1851,7 +1868,12 @@ internal sealed class UnrealSyncService
             onOfflineFallback: onOfflineFallback).ConfigureAwait(false);
 
         cancellationToken.ThrowIfCancellationRequested();
-        progress?.Report(new UnrealSyncProgressUpdate("正在收集 Unreal 同步结果...", 95));
+        // 脚本已经报了 100，这里只是 C# 在收尾（读结果文件 / 日志）。百分比也给 100，
+        // 否则归一化之后会从 100% 倒退回 87.5% —— 那正是"进度条忽然往回走"的来源。
+        progress?.Report(new UnrealSyncProgressUpdate("正在收集 Unreal 同步结果...", 100)
+        {
+            Stage = "Collect"
+        });
         var output = processResult.Output + ReadLatestLogSnippet(context);
         var report = ReadExecutionReport(resultPath);
         return new UnrealSyncResult(processResult.ExitCode, manifestPath, scriptPath, progressPath, resultPath, output, report);
