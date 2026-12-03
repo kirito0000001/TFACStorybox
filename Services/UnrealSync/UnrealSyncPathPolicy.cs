@@ -258,23 +258,10 @@ internal static class UnrealSyncPathPolicy
         return Path.Combine(ResolveContentFolderPath(unrealProjectPath), relative);
     }
 
-    /// <summary>
-    /// 把 <c>/Game/...</c> 的对象路径换成磁盘路径。
-    /// 不是 /Game 开头的一律拒绝，免得把引擎内容当成工程内容去写。
-    /// </summary>
-    public static string ResolveDiskPath(string contentFolderPath, string gameObjectPath)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(contentFolderPath);
-        ArgumentException.ThrowIfNullOrWhiteSpace(gameObjectPath);
-
-        if (!gameObjectPath.StartsWith(GameRoot + "/", StringComparison.Ordinal))
-        {
-            throw new ArgumentException($"只接受 {GameRoot}/ 开头的工程内路径，收到：{gameObjectPath}", nameof(gameObjectPath));
-        }
-
-        var relative = gameObjectPath[(GameRoot.Length + 1)..].Replace('/', Path.DirectorySeparatorChar);
-        return Path.Combine(contentFolderPath, relative);
-    }
+    // ResolveDiskPath 已删除：没有任何调用点。对象路径 → 磁盘路径现在有两条
+    // 各自更具体的实现：预检用 UnrealSyncPreflightCheck.ResolveAssetDiskPath（只到 .uasset），
+    // 同步状态用 UnrealSyncService.AssetObjectPathToFilePath（依赖上下文里的目标内容夹）。
+    // 留一个通用版只会多一种"看起来能用、其实没人用"的换算口径。
 
     // ────────────────────────────────────────────────────────────────
     //  同步前要求已存在的目录
@@ -305,17 +292,8 @@ internal static class UnrealSyncPathPolicy
         "Movies",
     ];
 
-    /// <summary>把 <see cref="ExpectedContentFolders"/> 展开成磁盘绝对路径。</summary>
-    public static IReadOnlyList<string> ResolveExpectedContentFolderPaths(string contentFolderPath)
-    {
-        var result = new List<string>(ExpectedContentFolders.Count);
-        foreach (var relative in ExpectedContentFolders)
-        {
-            result.Add(Path.Combine(contentFolderPath, relative.Replace('/', Path.DirectorySeparatorChar)));
-        }
-
-        return result;
-    }
+    // ResolveExpectedContentFolderPaths 已删除：预检直接遍历 ExpectedContentFolders
+    // 自己拼磁盘路径（这样每一行还能保留"相对路径"给界面显示），没有调用点。
 
     /// <summary>
     /// 落点目录的**中文名**（「背景图」「道具图片」「BGM」…）。

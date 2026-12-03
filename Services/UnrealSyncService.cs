@@ -7,7 +7,6 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using static GalExcleTools.Services.ColorUtility;
@@ -216,46 +215,14 @@ internal sealed class UnrealSyncService
             .ToList();
     }
 
-    public void WriteLustrationInfoCsv(UnrealSyncContext context, IReadOnlyList<CharacterInfo> characters, string csvPath)
-    {
-        var rows = new List<string>
-        {
-            string.Join(",", ["", "Name", "Color", "Cloth", "Face", "Adorn"])
-        };
-
-        foreach (var character in characters)
-        {
-            var clothDestination = GetLustrationLayerDestinationPath(context, character, CharacterLayerKind.Cloth);
-            var faceDestination = GetLustrationLayerDestinationPath(context, character, CharacterLayerKind.Face);
-            var adornDestination = GetLustrationLayerDestinationPath(context, character, CharacterLayerKind.Adorn);
-            var clothRefs = GetCharacterLayerImportPaths(character, CharacterLayerKind.Cloth)
-                .Select(path => BuildTextureReference(clothDestination, path))
-                .ToList();
-            var faceRefs = GetCharacterLayerImportPaths(character, CharacterLayerKind.Face)
-                .Select(path => BuildTextureReference(faceDestination, path))
-                .ToList();
-            var adornRefs = new List<string> { "None" };
-            adornRefs.AddRange(GetCharacterLayerImportPaths(character, CharacterLayerKind.Adorn)
-                .Select(path => BuildTextureReference(adornDestination, path)));
-
-            rows.Add(string.Join(",",
-            [
-                EscapeCsv(character.Code),
-                EscapeCsv(character.Name),
-                EscapeCsv(ToLinearColorLiteral(character.ColorHex)),
-                EscapeCsv(ToArrayLiteral(clothRefs)),
-                EscapeCsv(ToArrayLiteral(faceRefs)),
-                EscapeCsv(ToArrayLiteral(adornRefs))
-            ]));
-        }
-
-        File.WriteAllLines(csvPath, rows, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
-    }
+    // WriteLustrationInfoCsv 已删除：立绘信息早就改成写 DA_LustrationInfor 的
+    // Infor Map（见 BuildLustrationSyncEntries + 脚本里的 UpdateLustration 段），
+    // 没有任何调用点还会生成那张 CSV。留着它等于留一条"看起来还在用"的旧路径。
+    // 它专用的两个字面量助手（ToArrayLiteral / ToLinearColorLiteral）也一起删了。
 
     public void WriteManifest(
         UnrealSyncContext context,
         UnrealSyncChangePlan changePlan,
-        IReadOnlyList<CharacterFilterEntry> filters,
         string manifestPath,
         string progressPath,
         string resultPath)
@@ -348,9 +315,11 @@ internal sealed class UnrealSyncService
                 ShouldUpdate = changePlan.VoiceMapsChanged,
                 Entries = changePlan.VoiceMapsChanged ? changePlan.VoiceMaps : []
             },
+            // ⚠️ 这里原来还有一份 Filters（角色滤镜配置）。脚本从来没读过它 ——
+            // 滤镜是素材库侧预览用的数据，不进 Unreal；带进清单只会让清单看起来
+            // "还有一份没被消费的配置"。删掉，别留死载荷。
             Imports = changePlan.ImportGroups,
-            Deletes = changePlan.DeleteGroups,
-            Filters = filters
+            Deletes = changePlan.DeleteGroups
         };
 
         File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, _jsonOptions), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
@@ -1758,7 +1727,6 @@ internal sealed class UnrealSyncService
     public async Task<UnrealSyncResult> RunAsync(
         UnrealSyncContext context,
         UnrealSyncChangePlan changePlan,
-        IReadOnlyList<CharacterFilterEntry> filters,
         IProgress<UnrealSyncProgressUpdate>? progress = null,
         Action<string>? onUsedOffline = null,
         Action<string>? onOfflineFallback = null,
@@ -1785,7 +1753,7 @@ internal sealed class UnrealSyncService
         {
             Stage = UnrealSyncProgressPlan.Prepare
         });
-        WriteManifest(context, changePlan, filters, manifestPath, progressPath, resultPath);
+        WriteManifest(context, changePlan, manifestPath, progressPath, resultPath);
         cancellationToken.ThrowIfCancellationRequested();
         progress?.Report(new UnrealSyncProgressUpdate("正在写入 Unreal Python 脚本...", 40)
         {
@@ -2469,7 +2437,29 @@ internal sealed class UnrealSyncService
         // 而那个 GetFolderName 是**本地素材库**那套（服装叫 DN_Cloth，单数），
         // 和目标不是同一套名字 —— 两边混用迟早出事，现在明确分开：
         // 本地布局用 GetFolderName，Unreal 目标用 PathPolicy。
-        return UnrealSyncPathPolicy.GetCharacterLayerFolder(character.Code, layerKind);
+        //
+        // ⚠️ 用 **EffectiveAssetCode** 而不是 character.Code：
+        // 别名角色的贴图就放在本体目录里（它们共用同一批文件），
+        // 拿别名代号建目录会让同一张图被导入两份，Unreal 里凭空多一套资产。
+        return UnrealSyncPathPolicy.GetCharacterLayerFolder(EffectiveAssetCode(character), layerKind);
+    }
+
+    /// <summary>
+    /// 落到 Unreal 时该用哪个代号当**目录名**。
+    ///
+    /// <para>别名（<see cref="CharacterInfo.IsLinked"/>）返回被绑定的本体代号，
+    /// 其余返回自己的代号 —— 别名共用本体的贴图，目录也只能有一个。</para>
+    ///
+    /// <para><b>别和"数据行的代号"混为一谈</b>：立绘信息表里别名<b>有自己的行</b>
+    /// （第一列就是别名自己的 Code/Name/Color，游戏里 <c>TalkChar = QiTwilight</c>
+    /// 要查得到），只是那一行里的贴图引用指到 <c>Qi/</c> 目录下。
+    /// 行用 <c>character.Code</c>，目录用 <c>EffectiveAssetCode</c> —— 两个口径分开是这功能的要点。</para>
+    /// </summary>
+    private static string EffectiveAssetCode(CharacterInfo character)
+    {
+        return string.IsNullOrWhiteSpace(character.LinkedToCode)
+            ? character.Code
+            : character.LinkedToCode;
     }
 
     public static string GetPortraitPreviewDestinationPath(UnrealSyncContext context, CharacterInfo character)
@@ -2792,7 +2782,27 @@ internal sealed class UnrealSyncService
             return;
         }
 
-        groups.Add(new UnrealSyncImportGroup(destination, files.OrderBy(Path.GetFileName).ToList()));
+        // ⚠️ 同一个目标目录**只能有一组**。
+        //
+        // 别名和本体现在算出来是同一个 destination（见 EffectiveAssetCode），
+        // 如果各加一组，同一批文件会在清单里出现两次：
+        // 导入脚本逐个导一遍（Unreal 侧报"已存在"或重复导入）、
+        // 导入计数翻倍、复扫时同一路径被验两次。
+        // 这里合并 —— 同一个目录的源文件取并集去重，顺序仍按文件名。
+        var existing = groups.FirstOrDefault(group =>
+            string.Equals(group.Destination, destination, StringComparison.OrdinalIgnoreCase));
+        if (existing is null)
+        {
+            groups.Add(new UnrealSyncImportGroup(destination, files.OrderBy(Path.GetFileName).ToList()));
+            return;
+        }
+
+        var merged = existing.Files
+            .Concat(files)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        groups[groups.IndexOf(existing)] = existing with { Files = merged };
     }
 
     private static void AddProjectVoiceImportGroups(
@@ -3391,40 +3401,9 @@ internal sealed class UnrealSyncService
         return $"{destinationPath}/{assetName}.{assetName}";
     }
 
-    private UnrealSyncProgressUpdate? ReadProgressUpdate(string progressPath, ref string? lastProgressJson)
-    {
-        try
-        {
-            if (!File.Exists(progressPath))
-            {
-                return null;
-            }
-
-            var json = ReadSharedText(progressPath);
-            if (string.Equals(json, lastProgressJson, StringComparison.Ordinal))
-            {
-                return null;
-            }
-
-            var update = JsonSerializer.Deserialize<UnrealSyncProgressFile>(json, _jsonOptions);
-            if (update is null || update.ProtocolVersion != 1 || string.IsNullOrWhiteSpace(update.Message))
-            {
-                return null;
-            }
-
-            lastProgressJson = json;
-            var detail = update.Total > 0 ? $" ({update.Completed}/{update.Total})" : string.Empty;
-            return new UnrealSyncProgressUpdate(update.Message + detail, Math.Clamp(update.Percent, 0, 100));
-        }
-        catch (IOException)
-        {
-            return null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
+    // ReadProgressUpdate 已删除：进度文件现在由 UnrealSyncProcessRunner 的
+    // UnrealProgressFileWatcher 统一读（它还按写入时间去重），这里那份是旧实现，
+    // 没有任何调用点。
 
     private UnrealSyncExecutionReport? ReadExecutionReport(string resultPath)
     {
@@ -3455,20 +3434,9 @@ internal sealed class UnrealSyncService
         return reader.ReadToEnd();
     }
 
-    private static void KillUnrealSyncProcess(Process process)
-    {
-        try
-        {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-            }
-        }
-        catch
-        {
-            // Best effort: the process may have exited between the check and kill.
-        }
-    }
+    // KillUnrealSyncProcess 已删除：取消/超时时的杀进程树收口在
+    // UnrealSyncProcessRunner.RunAsync 的 catch 里（那里连读取任务收尾也一起做了），
+    // 这个旧助手没有任何调用点。
 
     private static string BuildStoryTableFolder(UnrealSyncContext context, ChapterInfo chapter, bool hasMultipleSections)
     {
@@ -3653,16 +3621,6 @@ internal sealed class UnrealSyncService
         }
     }
 
-    private static string ToArrayLiteral(IReadOnlyList<string> values)
-    {
-        return values.Count == 0 ? "()" : $"({string.Join(",", values)})";
-    }
-
-    private static string ToLinearColorLiteral(string colorHex)
-    {
-        var fallback = Windows.UI.Color.FromArgb(255, 217, 232, 255);
-        var color = ParseColor(colorHex, fallback);
-        return FormattableString.Invariant(
-            $"(R={color.R / 255d:0.######},G={color.G / 255d:0.######},B={color.B / 255d:0.######},A={color.A / 255d:0.######})");
-    }
+    // ToArrayLiteral / ToLinearColorLiteral 已删除：它们只服务上面那条
+    // 已经不存在的立绘 CSV 路径；立绘现在走 DataAsset 的 Infor Map。
 }

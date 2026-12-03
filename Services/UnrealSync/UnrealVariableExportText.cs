@@ -63,16 +63,8 @@ internal static class UnrealVariableExportText
         return builder.ToString();
     }
 
-    /// <summary>
-    /// 全 0 的浮点数组，长度与给定数量一致。
-    ///
-    /// 用途是 `BGMapsLoopStart`：它必须与 `BGMaps` **等长**，
-    /// 否则游戏侧按索引取循环起点会越界（口述原话：「为了防止索引缺失」）。
-    /// 素材列表长度一变，这个数组就要跟着补 0 或截断，不能留旧长度。
-    /// </summary>
-    public static string BuildZeroFloatArray(int count)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(count);
-        return count == 0 ? "()" : "(" + string.Join(",", System.Linq.Enumerable.Repeat("0.0", count)) + ")";
-    }
+    // BuildZeroFloatArray 已删除：BGMapsLoopStart 现在走变量计划里的 FloatList
+    // （UnrealSyncVariablePlan 用 Enumerable.Repeat(0f, count) 生成 Numbers），
+    // 这条"导出文本形态"的旧助手没有任何调用点。
+
 }

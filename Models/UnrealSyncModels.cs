@@ -210,20 +210,10 @@ internal sealed class UnrealSyncVerificationEntry
     public bool Ok { get; set; }
 }
 
-internal sealed class UnrealSyncProgressFile
-{
-    public int ProtocolVersion { get; set; }
-
-    public string? Stage { get; set; }
-
-    public string? Message { get; set; }
-
-    public double Percent { get; set; }
-
-    public int Completed { get; set; }
-
-    public int Total { get; set; }
-}
+// UnrealSyncProgressFile 已删除：进度文件现在由
+// UnrealProgressFileWatcher<UnrealSyncProgressUpdate> 直接反序列化成
+// UnrealSyncProgressUpdate（Message / Percent / Stage / Completed / Total 字段名一一对应，
+// 多出来的 ProtocolVersion 会被忽略）。留一份镜像类只会让人以为有两个解析口径。
 
 internal sealed class UnrealSyncState
 {

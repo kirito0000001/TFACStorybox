@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -274,104 +273,12 @@ internal sealed class UnrealPythonTaskExecutionService
         File.Move(temporaryPath, normalizedJobPath, overwrite: true);
     }
 
-    private static bool MatchesProject(string descriptor, string normalizedProjectPath)
-    {
-        // 编辑器主窗口标题形如「Lvl_Xxx - MyWhiteHairedKiller」，只带项目名不带路径。
-        var projectName = Path.GetFileNameWithoutExtension(normalizedProjectPath);
-        if (string.IsNullOrWhiteSpace(projectName))
-        {
-            return false;
-        }
-
-        return descriptor.Contains(normalizedProjectPath, StringComparison.OrdinalIgnoreCase) ||
-            descriptor.Split('|')[^1]
-                .Split([' ', '-'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Any(token => string.Equals(token, projectName, StringComparison.OrdinalIgnoreCase));
-    }
-
-    /// <summary>
-    /// 取运行中编辑器的可识别信息：主模块路径（定位引擎）和主窗口标题（含项目名）。
-    ///
-    /// 不用 WMI 读命令行 —— 为这一个判断给工具箱引入 System.Management 依赖不划算。
-    /// </summary>
-    private static IEnumerable<string> EnumerateRunningEditorDescriptors()
-    {
-        List<string> descriptors = [];
-        Process[] processes;
-        try
-        {
-            processes = Process.GetProcessesByName("UnrealEditor");
-        }
-        catch
-        {
-            return descriptors;
-        }
-
-        try
-        {
-            foreach (var process in processes)
-            {
-                try
-                {
-                    if (process.HasExited)
-                    {
-                        continue;
-                    }
-
-                    var modulePath = string.Empty;
-                    try
-                    {
-                        modulePath = process.MainModule?.FileName ?? string.Empty;
-                    }
-                    catch
-                    {
-                        // 32/64 位或权限差异会读不到主模块，标题仍然可用。
-                    }
-
-                    descriptors.Add($"{modulePath}|{process.MainWindowTitle}");
-                }
-                catch
-                {
-                    // 单个进程读不到就跳过，不影响其它候选。
-                }
-            }
-        }
-        finally
-        {
-            foreach (var process in processes)
-            {
-                process.Dispose();
-            }
-        }
-
-        return descriptors;
-    }
-
-    private static string TryResolveEngineRoot(string? editorPath)
-    {
-        try
-        {
-            return string.IsNullOrWhiteSpace(editorPath)
-                ? string.Empty
-                : ResolveEngineRoot(Path.GetFullPath(editorPath));
-        }
-        catch
-        {
-            return string.Empty;
-        }
-    }
-
-    private static string SafeFullPath(string? value)
-    {
-        try
-        {
-            return string.IsNullOrWhiteSpace(value) ? string.Empty : Path.GetFullPath(value);
-        }
-        catch
-        {
-            return value ?? string.Empty;
-        }
-    }
+    // MatchesProject / EnumerateRunningEditorDescriptors / TryResolveEngineRoot /
+    // SafeFullPath 已删除（2026-12-03）：它们服务的是旧版"在 C# 侧按进程描述串
+    // 匹配工程与引擎"的预判。现在 ShouldUseRunningEditor 只做"有没有 UnrealEditor
+    // 在跑"的廉价预判，真正的工程/引擎匹配交给 Python 侧
+    // （run_remote_unreal_job.py 的 _find_matching_node），这四段没有任何调用点。
+    // 保留它们只会让人以为 C# 这边还在做匹配，排查时看错地方。
 
     private static string Quote(string value) => $"\"{value.Replace("\"", "\"\"")}\"";
 }
