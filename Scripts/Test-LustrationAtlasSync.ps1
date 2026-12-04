@@ -131,6 +131,17 @@ if ($packer -match "TryDescribeOversize|MaximumContentArea") {
     $issues.Add("Do not pre-judge atlas fit from raw source size when packing trims borders.")
 }
 
+# 散图也要进图集：分组只是卡片显示，不该决定一张图要不要进图集。
+if ($layerAtlas -notmatch "MiscGroupName" -or
+    $layerAtlas -notmatch "singlePaths") {
+    $issues.Add("Single (ungrouped) images must also be packed into a _Misc atlas.")
+}
+
+# 旧资产被编辑器占用时应当**跳过**清理而不是判失败，否则关着页签的人永远同步不完。
+if ($sync -notmatch "被编辑器占用，本次跳过清理") {
+    $issues.Add("Locked assets must degrade to a skipped cleanup, not fail the whole sync.")
+}
+
 # 裁边 + 单格上限：不缩格的话服装那组两格就顶满一页，会一直降级成贴图。
 if ($layerAtlas -notmatch "AtlasCellMaxSize = 2048" -or
     $layerAtlas -notmatch "MaxCellSize: AtlasCellMaxSize" -or

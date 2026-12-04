@@ -66,6 +66,12 @@ internal static class CharacterLayerAtlasService
     /// </summary>
     public const int AtlasCellMaxSize = 2048;
 
+    /// <summary>
+    /// 散图（不属于任何差分合集）合用的组名，出现在图集名里：<c>&lt;代号&gt;_&lt;层&gt;_Misc</c>。
+    /// 用 ASCII，免得资产名里再出现中文 —— 精灵名里已经有备注，图集名保持好认即可。
+    /// </summary>
+    public const string MiscGroupName = "Misc";
+
     /// <summary>同步前打的一次性缓存目录名（落在角色目录的 <c>tool/</c> 下面）。</summary>
     public const string CacheFolderName = "AtlasCache";
 
@@ -93,7 +99,7 @@ internal static class CharacterLayerAtlasService
         }
 
         var allPaths = CharacterLayerAssetService.GetLayerPaths(character, kind);
-        if (allPaths.Count < 2)
+        if (allPaths.Count == 0)
         {
             return [];
         }
@@ -160,6 +166,57 @@ internal static class CharacterLayerAtlasService
                 uniqueAtlasName,
                 packable,
                 indices));
+        }
+
+        // 散图也收进图集。
+        //
+        // 【为什么】分组（`A(笑)` / `A(哭)` 折叠成一组）只是"卡片显示"的附加能力，
+        // 不该决定一张图要不要进图集。恰恰相反：单张才是浪费的大头 ——
+        // 一张表情铺满 5282×4500 画布、内容只有几百像素，不裁边进图集就永远占 95MB。
+        //
+        // 【怎么放】同角色同层的所有散图合成**一张** `<代号>_<层>_Misc`：
+        // 一张一张打图集只会得到一堆一格图集，贴图数量反而更多。
+        var variantMembers = groups
+            .Where(group => group.IsVariantGroup)
+            .SelectMany(group => group.Paths)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var singlePaths = allPaths
+            .Where(AtlasFolderPackService.IsSupportedSourceImage)
+            .Where(path => !variantMembers.Contains(path))
+            .ToList();
+        if (singlePaths.Count > 0)
+        {
+            var singleIndices = new List<int>(singlePaths.Count);
+            var singlesValid = true;
+            foreach (var path in singlePaths)
+            {
+                var index = FindLayerIndex(allPaths, path);
+                if (index < 0)
+                {
+                    singlesValid = false;
+                    break;
+                }
+
+                singleIndices.Add(index);
+            }
+
+            if (singlesValid)
+            {
+                var miscAtlasName = BuildAtlasName(character.Code, kind, MiscGroupName);
+                var uniqueMiscName = miscAtlasName;
+                var miscSuffix = 2;
+                while (!usedAtlasNames.Add(uniqueMiscName))
+                {
+                    uniqueMiscName = $"{miscAtlasName}_{miscSuffix++}";
+                }
+
+                plans.Add(new CharacterLayerAtlasPlan(
+                    kind,
+                    MiscGroupName,
+                    uniqueMiscName,
+                    singlePaths,
+                    singleIndices));
+            }
         }
 
         return plans

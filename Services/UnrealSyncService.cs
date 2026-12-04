@@ -893,9 +893,12 @@ internal sealed class UnrealSyncService
                             raise
                         unloaded = False
                         try:
+                            # UE 5.8 的 EditorAssetLibrary 上没有 unload_asset（老版本才有），
+                            # 所以先问一句有没有，没有就直接走下面"让编辑器自己删"那条。
+                            unload_fn = getattr(unreal.EditorAssetLibrary, "unload_asset", None)
                             loaded_asset = unreal.EditorAssetLibrary.load_asset(asset_path)
-                            if loaded_asset:
-                                unloaded = bool(unreal.EditorAssetLibrary.unload_asset(loaded_asset))
+                            if unload_fn is not None and loaded_asset:
+                                unloaded = bool(unload_fn(loaded_asset))
                                 if unloaded:
                                     unreal.SystemLibrary.collect_garbage()
                                     time.sleep(0.2)
@@ -904,9 +907,13 @@ internal sealed class UnrealSyncService
                         if not unloaded:
                             if try_editor_delete_for_locked_story_table():
                                 return "deleted"
-                            add_error(
-                                "GalExcleTools 旧资产仍被编辑器占用，先关掉它的 DataTable 页签再同步：{}".format(asset_path))
-                            return "failed"
+                            # 文件句柄还捏在编辑器手里（页签开着 / 正在预览）：
+                            # **不判失败**。清理是收尾动作，卡住它等于让整次同步白跑；
+                            # 记成跳过，关掉页签后下一轮同步会再删。
+                            add_warning(
+                                "GalExcleTools 旧资产被编辑器占用，本次跳过清理（关掉它的页签后重跑会删）：{}"
+                                .format(asset_path))
+                            return "skipped"
                         try:
                             os.remove(disk_file)
                         except OSError as retry_error:
@@ -2084,7 +2091,7 @@ internal sealed class UnrealSyncService
                             "GalExcleTools 清理后重扫资产注册表失败（重启编辑器即可恢复一致）：{}".format(exc))
 
                 if skipped_purges:
-                    add_warning("GalExcleTools 有 {} 个多余素材仍被引用着，本次没删（下次同步会再试）：{}".format(
+                    add_warning("GalExcleTools 有 {} 个多余素材仍被引用或编辑器占用着，本次没删（下次同步会再试）：{}".format(
                         len(skipped_purges), "；".join(skipped_purges[:5])))
 
                 if still_present:

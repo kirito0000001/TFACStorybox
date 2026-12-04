@@ -113,8 +113,8 @@
 
                 <!--
                     图集：只在服装 / 表情 / 装饰的图层浏览层出现。
-                    图集只打包"合集"（同一组差分，至少两张 PNG），单张不打包；
-                    产物是一张贴图 + 每张素材一个精灵坐标，供同步时拆开使用。
+                    分组合集与散图都打包：同组差分各成一张，剩下的散图合成一张 _Misc；
+                    产物是一张裁过透明边的贴图 + 每张素材一个精灵坐标，供同步时拆开使用。
                 -->
                 <Button
                     x:Name="AtlasButton"
@@ -125,7 +125,7 @@
                     CornerRadius="6"
                     Click="AtlasButton_Click"
                     Visibility="Collapsed"
-                    ToolTipService.ToolTip="把当前图层的合集都打成图集（单张不打包）">
+                    ToolTipService.ToolTip="把当前图层打成图集（分组合集与散图都打）">
                     <FontIcon FontSize="16" Glyph="&#xE8B7;" />
                 </Button>
 
