@@ -108,6 +108,45 @@ if ($layerAtlas -notmatch "internal static async Task<CharacterLayerAtlasResult>
     $issues.Add("CharacterLayerAtlasService.PackOneAsync must be internal for the sync packer.")
 }
 
+# 图集模式下成员图不能再按单张导：否则每轮都会"导入一个没人用的贴图"，下一轮又被删掉。
+if ($sync -notmatch 'Where\(path => !atlasIndex\.IsAtlasSource\(path\)\)' -or
+    $sync -notmatch "AddLustrationAtlasImportGroups") {
+    $issues.Add("Atlas mode must drop atlas members from the layer import group and import the atlas png.")
+}
+
+# 删除组必须先精灵、后图集：反过来的话中途会出现"精灵指向一张已被删掉的贴图"。
+$spriteDeleteIndex = $sync.IndexOf("GetSpriteFolder(characterCode)")
+$atlasDeleteIndex = $sync.IndexOf("GetAtlasFolder(characterCode)")
+if ($spriteDeleteIndex -lt 0 -or $atlasDeleteIndex -lt 0 -or $spriteDeleteIndex -gt $atlasDeleteIndex) {
+    $issues.Add("Atlas delete groups must remove sprites before the atlas texture.")
+}
+
+# 状态里要记"成员内容哈希"，否则永远拿第一次打的那张图去切，改了素材也不生效。
+if ($syncModels -notmatch "public Dictionary<string, string> AtlasHashes" -or
+    $sync -notmatch "state\.AtlasHashes = changePlan\.AtlasHashes\.ToDictionary") {
+    $issues.Add("Sync state must record per-atlas member hashes so only changed atlases are repacked.")
+}
+
+# 同步前必须**先打包再建计划**：导入组要按图集 png 在不在决定列哪些文件。
+if ($window -notmatch "PrepareLustrationAtlasesAsync\(validation\.Context, cancellationToken\)" -or
+    $window -notmatch "BuildUnrealSyncChangePlan\(validation\.Context, forceFullSync, atlasPreparation\)") {
+    $issues.Add("Sync flow must pack atlases before building the change plan.")
+}
+
+# 清单要有图集段；脚本要按格子建精灵、写区域、显式保存。
+if ($sync -notmatch "LustrationAtlas = BuildLustrationAtlasManifestPayload" -or
+    $sync -notmatch "def ensure_paper_sprite" -or
+    $sync -notmatch "unreal\.PaperSpriteFactory\(\)" -or
+    $sync -notmatch "save_asset_path_with_retry\(sprite_path\)") {
+    $issues.Add("Manifest must carry atlas frames and the script must create + save Paper2D sprites.")
+}
+
+# 精灵数必须对账：少建一只就是数组里的一个空引用，导入计数看不出来。
+if ($window -notmatch "AtlasSpritesComplete|atlasSpritesComplete" -or
+    $sync -notmatch '"SpritesConfirmed": sprites_confirmed') {
+    $issues.Add("Sync must reconcile the created sprite count with the planned frame count.")
+}
+
 # 图集路径只有一份实现：清单、导入、删除、校验、Python 五处都该调它。
 if ((Read-Source "Services/UnrealSyncService.cs") -match '"/Atlas"') {
     $issues.Add("Sync service must not hardcode the Atlas folder; use LustrationAtlasPaths.")

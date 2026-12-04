@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using GalExcleTools.Services;
+using GalExcleTools.Services.Atlas;
 
 namespace GalExcleTools;
 
@@ -74,6 +75,26 @@ internal sealed record UnrealSyncChangePlan(
     string PortraitsHash,
     string AssetIndexTablesHash,
     Dictionary<string, string> SourceHashes,
+    /// <summary>
+    /// 图集模式的索引：源图 → 图集格子。纯图片模式下是 <see cref="LustrationAtlasIndex.Empty"/>。
+    ///
+    /// <para>放进计划里是因为后面三处要按同一个口径算：导入组要知道哪些源图别再单张导，
+    /// 删除组要知道哪些精灵算"多余的"，清单要知道每个成员该写精灵还是贴图。
+    /// 三处各自重算一遍，迟早出现"按 A 建、按 B 删"。</para>
+    /// </summary>
+    LustrationAtlasIndex AtlasIndex,
+    /// <summary>
+    /// 这一轮**真正打出来的**图集（含每格的矩形）。计划/检测阶段是空的 ——
+    /// 检测不该为了看差异去跑 Pillow；只有真要同步前才打，打完才有的字段。
+    /// </summary>
+    IReadOnlyList<LustrationAtlasPackResult> PackedAtlases,
+    /// <summary>
+    /// 每份图集"成员内容"的哈希：图集名 → 哈希。写进同步状态，下一轮用它判断要不要重打。
+    ///
+    /// <para>为什么不用 png 自己的哈希：png 是打包产物，重打一次字节就会变
+    /// （时间戳、压缩顺序），拿它当判据等于每轮都重打。</para>
+    /// </summary>
+    IReadOnlyDictionary<string, string> AtlasHashes,
     bool IsFullSync,
     int TotalChangedItems,
     string Summary,
@@ -185,6 +206,15 @@ internal sealed class UnrealSyncExecutionReport
     public bool PortraitsUpdated { get; set; }
 
     /// <summary>
+    /// 图集模式下**建好并保存成功的精灵数**。
+    ///
+    /// <para>为什么要单独对账：立绘数组里每一格都是精灵路径，少建一只就是一个空引用，
+    /// 而这种缺一格在"导入计数"里完全看不出来（导入的是图集，不是精灵）。
+    /// 数量对不上就直接判未完成。</para>
+    /// </summary>
+    public int SpritesConfirmed { get; set; }
+
+    /// <summary>
     /// 变量列表里**这次真的写入（或确认已是最新）**的组数。
     ///
     /// 变量写入是最容易"看起来跑了、其实没写进去"的一段：C++ UPROPERTY 走 CDO 赋值、
@@ -256,4 +286,15 @@ internal sealed class UnrealSyncState
     public string? StoryBranchesAssetHash { get; set; }
 
     public Dictionary<string, string> SourceHashes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 图集名 → 上一轮"成员内容"的哈希。图集模式下用它决定这一轮要不要重打。
+    ///
+    /// <para>没有这一份的话，只有"缓存文件在不在"能判，图集改了一张图也看不出来 ——
+    /// 结果就是永远拿第一次打的那张图去切，改了素材也不生效。</para>
+    ///
+    /// <para>老状态文件里没有这个字段时它是空字典，那意味着"每份都重打一次" ——
+    /// 慢一轮，但不会错。</para>
+    /// </summary>
+    public Dictionary<string, string> AtlasHashes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }

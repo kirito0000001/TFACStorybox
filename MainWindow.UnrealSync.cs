@@ -12,6 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using GalExcleTools.Controls;
 using GalExcleTools.Services;
+using GalExcleTools.Services.Atlas;
 using GalExcleTools.ViewModels;
 using GalExcleTools.Views;
 using static GalExcleTools.Services.ColorUtility;
@@ -396,7 +397,12 @@ namespace GalExcleTools
                     progressPlan.Caption(UnrealSyncProgressPlan.Detect, "正在检测虚幻同步差异..."),
                     false,
                     detectBand.At(5));
-                changePlan = await Task.Run(() => BuildUnrealSyncChangePlan(validation.Context, forceFullSync));
+
+                // 图集模式：先补打该重打的图集，再建计划。
+                // 顺序不能反 —— 导入组要按"图集 png 到底在不在"决定列哪些文件。
+                // 纯图片模式这里直接返回空，不产生任何开销。
+                var atlasPreparation = await PrepareLustrationAtlasesAsync(validation.Context, cancellationToken);
+                changePlan = await Task.Run(() => BuildUnrealSyncChangePlan(validation.Context, forceFullSync, atlasPreparation));
                 planForRecovery = changePlan;
             }
             catch (Exception ex)
@@ -649,6 +655,14 @@ namespace GalExcleTools
                     : report.VariablesWritten + report.VariablesUnchanged;
                 var variablesComplete = report is not null && confirmedVariableCount == plannedVariableCount;
 
+                // 图集精灵也要对账：数组里每一格都是精灵路径，少建一只就是一个空引用，
+                // 而"导入计数"看不出来（导入的是图集，不是精灵）。
+                // 没打包时两边都是 0，这条判断自然成立。
+                var plannedAtlasSpriteCount = changePlan.PackedAtlases
+                    .Sum(item => item.Result.FramesByOrdinal.Count);
+                var atlasSpritesComplete =
+                    report is not null && report.SpritesConfirmed == plannedAtlasSpriteCount;
+
                 var reportSuccess =
                     report is { ProtocolVersion: 1, Completed: true, Success: true } &&
                     report.ImportedCount == changePlan.ImportGroups.Sum(group => group.Files.Count) &&
@@ -659,6 +673,7 @@ namespace GalExcleTools
                     (!changePlan.LustrationChanged || report.LustrationUpdated) &&
                     (!changePlan.PortraitsChanged || report.PortraitsUpdated) &&
                     variablesComplete &&
+                    atlasSpritesComplete &&
                     verificationPassed;
                 SetUnrealSyncStatus(
                     reportSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
@@ -873,6 +888,36 @@ namespace GalExcleTools
             AppendLog(
                 LogKind.Info,
                 $"立绘形态已切到「{SyncPanel.LustrationMode.ToDisplayName()}」。下一次同步会按新形态整体重来一次。");
+        }
+
+        /// <summary>
+        /// 图集模式：同步前把该重打的图集打到缓存里。
+        ///
+        /// <para>必须在"检测差异"**之前**调用 —— 导入组要按图集 png 到底在不在
+        /// 来决定列哪些文件。纯图片模式直接返回空，不产生任何开销。</para>
+        ///
+        /// <para>进度条用**不确定态**：一份图集打多久取决于图的尺寸和张数，
+        /// 中间没有可靠的百分比可报，硬塞一个数只会让人以为卡住了。</para>
+        /// </summary>
+        private async Task<LustrationAtlasPreparation> PrepareLustrationAtlasesAsync(
+            UnrealSyncContext context,
+            CancellationToken cancellationToken)
+        {
+            if (context.LustrationMode != LustrationSyncMode.Atlas)
+            {
+                return LustrationAtlasPreparation.Empty;
+            }
+
+            var characters = GetCharactersForAssetLibrary(context.AssetLibrary);
+            // Progress 的回调会回到 UI 线程 —— SetUnrealSyncProgress 动的是界面。
+            var progress = new Progress<AtlasPackProgress>(update =>
+                SetUnrealSyncProgress(true, "正在打包立绘图集：" + update.Message));
+            return await _unrealSyncService.PrepareLustrationAtlasesAsync(
+                context,
+                characters,
+                configuredPythonPath: null,
+                progress,
+                cancellationToken);
         }
 
         private void RefreshUnrealSyncStatus()

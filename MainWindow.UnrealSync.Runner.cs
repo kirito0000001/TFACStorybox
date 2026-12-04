@@ -11,6 +11,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using GalExcleTools.Services;
+using GalExcleTools.Services.Atlas;
 using GalExcleTools.ViewModels;
 using GalExcleTools.Views;
 using static GalExcleTools.Services.ColorUtility;
@@ -326,7 +327,10 @@ namespace GalExcleTools
             return _unrealSyncService.BuildStoryTableSyncEntries(context, _projectWorkspaceService.GetChapters(context.Project));
         }
 
-        private UnrealSyncChangePlan BuildUnrealSyncChangePlan(UnrealSyncContext context, bool forceFullSync = false)
+        private UnrealSyncChangePlan BuildUnrealSyncChangePlan(
+            UnrealSyncContext context,
+            bool forceFullSync = false,
+            LustrationAtlasPreparation? atlasPreparation = null)
         {
             // 读之前先把**工具箱侧**的分类目录补齐。
             //
@@ -401,7 +405,8 @@ namespace GalExcleTools
                 _projectTextDataService.ReadVoiceMap(context.Project),
                 allStoryTables,
                 assetIndexTableCacheFolder,
-                GetCachedPortraitPreviewPaths);
+                GetCachedPortraitPreviewPaths,
+                atlasPreparation);
         }
 
         private List<string> GetProjectStoryCsvPaths(ProjectInfo project)

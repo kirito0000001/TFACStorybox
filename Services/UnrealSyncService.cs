@@ -10,6 +10,7 @@ using System.Text.Json;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using GalExcleTools.Services.Atlas;
 using static GalExcleTools.Services.ColorUtility;
 using static GalExcleTools.Services.FileSystemUtility;
 using static GalExcleTools.Services.TextUtility;
@@ -23,6 +24,19 @@ internal sealed class UnrealSyncService
     public const string MusicPlayerBlueprintAssetPath = UnrealSyncPathPolicy.MusicPlayerAsset;
     public const string StoryBranchDataTableAssetPath = UnrealSyncPathPolicy.StoryBranchTableAsset;
     private const string InvalidUnrealObjectNameCharacters = "\\:*?\"<>|' ,/.&!~@#(){}[]=;^%$`";
+
+    /// <summary>
+    /// 删除组里"这个目录什么都不该留"用的空期望集合。
+    /// 单独建一个共享实例，是因为它只读、而且会在每个角色目录上被取一次。
+    /// </summary>
+    private static readonly HashSet<string> EmptyExpectedAssetNames = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// "这份计划没有成员哈希"时用的空表。
+    /// 单独一份只读实例，省得每个待丢弃的计划都 new 一个字典。
+    /// </summary>
+    private static readonly IReadOnlyDictionary<string, string> EmptyAtlasHashes =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
     // 这里原来有一份 ExpectedNarrativeFolders（BackGround / BGM / ExcelTexts / Lustration /
     // Scene_Effect / Voice），已删 —— 落点整组换到 UnrealSyncPathPolicy.ExpectedContentFolders，
@@ -58,12 +72,16 @@ internal sealed class UnrealSyncService
 
     public List<UnrealLustrationSyncEntry> BuildLustrationSyncEntries(
         UnrealSyncContext context,
-        IReadOnlyList<CharacterInfo> characters)
+        IReadOnlyList<CharacterInfo> characters,
+        LustrationAtlasIndex atlasIndex)
     {
         // ⚠️ 这里收的是**全量角色**（含别名）：别名必须有自己的行 ——
         // 游戏里 TalkChar = 别名代号 要查得到。行的 Key/Name/Color 用别名自己的；
         // 贴图引用由 GetLustrationLayerDestinationPath → EffectiveAssetCode 指到本体目录。
         // 文件清单那边相反（BuildImportGroups 用 ForAssetScan 剔别名），两件事别混。
+        //
+        // 图集模式下同一个入口会自动换成精灵：atlasIndex 是"源图 → 格子"的翻译层，
+        // 数组的位置和顺序一个都不动，所以别名行的下标照样对得上本体那套精灵。
         return characters
             .Select(character =>
             {
@@ -71,14 +89,14 @@ internal sealed class UnrealSyncService
                 var faceDestination = GetLustrationLayerDestinationPath(context, character, CharacterLayerKind.Face);
                 var adornDestination = GetLustrationLayerDestinationPath(context, character, CharacterLayerKind.Adorn);
                 var clothRefs = GetCharacterLayerImportPaths(character, CharacterLayerKind.Cloth)
-                    .Select(path => BuildAssetObjectPath(clothDestination, path))
+                    .Select(path => atlasIndex.BuildAssetObjectPath(path, clothDestination))
                     .ToList();
                 var faceRefs = GetCharacterLayerImportPaths(character, CharacterLayerKind.Face)
-                    .Select(path => BuildAssetObjectPath(faceDestination, path))
+                    .Select(path => atlasIndex.BuildAssetObjectPath(path, faceDestination))
                     .ToList();
                 var adornRefs = new List<string?> { null };
                 adornRefs.AddRange(GetCharacterLayerImportPaths(character, CharacterLayerKind.Adorn)
-                    .Select(path => (string?)BuildAssetObjectPath(adornDestination, path)));
+                    .Select(path => (string?)atlasIndex.BuildAssetObjectPath(path, adornDestination)));
                 var color = ParseColor(character.ColorHex, Windows.UI.Color.FromArgb(255, 217, 232, 255));
 
                 return new UnrealLustrationSyncEntry(
@@ -138,7 +156,8 @@ internal sealed class UnrealSyncService
         IReadOnlyCollection<string> musicPaths,
         IReadOnlyCollection<string> ambientPaths,
         IReadOnlyCollection<string> soundEffectPaths,
-        IReadOnlyCollection<string> voicePaths)
+        IReadOnlyCollection<string> voicePaths,
+        LustrationAtlasIndex atlasIndex)
     {
         var groups = new List<UnrealSyncImportGroup>();
         // 图集分类逐个建导入组 —— 背景图、道具图片、以及以后任何一个都走这里。
@@ -158,12 +177,158 @@ internal sealed class UnrealSyncService
         // 立绘信息行仍然用全量角色，见 BuildLustrationSyncEntries —— 两件事的口径不同。
         foreach (var character in StoryCharacterAvailabilityService.ForAssetScan(characters))
         {
-            AddImportGroup(groups, GetLustrationLayerDestinationPath(context, character, CharacterLayerKind.Cloth), GetCharacterLayerImportPaths(character, CharacterLayerKind.Cloth));
-            AddImportGroup(groups, GetLustrationLayerDestinationPath(context, character, CharacterLayerKind.Face), GetCharacterLayerImportPaths(character, CharacterLayerKind.Face));
-            AddImportGroup(groups, GetLustrationLayerDestinationPath(context, character, CharacterLayerKind.Adorn), GetCharacterLayerImportPaths(character, CharacterLayerKind.Adorn));
+            AddLustrationLayerImportGroup(groups, context, character, CharacterLayerKind.Cloth, atlasIndex);
+            AddLustrationLayerImportGroup(groups, context, character, CharacterLayerKind.Face, atlasIndex);
+            AddLustrationLayerImportGroup(groups, context, character, CharacterLayerKind.Adorn, atlasIndex);
         }
 
+        // 图集本身也要导 —— 它是一张真正的 png，精灵只是"引用它的取图区域"。
+        // 放在图层循环后面：同一个角色目录下，先有贴图（图集）再有引用它的精灵，
+        // 执行顺序上不会出现"精灵指向一个还不存在的贴图"。
+        AddLustrationAtlasImportGroups(groups, atlasIndex);
+
         return groups;
+    }
+
+    /// <summary>
+    /// 某一层图层的导入组。
+    ///
+    /// <para><b>图集模式下要把成员剔掉</b>：它们已经在那张图集里了，再单张导一份
+    /// 就是凭空多出一个没人用的贴图，而且下一轮删除组会把它当"多余的"删掉 ——
+    /// 于是每轮都在"导入再删除"，白干一次还污染状态。</para>
+    /// </summary>
+    private static void AddLustrationLayerImportGroup(
+        List<UnrealSyncImportGroup> groups,
+        UnrealSyncContext context,
+        CharacterInfo character,
+        CharacterLayerKind layerKind,
+        LustrationAtlasIndex atlasIndex)
+    {
+        var destination = GetLustrationLayerDestinationPath(context, character, layerKind);
+        IReadOnlyList<string> files = GetCharacterLayerImportPaths(character, layerKind);
+        if (!atlasIndex.IsEmpty)
+        {
+            files = files.Where(path => !atlasIndex.IsAtlasSource(path)).ToList();
+        }
+
+        AddImportGroup(groups, destination, files);
+    }
+
+    /// <summary>
+    /// 图集贴图的导入组：一个角色一个目录（<c>&lt;角色&gt;/Atlas</c>）。
+    ///
+    /// <para>只收**文件真的在**的：打包失败或缓存被清掉时，
+    /// 把不存在的路径塞进导入任务只会让 Unreal 那边报一个跟原因无关的错。</para>
+    /// </summary>
+    private static void AddLustrationAtlasImportGroups(
+        List<UnrealSyncImportGroup> groups,
+        LustrationAtlasIndex atlasIndex)
+    {
+        if (atlasIndex.IsEmpty)
+        {
+            return;
+        }
+
+        var byDestination = atlasIndex.Groups
+            .Where(group => File.Exists(group.AtlasImagePath))
+            .GroupBy(
+                group => LustrationAtlasPaths.GetAtlasFolder(group.CharacterCode),
+                StringComparer.OrdinalIgnoreCase);
+        foreach (var group in byDestination)
+        {
+            AddImportGroup(
+                groups,
+                group.Key,
+                group.Select(item => item.AtlasImagePath)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList());
+        }
+    }
+
+    /// <summary>
+    /// 当前该用哪份图集索引：纯图片模式给空索引，图集模式现场建。
+    ///
+    /// <para>现场建是**只读磁盘**的（读图层目录和分组结果），没有打包那么贵，
+    /// 所以"检测差异"这条只读线路也可以放心调它。</para>
+    /// </summary>
+    public LustrationAtlasIndex BuildLustrationAtlasIndex(
+        UnrealSyncContext context,
+        IReadOnlyList<CharacterInfo> characters)
+    {
+        return context.LustrationMode == LustrationSyncMode.Atlas
+            ? LustrationAtlasIndexBuilder.Build(characters)
+            : LustrationAtlasIndex.Empty;
+    }
+
+    /// <summary>
+    /// 每份图集"成员内容"的哈希：图集名 → 哈希。
+    ///
+    /// <para>成员排序后再包一层：同一批成员换个遍历顺序不该算变，
+    /// 但少一张、多一张、改一张都必须算变。</para>
+    /// </summary>
+    private static Dictionary<string, string> ComputeAtlasMemberHashes(LustrationAtlasIndex atlasIndex)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var group in atlasIndex.Groups)
+        {
+            var builder = new StringBuilder();
+            foreach (var path in group.SourcePaths.OrderBy(item => item, StringComparer.OrdinalIgnoreCase))
+            {
+                builder.Append(path).Append('|');
+                builder.Append(File.Exists(path) ? ComputeFileHash(path) : "missing");
+                builder.Append('\n');
+            }
+
+            result[group.AtlasName] = ComputeSha256Hex(builder.ToString());
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// 同步前把图集打到缓存里，返回"索引 + 这轮打了什么 + 成员哈希"。
+    ///
+    /// <para><b>为什么先打包再建计划</b>：导入组要列图集 png，只有打完才有文件；
+    /// 而"哪些要打"又要看上一轮的成员哈希。所以顺序固定是：
+    /// 建索引 → 比哈希 → 补打变了的 → 再建计划。</para>
+    ///
+    /// <para>纯图片模式直接返回空：这条分支上不该有任何 Pillow 开销。</para>
+    /// </summary>
+    public async Task<LustrationAtlasPreparation> PrepareLustrationAtlasesAsync(
+        UnrealSyncContext context,
+        IReadOnlyList<CharacterInfo> characters,
+        string? configuredPythonPath,
+        IProgress<AtlasPackProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        if (context.LustrationMode != LustrationSyncMode.Atlas)
+        {
+            return LustrationAtlasPreparation.Empty;
+        }
+
+        var atlasIndex = LustrationAtlasIndexBuilder.Build(characters);
+        if (atlasIndex.IsEmpty)
+        {
+            return LustrationAtlasPreparation.Empty;
+        }
+
+        var memberHashes = ComputeAtlasMemberHashes(atlasIndex);
+        var state = ReadState(context);
+
+        // 要重打的有两类：缓存产物不在了（手删、换机器），
+        // 或者成员内容跟上一轮同步记下来的哈希不一样。
+        var dirty = atlasIndex.Groups
+            .Where(group =>
+                LustrationAtlasPacker.NeedsRepack(group) ||
+                !state.AtlasHashes.TryGetValue(group.AtlasName, out var previousHash) ||
+                !string.Equals(previousHash, memberHashes[group.AtlasName], StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        IReadOnlyList<LustrationAtlasPackResult> packed = dirty.Count == 0
+            ? []
+            : await LustrationAtlasPacker.PackAsync(dirty, configuredPythonPath, progress, cancellationToken);
+
+        return new LustrationAtlasPreparation(atlasIndex, packed, memberHashes);
     }
 
     public List<UnrealSyncImportGroup> BuildPortraitPreviewImportGroups(
@@ -284,6 +449,9 @@ internal sealed class UnrealSyncService
                 ShouldUpdate = changePlan.LustrationChanged,
                 Rows = changePlan.LustrationChanged ? changePlan.LustrationRows : []
             },
+            // 图集精灵：只在**真打过图集**时才有内容（检测阶段没打包，这一段是空的）。
+            // 脚本读不到就整段跳过 —— 不用在脚本里到处判"这次是不是图集模式"。
+            LustrationAtlas = BuildLustrationAtlasManifestPayload(changePlan),
             PortraitsInfo = new
             {
                 DataAsset = UnrealSyncPathPolicy.PortraitsInfoAsset,
@@ -339,6 +507,66 @@ internal sealed class UnrealSyncService
         File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, _jsonOptions), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
 
+    /// <summary>
+    /// 清单里的 <c>LustrationAtlas</c> 段：脚本拿它建精灵。
+    ///
+    /// <para>只收**这一轮真打出来的**图集：矩形是打包产物的一部分，没打包就没有矩形，
+    /// 也就无从建精灵。检测阶段这个列表是空的，脚本看到空段直接跳过 ——
+    /// 这正是"检测不碰 Pillow"那条决定的自然结果。</para>
+    ///
+    /// <para>字段名用 PascalCase，和清单里其它段一致（<c>Imports</c> / <c>Deletes</c> 都是）。</para>
+    /// </summary>
+    private static object BuildLustrationAtlasManifestPayload(UnrealSyncChangePlan changePlan)
+    {
+        var groups = changePlan.PackedAtlases
+            .Select(item => new
+            {
+                item.Group.CharacterCode,
+                Kind = item.Group.Kind.ToString(),
+                item.Group.AtlasName,
+                item.Group.AtlasObjectPath,
+                SpriteFolder = item.Group.SpriteFolderPath,
+                Frames = item.Result.FramesByOrdinal
+                    .OrderBy(pair => pair.Key)
+                    .Select(pair => BuildLustrationAtlasFramePayload(item.Group, pair.Key, pair.Value))
+                    .ToList()
+            })
+            .ToList();
+
+        return new { Groups = groups };
+    }
+
+    /// <summary>
+    /// 一格精灵的载荷。
+    ///
+    /// <para><b>裁剪信息必须一起带</b>：图集默认会裁掉透明边，只给矩形的话每一帧都会
+    /// 被贴到画布左上角，整组立绘会跳位。这几个字段和 Paper2D 精灵表导入器用的是
+    /// 同一套语义（<c>spriteSourceSize</c> / <c>sourceSize</c>）。</para>
+    /// </summary>
+    private static object BuildLustrationAtlasFramePayload(
+        LustrationAtlasGroup group,
+        int ordinal,
+        AtlasSequenceFrame frame)
+    {
+        var rect = frame.Frame ?? new AtlasRect();
+        var spriteSourceSize = frame.SpriteSourceSize ?? rect;
+        var sourceSize = frame.SourceSize ?? new AtlasReportSize { W = rect.W, H = rect.H };
+
+        return new
+        {
+            Index = ordinal,
+            // 精灵名以索引为准：清单里的名字和图集格子必须同一个来源，
+            // 帧表里的 Name 只用来兜底（正常情况下两者一致）。
+            Name = group.SpriteNames.TryGetValue(ordinal, out var spriteName) ? spriteName : frame.Name,
+            SpriteObjectPath = group.GetSpriteObjectPath(ordinal) ?? string.Empty,
+            Rect = new { rect.X, rect.Y, rect.W, rect.H },
+            frame.Rotated,
+            frame.Trimmed,
+            SpriteSourceSize = new { spriteSourceSize.X, spriteSourceSize.Y, spriteSourceSize.W, spriteSourceSize.H },
+            SourceSize = new { sourceSize.W, sourceSize.H }
+        };
+    }
+
     public void WritePythonScript(string scriptPath, string manifestPath)
     {
         var normalizedManifestPath = manifestPath.Replace("\\", "/");
@@ -384,6 +612,9 @@ internal sealed class UnrealSyncService
             voice_maps_updated = False
             lustration_updated = False
             portraits_updated = False
+            # 图集模式下**建好并保存成功**的精灵数。C# 拿它和计划里的格数对账 ——
+            # 一只精灵失败就说明立绘数组里会有一格是空引用，不能算同步完成。
+            sprites_confirmed = 0
 
             def atomic_write_json(path, payload):
                 if not path:
@@ -476,6 +707,9 @@ internal sealed class UnrealSyncService
                     "VoiceMapsUpdated": voice_maps_updated,
                     "LustrationUpdated": lustration_updated,
                     "PortraitsUpdated": portraits_updated,
+                    # 图集模式下建好并保存的精灵数。C# 拿它和计划里的格数对账：
+                    # 少一只就说明数组里有一格会是空引用，不能判成功。
+                    "SpritesConfirmed": sprites_confirmed,
                     # 变量写入的确认数。C# 那边拿它和计划里的请求数对账 ——
                     # "写了几组"必须等于"计划几组"，否则这次同步不能算完整完成。
                     # （以前这两个数只写进日志，判成败时看不到。）
@@ -1404,6 +1638,116 @@ internal sealed class UnrealSyncService
                 set_first_editor_property(item, ["Adorn", "adorn"], load_asset_array(row.get("Adorn", [])))
                 return item
 
+            # ── 图集精灵 ─────────────────────────────────────────────
+            # 清单里的 LustrationAtlas 只在**真打过图集**时才有内容。
+            # 必须在 UpdateLustration 之前跑：立绘行里存的是精灵路径，
+            # 精灵还没建出来时 load_asset 拿到的是 None，写进数据资产就是空引用。
+            def set_sprite_property(target, candidates, value, label):
+                # 属性名别赌。Paper2D 这几个字段在版本之间叫法变过
+                # （trimmed_in_source_image / b_trimmed_in_source_image），
+                # 挨个试，全都不存在才记一条警告 —— 不拦路，但要说出来。
+                for candidate in candidates:
+                    try:
+                        target.set_editor_property(candidate, value)
+                        return True
+                    except Exception:
+                        continue
+                add_warning("GalExcleTools 精灵属性 {} 写不进去（{}，试过：{}）".format(
+                    label, target.get_path_name(), ", ".join(candidates)))
+                return False
+
+            def ensure_paper_sprite(sprite_name, folder):
+                # 已存在就复用：重复同步时精灵名不变，重建一只只会白丢原来的引用。
+                path = folder + "/" + sprite_name
+                if unreal.EditorAssetLibrary.does_asset_exist(path):
+                    return unreal.load_asset(path)
+                asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
+                return asset_tools.create_asset(
+                    sprite_name, folder, unreal.PaperSprite, unreal.PaperSpriteFactory())
+
+            def apply_lustration_atlas():
+                global sprites_confirmed
+                groups = (manifest.get("LustrationAtlas") or {}).get("Groups") or []
+                if not groups:
+                    return
+                write_progress("LustrationAtlas", "正在按图集生成精灵", 92)
+                for entry in groups:
+                    atlas_name = entry.get("AtlasName") or ""
+                    atlas_path = entry.get("AtlasObjectPath") or ""
+                    folder = entry.get("SpriteFolder") or ""
+                    frames = entry.get("Frames") or []
+                    texture = unreal.EditorAssetLibrary.load_asset(atlas_path) if atlas_path else None
+                    if not texture:
+                        add_error("GalExcleTools 图集贴图在引擎里找不到：{}".format(atlas_path or atlas_name))
+                        continue
+                    try:
+                        imported_size = texture.get_editor_property("imported_size")
+                        texture_width = int(imported_size.x)
+                        texture_height = int(imported_size.y)
+                    except Exception as exc:
+                        add_error("GalExcleTools 图集贴图尺寸读不出来：{} —— {}".format(atlas_path, exc))
+                        continue
+                    for frame in frames:
+                        sprite_name = frame.get("Name") or ""
+                        sprite_path = frame.get("SpriteObjectPath") or ""
+                        rect = frame.get("Rect") or {}
+                        if not sprite_name or not sprite_path:
+                            add_error("GalExcleTools 图集帧缺少精灵名或路径（{}）".format(atlas_name))
+                            continue
+                        try:
+                            sprite = ensure_paper_sprite(sprite_name, folder)
+                        except Exception as exc:
+                            add_error("GalExcleTools 精灵创建失败：{} —— {}".format(sprite_path, exc))
+                            continue
+                        if not sprite:
+                            add_error("GalExcleTools 精灵创建失败：{}".format(sprite_path))
+                            continue
+                        try:
+                            # 顺序有讲究：先把贴图指过去、再写区域。
+                            # 反过来的话那次 source_texture 赋值会因为区域还是 0
+                            # 而被当成"新精灵"，把区域重置成整张贴图。
+                            sprite.set_editor_property("source_texture", texture)
+                            sprite.set_editor_property("source_uv", unreal.Vector2D(
+                                float(rect.get("X", 0)), float(rect.get("Y", 0))))
+                            sprite.set_editor_property("source_dimension", unreal.Vector2D(
+                                float(rect.get("W", 0)), float(rect.get("H", 0))))
+                        except Exception as exc:
+                            add_error("GalExcleTools 精灵取图区域写不进去：{} —— {}".format(sprite_path, exc))
+                            continue
+                        # 下面这几项只在编辑器数据里，写一次就会触发重建（几何 / 包围盒 / 锚点），
+                        # 并在结束时把值烘进 BakedSource* —— 打包后 GetSlateAtlasData 读的就是那份。
+                        set_sprite_property(
+                            sprite, ["source_texture_dimension"],
+                            unreal.Vector2D(float(texture_width), float(texture_height)),
+                            "source_texture_dimension")
+                        # 裁剪信息必须一起写：图集默认会裁掉透明边，只给矩形的话每一格
+                        # 都会被贴到画布左上角，整组立绘的位置会跳。
+                        source_size = frame.get("SpriteSourceSize") or rect
+                        set_sprite_property(
+                            sprite, ["trimmed_in_source_image", "b_trimmed_in_source_image"],
+                            bool(frame.get("Trimmed")), "trimmed")
+                        set_sprite_property(
+                            sprite, ["origin_in_source_image_before_trimming", "origin_in_source_image"],
+                            unreal.Vector2D(
+                                float(source_size.get("X", 0)), float(source_size.get("Y", 0))),
+                            "trim origin")
+                        set_sprite_property(
+                            sprite, ["source_image_dimension_before_trimming", "source_image_dimension"],
+                            unreal.Vector2D(
+                                float(source_size.get("W", 0)), float(source_size.get("H", 0))),
+                            "trim source dimension")
+                        set_sprite_property(
+                            sprite, ["rotated_in_source_image", "b_rotated_in_source_image"],
+                            bool(frame.get("Rotated")), "rotated")
+                        # 精灵是**独立包**：不显式保存，离线 commandlet 退出后不落盘，
+                        # 数据资产里就会挂着一批磁盘上不存在的资产。
+                        if not save_asset_path_with_retry(sprite_path):
+                            continue
+                        sprites_confirmed += 1
+                unreal.log("GalExcleTools atlas sprites confirmed: {}".format(sprites_confirmed))
+
+            apply_lustration_atlas()
+
             lustration_info = manifest.get("LustrationInfo", {})
             write_progress("UpdateLustration", "正在更新立绘数据", 93)
             data_asset_path = lustration_info.get("DataAsset")
@@ -1930,10 +2274,25 @@ internal sealed class UnrealSyncService
         ProjectVoiceMapState voiceMapState,
         IReadOnlyList<UnrealStoryTableSyncEntry> allStoryTables,
         string assetIndexTableCacheFolder,
-        Func<CharacterInfo, IReadOnlyDictionary<string, string>> getPortraitPreviewPathsByLayerFileName)
+        Func<CharacterInfo, IReadOnlyDictionary<string, string>> getPortraitPreviewPathsByLayerFileName,
+        LustrationAtlasPreparation? atlasPreparation = null)
     {
         var syncState = ReadState(context);
         var requiresVerifiedTableSync = syncState.StateVersion < CurrentUnrealSyncStateVersion;
+
+        // 图集索引：一次计划只建一份，下面导入组 / 数据行 / 删除组三处共用。
+        // 纯图片模式下是 Empty，三处的分支都会自然退化成"全是贴图"。
+        //
+        // 真正同步时调用方会先把图集合约打好、把准备结果传进来（那边已经建过索引、
+        // 也拿到了每格的矩形）；检测差异时不传 —— 检测不该为了看差异去跑 Pillow。
+        var atlasIndex = atlasPreparation?.Index ?? BuildLustrationAtlasIndex(context, characters);
+
+        // ⚠️ 成员哈希**只有真同步时才算**（准备结果里带）。
+        // 检测差异这条路上不算：它要为每张成员图读一遍文件，而检测根本用不到这个值 ——
+        // 上一轮"要不要重打"的判断只在打包前做一次。
+        // 代价是"没有准备结果时写出来的 AtlasHashes 是空的"，但那种情况只会出现在
+        // 计划被丢弃的检测里；真同步永远带着准备结果。
+        var atlasHashes = atlasPreparation?.MemberHashes ?? EmptyAtlasHashes;
 
         // 背景图在这一版里还有两处**只有它才需要**的用处：素材索引表、写 UI_Story 的变量。
         // 用前缀把它挑出来 —— 以后加图集分类时，这两处一个字都不用动
@@ -1949,7 +2308,8 @@ internal sealed class UnrealSyncService
                 musicPaths,
                 ambientPaths,
                 soundEffectPaths,
-                voicePaths)
+                voicePaths,
+                atlasIndex)
             .Concat(context.AssetLibrary.IsPortraitPreviewEnabled
                 ? BuildPortraitPreviewImportGroups(context, characters, getPortraitPreviewPathsByLayerFileName)
                 : [])
@@ -1976,7 +2336,8 @@ internal sealed class UnrealSyncService
             voicePaths,
             allStoryTables,
             getPortraitPreviewPathsByLayerFileName,
-            syncState);
+            syncState,
+            atlasIndex);
 
         // 删除范围的规矩（2026-10-13 定下来的，两句话）：
         //
@@ -2071,7 +2432,7 @@ internal sealed class UnrealSyncService
         // 版本号同时从 v3 抬到 v4：结构体元素类型刚放宽到 UObject，
         // 老状态里记的贴图路径虽然还认得，但让这一轮重来一次更干净。
         var lustrationModeToken = context.LustrationMode.ToHashToken();
-        var lustrationRows = BuildLustrationSyncEntries(context, characters);
+        var lustrationRows = BuildLustrationSyncEntries(context, characters, atlasIndex);
         var lustrationHash = ComputeSha256Hex($"lustration-dataasset-v4-{lustrationModeToken}-preserve-vfx|" + JsonSerializer.Serialize(lustrationRows, _jsonOptions));
         var lustrationAssetPath = UnrealSyncPathPolicy.LustrationInfoAsset;
         var lustrationAssetFilePath = AssetObjectPathToFilePath(context, lustrationAssetPath);
@@ -2186,6 +2547,11 @@ internal sealed class UnrealSyncService
         // CDO 那条也只是赋一次值；真正的开销在"编译蓝图"，而那只发生在真的变了的时候。
         var variablePlan = UnrealSyncVariablePlanBuilder.Build(backgroundPaths, musicPaths, ambientPaths);
 
+        // 显式给类型：检测那条路没有准备结果，这里要落成"空列表"而不是 null ——
+        // 清单靠它决定要不要写图集段，null 会让每个调用方都加一层判空。
+        IReadOnlyList<LustrationAtlasPackResult> packedAtlasGroups =
+            atlasPreparation is null ? [] : atlasPreparation.Packed;
+
         return new UnrealSyncChangePlan(
             importGroups,
             deleteGroups,
@@ -2207,6 +2573,9 @@ internal sealed class UnrealSyncService
             portraitsHash,
             assetIndexTablesHash,
             sourceHashes,
+            atlasIndex,
+            packedAtlasGroups,
+            atlasHashes,
             forceFullSync,
             totalChanged,
             summary,
@@ -2796,6 +3165,13 @@ internal sealed class UnrealSyncService
         if (wholeRunSucceeded)
         {
             state.LustrationHash = changePlan.LustrationHash;
+            // 图集成员哈希跟着立绘那一段一起写：它们描述的是同一件事
+            // （"这一轮的立绘素材长什么样"），分开更新会出现
+            // "内容哈希是新的、图集哈希还是旧的"，下一轮就白白重打一次。
+            state.AtlasHashes = changePlan.AtlasHashes.ToDictionary(
+                pair => pair.Key,
+                pair => pair.Value,
+                StringComparer.OrdinalIgnoreCase);
             state.PortraitsHash = changePlan.PortraitsHash;
             state.AssetIndexTablesHash = changePlan.AssetIndexTablesHash;
             state.VoiceMapsHash = changePlan.VoiceMapsHash;
@@ -3049,7 +3425,8 @@ internal sealed class UnrealSyncService
         IReadOnlyCollection<string> voicePaths,
         IReadOnlyList<UnrealStoryTableSyncEntry> storyTables,
         Func<CharacterInfo, IReadOnlyDictionary<string, string>> getPortraitPreviewPathsByLayerFileName,
-        UnrealSyncState syncState)
+        UnrealSyncState syncState,
+        LustrationAtlasIndex atlasIndex)
     {
         var groups = new List<UnrealSyncDeleteGroup>();
         // 「上一次同步时工具箱写下去的那些」—— 给和工程共用的目录当白名单用。
@@ -3111,7 +3488,8 @@ internal sealed class UnrealSyncService
         // 2026-10-13 对的这一遍。
         var expectedLustrationRootAssets = new[] { "DA_LustrationInfor" };
         AddDeleteGroup(groups, context, $"{UnrealSyncPathPolicy.LustrationRoot}", expectedLustrationRootAssets);
-        AddLustrationLayerDeleteGroups(groups, context, characters);
+        AddLustrationLayerDeleteGroups(groups, context, characters, atlasIndex);
+        AddLustrationAtlasDeleteGroups(groups, context, atlasIndex);
         if (context.AssetLibrary.IsPortraitPreviewEnabled)
         {
             AddPortraitPreviewDeleteGroups(groups, context, characters, getPortraitPreviewPathsByLayerFileName);
@@ -3182,14 +3560,15 @@ internal sealed class UnrealSyncService
     private static void AddLustrationLayerDeleteGroups(
         List<UnrealSyncDeleteGroup> groups,
         UnrealSyncContext context,
-        IReadOnlyList<CharacterInfo> characters)
+        IReadOnlyList<CharacterInfo> characters,
+        LustrationAtlasIndex atlasIndex)
     {
         var expectedByDestination = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var character in characters)
         {
-            AddExpectedLustrationLayerAssets(expectedByDestination, context, character, CharacterLayerKind.Cloth);
-            AddExpectedLustrationLayerAssets(expectedByDestination, context, character, CharacterLayerKind.Face);
-            AddExpectedLustrationLayerAssets(expectedByDestination, context, character, CharacterLayerKind.Adorn);
+            AddExpectedLustrationLayerAssets(expectedByDestination, context, character, CharacterLayerKind.Cloth, atlasIndex);
+            AddExpectedLustrationLayerAssets(expectedByDestination, context, character, CharacterLayerKind.Face, atlasIndex);
+            AddExpectedLustrationLayerAssets(expectedByDestination, context, character, CharacterLayerKind.Adorn, atlasIndex);
         }
 
         var lustrationFolderPath = AssetFolderPathToFilePath(context, $"{UnrealSyncPathPolicy.LustrationRoot}");
@@ -3246,7 +3625,8 @@ internal sealed class UnrealSyncService
         Dictionary<string, HashSet<string>> expectedByDestination,
         UnrealSyncContext context,
         CharacterInfo character,
-        CharacterLayerKind layerKind)
+        CharacterLayerKind layerKind,
+        LustrationAtlasIndex atlasIndex)
     {
         var destination = GetLustrationLayerDestinationPath(context, character, layerKind);
         if (!expectedByDestination.TryGetValue(destination, out var expectedNames))
@@ -3255,9 +3635,86 @@ internal sealed class UnrealSyncService
             expectedByDestination[destination] = expectedNames;
         }
 
-        foreach (var assetName in GetCharacterLayerImportPaths(character, layerKind).Select(GetExpectedImportedAssetName))
+        // 图集模式下成员图不在这一层了（它们在图集里），所以期望集合里不能出现它们 ——
+        // 列进去的话，上一轮以单张贴图形式存在的那些会永远被当成"该在的还没在"，
+        // 而实际上它们早该被删掉。
+        foreach (var assetName in GetCharacterLayerImportPaths(character, layerKind)
+                     .Where(path => !atlasIndex.IsAtlasSource(path))
+                     .Select(GetExpectedImportedAssetName))
         {
             expectedNames.Add(assetName);
+        }
+    }
+
+    /// <summary>
+    /// 图集 / 精灵的删除组。
+    ///
+    /// <para><b>顺序有讲究</b>：先加 <c>Atlas/Frames</c>、再加 <c>Atlas</c>。
+    /// 删除组是按加入顺序执行的，反过来的话先删图集贴图、精灵还挂着它，
+    /// 中间会有一段时间精灵指向一张不存在的贴图（编译/预览都可能报错）。
+    /// 精灵先删，引用先断，再删贴图。</para>
+    ///
+    /// <para><b>为什么按磁盘扫、不按索引遍历</b>：索引只知道"现在该有什么"，
+    /// 不知道"以前留下过什么"。切回纯图片模式、删掉一个合集、角色被删除，
+    /// 这三种情况都只剩磁盘上的目录能看出来。</para>
+    /// </summary>
+    private static void AddLustrationAtlasDeleteGroups(
+        List<UnrealSyncDeleteGroup> groups,
+        UnrealSyncContext context,
+        LustrationAtlasIndex atlasIndex)
+    {
+        var lustrationFolderPath = AssetFolderPathToFilePath(context, UnrealSyncPathPolicy.LustrationRoot);
+        if (!Directory.Exists(lustrationFolderPath))
+        {
+            return;
+        }
+
+        // 代号 → 期望的图集名 / 精灵名。纯图片模式下这两张表都是空的，
+        // 于是下面扫到的每一份图集产物都会被清掉 —— 这正是切形态想要的。
+        var expectedAtlasNamesByCode = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        var expectedSpriteNamesByCode = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var group in atlasIndex.Groups)
+        {
+            if (!expectedAtlasNamesByCode.TryGetValue(group.CharacterCode, out var atlasNames))
+            {
+                atlasNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                expectedAtlasNamesByCode[group.CharacterCode] = atlasNames;
+            }
+
+            atlasNames.Add(group.AtlasName);
+
+            if (!expectedSpriteNamesByCode.TryGetValue(group.CharacterCode, out var spriteNames))
+            {
+                spriteNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                expectedSpriteNamesByCode[group.CharacterCode] = spriteNames;
+            }
+
+            foreach (var spriteName in group.SpriteNames.Values)
+            {
+                spriteNames.Add(spriteName);
+            }
+        }
+
+        foreach (var atlasFolderPath in Directory.EnumerateDirectories(lustrationFolderPath, "Atlas", SearchOption.AllDirectories))
+        {
+            var characterCode = Directory.GetParent(atlasFolderPath)?.Name;
+            if (string.IsNullOrWhiteSpace(characterCode))
+            {
+                continue;
+            }
+
+            // 先精灵、后图集：引用从叶子往上断。拿不到期望集合（这个角色已经不该有图集了）
+            // 就传空集合 —— 空集合的含义就是"这一层全清掉"，正好是切换形态时想要的。
+            AddDeleteGroup(
+                groups,
+                context,
+                LustrationAtlasPaths.GetSpriteFolder(characterCode),
+                expectedSpriteNamesByCode.GetValueOrDefault(characterCode, EmptyExpectedAssetNames));
+            AddDeleteGroup(
+                groups,
+                context,
+                LustrationAtlasPaths.GetAtlasFolder(characterCode),
+                expectedAtlasNamesByCode.GetValueOrDefault(characterCode, EmptyExpectedAssetNames));
         }
     }
 

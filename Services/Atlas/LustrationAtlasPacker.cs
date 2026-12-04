@@ -10,6 +10,25 @@ namespace GalExcleTools.Services.Atlas;
 internal sealed record LustrationAtlasPackResult(LustrationAtlasGroup Group, CharacterLayerAtlasResult Result);
 
 /// <summary>
+/// 同步前准备好的图集数据：索引、这一轮真打出来的产物、成员哈希。
+///
+/// <para>三样东西一起给，是因为它们是同一个决定的三面：索引回答"该有哪些资产"、
+/// 产物回答"png 和矩形在哪"、哈希回答"下一轮要不要重打"。分开算就会出现
+/// "计划按新索引、清单按旧产物"这种撕裂。</para>
+/// </summary>
+internal sealed record LustrationAtlasPreparation(
+    LustrationAtlasIndex Index,
+    IReadOnlyList<LustrationAtlasPackResult> Packed,
+    IReadOnlyDictionary<string, string> MemberHashes)
+{
+    /// <summary>纯图片模式 / 没有合集时的空准备结果。</summary>
+    public static LustrationAtlasPreparation Empty { get; } = new(
+        LustrationAtlasIndex.Empty,
+        [],
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+}
+
+/// <summary>
 /// 同步前的图集打包：把索引里那些**需要重打的**合集交给图集生成器。
 ///
 /// <para><b>为什么打包单独一步、不塞进计划里</b>：计划、差异、校验是"只读磁盘"的，
