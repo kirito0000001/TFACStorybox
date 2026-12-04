@@ -508,6 +508,11 @@ namespace GalExcleTools
             };
 
             var completed = false;
+            // 说话人卡按体型取景（2026-12-04）：锚点和系数都由"一个头"推出来，
+            // 所以不同头身比的角色都能看到脸。主视图仍用固定值。
+            var headFraming = compact
+                ? GetStorySpeakerHeadFraming(character)
+                : null;
             try
             {
                 foreach (var imagePath in imagePaths.Where(IsPreviewableImagePath))
@@ -522,10 +527,10 @@ namespace GalExcleTools
                             ? new Windows.Foundation.Point(0.5, 1.0)
                             : new Windows.Foundation.Point(
                                 0.5,
-                                compact ? StorySpeakerPreviewAnchorY : StorySlotPreviewAnchorY)
+                                headFraming?.AnchorY ?? StorySlotPreviewAnchorY)
                     };
 
-                    var scale = GetStoryCharacterPreviewScale(compact, showFull);
+                    var scale = GetStoryCharacterPreviewScale(compact, showFull, headFraming);
                     if (Math.Abs(scale - 1) > 0.01)
                     {
                         image.RenderTransform = new CompositeTransform
@@ -688,15 +693,35 @@ namespace GalExcleTools
         /// <para><b>方向容易记反：值越小 = 镜头越靠上 = 人物在框里越靠下。</b>
         /// 可见区间 = <c>[y - y/scale, y + (1-y)/scale]</c>。</para>
         ///
-        /// <para>⚠️ 这两个锚点**按格位分开成两个常量**，不要合并成一个三元表达式 ——
-        /// 说话人小卡和主视图 1~5 号位的倍率差一倍（9.0 vs 4.4），
-        /// 需要的锚点完全不是一回事；写在一起的话，调一个会连带改到另一个，
-        /// 而静态检查也没法分别定位是谁不对（2026-12-04 就这么被绕进去过）。</para>
+        /// <para>⚠️ 主视图的锚点是一个常量，说话人卡的**不再是常量** ——
+        /// 那一格按角色体型算（见 <see cref="GetStorySpeakerHeadFraming"/>），
+        /// 因为不同头身比的头在画布上根本不是一个高度。两件事别混：
+        /// 主视图是"头顶到腰"（和头身关系不大），说话人卡是"只看脸"（强依赖体型）。</para>
         /// </summary>
-        private static readonly double StorySpeakerPreviewAnchorY = 0.23;
-
-        /// <summary>主视图 1~5 号位的纵向锚点。见 <see cref="StorySpeakerPreviewAnchorY"/> 的说明。</summary>
         private static readonly double StorySlotPreviewAnchorY = 0.34;
+
+        /// <summary>
+        /// 说话人小卡的取景：**按角色体型算**，不再写死（2026-12-04）。
+        ///
+        /// <para>那一格是 9 倍放大，可见高度约 1/9 ≈ 0.111 —— 差不多正好一个头。
+        /// 而不同体型的头在画布上的位置差很多：</para>
+        /// <list type="bullet">
+        /// <item>青少年：头顶 0.233</item>
+        /// <item>小学生：头顶 0.356</item>
+        /// </list>
+        /// <para>写死 0.23 的锚点，小学生体型只剩脖子以下，脸在画面之外（用户报的问题）。</para>
+        ///
+        /// <para>算法在 <see cref="StorySpeakerService.GetHeadFraming"/>：
+        /// 头高 = (脚底 - 头顶) / 头身数，锚点放在头的中心。体型从角色记的
+        /// <c>PortraitCanvas.ReferencePreset</c> 读；没记录的角色退回默认体型（原行为不变）。</para>
+        /// </summary>
+        private StorySpeakerHeadFraming GetStorySpeakerHeadFraming(CharacterInfo? character)
+        {
+            var presetId = character is null
+                ? null
+                : _characterWorkspaceService.GetPortraitCanvasProfile(character)?.ReferencePreset;
+            return StorySpeakerService.GetHeadFraming(presetId, PortraitCanvasSpec.Height);
+        }
 
         /// <summary>
         /// 立绘的显示缩放。
@@ -707,13 +732,27 @@ namespace GalExcleTools
         ///
         /// <para>同一位上三层（服装/表情/装饰）共用同一个系数，所以调这里不会让脸和衣服错位。</para>
         /// </summary>
-        private double GetStoryCharacterPreviewScale(bool compact, bool showFull)
+        /// <param name="headFraming">
+        /// 说话人卡的体型取景（只有 compact 才非空）。见 <see cref="GetStorySpeakerHeadFraming"/>。
+        /// </param>
+        private double GetStoryCharacterPreviewScale(bool compact, bool showFull, StorySpeakerHeadFraming? headFraming = null)
         {
             if (compact)
             {
-                // 说话人那一格（190×124）单独放大到「只看得见头」——
-                // 用户 2026-12-04：右栏已经有说话人分区了，这一格的作用是"认脸"，不需要半身。
-                return showFull ? 1.75 : 9.0;
+                // 说话人那一格（190×124）只看得见头。
+                //
+                // 系数**按体型自适应**（2026-12-04）：目标是"一个头正好填满这一格"。
+                // 小学生（5.5 头身）和成年人（7 头身）的头高占比不同，
+                // 固定 9 倍会让小学生只剩半张脸 —— 所以由
+                // StorySpeakerService.GetHeadFraming 直接给出该体型该用的倍数。
+                //
+                // 没记体型的角色走默认体型（青少年），算出来约 8.9≈9，和以前基本一致。
+                if (showFull)
+                {
+                    return 1.75;
+                }
+
+                return headFraming?.Scale ?? 9.0;
             }
 
             return GetVisibleStoryCharacterSlotCount() switch

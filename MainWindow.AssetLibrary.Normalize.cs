@@ -257,6 +257,12 @@ public sealed partial class MainWindow
         _portraitNormalizeCharacter = character;
         _portraitNormalizeLayerKind = layerKind;
         _portraitNormalizePath = imagePath;
+
+        // 换体型下拉就立刻存进 character.json（2026-12-04）。
+        // 先摘再挂，保证只有一个处理器 —— 这个入口每次打开都会走一遍。
+        PortraitNormalizePage.PresetChanged -= PortraitNormalizePage_PresetChanged;
+        PortraitNormalizePage.PresetChanged += PortraitNormalizePage_PresetChanged;
+
         await PortraitNormalizePage.LoadAsync(
             imagePath,
             size.Value.Width,
@@ -317,6 +323,44 @@ public sealed partial class MainWindow
                 "错误详情已复制到剪贴板，并写入 Log。",
                 error,
                 $"保存立绘标签坐标失败：{Path.GetFileName(imagePath)}");
+        }
+    }
+
+    /// <summary>
+    /// 体型下拉被换了 → 立刻写进 character.json（2026-12-04）。
+    ///
+    /// <para><b>为什么必须现在就存</b>：<c>ReferencePreset</c> 原来只在**执行规整**时落盘，
+    /// 换了体型但没点「规整」= 选择丢失。而剧情编辑器的说话人卡要靠它算
+    /// 「头在画布哪个高度」—— 没有记录就只能退回默认体型（青少年），
+    /// 于是小学生体型的人在那一格里看不到脸。</para>
+    ///
+    /// <para>⚠️ 只写 <c>ReferencePreset</c>，<c>Scale/OffsetX/OffsetY</c> 原样保留 ——
+    /// 用户只是标注"这个角色是什么体型"，并没有重新排版。</para>
+    /// </summary>
+    private void PortraitNormalizePage_PresetChanged(object? sender, PortraitCanvasGuidePreset preset)
+    {
+        if (_currentCharacter is null || preset is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var existing = _characterWorkspaceService.GetPortraitCanvasProfile(_currentCharacter);
+            _characterWorkspaceService.SavePortraitCanvasProfile(_currentCharacter, new CharacterPortraitCanvasProfile
+            {
+                // 没跑过规整的角色：Scale/Offset 就是默认值，保持不动。
+                Scale = existing?.Scale ?? 1,
+                OffsetX = existing?.OffsetX ?? 0,
+                OffsetY = existing?.OffsetY ?? 0,
+                ReferencePreset = preset.Id
+            });
+            AppendLog(LogKind.User, $"角色体型：{_currentCharacter.Name} → {preset.DisplayName}");
+        }
+        catch (Exception error)
+        {
+            // 存不下不该打断规整操作 —— 那只是一个界面提示用的标注。
+            AppendLog(LogKind.Warning, $"保存角色体型失败：{_currentCharacter.Name}", error);
         }
     }
 

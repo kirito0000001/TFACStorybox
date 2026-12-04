@@ -206,7 +206,60 @@ internal static class StorySpeakerService
         return new StorySpeakerDisplay(displayName, badge, tip);
     }
 
-    /// <summary>本章剧情表里出现过的说话人原始写法（按行序，含重复，空行已剔除）。</summary>
+    /// <summary>
+    /// 说话人小卡的取景：**按角色体型算出「一个头」在画布上的位置**（2026-12-04）。
+    ///
+    /// <para><b>为什么不能写死一个锚点</b>：说话人卡是 9 倍放大，可见高度只有画布高度的
+    /// 1/9 ≈ 0.111 —— 差不多正好一个头。而不同体型的头在画布上是不同高度：</para>
+    /// <list type="bullet">
+    /// <item>青少年：头顶 1050 / 4500 = 0.233</item>
+    /// <item>小学生：头顶 1600 / 4500 = 0.356</item>
+    /// </list>
+    /// <para>写死 0.23 的锚点，小学生体型的人就只剩脖子以下 —— 脸全在画面上方之外。</para>
+    ///
+    /// <para><b>算法（方案 C）</b>：体型预设里已经记了头顶、脚底和头身数，
+    /// 头高 = (脚底 - 头顶) / 头身数，把锚点放在头的中心即可，不用手维护五组数字。</para>
+    /// </summary>
+    /// <param name="presetId">角色记的体型预设 id；为空或认不出时用默认体型。</param>
+    /// <param name="canvasHeight">画布高度（<see cref="PortraitCanvasSpec.Height"/>）。</param>
+    /// <returns>
+    /// <c>AnchorY</c> = RenderTransformOrigin.Y；<c>Scale</c> = 该把这个头的放大倍数。
+    /// </returns>
+    public static StorySpeakerHeadFraming GetHeadFraming(string? presetId, int canvasHeight)
+    {
+        var preset = PortraitCanvasGuidePresets.Find(presetId);
+        var bodyHeight = preset.FootBottom - preset.HeadTop;
+        // 头身数兜底成 6.5：真读坏了也不至于算出负数 / 无穷大。
+        var headCount = preset.HeadCount > 0 ? preset.HeadCount : 6.5;
+        var headHeight = bodyHeight / headCount;
+
+        if (canvasHeight <= 0 || headHeight <= 0)
+        {
+            // 折回旧值，别让脏数据把预览搞成空白。
+            return new StorySpeakerHeadFraming(0.29, 9.0);
+        }
+
+        var headTop = preset.HeadTop / (double)canvasHeight;
+        var headFraction = headHeight / canvasHeight;
+
+        // ① 系数：让"一个头 × Headroom"正好填满一屏。
+        //    可见高度 = 1/scale → scale = 1 / (头高占比 × 余量)。
+        const double Headroom = 1.15;
+        var scale = 1 / (headFraction * Headroom);
+
+        // ② 锚点：**把头顶对齐到画面顶端**，不是以头中心为准。
+        //    解 y - y/scale = headTop → y = headTop × scale / (scale - 1)。
+        //    （以头中心为锚点会让头顶永远差一点露不进来 —— 2026-12-04 试过。）
+        var anchorY = scale > 1.001
+            ? headTop * scale / (scale - 1)
+            : headTop;
+
+        return new StorySpeakerHeadFraming(anchorY, scale);
+    }
+
+    /// <summary>
+    /// 这一行 <c>TalkChar</c> 里出现过的说话人原始写法（按行序，含重复，空行已剔除）。
+    /// </summary>
     public static List<string> CollectUsedNames(IEnumerable<StoryRow> rows)
     {
         return rows
@@ -361,3 +414,12 @@ internal sealed record StorySpeakerDisplay(
     string Value,
     string Badge,
     string Tip);
+
+/// <summary>
+/// 说话人小卡的取景参数，由 <see cref="StorySpeakerService.GetHeadFraming"/> 算出。
+/// </summary>
+/// <param name="AnchorY">RenderTransformOrigin.Y —— 把这个值对准「头顶贴画面顶端」解出来的。</param>
+/// <param name="Scale">该角色的放大倍数：让一个头正好填满那一格。</param>
+internal sealed record StorySpeakerHeadFraming(
+    double AnchorY,
+    double Scale);

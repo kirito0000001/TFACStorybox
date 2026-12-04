@@ -58,28 +58,21 @@ if ($preview -match '<= 3 => showFull \? 2\.05 : 3\.15') {
 if ($preview -notmatch '_ => showFull \? 1\.7 : 3\.4') {
     $issues.Add('Five-slot scale must be enlarged consistently (3.4).')
 }
-# 说话人那一格：只看得见脸，锚点压在头中心。
-# 方向容易记反 —— **值越小，镜头越靠上，人物在框里越靠下**；
-# 0.14 会停在头顶上方只剩呆毛（2026-12-04 报过），0.29 正好对着头。
-if ($preview -notmatch 'return showFull \? 1\.75 : 9\.0;') {
-    $issues.Add('The speaker cell must be zoomed to a head-only framing (9.0).')
+# 说话人那一格的取景**不再是常量**（2026-12-04 起按角色体型算）。
+# 详细检查在 Test-StorySpeakerHeadFraming.ps1；这里只钉"别退回写死的值"。
+# 背景：写死锚点时小学生体型（头顶 0.356）只剩脖子以下，脸在画面之外。
+if ($preview -match 'StorySpeakerPreviewAnchorY') {
+    $issues.Add('The speaker anchor must come from the body type now, not a hardcoded constant.')
 }
-
-# ⚠️ 两个锚点必须各占一个常量，分别断言。
-# 它们倍率差一倍（9.0 vs 4.4），需要的锚点不是一回事；
-# 合成一条 `compact ? A : B` 的话，调主视图会误报"说话人锚点不对"，
-# 排查方向直接被带偏（2026-12-04 就这么绕过）。
-if ($preview -notmatch 'StorySpeakerPreviewAnchorY = 0\.23;') {
-    $issues.Add('Speaker cell anchor must be its own constant (0.23) so it can be tuned independently.')
+if ($preview -notmatch 'headFraming\?\.AnchorY') {
+    $issues.Add('The speaker cell must take its anchor from GetStorySpeakerHeadFraming.')
 }
+# 主视图仍然是固定常量（那几格是"头顶到腰"，和头身关系不大）。
 if ($preview -notmatch 'StorySlotPreviewAnchorY = 0\.34;') {
-    $issues.Add('Main-viewport slot anchor must be its own constant (0.34).')
+    $issues.Add('Main-viewport slot anchor must stay its own constant (0.34).')
 }
 if ($preview -match 'compact \? 0\.\d+ : 0\.\d+\)') {
-    $issues.Add('Do not inline the anchors as one ternary again: the two cells need independent values.')
-}
-if ($preview -notmatch 'compact \? StorySpeakerPreviewAnchorY : StorySlotPreviewAnchorY') {
-    $issues.Add('The render origin must read the two named anchors.')
+    $issues.Add('Do not inline the anchors as one ternary again: the two cases need independent handling.')
 }
 
 # --- 4. 位边距：原版的负边距（往上顶出去，让头顶不被切）---

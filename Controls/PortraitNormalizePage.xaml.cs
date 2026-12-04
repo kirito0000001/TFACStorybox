@@ -176,11 +176,28 @@ public sealed partial class PortraitNormalizePage : UserControl
         }
     }
 
+    /// <summary>
+    /// 体型预设被换了。
+    ///
+    /// <para>为什么需要这个事件（2026-12-04）：<c>ReferencePreset</c> 原来只在**执行规整**那一步
+    /// 才写进 character.json —— 在页面上换了下拉但没点「规整」，选择就丢了。
+    /// 而剧情编辑器的说话人卡要靠它决定「头在画布哪个高度」，
+    /// 没有记录就只能退回默认体型（结果就是小学生体型看不到脸）。</para>
+    ///
+    /// <para>挂在窗口侧：切换即保存，`Scale/Offset` 保持原样不动。</para>
+    /// </summary>
+    public event EventHandler<PortraitCanvasGuidePreset>? PresetChanged;
+
     private void SetSelectedPreset(PortraitCanvasGuidePreset preset)
     {
+        var changed = !string.Equals(_selectedPreset.Id, preset.Id, StringComparison.Ordinal);
         _selectedPreset = preset;
         PresetRow.Value = preset.DisplayName;
         ApplyCameraMode();
+        if (changed)
+        {
+            PresetChanged?.Invoke(this, preset);
+        }
     }
 
     private void ReferenceOpacitySlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)

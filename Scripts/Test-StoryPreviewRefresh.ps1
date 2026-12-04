@@ -65,15 +65,24 @@ else {
     if ($charBody -notmatch 'slot\.Child = null;') {
         $messages.Add('A cancelled character cell must drop its half-painted child, or the next refresh treats it as done.')
     }
-    # key 不能在 await 之前就写死。
-    # 例外：「无角色 / 没素材库」那条提前返回分支，它没有图要解，画完即可记，属正常。
-    $firstAwait = $charBody.IndexOf('await LoadStoryPreviewImageAsync')
-    $earlyReturnKey = [regex]::Match(
-        $charBody,
-        '(?s)grid\.Children\.Add\(label\);\s*(?://[^\r\n]*\r?\n\s*)*_storyCharacterPreviewKeys\[previewSlotIndex\] = previewKey;\s*return;')
-    $firstKeyWrite = if ($earlyReturnKey.Success) { -1 } else { $charBody.IndexOf('_storyCharacterPreviewKeys[previewSlotIndex] = previewKey;') }
-    if ($firstAwait -gt 0 -and $firstKeyWrite -gt 0 -and $firstKeyWrite -lt $firstAwait) {
-        $messages.Add('Character key must not be recorded before the images finish loading.')
+    # key 不能在「图片解码那一段」里写。
+    # 两个合法位置：
+    #   ① 无角色/没素材库的提前返回分支（在 foreach 之前，不需要解码）；
+    #   ② finally 里（整格画完之后）。
+    # 非法：夹在 foreach 和它后面那个 finally 之间 —— 那说明又变成"先记 key 再解码"了。
+    $foreachIndex = $charBody.IndexOf('foreach (var imagePath')
+    # 只找 foreach **之后**的 finally（方法里可能还有更早的 finally 块）。
+    $finallyIndex = if ($foreachIndex -ge 0) { $charBody.IndexOf('finally', $foreachIndex) } else { -1 }
+    if ($foreachIndex -gt 0 -and $finallyIndex -gt $foreachIndex) {
+        foreach ($m in [regex]::Matches($charBody, '_storyCharacterPreviewKeys\[previewSlotIndex\] = previewKey;')) {
+            if ($m.Index -gt $foreachIndex -and $m.Index -lt $finallyIndex) {
+                $messages.Add('Character key is recorded before the images finish loading (between foreach and finally).')
+                break
+            }
+        }
+    }
+    else {
+        $messages.Add('Could not locate the paint loop / finally block in SetStoryCharacterPreviewAsync.')
     }
 }
 
