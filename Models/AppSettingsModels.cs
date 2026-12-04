@@ -91,6 +91,17 @@ internal sealed class AppSettings
     public string? UnrealToolProjectFolderName { get; set; }
 
     /// <summary>
+    /// 立绘同步形态：<c>ImageOnly</c>（默认，一张图一张贴图）/ <c>Atlas</c>（合集打成图集、成员拆成精灵）。
+    ///
+    /// 【为什么存在这里、还存字符串】
+    /// 它是同步台的选择，跟引擎路径、工程路径同一层，所以放应用设置里，
+    /// 切一次以后都按它走。存字符串不存枚举数字：枚举以后加值、调顺序时，
+    /// 老配置里的 "Atlas" 还认得出，存数字就会指到别的形态上。
+    /// 认不出来的值一律按纯图片走（见 <see cref="LustrationSyncModeExtensions.Parse"/>）。
+    /// </summary>
+    public string? LustrationSyncMode { get; set; }
+
+    /// <summary>
     /// 语音规整用的 ffmpeg.exe。留空 = 用随包副本（<c>Tools\Audio\ffmpeg\ffmpeg.exe</c>）。
     ///
     /// 配过就**只认配的那个**、不偷偷回落到随包版本 —— 否则用户「明明改了路径却没生效」，

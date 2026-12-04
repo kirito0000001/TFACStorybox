@@ -116,6 +116,78 @@ public sealed partial class UnrealSyncPanel : UserControl
         }
     }
 
+    // ── 窗口 → 面板：立绘形态 ──────────────────────────────────────
+    //
+    // 形态是**策略**不是路径：它决定这一趟往工程里放贴图还是精灵。
+    // 所以它跟着"用户改设置"发事件，窗口负责写设置、刷检测。
+
+    /// <summary>
+    /// 界面是否正在被**代码**设置。RadioButton.Checked 分不清
+    /// "用户点的"和"代码设的"：不加这个标记，窗口铺设置时就会被当成用户切换，
+    /// 于是再写一次设置、再刷一轮检测，白跑一遍。
+    /// </summary>
+    private bool _isApplyingLustrationMode;
+
+    /// <summary>用户真的切换了立绘形态（代码设置时不发）。</summary>
+    public event EventHandler? LustrationModeChanged;
+
+    /// <summary>
+    /// 当前选的立绘形态。没铺过界面时读到的就是纯图片 ——
+    /// 和设置里认不出值时的回落口径一致。
+    /// </summary>
+    public LustrationSyncMode LustrationMode
+    {
+        get => LustrationModeAtlasRadio.IsChecked == true
+            ? LustrationSyncMode.Atlas
+            : LustrationSyncMode.ImageOnly;
+        set
+        {
+            _isApplyingLustrationMode = true;
+            try
+            {
+                // 两个都写：只设 true 不把另一个置 false 的话，
+                // 从"图集"切回"纯图片"时界面上会两个都不亮。
+                LustrationModeAtlasRadio.IsChecked = value == LustrationSyncMode.Atlas;
+                LustrationModeImageRadio.IsChecked = value != LustrationSyncMode.Atlas;
+            }
+            finally
+            {
+                _isApplyingLustrationMode = false;
+            }
+
+            UpdateLustrationModeHint();
+        }
+    }
+
+    private void LustrationModeRadio_Checked(object sender, RoutedEventArgs e)
+    {
+        UpdateLustrationModeHint();
+        if (_isApplyingLustrationMode)
+        {
+            return;
+        }
+
+        LustrationModeChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// 形态下面那句说明。
+    ///
+    /// 图集模式必须写清"只有合集打"：不然第一次用的人会以为单张素材也应该变，
+    /// 然后在工程里找不到变化，回来问"图集是不是没生效"。
+    /// </summary>
+    private void UpdateLustrationModeHint()
+    {
+        if (LustrationModeHintText is null)
+        {
+            return;
+        }
+
+        LustrationModeHintText.Text = LustrationMode == LustrationSyncMode.Atlas
+            ? "只有合集（同组两张以上）会打成图集，单张素材仍然是普通贴图。目标工程需要 Paper2D（引擎默认已启用）。"
+            : "每张素材各导入成一张贴图，引擎里不会出现图集资产。";
+    }
+
     // ── 窗口 → 面板：按钮与状态 ────────────────────────────────────
 
     public bool SyncButtonEnabled

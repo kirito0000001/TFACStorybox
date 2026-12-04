@@ -533,6 +533,9 @@ namespace GalExcleTools
             // 各自内部有 try/catch 收异常，不该变成"未观察的任务"。
             // ProjectSelectionChanged 那条是同步的：它只存设置再刷一遍状态。
             SyncPanel.ProjectSelectionChanged += (_, _) => OnUnrealSyncProjectSelectionChanged();
+            // 立绘形态：切了先写设置再刷检测。形态在哈希里，
+            // 所以刷新之后差异表会立刻显示"全量重来"—— 后果先摆给用户看。
+            SyncPanel.LustrationModeChanged += (_, _) => OnUnrealSyncLustrationModeChanged();
             SyncPanel.CheckRequested += async (_, _) => await RunUnrealSyncDetectionAsync();
             SyncPanel.FullSyncRequested += async (_, _) => await RunUnrealSyncWithFullResyncAsync();
             SyncPanel.SyncRequested += async (_, _) => await RunUnrealSyncFlowAsync();

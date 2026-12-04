@@ -4,13 +4,22 @@ using GalExcleTools.Services;
 
 namespace GalExcleTools;
 
+/// <summary>
+/// 一次同步要用到的全部目标信息。
+///
+/// <para><b><paramref name="LustrationMode"/> 为什么在上下文里</b>：立绘清单、导入组、
+/// 删除组、校验四处都要按形态分流，如果每处自己去读设置，迟早出现
+/// "清单按图集生成、删除按贴图算"这种半路换口径的错。形态随上下文走一遍，
+/// 一次同步内就只有一个值。</para>
+/// </summary>
 internal sealed record UnrealSyncContext(
     string EditorPath,
     string UnrealProjectPath,
     string TargetContentFolderPath,
     string TargetAssetRoot,
     ProjectInfo Project,
-    AssetLibraryInfo AssetLibrary);
+    AssetLibraryInfo AssetLibrary,
+    LustrationSyncMode LustrationMode);
 
 internal sealed record UnrealSyncProgressUpdate(string Message, double Percent)
 {

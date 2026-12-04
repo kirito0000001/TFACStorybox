@@ -182,7 +182,17 @@ namespace GalExcleTools
                 : CreateUnrealSyncSummary(project, assetLibrary);
 
             var context = canSync
-                ? new UnrealSyncContext(editorPath!, unrealProjectPath, contentFolderPath, targetAssetRoot!, project!, assetLibrary!)
+                // 形态从**设置**读、不从界面控件读：这条路径在界面还没铺好时也会跑到
+                // （进页面、换项目都会刷新检测），读控件会撞上空引用。
+                // 用户在面板上切换时已经先写进设置，两边一致。
+                ? new UnrealSyncContext(
+                    editorPath!,
+                    unrealProjectPath,
+                    contentFolderPath,
+                    targetAssetRoot!,
+                    project!,
+                    assetLibrary!,
+                    LustrationSyncModeExtensions.Parse(_appSettings.LustrationSyncMode))
                 : null;
             return new UnrealSyncValidation(severity, title, message, summary, canSync, context, planItems);
         }

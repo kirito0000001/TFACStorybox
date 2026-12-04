@@ -2065,8 +2065,14 @@ internal sealed class UnrealSyncService
                 !string.Equals(syncState.VoiceMapsHash, voiceMapsHash, StringComparison.OrdinalIgnoreCase) ||
                 !File.Exists(UnrealObjectPathToContentFilePath(context, MusicPlayerBlueprintAssetPath)));
 
+        // 形态进哈希：同一批源图在两种形态下对应**不同的资产路径**
+        // （纯图片是贴图、图集是精灵），不进哈希的话切了形态哈希还是老值，
+        // 就不会触发全量，上一形态的资产会当孤儿留在目标工程里。
+        // 版本号同时从 v3 抬到 v4：结构体元素类型刚放宽到 UObject，
+        // 老状态里记的贴图路径虽然还认得，但让这一轮重来一次更干净。
+        var lustrationModeToken = context.LustrationMode.ToHashToken();
         var lustrationRows = BuildLustrationSyncEntries(context, characters);
-        var lustrationHash = ComputeSha256Hex("lustration-dataasset-v3-preserve-vfx|" + JsonSerializer.Serialize(lustrationRows, _jsonOptions));
+        var lustrationHash = ComputeSha256Hex($"lustration-dataasset-v4-{lustrationModeToken}-preserve-vfx|" + JsonSerializer.Serialize(lustrationRows, _jsonOptions));
         var lustrationAssetPath = UnrealSyncPathPolicy.LustrationInfoAsset;
         var lustrationAssetFilePath = AssetObjectPathToFilePath(context, lustrationAssetPath);
         var lustrationChanged =

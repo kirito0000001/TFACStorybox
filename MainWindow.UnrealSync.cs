@@ -50,6 +50,9 @@ namespace GalExcleTools
                 return;
             }
 
+            // 形态先铺：面板的 setter 内部会压住 Checked 事件，
+            // 所以这里不会反过来触发一次"用户切换"。
+            SyncPanel.LustrationMode = LustrationSyncModeExtensions.Parse(_appSettings.LustrationSyncMode);
             SelectUnrealSyncProject(_appSettings.UnrealToolProjectFolderName);
             ApplySelectedUnrealProjectBindingToUi();
         }
@@ -825,6 +828,8 @@ namespace GalExcleTools
             _appSettings.UnrealToolProjectFolderName = selectedProject?.FolderName ?? SyncPanel.SelectedProjectTag;
             _appSettings.UnrealEnginePath = enginePath;
             _appSettings.UnrealProjectPath = unrealProjectPath;
+            // 形态是同步策略，跟引擎/工程一起记在应用设置里：切一次以后都按它走。
+            _appSettings.LustrationSyncMode = SyncPanel.LustrationMode.ToSettingValue();
             // 内容夹不再持久化：它由 .uproject 推导（UnrealSyncPathPolicy.ResolveContentFolderPath），
             // 存下来只会在换工程时变成一个过期的值、并让人以为它还能手选。
             _appSettings.UnrealContentFolderPath = null;
@@ -851,6 +856,23 @@ namespace GalExcleTools
                 _projectWorkspaceService.SaveProjectUnrealBinding(selectedProject, enginePath, unrealProjectPath, derivedContentFolder);
                 LoadUnrealSyncProjectOptions();
             }
+        }
+
+        /// <summary>
+        /// 用户在面板上切换了立绘形态。
+        ///
+        /// <para>只做两件事：把设置写下去、把状态与"同步前检测"刷一遍。
+        /// **不在这里问"要不要现在重新同步"** —— 形态进了哈希，刷新之后差异表
+        /// 自己就会变成"全量重来"，用户看着那行数字决定点不点。多弹一个框，
+        /// 反而让人以为工具已经替他做了决定。</para>
+        /// </summary>
+        private void OnUnrealSyncLustrationModeChanged()
+        {
+            SaveUnrealSyncSettingsFromUi();
+            RefreshUnrealSyncStatus();
+            AppendLog(
+                LogKind.Info,
+                $"立绘形态已切到「{SyncPanel.LustrationMode.ToDisplayName()}」。下一次同步会按新形态整体重来一次。");
         }
 
         private void RefreshUnrealSyncStatus()

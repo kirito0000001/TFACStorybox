@@ -34,6 +34,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <StackPanel Spacing="6">
@@ -72,8 +73,38 @@
                 </StackPanel>
             </Border>
 
-            <controls:UnrealSyncCheckPanel x:Name="SyncCheckPanel" Grid.Row="2" />
-            <Border Grid.Row="3" Style="{StaticResource PanelBorderStyle}">
+            <!--
+                立绘形态。
+                为什么排在「选项目」和「同步前检测」之间：它是一条**同步策略**，
+                决定了这一趟要往工程里放什么形状的资产。形态不定，检测出来的
+                差异就没有意义（两种形态的资产路径完全不同），所以要先定它、再看差异。
+            -->
+            <Border Grid.Row="2" Style="{StaticResource PanelBorderStyle}">
+                <StackPanel Padding="18" Spacing="10">
+                    <TextBlock Text="立绘形态" Style="{StaticResource SectionTitleStyle}" />
+                    <TextBlock
+                        Text="决定立绘在虚幻里以什么资产存在。换了形态之后下一次同步会整体重来一次 —— 两种形态的资产路径不同，不能混着用。"
+                        Style="{StaticResource SubtleTextStyle}"
+                        TextWrapping="Wrap" />
+                    <RadioButton
+                        x:Name="LustrationModeImageRadio"
+                        GroupName="LustrationSyncModeGroup"
+                        Content="纯图片 · 一张图一个贴图（原有形态）"
+                        Checked="LustrationModeRadio_Checked" />
+                    <RadioButton
+                        x:Name="LustrationModeAtlasRadio"
+                        GroupName="LustrationSyncModeGroup"
+                        Content="图集 · 合集打成一张图，成员是图集里的一格"
+                        Checked="LustrationModeRadio_Checked" />
+                    <TextBlock
+                        x:Name="LustrationModeHintText"
+                        Style="{StaticResource SubtleTextStyle}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <controls:UnrealSyncCheckPanel x:Name="SyncCheckPanel" Grid.Row="3" />
+            <Border Grid.Row="4" Style="{StaticResource PanelBorderStyle}">
                 <Grid Padding="18" RowSpacing="12">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
