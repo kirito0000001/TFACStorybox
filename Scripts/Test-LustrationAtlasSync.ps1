@@ -31,6 +31,7 @@ $runner = Read-Source "MainWindow.UnrealSync.Runner.cs"
 $index = Read-Source "Services/Atlas/LustrationAtlasIndex.cs"
 $packer = Read-Source "Services/Atlas/LustrationAtlasPacker.cs"
 $layerAtlas = Read-Source "Services/Atlas/CharacterLayerAtlasService.cs"
+$folderPack = Read-Source "Services/Atlas/AtlasFolderPackService.cs"
 
 # 形态默认必须是纯图片：那是原有行为，也是不会凭空往工程里多塞资产的那一边。
 # 认不出来的配置值同样回落到它。
@@ -84,6 +85,13 @@ if ($index -notmatch 'spriteNamesByOrdinal\[position \+ 1\] = spriteNames\[posit
 
 if ($index -match 'spriteNamesByOrdinal\[plan\.LayerIndices\[position\] \+ 1\]') {
     $issues.Add("Sprite ordinal must not be keyed by plan.LayerIndices; the frame table numbers by position.")
+}
+
+# 清单必须自己把帧序号写死（position + 1），不能等打包器补 ——
+# 零境那边（AtlasManifestWriter）也是显式写 Index。两边编号规则必须同一个来源，
+# 否则帧表和精灵名对不上，而且是静默错位。
+if ($folderPack -notmatch '\["index"\] = position \+ 1') {
+    $issues.Add("Atlas manifest must write the frame index explicitly (position + 1).")
 }
 
 # 别名不能自己再建一套图集：它们和本体共用同一批源图，会打出第二张同名图集。
