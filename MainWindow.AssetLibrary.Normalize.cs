@@ -337,15 +337,19 @@ public sealed partial class MainWindow
     /// <para>⚠️ 只写 <c>ReferencePreset</c>，<c>Scale/OffsetX/OffsetY</c> 原样保留 ——
     /// 用户只是标注"这个角色是什么体型"，并没有重新排版。</para>
     /// </summary>
-    private void PortraitNormalizePage_PresetChanged(object? sender, PortraitCanvasGuidePreset preset)
+    /// <param name="presetId">新体型的 id（<c>child</c> / <c>teen</c> …）。
+    /// 用 id 而不是 <see cref="PortraitCanvasGuidePreset"/>：那个类型是 internal，
+    /// 放进页面的 public 事件签名会报 CS7025。</param>
+    private void PortraitNormalizePage_PresetChanged(object? sender, string presetId)
     {
-        if (_currentCharacter is null || preset is null)
+        if (_currentCharacter is null || string.IsNullOrWhiteSpace(presetId))
         {
             return;
         }
 
         try
         {
+            var preset = PortraitCanvasGuidePresets.Find(presetId);
             var existing = _characterWorkspaceService.GetPortraitCanvasProfile(_currentCharacter);
             _characterWorkspaceService.SavePortraitCanvasProfile(_currentCharacter, new CharacterPortraitCanvasProfile
             {

@@ -32,11 +32,16 @@ $normalize = Read-Source 'MainWindow.AssetLibrary.Normalize.cs'
 $normalizePage = Read-Source 'Controls\PortraitNormalizePage.xaml.cs'
 
 # --- ① 体型能被记录 ---
-if ($normalizePage -notmatch 'public event EventHandler<PortraitCanvasGuidePreset>\? PresetChanged') {
-    $issues.Add('The normalize page must raise PresetChanged so the choice can be persisted.')
+# 事件参数必须是 string（id），不能是 internal 的 PortraitCanvasGuidePreset ——
+# 那样放进 public 事件签名会报 CS7025 可访问性不一致。
+if ($normalizePage -notmatch 'public event EventHandler<string>\? PresetChanged;') {
+    $issues.Add('PresetChanged must expose the preset id as string: the preset type is internal (CS7025).')
 }
-if ($normalizePage -notmatch '(?s)SetSelectedPreset\(PortraitCanvasGuidePreset preset\).*?PresetChanged\?\.Invoke') {
-    $issues.Add('SetSelectedPreset must be the single place that raises PresetChanged.')
+if ($normalizePage -match 'public event EventHandler<PortraitCanvasGuidePreset>') {
+    $issues.Add('Do not put the internal preset type in a public event signature.')
+}
+if ($normalizePage -notmatch '(?s)SetSelectedPreset\(PortraitCanvasGuidePreset preset\).*?PresetChanged\?\.Invoke\(this, preset\.Id\)') {
+    $issues.Add('SetSelectedPreset must be the single place that raises PresetChanged, passing preset.Id.')
 }
 if ($normalize -notmatch 'PortraitNormalizePage_PresetChanged') {
     $issues.Add('The window must persist the chosen body type when the preset changes.')
