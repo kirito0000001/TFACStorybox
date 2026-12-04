@@ -97,7 +97,7 @@ if ($syncRunner -match 'var characters = GetAssetScanCharacters\(context\.AssetL
 if ($syncService -notmatch 'GetLustrationLayerDestinationPath[\s\S]{0,900}?EffectiveAssetCode\(character\)') {
     $issues.Add('Unreal layer destinations must resolve alias codes to the bound character (EffectiveAssetCode).')
 }
-if ($syncService -notmatch 'private static string EffectiveAssetCode\(CharacterInfo character\)[\s\S]{0,400}?character\.LinkedToCode') {
+if ($syncService -notmatch '(?:private|internal) static string EffectiveAssetCode\(CharacterInfo character\)[\s\S]{0,400}?character\.LinkedToCode') {
     $issues.Add('EffectiveAssetCode must return LinkedToCode for aliases and Code otherwise.')
 }
 # 预览目录现在是平铺，但取目录也按本体代号：以后改成分角色目录时别名不会多一套。
