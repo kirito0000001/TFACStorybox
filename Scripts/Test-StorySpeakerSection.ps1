@@ -1,11 +1,12 @@
 $ErrorActionPreference = 'Stop'
 
-# 右栏「本句 → 说话人」分区（2026-12-04 新增）。
+# 右栏「本句 → 说话人」分区（2026-12-04）。
 #
-# 这一块和左下角那个说话人按钮**显示同一个事实，但来源不同**：
-#   · 左下角读 ViewModel 的编辑态（可能是刚输入、还没归一成中文名的值）；
-#   · 分区读这一行真正存进 TalkChar 的值 —— 它回答的是"这句到底是谁在说"。
-# 所以两者不能合并成一个属性，也不能让分区去读 SpeakerText。
+# 【口径】用户原话：「本局栏里面的说话人状态指的是当前角色，服装，表情，滤镜。」
+# 所以这块显示的是**这一位现在的整套状态（四行）**，不是一个名字。
+# 也只读 —— 改这些走预览区右键 / 快捷键，这里不重复开一套编辑入口。
+#
+# 数据源是这一行真正存进 CSV 的值，不是左下角那个编辑态（后者可能还是没归一的中文名）。
 
 $root = Split-Path -Parent $PSScriptRoot
 $issues = [System.Collections.Generic.List[string]]::new()
@@ -23,61 +24,82 @@ function Read-Source([string]$relativePath) {
 $xaml = Read-Source 'MainWindow.xaml'
 $code = Read-Source 'MainWindow.Story.TextEditing.cs'
 $vm = Read-Source 'ViewModels\StoryEditorViewModel.cs'
+$models = Read-Source 'Models\StoryModels.cs'
 $service = Read-Source 'Services\StorySpeakerService.cs'
 
-# --- 1. 分区在「本句」页里，且有自己的标题 ---
+# --- 1. 分区位置与标题 ---
 if ($xaml -notmatch 'Text="说话人"\s+Style="\{StaticResource StoryInspectorSectionTitleStyle\}"') {
     $issues.Add('The 本句 panel must have a 说话人 section with the shared section-title style.')
 }
-if ($xaml -notmatch 'x:Name="StorySpeakerInspectorRow"') {
-    $issues.Add('The speaker section needs its own row (StorySpeakerInspectorRow).')
-}
-# 分区必须在「函数」组之前（本句的顺序：素材 → 说话人 → 函数 → 选项）。
-$speakerIndex = $xaml.IndexOf('x:Name="StorySpeakerInspectorRow"')
+$speakerIndex = $xaml.IndexOf('CurrentSpeakerItems')
 $functionIndex = $xaml.IndexOf('Text="函数" Style="{StaticResource StoryInspectorSectionTitleStyle}"')
 if ($speakerIndex -lt 0 -or $functionIndex -lt 0 -or $speakerIndex -gt $functionIndex) {
     $issues.Add('The 说话人 section must sit before the 函数 section inside 本句.')
 }
-# 别忘了「函数」标题本身 —— 之前改 XAML 时被误删过一次。
 if ($functionIndex -lt 0) {
     $issues.Add('The 函数 section title must still exist.')
 }
 
-# --- 2. 三个绑定属性都在 ViewModel 上 ---
-foreach ($prop in @('CurrentSpeakerValueText', 'CurrentSpeakerCountText', 'CurrentSpeakerTip')) {
-    if ($xaml -notmatch "Binding $prop") {
-        $issues.Add("XAML must bind $prop.")
+# --- 2. 四行：角色 / 服装 / 表情 / 滤镜 ---
+if ($xaml -notmatch 'ItemsSource="\{Binding CurrentSpeakerItems\}"') {
+    $issues.Add('The speaker section must list the per-layer rows (CurrentSpeakerItems).')
+}
+foreach ($label in @('"角色"', '"服装"', '"表情"', '"滤镜"')) {
+    if ($code -notmatch $label) {
+        $issues.Add("Speaker inspector must emit a $label row.")
     }
-    if ($vm -notmatch "public string $prop") {
-        $issues.Add("StoryEditorViewModel must expose $prop.")
-    }
+}
+# 装饰不在这一组里（用户只要四样，且装饰在剧情里是 1 起，语义不同）。
+$buildItems = [regex]::Match(
+    $code,
+    '(?s)private List<StorySpeakerInspectorItem> BuildStorySpeakerInspectorItems.*?(?=\r?\n    /// )').Value
+if ($buildItems -match 'CharacterLayerKind\.Adorn') {
+    $issues.Add('The speaker section must not add an 装饰 row: only 角色/服装/表情/滤镜 were asked for.')
+}
+if ($models -notmatch 'record StorySpeakerInspectorItem') {
+    $issues.Add('StorySpeakerInspectorItem must stay the row type for this section.')
+}
+if ($vm -notmatch 'ObservableCollection<StorySpeakerInspectorItem> CurrentSpeakerItems') {
+    $issues.Add('StoryEditorViewModel must expose CurrentSpeakerItems.')
+}
+if ($vm -notmatch 'SetCurrentSpeakerItems') {
+    $issues.Add('StoryEditorViewModel must provide SetCurrentSpeakerItems.')
 }
 
-# --- 3. 分区读的是行里的真值，不是编辑态 ---
-if ($code -notmatch 'UpdateStorySpeakerInspector[\s\S]{0,900}?Get\("TalkChar"\)') {
-    $issues.Add('The speaker section must read TalkChar from the row, not the editing ViewModel value.')
+# --- 3. 只读（不重复开编辑入口）---
+if ($xaml -notmatch 'ItemsSource="\{Binding CurrentSpeakerItems\}"[\s\S]{0,800}?IsReadOnly="True"') {
+    $issues.Add('Speaker status rows must be read-only.')
 }
-if ($code -notmatch 'StorySpeakerService\.Describe\(') {
-    $issues.Add('The speaker section text must come from StorySpeakerService.Describe so旁白/别名/自定义 stay in one place.')
-}
-# 点击复用同一个弹窗，别另写一套交互。
-if ($code -notmatch 'StorySpeakerInspectorRow_Click[\s\S]{0,300}?StorySpeakerButton_Click') {
-    $issues.Add('Clicking the speaker row must reuse StorySpeakerButton_Click.')
-}
-# 换说话人之后分区要跟着刷（放在 UpdateStorySpeakerButton 的方法体里）。
-if ($code -notmatch '(?s)private void UpdateStorySpeakerButton\(\).*?UpdateStorySpeakerInspector\(\)') {
-    $issues.Add('UpdateStorySpeakerButton must refresh the inspector section too.')
+if ($code -match 'StorySpeakerInspectorRow_Click') {
+    $issues.Add('The old clickable speaker row is gone; do not reintroduce a second edit entry point.')
 }
 
-# --- 4. Service 那边的四种口径 ---
+# --- 3b. 说话人立绘卡不显示文字（信息已在右栏）---
+$previewSrc = Read-Source 'MainWindow.Story.Preview.cs'
+if ($previewSrc -notmatch '(?s)CreateStoryCharacterPreviewLabel[\s\S]{0,700}?if \(compact\)[\s\S]{0,120}?return null;') {
+    $issues.Add('The speaker portrait cell must render no label; its state already lives in the right panel.')
+}
+# 主视口（1~5 号位）必须保留标签 —— 那里没有别的文字说明。
+if ($previewSrc -notmatch '\$"\{displayName\}\\n\{positionLabel\}"') {
+    $issues.Add('Main-viewport portraits must keep their name/position label.')
+}
+if ($previewSrc -match 'BuildOutlinedLabelText|ThemeShadow') {
+    $issues.Add('Do not add text outlines/shadows: the speaker cell simply shows no text.')
+}
+
+# --- 4. 数据源是行里的真值 ---
+if ($code -notmatch 'Get\("TalkChar"\)') {
+    $issues.Add('The speaker section must read TalkChar from the row.')
+}
+if ($code -notmatch 'StoryCharacterSlotService\.GetLayerColumn\(0,') {
+    $issues.Add('Layer values must be read through GetLayerColumn(0, ...) so it stays aligned with TalkBody/TalkFace/TalkVfx.')
+}
+
+# --- 5. 文案口径仍在 Service 里 ---
 foreach ($badge in @('旁白', '自定义', '角色', '别名')) {
     if ($service -notmatch "`"$badge`"") {
         $issues.Add("StorySpeakerService.Describe must label the '$badge' case.")
     }
-}
-# 别名要说明共用谁的素材，绑定失效要说原因。
-if ($service -notmatch '别名：素材共用') {
-    $issues.Add('Alias speakers must state which character they borrow assets from.')
 }
 
 if ($issues.Count -gt 0) {

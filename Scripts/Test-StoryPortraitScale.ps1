@@ -58,12 +58,16 @@ if ($preview -match '<= 3 => showFull \? 2\.05 : 3\.15') {
 if ($preview -notmatch '_ => showFull \? 1\.7 : 3\.4') {
     $issues.Add('Five-slot scale must be enlarged consistently (3.4).')
 }
-# 说话人那一格单独放大到只看得见头。
-if ($preview -notmatch 'return showFull \? 1\.75 : 9\.0;') {
-    $issues.Add('The speaker cell must be zoomed to a head-only framing (9.0).')
+# 说话人那一格：只看得见脸。
+# 锚点方向容易记反 —— **值越小，镜头越靠上，人物在框里越靠下**。
+#   0.14 → 只剩呆毛（头顶贴底边）
+#   0.32 → 头顶被切，只剩半张脸
+#   0.25 → 头顶留一点，到下巴，整脸完整且略偏下
+if ($preview -notmatch 'return showFull \? 1\.75 : 7\.2;') {
+    $issues.Add('The speaker cell must be zoomed to a head-only framing (7.2).')
 }
-if ($preview -notmatch 'Point\(0\.5, compact \? 0\.14 : 0\.42\)') {
-    $issues.Add('Speaker anchor must sit on the head (0.14) while slots keep 0.42.')
+if ($preview -notmatch 'Point\(0\.5, compact \? 0\.25 : 0\.42\)') {
+    $issues.Add('Speaker anchor 0.25 shows the whole face and sits slightly low in the cell.')
 }
 
 # --- 4. 位边距：原版的负边距（往上顶出去，让头顶不被切）---

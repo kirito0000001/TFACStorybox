@@ -104,6 +104,19 @@ namespace GalExcleTools
                 : $"素材库：{_currentStoryAssetLibrary.Name}";
 
             LoadStoryDocument(chapter);
+            // 语音映射（stable row id → 音频路径）必须在这里读一次。
+            //
+            // ⚠️ 2026-12-04 用户报「语音卡显示无语音，其实有」：
+            // 原来这个字典**只在文本语音页**加载（见 MainWindow.Workbench.TextTool.cs 两处 ReadVoiceMap），
+            // 剧情编辑器从来不读 —— 于是 _projectVoiceMapState.Voices 一直是空的，
+            // 检查器的「语音」一行永远判成「无」，而且点这一行跳到语音页又确实有文件。
+            //
+            // 读的是 {项目}/...json，很便宜（一次反序列化），换章读一次即可。
+            if (_currentProject is not null)
+            {
+                _projectVoiceMapState = _projectTextDataService.ReadVoiceMap(_currentProject);
+            }
+
             // 换了章节 → 前缀状态表整张作废（行数多半不同，但同章重新载入时行数可能一样，
             // 所以这里显式清一次，不靠"长度对不上"那条兜底）。
             InvalidateStoryPersistentStateCache();

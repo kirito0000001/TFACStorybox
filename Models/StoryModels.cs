@@ -160,6 +160,21 @@ internal sealed record StoryFunctionRow(
     bool IsRegistered);
 
 /// <summary>
+/// 「本句 → 说话人」分区里的一行（2026-12-04）。
+///
+/// <para>分区要显示的不是"一个名字"，而是**这一位现在的整套状态**：
+/// 角色 / 服装 / 表情 / 滤镜 —— 和 1~5 号位一样是五列（外加只在提示里出现的装饰）。
+/// 用户原话：「说话人状态指的是当前角色，服装，表情，滤镜」。</para>
+/// </summary>
+/// <param name="Label">左侧标签：角色 / 服装 / 表情 / 滤镜。</param>
+/// <param name="State">右侧值：名字或「编号 · 名称」，空配置时写明确的状态词。</param>
+/// <param name="Tip">悬停提示（文件名 / 为什么不可用）。</param>
+internal sealed record StorySpeakerInspectorItem(
+    string Label,
+    string State,
+    string Tip);
+
+/// <summary>
 /// 「本句」面板里「选项」那一组的一行 = 这一句触发的某个 Choice 下的一个分支。
 ///
 /// <see cref="ChoiceValue"/> 记着它属于哪个 Choice 函数值（点这一行 = 去编辑那一组）；

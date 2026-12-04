@@ -155,6 +155,7 @@ namespace GalExcleTools
             _storyEditorViewModel.CurrentBgmStatusTip = snapshot.BgmStatusTip;
             _storyEditorViewModel.CurrentAssetWarningText = snapshot.AssetWarningText;
             _storyEditorViewModel.CurrentVoiceStatusText = BuildCurrentStoryVoiceStatusText();
+            _storyEditorViewModel.CurrentVoiceStatusTip = BuildCurrentStoryVoiceStatusTip();
             _storyEditorViewModel.CurrentFunctionText = snapshot.FunctionText;
             _storyEditorViewModel.HasCurrentFunction = snapshot.HasFunction;
             _storyEditorViewModel.HasMultipleCurrentFunctions = snapshot.HasMultipleFunctions;
@@ -186,7 +187,37 @@ namespace GalExcleTools
                 return "无";
             }
 
-            return File.Exists(voicePath) ? "已映射" : "已映射（文件缺失）";
+            // 2026-12-04：文案改成「有 / 缺文件」。原来写「已映射」——
+            // 那是**实现层**的说法（映射表里有这条），坐在编辑器前的人看不出"到底有没有语音"。
+            // 现在直接说结果，文件名放 tooltip（太长，塞进这一行会被截）。
+            return File.Exists(voicePath) ? "有" : "有（文件缺失）";
+        }
+
+        /// <summary>
+        /// 「语音」行的悬停提示：有语音时给文件名，没有就说明去哪配。
+        ///
+        /// <para>状态文字只能说「有 / 无」，但排错时最先要看的是"到底是哪个文件"，
+        /// 所以这里把文件名（或缺失原因）带上。</para>
+        /// </summary>
+        private string BuildCurrentStoryVoiceStatusTip()
+        {
+            if (_currentProject is null || _currentStoryChapter is null || _storyRows.Count == 0)
+            {
+                return "打开语音设置并定位到这一句";
+            }
+
+            var rowKey = ProjectTextDataService.BuildStableTextRowId(
+                _currentStoryChapter.Code,
+                _storyRows[_currentStoryRowIndex].StableId);
+            if (!_projectVoiceMapState.Voices.TryGetValue(rowKey, out var voicePath) ||
+                string.IsNullOrWhiteSpace(voicePath))
+            {
+                return "这一句还没有语音。点这一行打开语音设置并定位到它。";
+            }
+
+            return File.Exists(voicePath)
+                ? $"{System.IO.Path.GetFileName(voicePath)}\n点这一行打开语音设置并定位到它。"
+                : $"已映射但文件不存在：{voicePath}";
         }
 
         private void RefreshCurrentStoryFunctionStateAfterEdit()

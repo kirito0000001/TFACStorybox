@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.Linq;
 using GalExcleTools.Controls;
 using GalExcleTools.Services;
+using GalExcleTools.Views;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using static GalExcleTools.Services.TextUtility;
 
 namespace GalExcleTools;
 
@@ -155,15 +157,14 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 刷新右栏「本句 → 说话人」分区（2026-12-04 新增）。
+    /// 刷新右栏「本句 → 说话人」分区（2026-12-04）。
     ///
-    /// <para>和左下角的 <see cref="StorySpeakerButton"/> 显示同一个事实，但**来源不同**：
-    /// 那个读的是 ViewModel 的编辑态（可能是刚输入还没归一的中文名），
-    /// 这个读的是**这一行真正存进 TalkChar 的值** —— 分区的意思是"这句到底是谁在说"，
-    /// 所以要以后者为准。</para>
+    /// <para>显示的是这一位的**整套状态**，不只是名字 —— 用户原话：
+    /// 「说话人状态指的是当前角色，服装，表情，滤镜」。所以四行：
+    /// 角色 / 服装 / 表情 / 滤镜，和 1~5 号位那五列（含装饰）是同一套数据。</para>
     ///
-    /// <para>文案（旁白 / 自定义 / 角色 / 别名 / 绑定失效）全部由
-    /// <see cref="StorySpeakerService.Describe"/> 产出，这里只负责贴。</para>
+    /// <para>数据源是**这一行真正存进 CSV 的值**，不是 ViewModel 的编辑态 ——
+    /// 分区要回答"这句到底是怎么配的"，而编辑态可能还是没归一的中文名。</para>
     /// </summary>
     private void UpdateStorySpeakerInspector()
     {
@@ -172,9 +173,9 @@ public sealed partial class MainWindow
             return;
         }
 
-        var storedValue = _currentStoryDocumentPath is not null && _storyRows.Count > 0
-            ? _storyRows[_currentStoryRowIndex].Get("TalkChar")
-            : _storyEditorViewModel.SpeakerText;
+        var hasRow = _currentStoryDocumentPath is not null && _storyRows.Count > 0;
+        var row = hasRow ? _storyRows[_currentStoryRowIndex] : null;
+        var storedValue = row?.Get("TalkChar") ?? _storyEditorViewModel.SpeakerText ?? string.Empty;
 
         Func<string, CharacterInfo?>? resolveCharacter = null;
         if (_currentStoryAssetLibrary is not null)
@@ -187,20 +188,78 @@ public sealed partial class MainWindow
             resolveCharacter,
             DescribeStoryCharacterBrokenLink);
 
-        _storyEditorViewModel.CurrentSpeakerValueText = display.Value;
         _storyEditorViewModel.CurrentSpeakerCountText = display.Badge;
-        _storyEditorViewModel.CurrentSpeakerTip = display.Tip;
+        _storyEditorViewModel.SetCurrentSpeakerItems(
+            BuildStorySpeakerInspectorItems(row, storedValue, resolveCharacter, display));
     }
 
     /// <summary>
-    /// 点右栏「说话人」那一行 = 和点左下角的整行按钮同一件事（打开选择弹窗）。
+    /// 「角色 / 服装 / 表情 / 滤镜」四行。
     ///
-    /// <para>复用 <see cref="StorySpeakerButton_Click"/>，不另写一套 —— 那样"点候选直接生效"
-    /// "手写名字才要应用"这些口径会立刻分叉成两份。</para>
+    /// <para>值写成「编号 · 名称」那种直观形式（和本句检查器里素材行的口径一致）；
+    /// 没配的写「—」，角色为空时整组都写旁白/无角色，免得看起来像"配置丢了"。</para>
     /// </summary>
-    private void StorySpeakerInspectorRow_Click(object sender, RoutedEventArgs e)
+    private List<StorySpeakerInspectorItem> BuildStorySpeakerInspectorItems(
+        StoryRow? row,
+        string storedValue,
+        Func<string, CharacterInfo?>? resolveCharacter,
+        StorySpeakerDisplay display)
     {
-        StorySpeakerButton_Click(sender, e);
+        var items = new List<StorySpeakerInspectorItem>
+        {
+            new("角色", display.Value, display.Tip)
+        };
+
+        var character = resolveCharacter?.Invoke(storedValue);
+
+        // 角色为空 = 旁白：后面四列本来就不该有值，直接说清楚，不给"—"让人猜。
+        if (character is null)
+        {
+            var reason = string.IsNullOrWhiteSpace(storedValue)
+                ? "旁白没有说话人，所以没有立绘图层。"
+                : "这个说话人在素材库里找不到，读不到图层。";
+            items.Add(new("服装", "—", reason));
+            items.Add(new("表情", "—", reason));
+            items.Add(new("滤镜", "—", reason));
+            return items;
+        }
+
+        // 1~5 号位和这一位共用同一套列名规则（GetLayerColumn(0, prefix) → TalkBody / TalkFace / ...）。
+        items.Add(BuildLayerItem(row, character, CharacterLayerKind.Cloth, "服装"));
+        items.Add(BuildLayerItem(row, character, CharacterLayerKind.Face, "表情"));
+        items.Add(BuildLayerItem(row, character, CharacterLayerKind.Vfx, "滤镜"));
+        return items;
+    }
+
+    /// <summary>
+    /// 单个图层行：读这一列的下标 → 翻成「编号 · 名称」。
+    ///
+    /// <para>装饰（Adorn）不在这里：用户明确要的是"角色、服装、表情、滤镜"四样。
+    /// 而且装饰在剧情里是 1 起（0 = 无装饰），和别的层下标语义不同，
+    /// 混进这个小分区只会让人误读。</para>
+    /// </summary>
+    private StorySpeakerInspectorItem BuildLayerItem(
+        StoryRow? row,
+        CharacterInfo character,
+        CharacterLayerKind layerKind,
+        string label)
+    {
+        var spec = GetStoryCharacterLayerSpec(layerKind);
+        var column = StoryCharacterSlotService.GetLayerColumn(0, spec.FieldPrefix);
+        var index = row is null ? 0 : ParseInt(row.Get(column));
+
+        // 滤镜没有"名字"，只有备注（VFX03_上半身黑遮罩 这类）；其余三层用文件名去备注。
+        var paths = CharacterLayerAssetService.GetLayerPaths(character, layerKind);
+        if (index < 0 || index >= paths.Count)
+        {
+            var tip = paths.Count == 0
+                ? $"{character.Name} 还没有{label}素材。"
+                : $"{label}索引 {index} 超出范围（共 {paths.Count} 张）。";
+            return new StorySpeakerInspectorItem(label, "—", tip);
+        }
+
+        var name = StoryCharacterLayerChoiceFactory.GetDisplayName(spec, paths, index);
+        return new StorySpeakerInspectorItem(label, name, paths[index]);
     }
 
     /// <summary>

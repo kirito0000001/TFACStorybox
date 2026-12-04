@@ -153,8 +153,17 @@ namespace GalExcleTools
                 return;
             }
 
-            _storyBackgroundPreviewKey = path;
+            // ⚠️ **刷新被取消时，绝不能让 key 先落地**（2026-12-04 用户报的"切快了素材不换"）。
+            //
+            // 原来这两行是反的：先把 key 写成新路径，再 await 解码。
+            // 而快速切句时 `RefreshStoryPreviewAsync` 会取消上一次的 token，
+            // 解码在 `ThrowIfCancellationRequested` 处退出 —— **图没换，key 却已经记成新路径**。
+            // 下次再回到这一句：key 相同、Source 又不为 null（还是上一张旧图），
+            // 于是直接 return，背景永远停在错的那张，只有切到"背景不同的另一句"才恢复。
+            //
+            // 正确顺序：**先画成功，再记 key**。取消了就什么都不记，下次自然会重画。
             await LoadStoryPreviewImageAsync(StoryBackgroundImage, path, StoryBackgroundPreviewDecodeWidth, cancellationToken);
+            _storyBackgroundPreviewKey = path;
         }
 
         /// <summary>
@@ -440,7 +449,17 @@ namespace GalExcleTools
                 return;
             }
 
-            _storyCharacterPreviewKeys[previewSlotIndex] = previewKey;
+            // ⚠️ **别在这里就写 key**（2026-12-04 修"切快了素材不换"）。
+            //
+            // 原来这行在 await 之前：先把 key 记成新的，再去解码。
+            // 快速切句时 token 被取消，解码抛 OperationCanceledException 退出 ——
+            // 图还是旧的，key 却已经是新的。下次回到这一句：key 相同 + Child 非 null，
+            // 直接 return，立绘永远停在错的那套，只有切到"立绘不同的另一句"才恢复。
+            // 表现就是"慢慢点正常、点快了就不换"。
+            //
+            // 正确做法：**整个这一格画完之后**再记 key。
+            // 中途被取消时用 try/finally 把半成品清掉（否则会留下一个只有标签的空格子，
+            // 而 Child 非 null 又会让下一次误判成"已经画过"）。
             var grid = new Grid();
             slot.Child = grid;
 
@@ -454,7 +473,20 @@ namespace GalExcleTools
 
             if (_currentStoryAssetLibrary is null || string.IsNullOrWhiteSpace(characterName) || character is null)
             {
-                grid.Children.Add(label);
+                // label 在说话人那一格是 null（那格不显示文字），主视口才会有。
+                if (label is not null)
+                {
+                    grid.Children.Add(label);
+                }
+                else if (brokenLink is not null)
+                {
+                    // 说话人那一格虽然没有文字标签，但"绑定失效"必须还能看出来 ——
+                    // 否则右栏说绑定断了、预览却和"没配角色"一模一样。
+                    grid.Children.Add(CreateBrokenLinkBadge());
+                }
+
+                // 这种情况没有图要解，画完就是画完，可以立刻记 key。
+                _storyCharacterPreviewKeys[previewSlotIndex] = previewKey;
                 return;
             }
 
@@ -468,46 +500,64 @@ namespace GalExcleTools
                 _characterLayerAssetService.IsCompatibleWithCloth(character, bodyPath, adornPath, ComputeFileHash) ? adornPath : null
             };
 
-            foreach (var imagePath in imagePaths.Where(IsPreviewableImagePath))
+            var completed = false;
+            try
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var image = new Image
+                foreach (var imagePath in imagePaths.Where(IsPreviewableImagePath))
                 {
-                    Stretch = Stretch.Uniform,
-                    VerticalAlignment = showFull ? VerticalAlignment.Bottom : VerticalAlignment.Stretch,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    RenderTransformOrigin = showFull
-                        ? new Windows.Foundation.Point(0.5, 1.0)
-                        // 纵向锚点决定"放大后看的是哪一段"（值越大越靠下）。
-                        //   · 说话人那一格放大 9 倍，只留脸 —— 锚点要压在头的位置（0.14 左右）；
-                        //   · 1~5 号位放大 4.4 倍，取"头顶到腰"，0.42。
-                        : new Windows.Foundation.Point(0.5, compact ? 0.14 : 0.42)
-                };
-
-                var scale = GetStoryCharacterPreviewScale(compact, showFull);
-                if (Math.Abs(scale - 1) > 0.01)
-                {
-                    image.RenderTransform = new CompositeTransform
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var image = new Image
                     {
-                        ScaleX = scale,
-                        ScaleY = scale
+                        Stretch = Stretch.Uniform,
+                        VerticalAlignment = showFull ? VerticalAlignment.Bottom : VerticalAlignment.Stretch,
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        RenderTransformOrigin = showFull
+                            ? new Windows.Foundation.Point(0.5, 1.0)
+                            // 纵向锚点决定"放大后看的是哪一段"（**值越小 = 镜头越靠上 = 人在框里越靠下**）。
+                            //   · 说话人那一格放大 9 倍，只留脸 —— 锚点压在头的位置（0.14）；
+                            //   · 1~5 号位放大 4.4 倍，取"头顶到腰"。
+                            : new Windows.Foundation.Point(0.5, compact ? 0.14 : 0.34)
                     };
+
+                    var scale = GetStoryCharacterPreviewScale(compact, showFull);
+                    if (Math.Abs(scale - 1) > 0.01)
+                    {
+                        image.RenderTransform = new CompositeTransform
+                        {
+                            ScaleX = scale,
+                            ScaleY = scale
+                        };
+                    }
+
+                    grid.Children.Add(image);
+                    await LoadStoryPreviewImageAsync(image, imagePath!, StoryCharacterPreviewDecodeWidth, cancellationToken);
                 }
 
-                grid.Children.Add(image);
-                await LoadStoryPreviewImageAsync(image, imagePath!, StoryCharacterPreviewDecodeWidth, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                if (label is not null)
+                {
+                    grid.Children.Add(label);
+                }
+
+                completed = true;
+            }
+            finally
+            {
+                // 只有**整格画完**才记 key；被取消则把半成品撤掉，
+                // 让下一次刷新看到 Child == null 时重新画。
+                if (completed)
+                {
+                    _storyCharacterPreviewKeys[previewSlotIndex] = previewKey;
+                }
+                else
+                {
+                    _storyCharacterPreviewKeys.Remove(previewSlotIndex);
+                    slot.Child = null;
+                }
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
-            grid.Children.Add(label);
         }
 
-        /// <summary>
-        /// 立绘位上那块文字标签（显示名 / 位置 / 滤镜名）。
-        ///
-        /// <para><paramref name="brokenLink"/> = 这是个别名、但绑定的主角色不见了。
-        /// 这时标签描一圈警示色 —— 只看"图没出来"分不清是没填角色还是绑定断了。</para>
-        /// </summary>
         /// <summary>
         /// 这个角色的别名绑定还成立吗。
         ///
@@ -529,13 +579,30 @@ namespace GalExcleTools
                     : _characterWorkspaceService.FindCharacterByCode(_currentStoryAssetLibrary, code));
         }
 
-        private static Border CreateStoryCharacterPreviewLabel(
+        /// <summary>
+        /// 立绘位上那块文字标签（显示名 / 位置 / 滤镜名）。
+        ///
+        /// <para><b>说话人那一格（<paramref name="compact"/>）返回 <c>null</c>：不显示任何文字</b>
+        /// （用户 2026-12-04：「整个黑框包括文本都去掉，因为信息已经在右栏了」）。
+        /// 右栏「本句 → 说话人」分区已经把角色 / 服装 / 表情 / 滤镜四行都列出来了，
+        /// 这一格再叠一块黑底只会挡住脸，而且和右边重复。</para>
+        ///
+        /// <para>**主视口（1~5 号位）保持原样**：那里是并排的立绘，没有别的文字说明，
+        /// 标签（含「无角色」占位）必须留着，否则空位没有任何提示。</para>
+        /// </summary>
+        private static Border? CreateStoryCharacterPreviewLabel(
             string displayName,
             string positionLabel,
             bool compact,
             string? filterName,
             bool brokenLink = false)
         {
+            // 说话人那一格：信息已经在右栏分区里，这里什么都不放。
+            if (compact)
+            {
+                return null;
+            }
+
             var text = string.IsNullOrWhiteSpace(filterName)
                 ? $"{displayName}\n{positionLabel}"
                 : $"{displayName}\n{positionLabel}\n{filterName}";
@@ -566,8 +633,35 @@ namespace GalExcleTools
             };
         }
 
-        private int GetVisibleStoryCharacterSlotCount()
+        /// <summary>
+        /// 说话人那一格专用的「绑定失效」小标。
+        ///
+        /// <para>那一格平时**不显示任何文字**（信息都在右栏），但绑定断了是例外：
+        /// 主角色被删之后这格就是空的，如果和"没配角色"长得一模一样，
+        /// 用户只会觉得"图没了"，不知道是绑定坏了。所以留一个极小的角标。</para>
+        /// </summary>
+        private static Border CreateBrokenLinkBadge()
         {
+            return new Border
+            {
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, 2, 2, 0),
+                Padding = new Thickness(6, 2, 6, 2),
+                CornerRadius = new CornerRadius(4),
+                Background = new SolidColorBrush(Windows.UI.Color.FromArgb(220, 60, 40, 10)),
+                BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 230, 160, 60)),
+                BorderThickness = new Thickness(1),
+                Child = new TextBlock
+                {
+                    Text = "绑定失效",
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(Microsoft.UI.Colors.White)
+                }
+            };
+        }
+
+        private int GetVisibleStoryCharacterSlotCount()        {
             var count = 3;
             if (ShowCharacterSlot4CheckBox?.IsChecked == true)
             {

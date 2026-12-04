@@ -26,10 +26,10 @@ internal sealed class StoryEditorViewModel : ObservableObject
     private string _csvPathText = string.Empty;
     private string _speakerText = string.Empty;
     // 「本句 → 说话人」分区（2026-12-04）。
-    // 和 _speakerText 分开：那个是编辑态，这个是展示态（带旁白/别名/自定义名字的说法）。
-    private string _currentSpeakerValueText = "（旁白）";
+    // 和 _speakerText 分开：那个是编辑态，这个分区展示的是"这一位现在怎么配的"。
     private string _currentSpeakerCountText = string.Empty;
-    private string _currentSpeakerTip = string.Empty;
+    // 「语音」行的悬停提示（文件名 / 为什么缺）。
+    private string _currentVoiceStatusTip = "打开语音设置并定位到这一句";
     private string _storyText = string.Empty;
     private string _currentBackgroundText = "当前背景图：无";
     private string _currentBgmText = "当前BGM：无";
@@ -422,30 +422,41 @@ internal sealed class StoryEditorViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 「本句 → 说话人」分区的值（2026-12-04 新增）。
+    /// 「本句 → 说话人」分区的四行：角色 / 服装 / 表情 / 滤镜（2026-12-04）。
     ///
-    /// <para>为什么单独放一份而不是直接用 <see cref="SpeakerText"/>：
-    /// 那个是左下角输入框绑的**编辑态**（切句时会先被写成中文名，保存时才归一成代号），
-    /// 而分区要显示的是"这一句到底写的是谁"，还要能显示旁白 / 自定义名字 / 别名备注。</para>
+    /// <para>和 <see cref="CurrentFunctionItems"/> 同一套喂法 —— 内容由窗口算好，
+    /// 这里只负责装。分区的意思是"这一位现在怎么配的"，不是"一个名字"。</para>
     /// </summary>
-    public string CurrentSpeakerValueText
-    {
-        get => _currentSpeakerValueText;
-        set => SetProperty(ref _currentSpeakerValueText, value);
-    }
+    public ObservableCollection<StorySpeakerInspectorItem> CurrentSpeakerItems { get; } = [];
 
-    /// <summary>「本句 → 说话人」分区标题右侧的小字（比如「旁白」/「别名」/空）。</summary>
+    /// <summary>「本句 → 说话人」分区标题右侧的小字（旁白 / 自定义 / 角色 / 别名）。</summary>
     public string CurrentSpeakerCountText
     {
         get => _currentSpeakerCountText;
         set => SetProperty(ref _currentSpeakerCountText, value);
     }
 
-    /// <summary>鼠标停在「当前说话人」那一行时的提示（代号 / 别名指向 / 为什么没素材）。</summary>
-    public string CurrentSpeakerTip
+    /// <summary>
+    /// 「语音」那一行的悬停提示（2026-12-04）。
+    ///
+    /// <para>状态文字只说「有 / 无」，文件名太长塞不进去 ——
+    /// 但"到底是哪个文件"是排错时最先要看的信息，所以放 tooltip。</para>
+    /// </summary>
+    public string CurrentVoiceStatusTip
     {
-        get => _currentSpeakerTip;
-        set => SetProperty(ref _currentSpeakerTip, value);
+        get => _currentVoiceStatusTip;
+        set => SetProperty(ref _currentVoiceStatusTip, value);
+    }
+
+    public void SetCurrentSpeakerItems(IReadOnlyList<StorySpeakerInspectorItem> values)
+    {
+        CurrentSpeakerItems.Clear();
+        foreach (var value in values)
+        {
+            CurrentSpeakerItems.Add(value);
+        }
+
+        OnPropertyChanged(nameof(CurrentSpeakerItems));
     }
 
     public string CurrentChoiceCountText

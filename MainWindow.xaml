@@ -566,7 +566,7 @@
                                                 Label="语音"
                                                 Value="{Binding CurrentVoiceStatusText, Mode=OneWay}"
                                                 Click="StoryVoiceRow_Click"
-                                                ToolTipService.ToolTip="打开语音设置并定位到这一句" />
+                                                ToolTipService.ToolTip="{Binding CurrentVoiceStatusTip, Mode=OneWay}" />
                                             <TextBlock
                                                 Margin="2,0,0,0"
                                                 FontSize="12"
@@ -590,12 +590,23 @@
                                                 <TextBlock Text="说话人" Style="{StaticResource StoryInspectorSectionTitleStyle}" />
                                                 <TextBlock Grid.Column="1" Text="{Binding CurrentSpeakerCountText, Mode=OneWay}" Style="{StaticResource StoryInspectorLabelStyle}" />
                                             </Grid>
-                                            <controls:SettingRowButton
-                                                x:Name="StorySpeakerInspectorRow"
-                                                Label="当前"
-                                                Value="{Binding CurrentSpeakerValueText, Mode=OneWay}"
-                                                Click="StorySpeakerInspectorRow_Click"
-                                                ToolTipService.ToolTip="{Binding CurrentSpeakerTip, Mode=OneWay}" />
+                                            <!--
+                                                四行 = 这一位现在的整套状态：角色 / 服装 / 表情 / 滤镜
+                                                （用户 2026-12-04：「说话人状态指的是当前角色，服装，表情，滤镜」）。
+                                                只读展示 —— 改这些要走预览区右键或快捷键，这里不重复开一套编辑入口。
+                                            -->
+                                            <ItemsControl ItemsSource="{Binding CurrentSpeakerItems}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <controls:SettingRowButton
+                                                            Margin="0,0,0,6"
+                                                            Label="{Binding Label}"
+                                                            Value="{Binding State}"
+                                                            IsReadOnly="True"
+                                                            ToolTipService.ToolTip="{Binding Tip}" />
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
                                         </StackPanel>
                                         <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,2" />
                                         <Grid>
