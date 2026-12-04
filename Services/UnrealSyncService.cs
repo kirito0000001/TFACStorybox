@@ -860,11 +860,21 @@ internal sealed class UnrealSyncService
                         referencers = []
 
                     if referencers:
-                        add_warning(
-                            "GalExcleTools 跳过删除 {}：它还被 {} 个对象引用着（{}）。".format(
-                                asset_path, len(referencers),
-                                "；".join(str(item) for item in referencers[:3])))
-                        return "skipped"
+                        # ⚠️ 引用方自己可能**本轮已经被删掉了**。
+                        # 图集贴图就是这种：它被 Atlas/Frames 里的精灵引用，而精灵按顺序
+                        # 先一步删完；但资产注册表里那条依赖要等 GC 才消失，于是图集贴图
+                        # 永远被当成"还被引用着"，怎么同步都删不掉（2026-12-04 实测）。
+                        # 所以这里只认**磁盘上还在**的引用方；都不在了就继续删。
+                        alive_referencers = [
+                            str(item) for item in referencers if asset_file_exists(item)]
+                        if alive_referencers:
+                            add_warning(
+                                "GalExcleTools 跳过删除 {}：它还被 {} 个对象引用着（{}）。".format(
+                                    asset_path, len(alive_referencers),
+                                    "；".join(alive_referencers[:3])))
+                            return "skipped"
+                        unreal.log(
+                            "GalExcleTools referencers already deleted, continue purge: {}".format(asset_path))
 
                     def try_editor_delete_for_locked_story_table():
                         # 最后再试 Unreal 自己的删除 API。它能处理还 loaded 的包（页签会被关掉），

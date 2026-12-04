@@ -144,6 +144,12 @@ if ($sync -notmatch "AddLustrationAtlasDeleteGroups\(groups, context, atlasIndex
     $issues.Add("Image-only mode must delete atlas sprites and textures (sprites first).")
 }
 
+# 图集贴图被精灵引用，而精灵本轮已先删：注册表里的依赖要等 GC 才消失，
+# 不做"引用方是否还在磁盘"这一层过滤，图集贴图就永远删不掉。
+if ($sync -notmatch "alive_referencers") {
+    $issues.Add("Purge must ignore referencers that were already deleted this run (atlas textures).")
+}
+
 # 旧资产被编辑器占用时应当**跳过**清理而不是判失败，否则关着页签的人永远同步不完。
 if ($sync -notmatch "被编辑器占用，本次跳过清理") {
     $issues.Add("Locked assets must degrade to a skipped cleanup, not fail the whole sync.")

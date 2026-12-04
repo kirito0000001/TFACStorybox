@@ -733,10 +733,25 @@ namespace GalExcleTools
                     {
                         AppendLog(LogKind.Error, error);
                     }
+                }
 
-                    foreach (var warning in report.Warnings)
+                // 警告**成功时也要记**。
+                // 「清理跳过」「旧资产被编辑器占用」「图集跳过」这类都在警告里，
+                // 原来只在失败时输出，于是同步显示"成功"、图上却留着一批没删掉的资产，
+                // 用户完全没线索（2026-12-04 图集删不掉就是这么被藏住的）。
+                // 只展开前 12 条，避免一次几百条把面板刷爆；完整内容在 Unreal 输出日志里。
+                if (report is not null && report.Warnings.Count > 0)
+                {
+                    foreach (var warning in report.Warnings.Take(12))
                     {
                         AppendLog(LogKind.Warning, warning);
+                    }
+
+                    if (report.Warnings.Count > 12)
+                    {
+                        AppendLog(
+                            LogKind.Warning,
+                            $"……另有 {report.Warnings.Count - 12} 条警告未展开（完整内容见 Unreal 输出日志）。");
                     }
                 }
 
