@@ -325,7 +325,7 @@ internal sealed class UnrealSyncService
             .ToList();
 
         IReadOnlyList<LustrationAtlasPackResult> packed = dirty.Count == 0
-            ? []
+            ? Array.Empty<LustrationAtlasPackResult>()
             : await LustrationAtlasPacker.PackAsync(dirty, configuredPythonPath, progress, cancellationToken);
 
         return new LustrationAtlasPreparation(atlasIndex, packed, memberHashes);
@@ -2549,8 +2549,9 @@ internal sealed class UnrealSyncService
 
         // 显式给类型：检测那条路没有准备结果，这里要落成"空列表"而不是 null ——
         // 清单靠它决定要不要写图集段，null 会让每个调用方都加一层判空。
-        IReadOnlyList<LustrationAtlasPackResult> packedAtlasGroups =
-            atlasPreparation is null ? [] : atlasPreparation.Packed;
+        IReadOnlyList<LustrationAtlasPackResult> packedAtlasGroups = atlasPreparation is null
+            ? Array.Empty<LustrationAtlasPackResult>()
+            : atlasPreparation.Packed;
 
         return new UnrealSyncChangePlan(
             importGroups,

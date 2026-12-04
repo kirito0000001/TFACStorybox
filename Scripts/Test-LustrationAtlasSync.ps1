@@ -148,7 +148,7 @@ if ($syncModels -notmatch "public Dictionary<string, string> AtlasHashes" -or
 }
 
 # 同步前必须**先打包再建计划**：导入组要按图集 png 在不在决定列哪些文件。
-if ($window -notmatch "PrepareLustrationAtlasesAsync\(validation\.Context, cancellationToken\)" -or
+if ($window -notmatch "PrepareLustrationAtlasesAsync\(validation\.Context, atlasCancellationToken\)" -or
     $window -notmatch "BuildUnrealSyncChangePlan\(validation\.Context, forceFullSync, atlasPreparation\)") {
     $issues.Add("Sync flow must pack atlases before building the change plan.")
 }

@@ -401,7 +401,13 @@ namespace GalExcleTools
                 // 图集模式：先补打该重打的图集，再建计划。
                 // 顺序不能反 —— 导入组要按"图集 png 到底在不在"决定列哪些文件。
                 // 纯图片模式这里直接返回空，不产生任何开销。
-                var atlasPreparation = await PrepareLustrationAtlasesAsync(validation.Context, cancellationToken);
+                //
+                // 令牌在这里**单独取一次**：真正执行用的那个是下面第二个 try 里才声明的
+                // （它跟"提交前快照"共用），这一段跑在它前面。
+                // GetGlobalProgressCancellationToken() 在没有进度遮罩时返回 None，
+                // 所以这里取到令牌这件事本身不会因为时机而炸。
+                var atlasCancellationToken = GetGlobalProgressCancellationToken();
+                var atlasPreparation = await PrepareLustrationAtlasesAsync(validation.Context, atlasCancellationToken);
                 if (atlasPreparation.Packed.Count > 0)
                 {
                     var packedSpriteCount = atlasPreparation.Packed.Sum(item => item.Result.FramesByOrdinal.Count);
