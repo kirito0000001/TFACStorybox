@@ -75,15 +75,15 @@ if ($index -notmatch 'UnrealSyncPathPolicy\.LustrationRoot\}/\{characterCode\}/A
     $issues.Add("Atlas sprites must land in <LustrationRoot>/<code>/Atlas/Frames.")
 }
 
-# 精灵序号必须用「成员在图层里的全局下标 + 1」。
-# 用合集内位置 +1 的话，成员不连续时（0 和 2 同组）会得到 1/2，而数组里要的是 1/3 ——
-# 结果就是每格都错位，而且看不出来。
-if ($index -notmatch 'spriteNamesByOrdinal\[plan\.LayerIndices\[position\] \+ 1\]') {
-    $issues.Add("Sprite ordinal must come from plan.LayerIndices (global layer index + 1).")
+# 帧表序号 = 成员在这份图集里的第几张（打包器按清单顺序编号，**不是**图层全局下标）。
+# 键用全局下标的话，成员在图层里不连续时（0 和 2 同组）第 2 张就查不到名字，
+# 整份图集拆出来的精灵会全部错位 —— 而且没有任何报错。
+if ($index -notmatch 'spriteNamesByOrdinal\[position \+ 1\] = spriteNames\[position\]') {
+    $issues.Add("Sprite ordinal must follow the packer's per-atlas order, not the global layer index.")
 }
 
-if ($index -match 'ToDictionary\(pair => pair\.Key \+ 1') {
-    $issues.Add("Sprite ordinal must not be rebuilt from the per-group position.")
+if ($index -match 'spriteNamesByOrdinal\[plan\.LayerIndices\[position\] \+ 1\]') {
+    $issues.Add("Sprite ordinal must not be keyed by plan.LayerIndices; the frame table numbers by position.")
 }
 
 # 别名不能自己再建一套图集：它们和本体共用同一批源图，会打出第二张同名图集。

@@ -85,7 +85,13 @@ internal sealed class LustrationAtlasGroup
     /// <summary>图集 PNG 的本地路径。导入组直接拿它当源文件。</summary>
     public required string AtlasImagePath { get; init; }
 
-    /// <summary>序号（从 1 起）→ 精灵名。序号 = 成员在图层数组里的位置 + 1。</summary>
+    /// <summary>
+    /// 帧表序号（1 起）→ 精灵名。
+    ///
+    /// <para>序号 = 成员在这份图集里是第几张（打包器按清单顺序编号），
+    /// 和 <c>&lt;图集名&gt;_sequence.json</c> 里的 <c>index</c> 是同一个数。
+    /// **不是**图层全局下标 —— 那个数字在精灵名里，用来避免跨合集撞名。</para>
+    /// </summary>
     public required IReadOnlyDictionary<int, string> SpriteNames { get; init; }
 
     /// <summary>哪一层：服装 / 表情 / 装饰。</summary>
@@ -128,7 +134,8 @@ internal sealed record LustrationAtlasMember(LustrationAtlasGroup Group, int Ord
 ///
 /// <para><b>为什么按源文件全路径查</b>：立绘数组本来就是按图层文件的顺序排的，
 /// 索引只做"同一个文件"的翻译，不重排、不推断。这样数组下标天然不会错位 ——
-/// 精灵名里的全局下标（DN01/FC03）和数组成员位置是同一个数。</para>
+/// 精灵名里带图层全局下标（DN01/FC03）是为了跨合集不撞名，而"第几张"这件事只用于
+/// 和帧表对齐，两者不要混。</para>
 /// </summary>
 internal sealed class LustrationAtlasIndex
 {
@@ -295,16 +302,18 @@ internal static class LustrationAtlasIndexBuilder
                         continue;
                     }
 
-                    // 精灵名的序号是"成员在图层里的全局下标 + 1"，和清单里的下标同一个数。
-                    // 这里正是靠这一点，把图集格子放回数组的同一格。
-                    // ⚠️ 不能用 BuildSpriteNames 返回字典的键（那是合集内位置），
-                    // 合集成员在图层列表里可以不连续（比如 0 和 2 同组），
-                    // 组内位置 +1 会得到 1/2，而清单里要的是 1/3。
+                    // 精灵名里的数字是**图层全局下标**（DN01/FC03），这样两份合集
+                    // 拆出来的精灵不会同名；但帧表里的「序号」用的是**合集内顺序**
+                    // （打包器只看清单里第几张，不看图层下标），两者必须分开：
+                    //   · 键 = 帧表序号 = 成员在这份图集里的第几张（1 起）；
+                    //   · 值 = 精灵名（里面已经带了全局下标，保证跨合集不撞名）。
+                    // 拿全局下标当键的话，成员在图层里不连续时（0 和 2 同组）
+                    // 第 2 张就会查不到名字，整份图集的精灵全部错位。
                     var spriteNames = CharacterLayerAtlasService.BuildSpriteNames(character, plan);
                     var spriteNamesByOrdinal = new Dictionary<int, string>(plan.Paths.Count);
                     for (var position = 0; position < plan.Paths.Count; position++)
                     {
-                        spriteNamesByOrdinal[plan.LayerIndices[position] + 1] = spriteNames[position];
+                        spriteNamesByOrdinal[position + 1] = spriteNames[position];
                     }
 
                     var cacheDirectory = CharacterLayerAtlasService.ResolveOutputDirectory(
@@ -325,7 +334,7 @@ internal static class LustrationAtlasIndexBuilder
 
                     for (var position = 0; position < plan.Paths.Count; position++)
                     {
-                        var ordinal = plan.LayerIndices[position] + 1;
+                        var ordinal = position + 1;
                         var spriteName = spriteNames[position];
                         members.Add((plan.Paths[position], new LustrationAtlasMember(group, ordinal, spriteName)));
                     }

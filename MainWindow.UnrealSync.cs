@@ -923,11 +923,15 @@ namespace GalExcleTools
             // Progress 的回调会回到 UI 线程 —— SetUnrealSyncProgress 动的是界面。
             var progress = new Progress<AtlasPackProgress>(update =>
                 SetUnrealSyncProgress(true, "正在打包立绘图集：" + update.Message));
-            return await _unrealSyncService.PrepareLustrationAtlasesAsync(
-                context,
-                characters,
-                configuredPythonPath: null,
-                progress,
+            // 放到后台线程：建索引要扫图层目录、判重打要给每张成员图算哈希，
+            // 几百张图时在 UI 线程上跑会让整个窗口僵住几秒。
+            return await Task.Run(
+                () => _unrealSyncService.PrepareLustrationAtlasesAsync(
+                    context,
+                    characters,
+                    configuredPythonPath: null,
+                    progress,
+                    cancellationToken),
                 cancellationToken);
         }
 
