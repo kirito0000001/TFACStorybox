@@ -302,7 +302,12 @@ internal static class CharacterLayerAtlasService
     }
 
     /// <summary>打一份合集图集，并读回帧表（切格要用的矩形）。</summary>
-    private static async Task<CharacterLayerAtlasResult> PackOneAsync(
+    ///
+    /// <para><b>internal 而不是 private</b>：同步那边只补"变了的合集"，
+    /// 需要按份打，而不是走 <see cref="PackAllAsync"/> 把这一类的所有合集重打一遍。
+    /// 它吃调用方算好的落点，绕过了 <see cref="ResolveOutputDirectory"/> 的规则 ——
+    /// 所以只给同步缓存这条内部线路用，界面侧仍然一律走 PackAllAsync。</para>
+    internal static async Task<CharacterLayerAtlasResult> PackOneAsync(
         CharacterInfo character,
         CharacterLayerAtlasPlan plan,
         string outputDirectory,

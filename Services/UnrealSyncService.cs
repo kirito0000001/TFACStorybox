@@ -2564,17 +2564,19 @@ internal sealed class UnrealSyncService
     }
 
     /// <summary>
-    /// 落到 Unreal 时该用哪个代号当**目录名**。
-    ///
-    /// <para>别名（<see cref="CharacterInfo.IsLinked"/>）返回被绑定的本体代号，
-    /// 其余返回自己的代号 —— 别名共用本体的贴图，目录也只能有一个。</para>
+    /// 别名（<see cref="CharacterInfo.IsLinked"/>）返回被绑定的本体代号，其余返回自己的代号。
+    /// 别名共用本体的贴图，目录也只能有一个。
     ///
     /// <para><b>别和"数据行的代号"混为一谈</b>：立绘信息表里别名<b>有自己的行</b>
     /// （第一列就是别名自己的 Code/Name/Color，游戏里 <c>TalkChar = QiTwilight</c>
     /// 要查得到），只是那一行里的贴图引用指到 <c>Qi/</c> 目录下。
     /// 行用 <c>character.Code</c>，目录用 <c>EffectiveAssetCode</c> —— 两个口径分开是这功能的要点。</para>
+    ///
+    /// <para><b>internal 而不是 private</b>：图集模式下精灵的落点也要用同一个口径
+    /// （见 <c>LustrationAtlasPaths</c>）。这套"目录用哪个代号"的规则只能有一份实现，
+    /// 复制一份出去迟早有一边忘了改。</para>
     /// </summary>
-    private static string EffectiveAssetCode(CharacterInfo character)
+    internal static string EffectiveAssetCode(CharacterInfo character)
     {
         return string.IsNullOrWhiteSpace(character.LinkedToCode)
             ? character.Code

@@ -1,0 +1,97 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace GalExcleTools.Services.Atlas;
+
+/// <summary>一份图集打完之后的结果：身份（<see cref="Group"/>）+ 产物（<see cref="Result"/>）。</summary>
+internal sealed record LustrationAtlasPackResult(LustrationAtlasGroup Group, CharacterLayerAtlasResult Result);
+
+/// <summary>
+/// 同步前的图集打包：把索引里那些**需要重打的**合集交给图集生成器。
+///
+/// <para><b>为什么打包单独一步、不塞进计划里</b>：计划、差异、校验是"只读磁盘"的，
+/// 进同步台页面就会跑一遍；把 Pillow 塞进去会让进页面就要等几秒、而且每改一张图
+/// 都要重打。打包只在**真的要同步**时才做，进页面不受影响。</para>
+///
+/// <para><b>为什么一份一份打</b>：同步是增量的 —— 这一轮可能只有一个角色的一个合集变了。
+/// 打成批会把没变的也重打一遍，白等；而且 <see cref="CharacterLayerAtlasService.PackAllAsync"/>
+/// 每份都会先清缓存，对没变的合集做这件事纯属浪费。</para>
+/// </summary>
+internal static class LustrationAtlasPacker
+{
+    /// <summary>
+    /// 依次打包给定的合集，返回每一份的结果。
+    ///
+    /// <para>调用方负责决定"哪些要打"（筛过的集合传进来）。这里不做增量判断 ——
+    /// 增量要看上一轮同步状态，而状态是同步服务的事，不是打包的事。</para>
+    /// </summary>
+    public static async Task<IReadOnlyList<LustrationAtlasPackResult>> PackAsync(
+        IReadOnlyList<LustrationAtlasGroup> groups,
+        string? configuredPythonPath,
+        IProgress<AtlasPackProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(groups);
+
+        var results = new List<LustrationAtlasPackResult>(groups.Count);
+
+        // 先取到非空局部变量：lambda 里直接捕获可空的 progress，可空分析会在捕获处判它可能为 null。
+        // 和 CharacterLayerAtlasService.PackAllAsync 里那段是同一个写法。
+        var targetProgress = progress;
+
+        for (var index = 0; index < groups.Count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var group = groups[index];
+
+            // 多份时把"第几份"写进进度文案，否则界面上一直是同一句"正在打包"。
+            var label = groups.Count > 1 ? $"[{index + 1}/{groups.Count}] {group.AtlasName} · " : string.Empty;
+            IProgress<AtlasPackProgress>? scopedProgress = null;
+            if (targetProgress is not null)
+            {
+                scopedProgress = new Progress<AtlasPackProgress>(update => targetProgress.Report(
+                    new AtlasPackProgress(update.Stage, label + update.Message)));
+            }
+
+            var result = await CharacterLayerAtlasService.PackOneAsync(
+                group.Character,
+                group.Plan,
+                group.CacheDirectory,
+                configuredPythonPath,
+                scopedProgress,
+                cancellationToken);
+
+            // 帧数在 PackOneAsync 里已经校验过（格数 != 成员数会直接抛）。
+            // 这里再确认 png 真的在：导入组要拿它当源文件，文件不在的话
+            // Unreal 那边会以一个看不懂的错误收场，不如在这儿说清楚。
+            var atlasImagePath = result.Packed.AtlasImagePath;
+            if (string.IsNullOrWhiteSpace(atlasImagePath) || !File.Exists(atlasImagePath))
+            {
+                throw new InvalidOperationException(
+                    $"图集打包完成但找不到产物图片：{atlasImagePath}（图集：{group.AtlasName}）。");
+            }
+
+            results.Add(new LustrationAtlasPackResult(group, result));
+        }
+
+        return results;
+    }
+
+    /// <summary>
+    /// 这一份图集要不要重打：缓存产物缺失就一定要打；否则交给调用方按"成员哈希变没变"决定。
+    ///
+    /// <para>单独抽出来是因为"缺产物"是**与状态无关**的硬条件：缓存被手删、
+    /// 换机器、清理空间都可能让它没了，这时不管哈希对不对都必须重打。</para>
+    /// </summary>
+    public static bool NeedsRepack(LustrationAtlasGroup group)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        return !File.Exists(group.AtlasImagePath)
+            || !File.Exists(AtlasSequenceManifestReader.GetManifestPath(
+                group.CacheDirectory,
+                group.AtlasName));
+    }
+}

@@ -1,0 +1,124 @@
+param()
+
+# 立绘图集同步的静态检查：把「换了就会静默出错」的约定钉成断言。
+# 只读源码，不起进程、不碰素材库。
+
+$ErrorActionPreference = "Stop"
+
+$repoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
+Set-Location $repoRoot
+
+$issues = [System.Collections.Generic.List[string]]::new()
+
+function Read-Source([string]$relativePath) {
+    $full = Join-Path $repoRoot $relativePath
+    if (-not (Test-Path -LiteralPath $full)) {
+        $issues.Add("missing source: $relativePath")
+        return ""
+    }
+
+    return [System.IO.File]::ReadAllText($full, [System.Text.Encoding]::UTF8)
+}
+
+$mode = Read-Source "Models/LustrationSyncMode.cs"
+$settings = Read-Source "Models/AppSettingsModels.cs"
+$syncModels = Read-Source "Models/UnrealSyncModels.cs"
+$sync = Read-Source "Services/UnrealSyncService.cs"
+$panelXaml = Read-Source "Controls/UnrealSyncPanel.xaml"
+$panelCs = Read-Source "Controls/UnrealSyncPanel.xaml.cs"
+$window = Read-Source "MainWindow.UnrealSync.cs"
+$runner = Read-Source "MainWindow.UnrealSync.Runner.cs"
+$index = Read-Source "Services/Atlas/LustrationAtlasIndex.cs"
+$packer = Read-Source "Services/Atlas/LustrationAtlasPacker.cs"
+$layerAtlas = Read-Source "Services/Atlas/CharacterLayerAtlasService.cs"
+
+# 形态默认必须是纯图片：那是原有行为，也是不会凭空往工程里多塞资产的那一边。
+# 认不出来的配置值同样回落到它。
+if ($mode -notmatch "ImageOnly = 0" -or
+    $mode -notmatch '"atlas" => LustrationSyncMode\.Atlas' -or
+    $mode -notmatch "_ => LustrationSyncMode\.ImageOnly") {
+    $issues.Add("LustrationSyncMode must default to ImageOnly and fall back to it on unknown values.")
+}
+
+# 形态必须进立绘哈希：不进就没有"切形态 -> 全量重来"，上一形态的资产会留在工程里当孤儿。
+if ($sync -notmatch 'lustration-dataasset-v4-\{lustrationModeToken\}' -or
+    $sync -notmatch "context\.LustrationMode\.ToHashToken\(\)") {
+    $issues.Add("Lustration hash must include the sync mode token (v4-<mode>).")
+}
+
+# 一次同步只能有一个口径：形态随上下文走，四处各自读设置迟早半路换口径。
+if ($syncModels -notmatch "LustrationSyncMode LustrationMode" -or
+    $runner -notmatch "LustrationSyncModeExtensions\.Parse\(_appSettings\.LustrationSyncMode\)") {
+    $issues.Add("UnrealSyncContext must carry LustrationMode, built from settings.")
+}
+
+# 设置里存字符串：枚举数字在以后加值/换序时会指到别的形态上。
+if ($settings -notmatch "public string\? LustrationSyncMode") {
+    $issues.Add("AppSettings must persist LustrationSyncMode as a string.")
+}
+
+# 面板要有两个单选，且窗口要把它写回设置 —— 只加界面不写设置，切了等于没切。
+if ($panelXaml -notmatch 'x:Name="LustrationModeImageRadio"' -or
+    $panelXaml -notmatch 'x:Name="LustrationModeAtlasRadio"' -or
+    $window -notmatch "_appSettings\.LustrationSyncMode = SyncPanel\.LustrationMode\.ToSettingValue\(\)") {
+    $issues.Add("Sync panel must expose both modes and the window must persist the choice.")
+}
+
+# 程序化设置形态时不能当成"用户切换"，否则铺设置会反过来再存一次、再刷一轮检测。
+if ($panelCs -notmatch "_isApplyingLustrationMode") {
+    $issues.Add("Panel must suppress Checked events while applying the mode programmatically.")
+}
+
+# 落点：图集跟角色走，精灵再下一层 Frames。
+if ($index -notmatch 'UnrealSyncPathPolicy\.LustrationRoot\}/\{characterCode\}/Atlas' -or
+    $index -notmatch 'GetAtlasFolder\(characterCode\) \+ "/Frames"') {
+    $issues.Add("Atlas sprites must land in <LustrationRoot>/<code>/Atlas/Frames.")
+}
+
+# 精灵序号必须用「成员在图层里的全局下标 + 1」。
+# 用合集内位置 +1 的话，成员不连续时（0 和 2 同组）会得到 1/2，而数组里要的是 1/3 ——
+# 结果就是每格都错位，而且看不出来。
+if ($index -notmatch 'spriteNamesByOrdinal\[plan\.LayerIndices\[position\] \+ 1\]') {
+    $issues.Add("Sprite ordinal must come from plan.LayerIndices (global layer index + 1).")
+}
+
+if ($index -match 'ToDictionary\(pair => pair\.Key \+ 1') {
+    $issues.Add("Sprite ordinal must not be rebuilt from the per-group position.")
+}
+
+# 别名不能自己再建一套图集：它们和本体共用同一批源图，会打出第二张同名图集。
+if ($index -notmatch "StoryCharacterAvailabilityService\.ForAssetScan") {
+    $issues.Add("Atlas index must only scan body characters (ForAssetScan) and skip aliases.")
+}
+
+# 同一张源图进了两个合集是分组逻辑出错，必须报错，不能后一个覆盖前一个。
+if ($index -notmatch "源图同时属于两个图集") {
+    $issues.Add("Atlas index must reject a source image that belongs to two atlases.")
+}
+
+# 打包必须按份打（增量）并且确认产物真的在；文件不在还继续，Unreal 那边会以一个
+# 看不懂的错误收场。
+if ($packer -notmatch "PackOneAsync" -or
+    $packer -notmatch "File\.Exists\(atlasImagePath\)" -or
+    $packer -notmatch "NeedsRepack") {
+    $issues.Add("Atlas packer must pack per collection and verify the produced png exists.")
+}
+
+if ($layerAtlas -notmatch "internal static async Task<CharacterLayerAtlasResult> PackOneAsync") {
+    $issues.Add("CharacterLayerAtlasService.PackOneAsync must be internal for the sync packer.")
+}
+
+# 图集路径只有一份实现：清单、导入、删除、校验、Python 五处都该调它。
+if ((Read-Source "Services/UnrealSyncService.cs") -match '"/Atlas"') {
+    $issues.Add("Sync service must not hardcode the Atlas folder; use LustrationAtlasPaths.")
+}
+
+if ($issues.Count -gt 0) {
+    foreach ($issue in $issues) {
+        Write-Host "  - $issue"
+    }
+
+    Write-Error "$($issues.Count) lustration atlas sync checks failed."
+}
+
+Write-Host "Lustration atlas sync checks passed."
