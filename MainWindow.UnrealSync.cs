@@ -416,6 +416,15 @@ namespace GalExcleTools
                         $"立绘图集：补打 {atlasPreparation.Packed.Count} 份，共 {packedSpriteCount} 个精灵。");
                 }
 
+                // 装不进一页的合集已经退回普通贴图了。**必须说出来** ——
+                // 不说的话，用户会以为这一组也是精灵，然后在引擎里看到一堆单独的贴图。
+                foreach (var skip in atlasPreparation.Skipped)
+                {
+                    AppendLog(
+                        LogKind.Warning,
+                        $"立绘图集跳过「{skip.AtlasName}」：{skip.Reason}。这一组会按普通贴图同步。");
+                }
+
                 changePlan = await Task.Run(() => BuildUnrealSyncChangePlan(validation.Context, forceFullSync, atlasPreparation));
                 planForRecovery = changePlan;
             }

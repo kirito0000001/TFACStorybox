@@ -293,6 +293,10 @@ internal sealed class UnrealSyncService
     /// 建索引 → 比哈希 → 补打变了的 → 再建计划。</para>
     ///
     /// <para>纯图片模式直接返回空：这条分支上不该有任何 Pillow 开销。</para>
+    ///
+    /// <para><b>装不进一页的合集会让步</b>：图集是把多张贴图并成一张的优化，不是正确性前提。
+    /// 一组立绘大到一页放不下时，把这些合集从索引里摘掉、让它们按普通贴图同步，
+    /// 并把原因带回去给界面记一条警告 —— 比让整次同步失败合理得多。</para>
     /// </summary>
     public async Task<LustrationAtlasPreparation> PrepareLustrationAtlasesAsync(
         UnrealSyncContext context,
@@ -324,11 +328,28 @@ internal sealed class UnrealSyncService
                 !string.Equals(previousHash, memberHashes[group.AtlasName], StringComparison.OrdinalIgnoreCase))
             .ToList();
 
-        IReadOnlyList<LustrationAtlasPackResult> packed = dirty.Count == 0
-            ? Array.Empty<LustrationAtlasPackResult>()
+        var outcome = dirty.Count == 0
+            ? new LustrationAtlasPackOutcome(
+                Array.Empty<LustrationAtlasPackResult>(),
+                Array.Empty<LustrationAtlasSkip>())
             : await LustrationAtlasPacker.PackAsync(dirty, configuredPythonPath, progress, cancellationToken);
 
-        return new LustrationAtlasPreparation(atlasIndex, packed, memberHashes);
+        if (outcome.Skipped.Count == 0)
+        {
+            return new LustrationAtlasPreparation(atlasIndex, outcome.Packed, memberHashes, outcome.Skipped);
+        }
+
+        // 被跳过的合集要从索引里摘掉：它们的成员要退回普通贴图，
+        // 否则计划会认为"这些图属于图集"而不再单张导入 —— 结果是数组里指向不存在的精灵。
+        var skippedNames = outcome.Skipped
+            .Select(item => item.AtlasName)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var effectiveIndex = LustrationAtlasIndexBuilder.Build(characters, skippedNames);
+        var effectiveHashes = memberHashes
+            .Where(pair => !skippedNames.Contains(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
+
+        return new LustrationAtlasPreparation(effectiveIndex, outcome.Packed, effectiveHashes, outcome.Skipped);
     }
 
     public List<UnrealSyncImportGroup> BuildPortraitPreviewImportGroups(

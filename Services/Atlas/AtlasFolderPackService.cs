@@ -294,7 +294,10 @@ internal sealed class AtlasFolderPackService
         // 旧版本到这里只会报一句「报了成功但没有给出有效尺寸」，用户看不出该动哪里。
         // 现在：拿实测的每页尺寸与密度算出「全部内容占多少像素」，按它把边长翻大重打。
         var requestedMaxSize = Math.Max(64, request.MaxSize);
-        var packMaxSize = requestedMaxSize;
+        // 起点先抬到"至少装得下最大那张图"：打包器对「单张超过 max-size」直接抛错、
+        // 不写 report，而下面读页数的逻辑靠 report。不先抬的话，一张 5000 像素的图
+        // 会让整个流程停在"没有结果文件"，连该调到多大都看不出来。
+        var packMaxSize = AtlasPackService.EnsureMaxSizeForSources(sourceImages, requestedMaxSize);
         var attemptedMaxSizes = new List<int>();
         var lastProcessOutput = string.Empty;
 
@@ -355,8 +358,13 @@ internal sealed class AtlasFolderPackService
             lastProcessOutput = processResult.Output;
 
             // 多页**不算失败**：先把 report 拿回来，看能不能靠调大边长救回来。
+            // 进程输出一起带进去：万一根本没写出 report，异常里才有真实原因。
             lastReport = AtlasPackService.ReadReport(
-                reportPath, processResult.StartedAtUtc, atlasName, allowMultiplePages: true);
+                reportPath,
+                processResult.StartedAtUtc,
+                atlasName,
+                allowMultiplePages: true,
+                processOutput: $"退出码 {processResult.ExitCode}{Environment.NewLine}{processResult.Output}");
 
             var larger = AtlasPackService.SuggestLargerMaxSize(lastReport, packMaxSize);
             if (larger is null || attemptedMaxSizes.Count >= MaximumPackAttempts)

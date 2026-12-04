@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -39,6 +40,121 @@ internal static class AtlasPackService
     /// 宁可把边长算大一号（大不了贴图松一点），也不要算小了再白跑一趟。
     /// </summary>
     private const double TargetDensity = 0.70;
+
+    /// <summary>
+    /// 单页**理论上**最多能装多少像素（按 <see cref="MaximumMaxSize"/> 见方 × 90% 算）。
+    ///
+    /// <para>给"这组合集根本装不进一页"做**事前**判断用：真让打包器跑一遍，
+    /// 它会分页、我们会拿分页结果把边长往上调，来回好几趟才得出同一个结论。
+    /// 尺寸读文件头就够了，先把不可能的挡掉。</para>
+    ///
+    /// <para>为什么取 90% 而不是 <see cref="TargetDensity"/> 的 70%：
+    /// 这里判的是"**绝对装不下**"，宁可漏判（让它去跑一趟）也不能误判
+    /// （把真能装下的组合集踢回普通贴图）。实测装箱密度出现过 89.37%，
+    /// 所以 90% 是"再多就真的塞不进去"的那条线。</para>
+    /// </summary>
+    public static long MaximumContentArea =>
+        (long)(MaximumMaxSize * (double)MaximumMaxSize * 0.90);
+
+    /// <summary>
+    /// 读 PNG 的像素尺寸，只解文件头 24 字节，不解码。
+    ///
+    /// <para>用来在起进程之前算"最大的一张有多大"。之所以不交给打包器：
+    /// 它对「单张图超过 <c>--max-size</c>」是**直接抛异常、不写 report**，
+    /// 而 C# 侧的自动调大逻辑恰恰要读 report —— 拿不到就卡死在第一步。</para>
+    /// </summary>
+    /// <returns>不是 PNG、读不到、文件损坏都返回 false（调用方按"不知道"处理）。</returns>
+    public static bool TryReadPngSize(string path, out int width, out int height)
+    {
+        width = 0;
+        height = 0;
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var stream = File.OpenRead(path);
+            Span<byte> header = stackalloc byte[24];
+            if (stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) < header.Length)
+            {
+                return false;
+            }
+
+            // PNG 签名 89 50 4E 47 0D 0A 1A 0A，然后是 4 字节块长 + "IHDR"，
+            // 接着 4 字节宽、4 字节高（都是大端）。
+            if (header[0] != 0x89 || header[1] != 0x50 || header[2] != 0x4E || header[3] != 0x47)
+            {
+                return false;
+            }
+
+            if (header[12] != (byte)'I' || header[13] != (byte)'H' ||
+                header[14] != (byte)'D' || header[15] != (byte)'R')
+            {
+                return false;
+            }
+
+            width = BinaryPrimitives.ReadInt32BigEndian(header[16..20]);
+            height = BinaryPrimitives.ReadInt32BigEndian(header[20..24]);
+            return width > 0 && height > 0;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 把最大边长抬到"至少装得下最大那张图"。
+    ///
+    /// <para>用户填的 2048 是**起点**：一批 5000 像素的立绘，2048 一开局就会被打包器拒绝，
+    /// 而拒绝时它不写 report，我们连页数都看不到。所以先按文件头里的真实尺寸抬上去，
+    /// 让打包器进得去，后面再按页数决定要不要继续抬。</para>
+    /// </summary>
+    public static int EnsureMaxSizeForSources(IEnumerable<string> paths, int currentMaxSize)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        var largest = 0;
+        foreach (var path in paths)
+        {
+            if (!TryReadPngSize(path, out var width, out var height))
+            {
+                continue;
+            }
+
+            largest = Math.Max(largest, Math.Max(width, height));
+        }
+
+        if (largest <= 0)
+        {
+            return currentMaxSize;
+        }
+
+        var needed = 64;
+        while (needed < largest && needed < MaximumMaxSize)
+        {
+            needed *= 2;
+        }
+
+        return Math.Min(Math.Max(currentMaxSize, needed), MaximumMaxSize);
+    }
+
+    /// <summary>几张图合计占多少像素（读不到尺寸的按 0 算）。</summary>
+    public static long EstimateContentArea(IEnumerable<string> paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        var area = 0L;
+        foreach (var path in paths)
+        {
+            if (TryReadPngSize(path, out var width, out var height))
+            {
+                area += (long)width * height;
+            }
+        }
+
+        return area;
+    }
 
     /// <summary>
     /// 装不下时，下一趟该用多大的最大边长；**不用再试就返回 null**。
@@ -98,9 +214,44 @@ internal static class AtlasPackService
     }
 
     /// <summary>
+    /// 把进程输出的**尾部**摘出来，塞进异常文案里。
+    ///
+    /// <para>只留尾部：Python 的 traceback 最后几行才是原因，
+    /// 前面几十行是无头无尾的调用栈。整段贴进去反而看不到重点。</para>
+    /// </summary>
+    private static string DescribeProcessOutput(string? processOutput)
+    {
+        if (string.IsNullOrWhiteSpace(processOutput))
+        {
+            return string.Empty;
+        }
+
+        var lines = processOutput.Replace("\r\n", "\n").Split('\n');
+        var kept = lines.Length <= 20 ? lines : lines[^20..];
+        var text = string.Join(Environment.NewLine, kept).Trim();
+        return text.Length == 0
+            ? string.Empty
+            : $"{Environment.NewLine}打包器输出（尾部）：{Environment.NewLine}{text}";
+    }
+
+    /// <summary>
+    /// 「这一组装不进一页」的专用异常。
+    ///
+    /// <para>单独一个类型是为了让调用方能**按类型**决定"降级还是失败"：
+    /// 同步那边把装不下的合集退回普通贴图（图集只是优化），
+    /// 而其他失败（环境没装好、源图坏了）要照常冒出来，不能被一起吃成"降级"。</para>
+    /// </summary>
+    public sealed class AtlasPackFitException : InvalidOperationException
+    {
+        public AtlasPackFitException(string message) : base(message)
+        {
+        }
+    }
+
+    /// <summary>
     /// 「一页装不下」这一类失败的**唯一**文案出处 —— 免得两处各写一份、慢慢说岔。
     /// </summary>
-    public static InvalidOperationException PagesTooMany(
+    public static AtlasPackFitException PagesTooMany(
         string atlasName,
         IReadOnlyList<AtlasReportPage> pages,
         IReadOnlyList<int>? triedMaxSizes = null)
@@ -122,7 +273,7 @@ internal static class AtlasPackService
             ? $"最大边长已经到上限 {MaximumMaxSize}，再大就超出常见贴图规格了 —— 请把这批素材分两批打。"
             : "把这批素材分两批打。";
 
-        return new InvalidOperationException(
+        return new AtlasPackFitException(
             $"图集 {atlasName} 一页装不下，被打包器分成了 {pages.Count} 页：{each}。{tried}{advice}");
     }
 
@@ -141,12 +292,16 @@ internal static class AtlasPackService
         string reportPath,
         DateTime startedAtUtc,
         string atlasName,
-        bool allowMultiplePages = false)
+        bool allowMultiplePages = false,
+        string? processOutput = null)
     {
         if (!File.Exists(reportPath))
         {
+            // ⚠️ 必须把进程输出带出去。打包器出错（单张图超过 max-size、源图损坏、
+            // 清单路径不对……）时它只往 stdout 打一行中文，report 根本不会产生；
+            // 不带输出的话，所有失败都长成同一句"没有写出结果文件"，只能盲猜。
             throw new InvalidOperationException(
-                $"图集工具没有写出结果文件（{reportPath}）。");
+                $"图集工具没有写出结果文件（{reportPath}）。{DescribeProcessOutput(processOutput)}");
         }
 
         if (!UnrealSyncProcessRunner.IsFreshOutput(reportPath, startedAtUtc))

@@ -283,7 +283,13 @@ internal static class LustrationAtlasIndexBuilder
     /// 所以它取到的就是本体那套精灵。</para>
     /// </summary>
     /// <param name="characters">全量角色（含别名，内部会剔掉）。</param>
-    public static LustrationAtlasIndex Build(IReadOnlyList<CharacterInfo> characters)
+    /// <param name="excludedAtlasNames">
+    /// 这一次**不参与图集**的合集名（已经判断为装不进一页的那些）。
+    /// 被排除的合集，成员会退回成普通贴图 —— 图集是优化，不该让整次同步卡住。
+    /// </param>
+    public static LustrationAtlasIndex Build(
+        IReadOnlyList<CharacterInfo> characters,
+        IReadOnlySet<string>? excludedAtlasNames = null)
     {
         ArgumentNullException.ThrowIfNull(characters);
 
@@ -298,6 +304,11 @@ internal static class LustrationAtlasIndexBuilder
                 foreach (var plan in CharacterLayerAtlasService.BuildPlans(character, kind))
                 {
                     if (plan.Paths.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    if (excludedAtlasNames is not null && excludedAtlasNames.Contains(plan.AtlasName))
                     {
                         continue;
                     }

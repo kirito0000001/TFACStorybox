@@ -32,6 +32,7 @@ $index = Read-Source "Services/Atlas/LustrationAtlasIndex.cs"
 $packer = Read-Source "Services/Atlas/LustrationAtlasPacker.cs"
 $layerAtlas = Read-Source "Services/Atlas/CharacterLayerAtlasService.cs"
 $folderPack = Read-Source "Services/Atlas/AtlasFolderPackService.cs"
+$atlasPack = Read-Source "Services/Atlas/AtlasPackService.cs"
 
 # 形态默认必须是纯图片：那是原有行为，也是不会凭空往工程里多塞资产的那一边。
 # 认不出来的配置值同样回落到它。
@@ -98,6 +99,29 @@ if ($index -match 'spriteNamesByOrdinal\[plan\.LayerIndices\[position\] \+ 1\]')
 # 否则帧表和精灵名对不上，而且是静默错位。
 if ($folderPack -notmatch '\["index"\] = position \+ 1') {
     $issues.Add("Atlas manifest must write the frame index explicitly (position + 1).")
+}
+
+# 打包器对「单张图超过 --max-size」是直接抛错、不写 report；所以起点必须按真实尺寸抬，
+# 不能等读页数那一步再调 —— 那一步读的正是 report。
+if ($atlasPack -notmatch "TryReadPngSize" -or
+    $atlasPack -notmatch "EnsureMaxSizeForSources" -or
+    $folderPack -notmatch "EnsureMaxSizeForSources\(sourceImages") {
+    $issues.Add("Packer must raise the starting max size from real PNG sizes before running.")
+}
+
+# report 不存在时要把进程输出（尾部）带进异常，否则所有失败都长成同一句"没有结果文件"。
+if ($atlasPack -notmatch "DescribeProcessOutput" -or
+    $folderPack -notmatch "processOutput:") {
+    $issues.Add("Missing report must surface the packer output, not just the path.")
+}
+
+# 装不进一页的合集要**降级成普通贴图**并记警告，不能让整次同步失败；
+# 降级后必须从索引里摘掉，否则计划仍当它是图集、不再单张导入。
+if ($packer -notmatch "TryDescribeOversize" -or
+    $packer -notmatch "LustrationAtlasPackOutcome" -or
+    $sync -notmatch "LustrationAtlasIndexBuilder\.Build\(characters, skippedNames\)" -or
+    $window -notmatch "atlasPreparation\.Skipped") {
+    $issues.Add("Atlases that cannot fit must degrade to plain textures with a visible warning.")
 }
 
 # 别名不能自己再建一套图集：它们和本体共用同一批源图，会打出第二张同名图集。
