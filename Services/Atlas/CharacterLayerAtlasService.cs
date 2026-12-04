@@ -327,7 +327,18 @@ internal static class CharacterLayerAtlasService
                 AtlasFolderPackService.PackMode,
                 Columns: 0,
                 Padding: 2,
-                Trim: true,
+                // ⚠️ **不裁透明边**，这是立绘语义决定的，不是省事的默认值。
+                //
+                // 裁边会把每一格缩成"内容框"，原画布里的位置和尺寸只剩在
+                // spriteSourceSize / sourceSize 里。Paper2D 精灵能用这两项反推几何，
+                // 所以精灵自己看着是对的；但立绘在这套工程里是**按整张画布叠层**的
+                // （材质拿 Region 采样、UMG 拿笔刷铺满），消费方只认一个区域矩形。
+                // 一旦裁过，内容就会被拉伸到整块画布上 —— 位置偏、大小也不对，
+                // 而且三层各自裁得不一样，叠起来就散了。
+                //
+                // 代价是图集里会留透明像素（同组立绘本来就是同一张画布，浪费有限）。
+                // 拿对齐换密度，这里必须选对齐。
+                Trim: false,
                 MaxSize: AtlasFolderPackService.DefaultMaxSize)
             {
                 SourceImages = plan.Paths

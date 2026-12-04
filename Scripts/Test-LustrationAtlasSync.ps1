@@ -108,6 +108,12 @@ if ($layerAtlas -notmatch "internal static async Task<CharacterLayerAtlasResult>
     $issues.Add("CharacterLayerAtlasService.PackOneAsync must be internal for the sync packer.")
 }
 
+# 立绘图集**不能裁透明边**：消费方（材质 Region / UMG 笔刷）只认一个区域矩形，
+# 裁过之后内容会被拉伸到整张画布上，三层叠起来就散了。
+if ($layerAtlas -notmatch "Trim: false") {
+    $issues.Add("Character layer atlases must be packed without trimming, or layer alignment breaks.")
+}
+
 # 图集模式下成员图不能再按单张导：否则每轮都会"导入一个没人用的贴图"，下一轮又被删掉。
 if ($sync -notmatch 'Where\(path => !atlasIndex\.IsAtlasSource\(path\)\)' -or
     $sync -notmatch "AddLustrationAtlasImportGroups") {
