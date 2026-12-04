@@ -25,6 +25,11 @@ internal sealed class StoryEditorViewModel : ObservableObject
     private string _title = string.Empty;
     private string _csvPathText = string.Empty;
     private string _speakerText = string.Empty;
+    // 「本句 → 说话人」分区（2026-12-04）。
+    // 和 _speakerText 分开：那个是编辑态，这个是展示态（带旁白/别名/自定义名字的说法）。
+    private string _currentSpeakerValueText = "（旁白）";
+    private string _currentSpeakerCountText = string.Empty;
+    private string _currentSpeakerTip = string.Empty;
     private string _storyText = string.Empty;
     private string _currentBackgroundText = "当前背景图：无";
     private string _currentBgmText = "当前BGM：无";
@@ -414,6 +419,33 @@ internal sealed class StoryEditorViewModel : ObservableObject
     {
         get => _currentFunctionCountText;
         set => SetProperty(ref _currentFunctionCountText, value);
+    }
+
+    /// <summary>
+    /// 「本句 → 说话人」分区的值（2026-12-04 新增）。
+    ///
+    /// <para>为什么单独放一份而不是直接用 <see cref="SpeakerText"/>：
+    /// 那个是左下角输入框绑的**编辑态**（切句时会先被写成中文名，保存时才归一成代号），
+    /// 而分区要显示的是"这一句到底写的是谁"，还要能显示旁白 / 自定义名字 / 别名备注。</para>
+    /// </summary>
+    public string CurrentSpeakerValueText
+    {
+        get => _currentSpeakerValueText;
+        set => SetProperty(ref _currentSpeakerValueText, value);
+    }
+
+    /// <summary>「本句 → 说话人」分区标题右侧的小字（比如「旁白」/「别名」/空）。</summary>
+    public string CurrentSpeakerCountText
+    {
+        get => _currentSpeakerCountText;
+        set => SetProperty(ref _currentSpeakerCountText, value);
+    }
+
+    /// <summary>鼠标停在「当前说话人」那一行时的提示（代号 / 别名指向 / 为什么没素材）。</summary>
+    public string CurrentSpeakerTip
+    {
+        get => _currentSpeakerTip;
+        set => SetProperty(ref _currentSpeakerTip, value);
     }
 
     public string CurrentChoiceCountText

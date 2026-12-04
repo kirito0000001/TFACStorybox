@@ -478,7 +478,10 @@ namespace GalExcleTools
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     RenderTransformOrigin = showFull
                         ? new Windows.Foundation.Point(0.5, 1.0)
-                        : new Windows.Foundation.Point(0.5, compact ? 0.22 : 0.3)
+                        // 纵向锚点决定"放大后看的是哪一段"（值越大越靠下）。
+                        //   · 说话人那一格放大 9 倍，只留脸 —— 锚点要压在头的位置（0.14 左右）；
+                        //   · 1~5 号位放大 4.4 倍，取"头顶到腰"，0.42。
+                        : new Windows.Foundation.Point(0.5, compact ? 0.14 : 0.42)
                 };
 
                 var scale = GetStoryCharacterPreviewScale(compact, showFull);
@@ -592,7 +595,9 @@ namespace GalExcleTools
         {
             if (compact)
             {
-                return showFull ? 1.75 : 4.4;
+                // 说话人那一格（190×124）单独放大到「只看得见头」——
+                // 用户 2026-12-04：右栏已经有说话人分区了，这一格的作用是"认脸"，不需要半身。
+                return showFull ? 1.75 : 9.0;
             }
 
             return GetVisibleStoryCharacterSlotCount() switch

@@ -576,6 +576,28 @@
                                                 Visibility="{Binding HasCurrentAssetWarning, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                         </StackPanel>
                                         <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,2" />
+                                        <!--
+                                            「说话人」分区（2026-12-04 用户要求）。
+                                            和下面「函数 / 选项」同一套版式：标题 + 右侧计数，
+                                            内容用整行按钮，点一下就是换说话人。
+                                        -->
+                                        <StackPanel Spacing="14">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="说话人" Style="{StaticResource StoryInspectorSectionTitleStyle}" />
+                                                <TextBlock Grid.Column="1" Text="{Binding CurrentSpeakerCountText, Mode=OneWay}" Style="{StaticResource StoryInspectorLabelStyle}" />
+                                            </Grid>
+                                            <controls:SettingRowButton
+                                                x:Name="StorySpeakerInspectorRow"
+                                                Label="当前"
+                                                Value="{Binding CurrentSpeakerValueText, Mode=OneWay}"
+                                                Click="StorySpeakerInspectorRow_Click"
+                                                ToolTipService.ToolTip="{Binding CurrentSpeakerTip, Mode=OneWay}" />
+                                        </StackPanel>
+                                        <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,2" />
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />

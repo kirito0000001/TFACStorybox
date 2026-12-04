@@ -137,7 +137,9 @@ public sealed partial class MainWindow
             GetStoryCharactersByFolderOrder());
     }
 
-    /// <summary>把当前说话人刷到按钮上（留空 = 旁白）。</summary>
+    /// <summary>
+    /// 把当前说话人刷到按钮上（留空 = 旁白）。
+    /// </summary>
     private void UpdateStorySpeakerButton()
     {
         if (StorySpeakerButton is null)
@@ -149,6 +151,56 @@ public sealed partial class MainWindow
         StorySpeakerButton.Label = "说话人";
         StorySpeakerButton.Value = string.IsNullOrEmpty(name) ? "（旁白）" : name;
         StorySpeakerButton.IsReadOnly = _isStoryDebugModeEnabled;
+        UpdateStorySpeakerInspector();
+    }
+
+    /// <summary>
+    /// 刷新右栏「本句 → 说话人」分区（2026-12-04 新增）。
+    ///
+    /// <para>和左下角的 <see cref="StorySpeakerButton"/> 显示同一个事实，但**来源不同**：
+    /// 那个读的是 ViewModel 的编辑态（可能是刚输入还没归一的中文名），
+    /// 这个读的是**这一行真正存进 TalkChar 的值** —— 分区的意思是"这句到底是谁在说"，
+    /// 所以要以后者为准。</para>
+    ///
+    /// <para>文案（旁白 / 自定义 / 角色 / 别名 / 绑定失效）全部由
+    /// <see cref="StorySpeakerService.Describe"/> 产出，这里只负责贴。</para>
+    /// </summary>
+    private void UpdateStorySpeakerInspector()
+    {
+        if (_storyEditorViewModel is null)
+        {
+            return;
+        }
+
+        var storedValue = _currentStoryDocumentPath is not null && _storyRows.Count > 0
+            ? _storyRows[_currentStoryRowIndex].Get("TalkChar")
+            : _storyEditorViewModel.SpeakerText;
+
+        Func<string, CharacterInfo?>? resolveCharacter = null;
+        if (_currentStoryAssetLibrary is not null)
+        {
+            resolveCharacter = ResolveStoryCharacter;
+        }
+
+        var display = StorySpeakerService.Describe(
+            storedValue,
+            resolveCharacter,
+            DescribeStoryCharacterBrokenLink);
+
+        _storyEditorViewModel.CurrentSpeakerValueText = display.Value;
+        _storyEditorViewModel.CurrentSpeakerCountText = display.Badge;
+        _storyEditorViewModel.CurrentSpeakerTip = display.Tip;
+    }
+
+    /// <summary>
+    /// 点右栏「说话人」那一行 = 和点左下角的整行按钮同一件事（打开选择弹窗）。
+    ///
+    /// <para>复用 <see cref="StorySpeakerButton_Click"/>，不另写一套 —— 那样"点候选直接生效"
+    /// "手写名字才要应用"这些口径会立刻分叉成两份。</para>
+    /// </summary>
+    private void StorySpeakerInspectorRow_Click(object sender, RoutedEventArgs e)
+    {
+        StorySpeakerButton_Click(sender, e);
     }
 
     /// <summary>

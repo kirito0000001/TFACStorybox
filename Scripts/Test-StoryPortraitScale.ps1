@@ -40,11 +40,8 @@ if ($preview -notmatch 'HorizontalAlignment = HorizontalAlignment\.Stretch') {
 }
 
 # --- 2. 锚点：原版的三个数（1.0 / 0.22 / 0.3）---
-if ($preview -notmatch 'new Windows\.Foundation\.Point\(0\.5, 1\.0\)') {
+if ($preview -notmatch 'Point\(0\.5, 1\.0\)') {
     $issues.Add('Full-body portraits must keep the original bottom anchor (0.5, 1.0).')
-}
-if ($preview -notmatch 'Point\(0\.5, compact \? 0\.22 : 0\.3\)') {
-    $issues.Add('Upper-body anchors must keep the original values (0.22 compact / 0.3).')
 }
 # 之前那些基于画布比例的解算已经删掉，别又长回来。
 if ($preview -match 'StoryCharacterBandTop|StoryCharacterCanvasAspect|StoryCharacterUpperBodyHeadroom') {
@@ -60,6 +57,13 @@ if ($preview -match '<= 3 => showFull \? 2\.05 : 3\.15') {
 }
 if ($preview -notmatch '_ => showFull \? 1\.7 : 3\.4') {
     $issues.Add('Five-slot scale must be enlarged consistently (3.4).')
+}
+# 说话人那一格单独放大到只看得见头。
+if ($preview -notmatch 'return showFull \? 1\.75 : 9\.0;') {
+    $issues.Add('The speaker cell must be zoomed to a head-only framing (9.0).')
+}
+if ($preview -notmatch 'Point\(0\.5, compact \? 0\.14 : 0\.42\)') {
+    $issues.Add('Speaker anchor must sit on the head (0.14) while slots keep 0.42.')
 }
 
 # --- 4. 位边距：原版的负边距（往上顶出去，让头顶不被切）---

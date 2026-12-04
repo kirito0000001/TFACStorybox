@@ -155,6 +155,57 @@ internal static class StorySpeakerService
             intent == StorySpeakerIntent.ReplaceSlot);
     }
 
+    /// <summary>
+    /// 「本句 → 说话人」分区要显示的三段文字（2026-12-04）。
+    ///
+    /// <para>为什么单独一个方法：这一行要同时说清"是谁 / 是什么身份 / 为什么没图"，
+    /// 而这三件事的判据分散在角色解析、别名绑定、旁白语义里。
+    /// 收在这里，窗口那边只负责把三个字符串贴上去。</para>
+    /// </summary>
+    /// <param name="storedValue">这一行 <c>TalkChar</c> 里真正存的值（代号或自定义名字）。</param>
+    /// <param name="resolveCharacter">按显示名 / 代号查角色；没有素材库时传 <c>null</c>。</param>
+    /// <param name="describeBrokenLink">别名绑不上时的说明；正常角色传 <c>null</c> 或返回 <c>null</c>。</param>
+    public static StorySpeakerDisplay Describe(
+        string? storedValue,
+        Func<string, CharacterInfo?>? resolveCharacter,
+        Func<CharacterInfo, string?>? describeBrokenLink = null)
+    {
+        var trimmed = (storedValue ?? string.Empty).Trim();
+        if (trimmed.Length == 0)
+        {
+            // 空 = 旁白。这是项目里的既有语义（CSV 空串 = 旁白），不是"没填"。
+            return new StorySpeakerDisplay("（旁白）", "旁白", "这一句没有说话人，按旁白处理。");
+        }
+
+        var character = resolveCharacter?.Invoke(trimmed);
+        if (character is null)
+        {
+            // 素材库里没有的名字：用户有意写的临时角色（`？`、`店员`）。
+            // 不报错 —— 只要那四列图层是空的，引擎侧就按注释处理。
+            return new StorySpeakerDisplay(trimmed, "自定义", "素材库里没有这个角色，按自定义名字使用。");
+        }
+
+        var displayName = string.IsNullOrWhiteSpace(character.Name) ? character.Code : character.Name;
+        var tip = $"代号：{character.Code}";
+
+        // 别名：说清楚共用谁的素材 —— 否则用户会奇怪"为什么这个角色改不了图层"。
+        if (!string.IsNullOrWhiteSpace(character.LinkedToCode))
+        {
+            tip += $"\n别名：素材共用 {character.LinkedToCode}（只读）";
+        }
+
+        // 别名绑不上（主角色被删 / 改代号）：必须显式说出来，不然就是"莫名其妙没图"。
+        var broken = describeBrokenLink?.Invoke(character);
+        if (!string.IsNullOrWhiteSpace(broken))
+        {
+            tip += $"\n⚠ {broken}";
+        }
+
+        // 右侧小字：这是个身份标记，不是数量。旁白/自定义已经在上面分支处理过了。
+        var badge = string.IsNullOrWhiteSpace(character.LinkedToCode) ? "角色" : "别名";
+        return new StorySpeakerDisplay(displayName, badge, tip);
+    }
+
     /// <summary>本章剧情表里出现过的说话人原始写法（按行序，含重复，空行已剔除）。</summary>
     public static List<string> CollectUsedNames(IEnumerable<StoryRow> rows)
     {
@@ -298,3 +349,15 @@ internal sealed record StorySpeakerCandidate(
     string DisplayName,
     string SecondaryText,
     int UsageCount);
+
+/// <summary>
+/// 「本句 → 说话人」分区要显示的三段文字，由
+/// <see cref="StorySpeakerService.Describe"/> 产出。
+/// </summary>
+/// <param name="Value">整行按钮右侧的值：显示名，旁白是「（旁白）」，自定义名字是原样。</param>
+/// <param name="Badge">标题右侧的小字：旁白 / 自定义 / 角色 / 别名。</param>
+/// <param name="Tip">鼠标悬停的提示：代号、别名指向、绑定失效原因。</param>
+internal sealed record StorySpeakerDisplay(
+    string Value,
+    string Badge,
+    string Tip);
