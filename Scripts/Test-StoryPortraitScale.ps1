@@ -69,8 +69,8 @@ if ($preview -notmatch 'return showFull \? 1\.75 : 9\.0;') {
 # 它们倍率差一倍（9.0 vs 4.4），需要的锚点不是一回事；
 # 合成一条 `compact ? A : B` 的话，调主视图会误报"说话人锚点不对"，
 # 排查方向直接被带偏（2026-12-04 就这么绕过）。
-if ($preview -notmatch 'StorySpeakerPreviewAnchorY = 0\.29;') {
-    $issues.Add('Speaker cell anchor must be its own constant (0.29) so it can be tuned independently.')
+if ($preview -notmatch 'StorySpeakerPreviewAnchorY = 0\.23;') {
+    $issues.Add('Speaker cell anchor must be its own constant (0.23) so it can be tuned independently.')
 }
 if ($preview -notmatch 'StorySlotPreviewAnchorY = 0\.34;') {
     $issues.Add('Main-viewport slot anchor must be its own constant (0.34).')

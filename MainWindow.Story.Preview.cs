@@ -686,7 +686,7 @@ namespace GalExcleTools
         /// 需要的锚点完全不是一回事；写在一起的话，调一个会连带改到另一个，
         /// 而静态检查也没法分别定位是谁不对（2026-12-04 就这么被绕进去过）。</para>
         /// </summary>
-        private static readonly double StorySpeakerPreviewAnchorY = 0.29;
+        private static readonly double StorySpeakerPreviewAnchorY = 0.23;
 
         /// <summary>主视图 1~5 号位的纵向锚点。见 <see cref="StorySpeakerPreviewAnchorY"/> 的说明。</summary>
         private static readonly double StorySlotPreviewAnchorY = 0.34;
