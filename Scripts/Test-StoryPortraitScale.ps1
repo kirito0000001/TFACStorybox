@@ -55,8 +55,15 @@ if ($preview -notmatch 'StoryCharacterBandTop \* scale / \(scale - 1\)') {
 if ($preview -match 'bandHeight \* 0\.62') {
     $issues.Add('A hardcoded 0.62 anchor frames the legs instead of the torso.')
 }
-if ($preview -notmatch 'Math\.Clamp\(headAligned, StoryCharacterBandTop, StoryCharacterBandBottom\)') {
+if ($preview -notmatch 'Math\.Clamp\(raised, StoryCharacterBandTop, StoryCharacterBandBottom\)') {
     $issues.Add('The solved anchor must be clamped into the portrait band.')
+}
+# 头顶上方要留一点空白（"抬高一点点"）。写成可见高度的比例，各档观感一致。
+if ($preview -notmatch 'headAligned - \(1 / scale\) \* StoryCharacterUpperBodyHeadroom') {
+    $issues.Add('Upper-body anchor must add headroom above the head, as a fraction of visible height.')
+}
+if ($preview -match 'StoryCharacterUpperBodyHeadroom = 0;') {
+    $issues.Add('Zero headroom puts the head flush against the frame top.')
 }
 # 锚点函数体里每一处 Point 的 X 都必须是字面量 0.5（横向居中是硬要求）。
 # 只在这个函数体内查，避免被别处的 Point 误伤。
@@ -81,15 +88,15 @@ if ($preview -notmatch 'GetStoryCharacterPreviewAnchor\(compact, showFull, scale
 }
 
 # --- 4. 系数按位数分开，且 5 位最大（格子最窄）---
-# 2026-12-04 用户反馈"有点太小"，在上一版基础上整体 x1.6。
-if ($preview -notmatch '<= 3 => showFull \? 1\.45 : 3\.2') {
-    $issues.Add('Three-slot upper-body scale must be 3.2 (the x1.6 bump the user asked for).')
+# 2026-12-04 用户两次调大：先 ×1.6（2.0→3.2），确认取景没问题后再 ×1.4（3.2→4.48）。
+if ($preview -notmatch '<= 3 => showFull \? 1\.45 : 4\.48') {
+    $issues.Add('Three-slot upper-body scale must be 4.48 (the second x1.4 bump).')
 }
-if ($preview -notmatch '_ => showFull \? 2\.4 : 5\.28') {
-    $issues.Add('Five-slot (narrowest) must keep the largest scale pair (2.4 / 5.28).')
+if ($preview -notmatch '_ => showFull \? 2\.4 : 7\.39') {
+    $issues.Add('Five-slot (narrowest) must keep the largest scale pair (2.4 / 7.39).')
 }
-if ($preview -notmatch 'if \(compact\)[\s\S]{0,160}?return showFull \? 1\.0 : 2\.6;') {
-    $issues.Add('The compact speaker column must keep its own scale pair (1.0 / 2.6).')
+if ($preview -notmatch 'if \(compact\)[\s\S]{0,160}?return showFull \? 1\.0 : 3\.64;') {
+    $issues.Add('The compact speaker column must keep its own scale pair (1.0 / 3.64).')
 }
 
 # --- 5. 立绘位下边距必须为 0（否则被 220 高的文本坞挡住）---

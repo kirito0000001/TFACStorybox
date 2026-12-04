@@ -651,17 +651,17 @@ namespace GalExcleTools
             // Uniform 按高度装进去 → 整个画布都在里面，人物只占一小块，所以系数要大。
             if (compact)
             {
-                return showFull ? 1.0 : 2.6;
+                return showFull ? 1.0 : 3.64;
             }
 
             return GetVisibleStoryCharacterSlotCount() switch
             {
-                // 3 位：格子约 455×560。2026-12-04 用户反馈"有点太小"，整体 ×1.6。
-                <= 3 => showFull ? 1.45 : 3.2,
+                // 3 位：格子约 455×560。2026-12-04 用户两次调大：先 ×1.6（2.0→3.2），再 ×1.4（3.2→4.48）。
+                <= 3 => showFull ? 1.45 : 4.48,
                 // 4 位：格子约 340×560（更窄 → 渲染更小，系数本来就更大）。
-                4 => showFull ? 1.9 : 4.16,
+                4 => showFull ? 1.9 : 5.82,
                 // 5 位：格子约 272×560（最窄，所以系数最大）。
-                _ => showFull ? 2.4 : 5.28
+                _ => showFull ? 2.4 : 7.39
             };
         }
 
@@ -684,19 +684,21 @@ namespace GalExcleTools
                 return new Windows.Foundation.Point(0.5, StoryCharacterBandBottom);
             }
 
-            // 上半身：**只到腰，不露腿**（用户 2026-12-04：「不需要看到腿」）。
+            // 上半身：**头顶到腰，不露腿**（用户 2026-12-04）。
             //
             // 数学关系（Border 有 Clip，放大的部分出界就被裁，所以是"裁切放大"）：
             //   可见高度（图内坐标）= 1 / scale
             //   可见区间 = [y - y/scale,  y + (1-y)/scale]
             //
-            // 要让**人物头顶正好落在画面顶端**：
-            //   y - y/scale = StoryCharacterBandTop
-            //   → y = BandTop × scale / (scale - 1)
+            // ① 先算出"头顶正好贴住画面顶端"的锚点：
+            //      y - y/scale = StoryCharacterBandTop  →  y = BandTop × scale / (scale - 1)
             //
-            // 于是露出的是「头顶 → 头顶下方 1/scale」这一段。3 位（scale 3.2）时
-            // 约等于人物的 43%，正好到腰；5 位格子更窄、scale 更大，露出的更少（更"大头"），
-            // 但因为格子也窄，观感上仍然是半身像。
+            // ② 再把这个锚点**往上挪一点**（y 变小），让画面顶端越过头顶、
+            //    露一小截空白（"抬高一点点"）。挪多少 = 可见高度的一个比例，
+            //    所以任何系数下抬起的观感都一致 —— 不是写死像素。
+            //
+            // ⚠️ 别把 y 直接写成常数：系数各档不同（3.2 / 4.48 / 5.82 / 7.39），
+            // 写死一个数只会在某一档正好，别的档不是切头就是露腿（这两版都试过了）。
             if (scale <= 1.01)
             {
                 // 没放大（理论上只有"完整立绘"才会走到这儿），保持居中即可。
@@ -704,13 +706,24 @@ namespace GalExcleTools
             }
 
             var headAligned = StoryCharacterBandTop * scale / (scale - 1);
+            // 每抬高可见高度的 8%，画面顶端就往上多露一点空白。
+            var raised = headAligned - (1 / scale) * StoryCharacterUpperBodyHeadroom;
 
             // 别让锚点落到人物区间以外（系数极大时会趋近 BandTop，
             // 系数接近 1 时会爆掉）—— 夹在 [BandTop, BandBottom] 里，保证画面里有人。
             return new Windows.Foundation.Point(
                 0.5,
-                Math.Clamp(headAligned, StoryCharacterBandTop, StoryCharacterBandBottom));
+                Math.Clamp(raised, StoryCharacterBandTop, StoryCharacterBandBottom));
         }
+
+        /// <summary>
+        /// 上半身取景时，头顶上方留出的空白（占"可见高度"的比例）。
+        ///
+        /// <para>0 = 头顶正好贴住画面顶端（最满，但显得顶）；0.15 左右 = 头顶上方留一点气息。
+        /// 用比例而不是像素，是因为可见高度随缩放变化（1/scale），
+        /// 固定像素在不同档位下会一个显得太松、一个显得太挤。</para>
+        /// </summary>
+        private const double StoryCharacterUpperBodyHeadroom = 0.08;
 
         private static bool IsPreviewableImagePath(string? imagePath)
         {
