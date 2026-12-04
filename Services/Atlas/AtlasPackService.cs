@@ -42,21 +42,6 @@ internal static class AtlasPackService
     private const double TargetDensity = 0.70;
 
     /// <summary>
-    /// 单页**理论上**最多能装多少像素（按 <see cref="MaximumMaxSize"/> 见方 × 90% 算）。
-    ///
-    /// <para>给"这组合集根本装不进一页"做**事前**判断用：真让打包器跑一遍，
-    /// 它会分页、我们会拿分页结果把边长往上调，来回好几趟才得出同一个结论。
-    /// 尺寸读文件头就够了，先把不可能的挡掉。</para>
-    ///
-    /// <para>为什么取 90% 而不是 <see cref="TargetDensity"/> 的 70%：
-    /// 这里判的是"**绝对装不下**"，宁可漏判（让它去跑一趟）也不能误判
-    /// （把真能装下的组合集踢回普通贴图）。实测装箱密度出现过 89.37%，
-    /// 所以 90% 是"再多就真的塞不进去"的那条线。</para>
-    /// </summary>
-    public static long MaximumContentArea =>
-        (long)(MaximumMaxSize * (double)MaximumMaxSize * 0.90);
-
-    /// <summary>
     /// 读 PNG 的像素尺寸，只解文件头 24 字节，不解码。
     ///
     /// <para>用来在起进程之前算"最大的一张有多大"。之所以不交给打包器：
@@ -112,7 +97,15 @@ internal static class AtlasPackService
     /// 而拒绝时它不写 report，我们连页数都看不到。所以先按文件头里的真实尺寸抬上去，
     /// 让打包器进得去，后面再按页数决定要不要继续抬。</para>
     /// </summary>
-    public static int EnsureMaxSizeForSources(IEnumerable<string> paths, int currentMaxSize)
+    /// <param name="maxCellSize">
+    /// 单格上限（0 = 不缩）。开了的话，每张图打包前会被等比缩到长边不超过它 ——
+    /// 于是"最大那张有多大"也就跟着变小，起始边长不能按原始像素算。
+    /// </param>
+    public static int EnsureMaxSizeForSources(
+        IEnumerable<string> paths,
+        int currentMaxSize,
+        int maxCellSize = 0,
+        int padding = 0)
     {
         ArgumentNullException.ThrowIfNull(paths);
         var largest = 0;
@@ -123,13 +116,23 @@ internal static class AtlasPackService
                 continue;
             }
 
-            largest = Math.Max(largest, Math.Max(width, height));
+            var dimension = Math.Max(width, height);
+            if (maxCellSize > 0)
+            {
+                dimension = Math.Min(dimension, maxCellSize);
+            }
+
+            largest = Math.Max(largest, dimension);
         }
 
         if (largest <= 0)
         {
             return currentMaxSize;
         }
+
+        // 打包器判"单张是否装得下"是**含 padding** 的：一格 2048 再加两边各 2 像素，
+        // 放进 2048 的页面会被判超限（实测就是这么崩的）。所以页面边长要留出 padding。
+        largest += Math.Max(0, padding) * 2;
 
         var needed = 64;
         while (needed < largest && needed < MaximumMaxSize)
@@ -138,22 +141,6 @@ internal static class AtlasPackService
         }
 
         return Math.Min(Math.Max(currentMaxSize, needed), MaximumMaxSize);
-    }
-
-    /// <summary>几张图合计占多少像素（读不到尺寸的按 0 算）。</summary>
-    public static long EstimateContentArea(IEnumerable<string> paths)
-    {
-        ArgumentNullException.ThrowIfNull(paths);
-        var area = 0L;
-        foreach (var path in paths)
-        {
-            if (TryReadPngSize(path, out var width, out var height))
-            {
-                area += (long)width * height;
-            }
-        }
-
-        return area;
     }
 
     /// <summary>

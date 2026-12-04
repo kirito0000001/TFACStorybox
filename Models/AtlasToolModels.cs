@@ -18,7 +18,18 @@ internal sealed record AtlasCreateRequest(
     int Columns,
     int Padding,
     bool Trim,
-    int MaxSize)
+    int MaxSize,
+    /// <summary>
+    /// 单格上限（像素，长边）：**先裁透明边、再按裁完的内容**等比缩到不超过它。
+    ///
+    /// <para>作用在内容上而不是整张画布，是因为立绘的空白太多：画布 5282×4500 的表情
+    /// 内容常常只有 300 像素，按画布缩到 2048 会把内容缩成 129，细节直接丢一半；
+    /// 按内容缩则小表情原样保留，只有服装那种"内容接近整幅画布"的才真的被缩。</para>
+    ///
+    /// <para>缩放是等比的，偏移和画布尺寸一起乘同一个系数，归一化位置不变。
+    /// 0 = 不缩（通用图集页用默认值）。</para>
+    /// </summary>
+    int MaxCellSize = 0)
 {
     /// <summary>
     /// 拖进来的那几张散图；空 = 打包整个 <see cref="SourceFolderPath"/>。

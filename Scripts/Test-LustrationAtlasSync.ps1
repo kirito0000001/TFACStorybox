@@ -33,6 +33,7 @@ $packer = Read-Source "Services/Atlas/LustrationAtlasPacker.cs"
 $layerAtlas = Read-Source "Services/Atlas/CharacterLayerAtlasService.cs"
 $folderPack = Read-Source "Services/Atlas/AtlasFolderPackService.cs"
 $atlasPack = Read-Source "Services/Atlas/AtlasPackService.cs"
+$atlasScript = Read-Source "Tools/Atlas/ue_atlas.py"
 
 # 形态默认必须是纯图片：那是原有行为，也是不会凭空往工程里多塞资产的那一边。
 # 认不出来的配置值同样回落到它。
@@ -105,7 +106,7 @@ if ($folderPack -notmatch '\["index"\] = position \+ 1') {
 # 不能等读页数那一步再调 —— 那一步读的正是 report。
 if ($atlasPack -notmatch "TryReadPngSize" -or
     $atlasPack -notmatch "EnsureMaxSizeForSources" -or
-    $folderPack -notmatch "EnsureMaxSizeForSources\(sourceImages") {
+    $folderPack -notmatch "EnsureMaxSizeForSources") {
     $issues.Add("Packer must raise the starting max size from real PNG sizes before running.")
 }
 
@@ -117,11 +118,26 @@ if ($atlasPack -notmatch "DescribeProcessOutput" -or
 
 # 装不进一页的合集要**降级成普通贴图**并记警告，不能让整次同步失败；
 # 降级后必须从索引里摘掉，否则计划仍当它是图集、不再单张导入。
-if ($packer -notmatch "TryDescribeOversize" -or
+if ($packer -notmatch "AtlasPackFitException" -or
     $packer -notmatch "LustrationAtlasPackOutcome" -or
     $sync -notmatch "LustrationAtlasIndexBuilder\.Build\(characters, skippedNames\)" -or
     $window -notmatch "atlasPreparation\.Skipped") {
     $issues.Add("Atlases that cannot fit must degrade to plain textures with a visible warning.")
+}
+
+# 裁边之后不能再按"原图面积"预判装不装得下：裁完常常只有几百像素。
+# 这条规则如果回头，服装组会被永久判成"太大"，一张都打不出来。
+if ($packer -match "TryDescribeOversize|MaximumContentArea") {
+    $issues.Add("Do not pre-judge atlas fit from raw source size when packing trims borders.")
+}
+
+# 裁边 + 单格上限：不缩格的话服装那组两格就顶满一页，会一直降级成贴图。
+if ($layerAtlas -notmatch "AtlasCellMaxSize = 2048" -or
+    $layerAtlas -notmatch "MaxCellSize: AtlasCellMaxSize" -or
+    $folderPack -notmatch '"--max-cell"' -or
+    $atlasScript -notmatch "max_cell" -or
+    $atlasScript -notmatch 'add_argument\("--max-cell"') {
+    $issues.Add("Character atlases must cap each cell at 2048 and pass --max-cell to the packer.")
 }
 
 # 别名不能自己再建一套图集：它们和本体共用同一批源图，会打出第二张同名图集。

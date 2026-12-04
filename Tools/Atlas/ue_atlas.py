@@ -156,7 +156,7 @@ class Item:
 
 
 def _load_one_image(path: str, name: str, index: int, trim: bool,
-                    trim_threshold: int) -> Item:
+                    trim_threshold: int, max_cell: int = 0) -> Item:
     im = Image.open(path).convert("RGBA")
     sw, sh = im.size
     ox = oy = 0
@@ -167,14 +167,32 @@ def _load_one_image(path: str, name: str, index: int, trim: bool,
             im = im.crop(bb)
             ox, oy = bb[0], bb[1]
             trimmed = True
+    # 单格上限作用在**裁完的内容**上，不是整张画布。
+    # 立绘画布是 5282×4500，但表情内容常常只有 300 像素 —— 按画布缩到 2048
+    # 等于把内容也缩到 129，细节直接丢一半；按内容缩则小表情原样保留，
+    # 只有服装那种"内容接近整幅画布"的才真的被缩。
+    #
+    # 缩放是等比的，偏移和画布尺寸一起乘同一个系数，所以归一化位置不变。
+    if max_cell:
+        content_w, content_h = im.size
+        largest = max(content_w, content_h)
+        if largest > max_cell:
+            scale = max_cell / float(largest)
+            im = im.resize(
+                (max(1, int(round(content_w * scale))), max(1, int(round(content_h * scale)))),
+                Image.LANCZOS)
+            sw = max(1, int(round(sw * scale)))
+            sh = max(1, int(round(sh * scale)))
+            ox = int(round(ox * scale))
+            oy = int(round(oy * scale))
     return Item(name=name, img=im, src_w=sw, src_h=sh,
                 off_x=ox, off_y=oy, trimmed=trimmed, index=index)
 
 
 def build_items(files: List[str], base: str, trim: bool, trim_threshold: int,
-                keep_ext: bool) -> List[Item]:
+                keep_ext: bool, max_cell: int = 0) -> List[Item]:
     """扫目录的路径：精灵名按源文件名推导，序号未知（0）。"""
-    return [_load_one_image(p, make_name(p, base, keep_ext), 0, trim, trim_threshold)
+    return [_load_one_image(p, make_name(p, base, keep_ext), 0, trim, trim_threshold, max_cell)
             for p in files]
 
 
@@ -988,7 +1006,8 @@ def run_on_items(items: List[Item], outdir: str, name: str, args) -> dict:
 
 
 def process_one(files: List[str], base: str, outdir: str, name: str, args):
-    items = build_items(files, base, args.trim, args.trim_threshold, args.keep_ext)
+    items = build_items(files, base, args.trim, args.trim_threshold, args.keep_ext,
+                        args.max_cell)
     if not items:
         print(f"  ! {name}: 没有找到图片，跳过")
         return None
@@ -1015,11 +1034,15 @@ _MANIFEST_OPT_KEYS = {
     "rotate": "rotate", "trim": "trim", "cols": "cols", "columns": "cols",
     "anchor": "anchor", "maxSize": "max_size", "maxsize": "max_size",
     "max_size": "max_size", "pot": "pot", "crop": "crop", "packer": "packer",
+    "maxCell": "max_cell", "maxcell": "max_cell", "max_cell": "max_cell",
 }
 
 DEFAULT_OPTIONS = dict(mode="pack", cols=0, anchor="center", padding=2, extrude=0,
                        trim=True, trim_threshold=1, rotate=False, max_size=2048,
-                       pot=False, crop=True, keep_ext=False, packer="auto")
+                       pot=False, crop=True, keep_ext=False, packer="auto",
+                       # 单格上限：0 = 不缩。立绘用 2048，先把 5282 的画布等比缩小再裁边，
+                       # 否则两三格就顶满一页，图集反而装不下。
+                       max_cell=0)
 
 
 def _options(**overrides) -> argparse.Namespace:
@@ -1098,7 +1121,7 @@ def run_atlas(manifest, outdir: str, name: Optional[str] = None, **overrides) ->
         man["spritePrefix"] = atlas_name
     outdir = os.path.abspath(outdir)
 
-    items = [_load_one_image(p, nm, ix, args.trim, args.trim_threshold)
+    items = [_load_one_image(p, nm, ix, args.trim, args.trim_threshold, args.max_cell)
              for p, nm, ix in entries]
     if not items:
         raise ValueError("清单里没有任何帧")
@@ -1153,6 +1176,8 @@ def main(argv=None):
                     help="grid 模式列数，0=自动(接近正方形)，行数自动推算")
     ap.add_argument("--anchor", choices=["center", "topleft", "bottomleft"],
                     default="center", help="grid 模式每帧在格子内的对齐方式")
+    ap.add_argument("--max-cell", type=int, default=0,
+                    help="单格上限（像素）：先等比缩到不超过它，再裁边。0 = 不缩")
     ap.add_argument("--padding", type=int, default=2, help="图元间距，默认 2")
     ap.add_argument("--extrude", type=int, default=0,
                     help="边缘像素外扩，防 mip 漏色；开了会把间距自动提到 2 倍 extrude")
@@ -1187,7 +1212,7 @@ def main(argv=None):
         if args.mode is not None:
             cli_over["mode"] = args.mode
         for k in ("padding", "extrude", "trim", "rotate", "cols", "anchor",
-                  "max_size", "pot", "crop", "packer"):
+                  "max_size", "pot", "crop", "packer", "max_cell"):
             src_v = getattr(args, k)
             if src_v is not None and src_v != ap.get_default(k):
                 cli_over[k] = src_v

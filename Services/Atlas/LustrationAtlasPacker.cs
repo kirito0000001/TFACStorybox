@@ -79,30 +79,21 @@ internal static class LustrationAtlasPacker
         var packed = new List<LustrationAtlasPackResult>(groups.Count);
         var skipped = new List<LustrationAtlasSkip>();
 
-        // 先筛掉"根本装不进一页"的：只读 PNG 文件头，几乎不花时间。
-        var packable = new List<LustrationAtlasGroup>(groups.Count);
-        foreach (var group in groups)
-        {
-            if (TryDescribeOversize(group, out var reason))
-            {
-                skipped.Add(new LustrationAtlasSkip(group.AtlasName, reason));
-                continue;
-            }
-
-            packable.Add(group);
-        }
+        // 不去事前猜"装不装得下"：这批图集是**裁边**的，源图 5282×4500 的量级
+        // 和裁完的内容（常常几百像素）没关系，按原图尺寸预判会把能打的也拦掉。
+        // 真装不下时打包器会给页数，这里按 AtlasPackFitException 兜住并降级。
 
         // 先取到非空局部变量：lambda 里直接捕获可空的 progress，可空分析会在捕获处判它可能为 null。
         // 和 CharacterLayerAtlasService.PackAllAsync 里那段是同一个写法。
         var targetProgress = progress;
 
-        for (var index = 0; index < packable.Count; index++)
+        for (var index = 0; index < groups.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var group = packable[index];
+            var group = groups[index];
 
             // 多份时把"第几份"写进进度文案，否则界面上一直是同一句"正在打包"。
-            var label = packable.Count > 1 ? $"[{index + 1}/{packable.Count}] {group.AtlasName} · " : string.Empty;
+            var label = groups.Count > 1 ? $"[{index + 1}/{groups.Count}] {group.AtlasName} · " : string.Empty;
             IProgress<AtlasPackProgress>? scopedProgress = null;
             if (targetProgress is not null)
             {
@@ -167,60 +158,6 @@ internal static class LustrationAtlasPacker
             skipped.Add(new LustrationAtlasSkip(group.AtlasName, fitError.Message));
             return null;
         }
-    }
-
-    /// <summary>
-    /// 这一组是不是**不可能**打进一页：单张超过上限，或者合计面积超过一页能装的量。
-    ///
-    /// <para>为什么可以这么判：这批图集不裁透明边（见 <see cref="CharacterLayerAtlasService"/>），
-    /// 每格就是整张画布，所以"合计像素"就是真实占用。裁边的图集不能这么估 ——
-    /// 那时得等打包器量过才知道。</para>
-    ///
-    /// <para>读不到尺寸（不是 PNG / 文件坏了）时返回 false：交给打包器去报真正的错，
-    /// 而不是在这里瞎猜一个"太大"。</para>
-    /// </summary>
-    public static bool TryDescribeOversize(LustrationAtlasGroup group, out string reason)
-    {
-        ArgumentNullException.ThrowIfNull(group);
-        reason = string.Empty;
-
-        var largestDimension = 0;
-        var largestFileName = string.Empty;
-        foreach (var path in group.SourcePaths)
-        {
-            if (!AtlasPackService.TryReadPngSize(path, out var width, out var height))
-            {
-                continue;
-            }
-
-            var dimension = Math.Max(width, height);
-            if (dimension > largestDimension)
-            {
-                largestDimension = dimension;
-                largestFileName = Path.GetFileName(path);
-            }
-        }
-
-        if (largestDimension <= 0)
-        {
-            return false;
-        }
-
-        if (largestDimension > AtlasPackService.MaximumMaxSize)
-        {
-            reason =
-                $"「{largestFileName}」有 {largestDimension} 像素，超过单页上限 {AtlasPackService.MaximumMaxSize}";
-            return true;
-        }
-
-        var area = AtlasPackService.EstimateContentArea(group.SourcePaths);
-        if (area > AtlasPackService.MaximumContentArea)
-        {
-            reason = $"{group.SourcePaths.Count} 张合计 {area:N0} 像素，超过一页能装的 {AtlasPackService.MaximumContentArea:N0} 像素";
-            return true;
-        }
-
-        return false;
     }
 
     /// <summary>

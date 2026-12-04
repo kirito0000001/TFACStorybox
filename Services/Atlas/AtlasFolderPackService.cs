@@ -253,6 +253,12 @@ internal sealed class AtlasFolderPackService
 
         arguments.Add("--padding");
         arguments.Add(Math.Max(0, request.Padding).ToString(CultureInfo.InvariantCulture));
+        if (request.MaxCellSize > 0)
+        {
+            arguments.Add("--max-cell");
+            arguments.Add(request.MaxCellSize.ToString(CultureInfo.InvariantCulture));
+        }
+
         if (request.Trim)
         {
             arguments.Add("--trim");
@@ -297,7 +303,11 @@ internal sealed class AtlasFolderPackService
         // 起点先抬到"至少装得下最大那张图"：打包器对「单张超过 max-size」直接抛错、
         // 不写 report，而下面读页数的逻辑靠 report。不先抬的话，一张 5000 像素的图
         // 会让整个流程停在"没有结果文件"，连该调到多大都看不出来。
-        var packMaxSize = AtlasPackService.EnsureMaxSizeForSources(sourceImages, requestedMaxSize);
+        var packMaxSize = AtlasPackService.EnsureMaxSizeForSources(
+            sourceImages,
+            requestedMaxSize,
+            request.MaxCellSize,
+            Math.Max(0, request.Padding));
         var attemptedMaxSizes = new List<int>();
         var lastProcessOutput = string.Empty;
 

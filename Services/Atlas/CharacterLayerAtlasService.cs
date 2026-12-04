@@ -52,6 +52,14 @@ internal sealed record CharacterLayerAtlasResult(
 /// </summary>
 internal static class CharacterLayerAtlasService
 {
+    /// <summary>
+    /// 立绘图集的**单格上限**（像素，长边）。
+    ///
+    /// <para>质量优先取 2048：游戏里立绘按 1080p 显示，2048 的单格再被 UI 缩小一次，
+    /// 细节仍然够；再往上加只会让图集张数变多、显存变大，画面上看不出来。</para>
+    /// </summary>
+    public const int AtlasCellMaxSize = 2048;
+
     /// <summary>同步前打的一次性缓存目录名（落在角色目录的 <c>tool/</c> 下面）。</summary>
     public const string CacheFolderName = "AtlasCache";
 
@@ -336,7 +344,11 @@ internal static class CharacterLayerAtlasService
                 // 同步时把「内容框归一化矩形」写进精灵，UI 用它设锚点就能摆回原位，
                 // 所以不需要在材质里做遮罩（那是"整张画布一个 quad"才需要的做法）。
                 Trim: true,
-                MaxSize: AtlasFolderPackService.DefaultMaxSize)
+                MaxSize: AtlasFolderPackService.DefaultMaxSize,
+                // 单格上限 2048（质量优先）：裁完透明边之后，再按**内容**等比缩到 2048。
+                // 不缩的话，服装这种"内容接近整幅画布"的一组两三格就顶满一页、只能降级回贴图；
+                // 表情内容本来就只有几百像素，裁完不会被缩，细节保留。
+                MaxCellSize: AtlasCellMaxSize)
             {
                 SourceImages = plan.Paths
             },
