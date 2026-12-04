@@ -134,8 +134,13 @@ public sealed partial class UnrealSyncPanel : UserControl
     /// <summary>
     /// 当前选的立绘形态。没铺过界面时读到的就是纯图片 ——
     /// 和设置里认不出值时的回落口径一致。
+    ///
+    /// <para><b>internal 而不是 public</b>：<see cref="LustrationSyncMode"/> 本身是 internal
+    /// （它是工具箱内部的口径，不该成为对外契约），面板类是 public —— 拿 internal 类型当
+    /// public 成员的类型就是 CS0053。同一个文件里的
+    /// <see cref="ReplaceCheckRequested"/> 也是这么处理的。</para>
     /// </summary>
-    public LustrationSyncMode LustrationMode
+    internal LustrationSyncMode LustrationMode
     {
         get => LustrationModeAtlasRadio.IsChecked == true
             ? LustrationSyncMode.Atlas

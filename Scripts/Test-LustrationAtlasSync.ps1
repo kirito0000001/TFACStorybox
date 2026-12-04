@@ -65,6 +65,12 @@ if ($panelXaml -notmatch 'x:Name="LustrationModeImageRadio"' -or
     $issues.Add("Sync panel must expose both modes and the window must persist the choice.")
 }
 
+# 面板类是 public、枚举是 internal：属性必须是 internal，否则 CS0053。
+# （同一个文件里 ReplaceCheckRequested 用的就是这套写法。）
+if ($panelCs -match 'public LustrationSyncMode LustrationMode') {
+    $issues.Add("Panel must expose LustrationMode as internal; the enum is internal (CS0053).")
+}
+
 # 程序化设置形态时不能当成"用户切换"，否则铺设置会反过来再存一次、再刷一轮检测。
 if ($panelCs -notmatch "_isApplyingLustrationMode") {
     $issues.Add("Panel must suppress Checked events while applying the mode programmatically.")
