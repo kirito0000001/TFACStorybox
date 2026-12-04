@@ -402,16 +402,27 @@ namespace GalExcleTools
                 // 顺序不能反 —— 导入组要按"图集 png 到底在不在"决定列哪些文件。
                 // 纯图片模式这里直接返回空，不产生任何开销。
                 var atlasPreparation = await PrepareLustrationAtlasesAsync(validation.Context, cancellationToken);
+                if (atlasPreparation.Packed.Count > 0)
+                {
+                    var packedSpriteCount = atlasPreparation.Packed.Sum(item => item.Result.FramesByOrdinal.Count);
+                    AppendLog(
+                        LogKind.Info,
+                        $"立绘图集：补打 {atlasPreparation.Packed.Count} 份，共 {packedSpriteCount} 个精灵。");
+                }
+
                 changePlan = await Task.Run(() => BuildUnrealSyncChangePlan(validation.Context, forceFullSync, atlasPreparation));
                 planForRecovery = changePlan;
             }
             catch (Exception ex)
             {
                 SetUnrealSyncProgress(false, string.Empty);
-                SetUnrealSyncStatus(InfoBarSeverity.Error, "准备剧情CSV失败", ex.Message);
-                SyncPanel.SummaryText = $"准备剧情CSV失败：{ex.Message}";
-                AppendLog(LogKind.Error, "同步前生成剧情CSV失败。", ex);
-                EndLogStep("生成剧情 CSV 失败");
+                // 这一段现在同时罩着三件事：导出剧情 CSV、检测差异、图集打包。
+                // 报错口径按"同步准备"写，别再把图集打包失败说成"剧情CSV失败" ——
+                // 那样用户会去翻 CSV，而真正出错的地方根本不在那儿。
+                SetUnrealSyncStatus(InfoBarSeverity.Error, "同步准备失败", ex.Message);
+                SyncPanel.SummaryText = $"同步准备失败：{ex.Message}";
+                AppendLog(LogKind.Error, "同步准备失败（剧情CSV / 差异检测 / 图集打包）。", ex);
+                EndLogStep("同步准备失败");
                 SyncPanel.SyncButtonEnabled = true;
                 return;
             }

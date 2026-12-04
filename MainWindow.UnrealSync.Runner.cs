@@ -244,7 +244,12 @@ namespace GalExcleTools
                 $"变量列表：背景 {backgroundCount}、BGM {musicCount}、环境音 {sceneCount} —— 直接写进 UI_Story.BGMaps 与 MusicActor 的 BGMaps / BGMapsLoopStart / SceneMaps，不再走索引表。",
                 $"特殊音效：{soundEffectCount} 个 —— 它没有目标变量，仍同步到 ExcelTexts/ExsIndexMap 这一张表。",
                 $"CSV 表格：{csvCount} 个，将导入到 ExcelTexts。",
-                $"立绘图层：{characterLayerCount} 个，将按 Lustration_Image/角色/图层（DN_Cloths、FC_Face、AD_Adorn）导入。",
+                $"立绘图层：{characterLayerCount} 个，落在 Lustration_Image/角色/图层（DN_Cloths、FC_Face、AD_Adorn）。",
+                // 形态直接决定"这些图在引擎里会长什么样"，所以要在检测页说清楚 ——
+                // 不然用户看到"图层 138 个"会以为引擎里会有 138 张贴图。
+                LustrationSyncModeExtensions.Parse(_appSettings.LustrationSyncMode) == LustrationSyncMode.Atlas
+                    ? "立绘形态：图集 —— 合集打成图集、成员在引擎里是精灵（Atlas/Frames）；单张素材仍是贴图。"
+                    : "立绘形态：纯图片 —— 一张立绘一张贴图。",
                 assetLibrary.IsPortraitPreviewEnabled
                     ? $"小预览：源文件 {portraitPreviewCount} 个，缺失设置 {missingPortraitPreviewCount} 个，将同步到 LustrationPreview_Image 与 DA_LustrationPreviewInfor。"
                     : "小预览：当前素材库未启用。",
