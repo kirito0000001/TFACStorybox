@@ -137,6 +137,13 @@ if ($layerAtlas -notmatch "MiscGroupName" -or
     $issues.Add("Single (ungrouped) images must also be packed into a _Misc atlas.")
 }
 
+# 纯图片模式必须把整套图集判成多余：删除组按磁盘扫 Atlas 目录，先精灵后图集
+# （引用从叶子往上断）。这条如果掉了，切回纯图片会留下一整批没人用的图集。
+if ($sync -notmatch "AddLustrationAtlasDeleteGroups\(groups, context, atlasIndex\)" -or
+    $sync -notmatch "GetSpriteFolder\(characterCode\)") {
+    $issues.Add("Image-only mode must delete atlas sprites and textures (sprites first).")
+}
+
 # 旧资产被编辑器占用时应当**跳过**清理而不是判失败，否则关着页签的人永远同步不完。
 if ($sync -notmatch "被编辑器占用，本次跳过清理") {
     $issues.Add("Locked assets must degrade to a skipped cleanup, not fail the whole sync.")
