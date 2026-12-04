@@ -473,7 +473,16 @@ namespace GalExcleTools
                 cancellationToken.ThrowIfCancellationRequested();
                 var image = new Image
                 {
-                    Stretch = Stretch.Uniform,
+                    // ⚠️ **UniformToFill 而不是 Uniform**（2026-12-04 立的规矩，别改回去）。
+                    //
+                    // 立绘画布是 5282×4500（宽大于高），人物只占纵向 73%，左右全是透明。
+                    // 用 Uniform 的话：立绘位是竖长的 → 图按**宽度**贴进去 → 高度只占一小截
+                    // → 人物在那 73% 里再缩一次 → 怎么调系数都显得小。
+                    //
+                    // UniformToFill 按**高度**填满（竖长容器里高度先到限），
+                    // 画布整个高度都在，人物天然占满纵向 73%；
+                    // 左右溢出的透明由 Border 的 Clip 裁掉，正合适。
+                    Stretch = Stretch.UniformToFill,
                     VerticalAlignment = showFull ? VerticalAlignment.Bottom : VerticalAlignment.Stretch,
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     // 和 GetStoryCharacterPreviewScale 同属一套：系数管多大、锚点管从哪儿长开。
@@ -572,57 +581,75 @@ namespace GalExcleTools
         }
 
         /// <summary>
+        /// 立绘画布里**人物实际占的纵向区间**（0..1）。
+        ///
+        /// <para>数字来自立绘规整那套规范（<see cref="PortraitCanvasGuidePresets"/> +
+        /// <see cref="PortraitCanvasSpec"/>）：画布 5282×4500，默认体型（青少年）头在 1050、
+        /// 脚在 4340 —— <b>人物只占画布高度的 73%，左右还各有大片透明</b>。</para>
+        ///
+        /// <para><b>为什么预览必须知道这件事</b>：画布是 1.17:1（宽大于高），
+        /// 而立绘位是竖长的。如果让整张画布参与匹配，不管怎么缩都是"按宽度贴" →
+        /// 高度被压扁 → 人物在 73% 里再缩一次 → 看着永远比预期小。
+        /// 只有"按人物区间来算"，调数字才有意义。</para>
+        /// </summary>
+        private static readonly double StoryCharacterBandTop =
+            PortraitCanvasGuidePresets.Default.HeadTop / (double)PortraitCanvasSpec.Height;
+
+        private static readonly double StoryCharacterBandBottom =
+            PortraitCanvasGuidePresets.Default.FootBottom / (double)PortraitCanvasSpec.Height;
+
+        /// <summary>
         /// 立绘的显示缩放。
         ///
-        /// <para><b>2026-12-04 放大</b>：立绘标准变了（画布 5282×4500，实际人物只占中间一小块），
-        /// 原来的系数是照着旧素材调的，现在人物在预览区里显小。整体上调约 20%，
-        /// 并把「上半身」模式调得比「完整立绘」更激进 —— 上半身（大头/半身）本来就该占满高度，
-        /// 而完整立绘要留出脚，缩太多会顶到预览区上下边。</para>
+        /// <para><b>2026-12-04 重做</b>：上一版只把系数从 3.15 调到 3.75，结果看着**更小** ——
+        /// 因为底子用错了：<c>Stretch=Uniform</c> 让整张 5282×4500 画布按宽度塞进竖长的立绘位，
+        /// 高度只剩一点点，人物又只占画布 73%，怎么放大都是在"放大一小块"。</para>
         ///
-        /// <para>⚠️ <b>同一位上三层（服装/表情/装饰）共用同一个系数</b>，
-        /// 所以调这里不会让衣服和脸错位 —— 错位只可能来自锚点（见
-        /// <see cref="GetStoryCharacterPreviewAnchor"/>），两个要一起改。</para>
+        /// <para>现在改成 <c>UniformToFill</c>（见 <see cref="SetStoryCharacterPreviewAsync"/>），
+        /// 立绘位是竖长的 → 图按**高度**填满 → 画布整个高度都在，人物天然占 73%。
+        /// 所以这里的系数只用来"再微调一点点"，量级回到 1 附近，不再需要 3~4 倍。</para>
         /// </summary>
         private double GetStoryCharacterPreviewScale(bool compact, bool showFull)
         {
-            // 说话人那一列窄（190 宽），系数一直单独给。
             if (compact)
             {
-                return showFull ? 1.95 : 4.9;
+                // 说话人那一列又窄又矮，填满之后还要再放大一些才看清脸。
+                return showFull ? 1.15 : 1.6;
             }
 
-            return GetVisibleStoryCharacterSlotCount() switch
-            {
-                // 3 位是最常见的情况，放得最大。
-                <= 3 => showFull ? 2.3 : 3.75,
-                4 => showFull ? 2.05 : 3.2,
-                _ => showFull ? 1.9 : 2.85
-            };
+            // 完整立绘：填满即可（脚要留在底部，别再裁）。
+            // 上半身：稍微再放大，让头和肩占满立绘位。
+            return showFull ? 1.0 : 1.25;
         }
 
         /// <summary>
         /// 立绘缩放的中心点（RenderTransformOrigin，0..1 相对各自那个 Border）。
         ///
-        /// <para><b>这里决定了"放大之后看到的是哪一段"。</b>
-        /// Border 上有 <c>Clip</c>（<see cref="ClipPreviewBorderToBounds"/>），
-        /// 而 RenderTransform 不参与布局，所以放大的部分只要出了 Border 就会被裁掉 ——
-        /// 也就是说：<b>缩放实际是"裁切放大"</b>，露出来的是以锚点为中心的一段。
-        /// 可见区间（图内坐标）= <c>[y - y/scale, y + (1-y)/scale]</c>。</para>
+        /// <para>Border 上有 <c>Clip</c>（<see cref="ClipPreviewBorderToBounds"/>），
+        /// RenderTransform 不参与布局，所以放大后出界的部分会被裁掉；
+        /// <b>锚点决定"放大之后看的是哪一段"</b>：可见区间（图内坐标）=
+        /// <c>[y - y/scale, y + (1-y)/scale]</c>，<b>y 越小看到的位置越高</b>。</para>
         ///
-        /// <para>所以 <b>锚点的 y 越小，看到的位置越高</b>（头顶/上半身），
-        /// 越大越靠下半身。「往高一些」就是把 y 调小。</para>
+        /// <para>这里锚点用**人物区间**算，不再用画布坐标 ——
+        /// 这样"往高调"和"人物在哪"是同一个坐标系，不会出现
+        /// "系数调大了、结果画面跑到画布上方空白里"的情况。</para>
         /// </summary>
         private static Windows.Foundation.Point GetStoryCharacterPreviewAnchor(bool compact, bool showFull)
         {
+            var bandHeight = StoryCharacterBandBottom - StoryCharacterBandTop;
+
             if (showFull)
             {
-                // 完整立绘：钉在底边，人物从脚底往上长，脚始终贴住预览区底部。
-                return new Windows.Foundation.Point(0.5, 1.0);
+                // 完整立绘：钉在人物脚底，放大时往上长，脚始终留在立绘位底部。
+                return new Windows.Foundation.Point(0.5, StoryCharacterBandBottom);
             }
 
-            // 上半身：以偏上处为中心，让放大效果集中在头部到胸口这一段（露出的人更"高"）。
-            // 说话人那一列窄，再往上一档，头肩占主体。
-            return new Windows.Foundation.Point(0.5, compact ? 0.16 : 0.2);
+            // 上半身：锚在人物区间靠上的位置（头顶往下 25%~30%），
+            // 放大后看到的是头 → 胸口这一段，视觉上就是"人要高一些"。
+            var upperBodyOffset = compact ? 0.3 : 0.25;
+            return new Windows.Foundation.Point(
+                0.5,
+                StoryCharacterBandTop + bandHeight * upperBodyOffset);
         }
 
         private static bool IsPreviewableImagePath(string? imagePath)

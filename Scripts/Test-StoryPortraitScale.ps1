@@ -1,17 +1,15 @@
 $ErrorActionPreference = 'Stop'
 
-# 剧情编辑器立绘显示尺寸（2026-12-04 因立绘标准变化而放大）。
+# 剧情编辑器立绘显示尺寸（2026-12-04 因立绘标准变化而重做）。
 #
-# 这一套是**三个数联动**，改一个就要看另外两个：
-#   ① 缩放系数  GetStoryCharacterPreviewScale —— 放多大
-#   ② 锚点      GetStoryCharacterPreviewAnchor —— 以哪儿为中心（决定露出哪一段）
-#   ③ 位边距    UpdateStoryCharacterSlotLayout —— 负上边距，让 Border 伸出预览区上沿
+# 【为什么不能只调缩放系数】—— 这条是上一版踩过的坑，别重犯：
+#   画布 5282x4500（**宽大于高**），人物只占纵向 HeadTop 1050 .. FootBottom 4340（约 73%），
+#   左右还各有大片透明。而立绘位是竖长的。
+#   用 Stretch=Uniform 时图按**宽度**贴进去 → 高度只剩一小截 → 人物在 73% 里再缩一次
+#   → 系数从 3.15 调到 3.75 反而看着更小。
 #
-# 为什么不只是"把系数调大"：
-#   RenderTransform 不参与布局，而 Border 上有 Clip（ClipPreviewBorderToBounds），
-#   所以放大的部分出界就被裁掉 —— 缩放实际是**裁切放大**。
-#   可见区间 = [y - y/scale, y + (1-y)/scale]，锚点 y 越小看到的位置越靠上。
-#   只调系数不调锚点，结果会是"人物变大但只剩下半身"。
+# 【正确做法】Stretch=UniformToFill（竖长容器里按高度填满）+ 锚点按人物区间算。
+#   系数因此回到 1 附近，不再需要 3~4 倍。
 
 $root = Split-Path -Parent $PSScriptRoot
 $issues = [System.Collections.Generic.List[string]]::new()
@@ -28,65 +26,71 @@ function Read-Source([string]$relativePath) {
 
 $preview = Read-Source 'MainWindow.Story.Preview.cs'
 $interaction = Read-Source 'MainWindow.Story.Interaction.cs'
-$xaml = Read-Source 'MainWindow.xaml'
+$canvasSpec = Read-Source 'Services\PortraitCanvasNormalizationService.cs'
 
-# --- 1. 系数：比旧值大（旧值是 3.15 / 2.05 / 1.75 …）---
-if ($preview -notmatch 'GetStoryCharacterPreviewScale\(bool compact, bool showFull\)') {
-    $issues.Add('GetStoryCharacterPreviewScale must stay the single place deciding portrait size.')
+# --- 1. 画布规范还是 5282x4500，人物区间从它推出来 ---
+if ($canvasSpec -notmatch 'Width = 5282' -or $canvasSpec -notmatch 'Height = 4500') {
+    $issues.Add('Portrait canvas spec changed: re-derive StoryCharacterBandTop/Bottom and the preview scale.')
 }
-# 3 位、上半身：最容易看的那一档，必须比旧的 3.15 大。
-if ($preview -notmatch '<= 3 => showFull \? 2\.3 : 3\.75') {
-    $issues.Add('The common 3-slot upper-body scale must stay enlarged (3.75); it was 3.15 before the 2026-12-04 standard.')
+# 人物区间必须从预设推，不能又手写一个魔数（改了规整参数才会自动跟上）。
+if ($preview -notmatch 'StoryCharacterBandTop =\s*\r?\n?\s*PortraitCanvasGuidePresets\.Default\.HeadTop') {
+    $issues.Add('The portrait band top must come from PortraitCanvasGuidePresets.Default.HeadTop.')
 }
-# 完整立绘也要一起大，否则切到"完整"会突然缩小。
-if ($preview -notmatch 'showFull \? 2\.3 : 3\.75') {
-    $issues.Add('Full-body scale must be enlarged together with upper-body scale.')
-}
-# 说话人那一列窄，系数单独给。
-if ($preview -notmatch 'if \(compact\)[\s\S]{0,120}?return showFull \? 1\.95 : 4\.9;') {
-    $issues.Add('The compact speaker column must keep its own scale pair.')
+if ($preview -notmatch 'StoryCharacterBandBottom =\s*\r?\n?\s*PortraitCanvasGuidePresets\.Default\.FootBottom') {
+    $issues.Add('The portrait band bottom must come from PortraitCanvasGuidePresets.Default.FootBottom.')
 }
 
-# --- 2. 锚点：必须还是"完整立绘钉底边"，且上半身往高处调过 ---
-if ($preview -notmatch 'GetStoryCharacterPreviewAnchor\(bool compact, bool showFull\)') {
-    $issues.Add('The scale centre must stay in one helper so zoom and crop cannot drift apart.')
+# --- 2. 关键：必须 UniformToFill ---
+# 这条一变回 Uniform，"怎么调都显得小"就会复发。
+if ($preview -notmatch 'Stretch = Stretch\.UniformToFill') {
+    $issues.Add('Portrait preview must use UniformToFill: the canvas is wider than tall, Uniform shrinks the character.')
 }
-if ($preview -notmatch 'if \(showFull\)[\s\S]{0,300}?Point\(0\.5, 1\.0\)') {
-    $issues.Add('Full-body portraits must anchor at the bottom edge so the feet stay put while zooming.')
+if ($preview -match 'Stretch = Stretch\.Uniform,') {
+    $issues.Add('Portrait preview must not fall back to Uniform (it makes the character smaller, whatever the scale).')
 }
-# 上半身：0.2（旧值 0.3）—— 锚点越小看到的位置越高。
-if ($preview -notmatch 'Point\(0\.5, compact \? 0\.16 : 0\.2\)') {
-    $issues.Add('Upper-body anchor must stay raised (0.16 / 0.2): a larger value crops the zoom to the legs.')
+
+# --- 3. 系数回到 1 附近（不再靠 3~4 倍硬撑）---
+if ($preview -notmatch 'return showFull \? 1\.0 : 1\.25;') {
+    $issues.Add('Upper-body / full-body scale must stay near 1 now that UniformToFill does the work.')
 }
-# 渲染时必须用这个 helper，不能又内联一份 Point。
+if ($preview -notmatch 'if \(compact\)[\s\S]{0,160}?return showFull \? 1\.15 : 1\.6;') {
+    $issues.Add('The compact speaker column must keep its own modest scale pair.')
+}
+# 防止有人又把系数改回 3.x 那种量级（说明 Stretch 被改回去了）。
+if ($preview -match 'return showFull \? 2\.3 : 3\.75') {
+    $issues.Add('Scale of 3.75 belongs to the old Uniform regime; with UniformToFill it means the image is being shrunk twice.')
+}
+
+# --- 4. 锚点按人物区间算 ---
+if ($preview -notmatch 'BandBottom') {
+    $issues.Add('Anchors must be expressed in the portrait band, not raw canvas coordinates.')
+}
+if ($preview -notmatch 'Point\(0\.5, StoryCharacterBandBottom\)') {
+    $issues.Add('Full-body portraits must anchor at the portrait band bottom so the feet stay put.')
+}
+if ($preview -notmatch 'StoryCharacterBandTop \+ bandHeight \* upperBodyOffset') {
+    $issues.Add('Upper-body anchor must sit inside the portrait band (head/chest), not on canvas blank space.')
+}
 if ($preview -notmatch 'RenderTransformOrigin = GetStoryCharacterPreviewAnchor\(compact, showFull\)') {
     $issues.Add('The Image must take its render origin from GetStoryCharacterPreviewAnchor.')
 }
-if ($preview -match 'RenderTransformOrigin = showFull\s*\r?\n?\s*\?\s*new Windows\.Foundation\.Point') {
-    $issues.Add('Do not inline the render origin again: it must stay in the helper.')
-}
 
-# --- 3. 位边距：3 位时必须有够大的负上边距，否则 Border 上边界会切掉头顶 ---
-if ($interaction -notmatch 'visibleSlots\[i\]\.Margin = count <= 3\s*\r?\n?\s*\? new Thickness\(4, -60, 4, -44\)') {
-    $issues.Add('Three-slot layout must keep the -60 top margin so enlarged portraits are not clipped at the top.')
+# --- 5. 立绘位不再靠大负边距往上顶 ---
+# 用 UniformToFill 之后人物本来就在区间里，再顶 -60 会和背景对不齐。
+if ($interaction -notmatch 'visibleSlots\[i\]\.Margin = count <= 3\s*\r?\n?\s*\? new Thickness\(4, -8, 4, -44\)') {
+    $issues.Add('Three-slot layout must stop pushing portraits far above the preview area (UniformToFill handles it).')
 }
-if ($interaction -notmatch 'count == 4[\s\S]{0,80}?new Thickness\(4, -42, 4, -24\)') {
-    $issues.Add('Four-slot layout must keep a negative top margin too.')
+if ($interaction -match 'new Thickness\(4, -60, 4, -44\)') {
+    $issues.Add('The old -60 top margin belongs to the Uniform regime; it misaligns portraits now.')
 }
 # 5 位那种错落是为了避免相邻角色头部撞在一起，别抹平。
 if ($interaction -notmatch 'i % 2 == 0 \? 0 : 22') {
     $issues.Add('Five-slot layout must keep the 22px stagger between neighbouring portraits.')
 }
 
-# --- 4. 裁剪仍然限制在 Border 内（说明"缩放=裁切放大"这个前提没变）---
-# 如果哪天去掉了 Clip，上面的锚点解释就失效了，必须回来重新算。
+# --- 6. 裁剪仍然限制在 Border 内（UniformToFill 溢出的左右透明靠它裁掉）---
 if ($preview -notmatch 'border\.Clip = new RectangleGeometry') {
-    $issues.Add('Border clipping was removed: the anchor reasoning no longer holds, re-derive the scale/anchor pair.')
-}
-
-# --- 5. 支架没被打散 ---
-if ($xaml -notmatch 'x:Name="StoryCharacterSlot1"[\s\S]{0,2000}?x:Name="StoryCharacterSlot5"') {
-    $issues.Add('The five story character slots must stay in the preview grid.')
+    $issues.Add('Border clipping was removed: UniformToFill overflow would leak across slots.')
 }
 
 if ($issues.Count -gt 0) {

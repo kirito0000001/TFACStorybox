@@ -875,20 +875,20 @@ namespace GalExcleTools
             {
                 Grid.SetColumn(visibleSlots[i], Math.Min(9, columns[i]));
                 Grid.SetColumnSpan(visibleSlots[i], spans[i]);
-                // ⚠️ 上边距是**负的**，目的是让立绘位伸出预览区上沿。
-                // 立绘本身已经按 RenderTransform 放大（见 GetStoryCharacterPreviewScale），
-                // 而 Border 的高度受 Grid 行高限制 —— 不把它往上顶出去，
-                // 放大的部分会被 Border 的下边界裁掉，"放大"看起来只变成了"往下长"。
+                // 立绘位**贴住预览区**，不再靠负边距往外顶。
                 //
-                // 2026-12-04：立绘标准变了（画布大、人物小），系数上调后这里也要跟着多顶出去一些，
-                // 否则头顶会被切。三处数值（系数 / 锚点 / 这里的负边距）是一套，改要一起改。
+                // 2026-12-04 改口径：之前为了让放大的图别被 Border 上边界切掉，
+                // 把上边距做成 -60 往上顶。现在预览改用 UniformToFill（见
+                // SetStoryCharacterPreviewAsync），画布按高度填满立绘位 ——
+                // 人物本来就占纵向 73%，再往上顶反而会和背景/其他位对不齐。
+                // 现在只留一点点余量（-8），让头顶不贴边。
                 visibleSlots[i].Margin = count <= 3
-                    ? new Thickness(4, -60, 4, -44)
+                    ? new Thickness(4, -8, 4, -44)
                     : count == 4
-                        ? new Thickness(4, -42, 4, -24)
+                        ? new Thickness(4, -6, 4, -24)
                         // 5 位时列很窄，相邻角色的头部会撞在一起，
-                        // 所以奇偶两档保留 22px 的错落（原来就有），只是整体往上提了 34。
-                        : new Thickness(6, -18 + (i % 2 == 0 ? 0 : 22), 6, 146);
+                        // 所以奇偶两档保留 22px 的错落（原来就有）。
+                        : new Thickness(6, 4 + (i % 2 == 0 ? 0 : 22), 6, 146);
                 visibleSlots[i].VerticalAlignment = VerticalAlignment.Stretch;
                 visibleSlots[i].HorizontalAlignment = HorizontalAlignment.Stretch;
             }
