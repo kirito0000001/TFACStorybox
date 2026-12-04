@@ -95,6 +95,21 @@ if ($code -notmatch 'StoryCharacterSlotService\.GetLayerColumn\(0,') {
     $issues.Add('Layer values must be read through GetLayerColumn(0, ...) so it stays aligned with TalkBody/TalkFace/TalkVfx.')
 }
 
+# --- 4b. 刷新必须挂在公共出口上（2026-12-04「改了参数右栏不刷新」）---
+#
+# 改服装 / 表情 / 滤镜的路径有十几条（右键菜单、快捷键、连续更换、粘贴…），
+# 一条条去加刷新必漏。所以必须挂在两个公共终点上：
+#   ① 本句检查器的唯一出口 UpdateStoryToolbarCurrentInfo
+#   ② 预览刷新的末尾（改图层的路径都会刷预览）
+$functionsSrc = Read-Source 'MainWindow.Story.Functions.cs'
+if ($functionsSrc -notmatch '(?s)private void UpdateStoryToolbarCurrentInfo\(\).*?UpdateStorySpeakerInspector\(\)') {
+    $issues.Add('The speaker section must refresh from UpdateStoryToolbarCurrentInfo (the shared inspector exit).')
+}
+$previewSrc = Read-Source 'MainWindow.Story.Preview.cs'
+if ($previewSrc -notmatch '(?s)private async Task RefreshStoryPreviewAsync\(\).*?UpdateStorySpeakerInspector\(\)') {
+    $issues.Add('The speaker section must also refresh at the end of RefreshStoryPreviewAsync: most layer edits only touch the preview.')
+}
+
 # --- 5. 文案口径仍在 Service 里 ---
 foreach ($badge in @('旁白', '自定义', '角色', '别名')) {
     if ($service -notmatch "`"$badge`"") {

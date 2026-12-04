@@ -104,6 +104,13 @@ namespace GalExcleTools
                 // （换素材、连续更换、函数增删、选项编辑、粘贴）也都各自显式调了
                 // UpdateStoryToolbarCurrentInfo。挂在这儿就会刷两遍 —— 这个函数连
                 // "改个字、切个图层"都会走，而一遍就是 3 次目录枚举 + 一次函数目录解析。
+                //
+                // 例外：「说话人」分区（角色 / 服装 / 表情 / 滤镜）**挂在下面单独刷**。
+                // 它只读一个角色的三个图层目录，角色解析还走缓存，成本远小于整个检查器；
+                // 而改服装 / 表情 / 滤镜的路径有十几条（右键、快捷键、连续更换、粘贴…），
+                // 一条条去加 UpdateStorySpeakerInspector 必漏 —— 2026-12-04 用户报的
+                // 「改了参数右栏不刷新」就是这么来的。
+                UpdateStorySpeakerInspector();
                 _storyEditorViewModel.AssetStatusText = _currentStoryAssetLibrary is null
                     ? "当前项目未关联素材库。"
                     : $"素材库：{_currentStoryAssetLibrary.Name} | 立绘：{(ShowFullCharacterArtCheckBox?.IsChecked == true ? "完整" : "上半身")}";

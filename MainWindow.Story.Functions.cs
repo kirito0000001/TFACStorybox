@@ -165,6 +165,17 @@ namespace GalExcleTools
             _storyEditorViewModel.CurrentTransitionText = snapshot.TransitionText;
             _storyEditorViewModel.HasCurrentTransitionFunction = snapshot.HasTransitionFunction;
             _storyEditorViewModel.SetCurrentFunctionItems(snapshot.FunctionRows);
+
+            // 「说话人」分区（角色 / 服装 / 表情 / 滤镜）**挂在这里刷**，2026-12-04 修。
+            //
+            // ⚠️ 为什么必须挂在这个函数里：它是"本句检查器"的**唯一出口** ——
+            // 换句、撤销、换图层、换素材、连续更换、函数增删全都走它。
+            // 之前分区只在 UpdateStorySpeakerButton 里刷，而那条路径只有"换说话人"会走到，
+            // 于是改服装/表情/滤镜之后右栏一直是旧值（用户报的「改了参数右栏不刷新」）。
+            //
+            // 挂在这儿的好处是**不用去十几个编辑入口各加一行** ——
+            // 那种做法漏一处就是一个新的"不刷新"。
+            UpdateStorySpeakerInspector();
         }
 
         /// <summary>

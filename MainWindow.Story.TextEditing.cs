@@ -153,7 +153,6 @@ public sealed partial class MainWindow
         StorySpeakerButton.Label = "说话人";
         StorySpeakerButton.Value = string.IsNullOrEmpty(name) ? "（旁白）" : name;
         StorySpeakerButton.IsReadOnly = _isStoryDebugModeEnabled;
-        UpdateStorySpeakerInspector();
     }
 
     /// <summary>
@@ -462,8 +461,21 @@ public sealed partial class MainWindow
         }
 
         _storyEditorViewModel.SpeakerText = displayName;
+
+        // ⚠️ 立刻把 TalkChar 写进行里，别等 350ms 的 debounce（2026-12-04）。
+        //
+        // 「说话人」分区读的是**行里的真值**，不是 ViewModel 的编辑态。
+        // 如果不在这里同步落一行，换完说话人分区会停在上一个角色上，
+        // 要等到计时器触发 SaveCurrentStoryRow 才更新 —— 观感就是"右栏没反应"。
+        // 这里只是改内存里的行，真正的落盘仍由 ScheduleStoryRowSave 负责。
+        if (_currentStoryDocumentPath is not null && _storyRows.Count > 0)
+        {
+            _storyRows[_currentStoryRowIndex].Set("TalkChar", plan.StorageValue);
+        }
+
         ScheduleStoryRowSave();
         UpdateStorySpeakerButton();
+        UpdateStorySpeakerInspector();
     }
 
 
