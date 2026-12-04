@@ -43,16 +43,41 @@ if ($preview -match 'Stretch = Stretch\.UniformToFill') {
     $issues.Add('UniformToFill crops the left/right overflow and cuts the character in half - do not use it here.')
 }
 
-# --- 3. 横向锚点必须是 0.5（人别被砍一半 / 别跑到一边）---
-# 完整立绘钉在人物区间下沿（脚底）；上半身故意偏下（约 0.62 处）——「不需要看到脚」。
+# --- 3. 锚点：横向必须 0.5，纵向必须"头顶对顶端"（不切头、不露腿）---
 if ($preview -notmatch 'Point\(0\.5, StoryCharacterBandBottom\)') {
     $issues.Add('Full-body portraits must anchor at the portrait band bottom.')
 }
-if ($preview -notmatch 'bandHeight \* 0\.62') {
-    $issues.Add('Upper-body anchor must sit low in the band (0.62) so the feet stay out of frame.')
+# 上半身锚点必须由 scale 解出来：y - y/scale = BandTop → y = BandTop*scale/(scale-1)
+# 写死一个数（比如 0.62）会随系数变化而跑偏 —— 那正是"露出腿"的那一版。
+if ($preview -notmatch 'StoryCharacterBandTop \* scale / \(scale - 1\)') {
+    $issues.Add('Upper-body anchor must be solved from scale so the head lands exactly at the frame top.')
 }
-if ($preview -match 'Point\([^0-9][^,]*,') {
-    $issues.Add('The render origin X must stay the literal 0.5: any other value shifts the character sideways.')
+if ($preview -match 'bandHeight \* 0\.62') {
+    $issues.Add('A hardcoded 0.62 anchor frames the legs instead of the torso.')
+}
+if ($preview -notmatch 'Math\.Clamp\(headAligned, StoryCharacterBandTop, StoryCharacterBandBottom\)') {
+    $issues.Add('The solved anchor must be clamped into the portrait band.')
+}
+# 锚点函数体里每一处 Point 的 X 都必须是字面量 0.5（横向居中是硬要求）。
+# 只在这个函数体内查，避免被别处的 Point 误伤。
+if ($preview -match '(?s)GetStoryCharacterPreviewAnchor\(bool compact, bool showFull, double scale\).*?(?=private |\z)') {
+    $anchorBody = $Matches[0]
+    $xs = [regex]::Matches($anchorBody, 'Point\(\s*([^,\r\n]+),')
+    if ($xs.Count -eq 0) {
+        $issues.Add('The anchor helper must return at least one Point.')
+    }
+    foreach ($x in $xs) {
+        if ($x.Groups[1].Value.Trim() -ne '0.5') {
+            $issues.Add("Anchor X must be the literal 0.5 (found '$($x.Groups[1].Value.Trim())'): otherwise the character shifts sideways.")
+        }
+    }
+}
+else {
+    $issues.Add('GetStoryCharacterPreviewAnchor signature changed without updating this check.')
+}
+# 锚点和缩放必须用同一个 scale（各档系数不同）。
+if ($preview -notmatch 'GetStoryCharacterPreviewAnchor\(compact, showFull, scale\)') {
+    $issues.Add('The anchor must receive the same scale used for the transform.')
 }
 
 # --- 4. 系数按位数分开，且 5 位最大（格子最窄）---

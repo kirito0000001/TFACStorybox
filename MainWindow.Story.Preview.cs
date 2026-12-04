@@ -471,6 +471,7 @@ namespace GalExcleTools
             foreach (var imagePath in imagePaths.Where(IsPreviewableImagePath))
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                var scale = GetStoryCharacterPreviewScale(compact, showFull);
                 var image = new Image
                 {
                     // ⚠️ **Uniform，别改成 UniformToFill**（2026-12-04 两次踩坑的结论）。
@@ -487,10 +488,11 @@ namespace GalExcleTools
                     // 横向必须 Stretch 才能让 Uniform 的居中生效；纵向由上面的对齐决定。
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     // 和 GetStoryCharacterPreviewScale 同属一套：系数管多大、锚点管从哪儿长开。
-                    RenderTransformOrigin = GetStoryCharacterPreviewAnchor(compact, showFull)
+                    // ⚠️ 锚点得吃**同一个 scale**：可见高度 = 1/scale，
+                    // 所以"头顶对到画面顶端"的位置本身随系数变。
+                    RenderTransformOrigin = GetStoryCharacterPreviewAnchor(compact, showFull, scale)
                 };
 
-                var scale = GetStoryCharacterPreviewScale(compact, showFull);
                 if (Math.Abs(scale - 1) > 0.01)
                 {
                     image.RenderTransform = new CompositeTransform
@@ -674,7 +676,7 @@ namespace GalExcleTools
         /// <para><b>Y 用人物区间算</b>，不用画布坐标 —— 否则"往高调"会调进画布上方的透明区。
         /// 可见区间（图内坐标）= <c>[y - y/scale, y + (1-y)/scale]</c>，<b>y 越小看到的位置越高</b>。</para>
         /// </summary>
-        private static Windows.Foundation.Point GetStoryCharacterPreviewAnchor(bool compact, bool showFull)
+        private static Windows.Foundation.Point GetStoryCharacterPreviewAnchor(bool compact, bool showFull, double scale)
         {
             if (showFull)
             {
@@ -682,11 +684,32 @@ namespace GalExcleTools
                 return new Windows.Foundation.Point(0.5, StoryCharacterBandBottom);
             }
 
-            // 上半身：**故意不看脚**（用户 2026-12-04：「不需要看到脚」）。
-            // 锚点放在人物区间下半段（约大腿位置），放大后画面下沿停在大腿/裙摆处，
-            // 视觉上就是"半身像"，而不是"整人 + 脚"。
-            var bandHeight = StoryCharacterBandBottom - StoryCharacterBandTop;
-            return new Windows.Foundation.Point(0.5, StoryCharacterBandTop + bandHeight * 0.62);
+            // 上半身：**只到腰，不露腿**（用户 2026-12-04：「不需要看到腿」）。
+            //
+            // 数学关系（Border 有 Clip，放大的部分出界就被裁，所以是"裁切放大"）：
+            //   可见高度（图内坐标）= 1 / scale
+            //   可见区间 = [y - y/scale,  y + (1-y)/scale]
+            //
+            // 要让**人物头顶正好落在画面顶端**：
+            //   y - y/scale = StoryCharacterBandTop
+            //   → y = BandTop × scale / (scale - 1)
+            //
+            // 于是露出的是「头顶 → 头顶下方 1/scale」这一段。3 位（scale 3.2）时
+            // 约等于人物的 43%，正好到腰；5 位格子更窄、scale 更大，露出的更少（更"大头"），
+            // 但因为格子也窄，观感上仍然是半身像。
+            if (scale <= 1.01)
+            {
+                // 没放大（理论上只有"完整立绘"才会走到这儿），保持居中即可。
+                return new Windows.Foundation.Point(0.5, 0.5);
+            }
+
+            var headAligned = StoryCharacterBandTop * scale / (scale - 1);
+
+            // 别让锚点落到人物区间以外（系数极大时会趋近 BandTop，
+            // 系数接近 1 时会爆掉）—— 夹在 [BandTop, BandBottom] 里，保证画面里有人。
+            return new Windows.Foundation.Point(
+                0.5,
+                Math.Clamp(headAligned, StoryCharacterBandTop, StoryCharacterBandBottom));
         }
 
         private static bool IsPreviewableImagePath(string? imagePath)
