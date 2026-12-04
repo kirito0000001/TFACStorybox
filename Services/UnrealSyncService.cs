@@ -547,6 +547,10 @@ internal sealed class UnrealSyncService
                 item.Group.AtlasName,
                 item.Group.AtlasObjectPath,
                 SpriteFolder = item.Group.SpriteFolderPath,
+                // 图集贴图尺寸：脚本要拿它填 source_texture_dimension。
+                // 从帧表带出去，别在 Unreal 侧现问 —— Texture2D 上没有可读的尺寸属性。
+                AtlasWidth = item.Result.TextureSize?.W ?? 0,
+                AtlasHeight = item.Result.TextureSize?.H ?? 0,
                 Frames = item.Result.FramesByOrdinal
                     .OrderBy(pair => pair.Key)
                     .Select(pair => BuildLustrationAtlasFramePayload(item.Group, pair.Key, pair.Value))
@@ -1723,13 +1727,24 @@ internal sealed class UnrealSyncService
                     if not texture:
                         add_error("GalExcleTools 图集贴图在引擎里找不到：{}".format(atlas_path or atlas_name))
                         continue
-                    try:
-                        imported_size = texture.get_editor_property("imported_size")
-                        texture_width = int(imported_size.x)
-                        texture_height = int(imported_size.y)
-                    except Exception as exc:
-                        add_error("GalExcleTools 图集贴图尺寸读不出来：{} —— {}".format(atlas_path, exc))
-                        continue
+                    # 尺寸优先用清单里带的（打包器自己写进帧表的，最准）。
+                    # UE 5.8 的 Texture2D 上没有 imported_size 这个反射属性，
+                    # get_editor_property 会直接抛；退一步问 blueprint_get_size，
+                    # 再不行就先跳过 source_texture_dimension（它只是精灵的缩放提示，
+                    # 不影响取图区域和位置）。
+                    texture_width = int(entry.get("AtlasWidth") or 0)
+                    texture_height = int(entry.get("AtlasHeight") or 0)
+                    if texture_width <= 0 or texture_height <= 0:
+                        try:
+                            texture_width = int(texture.blueprint_get_size_x())
+                            texture_height = int(texture.blueprint_get_size_y())
+                        except Exception:
+                            texture_width = 0
+                            texture_height = 0
+                        if texture_width <= 0 or texture_height <= 0:
+                            add_warning(
+                                "GalExcleTools 图集贴图尺寸未知：{}（精灵会缺 source_texture_dimension，不影响显示）"
+                                .format(atlas_path))
                     for frame in frames:
                         sprite_name = frame.get("Name") or ""
                         sprite_path = frame.get("SpriteObjectPath") or ""
@@ -1759,10 +1774,12 @@ internal sealed class UnrealSyncService
                             continue
                         # 下面这几项只在编辑器数据里，写一次就会触发重建（几何 / 包围盒 / 锚点），
                         # 并在结束时把值烘进 BakedSource* —— 打包后 GetSlateAtlasData 读的就是那份。
-                        set_sprite_property(
-                            sprite, ["source_texture_dimension"],
-                            unreal.Vector2D(float(texture_width), float(texture_height)),
-                            "source_texture_dimension")
+                        # 贴图尺寸未知时跳过这一项：它只是"缩放提示"，不影响取图区域。
+                        if texture_width > 0 and texture_height > 0:
+                            set_sprite_property(
+                                sprite, ["source_texture_dimension"],
+                                unreal.Vector2D(float(texture_width), float(texture_height)),
+                                "source_texture_dimension")
                         # 裁剪信息必须一起写：图集默认会裁掉透明边，只给矩形的话每一格
                         # 都会被贴到画布左上角，整组立绘的位置会跳。
                         source_size = frame.get("SpriteSourceSize") or rect

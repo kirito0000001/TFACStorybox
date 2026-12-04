@@ -29,10 +29,16 @@ internal sealed record CharacterLayerAtlasPlan(
 /// <param name="Plan">它对应哪个合集。</param>
 /// <param name="Packed">打包器返回的产物信息。</param>
 /// <param name="FramesByOrdinal">序号（从 1 起）→ 图集里的那一格；和清单里的下标 + 1 对齐。</param>
+/// <param name="TextureSize">
+/// 图集贴图的像素尺寸（帧表里带的）。同步写精灵时要把它填进 <c>source_texture_dimension</c>，
+/// 而 UE 5.8 的 Texture2D 上没有可在 Python 里读的尺寸属性（<c>imported_size</c> 取不到），
+/// 所以这里从打包产物里带出去，别在 Unreal 侧现问。
+/// </param>
 internal sealed record CharacterLayerAtlasResult(
     CharacterLayerAtlasPlan Plan,
     AtlasCreateResult Packed,
-    IReadOnlyDictionary<int, AtlasSequenceFrame> FramesByOrdinal);
+    IReadOnlyDictionary<int, AtlasSequenceFrame> FramesByOrdinal,
+    AtlasReportSize? TextureSize);
 
 /// <summary>
 /// 立绘画廊的**合集图集**生成器：服装 / 表情 / 装饰，只打"合集"。
@@ -374,7 +380,7 @@ internal static class CharacterLayerAtlasService
                 + $"产物目录：{packed.OutputDirectory}");
         }
 
-        return new CharacterLayerAtlasResult(plan, packed, frames);
+        return new CharacterLayerAtlasResult(plan, packed, frames, manifest.Texture);
     }
 
     /// <summary>

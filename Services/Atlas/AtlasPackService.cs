@@ -196,6 +196,16 @@ internal static class AtlasPackService
             next *= 2;
         }
 
+        // ⚠️ 面积够了、页面却还是分页 = **形状**装不下，不是面积不够。
+        // 实测：三格 1805×2048，面积算出来 3982 就够，但并排要 5421 宽、
+        // 4096 无论怎么排都放不下。原来在这里判"next <= current 就返回 null"，
+        // 于是自动调大提前放弃、整组被判失败 —— 服装组就是这么降级的。
+        // 只要还在分页就继续翻倍，翻到顶再由调用方判失败。
+        if (next <= currentMaxSize)
+        {
+            next = Math.Min(currentMaxSize * 2, MaximumMaxSize);
+        }
+
         next = Math.Min(next, MaximumMaxSize);
         return next > currentMaxSize ? next : null;
     }
