@@ -1677,14 +1677,36 @@ internal sealed class UnrealSyncService
                     label, target.get_path_name(), ", ".join(candidates)))
                 return False
 
+            # 图集精灵的类。裁边之后要靠它记「内容在画布里的归一化矩形」，
+            # 没重编译 GALLibrary 时这个类不存在 —— 那种情况下面会警告并退回普通精灵。
+            gal_sprite_class = getattr(unreal, "GALPaperSprite", None)
+
             def ensure_paper_sprite(sprite_name, folder):
                 # 已存在就复用：重复同步时精灵名不变，重建一只只会白丢原来的引用。
                 path = folder + "/" + sprite_name
                 if unreal.EditorAssetLibrary.does_asset_exist(path):
-                    return unreal.load_asset(path)
+                    existing = unreal.load_asset(path)
+                    if gal_sprite_class is not None and isinstance(existing, gal_sprite_class):
+                        return existing
+                    if gal_sprite_class is None:
+                        # 插件没重编译：普通精灵还能显示，但摆不回原位置（没有 atlas_rect）。
+                        add_warning(
+                            "GalExcleTools 找不到 GALPaperSprite（GALLibrary 未重编译？）："
+                            "本次按普通精灵写入，图集位置无法还原。")
+                        return existing
+                    # 旧版本建的是普通 UPaperSprite：它没有 atlas_rect，直接复用会一直缺数据。
+                    # 精灵是派生资产，删掉重建是安全的（素材本体不动）。
+                    unreal.EditorAssetLibrary.delete_loaded_asset(existing)
+                    if unreal.EditorAssetLibrary.does_asset_exist(path):
+                        # 删不掉通常是还被数据资产引用着（上一次同步留下的引用）。
+                        # 抛给调用方统一报错，别在这儿返回 None 让上层再猜一次。
+                        raise RuntimeError(
+                            "旧精灵删不掉（可能仍被数据资产引用）：{}。"
+                            "请重跑一次同步，或手动删除该目录下的 Frames 后重试。".format(path))
                 asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
+                sprite_class = gal_sprite_class or unreal.PaperSprite
                 return asset_tools.create_asset(
-                    sprite_name, folder, unreal.PaperSprite, unreal.PaperSpriteFactory())
+                    sprite_name, folder, sprite_class, unreal.PaperSpriteFactory())
 
             def apply_lustration_atlas():
                 global sprites_confirmed
@@ -1760,6 +1782,22 @@ internal sealed class UnrealSyncService
                         set_sprite_property(
                             sprite, ["rotated_in_source_image", "b_rotated_in_source_image"],
                             bool(frame.get("Rotated")), "rotated")
+                        # 内容框（归一化 0..1）：UI 拿它设锚点，把这一格摆回原画布的位置。
+                        #   left/top      = 裁边偏移 / 画布尺寸
+                        #   right/bottom  = (裁边偏移 + 格子尺寸) / 画布尺寸
+                        # 不裁边时偏移是 0、格子就是画布 → 自然退化成 (0,0,1,1)。
+                        canvas_size = frame.get("SourceSize") or {}
+                        canvas_width = float(canvas_size.get("W") or 0)
+                        canvas_height = float(canvas_size.get("H") or 0)
+                        if gal_sprite_class is not None and canvas_width > 0 and canvas_height > 0:
+                            content = frame.get("SpriteSourceSize") or rect
+                            left = float(content.get("X") or 0) / canvas_width
+                            top = float(content.get("Y") or 0) / canvas_height
+                            right = left + float(rect.get("W") or 0) / canvas_width
+                            bottom = top + float(rect.get("H") or 0) / canvas_height
+                            set_sprite_property(
+                                sprite, ["atlas_rect"],
+                                unreal.Vector4(left, top, right, bottom), "atlas_rect")
                         # 精灵是**独立包**：不显式保存，离线 commandlet 退出后不落盘，
                         # 数据资产里就会挂着一批磁盘上不存在的资产。
                         if not save_asset_path_with_retry(sprite_path):
