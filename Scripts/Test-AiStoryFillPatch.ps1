@@ -49,7 +49,10 @@ try {
 
     $charactersType = [Collections.Generic.List``1].MakeGenericType($characterType)
     $characters = [Activator]::CreateInstance($charactersType)
-    [void]$characters.Add([Activator]::CreateInstance($characterType, @('夏疏影', 'Xia', '#FFFFFF', 'D:\Xia')))
+    # ⚠️ CharacterInfo 现在有 6 个参数（别名功能加了 LinkedToCode / AssetPath）。
+    # Activator.CreateInstance 不会补可选参数的默认值，必须六个都给全 ——
+    # 后两个传 $null = 普通角色（不是别名），AssetPath 为 null 时 ResolvedAssetPath 退回 Path。
+    [void]$characters.Add([Activator]::CreateInstance($characterType, @('夏疏影', 'Xia', '#FFFFFF', 'D:\Xia', $null, $null)))
     $customSpeakers = [Collections.Generic.List[string]]::new()
     [void]$customSpeakers.Add('梦凪')
     $options = [Activator]::CreateInstance($optionsType)

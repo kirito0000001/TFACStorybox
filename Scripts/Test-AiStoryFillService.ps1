@@ -50,7 +50,9 @@ if (Test-Path -LiteralPath $assemblyPath) {
         $beforeHash = (Get-FileHash -LiteralPath $documentPath -Algorithm SHA256).Hash
         $charactersType = [Collections.Generic.List``1].MakeGenericType($characterType)
         $characters = [Activator]::CreateInstance($charactersType)
-        [void]$characters.Add([Activator]::CreateInstance($characterType, @('夏疏影', 'Xia', '#FFFFFF', 'D:\Xia')))
+        # ⚠️ CharacterInfo 现在有 6 个参数（别名功能加了 LinkedToCode / AssetPath）。
+        # Activator.CreateInstance 不补可选参数默认值，必须给全；后两个 $null = 普通角色。
+        [void]$characters.Add([Activator]::CreateInstance($characterType, @('夏疏影', 'Xia', '#FFFFFF', 'D:\Xia', $null, $null)))
         $packagePath = Join-Path $testRoot 'package'
         $exportArgs = [object[]]::new(6)
         $exportArgs[0] = $chapter.PSObject.BaseObject

@@ -476,9 +476,8 @@ namespace GalExcleTools
                     Stretch = Stretch.Uniform,
                     VerticalAlignment = showFull ? VerticalAlignment.Bottom : VerticalAlignment.Stretch,
                     HorizontalAlignment = HorizontalAlignment.Stretch,
-                    RenderTransformOrigin = showFull
-                        ? new Windows.Foundation.Point(0.5, 1.0)
-                        : new Windows.Foundation.Point(0.5, compact ? 0.22 : 0.3)
+                    // 和 GetStoryCharacterPreviewScale 同属一套：系数管多大、锚点管从哪儿长开。
+                    RenderTransformOrigin = GetStoryCharacterPreviewAnchor(compact, showFull)
                 };
 
                 var scale = GetStoryCharacterPreviewScale(compact, showFull);
@@ -500,12 +499,6 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 立绘位上那块文字标签（显示名 / 位置 / 滤镜名）。
-        ///
-        /// <para><paramref name="brokenLink"/> = 这是个别名、但绑定的主角色不见了。
-        /// 这时标签描一圈警示色 —— 只看"图没出来"分不清是没填角色还是绑定断了。</para>
-        /// </summary>
-        /// <summary>
         /// 这个角色的别名绑定还成立吗。
         ///
         /// <para>两个调用点（预览 key 和标签）共用它，免得"判一次"和"画一次"两套口径 ——
@@ -526,8 +519,7 @@ namespace GalExcleTools
                     : _characterWorkspaceService.FindCharacterByCode(_currentStoryAssetLibrary, code));
         }
 
-        private static Border CreateStoryCharacterPreviewLabel(
-            string displayName,
+        private static Border CreateStoryCharacterPreviewLabel(            string displayName,
             string positionLabel,
             bool compact,
             string? filterName,
@@ -579,19 +571,58 @@ namespace GalExcleTools
             return count;
         }
 
+        /// <summary>
+        /// 立绘的显示缩放。
+        ///
+        /// <para><b>2026-12-04 放大</b>：立绘标准变了（画布 5282×4500，实际人物只占中间一小块），
+        /// 原来的系数是照着旧素材调的，现在人物在预览区里显小。整体上调约 20%，
+        /// 并把「上半身」模式调得比「完整立绘」更激进 —— 上半身（大头/半身）本来就该占满高度，
+        /// 而完整立绘要留出脚，缩太多会顶到预览区上下边。</para>
+        ///
+        /// <para>⚠️ <b>同一位上三层（服装/表情/装饰）共用同一个系数</b>，
+        /// 所以调这里不会让衣服和脸错位 —— 错位只可能来自锚点（见
+        /// <see cref="GetStoryCharacterPreviewAnchor"/>），两个要一起改。</para>
+        /// </summary>
         private double GetStoryCharacterPreviewScale(bool compact, bool showFull)
         {
+            // 说话人那一列窄（190 宽），系数一直单独给。
             if (compact)
             {
-                return showFull ? 1.75 : 4.4;
+                return showFull ? 1.95 : 4.9;
             }
 
             return GetVisibleStoryCharacterSlotCount() switch
             {
-                <= 3 => showFull ? 2.05 : 3.15,
-                4 => showFull ? 1.85 : 2.75,
-                _ => showFull ? 1.7 : 2.45
+                // 3 位是最常见的情况，放得最大。
+                <= 3 => showFull ? 2.3 : 3.75,
+                4 => showFull ? 2.05 : 3.2,
+                _ => showFull ? 1.9 : 2.85
             };
+        }
+
+        /// <summary>
+        /// 立绘缩放的中心点（RenderTransformOrigin，0..1 相对各自那个 Border）。
+        ///
+        /// <para><b>这里决定了"放大之后看到的是哪一段"。</b>
+        /// Border 上有 <c>Clip</c>（<see cref="ClipPreviewBorderToBounds"/>），
+        /// 而 RenderTransform 不参与布局，所以放大的部分只要出了 Border 就会被裁掉 ——
+        /// 也就是说：<b>缩放实际是"裁切放大"</b>，露出来的是以锚点为中心的一段。
+        /// 可见区间（图内坐标）= <c>[y - y/scale, y + (1-y)/scale]</c>。</para>
+        ///
+        /// <para>所以 <b>锚点的 y 越小，看到的位置越高</b>（头顶/上半身），
+        /// 越大越靠下半身。「往高一些」就是把 y 调小。</para>
+        /// </summary>
+        private static Windows.Foundation.Point GetStoryCharacterPreviewAnchor(bool compact, bool showFull)
+        {
+            if (showFull)
+            {
+                // 完整立绘：钉在底边，人物从脚底往上长，脚始终贴住预览区底部。
+                return new Windows.Foundation.Point(0.5, 1.0);
+            }
+
+            // 上半身：以偏上处为中心，让放大效果集中在头部到胸口这一段（露出的人更"高"）。
+            // 说话人那一列窄，再往上一档，头肩占主体。
+            return new Windows.Foundation.Point(0.5, compact ? 0.16 : 0.2);
         }
 
         private static bool IsPreviewableImagePath(string? imagePath)
