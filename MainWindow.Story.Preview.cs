@@ -513,10 +513,9 @@ namespace GalExcleTools
                         HorizontalAlignment = HorizontalAlignment.Stretch,
                         RenderTransformOrigin = showFull
                             ? new Windows.Foundation.Point(0.5, 1.0)
-                            // 纵向锚点决定"放大后看的是哪一段"（**值越小 = 镜头越靠上 = 人在框里越靠下**）。
-                            //   · 说话人那一格放大 9 倍，只留脸 —— 锚点压在头的位置（0.14）；
-                            //   · 1~5 号位放大 4.4 倍，取"头顶到腰"。
-                            : new Windows.Foundation.Point(0.5, compact ? 0.14 : 0.34)
+                            : new Windows.Foundation.Point(
+                                0.5,
+                                compact ? StorySpeakerPreviewAnchorY : StorySlotPreviewAnchorY)
                     };
 
                     var scale = GetStoryCharacterPreviewScale(compact, showFull);
@@ -675,6 +674,22 @@ namespace GalExcleTools
 
             return count;
         }
+
+        /// <summary>
+        /// 立绘缩放的中心点（RenderTransformOrigin，0..1 相对图片元素本身）。
+        ///
+        /// <para><b>方向容易记反：值越小 = 镜头越靠上 = 人物在框里越靠下。</b>
+        /// 可见区间 = <c>[y - y/scale, y + (1-y)/scale]</c>。</para>
+        ///
+        /// <para>⚠️ 这两个锚点**按格位分开成两个常量**，不要合并成一个三元表达式 ——
+        /// 说话人小卡和主视图 1~5 号位的倍率差一倍（9.0 vs 4.4），
+        /// 需要的锚点完全不是一回事；写在一起的话，调一个会连带改到另一个，
+        /// 而静态检查也没法分别定位是谁不对（2026-12-04 就这么被绕进去过）。</para>
+        /// </summary>
+        private static readonly double StorySpeakerPreviewAnchorY = 0.29;
+
+        /// <summary>主视图 1~5 号位的纵向锚点。见 <see cref="StorySpeakerPreviewAnchorY"/> 的说明。</summary>
+        private static readonly double StorySlotPreviewAnchorY = 0.34;
 
         /// <summary>
         /// 立绘的显示缩放。

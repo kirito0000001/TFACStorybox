@@ -58,16 +58,28 @@ if ($preview -match '<= 3 => showFull \? 2\.05 : 3\.15') {
 if ($preview -notmatch '_ => showFull \? 1\.7 : 3\.4') {
     $issues.Add('Five-slot scale must be enlarged consistently (3.4).')
 }
-# 说话人那一格：只看得见脸。
-# 锚点方向容易记反 —— **值越小，镜头越靠上，人物在框里越靠下**。
-#   0.14 → 只剩呆毛（头顶贴底边）
-#   0.32 → 头顶被切，只剩半张脸
-#   0.25 → 头顶留一点，到下巴，整脸完整且略偏下
-if ($preview -notmatch 'return showFull \? 1\.75 : 7\.2;') {
-    $issues.Add('The speaker cell must be zoomed to a head-only framing (7.2).')
+# 说话人那一格：只看得见脸，锚点压在头中心。
+# 方向容易记反 —— **值越小，镜头越靠上，人物在框里越靠下**；
+# 0.14 会停在头顶上方只剩呆毛（2026-12-04 报过），0.29 正好对着头。
+if ($preview -notmatch 'return showFull \? 1\.75 : 9\.0;') {
+    $issues.Add('The speaker cell must be zoomed to a head-only framing (9.0).')
 }
-if ($preview -notmatch 'Point\(0\.5, compact \? 0\.25 : 0\.42\)') {
-    $issues.Add('Speaker anchor 0.25 shows the whole face and sits slightly low in the cell.')
+
+# ⚠️ 两个锚点必须各占一个常量，分别断言。
+# 它们倍率差一倍（9.0 vs 4.4），需要的锚点不是一回事；
+# 合成一条 `compact ? A : B` 的话，调主视图会误报"说话人锚点不对"，
+# 排查方向直接被带偏（2026-12-04 就这么绕过）。
+if ($preview -notmatch 'StorySpeakerPreviewAnchorY = 0\.29;') {
+    $issues.Add('Speaker cell anchor must be its own constant (0.29) so it can be tuned independently.')
+}
+if ($preview -notmatch 'StorySlotPreviewAnchorY = 0\.34;') {
+    $issues.Add('Main-viewport slot anchor must be its own constant (0.34).')
+}
+if ($preview -match 'compact \? 0\.\d+ : 0\.\d+\)') {
+    $issues.Add('Do not inline the anchors as one ternary again: the two cells need independent values.')
+}
+if ($preview -notmatch 'compact \? StorySpeakerPreviewAnchorY : StorySlotPreviewAnchorY') {
+    $issues.Add('The render origin must read the two named anchors.')
 }
 
 # --- 4. 位边距：原版的负边距（往上顶出去，让头顶不被切）---
