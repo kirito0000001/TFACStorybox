@@ -20,7 +20,17 @@ namespace GalExcleTools.Services;
 
 internal sealed class UnrealSyncService
 {
-    private const int CurrentUnrealSyncStateVersion = 4;
+    /// <summary>
+    /// 同步状态的结构版本。**升一次 = 老状态做一次全量校验**（见
+    /// <c>requiresVerifiedTableSync</c>）。
+    ///
+    /// 【4 → 5 的原因】
+    /// 老版本把"这一轮没写的表"也当成已同步记进 <c>SourceHashes</c>（计划时全量算、
+    /// 成功后整体覆盖），结果表一旦被外部改旧，差分永远判定"没变化"，错位修不回来。
+    /// 现在改成"只有真写过的表才记账"，并给表记内容指纹；升版本让老状态先全表重写一遍，
+    /// 顺便把指纹补上。
+    /// </summary>
+    private const int CurrentUnrealSyncStateVersion = 5;
     public const string MusicPlayerBlueprintAssetPath = UnrealSyncPathPolicy.MusicPlayerAsset;
     public const string StoryBranchDataTableAssetPath = UnrealSyncPathPolicy.StoryBranchTableAsset;
     private const string InvalidUnrealObjectNameCharacters = "\\:*?\"<>|' ,/.&!~@#(){}[]=;^%$`";
@@ -2472,11 +2482,23 @@ internal sealed class UnrealSyncService
                 .ToList();
         }
 
+        // 表资产的"内容指纹"：CSV 没变、表资产却被外部重导/改过，也必须重写。
+        // 只在增量这条路逐张比 —— 全量反正都要写，比了也是白花时间。
+        var allStoryTableAssets = allStoryTables
+            .Select(entry => entry.TableAsset)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var storyTables = forceFullSync || requiresVerifiedTableSync
             ? allStoryTables.ToList()
             : allStoryTables
-                .Where(entry => SourceFileNeedsAssetUpdate(context, entry.CsvPath, entry.TableAsset, syncState, sourceHashes))
+                .Where(entry =>
+                    SourceFileNeedsAssetUpdate(context, entry.CsvPath, entry.TableAsset, syncState, sourceHashes) ||
+                    StoryTableAssetChanged(context, entry.TableAsset, syncState))
                 .ToList();
+        // 这一轮**真写**的表。写状态时只有它们能把源哈希记成已同步 ——
+        // 跳过的表一旦被记账，下一轮比对就永远相等，那张表再也补不回来。
+        var storyTableWriteAssets = storyTables
+            .Select(entry => entry.TableAsset)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         var allAssetIndexTables = BuildAssetIndexTableSyncEntries(
             context,
@@ -2667,6 +2689,8 @@ internal sealed class UnrealSyncService
             portraitsHash,
             assetIndexTablesHash,
             sourceHashes,
+            storyTableWriteAssets,
+            allStoryTableAssets,
             atlasIndex,
             packedAtlasGroups,
             atlasHashes,
@@ -3217,6 +3241,9 @@ internal sealed class UnrealSyncService
         {
             var state = JsonSerializer.Deserialize<UnrealSyncState>(File.ReadAllText(path)) ?? new UnrealSyncState();
             state.SourceHashes ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            // 老状态里没有这个字段：补一个空字典，语义是"所有表都还没有指纹"，
+            // 下一轮会被判成"需要重写"—— 正是老状态该做的事。
+            state.StoryTableAssetHashes ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             return state;
         }
         catch
@@ -3293,9 +3320,23 @@ internal sealed class UnrealSyncService
         }
 
         var sourceHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var allStoryTableKeys = new HashSet<string>(changePlan.AllStoryTableAssets, StringComparer.OrdinalIgnoreCase);
+        var writtenStoryTableKeys = new HashSet<string>(changePlan.StoryTableWriteAssets, StringComparer.OrdinalIgnoreCase);
         foreach (var (objectPath, hash) in changePlan.SourceHashes)
         {
             if (failed?.Contains(objectPath) == true || incompleteTables?.Contains(objectPath) == true)
+            {
+                continue;
+            }
+
+            // 剧情表：**只有这一轮真写过才记账**。
+            //
+            // 以前这里不分写没写，把计划时算好的源哈希整体覆盖进状态 —— 于是"没写的表"
+            // 也被签成了已同步。下一轮 SourceFileNeedsAssetUpdate 拿状态里的哈希和
+            // 当前 CSV 一比，永远相等，那张表从此再也不会被写。
+            // 2026-12-04 那张 WHK-M1-00：367 行里 208 行的背景索引对不上，起因就是这个。
+            // 不记账的后果是下一轮判成"需要更新"—— 正是我们要的。
+            if (allStoryTableKeys.Contains(objectPath) && !writtenStoryTableKeys.Contains(objectPath))
             {
                 continue;
             }
@@ -3304,6 +3345,21 @@ internal sealed class UnrealSyncService
         }
 
         state.SourceHashes = sourceHashes;
+
+        // 表资产的指纹：只在这一轮真把表写完时更新。
+        // 没写完就记账，下次比对会以为"表是新的"，等于又给自己签了一张空头支票。
+        if (wholeRunSucceeded && tablesComplete)
+        {
+            state.StoryTableAssetHashes ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var tableAsset in changePlan.StoryTableWriteAssets)
+            {
+                var tableFilePath = AssetObjectPathToFilePath(context, tableAsset);
+                if (File.Exists(tableFilePath))
+                {
+                    state.StoryTableAssetHashes[tableAsset] = ComputeFileHash(tableFilePath);
+                }
+            }
+        }
         File.WriteAllText(statePath, JsonSerializer.Serialize(state, _jsonOptions), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
 
@@ -3999,6 +4055,36 @@ internal sealed class UnrealSyncService
         }
 
         return !hasPreviousHash || !string.Equals(currentHash, previousHash, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 剧情表**资产本身**被人动过没有。
+    ///
+    /// <para>CSV 改没改归 <see cref="SourceFileNeedsAssetUpdate"/> 管，这里只管另一头：
+    /// 表可能在编辑器里点过「重新导入」、手工改过几行、或者被别的版本覆盖过 ——
+    /// 那种时候 CSV 一个字都没变，只看源哈希会一直跳过，而表里的索引早就不是 CSV 那份了。</para>
+    ///
+    /// <para>没有指纹（老状态 / 新加的表）一律当成"被动过"：宁可多写一次，
+    /// 也不要让一张对不上的表冒充已经同步过。</para>
+    /// </summary>
+    private static bool StoryTableAssetChanged(
+        UnrealSyncContext context,
+        string tableAsset,
+        UnrealSyncState state)
+    {
+        var tableFilePath = AssetObjectPathToFilePath(context, tableAsset);
+        if (!File.Exists(tableFilePath))
+        {
+            return true;
+        }
+
+        if (!state.StoryTableAssetHashes.TryGetValue(tableAsset, out var previousHash) ||
+            string.IsNullOrWhiteSpace(previousHash))
+        {
+            return true;
+        }
+
+        return !string.Equals(ComputeFileHash(tableFilePath), previousHash, StringComparison.OrdinalIgnoreCase);
     }
 
     private static Dictionary<string, string> ComputeSourceHashes(

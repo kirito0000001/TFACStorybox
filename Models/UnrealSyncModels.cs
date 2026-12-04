@@ -76,6 +76,15 @@ internal sealed record UnrealSyncChangePlan(
     string AssetIndexTablesHash,
     Dictionary<string, string> SourceHashes,
     /// <summary>
+    /// 这一轮**实际要写**的剧情表资产路径（增量同步时是全部表的一个子集）。
+    ///
+    /// <para>写状态时用它区分"真写过的表"和"这轮跳过的表"：跳过的表**不能**把
+    /// 源哈希记成已同步，否则下一轮比对永远相等，那张表就再也补不回来了。</para>
+    /// </summary>
+    IReadOnlyCollection<string> StoryTableWriteAssets,
+    /// <summary>全部剧情表的资产路径（含这轮因"没变"而跳过的），写状态时用来认出哪些键是表。</summary>
+    IReadOnlyCollection<string> AllStoryTableAssets,
+    /// <summary>
     /// 图集模式的索引：源图 → 图集格子。纯图片模式下是 <see cref="LustrationAtlasIndex.Empty"/>。
     ///
     /// <para>放进计划里是因为后面三处要按同一个口径算：导入组要知道哪些源图别再单张导，
@@ -286,6 +295,20 @@ internal sealed class UnrealSyncState
     public string? StoryBranchesAssetHash { get; set; }
 
     public Dictionary<string, string> SourceHashes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 剧情表资产路径 → 上一轮**写完那张表之后** .uasset 的文件哈希。
+    ///
+    /// 【为什么另记一份】
+    /// <see cref="SourceHashes"/> 里表的哈希是"计划时按 CSV 算的源文件哈希"，
+    /// 它只回答得了"CSV 变了没有"，回答不了"表里现在装的是什么"。
+    /// 而表是会被外部改的：在编辑器里点一次「重新导入」、或手工改几行，
+    /// CSV 一点没变、表却回到了旧版本 —— 只看 CSV 哈希就会永远跳过，
+    /// 错位再也补不回来（2026-12-04 实战：367 行里 208 行的背景索引对不上）。
+    ///
+    /// 这里记的是**表资产自己**的指纹：它变了，说明表被动过，必须重写。
+    /// </summary>
+    public Dictionary<string, string> StoryTableAssetHashes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// 图集名 → 上一轮"成员内容"的哈希。图集模式下用它决定这一轮要不要重打。
