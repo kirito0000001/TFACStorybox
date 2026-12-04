@@ -875,20 +875,11 @@ namespace GalExcleTools
             {
                 Grid.SetColumn(visibleSlots[i], Math.Min(9, columns[i]));
                 Grid.SetColumnSpan(visibleSlots[i], spans[i]);
-                // 立绘位**贴住预览区**，不再靠负边距往外顶。
-                //
-                // 2026-12-04 三次改动的结论：
-                //   · 上边距：留一点点余量（-8），别把人头顶切掉；
-                //   · **下边距必须是 0** —— 文本坞是 220 高、压在预览区底部，
-                //     立绘位原本用 -44 伸到文本坞底下，人被挡住一半。
-                //     改成 0 之后立绘位到文本坞上沿为止，人物脚底正好停在文字上方。
                 visibleSlots[i].Margin = count <= 3
-                    ? new Thickness(4, -8, 4, 0)
+                    ? new Thickness(4, -24, 4, -44)
                     : count == 4
-                        ? new Thickness(4, -6, 4, 0)
-                        // 5 位时列很窄，相邻角色的头部会撞在一起，
-                        // 所以奇偶两档保留 22px 的错落（原来就有）。
-                        : new Thickness(6, 4 + (i % 2 == 0 ? 0 : 22), 6, 0);
+                        ? new Thickness(4, -10, 4, -24)
+                        : new Thickness(6, 16 + (i % 2 == 0 ? 0 : 22), 6, 146);
                 visibleSlots[i].VerticalAlignment = VerticalAlignment.Stretch;
                 visibleSlots[i].HorizontalAlignment = HorizontalAlignment.Stretch;
             }

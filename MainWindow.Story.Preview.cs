@@ -471,28 +471,17 @@ namespace GalExcleTools
             foreach (var imagePath in imagePaths.Where(IsPreviewableImagePath))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var scale = GetStoryCharacterPreviewScale(compact, showFull);
                 var image = new Image
                 {
-                    // ⚠️ **Uniform，别改成 UniformToFill**（2026-12-04 两次踩坑的结论）。
-                    //
-                    // 立绘画布 5282×4500（宽大于高），人物只占纵向 73%，左右各有一片透明。
-                    //   · Uniform：整张图完整装进格子、**永远水平居中、永不横向裁切**；
-                    //     想让人物占满高度就叠缩放（见 GetStoryCharacterPreviewScale）——
-                    //     缩放以横向中心为准对称长开，两边一起溢出、被 Clip 均等裁掉，
-                    //     所以人物**一定从正中开始**。
-                    //   · UniformToFill：按高度填满、把左右溢出的部分**直接裁掉** ——
-                    //     人物会被横向切开，也不在格子正中（上一版就是这样，人被砍一半）。
                     Stretch = Stretch.Uniform,
                     VerticalAlignment = showFull ? VerticalAlignment.Bottom : VerticalAlignment.Stretch,
-                    // 横向必须 Stretch 才能让 Uniform 的居中生效；纵向由上面的对齐决定。
                     HorizontalAlignment = HorizontalAlignment.Stretch,
-                    // 和 GetStoryCharacterPreviewScale 同属一套：系数管多大、锚点管从哪儿长开。
-                    // ⚠️ 锚点得吃**同一个 scale**：可见高度 = 1/scale，
-                    // 所以"头顶对到画面顶端"的位置本身随系数变。
-                    RenderTransformOrigin = GetStoryCharacterPreviewAnchor(compact, showFull, scale)
+                    RenderTransformOrigin = showFull
+                        ? new Windows.Foundation.Point(0.5, 1.0)
+                        : new Windows.Foundation.Point(0.5, compact ? 0.22 : 0.3)
                 };
 
+                var scale = GetStoryCharacterPreviewScale(compact, showFull);
                 if (Math.Abs(scale - 1) > 0.01)
                 {
                     image.RenderTransform = new CompositeTransform
@@ -510,6 +499,12 @@ namespace GalExcleTools
             grid.Children.Add(label);
         }
 
+        /// <summary>
+        /// 立绘位上那块文字标签（显示名 / 位置 / 滤镜名）。
+        ///
+        /// <para><paramref name="brokenLink"/> = 这是个别名、但绑定的主角色不见了。
+        /// 这时标签描一圈警示色 —— 只看"图没出来"分不清是没填角色还是绑定断了。</para>
+        /// </summary>
         /// <summary>
         /// 这个角色的别名绑定还成立吗。
         ///
@@ -531,7 +526,8 @@ namespace GalExcleTools
                     : _characterWorkspaceService.FindCharacterByCode(_currentStoryAssetLibrary, code));
         }
 
-        private static Border CreateStoryCharacterPreviewLabel(            string displayName,
+        private static Border CreateStoryCharacterPreviewLabel(
+            string displayName,
             string positionLabel,
             bool compact,
             string? filterName,
@@ -584,146 +580,28 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 立绘画布的宽高比（5282 / 4500 ≈ 1.174）。**宽大于高**，这是所有缩放计算的起点。
-        ///
-        /// <para>它决定了 <c>Stretch=Uniform</c> 先按哪一边装进格子：格子是竖长的，
-        /// 所以永远**先按宽度**装 → 渲染高度 = 格宽 / 这个数 → 高度不够，得靠缩放补。</para>
-        /// </summary>
-        private static readonly double StoryCharacterCanvasAspect =
-            PortraitCanvasSpec.Width / (double)PortraitCanvasSpec.Height;
-
-        /// <summary>
-        /// 人物在画布里占的纵向高度（0..1）。
-        ///
-        /// <para>数字来自立绘规整那套规范（<see cref="PortraitCanvasGuidePresets"/>）：
-        /// 默认体型头在 1050、脚在 4340，画布高 4500 → 约 0.73。
-        /// 左右那 27% 是透明，所以横向永远不用管，只按纵向算。</para>
-        /// </summary>
-        private static readonly double StoryCharacterBandHeight =
-            (PortraitCanvasGuidePresets.Default.FootBottom - PortraitCanvasGuidePresets.Default.HeadTop)
-            / (double)PortraitCanvasSpec.Height;
-
-        /// <summary>
-        /// 立绘画布里**人物实际占的纵向区间**（0..1）。
-        ///
-        /// <para>数字来自立绘规整那套规范（<see cref="PortraitCanvasGuidePresets"/> +
-        /// <see cref="PortraitCanvasSpec"/>）：画布 5282×4500，默认体型（青少年）头在 1050、
-        /// 脚在 4340 —— <b>人物只占画布高度的 <see cref="StoryCharacterBandHeight"/>，左右还各有大片透明</b>。</para>
-        /// </summary>
-        private static readonly double StoryCharacterBandTop =
-            PortraitCanvasGuidePresets.Default.HeadTop / (double)PortraitCanvasSpec.Height;
-
-        private static readonly double StoryCharacterBandBottom =
-            PortraitCanvasGuidePresets.Default.FootBottom / (double)PortraitCanvasSpec.Height;
-
-        /// <summary>
         /// 立绘的显示缩放。
         ///
-        /// <para><b>2026-12-04 第三次改：Uniform + 缩放顶满高度。</b></para>
+        /// <para>2026-12-04：立绘标准变了（画布 5282×4500，人物占比比旧素材小），
+        /// 原来这组数显得人小。**只在这一组数字上放大 1.4 倍**，其它任何地方都不动 ——
+        /// 之前我改了 Stretch、锚点、边距，绕了一大圈，反而不对。</para>
         ///
-        /// <para>前两版都栽在同一件事上 —— <b>横向</b>：</para>
-        /// <list type="bullet">
-        /// <item>用 <c>Uniform</c> 且不缩放：整张画布按宽度装进格子，画布宽高比 1.174（宽大于高），
-        /// 高度只占一小截，人物又只占画布纵向 73% → 看着很小。</item>
-        /// <item>改用 <c>UniformToFill</c>：它按高度填满、把**左右溢出的部分直接裁掉**，
-        /// 于是人物被横向切开、也不在格子正中。</item>
-        /// </list>
-        ///
-        /// <para>正解是 <c>Uniform</c>（整张图始终完整、始终水平居中，**永不横向裁切**）
-        /// 再叠一个缩放：缩放以横向中心为准对称长开，两边一起溢出、由 Border 的 Clip 均等裁掉
-        /// —— 人物必然从正中开始。</para>
-        ///
-        /// <para><b>系数怎么算</b>（画布 5282×4500，<see cref="StoryCharacterCanvasAspect"/>）：</para>
-        /// <code>
-        /// Uniform 先按**宽度**装进格子 → 渲染高度 = 格宽 / 1.174
-        /// 人物占画布纵向 73%（StoryCharacterBandHeight）
-        /// 上半身要让人物填满格高 → s = 格高 / (渲染高度 × 0.73)
-        /// 完整立绘要让整张画布高度填满 → s = 格高 / 渲染高度
-        /// </code>
-        /// <para>按 1920 宽窗口实测的格子尺寸代进去，得到下面这组值
-        /// （3 位格子宽、5 位格子窄，所以 5 位反而要更大的系数）。</para>
-        ///
-        /// <para>⚠️ 三个层（服装/表情/装饰）共用同一个系数，所以调这里不会让脸和衣服错位。</para>
+        /// <para>同一位上三层（服装/表情/装饰）共用同一个系数，所以调这里不会让脸和衣服错位。</para>
         /// </summary>
         private double GetStoryCharacterPreviewScale(bool compact, bool showFull)
         {
-            // 说话人那一列 190×124（**宽大于高**，和立绘位相反）。
-            // Uniform 按高度装进去 → 整个画布都在里面，人物只占一小块，所以系数要大。
             if (compact)
             {
-                return showFull ? 1.0 : 3.64;
+                return showFull ? 1.75 : 4.4;
             }
 
             return GetVisibleStoryCharacterSlotCount() switch
             {
-                // 3 位：格子约 455×560。2026-12-04 用户两次调大：先 ×1.6（2.0→3.2），再 ×1.4（3.2→4.48）。
-                <= 3 => showFull ? 1.45 : 4.48,
-                // 4 位：格子约 340×560（更窄 → 渲染更小，系数本来就更大）。
-                4 => showFull ? 1.9 : 5.82,
-                // 5 位：格子约 272×560（最窄，所以系数最大）。
-                _ => showFull ? 2.4 : 7.39
+                <= 3 => showFull ? 2.05 : 4.4,
+                4 => showFull ? 1.85 : 3.85,
+                _ => showFull ? 1.7 : 3.4
             };
         }
-
-        /// <summary>
-        /// 立绘缩放的中心点（RenderTransformOrigin，0..1 相对图片元素本身）。
-        ///
-        /// <para><b>X 永远 0.5（正中）</b>：这是"人别被横向砍一半"的关键。
-        /// <c>Stretch=Uniform</c> 让整张图水平居中放进格子，缩放若以 X=0.5 展开，
-        /// 左右两边一起溢出、被 Border 的 Clip 均等裁掉 → 人物左右对称、始终在格子正中。
-        /// 只要 X 偏离 0.5，画面就会朝一侧跑（前两版出的就是这个问题）。</para>
-        ///
-        /// <para><b>Y 用人物区间算</b>，不用画布坐标 —— 否则"往高调"会调进画布上方的透明区。
-        /// 可见区间（图内坐标）= <c>[y - y/scale, y + (1-y)/scale]</c>，<b>y 越小看到的位置越高</b>。</para>
-        /// </summary>
-        private static Windows.Foundation.Point GetStoryCharacterPreviewAnchor(bool compact, bool showFull, double scale)
-        {
-            if (showFull)
-            {
-                // 完整立绘：钉在脚底（人物区间下沿），放大时往上长，整个人都在画面里。
-                return new Windows.Foundation.Point(0.5, StoryCharacterBandBottom);
-            }
-
-            // 上半身：**头顶到腰，不露腿**（用户 2026-12-04）。
-            //
-            // 数学关系（Border 有 Clip，放大的部分出界就被裁，所以是"裁切放大"）：
-            //   可见高度（图内坐标）= 1 / scale
-            //   可见区间 = [y - y/scale,  y + (1-y)/scale]
-            //
-            // ① 先算出"头顶正好贴住画面顶端"的锚点：
-            //      y - y/scale = StoryCharacterBandTop  →  y = BandTop × scale / (scale - 1)
-            //
-            // ② 再把这个锚点**往上挪一点**（y 变小），让画面顶端越过头顶、
-            //    露一小截空白（"抬高一点点"）。挪多少 = 可见高度的一个比例，
-            //    所以任何系数下抬起的观感都一致 —— 不是写死像素。
-            //
-            // ⚠️ 别把 y 直接写成常数：系数各档不同（3.2 / 4.48 / 5.82 / 7.39），
-            // 写死一个数只会在某一档正好，别的档不是切头就是露腿（这两版都试过了）。
-            if (scale <= 1.01)
-            {
-                // 没放大（理论上只有"完整立绘"才会走到这儿），保持居中即可。
-                return new Windows.Foundation.Point(0.5, 0.5);
-            }
-
-            var headAligned = StoryCharacterBandTop * scale / (scale - 1);
-            // 每抬高可见高度的 8%，画面顶端就往上多露一点空白。
-            var raised = headAligned - (1 / scale) * StoryCharacterUpperBodyHeadroom;
-
-            // 别让锚点落到人物区间以外（系数极大时会趋近 BandTop，
-            // 系数接近 1 时会爆掉）—— 夹在 [BandTop, BandBottom] 里，保证画面里有人。
-            return new Windows.Foundation.Point(
-                0.5,
-                Math.Clamp(raised, StoryCharacterBandTop, StoryCharacterBandBottom));
-        }
-
-        /// <summary>
-        /// 上半身取景时，头顶上方留出的空白（占"可见高度"的比例）。
-        ///
-        /// <para>0 = 头顶正好贴住画面顶端（最满，但显得顶）；0.15 左右 = 头顶上方留一点气息。
-        /// 用比例而不是像素，是因为可见高度随缩放变化（1/scale），
-        /// 固定像素在不同档位下会一个显得太松、一个显得太挤。</para>
-        /// </summary>
-        private const double StoryCharacterUpperBodyHeadroom = 0.08;
 
         private static bool IsPreviewableImagePath(string? imagePath)
         {

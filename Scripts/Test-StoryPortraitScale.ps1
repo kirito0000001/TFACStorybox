@@ -1,17 +1,14 @@
 $ErrorActionPreference = 'Stop'
 
-# 剧情编辑器立绘显示尺寸（2026-12-04 因立绘标准变化而重做，改了三轮才定）。
+# 剧情编辑器立绘显示尺寸（2026-12-04）。
 #
-# 【三次踩坑记，别重犯】
-#   立绘画布 5282x4500（**宽大于高**），人物只占纵向 73%（HeadTop 1050 .. FootBottom 4340），
-#   左右各有一片透明。立绘位则是竖长的。
+# 【教训】这天我为了"放大立绘"改了 Stretch、锚点公式、位边距，还写了一堆
+# 依赖画布比例的三角计算，结果越改越歪。最后把整块 revert 回原版，
+# **只在 GetStoryCharacterPreviewScale 那组数字上乘 1.4** 就对了。
 #
-#   ① Uniform + 不缩放：整张画布按宽度装进格子 → 高度只剩一小截 → 人物再缩一次 → 显得很小。
-#   ② 只把系数从 3.15 调到 3.75：在①的基础上放大一小块，几乎没变化。
-#   ③ UniformToFill：按高度填满，但**把左右溢出的部分直接裁掉** → 人物被横向砍一半、也不居中。
-#
-# 【正解】Uniform（整张图完整、永远水平居中、永不横向裁切）+ 缩放顶满高度。
-#   缩放以横向中心（X=0.5）对称长开，两边一起溢出、被 Clip 均等裁掉 → 人物必然居中。
+# 所以这个脚本只钉两件事：
+#   ① 不许再改 Stretch / 对齐 / 锚点（原版的组合是能用的，动了就要重新推一遍）
+#   ② 系数保持在放大后的量级（防止被谁手滑改回旧值）
 
 $root = Split-Path -Parent $PSScriptRoot
 $issues = [System.Collections.Generic.List[string]]::new()
@@ -27,99 +24,48 @@ function Read-Source([string]$relativePath) {
 }
 
 $preview = Read-Source 'MainWindow.Story.Preview.cs'
-$interaction = Read-Source 'MainWindow.Story.Interaction.cs'
-$canvasSpec = Read-Source 'Services\PortraitCanvasNormalizationService.cs'
 
-# --- 1. 画布规范还是 5282x4500 ---
-if ($canvasSpec -notmatch 'Width = 5282' -or $canvasSpec -notmatch 'Height = 4500') {
-    $issues.Add('Portrait canvas spec changed: re-derive the preview scale and band constants.')
-}
-
-# --- 2. 必须是 Uniform，绝不能是 UniformToFill ---
+# --- 1. 拉伸与对齐：保持原版组合，别动 ---
 if ($preview -notmatch 'Stretch = Stretch\.Uniform,') {
-    $issues.Add('Portrait preview must use Uniform so the image stays horizontally centred and never gets side-cropped.')
+    $issues.Add('Portrait images must keep Stretch=Uniform.')
 }
 if ($preview -match 'Stretch = Stretch\.UniformToFill') {
-    $issues.Add('UniformToFill crops the left/right overflow and cuts the character in half - do not use it here.')
+    $issues.Add('UniformToFill crops the character sideways; the original Uniform setup is correct.')
+}
+if ($preview -notmatch 'VerticalAlignment = showFull \? VerticalAlignment\.Bottom : VerticalAlignment\.Stretch') {
+    $issues.Add('Keep the original vertical alignment (Bottom / Stretch).')
+}
+if ($preview -notmatch 'HorizontalAlignment = HorizontalAlignment\.Stretch') {
+    $issues.Add('Keep the original horizontal alignment (Stretch).')
 }
 
-# --- 3. 锚点：横向必须 0.5，纵向必须"头顶对顶端"（不切头、不露腿）---
-if ($preview -notmatch 'Point\(0\.5, StoryCharacterBandBottom\)') {
-    $issues.Add('Full-body portraits must anchor at the portrait band bottom.')
+# --- 2. 锚点：原版的三个数（1.0 / 0.22 / 0.3）---
+if ($preview -notmatch 'new Windows\.Foundation\.Point\(0\.5, 1\.0\)') {
+    $issues.Add('Full-body portraits must keep the original bottom anchor (0.5, 1.0).')
 }
-# 上半身锚点必须由 scale 解出来：y - y/scale = BandTop → y = BandTop*scale/(scale-1)
-# 写死一个数（比如 0.62）会随系数变化而跑偏 —— 那正是"露出腿"的那一版。
-if ($preview -notmatch 'StoryCharacterBandTop \* scale / \(scale - 1\)') {
-    $issues.Add('Upper-body anchor must be solved from scale so the head lands exactly at the frame top.')
+if ($preview -notmatch 'Point\(0\.5, compact \? 0\.22 : 0\.3\)') {
+    $issues.Add('Upper-body anchors must keep the original values (0.22 compact / 0.3).')
 }
-if ($preview -match 'bandHeight \* 0\.62') {
-    $issues.Add('A hardcoded 0.62 anchor frames the legs instead of the torso.')
-}
-if ($preview -notmatch 'Math\.Clamp\(raised, StoryCharacterBandTop, StoryCharacterBandBottom\)') {
-    $issues.Add('The solved anchor must be clamped into the portrait band.')
-}
-# 头顶上方要留一点空白（"抬高一点点"）。写成可见高度的比例，各档观感一致。
-if ($preview -notmatch 'headAligned - \(1 / scale\) \* StoryCharacterUpperBodyHeadroom') {
-    $issues.Add('Upper-body anchor must add headroom above the head, as a fraction of visible height.')
-}
-if ($preview -match 'StoryCharacterUpperBodyHeadroom = 0;') {
-    $issues.Add('Zero headroom puts the head flush against the frame top.')
-}
-# 锚点函数体里每一处 Point 的 X 都必须是字面量 0.5（横向居中是硬要求）。
-# 只在这个函数体内查，避免被别处的 Point 误伤。
-if ($preview -match '(?s)GetStoryCharacterPreviewAnchor\(bool compact, bool showFull, double scale\).*?(?=private |\z)') {
-    $anchorBody = $Matches[0]
-    $xs = [regex]::Matches($anchorBody, 'Point\(\s*([^,\r\n]+),')
-    if ($xs.Count -eq 0) {
-        $issues.Add('The anchor helper must return at least one Point.')
-    }
-    foreach ($x in $xs) {
-        if ($x.Groups[1].Value.Trim() -ne '0.5') {
-            $issues.Add("Anchor X must be the literal 0.5 (found '$($x.Groups[1].Value.Trim())'): otherwise the character shifts sideways.")
-        }
-    }
-}
-else {
-    $issues.Add('GetStoryCharacterPreviewAnchor signature changed without updating this check.')
-}
-# 锚点和缩放必须用同一个 scale（各档系数不同）。
-if ($preview -notmatch 'GetStoryCharacterPreviewAnchor\(compact, showFull, scale\)') {
-    $issues.Add('The anchor must receive the same scale used for the transform.')
+# 之前那些基于画布比例的解算已经删掉，别又长回来。
+if ($preview -match 'StoryCharacterBandTop|StoryCharacterCanvasAspect|StoryCharacterUpperBodyHeadroom') {
+    $issues.Add('Do not reintroduce the canvas-ratio anchor maths: the plain original values work.')
 }
 
-# --- 4. 系数按位数分开，且 5 位最大（格子最窄）---
-# 2026-12-04 用户两次调大：先 ×1.6（2.0→3.2），确认取景没问题后再 ×1.4（3.2→4.48）。
-if ($preview -notmatch '<= 3 => showFull \? 1\.45 : 4\.48') {
-    $issues.Add('Three-slot upper-body scale must be 4.48 (the second x1.4 bump).')
+# --- 3. 系数：3 位上半身 4.4（原 3.15 的约 1.4 倍）---
+if ($preview -notmatch '<= 3 => showFull \? 2\.05 : 4\.4') {
+    $issues.Add('Three-slot upper-body scale must be 4.4 (about 1.4x the original 3.15).')
 }
-if ($preview -notmatch '_ => showFull \? 2\.4 : 7\.39') {
-    $issues.Add('Five-slot (narrowest) must keep the largest scale pair (2.4 / 7.39).')
+if ($preview -match '<= 3 => showFull \? 2\.05 : 3\.15') {
+    $issues.Add('The 3.15 value predates the 2026-12-04 portrait standard change.')
 }
-if ($preview -notmatch 'if \(compact\)[\s\S]{0,160}?return showFull \? 1\.0 : 3\.64;') {
-    $issues.Add('The compact speaker column must keep its own scale pair (1.0 / 3.64).')
-}
-
-# --- 5. 立绘位下边距必须为 0（否则被 220 高的文本坞挡住）---
-# 这条是"人被砍一半"的第二个原因：立绘位伸到文本坞底下去了。
-if ($interaction -notmatch 'new Thickness\(4, -8, 4, 0\)') {
-    $issues.Add('Three-slot bottom margin must be 0: the 220px text dock otherwise covers the lower half of the portrait.')
-}
-if ($interaction -match 'new Thickness\(4, -8, 4, -44\)') {
-    $issues.Add('Bottom margin -44 reaches under the text dock and clips the portrait.')
-}
-# 5 位那种错落是为了避免相邻角色头部撞在一起，别抹平。
-if ($interaction -notmatch 'i % 2 == 0 \? 0 : 22') {
-    $issues.Add('Five-slot layout must keep the 22px stagger between neighbouring portraits.')
+if ($preview -notmatch '_ => showFull \? 1\.7 : 3\.4') {
+    $issues.Add('Five-slot scale must be enlarged consistently (3.4).')
 }
 
-# --- 6. 裁剪仍然限制在 Border 内（Uniform 缩放后的左右溢出靠它裁）---
-if ($preview -notmatch 'border\.Clip = new RectangleGeometry') {
-    $issues.Add('Border clipping was removed: scaled portraits would bleed across slots.')
-}
-
-# --- 7. 人物区间常量仍然从规整预设推出来 ---
-if ($preview -notmatch 'StoryCharacterBandTop =\s*\r?\n?\s*PortraitCanvasGuidePresets\.Default\.HeadTop') {
-    $issues.Add('The portrait band must still come from PortraitCanvasGuidePresets, not a magic number.')
+# --- 4. 位边距：原版的负边距（往上顶出去，让头顶不被切）---
+$interaction = Read-Source 'MainWindow.Story.Interaction.cs'
+if ($interaction -notmatch 'new Thickness\(4, -24, 4, -44\)') {
+    $issues.Add('Keep the original three-slot margins (-24 top / -44 bottom).')
 }
 
 if ($issues.Count -gt 0) {
