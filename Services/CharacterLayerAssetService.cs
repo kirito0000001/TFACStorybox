@@ -731,6 +731,34 @@ internal sealed class CharacterLayerAssetService
         return paths[lookupIndex];
     }
 
+    /// <summary>
+    /// 剧情里「第几个」对应的素材显示名（立绘顶部标签 / 右栏状态行共用一份口径）。
+    ///
+    /// <para>⚠️ <b>装饰是 1 起</b>（0 = 无装饰），服装 / 表情 / 滤镜是 0 起 ——
+    /// 这条差异只在 <see cref="GetStoryLayerPath"/> 和这里各实现一次。
+    /// 调用方再手写一遍 <c>index - 1</c> 的话，就会"1 号装饰显示成 2 号"。</para>
+    ///
+    /// <para>无装饰 / 索引越界 / 这一层根本没素材，统一返回 <c>null</c>
+    /// —— 调用方据此决定"这一行不显示"，不用自己再判一遍。</para>
+    /// </summary>
+    public static string? GetStoryLayerDisplayName(CharacterInfo character, CharacterLayerKind layerKind, int index)
+    {
+        if (index < 0 || (layerKind == CharacterLayerKind.Adorn && index == 0))
+        {
+            return null;
+        }
+
+        var paths = GetLayerPaths(character, layerKind);
+        var lookupIndex = layerKind == CharacterLayerKind.Adorn ? index - 1 : index;
+        if (lookupIndex < 0 || lookupIndex >= paths.Count)
+        {
+            return null;
+        }
+
+        // 装饰的 _ALL / _DN00~03 是可用范围标记，显示时去掉（和素材卡片标题一致）。
+        return GetDisplayFileName(paths[lookupIndex], layerKind);
+    }
+
     public static List<string> GetLayerPaths(string folderPath, CharacterLayerKind layerKind)
     {
         if (!Directory.Exists(folderPath))

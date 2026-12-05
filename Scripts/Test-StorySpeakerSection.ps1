@@ -80,8 +80,18 @@ if ($previewSrc -notmatch '(?s)CreateStoryCharacterPreviewLabel[\s\S]{0,700}?if 
     $issues.Add('The speaker portrait cell must render no label; its state already lives in the right panel.')
 }
 # 主视口（1~5 号位）必须保留标签 —— 那里没有别的文字说明。
-if ($previewSrc -notmatch '\$"\{displayName\}\\n\{positionLabel\}"') {
-    $issues.Add('Main-viewport portraits must keep their name/position label.')
+# 2026-12-05：标签挪到**顶部**，内容是「几号位 / 名称 / 表情 / 装饰 / 滤镜」，
+# 空的层不占行；顺序和"顶部"这两件事一起钉，免得谁又改回居中挡脸。
+if ($previewSrc -notmatch '(?s)CreateStoryCharacterPreviewLabel[\s\S]{0,2600}?VerticalAlignment = VerticalAlignment\.Top') {
+    $issues.Add('Main-viewport portrait label must sit at the top so it stops covering the face.')
+}
+if ($previewSrc -notmatch '(?s)new List<string> \{ positionLabel, displayName \}') {
+    $issues.Add('Portrait label must lead with the slot index, then the character name.')
+}
+foreach ($detail in @('表情：', '装饰：', '滤镜：')) {
+    if ($previewSrc -notmatch [regex]::Escape($detail)) {
+        $issues.Add("Portrait label must be able to show the '$detail' line.")
+    }
 }
 if ($previewSrc -match 'BuildOutlinedLabelText|ThemeShadow') {
     $issues.Add('Do not add text outlines/shadows: the speaker cell simply shows no text.')

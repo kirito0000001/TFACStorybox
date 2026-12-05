@@ -476,7 +476,12 @@ namespace GalExcleTools
             // 别名绑不上目标（主角色被删/改了代号）时，预览里就是一片空白 ——
             // 必须和"这位本来就没填角色"区分开，否则用户以为是自己填错了。
             var brokenLink = character is null ? null : DescribeStoryCharacterBrokenLink(character);
-            var label = CreateStoryCharacterPreviewLabel(displayName, positionLabel, compact, filterName, brokenLink is not null);
+            var label = CreateStoryCharacterPreviewLabel(
+                displayName,
+                positionLabel,
+                compact,
+                BuildStoryCharacterPreviewDetailLines(character, faceIndex, adornIndex, filterName),
+                brokenLink is not null);
 
             if (_currentStoryAssetLibrary is null || string.IsNullOrWhiteSpace(characterName) || character is null)
             {
@@ -591,21 +596,63 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 立绘位上那块文字标签（显示名 / 位置 / 滤镜名）。
+        /// 主视口立绘提示框的「下面几行」：表情 / 装饰 / 滤镜。
+        ///
+        /// <para>都是「有才显示」：这三层在剧情里本来就是可选的（装饰 0 = 无装饰，
+        /// 滤镜 0 = 无滤镜），写一堆「—」只会把框撑大、挡住立绘。</para>
+        ///
+        /// <para>索引语义和 <see cref="CharacterLayerAssetService.GetStoryLayerDisplayName"/> 走同一份实现
+        /// —— 装饰 1 起、其余 0 起这条差异只在那里写一次。</para>
+        /// </summary>
+        private static List<string> BuildStoryCharacterPreviewDetailLines(
+            CharacterInfo? character,
+            int faceIndex,
+            int adornIndex,
+            string? filterName)
+        {
+            var lines = new List<string>();
+            if (character is null)
+            {
+                return lines;
+            }
+
+            var faceName = CharacterLayerAssetService.GetStoryLayerDisplayName(character, CharacterLayerKind.Face, faceIndex);
+            if (!string.IsNullOrWhiteSpace(faceName))
+            {
+                lines.Add($"表情：{faceName}");
+            }
+
+            var adornName = CharacterLayerAssetService.GetStoryLayerDisplayName(character, CharacterLayerKind.Adorn, adornIndex);
+            if (!string.IsNullOrWhiteSpace(adornName))
+            {
+                lines.Add($"装饰：{adornName}");
+            }
+
+            if (!string.IsNullOrWhiteSpace(filterName))
+            {
+                lines.Add($"滤镜：{filterName}");
+            }
+
+            return lines;
+        }
+
+        /// <summary>
+        /// 立绘位上那块文字标签（顶部：几号位 / 名称 / 表情 / 装饰 / 滤镜）。
         ///
         /// <para><b>说话人那一格（<paramref name="compact"/>）返回 <c>null</c>：不显示任何文字</b>
         /// （用户 2026-12-04：「整个黑框包括文本都去掉，因为信息已经在右栏了」）。
         /// 右栏「本句 → 说话人」分区已经把角色 / 服装 / 表情 / 滤镜四行都列出来了，
         /// 这一格再叠一块黑底只会挡住脸，而且和右边重复。</para>
         ///
-        /// <para>**主视口（1~5 号位）保持原样**：那里是并排的立绘，没有别的文字说明，
-        /// 标签（含「无角色」占位）必须留着，否则空位没有任何提示。</para>
+        /// <para>**主视口（1~5 号位）放在顶部**（用户 2026-12-05）：原来居中挡住脸，
+        /// 顶上去之后人脸和身体都露出来了。第一行是位置、第二行是名称，
+        /// 后面几行按需追加（见 <see cref="BuildStoryCharacterPreviewDetailLines"/>）。</para>
         /// </summary>
         private static Border? CreateStoryCharacterPreviewLabel(
             string displayName,
             string positionLabel,
             bool compact,
-            string? filterName,
+            IReadOnlyList<string> detailLines,
             bool brokenLink = false)
         {
             // 说话人那一格：信息已经在右栏分区里，这里什么都不放。
@@ -614,33 +661,50 @@ namespace GalExcleTools
                 return null;
             }
 
-            var text = string.IsNullOrWhiteSpace(filterName)
-                ? $"{displayName}\n{positionLabel}"
-                : $"{displayName}\n{positionLabel}\n{filterName}";
+            var lines = new List<string> { positionLabel, displayName };
+            lines.AddRange(detailLines);
             if (brokenLink)
             {
-                text += "\n绑定失效";
+                lines.Add("绑定失效");
+            }
+
+            // 一行一个 TextBlock（而不是拼 "a\nb\nc"）：第一行（几号位）要小一号、
+            // 名称要加粗，而 TextBlock 的 FontWeight / FontSize 是整块生效的。
+            var stack = new StackPanel { Spacing = 1 };
+            for (var i = 0; i < lines.Count; i++)
+            {
+                var isPosition = i == 0;
+                var isName = i == 1;
+                var isBrokenBadge = brokenLink && i == lines.Count - 1;
+                stack.Children.Add(new TextBlock
+                {
+                    Text = lines[i],
+                    Foreground = isBrokenBadge
+                        ? StoryPortraitLabelBrokenTextBrush
+                        : StoryPortraitLabelTextBrush,
+                    FontSize = isPosition ? 12 : 13,
+                    FontWeight = isPosition || isName
+                        ? Microsoft.UI.Text.FontWeights.SemiBold
+                        : Microsoft.UI.Text.FontWeights.Normal,
+                    TextAlignment = TextAlignment.Center,
+                    TextWrapping = TextWrapping.Wrap
+                });
             }
 
             return new Border
             {
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Padding = new Thickness(8, 4, 8, 4),
-                CornerRadius = new CornerRadius(4),
-                Background = new SolidColorBrush(Windows.UI.Color.FromArgb(148, 0, 0, 0)),
-                BorderBrush = brokenLink
-                    ? new SolidColorBrush(Windows.UI.Color.FromArgb(255, 230, 160, 60))
-                    : null,
+                // 顶部拉满一条（而不是居中浮着）：5 号位时每格只有一百多像素宽，
+                // 居中的自适应宽度会超出格子、被 Clip 从两侧对称切掉 —— 看着像错位。
+                // 拉满后文字在框里自动换行，任何位数都不会出格。
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(4, 8, 4, 0),
+                Padding = new Thickness(8, 5, 8, 6),
+                CornerRadius = new CornerRadius(6),
+                Background = StoryPortraitLabelBackgroundBrush,
+                BorderBrush = brokenLink ? StoryPortraitLabelBrokenBorderBrush : null,
                 BorderThickness = brokenLink ? new Thickness(1) : new Thickness(0),
-                Child = new TextBlock
-                {
-                    Text = text,
-                    Foreground = new SolidColorBrush(Microsoft.UI.Colors.White),
-                    FontSize = compact ? 11 : 14,
-                    TextAlignment = TextAlignment.Center,
-                    TextWrapping = TextWrapping.Wrap
-                }
+                Child = stack
             };
         }
 
@@ -785,6 +849,20 @@ namespace GalExcleTools
 
         private static readonly SolidColorBrush StorySlotHoverBorderBrush =
             new(Microsoft.UI.Colors.White);
+
+        // 顶部提示框那几样（2026-12-05）：和上面几个同理 —— 标签每次界面刷新都会重建，
+        // 每次 new 5 个 Brush 纯属白扔。颜色是常量，共享一份。
+        private static readonly SolidColorBrush StoryPortraitLabelBackgroundBrush =
+            new(Windows.UI.Color.FromArgb(140, 0, 0, 0));
+
+        private static readonly SolidColorBrush StoryPortraitLabelTextBrush =
+            new(Microsoft.UI.Colors.White);
+
+        private static readonly SolidColorBrush StoryPortraitLabelBrokenTextBrush =
+            new(Windows.UI.Color.FromArgb(255, 230, 160, 60));
+
+        private static readonly SolidColorBrush StoryPortraitLabelBrokenBorderBrush =
+            new(Windows.UI.Color.FromArgb(255, 230, 160, 60));
 
         private static void ClipPreviewBorderToBounds(Border border)
         {
