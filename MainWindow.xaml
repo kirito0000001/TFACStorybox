@@ -568,7 +568,7 @@
                                             <controls:SettingRowButton Label="背景" Tag="BGindex" Value="{Binding CurrentBackgroundValue, Mode=OneWay}" Command="{Binding ChangeBackgroundCommand}" ToolTipService.ToolTip="{Binding CurrentBackgroundText, Mode=OneWay}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" />
                                             <controls:SettingRowButton Label="BGM" Tag="BGM" Value="{Binding CurrentBgmRowValue, Mode=OneWay}" Command="{Binding ChangeBgmCommand}" ToolTipService.ToolTip="{Binding CurrentBgmText, Mode=OneWay}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" />
                                             <controls:SettingRowButton Label="环境音" Tag="Scene" Value="{Binding CurrentSceneRowValue, Mode=OneWay}" Command="{Binding ChangeSceneCommand}" ToolTipService.ToolTip="{Binding CurrentSceneText, Mode=OneWay}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" />
-                                            <controls:SettingRowButton Label="转场" Value="{Binding CurrentTransitionText, Mode=OneWay}" IsReadOnly="True" />
+                                            <controls:SettingRowButton Label="转场" Value="{Binding CurrentTransitionText, Mode=OneWay}" Click="StoryTransitionRow_Click" ToolTipService.ToolTip="点击切换背景过渡方式（0 游戏入场黑屏 / 1 正常黑屏转场 / 2 背景图渐变过渡）" />
                                             <controls:SettingRowButton
                                                 x:Name="StoryVoiceRow"
                                                 Label="语音"

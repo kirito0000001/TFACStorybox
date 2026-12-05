@@ -160,9 +160,15 @@ internal static class StoryRowInspectorService
                 owner is not null || StoryFunctionService.IsRegisteredFunctionValue(function, registeredFunctions)));
         }
 
-        var transitionText = hasTransitionFunction
-            ? $"本句先应用：{StoryFunctionService.GetBackgroundTransitionModeDisplay(transitionMode)}"
-            : $"沿用：{StoryFunctionService.GetBackgroundTransitionModeDisplay(transitionMode)}";
+        // ⚠️ 文字里**不再带「本句先应用 / 沿用」前缀**（2026-12-05 用户要求）。
+        //
+        // 那层前缀本来就是给"只读一行文字"时区分用的；现在这一行可点击、要按它改值，
+        // 前缀反而挤占了值的位置，而且右栏宽度有限 —— 只留「索引：备注」：
+        //   0：游戏入场黑屏 / 1：正常黑屏转场 / 2：背景图渐变过渡
+        //
+        // 「本句到底有没有写这条函数」仍然完整保留在 HasTransitionFunction 里，
+        // 需要区分的地方（比如状态提示）读那个字段，不要回头往文字里塞前缀。
+        var transitionText = StoryFunctionService.GetBackgroundTransitionModeDisplay(transitionMode);
         return new StoryFunctionInspector(functionRows, transitionText, hasTransitionFunction, transitionMode);
     }
 

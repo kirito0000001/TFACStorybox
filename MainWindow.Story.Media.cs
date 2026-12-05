@@ -391,7 +391,7 @@ namespace GalExcleTools
             _storyEditorViewModel.SetCurrentFunctionItems([]);
             _storyEditorViewModel.HasCurrentTransitionFunction = false;
             _storyEditorViewModel.CurrentTransitionText =
-                $"沿用：{StoryFunctionService.GetBackgroundTransitionModeDisplay(_storyBackgroundTransitionMode)}";
+                StoryFunctionService.GetBackgroundTransitionModeDisplay(_storyBackgroundTransitionMode);
         }
 
         /// <summary>

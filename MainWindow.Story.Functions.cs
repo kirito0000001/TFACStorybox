@@ -1244,5 +1244,103 @@ namespace GalExcleTools
             return choice is null ? index.ToString(CultureInfo.InvariantCulture) : $"{choice.Index}: {choice.Name}";
         }
 
+        /// <summary>
+        /// 点「转场」那一行：切换这一句的背景过渡方式（0 / 1 / 2）。
+        ///
+        /// <para><b>参考的是「特殊音效」那条</b>（<see cref="ChooseStorySoundEffectFunctionAsync"/>），
+        /// 因为它跟转场是同一类：值写在 <c>Custom</c> 里、<b>同一句只能有一个</b>，
+        /// 改了要就地替换而不是再追加一条。背景 / BGM / 环境音那三行走的是"素材号列"，
+        /// 结构不一样，不能照搬。</para>
+        ///
+        /// <para>三种模式各对应「背景切换模式」函数卡的一个分支（代号就是 0/1/2），
+        /// 名字取 <see cref="StoryFunctionService.GetBackgroundTransitionModeRemark"/>，
+        /// 和函数卡、tips 显示的是同一份。</para>
+        ///
+        /// <para>⚠️ <b>本句没有这条函数时，选完要追加</b> —— 那正是"本句先应用"的来源；
+        /// 已经有的话就地把值换掉，结尾的重复项一并清掉（旧数据可能有几条）。</para>
+        /// </summary>
+        private async void StoryTransitionRow_Click(object sender, RoutedEventArgs e)
+        {
+            if (!CanEditStoryData() || _currentStoryDocumentPath is null || _storyRows.Count == 0)
+            {
+                return;
+            }
+
+            var function = GetStoryFunctions().FirstOrDefault(item =>
+                StoryFunctionService.IsBackgroundTransitionFunctionTemplate(item));
+            if (function is null)
+            {
+                ShowStoryStatus(
+                    InfoBarSeverity.Warning,
+                    "没有转场函数",
+                    "素材库里找不到「背景切换模式」函数卡，没法写入转场。");
+                return;
+            }
+
+            // 候选直接由三种模式生成，不走函数分支表 ——
+            // 分支表是"用户能改的"，而 0/1/2 是引擎侧的固定协议，被改过就不该跟着跑偏。
+            var choices = new List<StoryAssetChoice>
+            {
+                new(0, "0：游戏入场黑屏"),
+                new(1, "1：正常黑屏转场"),
+                new(2, "2：背景图渐变过渡")
+            };
+
+            var indicator = function.Indicator.Trim();
+            var row = _storyRows[_currentStoryRowIndex];
+            var values = StoryFunctionService.SplitFunctionValues(row.Get("Custom")).ToList();
+            var existingIndex = -1;
+            var currentMode = _storyBackgroundTransitionMode;
+            for (var index = 0; index < values.Count; index++)
+            {
+                if (StoryFunctionService.TryParseBackgroundTransitionMode(values[index], out var parsed, indicator))
+                {
+                    existingIndex = index;
+                    currentMode = parsed;
+                    break;
+                }
+            }
+
+            var selected = await _storyDialogService.SelectAssetChoiceAsync("背景过渡方式", choices, currentMode);
+            if (selected is null || selected.IsAction)
+            {
+                return;
+            }
+
+            if (selected.Index == currentMode && existingIndex >= 0)
+            {
+                // 已经是这个值、而且本句确实写了这条函数 —— 没有什么可改的。
+                return;
+            }
+
+            var newValue = $"{indicator}_{selected.Index}";
+            CaptureStoryUndoState("设置背景过渡方式");
+
+            if (existingIndex >= 0)
+            {
+                values[existingIndex] = newValue;
+                // 旧数据里可能有多条，只留第一条。
+                for (var index = values.Count - 1; index > existingIndex; index--)
+                {
+                    if (StoryFunctionService.TryParseBackgroundTransitionMode(values[index], out _, indicator))
+                    {
+                        values.RemoveAt(index);
+                    }
+                }
+            }
+            else
+            {
+                values.Add(newValue);
+            }
+
+            row.Set("Custom", string.Join("/", values));
+            QueueCurrentStoryDocumentSave();
+            RefreshCurrentStoryFunctionStateAfterEdit();
+            ShowStoryStatus(
+                InfoBarSeverity.Success,
+                "背景过渡方式已设置",
+                $"{StoryFunctionService.GetBackgroundTransitionModeDisplay(selected.Index)}（本句生效）");
+            await ApplyCurrentStoryRowMediaAndFunctionAsync();
+        }
     }
 }
