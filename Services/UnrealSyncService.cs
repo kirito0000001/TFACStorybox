@@ -2678,7 +2678,7 @@ internal sealed class UnrealSyncService
         // 变量写入计划（背景图 / BGM / 环境音三个列表）。
         // 「要不要写」不在这里做增量判断：值一样时 GALLibrary 的写入器会直接跳过，
         // CDO 那条也只是赋一次值；真正的开销在"编译蓝图"，而那只发生在真的变了的时候。
-        var variablePlan = UnrealSyncVariablePlanBuilder.Build(backgroundPaths, musicPaths, ambientPaths);
+        var variablePlan = UnrealSyncVariablePlanBuilder.Build(backgroundPaths, musicPaths, ambientPaths, soundEffectPaths);
 
         // 显式给类型：检测那条路没有准备结果，这里要落成"空列表"而不是 null ——
         // 清单靠它决定要不要写图集段，null 会让每个调用方都加一层判空。
@@ -3024,7 +3024,9 @@ internal sealed class UnrealSyncService
         // （/Script/GALLibrary.Texture2DTable、/Script/GALLibrary.WaveTable）
         // 在两个工程里都已经不存在了，本来也建不起来。
         //
-        // 特殊音效**没有目标变量**，所以它仍然需要这张表。
+        // 特殊音效 2026-12-05 也加了变量（`SPSceneMaps`），但**这张表先留着** ——
+        // 游戏侧还有按名字查表的用法；等确认不用了再删，别现在删。
+        // 两边写的是同一个顺序（素材库目录按名字排序）。
         return
         [
             CreateAssetIndexTableSyncEntry(

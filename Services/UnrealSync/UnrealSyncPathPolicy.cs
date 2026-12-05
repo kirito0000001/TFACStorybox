@@ -150,6 +150,15 @@ internal static class UnrealSyncPathPolicy
 
     public const string MusicPlayerSceneListVariable = "SceneMaps";
 
+    /// <summary>
+    /// 特殊音效列表（<c>TArray&lt;TSoftObjectPtr&lt;USoundWave&gt;&gt;</c>，MusicPlayerC.h）。
+    ///
+    /// <para>和环境音共用 <see cref="SceneEffectFolder"/> 目录，所以这里传的源文件也是那批
+    /// <c>SE*</c>。游戏侧 <c>MusicPlayerC.cpp</c> 用 <c>SPSceneMaps[Index]</c> 按下标取，
+    /// 索引来自剧情表的 <c>Scene_n</c> 函数（特殊音效）—— 所以顺序必须和素材库里一致。</para>
+    /// </summary>
+    public const string MusicPlayerSceneEffectListVariable = "SPSceneMaps";
+
     public const string MusicPlayerVoiceMapVariable = "VoiceMaps";
 
     public const string StoryWidgetBackgroundListVariable = "BGMaps";

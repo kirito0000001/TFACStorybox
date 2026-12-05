@@ -111,21 +111,24 @@ internal sealed record UnrealSyncVariablePlan(
 /// 把它挪进这里只会把两套逻辑搅在一起、还得再实现一遍清理 —— 所以先不动。
 /// 将来若要统一，方向是把那边整段搬过来，而不是两边各写一半。
 ///
-/// 【一个刻意的缺席：特殊音效】
-/// 它没有对应的变量（口述：「特殊音效和环境音位置一致，但是不需要置入变量」），
-/// 所以**这里不会为它生成任何请求**；它仍然靠 <c>ExsIndexMap</c> 表，
-/// 那张表属于变更计划（<c>UnrealAssetIndexTableSyncEntry</c>）而不是变量计划。
+/// 【特殊音效：两条路并存，别只改一边】
+/// 2026-12-05 游戏侧加了 <c>SPSceneMaps</c>，所以这里也会写一条"特殊音效列表"；
+/// 同时它仍然在 <c>ExsIndexMap</c> 那张表里（属于变更计划，不是变量计划）。
+/// 两边取的都是"素材库目录按名字排序后的位置"，顺序必须一致。
+/// 等游戏侧确认不再按名字查表，再删那张表 —— 别现在删。
 /// </summary>
 internal static class UnrealSyncVariablePlanBuilder
 {
     public static UnrealSyncVariablePlan Build(
         IReadOnlyCollection<string> backgroundPaths,
         IReadOnlyCollection<string> musicPaths,
-        IReadOnlyCollection<string> ambientPaths)
+        IReadOnlyCollection<string> ambientPaths,
+        IReadOnlyCollection<string> soundEffectPaths)
     {
         ArgumentNullException.ThrowIfNull(backgroundPaths);
         ArgumentNullException.ThrowIfNull(musicPaths);
         ArgumentNullException.ThrowIfNull(ambientPaths);
+        ArgumentNullException.ThrowIfNull(soundEffectPaths);
 
         var requests = new List<UnrealVariableWriteRequest>
         {
@@ -174,6 +177,27 @@ internal static class UnrealSyncVariablePlanBuilder
                 BuildObjectPaths(UnrealSyncPathPolicy.SceneEffectFolder, ambientPaths),
                 [],
                 "环境音列表"),
+
+            // 5. 特殊音效 → 同目录下的另一个列表 SPSceneMaps。
+            //
+            // ⚠️ 这段以前**故意空着**：口述是「特殊音效和环境音位置一致，但是不需要置入变量」，
+            // 所以它只走 ExsIndexMap 那张表。2026-12-05 游戏侧加了 `SPSceneMaps` 并用
+            // `MusicPlayerC.cpp` 的 `SPSceneMaps[Index]` 按下标取，这条才补上。
+            //
+            // 索引来自剧情表的 `Scene_n` 函数，和素材库里的顺序一一对应 ——
+            // 所以这里必须用**同一个** SceneEffectFolder 与同一份排好序的路径列表，
+            // 不能因为"反正在一个目录里"就换个顺序。
+            //
+            // ExsIndexMap 那张表暂时保留：游戏侧还有按名字查表的老用法，等确认不用了再删。
+            new(
+                UnrealSyncPathPolicy.MusicPlayerAsset,
+                UnrealSyncPathPolicy.MusicPlayerSceneEffectListVariable,
+                UnrealVariableWriteRoute.CdoProperty,
+                UnrealVariableValueKind.AssetList,
+                "SoundWave",
+                BuildObjectPaths(UnrealSyncPathPolicy.SceneEffectFolder, soundEffectPaths),
+                [],
+                "特殊音效列表"),
         };
 
         return new UnrealSyncVariablePlan(requests, ComputeHash(requests));
