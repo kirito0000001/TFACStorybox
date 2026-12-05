@@ -705,7 +705,14 @@ namespace GalExcleTools
                 // 拉满后文字在框里自动换行，任何位数都不会出格。
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(4, 8, 4, 0),
+                // 上边距 28 是被编辑器标题栏逼出来的（2026-12-05 用户报「顶上有些遮挡」）：
+                // 标题栏占 Row0 的 48px，而 3 号位那排格子的容器边距是 -24（见
+                // UpdateStoryCharacterSlotLayout）—— 格子顶实际落在页面 y≈24，
+                // 标签原来只让 8，顶到 y≈32，第一行（几号位，12px）正好被标题栏吃掉。
+                // 28 让标签顶落到 y≈52，离标题栏 4px，第一行完整露出。
+                //
+                // ⚠️ 别想着改容器的 -24 来"腾地方"：那是立绘的取景位置，一动立绘就整体下沉。
+                Margin = new Thickness(4, 28, 4, 0),
                 Padding = new Thickness(8, 5, 8, 6),
                 CornerRadius = new CornerRadius(6),
                 Background = StoryPortraitLabelBackgroundBrush,
