@@ -3319,7 +3319,7 @@ internal sealed class UnrealSyncService
                 StringComparer.OrdinalIgnoreCase);
         }
 
-        var sourceHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var writtenSourceHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var allStoryTableKeys = new HashSet<string>(changePlan.AllStoryTableAssets, StringComparer.OrdinalIgnoreCase);
         var writtenStoryTableKeys = new HashSet<string>(changePlan.StoryTableWriteAssets, StringComparer.OrdinalIgnoreCase);
         foreach (var (objectPath, hash) in changePlan.SourceHashes)
@@ -3335,16 +3335,46 @@ internal sealed class UnrealSyncService
             // 也被签成了已同步。下一轮 SourceFileNeedsAssetUpdate 拿状态里的哈希和
             // 当前 CSV 一比，永远相等，那张表从此再也不会被写。
             // 2026-12-04 那张 WHK-M1-00：367 行里 208 行的背景索引对不上，起因就是这个。
-            // 不记账的后果是下一轮判成"需要更新"—— 正是我们要的。
+            //
+            // ⚠️ 但"这轮跳过的表"**不能删掉旧记录** —— 只能不更新。
+            // 删掉等于把它降级成"从来没同步过"，下一轮必然全量重写；
+            // 而它一旦写了，刚才写过的那批又因为被跳过被删账……
+            // 两边对调，每同步一次就无谓重写一半的表（2026-12-05 实测：73 张里
+            // 36 写、37 跳过，下一轮正好翻个个儿）。
+            // 正确语义就一条：**这一轮没写的，一切都保持原样。**
             if (allStoryTableKeys.Contains(objectPath) && !writtenStoryTableKeys.Contains(objectPath))
             {
                 continue;
             }
 
-            sourceHashes[objectPath] = hash;
+            writtenSourceHashes[objectPath] = hash;
         }
 
-        state.SourceHashes = sourceHashes;
+        // 表：本轮写过的用新值，没写的把上一轮那份原样带过来（有就带、没有就不带）。
+        // 别的地方（背景图 / BGM / 立绘图层）仍然整体覆盖 —— 那些不会被"跳过"，
+        // 全量算出来就是权威值。
+        foreach (var (objectPath, hash) in changePlan.SourceHashes)
+        {
+            if (!allStoryTableKeys.Contains(objectPath))
+            {
+                writtenSourceHashes.TryAdd(objectPath, hash);
+            }
+        }
+
+        foreach (var tableAsset in changePlan.AllStoryTableAssets)
+        {
+            if (writtenStoryTableKeys.Contains(tableAsset))
+            {
+                continue;
+            }
+
+            if (state.SourceHashes.TryGetValue(tableAsset, out var keptHash) && !string.IsNullOrWhiteSpace(keptHash))
+            {
+                writtenSourceHashes[tableAsset] = keptHash;
+            }
+        }
+
+        state.SourceHashes = writtenSourceHashes;
 
         // 表资产的指纹：只在这一轮真把表写完时更新。
         // 没写完就记账，下次比对会以为"表是新的"，等于又给自己签了一张空头支票。
