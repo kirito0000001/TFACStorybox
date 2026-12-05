@@ -154,6 +154,18 @@ internal static class UnrealSyncPathPolicy
 
     public const string StoryWidgetBackgroundListVariable = "BGMaps";
 
+    /// <summary>
+    /// 道具图列表（蓝图自建变量，<c>TArray&lt;TSoftObjectPtr&lt;UTexture2D&gt;&gt;</c>）。
+    ///
+    /// <para>和背景图那个 <see cref="StoryWidgetBackgroundListVariable"/> 是同一套规格：
+    /// 都是 <c>UI_Story</c> 上的软引用数组、都走 <c>BlueprintDefault</c> 路线、
+    /// 下标都来自剧情表（背景是 <c>BGindex</c>，道具暂时还没有列在用它）。</para>
+    ///
+    /// <para>2026-12-05 由用户在蓝图里手工新增，原话「规格和背景图一样」——
+    /// 他当时是把背景那份复制过去的，所以里面一开始全是背景图，属于正常。</para>
+    /// </summary>
+    public const string StoryWidgetItemImageListVariable = "ItemMaps";
+
     // 刻意**不**写 AudioIndex / SceneIndex：
     // MusicPlayerC.cpp:52 `BGMaps[AudioIndex].LoadSynchronous()` 证明那两个是
     // **运行时游标**（当前在放第几首），不是给人填的素材数据。工具箱只写列表。

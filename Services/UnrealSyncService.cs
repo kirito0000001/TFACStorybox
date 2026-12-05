@@ -2373,6 +2373,11 @@ internal sealed class UnrealSyncService
             .FirstOrDefault(set => set.Prefix == ImageSetPrefix.Background)
             ?.FilePaths ?? [];
 
+        // 道具图同理：按前缀挑，不按下标。写进 UI_Story 的 ItemMaps。
+        var propImagePaths = imageSets
+            .FirstOrDefault(set => set.Prefix == ImageSetPrefix.Prop)
+            ?.FilePaths ?? [];
+
         var allImportGroups = BuildImportGroups(
                 context,
                 characters,
@@ -2626,7 +2631,7 @@ internal sealed class UnrealSyncService
         // 变量写入计划（背景图 / BGM / 环境音三个列表）。
         // 「要不要写」不在这里做增量判断：值一样时 GALLibrary 的写入器会直接跳过，
         // CDO 那条也只是赋一次值；真正的开销在"编译蓝图"，而那只发生在真的变了的时候。
-        var variablePlan = UnrealSyncVariablePlanBuilder.Build(backgroundPaths, musicPaths, ambientPaths, soundEffectPaths);
+        var variablePlan = UnrealSyncVariablePlanBuilder.Build(backgroundPaths, propImagePaths, musicPaths, ambientPaths, soundEffectPaths);
 
         // 显式给类型：检测那条路没有准备结果，这里要落成"空列表"而不是 null ——
         // 清单靠它决定要不要写图集段，null 会让每个调用方都加一层判空。

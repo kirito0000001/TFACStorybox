@@ -121,11 +121,13 @@ internal static class UnrealSyncVariablePlanBuilder
 {
     public static UnrealSyncVariablePlan Build(
         IReadOnlyCollection<string> backgroundPaths,
+        IReadOnlyCollection<string> propImagePaths,
         IReadOnlyCollection<string> musicPaths,
         IReadOnlyCollection<string> ambientPaths,
         IReadOnlyCollection<string> soundEffectPaths)
     {
         ArgumentNullException.ThrowIfNull(backgroundPaths);
+        ArgumentNullException.ThrowIfNull(propImagePaths);
         ArgumentNullException.ThrowIfNull(musicPaths);
         ArgumentNullException.ThrowIfNull(ambientPaths);
         ArgumentNullException.ThrowIfNull(soundEffectPaths);
@@ -143,7 +145,20 @@ internal static class UnrealSyncVariablePlanBuilder
                 [],
                 "背景图列表（剧情 UI 用它按下标取背景）"),
 
-            // 2. BGM → MusicActor 的 C++ 列表
+            // 2. 道具图 → 同一个蓝图上的另一个列表。
+            //    规格和背景图完全一样（软引用数组 + BlueprintDefault），只是源目录不同。
+            //    2026-12-05 用户手工加了 ItemMaps 这个变量，原话「规格和背景图一样」。
+            new(
+                UnrealSyncPathPolicy.StoryWidgetAsset,
+                UnrealSyncPathPolicy.StoryWidgetItemImageListVariable,
+                UnrealVariableWriteRoute.BlueprintDefault,
+                UnrealVariableValueKind.AssetList,
+                "Texture2D",
+                BuildObjectPaths(UnrealSyncPathPolicy.PropImageFolder, propImagePaths),
+                [],
+                "道具图列表（剧情 UI 按下标取道具图）"),
+
+            // 3. BGM → MusicActor 的 C++ 列表
             new(
                 UnrealSyncPathPolicy.MusicPlayerAsset,
                 UnrealSyncPathPolicy.MusicPlayerBgmListVariable,
@@ -154,7 +169,7 @@ internal static class UnrealSyncVariablePlanBuilder
                 [],
                 "BGM 列表"),
 
-            // 3. BGM 循环起始 → 必须与上一条**等长**，全 0
+            // 4. BGM 循环起始 → 必须与上一条**等长**，全 0
             new(
                 UnrealSyncPathPolicy.MusicPlayerAsset,
                 UnrealSyncPathPolicy.MusicPlayerBgmLoopStartVariable,
@@ -165,7 +180,7 @@ internal static class UnrealSyncVariablePlanBuilder
                 Enumerable.Repeat(0f, musicPaths.Count).ToArray(),
                 "BGM 循环起始（与 BGM 列表等长，默认全 0，防止索引缺失）"),
 
-            // 4. 环境音 → 同上的列表。
+            // 5. 环境音 → 同上的列表。
             //    注意写的是 SceneMaps（列表），**不是** SceneIndex ——
             //    后者与 AudioIndex 对称，是运行时游标（MusicPlayerC.cpp 里 BGMaps[AudioIndex] 为证）。
             new(
@@ -178,7 +193,7 @@ internal static class UnrealSyncVariablePlanBuilder
                 [],
                 "环境音列表"),
 
-            // 5. 特殊音效 → 同目录下的另一个列表 SPSceneMaps。
+            // 6. 特殊音效 → 同目录下的另一个列表 SPSceneMaps。
             //
             // ⚠️ 这段以前**故意空着**：口述是「特殊音效和环境音位置一致，但是不需要置入变量」，
             // 所以它只走 ExsIndexMap 那张表。2026-12-05 游戏侧加了 `SPSceneMaps` 并用
