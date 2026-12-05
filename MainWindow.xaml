@@ -81,8 +81,16 @@
                 </NavigationViewItem>
                 <NavigationViewItem x:Name="StoryNavItem" Content="剧情" Tag="Story">
                     <NavigationViewItem.Icon>
-                        <!-- Symbol 枚举里没有 ReadingList（WMC0055），用 Read 表达「剧情阅读/编辑」。 -->
-                        <SymbolIcon Symbol="Read" />
+                        <!--
+                            写剧情 = 笔，所以图标用「铅笔」。
+                            这里故意用 FontIcon 直接写码位，不走 SymbolIcon：
+                            Symbol 枚举里的值是 E0xx–E1xx 的老码位（Read=E166 就是原来那个
+                            「像信封」的图形，Edit=E104），微软文档明确说这类老码位在
+                            CJK 语言环境下可能渲染成乱码，不推荐直接用。
+                            E70F 是现在维护的铅笔码位，Segoe MDL2 Assets 与
+                            Segoe Fluent Icons 两个字体都有，Win10 回落到 MDL2 也不会变空白。
+                        -->
+                        <FontIcon Glyph="&#xE70F;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem x:Name="VoiceNavItem" Content="语音" Tag="Voice">
