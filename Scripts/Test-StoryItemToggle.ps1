@@ -142,6 +142,62 @@ foreach ($file in @('MainWindow.Story.Functions.cs', 'MainWindow.Story.Media.cs'
     }
 }
 
+# --- 8. 预览区真的把图显示出来（2026-12-05 用户：「你只做了右栏，编辑器里没有出现道具图」）---
+#
+# 这条最容易只做一半：右栏能看到「显示道具 / U盘」，预览区却什么都没有。
+# 写入、显示、渲染是三段，缺任何一段用户都看不出效果。
+$xaml = Read-Source 'MainWindow.xaml'
+$preview = Read-Source 'MainWindow.Story.Preview.cs'
+$state = Read-Source 'Services/StoryPersistentStateService.cs'
+
+if ($xaml -notmatch 'x:Name="StoryItemImage"') {
+    $issues.Add('The preview area needs a StoryItemImage element, or the prop never shows up on screen.')
+}
+if ($preview -notmatch 'SetStoryItemPreviewAsync') {
+    $issues.Add('RefreshStoryPreviewAsync must render the prop image (SetStoryItemPreviewAsync).')
+}
+if ($preview -notmatch '(?s)Task\.WhenAll\([\s\S]{0,400}?itemTask') {
+    $issues.Add('The prop image must be refreshed together with the background and portraits (itemTask in WhenAll).')
+}
+
+# 有状态：必须从前缀状态表查，不能只看本句的 Custom。
+if ($state -notmatch 'public int GetVisibleItemIndex') {
+    $issues.Add('The visible prop is a prefix state: it must come from StoryPersistentStateService.GetVisibleItemIndex.')
+}
+if ($preview -notmatch '(?s)SetStoryItemPreviewAsync\([\s\S]{0,200}?GetVisibleItemIndex') {
+    $issues.Add('SetStoryItemPreviewAsync must be fed GetVisibleItemIndex, not the current row Custom: the image persists across rows until ItemOFF.')
+}
+if ($state -notmatch '(?s)TryParseItemShowIndex[\s\S]{0,400}?visibleItem = parsedItem') {
+    $issues.Add('The prefix scan must pick up ItemShow_n.')
+}
+if ($state -notmatch 'visibleItem = -1') {
+    $issues.Add('The prefix scan must clear the visible prop on ItemOFF.')
+}
+
+# 尺寸：用户口径是画布的 1/3，不是原图铺满。
+if ($preview -notmatch 'StoryItemImage\.MaxWidth = hostWidth / 3' -or
+    $preview -notmatch 'StoryItemImage\.MaxHeight = hostHeight / 3') {
+    $issues.Add('The prop image must be capped at 1/3 of the canvas (user 2026-12-05), not drawn at full size.')
+}
+
+# key 只在画成功之后记（同背景那条坑：先记 key 后 await，取消后永远不重画）。
+$itemBody = [regex]::Match(
+    $preview,
+    '(?s)private async Task SetStoryItemPreviewAsync[\s\S]*?(?=\r?\n        private )').Value
+if ($itemBody.Length -eq 0) {
+    $issues.Add('SetStoryItemPreviewAsync not found.')
+}
+else {
+    $awaitIndex = $itemBody.IndexOf('await LoadStoryPreviewImageAsync')
+    $keyIndex = $itemBody.LastIndexOf('_storyItemPreviewKey = path;')
+    if ($awaitIndex -lt 0) {
+        $issues.Add('The prop preview must still await LoadStoryPreviewImageAsync.')
+    }
+    elseif ($keyIndex -ge 0 -and $keyIndex -lt $awaitIndex) {
+        $issues.Add('The prop preview key must be recorded AFTER the image loads, or a cancelled refresh leaves a stale key.')
+    }
+}
+
 if ($issues.Count -gt 0) {
     $issues | ForEach-Object { Write-Host "  · $_" -ForegroundColor Red }
     Write-Error "$($issues.Count) 个检查未通过（明细见上面列出的条目）。"

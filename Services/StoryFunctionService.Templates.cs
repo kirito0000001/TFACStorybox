@@ -115,9 +115,20 @@ internal static partial class StoryFunctionService
         var stop = StoryFunctionSemantics.Default.BgmStopValue;
         var transition = StoryFunctionSemantics.Default.TransitionIndicator;
         var video = StoryFunctionSemantics.Default.VideoIndicator;
+        // 道具图开关：主代号决定取值前缀，两个都是"预览要照着显示/隐藏"的东西。
+        var itemShow = StoryFunctionSemantics.Default.ItemShowIndicator;
+        var itemOff = StoryFunctionSemantics.Default.ItemOffValue;
         foreach (var function in functions)
         {
-            if (IsBgmFunctionTemplate(function))
+            if (IsItemShowFunctionTemplate(function))
+            {
+                itemShow = function.Indicator.Trim();
+            }
+            else if (IsItemOffFunctionTemplate(function))
+            {
+                itemOff = function.Indicator.Trim();
+            }
+            else if (IsBgmFunctionTemplate(function))
             {
                 var indicator = function.Indicator.Trim();
                 foreach (var branch in function.Branches)
@@ -149,7 +160,7 @@ internal static partial class StoryFunctionService
             }
         }
 
-        return new StoryFunctionSemantics(start, stop, transition, video);
+        return new StoryFunctionSemantics(start, stop, transition, video, itemShow, itemOff);
     }
 
     public static FunctionEntry CreateChoiceFunctionTemplate()

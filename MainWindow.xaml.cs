@@ -238,6 +238,13 @@ namespace GalExcleTools
             set => _storyEditorViewModel.BackgroundTransitionMode = value;
         }
 
+        /// <summary>道具图预览"这一格已经画成哪张图"（切句去重用，口径同背景那条）。</summary>
+        private string? _storyItemPreviewKey
+        {
+            get => _storyEditorViewModel.ItemPreviewKey;
+            set => _storyEditorViewModel.ItemPreviewKey = value;
+        }
+
         private bool _storyBgmPlaybackSuppressed
         {
             get => _storyEditorViewModel.BgmPlaybackSuppressed;
@@ -436,7 +443,14 @@ namespace GalExcleTools
         /// 立绘在画布上会被 RenderTransform 放大 1.7–3.1 倍显示，分辨率再降就糊了。
         /// </summary>
         private const int StoryCharacterPreviewDecodeWidth = 1280;
-        /// <summary>立绘预加载的"停一下再开始"延时：连续翻页时每一页都会取消上一次（见 ScheduleStoryPreviewPreload）。</summary>
+
+        /// <summary>
+        /// 道具图的解码宽度：**640 就够**（2026-12-05）。
+        ///
+        /// 它在画布上被压到 1/3 显示（见 UpdateStoryItemImageBounds），
+        /// 实际占屏也就三四百像素宽；按 1280 解一张 2560×1440 的原图纯属浪费。
+        /// </summary>
+        private const int StoryItemPreviewDecodeWidth = 640;        /// <summary>立绘预加载的"停一下再开始"延时：连续翻页时每一页都会取消上一次（见 ScheduleStoryPreviewPreload）。</summary>
         private static readonly TimeSpan StoryPreviewPreloadDelay = TimeSpan.FromMilliseconds(250);
         private bool _isWindowActive = true;
         private bool _refreshBackgroundImagesAfterDelay;

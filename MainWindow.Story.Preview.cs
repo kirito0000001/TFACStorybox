@@ -51,6 +51,29 @@ namespace GalExcleTools
                     Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height)
                 };
             }
+
+            UpdateStoryItemImageBounds(e.NewSize.Width, e.NewSize.Height);
+        }
+
+        /// <summary>
+        /// 道具图的大小上限：画布的 **1/3**（用户 2026-12-05 口径）。
+        ///
+        /// <para>编辑器这边只要能看出"有个道具图出现了"就够，不必按引擎里的实际尺寸还原 ——
+        /// 道具图原图是 2560×1440 的整屏图，照原比例铺出来会把立绘和背景全盖掉。
+        /// 压到 1/3 之后它是一张小图浮在中间，既不挡内容又一眼能看见。</para>
+        ///
+        /// <para>用 MaxWidth/MaxHeight + Uniform：宽高各自封顶，图片按自身比例缩，
+        /// 不会被拉变形。容器尺寸变了要重算，所以挂在 SizeChanged 上。</para>
+        /// </summary>
+        private void UpdateStoryItemImageBounds(double hostWidth, double hostHeight)
+        {
+            if (StoryItemImage is null || hostWidth <= 0 || hostHeight <= 0)
+            {
+                return;
+            }
+
+            StoryItemImage.MaxWidth = hostWidth / 3;
+            StoryItemImage.MaxHeight = hostHeight / 3;
         }
 
         private async Task RefreshStoryPreviewAsync()
@@ -81,6 +104,10 @@ namespace GalExcleTools
                 var backgroundTask = SetStoryBackgroundAsync(
                     ParseInt(row.Get("BGindex")),
                     cancellationToken);
+                // 道具图：显示的**是第几张**要从前缀状态表查（有状态，不能只看本句）。
+                var itemTask = SetStoryItemPreviewAsync(
+                    _storyPersistentState.GetVisibleItemIndex(_storyRows, _currentStoryRowIndex),
+                    cancellationToken);
                 var speakerTask = SetStorySpeakerPreviewAsync(
                     row.Get("TalkChar"),
                     ParseInt(row.Get("TalkBody")),
@@ -90,6 +117,7 @@ namespace GalExcleTools
                     cancellationToken);
                 await Task.WhenAll(
                     backgroundTask,
+                    itemTask,
                     RefreshStoryCharacterSlotAsync(StoryCharacterSlot1, 1, row, cancellationToken),
                     RefreshStoryCharacterSlotAsync(StoryCharacterSlot2, 2, row, cancellationToken),
                     RefreshStoryCharacterSlotAsync(StoryCharacterSlot3, 3, row, cancellationToken),
@@ -122,6 +150,62 @@ namespace GalExcleTools
             }
 
             LogStoryHotPath("预览刷新", hotPath);
+        }
+
+        /// <summary>
+        /// 刷新「道具图」那张预览图（2026-12-05）。
+        ///
+        /// <para><b>为什么不能只看本句的 Custom</b>：道具图是**有状态**的 ——
+        /// 第 50 句写了 <c>ItemShow_3</c>，第 51 句什么都没写，图仍然要挂在屏幕上，
+        /// 直到某句写了 <c>ItemOFF</c>。所以下标从前缀状态表查
+        /// （<see cref="StoryPersistentStateService.GetVisibleItemIndex"/>），
+        /// 和 BGM 暂停、转场模式同一套口径。</para>
+        /// </summary>
+        private async Task SetStoryItemPreviewAsync(int visibleItemIndex, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // 没有要显示的道具 → 收起来。
+            // ⚠️ 和背景 / 立绘一样，**key 只在真正画成功之后才记**，
+            // 否则快速切句时解码被取消，key 却是新的，下次会误判成"已经画过了"。
+            if (_currentStoryAssetLibrary is null || visibleItemIndex < 0)
+            {
+                if (_storyItemPreviewKey != string.Empty)
+                {
+                    StoryItemImage.Source = null;
+                    StoryItemImage.Visibility = Visibility.Collapsed;
+                    _storyItemPreviewKey = string.Empty;
+                }
+
+                return;
+            }
+
+            var props = ImageSetService.GetFilePaths(GetPropImageFolderPath(_currentStoryAssetLibrary));
+            if (visibleItemIndex >= props.Count)
+            {
+                if (_storyItemPreviewKey != string.Empty)
+                {
+                    StoryItemImage.Source = null;
+                    StoryItemImage.Visibility = Visibility.Collapsed;
+                    _storyItemPreviewKey = string.Empty;
+                }
+
+                return;
+            }
+
+            var path = props[visibleItemIndex];
+            if (string.Equals(_storyItemPreviewKey, path, StringComparison.OrdinalIgnoreCase) &&
+                StoryItemImage.Source is not null)
+            {
+                return;
+            }
+
+            await LoadStoryPreviewImageAsync(StoryItemImage, path, StoryItemPreviewDecodeWidth, cancellationToken);
+            // 尺寸上限兜一次：SetStoryItemPreviewAsync 可能早于第一次 SizeChanged 跑，
+            // 那时 MaxWidth/MaxHeight 还是默认的无穷大，图会按原尺寸铺满整屏闪一下。
+            UpdateStoryItemImageBounds(StoryEditorCanvasHost.ActualWidth, StoryEditorCanvasHost.ActualHeight);
+            StoryItemImage.Visibility = Visibility.Visible;
+            _storyItemPreviewKey = path;
         }
 
         private async Task SetStoryBackgroundAsync(

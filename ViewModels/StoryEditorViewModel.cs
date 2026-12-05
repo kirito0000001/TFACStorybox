@@ -61,6 +61,7 @@ internal sealed class StoryEditorViewModel : ObservableObject
     private StoryCharacterSlotClipboard? _characterSlotClipboard;
     private StoryAssetClipboard? _assetClipboard;
     private string? _backgroundPreviewKey;
+    private string? _itemPreviewKey;
     private int _backgroundTransitionMode;
     private bool _bgmPlaybackSuppressed;
     private int? _hoveredCharacterSlotIndex;
@@ -548,6 +549,13 @@ internal sealed class StoryEditorViewModel : ObservableObject
     {
         get => _backgroundTransitionMode;
         set => SetProperty(ref _backgroundTransitionMode, value);
+    }
+
+    /// <summary>道具图预览"这一格已经画成哪张图"的 key（切句去重用，口径同 <see cref="BackgroundPreviewKey"/>）。</summary>
+    public string? ItemPreviewKey
+    {
+        get => _itemPreviewKey;
+        set => SetProperty(ref _itemPreviewKey, value);
     }
 
     public bool BgmPlaybackSuppressed

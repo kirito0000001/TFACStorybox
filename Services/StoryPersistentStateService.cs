@@ -4,8 +4,8 @@ using System.Collections.Generic;
 namespace GalExcleTools.Services;
 
 /// <summary>
-/// 「到第 i 句为止」的两个**前缀状态**：BGM 有没有被前面的 <c>BGM_Stop</c> 关掉、
-/// 当前生效的背景转场模式（<c>BGLerpMode_n</c>）。
+/// 「到第 i 句为止」的几个**前缀状态**：BGM 有没有被前面的 <c>BGM_Stop</c> 关掉、
+/// 当前生效的背景转场模式（<c>BGLerpMode_n</c>）、当前显示的道具图（<c>ItemShow_n</c> / <c>ItemOFF</c>）。
 ///
 /// 【为什么要有这张表】
 /// 原来每换一句都从第 0 句重扫到当前句（两个状态各扫一遍，第二个每句还要拆字符串）——
@@ -30,6 +30,7 @@ internal sealed class StoryPersistentStateService
 {
     private bool[]? _bgmSuppressedByRow;
     private int[]? _transitionModeByRow;
+    private int[]? _itemIndexByRow;
     private StoryFunctionSemantics _semantics = StoryFunctionSemantics.Default;
 
     /// <summary>
@@ -57,6 +58,7 @@ internal sealed class StoryPersistentStateService
     {
         _bgmSuppressedByRow = null;
         _transitionModeByRow = null;
+        _itemIndexByRow = null;
     }
 
     /// <summary>BGM 到这一句时是不是处于“被关掉”的状态（<c>BGM_Stop</c> 之后、<c>BGM_Start</c> 之前）。</summary>
@@ -73,6 +75,19 @@ internal sealed class StoryPersistentStateService
         return _transitionModeByRow![ClampIndex(rows, rowIndex)];
     }
 
+    /// <summary>
+    /// 到这一句为止**正在显示的道具图下标**；<c>-1</c> = 不显示。
+    ///
+    /// <para>和 BGM 暂停、转场模式一样是**前缀状态**：道具图一旦显示就一直挂着，
+    /// 直到某一句写了 <c>ItemOFF</c> 才关掉。所以第 50 句显示的道具，
+    /// 第 51 句（没写任何道具函数）仍然要显示 —— 不能只看本句的 Custom。</para>
+    /// </summary>
+    public int GetVisibleItemIndex(IReadOnlyList<StoryRow> rows, int rowIndex)
+    {
+        EnsureCache(rows);
+        return _itemIndexByRow![ClampIndex(rows, rowIndex)];
+    }
+
     private static int ClampIndex(IReadOnlyList<StoryRow> rows, int rowIndex)
     {
         return rows.Count == 0 ? 0 : Math.Clamp(rowIndex, 0, rows.Count - 1);
@@ -82,6 +97,7 @@ internal sealed class StoryPersistentStateService
     {
         if (_bgmSuppressedByRow is not null &&
             _transitionModeByRow is not null &&
+            _itemIndexByRow is not null &&
             _bgmSuppressedByRow.Length == rows.Count)
         {
             return;
@@ -89,11 +105,13 @@ internal sealed class StoryPersistentStateService
 
         var suppression = new bool[rows.Count];
         var transitionMode = new int[rows.Count];
+        var itemIndex = new int[rows.Count];
         var suppressed = false;
         var mode = 0;
+        var visibleItem = -1;
         for (var i = 0; i < rows.Count; i++)
         {
-            // 一次遍历同时算两个状态 —— 原来那两遍扫描本来也是同一份数据。
+            // 一次遍历同时算三个状态 —— 原来那两遍扫描本来也是同一份数据。
             var functionValue = rows[i].Get("Custom");
             if (StoryFunctionService.ContainsExactFunction(functionValue, Semantics.BgmStopValue))
             {
@@ -110,13 +128,29 @@ internal sealed class StoryPersistentStateService
                 {
                     mode = parsedMode;
                 }
+
+                // 道具图：显示某一张 / 关掉。**按出现顺序**处理，后写的覆盖先写的 ——
+                // 互斥由编辑侧保证，但老数据里可能两条都在，这时以最后那条为准（和引擎一致）。
+                if (StoryFunctionService.TryParseItemShowIndex(item, out var parsedItem, Semantics.ItemShowIndicator))
+                {
+                    visibleItem = parsedItem;
+                }
+                else if (string.Equals(
+                             item.Trim(),
+                             Semantics.ItemOffValue,
+                             StringComparison.OrdinalIgnoreCase))
+                {
+                    visibleItem = -1;
+                }
             }
 
             suppression[i] = suppressed;
             transitionMode[i] = mode;
+            itemIndex[i] = visibleItem;
         }
 
         _bgmSuppressedByRow = suppression;
         _transitionModeByRow = transitionMode;
+        _itemIndexByRow = itemIndex;
     }
 }

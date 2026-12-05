@@ -943,6 +943,17 @@
                             <Border x:Name="StoryCharacterSlot5" Grid.Column="8" Grid.ColumnSpan="2" Margin="6,28,10,0" Visibility="Collapsed" />
                         </Grid>
 
+                        <!-- 「显示道具 / 关闭道具图显示」函数控制的那张图（2026-12-05）。
+                             放在立绘之后 = 盖在立绘上面；大小在 SizeChanged 里压到画布的 1/3，
+                             编辑器只要能看出"有个道具图出现了"就够，不需要按引擎实际尺寸还原。 -->
+                        <Image
+                            x:Name="StoryItemImage"
+                            Stretch="Uniform"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            IsHitTestVisible="False"
+                            Visibility="Collapsed" />
+
                     </Grid>
 
                     <!-- 「播放视频」函数触发时，视频盖在预览区上播放（不动右栏和文本坞）；点一下可提前关掉 -->
