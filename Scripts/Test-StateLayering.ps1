@@ -57,10 +57,15 @@ if ($appSettings -notmatch 'LastModuleKey') {
 if ($viewState -notmatch 'StoryChapterCode' -or
     $viewState -notmatch 'VoiceChapterCode' -or
     $viewState -notmatch 'LocalizationChapterCode' -or
-    $viewState -notmatch 'AssetCategoryKey' -or
     $viewState -notmatch 'SourceFolderPath' -or
     $viewState -notmatch 'AssetLayers') {
-    Add-Issue 'ProjectViewState must cover story/voice/localization chapters, the asset category, the asset layer stack, and the source-file folder.'
+    Add-Issue 'ProjectViewState must cover story/voice/localization chapters, the asset layer stack, and the source-file folder.'
+}
+# 分类位置不单独存字段：它跟着 AssetLayers 里的 CategoryItems 层走。
+# 两个字段描述同一件事就会出现"栈说在根、key 说在分类"的分裂（2026-12-05 的 bug）。
+# 只看属性声明，不看注释 —— 注释里提到这段历史是应该的。
+if ($viewState -match 'public\s+string\?\s+AssetCategoryKey') {
+    Add-Issue 'ProjectViewState must not keep a separate AssetCategoryKey; the layer stack is the single source of truth.'
 }
 # 源文件分区也要记住停在哪一层（用户 2026-12-03：「各个页面的记录功能又丢了」）。
 # 光有字段不够 —— 必须有人写、有人读，否则等同于没有。
@@ -144,8 +149,8 @@ if ($story -notmatch 'state\.StoryInDetail = true') {
 if ($chapterBrowser -notmatch 'state\.StoryInDetail = false') {
     Add-Issue 'Showing the chapter browser must reset StoryInDetail (otherwise you never get back to it).'
 }
-if ($browser -notmatch 'state\.AssetCategoryKey = key') {
-    Add-Issue 'Opening an asset category must remember it.'
+if ($browser -notmatch 'AssetLibraryLayerKind\.CategoryItems, CategoryKey: key') {
+    Add-Issue 'Opening an asset category must push the CategoryItems layer (that push is what remembers the location).'
 }
 if ($navigation -notmatch 'RestoreAssetLocationAsync') {
     Add-Issue 'The asset entry must restore the remembered location (whole layer stack, not just the category).'
@@ -154,12 +159,9 @@ if ($navigation -notmatch 'RestoreAssetLocationAsync') {
 if ((Read-Source 'MainWindow.AssetLibrary.Browser.cs') -notmatch 'ResolveAssetLayers\(state\.AssetLayers\)') {
     Add-Issue 'Restoring the asset location must resolve the saved layer stack.'
 }
-# 老状态（只有分类 key 的项目）不能丢：那是用户手上真实存在的文件内容。
-if ((Read-Source 'MainWindow.AssetLibrary.Browser.cs') -notmatch 'IsKnownAssetCategoryKey\(state\.AssetCategoryKey\)') {
-    Add-Issue 'Restoring must still honour a state file that only has AssetCategoryKey.'
-}
-if ($browser -notmatch 'IsKnownAssetCategoryKey') {
-    Add-Issue 'Restoring an asset category must validate the key (categories can be renamed or removed).'
+# 分类 key 仍要校验（分类可能被改名/删掉），但校验的是**栈里的那一层**，不是另一个字段。
+if ($browser -notmatch 'IsKnownAssetCategoryKey\(key\)') {
+    Add-Issue 'Resolving the layer stack must validate the category key (categories can be renamed or removed).'
 }
 
 # --- 7. Unreal 路径：项目为准，全局退成默认值 --------------------------------

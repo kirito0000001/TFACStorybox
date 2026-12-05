@@ -68,6 +68,7 @@ public sealed partial class MainWindow
 
         // 章节卡页是**层栈的栈底**：清掉素材页残留的层，
         // 否则从章节卡页按「上一层」会翻回素材页的另一层。
+        // ResetAssetLayerStack 只动内存，不写记忆 —— 素材分区上次停在哪不受影响。
         ResetAssetLayerStack();
         _currentAssetCategoryKey = null;
         _isAssetCategoryLayerOpen = true;

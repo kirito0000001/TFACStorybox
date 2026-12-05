@@ -230,10 +230,9 @@ public sealed partial class MainWindow
         // （这个 key 在回到分类层时**不清空**，只把下面的层标志翻回分类层。）
         _currentAssetCategoryKey = key;
         _isAssetCategoryLayerOpen = false;
-        // 记住"素材分区上次停在哪个分类"：下次从别处切回来、甚至重启后，
-        // 直接回到这个分类而不是分类卡首页。
-        UpdateProjectViewState(state => state.AssetCategoryKey = key);
         PrepareAssetFilterForCategory(key);
+        // 分类位置**只**由这次压栈写进记忆（CategoryItems 这一层带着 key）——
+        // 不再单独存一个 AssetCategoryKey，避免"栈说在根、key 说在分类"的分裂。
         PushAssetLayerEntry(new AssetLibraryLayerEntry(AssetLibraryLayerKind.CategoryItems, CategoryKey: key));
 
         switch (key)
@@ -1229,7 +1228,11 @@ public sealed partial class MainWindow
                 return new AssetLibraryLayerEntry(kind);
 
             case AssetLibraryLayerKind.CategoryItems:
-                return state.CategoryKey is { } key ? new AssetLibraryLayerEntry(kind, CategoryKey: key) : null;
+                // 分类可能被改名/删掉：白名单不认就把栈截在这里（回到上一层的分类卡页），
+                // 免得回放出一个已经不存在的分类。
+                return state.CategoryKey is { } key && IsKnownAssetCategoryKey(key)
+                    ? new AssetLibraryLayerEntry(kind, CategoryKey: key)
+                    : null;
 
             case AssetLibraryLayerKind.CharacterDetail:
             {
@@ -1372,13 +1375,11 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 恢复素材分区上次停的位置（层栈）。**替代**原来只按分类 key 恢复的做法。
+    /// 恢复素材分区上次停的位置：把层栈整条回放，一层都不重走，直接回到栈顶。
     ///
     /// <para>
-    /// 【两条路】有层栈就整条回放（一层都不重走，直接回到栈顶）；
-    /// 没有层栈（老项目只存了 <see cref="ProjectViewState.AssetCategoryKey"/>）就退回老做法。
-    /// 不写"兼容层"是刻意的：这不是兼容旧版，是同一条链路的两种**当前有效**的入口 ——
-    /// 用户手上的项目里躺着的就是只有 key 的状态，不认它等于让人回一次分类卡首页。
+    /// 【唯一真相就是这条栈】分类信息跟着 <c>CategoryItems</c> 那一层走，不再另存分类 key。
+    /// 栈首不是 Categories 时视为记录不可用（停在分类卡首页），不去猜别的字段。
     /// </para>
     /// </summary>
     private async Task RestoreAssetLocationAsync()
@@ -1414,13 +1415,6 @@ public sealed partial class MainWindow
             }
 
             AppendLog(LogKind.User, $"已恢复素材分区位置：{_assetLayerStack[^1].Kind}（{_assetLayerStack.Count} 层）");
-            return;
-        }
-
-        // 老状态：只有分类 key。
-        if (IsKnownAssetCategoryKey(state.AssetCategoryKey))
-        {
-            await OpenAssetCategoryAsync(state.AssetCategoryKey!);
         }
     }
 
@@ -1601,11 +1595,24 @@ public sealed partial class MainWindow
         UpdateProjectViewState(state => state.AssetLayers = layers);
     }
 
+    /// <summary>
+    /// 把运行时层栈重置回分类层（根）。**只动内存，不写记忆。**
+    ///
+    /// 【为什么不写】这条栈不止素材分区在用 —— 章节卡页、源文件分区切过来时也会把它清掉，
+    /// 它们只是**借用**这块运行时状态，跟"素材分区上次停在哪"没有关系。
+    /// 以前这里顺手写了 `last-view.json`，于是"点进背景图 → 去看了眼剧情 → 回来"，
+    /// 素材位置就被抹成根层了（用户 2026-12-05 报的正是这个）。
+    ///
+    /// 【那记忆由谁写】只由素材分区**自己的导航动作**写：
+    /// <see cref="PushAssetLayerEntry"/>（往前走一层）、
+    /// <see cref="GoBackOneAssetLayerAsync"/>（退一层）、
+    /// <see cref="ReturnToAssetCategoryLayer"/>（显式回根）。
+    /// 这样"运行时重置"和"记忆"彻底分开，别的分区再怎么清栈也影响不到记忆。
+    /// </summary>
     private void ResetAssetLayerStack()
     {
         _assetLayerStack.Clear();
         _assetLayerStack.Add(new AssetLibraryLayerEntry(AssetLibraryLayerKind.Categories));
-        RememberAssetLayerStack();
     }
 
     /// <summary>弹一层并回放上一层。</summary>
@@ -1621,10 +1628,10 @@ public sealed partial class MainWindow
         RememberAssetLayerStack();
         await ReplayAssetLayerAsync(_assetLayerStack[^1]);
 
-        // 退到分类卡首页时把记忆里的分类清掉（同 ReturnToAssetCategoryLayer 的理由）。
+        // 退到分类卡首页时把运行时的分类 key 清掉。
+        // 记忆不用额外清 —— 上面 RememberAssetLayerStack 已经把栈写成根层了。
         if (_assetLayerStack[^1].Kind == AssetLibraryLayerKind.Categories)
         {
-            UpdateProjectViewState(state => state.AssetCategoryKey = null);
             _currentAssetCategoryKey = null;
         }
 
@@ -1784,11 +1791,13 @@ public sealed partial class MainWindow
         if (_currentAssetLibrary is not null)
         {
             // 回到分类卡首页 = 记住「我在根层」。
-            // 不清的话，下次从别的分区切回素材，会按旧的 AssetCategoryKey 直接钻进某个分类 ——
-            // 用户 2026-12-01：「记录页面不记录根页面，我从其他分区回来后必定在二级页面」。
-            UpdateProjectViewState(state => state.AssetCategoryKey = null);
+            // 之前这里靠清 AssetCategoryKey 来表达"在根"，那个字段删掉之后，
+            // 表达方式就只有一种：把层栈写成根层（下面显式 Remember）。
             _currentAssetCategoryKey = null;
             FillAssetBrowserWithCategories(_currentAssetLibrary);
+            // 这是素材分区**自己的**导航动作（用户点了"回到分类层"），
+            // 所以记忆要跟着写回根层。ResetAssetLayerStack 只清内存，写由这里显式做。
+            RememberAssetLayerStack();
             PlayLayerSlide(AssetBrowserHost, forward: false);
         }
     }

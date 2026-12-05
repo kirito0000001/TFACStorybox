@@ -45,7 +45,7 @@ internal sealed class ProjectViewState
     /// </para>
     /// <para>
     /// 【值】false / 不写 = 停在**章节选择页**（分区首页）；true = 停在**章节详情**里。
-    /// 和素材的 <see cref="AssetCategoryKey"/> 同一个思路：记的是"层"，不是"哪一条"。
+    /// 和素材的层栈同一个思路：记的是"层"，不是"哪一条"。
     /// </para>
     /// </summary>
     public bool StoryInDetail { get; set; }
@@ -57,19 +57,13 @@ internal sealed class ProjectViewState
     public bool LocalizationInDetail { get; set; }
 
     /// <summary>
-    /// 素材分区上次停留的分类 key（<c>backgrounds</c> / <c>music</c> …）。
-    /// 空 = 停在分类卡首页。
-    /// </summary>
-    public string? AssetCategoryKey { get; set; }
-
-    /// <summary>
     /// 素材分区上次停留的**整条层栈**（分类 → 角色详情 → 图层浏览 …）。
     ///
     /// <para>
-    /// 【为什么光有 <see cref="AssetCategoryKey"/> 不够】那个只记"进过哪个分类"，
-    /// 记不出"是不是点进了某个角色、又在看哪一层"。于是从别的分区回来、
-    /// 或者重启之后，人只能落回立绘的角色列表，之前买进去的那一层白走了
-    ///（用户 2026-12-03：「立绘的页面记录也没有」—— 截图正停在 立绘 的角色列表）。
+    /// 【这是素材位置的**唯一**真相】以前另有一个 AssetCategoryKey 只记"进过哪个分类"，
+    /// 两个字段描述同一件事，于是出现"栈说在根、key 说在背景图"的分裂状态
+    ///（用户 2026-12-05：「点进背景图后离开分区再回来就到根页面了」）。
+    /// 现在分类信息只随 <c>CategoryItems</c> 这一层走，不再单存一个 key。
     /// </para>
     /// <para>
     /// 【存的是描述，不是对象】只留"能重新打开它"的最小信息：层类型 + 角色代号 +
@@ -91,8 +85,7 @@ internal sealed class ProjectViewState
     /// 【为什么现在才加】源文件分区 2026-11-30 建起来时就没接这条记忆
     ///（其它分区都有：剧情记章节、素材记分类），于是每次进分区都从根目录开始翻。
     /// 2026-12-03 用户：「各个页面的记录功能又丢了，我每次都得从根目录开始翻」。
-    /// 实测 <c>last-view.json</c> 里确实只有 <c>AssetCategoryKey</c>，没有这个——
-    /// 不是丢了，是从来没写过。
+    /// 实测 <c>last-view.json</c> 里确实没有这一项 —— 不是丢了，是从来没写过。
     /// </para>
     /// </summary>
     public string? SourceFolderPath { get; set; }
@@ -107,7 +100,6 @@ internal sealed class ProjectViewState
             VoiceChapterCode = VoiceChapterCode,
             LocalizationChapterCode = LocalizationChapterCode,
             LocalizationLanguage = LocalizationLanguage,
-            AssetCategoryKey = AssetCategoryKey,
             SourceFolderPath = SourceFolderPath,
             AssetLayers = AssetLayers.Select(layer => layer with { }).ToList(),
             StoryInDetail = StoryInDetail,
@@ -128,7 +120,6 @@ internal sealed class ProjectViewState
                string.Equals(VoiceChapterCode, other.VoiceChapterCode, StringComparison.Ordinal) &&
                string.Equals(LocalizationChapterCode, other.LocalizationChapterCode, StringComparison.Ordinal) &&
                string.Equals(LocalizationLanguage, other.LocalizationLanguage, StringComparison.Ordinal) &&
-               string.Equals(AssetCategoryKey, other.AssetCategoryKey, StringComparison.Ordinal) &&
                string.Equals(SourceFolderPath, other.SourceFolderPath, StringComparison.Ordinal) &&
                LayerListsEqual(AssetLayers, other.AssetLayers) &&
                StoryInDetail == other.StoryInDetail &&
