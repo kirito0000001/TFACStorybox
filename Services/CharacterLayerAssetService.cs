@@ -716,47 +716,77 @@ internal sealed class CharacterLayerAssetService
 
     public static string? GetStoryLayerPath(CharacterInfo character, CharacterLayerKind layerKind, int index)
     {
-        if (layerKind == CharacterLayerKind.Adorn && index <= 0)
+        return GetStoryLayerPath(GetLayerPaths(character, layerKind), layerKind, index);
+    }
+
+    /// <summary>
+    /// 从**已经取好的**路径列表里取下标对应的一张。
+    ///
+    /// <para>一次预览刷新要用到同一层的"路径"和"显示名"两样东西，分开调
+    /// <see cref="GetStoryLayerPath"/> / <see cref="GetStoryLayerDisplayName"/> 会把同一个目录枚举两遍。
+    /// 预览是每次编辑、每次切句都刷的，这里省下来的就是实打实的磁盘 IO。</para>
+    /// </summary>
+    public static string? GetStoryLayerPath(
+        IReadOnlyList<string> paths,
+        CharacterLayerKind layerKind,
+        int index)
+    {
+        var lookupIndex = ToLayerLookupIndex(layerKind, index);
+        if (lookupIndex is null || lookupIndex.Value >= paths.Count)
         {
             return null;
         }
 
-        var paths = GetLayerPaths(character, layerKind);
-        var lookupIndex = layerKind == CharacterLayerKind.Adorn ? index - 1 : index;
-        if (lookupIndex < 0 || lookupIndex >= paths.Count)
+        return paths[lookupIndex.Value];
+    }
+
+    /// <summary>
+    /// 剧情下标 → 素材文件下标。**装饰 1 起（0 = 无装饰），其余层 0 起。**
+    ///
+    /// <para>这条差异只在这里写一次：越界 / 无装饰返回 <c>null</c>，
+    /// 其余路径（取路径、取显示名）都从这里走，免得三处各写一遍
+    /// <c>index - 1</c> 然后有一处写错。</para>
+    /// </summary>
+    private static int? ToLayerLookupIndex(CharacterLayerKind layerKind, int index)
+    {
+        if (index < 0)
         {
             return null;
         }
 
-        return paths[lookupIndex];
+        if (layerKind != CharacterLayerKind.Adorn)
+        {
+            return index;
+        }
+
+        return index == 0 ? null : index - 1;
     }
 
     /// <summary>
     /// 剧情里「第几个」对应的素材显示名（立绘顶部标签 / 右栏状态行共用一份口径）。
-    ///
-    /// <para>⚠️ <b>装饰是 1 起</b>（0 = 无装饰），服装 / 表情 / 滤镜是 0 起 ——
-    /// 这条差异只在 <see cref="GetStoryLayerPath"/> 和这里各实现一次。
-    /// 调用方再手写一遍 <c>index - 1</c> 的话，就会"1 号装饰显示成 2 号"。</para>
     ///
     /// <para>无装饰 / 索引越界 / 这一层根本没素材，统一返回 <c>null</c>
     /// —— 调用方据此决定"这一行不显示"，不用自己再判一遍。</para>
     /// </summary>
     public static string? GetStoryLayerDisplayName(CharacterInfo character, CharacterLayerKind layerKind, int index)
     {
-        if (index < 0 || (layerKind == CharacterLayerKind.Adorn && index == 0))
-        {
-            return null;
-        }
+        return GetStoryLayerDisplayName(GetLayerPaths(character, layerKind), layerKind, index);
+    }
 
-        var paths = GetLayerPaths(character, layerKind);
-        var lookupIndex = layerKind == CharacterLayerKind.Adorn ? index - 1 : index;
-        if (lookupIndex < 0 || lookupIndex >= paths.Count)
+    /// <summary>同上，但复用调用方已经取好的路径列表（省一次目录枚举）。</summary>
+    public static string? GetStoryLayerDisplayName(
+        IReadOnlyList<string> paths,
+        CharacterLayerKind layerKind,
+        int index)
+    {
+        var lookupIndex = ToLayerLookupIndex(layerKind, index);
+        if (lookupIndex is null || lookupIndex.Value >= paths.Count)
         {
             return null;
         }
 
         // 装饰的 _ALL / _DN00~03 是可用范围标记，显示时去掉（和素材卡片标题一致）。
-        return GetDisplayFileName(paths[lookupIndex], layerKind);
+        return GetDisplayFileName(paths[lookupIndex.Value], layerKind);
     }
 
     public static List<string> GetLayerPaths(string folderPath, CharacterLayerKind layerKind)

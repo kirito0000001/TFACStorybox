@@ -473,6 +473,10 @@ namespace GalExcleTools
             var character = ResolveStoryCharacter(characterName);
             var displayName = character?.Name ?? (string.IsNullOrWhiteSpace(characterName) ? "无角色" : characterName);
             var filterName = character is null ? null : ResolveStoryCharacterFilterName(vfxIndex);
+            // 表情 / 装饰的路径列表在这里就取好：标签要显示它们的**名字**，画图要它们的**路径**，
+            // 分开调会把同一个目录枚举两遍 —— 而这是每次编辑、每次切句都要走的路。
+            List<string> facePaths = character is null ? [] : CharacterLayerAssetService.GetLayerPaths(character, CharacterLayerKind.Face);
+            List<string> adornPaths = character is null ? [] : CharacterLayerAssetService.GetLayerPaths(character, CharacterLayerKind.Adorn);
             // 别名绑不上目标（主角色被删/改了代号）时，预览里就是一片空白 ——
             // 必须和"这位本来就没填角色"区分开，否则用户以为是自己填错了。
             var brokenLink = character is null ? null : DescribeStoryCharacterBrokenLink(character);
@@ -480,7 +484,7 @@ namespace GalExcleTools
                 displayName,
                 positionLabel,
                 compact,
-                BuildStoryCharacterPreviewDetailLines(character, faceIndex, adornIndex, filterName),
+                BuildStoryCharacterPreviewDetailLines(facePaths, faceIndex, adornPaths, adornIndex, filterName),
                 brokenLink is not null);
 
             if (_currentStoryAssetLibrary is null || string.IsNullOrWhiteSpace(characterName) || character is null)
@@ -503,8 +507,8 @@ namespace GalExcleTools
             }
 
             var bodyPath = CharacterLayerAssetService.GetStoryLayerPath(character, CharacterLayerKind.Cloth, bodyIndex);
-            var facePath = CharacterLayerAssetService.GetStoryLayerPath(character, CharacterLayerKind.Face, faceIndex);
-            var adornPath = CharacterLayerAssetService.GetStoryLayerPath(character, CharacterLayerKind.Adorn, adornIndex);
+            var facePath = CharacterLayerAssetService.GetStoryLayerPath(facePaths, CharacterLayerKind.Face, faceIndex);
+            var adornPath = CharacterLayerAssetService.GetStoryLayerPath(adornPaths, CharacterLayerKind.Adorn, adornIndex);
             var imagePaths = new[]
             {
                 bodyPath,
@@ -605,24 +609,21 @@ namespace GalExcleTools
         /// —— 装饰 1 起、其余 0 起这条差异只在那里写一次。</para>
         /// </summary>
         private static List<string> BuildStoryCharacterPreviewDetailLines(
-            CharacterInfo? character,
+            IReadOnlyList<string> facePaths,
             int faceIndex,
+            IReadOnlyList<string> adornPaths,
             int adornIndex,
             string? filterName)
         {
             var lines = new List<string>();
-            if (character is null)
-            {
-                return lines;
-            }
 
-            var faceName = CharacterLayerAssetService.GetStoryLayerDisplayName(character, CharacterLayerKind.Face, faceIndex);
+            var faceName = CharacterLayerAssetService.GetStoryLayerDisplayName(facePaths, CharacterLayerKind.Face, faceIndex);
             if (!string.IsNullOrWhiteSpace(faceName))
             {
                 lines.Add($"表情：{faceName}");
             }
 
-            var adornName = CharacterLayerAssetService.GetStoryLayerDisplayName(character, CharacterLayerKind.Adorn, adornIndex);
+            var adornName = CharacterLayerAssetService.GetStoryLayerDisplayName(adornPaths, CharacterLayerKind.Adorn, adornIndex);
             if (!string.IsNullOrWhiteSpace(adornName))
             {
                 lines.Add($"装饰：{adornName}");
@@ -670,7 +671,13 @@ namespace GalExcleTools
 
             // 一行一个 TextBlock（而不是拼 "a\nb\nc"）：第一行（几号位）要小一号、
             // 名称要加粗，而 TextBlock 的 FontWeight / FontSize 是整块生效的。
-            var stack = new StackPanel { Spacing = 1 };
+            // 提示框是纯展示：**别拦鼠标**。拦了的话鼠标压在文字上就收不到
+            // 立绘位的 PointerMoved —— 高亮不亮、快捷键也按不动（Tab 清空 / Ctrl+C 复制）。
+            var stack = new StackPanel
+            {
+                Spacing = 1,
+                IsHitTestVisible = false
+            };
             for (var i = 0; i < lines.Count; i++)
             {
                 var isPosition = i == 0;
@@ -704,6 +711,7 @@ namespace GalExcleTools
                 Background = StoryPortraitLabelBackgroundBrush,
                 BorderBrush = brokenLink ? StoryPortraitLabelBrokenBorderBrush : null,
                 BorderThickness = brokenLink ? new Thickness(1) : new Thickness(0),
+                IsHitTestVisible = false,
                 Child = stack
             };
         }
