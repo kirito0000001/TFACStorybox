@@ -141,23 +141,11 @@ namespace GalExcleTools
             // 顺手量一次"存盘快照"的真实耗时（日志里留一行，用来决定要不要改成增量存盘）。
             MeasureStoryDocumentSnapshotCost();
 
-            WorkbenchPage.Visibility = Visibility.Collapsed;
-            ProjectDetailPage.Visibility = Visibility.Collapsed;
             StopAssetLibraryBgmBeforeStoryEditor();
-            StoryEditorPage.Visibility = Visibility.Visible;
+            ShowShellPage(StoryEditorPage);
             // 进了编辑器就不再是「停在章节卡页」：清掉模式，
             // 免得之后再回到素材页时「返回」被误判（第 6 步引入的分派）。
             _chapterBrowserMode = null;
-            AssetLibraryPage.Visibility = Visibility.Collapsed;
-            AssetLibraryDetailPage.Visibility = Visibility.Collapsed;
-            CharacterDetailPage.Visibility = Visibility.Collapsed;
-            BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
-            BgmDetailPage.Visibility = Visibility.Collapsed;
-            ProjectTextToolPage.Visibility = Visibility.Collapsed;
-            CreateProjectPage.Visibility = Visibility.Collapsed;
-            CreateAssetLibraryPage.Visibility = Visibility.Collapsed;
-            SyncPanel.Visibility = Visibility.Collapsed;
-            SettingsPage.Visibility = Visibility.Collapsed;
             PlayPageEntrance(StoryEditorPage);
             StoryEditorBackButton.Focus(FocusState.Programmatic);
             StoryEditorPage.Focus(FocusState.Programmatic);

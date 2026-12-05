@@ -78,23 +78,11 @@ public sealed partial class MainWindow
         // 置空后 RefreshCurrentAssetCategoryAsync 会直接 return。
         _currentAssetLibrary = null;
 
-        WorkbenchPage.Visibility = Visibility.Collapsed;
-        ProjectDetailPage.Visibility = Visibility.Collapsed;
-        StoryEditorPage.Visibility = Visibility.Collapsed;
-        AssetLibraryPage.Visibility = Visibility.Collapsed;
-        AssetLibraryDetailPage.Visibility = Visibility.Collapsed;
-        CharacterDetailPage.Visibility = Visibility.Collapsed;
-        BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
-        BgmDetailPage.Visibility = Visibility.Collapsed;
-        ProjectTextToolPage.Visibility = Visibility.Collapsed;
-        CreateProjectPage.Visibility = Visibility.Collapsed;
-        CreateAssetLibraryPage.Visibility = Visibility.Collapsed;
-        SyncPanel.Visibility = Visibility.Collapsed;
-        SettingsPage.Visibility = Visibility.Collapsed;
-
         // 章节卡页复用素材库详情页那套壳（路径栏 + 浏览器）。
         // 不新造页面，是为了让"除第一分区外都用规范界面"这条口径真正成立。
-        AssetLibraryDetailPage.Visibility = Visibility.Visible;
+        // 借壳时素材详情层必须一起收掉（BGM/视频/函数/角色/图片查看/立绘规整），
+        // 否则"函数详情开着 → 切到章节卡页"会两层叠在一起（2026-12-05 用户报的重叠）。
+        EnterAssetDetailShell();
         ShowAssetBrowserLayer();
 
         FillChapterBrowser(mode);

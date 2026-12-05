@@ -1357,22 +1357,8 @@ namespace GalExcleTools
             // ---- 页面可见性 ----
             // 用户 2026-11-30：详情页从「覆盖层」改成**整页**，和剧情/文本工具/设置一致：
             // 显示详情就把项目列表收起来，返回时反过来。
-            //
-            // ⚠️ ProjectDetailPage 以前是 WorkbenchPage 的子元素，那时父级 Collapsed
-            // 会把子级一起藏掉；现在它是同级页，两边各管各的可见性。
-            WorkbenchPage.Visibility = Visibility.Collapsed;
-            ProjectDetailPage.Visibility = Visibility.Visible;
-            StoryEditorPage.Visibility = Visibility.Collapsed;
-            AssetLibraryPage.Visibility = Visibility.Collapsed;
-            AssetLibraryDetailPage.Visibility = Visibility.Collapsed;
-            CharacterDetailPage.Visibility = Visibility.Collapsed;
-            BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
-            BgmDetailPage.Visibility = Visibility.Collapsed;
-            ProjectTextToolPage.Visibility = Visibility.Collapsed;
-            CreateProjectPage.Visibility = Visibility.Collapsed;
-            CreateAssetLibraryPage.Visibility = Visibility.Collapsed;
-            SyncPanel.Visibility = Visibility.Collapsed;
-            SettingsPage.Visibility = Visibility.Collapsed;
+            // 收哪些页归 ShowShellPage 管（清单只有 MainWindow.PageShell.cs 那一份）。
+            ShowShellPage(ProjectDetailPage);
             PlayPageEntrance(ProjectDetailPage);
             // 顶栏删了：焦点落在封面上（它就是返回按钮），键盘操作不至于没落点。
             ProjectDetailCoverSurface.Focus(FocusState.Programmatic);
@@ -1474,12 +1460,12 @@ namespace GalExcleTools
         /// </summary>
         private void CloseProjectOverviewOverlay()
         {
-            ProjectDetailPage.Visibility = Visibility.Collapsed;
+            // 整页替换回项目列表（详情页和列表互斥，只走 ShowShellPage 这一条路）。
+            ShowShellPage(WorkbenchPage);
             // 未算完的大小统计作废：关掉页面再回来会重新发起，
             // 旧请求回来不该覆盖新界面上的数字。
             CancelProjectDetailSizeStats();
             SetNavigationHasProject(false);
-            WorkbenchPage.Visibility = Visibility.Visible;
 
             // 【全项目的规矩：动画只属于「到达方」】
             // 离开详情 = 瞬间收掉，不给它播退场；回到项目列表 = 由**列表这一页**播入场。

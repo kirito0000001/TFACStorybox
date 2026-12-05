@@ -102,19 +102,8 @@ namespace GalExcleTools
             // 只有真的点了「返回」才落到列表，那时锁上是正确的。
             // ⚠️ 不清 _currentProject：从列表再点分区1 还能直接回到这个项目。
             SetNavigationHasProject(false);
-            WorkbenchPage.Visibility = Visibility.Visible;
-            ProjectDetailPage.Visibility = Visibility.Collapsed;
-            StoryEditorPage.Visibility = Visibility.Collapsed;
-            AssetLibraryPage.Visibility = Visibility.Collapsed;
-            AssetLibraryDetailPage.Visibility = Visibility.Collapsed;
-            CharacterDetailPage.Visibility = Visibility.Collapsed;
-            BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
-            BgmDetailPage.Visibility = Visibility.Collapsed;
-            ProjectTextToolPage.Visibility = Visibility.Collapsed;
-            CreateProjectPage.Visibility = Visibility.Collapsed;
-            CreateAssetLibraryPage.Visibility = Visibility.Collapsed;
-            SyncPanel.Visibility = Visibility.Collapsed;
-            SettingsPage.Visibility = Visibility.Collapsed;
+            // 整页切换只走 ShowShellPage（清单在 MainWindow.PageShell.cs），别再各抄一份。
+            ShowShellPage(WorkbenchPage);
             if (!ReferenceEquals(ShellNavigation.SelectedItem, WorkbenchNavItem))
             {
                 SelectShellNavigationItem(WorkbenchNavItem);
@@ -172,18 +161,7 @@ namespace GalExcleTools
                 return;
             }
 
-            WorkbenchPage.Visibility = Visibility.Collapsed;
-            ProjectDetailPage.Visibility = Visibility.Collapsed;
-            StoryEditorPage.Visibility = Visibility.Collapsed;
-            AssetLibraryPage.Visibility = Visibility.Visible;
-            AssetLibraryDetailPage.Visibility = Visibility.Collapsed;
-            BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
-            BgmDetailPage.Visibility = Visibility.Collapsed;
-            ProjectTextToolPage.Visibility = Visibility.Collapsed;
-            CreateProjectPage.Visibility = Visibility.Collapsed;
-            CreateAssetLibraryPage.Visibility = Visibility.Collapsed;
-            SyncPanel.Visibility = Visibility.Collapsed;
-            SettingsPage.Visibility = Visibility.Collapsed;
+            ShowShellPage(AssetLibraryPage);
             if (!ReferenceEquals(ShellNavigation.SelectedItem, AssetLibraryNavItem))
             {
                 SelectShellNavigationItem(AssetLibraryNavItem);
@@ -222,21 +200,8 @@ namespace GalExcleTools
                 categoriesMilliseconds = openWatch.ElapsedMilliseconds - prepareMilliseconds - defaultsMilliseconds;
             }
 
-            WorkbenchPage.Visibility = Visibility.Collapsed;
-            ProjectDetailPage.Visibility = Visibility.Collapsed;
-            StoryEditorPage.Visibility = Visibility.Collapsed;
-            AssetLibraryPage.Visibility = Visibility.Collapsed;
-            AssetLibraryDetailPage.Visibility = Visibility.Visible;
-            CharacterDetailPage.Visibility = Visibility.Collapsed;
-            VideoDetailPage.Visibility = Visibility.Collapsed;
-            FunctionDetailPage.Visibility = Visibility.Collapsed;
-            BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
-            BgmDetailPage.Visibility = Visibility.Collapsed;
-            ProjectTextToolPage.Visibility = Visibility.Collapsed;
-            CreateProjectPage.Visibility = Visibility.Collapsed;
-            CreateAssetLibraryPage.Visibility = Visibility.Collapsed;
-            SyncPanel.Visibility = Visibility.Collapsed;
-            SettingsPage.Visibility = Visibility.Collapsed;
+            // 进共享壳：整页切换 + 素材详情层归零（由层栈回放决定要不要再亮起来）。
+            EnterAssetDetailShell();
             if (!ReferenceEquals(ShellNavigation.SelectedItem, AssetLibraryNavItem))
             {
                 SelectShellNavigationItem(AssetLibraryNavItem);
@@ -266,19 +231,7 @@ namespace GalExcleTools
         private void ShowCreateProjectPage()
         {
             LoadAssetLibraryOptions();
-            WorkbenchPage.Visibility = Visibility.Collapsed;
-            ProjectDetailPage.Visibility = Visibility.Collapsed;
-            StoryEditorPage.Visibility = Visibility.Collapsed;
-            AssetLibraryPage.Visibility = Visibility.Collapsed;
-            AssetLibraryDetailPage.Visibility = Visibility.Collapsed;
-            CharacterDetailPage.Visibility = Visibility.Collapsed;
-            BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
-            BgmDetailPage.Visibility = Visibility.Collapsed;
-            ProjectTextToolPage.Visibility = Visibility.Collapsed;
-            CreateProjectPage.Visibility = Visibility.Visible;
-            CreateAssetLibraryPage.Visibility = Visibility.Collapsed;
-            SyncPanel.Visibility = Visibility.Collapsed;
-            SettingsPage.Visibility = Visibility.Collapsed;
+            ShowShellPage(CreateProjectPage);
             PlayPageEntrance(CreateProjectPage);
 
             if (ProjectAssetLibraryComboBox.Items.Count == 0)
@@ -289,19 +242,7 @@ namespace GalExcleTools
 
         private void ShowCreateAssetLibraryPage()
         {
-            WorkbenchPage.Visibility = Visibility.Collapsed;
-            ProjectDetailPage.Visibility = Visibility.Collapsed;
-            StoryEditorPage.Visibility = Visibility.Collapsed;
-            AssetLibraryPage.Visibility = Visibility.Collapsed;
-            AssetLibraryDetailPage.Visibility = Visibility.Collapsed;
-            CharacterDetailPage.Visibility = Visibility.Collapsed;
-            BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
-            BgmDetailPage.Visibility = Visibility.Collapsed;
-            ProjectTextToolPage.Visibility = Visibility.Collapsed;
-            CreateProjectPage.Visibility = Visibility.Collapsed;
-            CreateAssetLibraryPage.Visibility = Visibility.Visible;
-            SyncPanel.Visibility = Visibility.Collapsed;
-            SettingsPage.Visibility = Visibility.Collapsed;
+            ShowShellPage(CreateAssetLibraryPage);
             PlayPageEntrance(CreateAssetLibraryPage);
         }
 
@@ -310,19 +251,7 @@ namespace GalExcleTools
             LoadUnrealSyncProjectOptions();
             ApplyUnrealSyncSettingsToUi();
             _currentAssetLibrary = null;
-            WorkbenchPage.Visibility = Visibility.Collapsed;
-            ProjectDetailPage.Visibility = Visibility.Collapsed;
-            StoryEditorPage.Visibility = Visibility.Collapsed;
-            AssetLibraryPage.Visibility = Visibility.Collapsed;
-            AssetLibraryDetailPage.Visibility = Visibility.Collapsed;
-            CharacterDetailPage.Visibility = Visibility.Collapsed;
-            BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
-            BgmDetailPage.Visibility = Visibility.Collapsed;
-            ProjectTextToolPage.Visibility = Visibility.Collapsed;
-            CreateProjectPage.Visibility = Visibility.Collapsed;
-            CreateAssetLibraryPage.Visibility = Visibility.Collapsed;
-            SyncPanel.Visibility = Visibility.Visible;
-            SettingsPage.Visibility = Visibility.Collapsed;
+            ShowShellPage(SyncPanel);
             if (!ReferenceEquals(ShellNavigation.SelectedItem, UnrealSyncNavItem))
             {
                 SelectShellNavigationItem(UnrealSyncNavItem);
@@ -335,19 +264,7 @@ namespace GalExcleTools
         private void ShowSettingsPage()
         {
             _currentAssetLibrary = null;
-            WorkbenchPage.Visibility = Visibility.Collapsed;
-            ProjectDetailPage.Visibility = Visibility.Collapsed;
-            StoryEditorPage.Visibility = Visibility.Collapsed;
-            AssetLibraryPage.Visibility = Visibility.Collapsed;
-            AssetLibraryDetailPage.Visibility = Visibility.Collapsed;
-            CharacterDetailPage.Visibility = Visibility.Collapsed;
-            BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
-            BgmDetailPage.Visibility = Visibility.Collapsed;
-            ProjectTextToolPage.Visibility = Visibility.Collapsed;
-            CreateProjectPage.Visibility = Visibility.Collapsed;
-            CreateAssetLibraryPage.Visibility = Visibility.Collapsed;
-            SyncPanel.Visibility = Visibility.Collapsed;
-            SettingsPage.Visibility = Visibility.Visible;
+            ShowShellPage(SettingsPage);
             UpdateFFmpegStatusText();
             PlayPageEntrance(SettingsPage);
         }

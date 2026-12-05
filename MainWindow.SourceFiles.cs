@@ -323,19 +323,9 @@ public sealed partial class MainWindow
         _isAssetCategoryLayerOpen = true;
         _currentAssetLibrary = BuildSourceFileLibrary(_currentProject);
 
-        WorkbenchPage.Visibility = Visibility.Collapsed;
-        ProjectDetailPage.Visibility = Visibility.Collapsed;
-        StoryEditorPage.Visibility = Visibility.Collapsed;
-        AssetLibraryPage.Visibility = Visibility.Collapsed;
-        AssetLibraryDetailPage.Visibility = Visibility.Visible;
-        CharacterDetailPage.Visibility = Visibility.Collapsed;
-        BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
-        BgmDetailPage.Visibility = Visibility.Collapsed;
-        ProjectTextToolPage.Visibility = Visibility.Collapsed;
-        CreateProjectPage.Visibility = Visibility.Collapsed;
-        CreateAssetLibraryPage.Visibility = Visibility.Collapsed;
-        SyncPanel.Visibility = Visibility.Collapsed;
-        SettingsPage.Visibility = Visibility.Collapsed;
+        // 源文件分区和素材库共用同一个壳；借壳时素材详情层必须一起收掉，
+        // 否则"函数详情开着 → 切到源文件分区"会两层叠在一起（2026-12-05 用户报的重叠）。
+        EnterAssetDetailShell();
 
         ShowAssetBrowserLayer();
         // 路径栏事件只挂一次；源文件页不走素材分类填充，所以这里自己挂。

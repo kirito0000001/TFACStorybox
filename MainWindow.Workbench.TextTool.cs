@@ -85,20 +85,9 @@ namespace GalExcleTools
             ToolTipService.SetToolTip(
                 ProjectTextToolBackButton,
                 fromStoryEditor ? "返回剧情编辑器（回到刚才那一句）" : "返回项目");
-            ProjectTextToolPage.Visibility = Visibility.Visible;
+            ShowShellPage(ProjectTextToolPage);
             // 同上：进了文本工具页就不算"停在章节卡页"了。
             _chapterBrowserMode = null;
-            ProjectDetailPage.Visibility = Visibility.Collapsed;
-            StoryEditorPage.Visibility = Visibility.Collapsed;
-            AssetLibraryPage.Visibility = Visibility.Collapsed;
-            AssetLibraryDetailPage.Visibility = Visibility.Collapsed;
-            CharacterDetailPage.Visibility = Visibility.Collapsed;
-            BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
-            BgmDetailPage.Visibility = Visibility.Collapsed;
-            CreateProjectPage.Visibility = Visibility.Collapsed;
-            CreateAssetLibraryPage.Visibility = Visibility.Collapsed;
-            SyncPanel.Visibility = Visibility.Collapsed;
-            SettingsPage.Visibility = Visibility.Collapsed;
 
             // 从章节卡点进来的这一下读一次数据（过渡方案，用户 2026-12-01：
             // 「你就从语音卡片点进去的时候加载吧，之后章节卡片会更换」）。
