@@ -259,10 +259,24 @@ namespace GalExcleTools
                 : $"已映射但文件不存在：{voicePath}";
         }
 
+        /// <summary>
+        /// 函数列被改过之后**唯一的收尾出口**（增 / 删 / 改取值 / 清空都走它）。
+        ///
+        /// <para>⚠️ <b>必须连预览一起刷</b>（2026-12-05 用户：「顾头不顾尾，关闭怎么没做」）。
+        ///
+        /// 原来这里只有"重算前缀状态 + 刷右栏"，不刷预览 —— 因为在此之前，
+        /// 改函数从来不影响预览区（BGM / 音效 / 视频都是"播一下"，背景和立绘另有入口）。
+        /// 但道具图是**画在预览区**的：加了 <c>ItemOFF</c> 之后右栏立刻变成
+        /// 「关闭道具图显示」，屏幕上那张道具图却一直挂着，要切到别的句子再切回来才消失。
+        ///
+        /// 所以把预览刷新挂到这个公共出口上，不再去"增 / 删 / 改"三条路径各加一行 ——
+        /// 那正是本项目反复踩过的坑（漏一处就是一个新的"不刷新"）。</para>
+        /// </summary>
         private void RefreshCurrentStoryFunctionStateAfterEdit()
         {
             RebuildStoryPersistentFunctionState(_currentStoryRowIndex);
             UpdateStoryToolbarCurrentInfo();
+            _ = RefreshStoryPreviewAsync();
         }
 
         private void ClearStoryFunction()

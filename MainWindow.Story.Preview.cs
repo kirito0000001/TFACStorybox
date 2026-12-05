@@ -168,28 +168,24 @@ namespace GalExcleTools
             // 没有要显示的道具 → 收起来。
             // ⚠️ 和背景 / 立绘一样，**key 只在真正画成功之后才记**，
             // 否则快速切句时解码被取消，key 却是新的，下次会误判成"已经画过了"。
+            //
+            // 收起来这一步**不设条件**：key 可能是 null（从没显示过）、空串、或上一张图的路径，
+            // 三种都该落到"没有图"这个状态。以前套了个 `!= string.Empty` 的判断，
+            // 漏掉一种就得再排查半天 —— 清理本来就是幂等的，直接做。
             if (_currentStoryAssetLibrary is null || visibleItemIndex < 0)
             {
-                if (_storyItemPreviewKey != string.Empty)
-                {
-                    StoryItemImage.Source = null;
-                    StoryItemImage.Visibility = Visibility.Collapsed;
-                    _storyItemPreviewKey = string.Empty;
-                }
-
+                StoryItemImage.Visibility = Visibility.Collapsed;
+                StoryItemImage.Source = null;
+                _storyItemPreviewKey = string.Empty;
                 return;
             }
 
             var props = ImageSetService.GetFilePaths(GetPropImageFolderPath(_currentStoryAssetLibrary));
             if (visibleItemIndex >= props.Count)
             {
-                if (_storyItemPreviewKey != string.Empty)
-                {
-                    StoryItemImage.Source = null;
-                    StoryItemImage.Visibility = Visibility.Collapsed;
-                    _storyItemPreviewKey = string.Empty;
-                }
-
+                StoryItemImage.Visibility = Visibility.Collapsed;
+                StoryItemImage.Source = null;
+                _storyItemPreviewKey = string.Empty;
                 return;
             }
 
