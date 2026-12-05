@@ -694,16 +694,25 @@ namespace GalExcleTools
                         ? Microsoft.UI.Text.FontWeights.SemiBold
                         : Microsoft.UI.Text.FontWeights.Normal,
                     TextAlignment = TextAlignment.Center,
-                    TextWrapping = TextWrapping.Wrap
+                    TextWrapping = TextWrapping.Wrap,
+                    // 宽度上限：标签是居中自适应宽度，若不封顶，长文件名在窄格子里
+                    // 会横向溢出被 Clip 切掉（5 号位一格只有一百多像素）。
+                    // 封顶后到宽度就换行，标签自己长高，不会出格。
+                    MaxWidth = 150
                 });
             }
 
             return new Border
             {
-                // 顶部拉满一条（而不是居中浮着）：5 号位时每格只有一百多像素宽，
-                // 居中的自适应宽度会超出格子、被 Clip 从两侧对称切掉 —— 看着像错位。
-                // 拉满后文字在框里自动换行，任何位数都不会出格。
-                HorizontalAlignment = HorizontalAlignment.Stretch,
+                // 居中、宽度随内容（2026-12-05 用户：「标签不要平铺占满」）。
+                //
+                // 之前我把它改成 Stretch 拉满一条，理由是「5 号位每格只有一百多像素，
+                // 居中会超出格子被 Clip 从两侧切掉」。但拉满之后每一格顶部都顶着一条
+                // 贯穿整格的黑底，看着比切字更碍眼 —— 用户要的是小标签，不是横幅。
+                //
+                // 切字的风险交给下面 TextBlock 的 MaxWidth 兜：宽度有上限，
+                // 到上限自然换行，不会再横向溢出。
+                HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Top,
                 // 上边距 28 是被编辑器标题栏逼出来的（2026-12-05 用户报「顶上有些遮挡」）：
                 // 标题栏占 Row0 的 48px，而 3 号位那排格子的容器边距是 -24（见
