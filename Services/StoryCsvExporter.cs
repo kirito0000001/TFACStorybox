@@ -55,8 +55,44 @@ internal sealed class StoryCsvExporter
         return files.Keys.OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
+    /// <summary>
+    /// 把这一章的行导出成 CSV，**内容没变的文件一个字节都不写**。
+    ///
+    /// <para><b>为什么是"逐字节比内容"而不是"文件在不在"</b>：只判存在性的话，
+    /// 一旦判断逻辑走偏就会变成"以为没变化、其实什么都没写"—— 那个坑踩过，代价是
+    /// 整章索引和表对不上。这里比的是**拼出来的文本和磁盘上那份是否完全相同**：
+    /// 相同才放过，任何一个字符不同就照常走事务替换。所以跳过永远是安全的，
+    /// 最坏情况只是白读一次文件。</para>
+    ///
+    /// <para>以前每次同步都把 73 个 CSV 全量重写（写 staged → 读回校验 → 备份 →
+    /// 覆盖 → 删事务目录），明明内容没变，mtime 却全被刷新。</para>
+    /// </summary>
     private void ExportTransactionally(ChapterInfo chapter, IReadOnlyDictionary<string, List<StoryRow>> files)
     {
+        var desired = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in files)
+        {
+            desired[pair.Key] = _csvService.BuildCsvText(pair.Value);
+        }
+
+        var changed = desired
+            .Where(pair => !File.Exists(pair.Key) ||
+                           !string.Equals(File.ReadAllText(pair.Key), pair.Value, StringComparison.Ordinal))
+            .ToList();
+
+        // 不在这次导出范围内的小节文件（章节从小节数 3 减到 2）要清掉。
+        var stale = _csvService.GetLocalSectionCsvPaths(chapter)
+            .Select(file => file.Path)
+            .Where(File.Exists)
+            .Where(path => !desired.ContainsKey(path))
+            .ToList();
+
+        if (changed.Count == 0 && stale.Count == 0)
+        {
+            // 全都没变：不建事务目录、不写 staged、不动 mtime。
+            return;
+        }
+
         var transactionRoot = Path.Combine(chapter.Path, ".story-csv-export-transaction");
         var stagedDirectory = Path.Combine(transactionRoot, "staged");
         var backupDirectory = Path.Combine(transactionRoot, "backup");
@@ -64,35 +100,51 @@ internal sealed class StoryCsvExporter
         var targetListPath = Path.Combine(transactionRoot, "targets.txt");
         Directory.CreateDirectory(stagedDirectory);
         Directory.CreateDirectory(backupDirectory);
-        var targetNames = new List<string>();
-        foreach (var pair in files)
+
+        var stagedNames = new List<string>();
+        foreach (var pair in changed)
         {
             var targetName = Path.GetFileName(pair.Key);
             var stagedPath = Path.Combine(stagedDirectory, targetName);
-            _csvService.WriteRows(stagedPath, pair.Value);
+            _csvService.WriteRows(stagedPath, files[pair.Key]);
             if (!_csvService.InspectCompatibility(stagedPath).IsCompatible ||
-                _csvService.ReadRows(stagedPath).Count != pair.Value.Count)
+                _csvService.ReadRows(stagedPath).Count != files[pair.Key].Count)
             {
                 throw new InvalidDataException($"同步前CSV校验失败：{targetName}");
             }
 
-            targetNames.Add(targetName);
+            stagedNames.Add(targetName);
         }
 
-        File.WriteAllLines(targetListPath, targetNames);
-        var oldCsvPaths = _csvService.GetLocalSectionCsvPaths(chapter)
-            .Select(file => file.Path)
-            .Where(File.Exists)
-            .ToList();
+        // 只备份"会被覆盖或删除"的那几个。没变的文件不进备份、也不进 targets.txt ——
+        // 这样回滚逻辑永远只管自己动过的东西。
+        foreach (var pair in changed)
+        {
+            if (File.Exists(pair.Key))
+            {
+                File.Copy(pair.Key, Path.Combine(backupDirectory, Path.GetFileName(pair.Key)), true);
+            }
+        }
+
+        foreach (var stalePath in stale)
+        {
+            File.Copy(stalePath, Path.Combine(backupDirectory, Path.GetFileName(stalePath)), true);
+        }
+
+        File.WriteAllLines(
+            targetListPath,
+            stagedNames
+                .Concat(stale.Select(path => Path.GetFileName(path)))
+                .Distinct(StringComparer.OrdinalIgnoreCase));
         File.WriteAllText(markerPath, DateTimeOffset.Now.ToString("O"));
         try
         {
-            foreach (var oldPath in oldCsvPaths)
+            foreach (var stalePath in stale)
             {
-                File.Move(oldPath, Path.Combine(backupDirectory, Path.GetFileName(oldPath)), true);
+                File.Delete(stalePath);
             }
 
-            foreach (var targetName in targetNames)
+            foreach (var targetName in stagedNames)
             {
                 File.Move(Path.Combine(stagedDirectory, targetName), Path.Combine(chapter.Path, targetName), true);
             }

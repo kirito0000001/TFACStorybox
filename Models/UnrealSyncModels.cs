@@ -81,6 +81,21 @@ internal sealed record UnrealSyncChangePlan(
     /// </summary>
     Dictionary<string, string> SourceFingerprints,
     /// <summary>
+    /// 源文件**本地路径** → 轻量指纹（<c>长度|mtime</c>）。
+    ///
+    /// <para>和 <see cref="SourceFingerprints"/> 是同一批文件，只是键换成本地路径：
+    /// 复用一份算好的计划之前，要能直接 stat 这些路径来确认"输入没被改过"，
+    /// 而不必再枚举一遍素材库。</para>
+    /// </summary>
+    IReadOnlyDictionary<string, string> LocalFileFingerprints,
+    /// <summary>
+    /// 相关目录 → 最后写入时间（UTC ticks）：源素材的各层目录 + 目标 Content 下各分类目录。
+    ///
+    /// <para>文件指纹只能发现"文件被改"，发现不了"有人新增或删掉了一个文件"——
+    /// 那种情况变的是**目录**的写入时间。两者合起来才够判断"这份计划还能不能直接用"。</para>
+    /// </summary>
+    IReadOnlyDictionary<string, string> DirectoryStamps,
+    /// <summary>
     /// 这一轮**实际要写**的剧情表资产路径（增量同步时是全部表的一个子集）。
     ///
     /// <para>写状态时用它区分"真写过的表"和"这轮跳过的表"：跳过的表**不能**把

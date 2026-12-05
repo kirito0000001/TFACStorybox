@@ -313,6 +313,7 @@ namespace GalExcleTools
                     false,
                     detectionPlan[UnrealSyncProgressPlan.Detect].At(10));
                 var changePlan = await Task.Run(() => BuildUnrealSyncChangePlan(validation.Context));
+                RememberReusableSyncPlan(validation.Context, changePlan);
                 // 变更细节已经并进 ApplyUnrealSyncChangePlan 了（原来还有一个
                 // AppendUnrealSyncDiffDetails 往同一块区域再铺一遍、把每个文件名都列出来）。
                 ApplyUnrealSyncChangePlan(changePlan);
@@ -425,8 +426,33 @@ namespace GalExcleTools
                         $"立绘图集跳过「{skip.AtlasName}」：{skip.Reason}。这一组会按普通贴图同步。");
                 }
 
-                changePlan = await Task.Run(() => BuildUnrealSyncChangePlan(validation.Context, forceFullSync, atlasPreparation));
-                planForRecovery = changePlan;
+                // ── 能复用就复用 ─────────────────────────────────────────
+                // 「重新检测」刚算过一份、或者连着点两次同步时，输入根本没变，
+                // 没必要把整份计划（读 73 个 CSV、7 份章节文档、枚举所有图层目录）
+                // 再算一遍。
+                //
+                // ⚠️ 复用**只**发生在 IsPlanReusable 点头的时候：它逐个 stat 源文件、
+                // 逐个比目录写入时间，任何一处对不上就返回 false。反过来（多算一次）
+                // 的代价是一两秒，正向错了的代价是"按过期计划去删改资产"—— 不对等。
+                // 全量同步时也一律不复用：那条路的语义就是从头重建。
+                // ⚠️ 图集模式不复用：检测那趟**不打包**（不碰 Pillow），算出来的计划里
+                // 没有每格的矩形；真同步前必须重新打包才能建精灵。复用一份"没打过包"
+                // 的计划，等于把图集同步整段跳过。
+                var canReusePlan =
+                    !forceFullSync &&
+                    validation.Context.LustrationMode == LustrationSyncMode.ImageOnly;
+                var reusablePlan = canReusePlan ? TakeReusableSyncPlan(validation.Context) : null;
+                if (reusablePlan is not null)
+                {
+                    changePlan = reusablePlan;
+                    planForRecovery = changePlan;
+                    AppendLog(LogKind.Info, "输入没有任何变化，沿用上一次检测的结果，跳过整轮扫描。");
+                }
+                else
+                {
+                    changePlan = await Task.Run(() => BuildUnrealSyncChangePlan(validation.Context, forceFullSync, atlasPreparation));
+                    planForRecovery = changePlan;
+                }
             }
             catch (Exception ex)
             {
@@ -828,11 +854,74 @@ namespace GalExcleTools
             }
             finally
             {
+                // 这份计划已经把该做的做完了（成功、失败、取消都算一次尝试），
+                // 留着它只会让下一次同步重新执行一遍同样的动作。
+                ForgetReusableSyncPlan();
                 await HideGlobalProgressAfterDelayAsync();
                 VoiceBusyOverlay.Hide();
                 SyncPanel.SyncButtonEnabled = true;
                 RefreshWorkbenchUnrealSyncTip();
             }
+        }
+
+        /// <summary>
+        /// 上一次算好的同步计划，供「检测差异」之后的同步、或连着点两次同步时复用。
+        ///
+        /// <para>复用前必须过 <see cref="UnrealSyncService.IsPlanReusable"/> 那一关
+        /// （逐个 stat 源文件 + 比目录写入时间）。任何一处对不上就重算 —— 这份缓存
+        /// 只会让"确定没变"的情况变快，不会让"变了"的情况走错。</para>
+        ///
+        /// <para>执行完立刻清掉：那份计划已经把该做的事做完了，再执行一次只会重复导入。</para>
+        /// </summary>
+        private UnrealSyncChangePlan? _reusableSyncPlan;
+
+        private string? _reusableSyncPlanKey;
+
+        /// <summary>缓存的身份：换项目 / 换素材库 / 换目标工程 / 换立绘形态，旧计划一律作废。</summary>
+        private string BuildReusablePlanKey(UnrealSyncContext context)
+        {
+            return string.Join(
+                "|",
+                context.Project.Path,
+                context.AssetLibrary.Path,
+                context.UnrealProjectPath,
+                context.LustrationMode.ToSettingValue());
+        }
+
+        private void RememberReusableSyncPlan(UnrealSyncContext context, UnrealSyncChangePlan plan)
+        {
+            _reusableSyncPlan = plan;
+            _reusableSyncPlanKey = BuildReusablePlanKey(context);
+        }
+
+        private void ForgetReusableSyncPlan()
+        {
+            _reusableSyncPlan = null;
+            _reusableSyncPlanKey = null;
+        }
+
+        /// <summary>
+        /// 能复用就返回那份计划；不能就返回 null，并顺手把失效的缓存丢掉。
+        ///
+        /// <para>两道关：先比"看的是不是同一个项目/工程"，再过
+        /// <see cref="UnrealSyncService.IsPlanReusable"/>（文件与目录有没有被碰过）。</para>
+        /// </summary>
+        private UnrealSyncChangePlan? TakeReusableSyncPlan(UnrealSyncContext context)
+        {
+            var plan = _reusableSyncPlan;
+            if (plan is null)
+            {
+                return null;
+            }
+
+            if (string.Equals(_reusableSyncPlanKey, BuildReusablePlanKey(context), StringComparison.OrdinalIgnoreCase) &&
+                UnrealSyncService.IsPlanReusable(plan))
+            {
+                return plan;
+            }
+
+            ForgetReusableSyncPlan();
+            return null;
         }
 
         /// <summary>

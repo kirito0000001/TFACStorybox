@@ -137,6 +137,19 @@ internal sealed class StoryCsvService
     public void WriteRows(string csvPath, IReadOnlyList<StoryRow> rows)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(csvPath)!);
+        File.WriteAllText(csvPath, BuildCsvText(rows), Encoding.UTF8);
+    }
+
+    /// <summary>
+    /// 把行拼成 CSV 文本（含表头），**不碰磁盘**。
+    ///
+    /// <para>同步前导出要靠它做"内容一样就别写"的判断：先拼出文本、和磁盘上那份逐字节比，
+    /// 相同就直接放过 —— 文件不重写，mtime 不动，事务目录也不用建。
+    /// 所以这里和 <see cref="WriteRows"/> 必须是**同一份实现**：写出去的和拿来比的
+    /// 只要有一丁点不同（表头、编码、换行），判断就会永远"不等"，那就等于没优化。</para>
+    /// </summary>
+    public string BuildCsvText(IReadOnlyList<StoryRow> rows)
+    {
         var builder = new StringBuilder();
         builder.AppendLine(string.Join(",", Columns.Select(column => EscapeCsvField(GetHeaderName(column)))));
         for (var i = 0; i < rows.Count; i++)
@@ -145,7 +158,7 @@ internal sealed class StoryCsvService
             builder.AppendLine(string.Join(",", Columns.Select(column => EscapeCsvField(rows[i].Get(column)))));
         }
 
-        File.WriteAllText(csvPath, builder.ToString(), Encoding.UTF8);
+        return builder.ToString();
     }
 
     public string GetChapterCsvPath(ChapterInfo chapter)

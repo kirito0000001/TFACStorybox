@@ -2417,7 +2417,25 @@ internal sealed class UnrealSyncService
                 ? BuildPortraitPreviewImportGroups(context, characters, getPortraitPreviewPathsByLayerFileName)
                 : [])
             .ToList();
-        var sourceHashes = ComputeSourceHashes(allImportGroups, allStoryTables, syncState, forceFullSync, out var sourceFingerprints);
+        var sourceHashes = ComputeSourceHashes(
+            allImportGroups,
+            allStoryTables,
+            syncState,
+            forceFullSync,
+            out var sourceFingerprints,
+            out var localFileFingerprints);
+        var directoryStamps = CollectDirectoryStamps(context, localFileFingerprints.Keys);
+
+        // 表资产也进"输入快照"：在编辑器里保存一次表，改的是 .uasset 的 mtime，
+        // 源 CSV 和目录 mtime 都不动 —— 不把表文件算进来，复用就会漏掉"表被改过"。
+        foreach (var table in allStoryTables)
+        {
+            var tableFilePath = AssetObjectPathToFilePath(context, table.TableAsset);
+            if (File.Exists(tableFilePath))
+            {
+                localFileFingerprints[tableFilePath] = DescribeSourceFingerprint(tableFilePath);
+            }
+        }
         var importGroups = allImportGroups
             .Select(group => new UnrealSyncImportGroup(
                 group.Destination,
@@ -2690,6 +2708,8 @@ internal sealed class UnrealSyncService
             assetIndexTablesHash,
             sourceHashes,
             sourceFingerprints,
+            localFileFingerprints,
+            directoryStamps,
             storyTableWriteAssets,
             allStoryTableAssets,
             atlasIndex,
@@ -4105,6 +4125,87 @@ internal sealed class UnrealSyncService
     }
 
     /// <summary>
+    /// 收一份"目录 → 最后写入时间"的快照：源素材的各层目录 + 目标 Content 下各分类目录。
+    ///
+    /// <para>文件指纹发现不了"新增 / 删除了一个文件"，那种变化只会动**目录**的写入时间。
+    /// 两份快照合起来，才能回答"这份算好的计划还能不能直接用"。</para>
+    /// </summary>
+    private static Dictionary<string, string> CollectDirectoryStamps(
+        UnrealSyncContext context,
+        IEnumerable<string> sourceFilePaths)
+    {
+        var stamps = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var sourcePath in sourceFilePaths)
+        {
+            var directory = Path.GetDirectoryName(sourcePath);
+            if (!string.IsNullOrWhiteSpace(directory))
+            {
+                stamps[directory] = DescribeDirectoryStamp(directory);
+            }
+        }
+
+        if (Directory.Exists(context.TargetContentFolderPath))
+        {
+            foreach (var directory in Directory.EnumerateDirectories(
+                context.TargetContentFolderPath,
+                "*",
+                SearchOption.AllDirectories))
+            {
+                stamps[directory] = DescribeDirectoryStamp(directory);
+            }
+        }
+
+        return stamps;
+    }
+
+    private static string DescribeDirectoryStamp(string directory)
+    {
+        try
+        {
+            return Directory.Exists(directory)
+                ? Directory.GetLastWriteTimeUtc(directory).Ticks.ToString(CultureInfo.InvariantCulture)
+                : string.Empty;
+        }
+        catch (IOException)
+        {
+            return string.Empty;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// 上一次算好的计划现在还能不能直接用。
+    ///
+    /// <para><b>这是唯一决定"要不要重算"的判据，必须保守</b>：任何一个源文件的长度/时间戳
+    /// 变了、任何一个相关目录的写入时间变了，就返回 false 走完整重算。
+    /// 反向的代价（多算一次计划）是一两秒，正向错了的代价是"按过期的计划去删改资产"，
+    /// 两者不对等 —— 所以这里只允许"确定没变"才复用。</para>
+    /// </summary>
+    public static bool IsPlanReusable(UnrealSyncChangePlan plan)
+    {
+        foreach (var (path, fingerprint) in plan.LocalFileFingerprints)
+        {
+            if (!string.Equals(DescribeSourceFingerprint(path), fingerprint, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        foreach (var (directory, stamp) in plan.DirectoryStamps)
+        {
+            if (!string.Equals(DescribeDirectoryStamp(directory), stamp, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return plan.LocalFileFingerprints.Count > 0;
+    }
+
+    /// <summary>
     /// 剧情表**资产本身**被人动过没有。
     ///
     /// <para>CSV 改没改归 <see cref="SourceFileNeedsAssetUpdate"/> 管，这里只管另一头：
@@ -4150,7 +4251,8 @@ internal sealed class UnrealSyncService
         IReadOnlyList<UnrealStoryTableSyncEntry> storyTables,
         UnrealSyncState state,
         bool forceFullSync,
-        out Dictionary<string, string> fingerprints)
+        out Dictionary<string, string> fingerprints,
+        out Dictionary<string, string> localFingerprints)
     {
         // 先把"哪些源文件要算、算完记到哪个对象路径"列出来，再统一跑。
         // 顺序固定（导入组的顺序 + 剧情表顺序），最后按这个顺序回填字典 ——
@@ -4170,6 +4272,7 @@ internal sealed class UnrealSyncService
         }
 
         fingerprints = new Dictionary<string, string>(work.Count, StringComparer.OrdinalIgnoreCase);
+        localFingerprints = new Dictionary<string, string>(work.Count, StringComparer.OrdinalIgnoreCase);
         if (work.Count == 0)
         {
             return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -4181,6 +4284,7 @@ internal sealed class UnrealSyncService
         {
             var fingerprint = DescribeSourceFingerprint(item.SourcePath);
             fingerprints[item.ObjectPath] = fingerprint;
+            localFingerprints[item.SourcePath] = fingerprint;
 
             // 快速通道：指纹没变 = 文件没动过，内容哈希直接沿用。
             // forceFullSync 时整条通道关掉 ——「全部重新同步」的语义就是不信任何缓存。
