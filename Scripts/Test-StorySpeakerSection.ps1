@@ -141,6 +141,16 @@ else {
     if ($applyBody -notmatch 'Set\("TalkChar",') {
         $issues.Add('ApplyStorySpeakerSelection must still write TalkChar into the row immediately (the inspector reads the row, not the edit state).')
     }
+    # ⚠️ 写进行里就必须自己入队保存（2026-12-05 用户报「设置什么都不会触发保存」）。
+    #
+    # 这里 6b11492 引入过一个真实回归：它把 TalkChar 提前写进行里（为了右栏立刻更新），
+    # 但只调了 ScheduleStoryRowSave()，指望 350ms 后的 SaveCurrentStoryRow 发现差异。
+    # 差异早被吃掉 → speakerChanged 恒 false；换说话人不改台词 → changed 也 false
+    # → 那个 if (changed) 从不进去 → 文档从没进过保存队列。
+    # 行只活在内存里，读出来一切正常，一退出章节就回到磁盘上的旧数据。
+    if ($applyBody -notmatch 'QueueCurrentStoryDocumentSave\(\)') {
+        $issues.Add('ApplyStorySpeakerSelection writes TalkChar into the row, so it must queue the document save itself: the debounce can no longer see the difference and will never save it.')
+    }
 }
 
 # --- 5. 文案口径仍在 Service 里 ---

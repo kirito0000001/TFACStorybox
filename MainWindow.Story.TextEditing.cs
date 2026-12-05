@@ -462,32 +462,42 @@ public sealed partial class MainWindow
 
         _storyEditorViewModel.SpeakerText = displayName;
 
-        // ⚠️ 立刻把 TalkChar 写进行里，别等 350ms 的 debounce（2026-12-04）。
+        // ⚠️ 立刻把 TalkChar 写进行里，**并且自己入队保存**（2026-12-05 修回归）。
         //
         // 「说话人」分区读的是**行里的真值**，不是 ViewModel 的编辑态。
         // 如果不在这里同步落一行，换完说话人分区会停在上一个角色上，
         // 要等到计时器触发 SaveCurrentStoryRow 才更新 —— 观感就是"右栏没反应"。
-        // 这里只是改内存里的行，真正的落盘仍由 ScheduleStoryRowSave 负责。
+        //
+        // ⚠️⚠️ **写进行里就必须在这里自己入队保存**（用户报的
+        // 「设置什么都不会触发保存了，退出再进就变回旁白」）。
+        //
+        // 原来这后面只调了 ScheduleStoryRowSave()，指望 350ms 后 SaveCurrentStoryRow
+        // 发现差异然后 QueueCurrentStoryDocumentSave。但差异**已经被这行吃掉了**：
+        // 计时器跑到时 row.Get("TalkChar") 早等于新值，speakerChanged 恒 false；
+        // 换说话人又不改台词，changed 也整个是 false → 那个 if (changed) 从不进去
+        // → 文档从没入过保存队列。行只活在内存里，读出来一切正常，
+        // 一退出章节重新 Load 就回到磁盘上那份旧数据（第 112 句的 TalkChar 直接变空）。
+        //
+        // 正确关系：**谁改了行的内容，谁负责让文档进保存队列。**
+        // 保存队列自己带 900ms debounce（StorySaveCoordinator），这里不必再加一层计时器。
+        //
+        // ScheduleStoryRowSave 保留：它顺带管着备注（SaveStoryTodosIfDirty）和
+        // _isStoryRowDirty 的复位。只是它**不再负责**这次的落盘了。
         if (_currentStoryDocumentPath is not null && _storyRows.Count > 0)
         {
             _storyRows[_currentStoryRowIndex].Set("TalkChar", plan.StorageValue);
+            QueueCurrentStoryDocumentSave();
         }
 
         ScheduleStoryRowSave();
         UpdateStorySpeakerButton();
         UpdateStorySpeakerInspector();
 
-        // ⚠️ **预览必须在这条路径上自己刷**（2026-12-05 用户报的「换完说话人立绘不刷新」）。
-        //
-        // 以前这条以为"写到行里，350ms 后 SaveCurrentStoryRow 会发现 speakerChanged 然后刷预览"。
-        // 但上面第 473 行**已经把 TalkChar 写进行里**了 —— 等 debounce 真的跑起来，
-        // row.Get("TalkChar") 早就等于新值，`speakerChanged` 恒为 false；
-        // 而换说话人通常不改台词，`changed` 也整个是 false，
-        // 于是 `if (changed)` 里那条 RefreshStoryPreviewAsync 一次都走不到。
-        // 表现就是：右栏（读行里的真值）已经更新了，左边立绘还是上一个人。
-        //
+        // 预览在这条路径上自己刷（2026-12-05：「换完说话人立绘不刷新」）。
+        // 同样是因为上面把 TalkChar 写进了行里，debounce 那一拍的 speakerChanged
+        // 已经是 false，指望它刷预览等于指望不上。
         // 另外两条换角色的路径（预览区 Ctrl+←/→、右键「角色 → 连续更换」）
-        // 都是改完直接刷预览，只有这个弹窗漏了 —— 补齐后三条一致。
+        // 都是改完直接刷，这条补齐后三条一致。
         _ = RefreshStoryPreviewAsync();
     }
 
