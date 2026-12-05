@@ -1277,14 +1277,37 @@ namespace GalExcleTools
                 return;
             }
 
-            // 候选直接由三种模式生成，不走函数分支表 ——
-            // 分支表是"用户能改的"，而 0/1/2 是引擎侧的固定协议，被改过就不该跟着跑偏。
-            var choices = new List<StoryAssetChoice>
+            // 候选由**函数卡自己的分支表**生成（2026-12-05 用户要求：不写死，跟随函数那边的设置）。
+            //
+            // 之前我在这里写死过 0/1/2 三种，理由是"分支表用户能改，0/1/2 是引擎协议"。
+            // 但那样一来，函数卡上改过的名字（比如把「正常黑屏转场」改成别的说法）
+            // 在右栏显示的仍是写死那一套，两边对不上；而且引擎以后多加一种模式，
+            // 这里还得回来改代码。分支表本来就是这个东西的唯一出处 —— 跟随它。
+            //
+            // 只收**能解析成模式号**的分支：转场取值必须解析回 0/1/2，
+            // 否则写进 Custom 也认不回来（见 StoryFunctionService.TryParseBackgroundTransitionMode）。
+            var choices = function.Branches
+                .Select(branch => new
+                {
+                    Branch = branch,
+                    Mode = int.TryParse(branch.Code.Trim(), CultureInfo.InvariantCulture, out var mode) ? mode : -1
+                })
+                .Where(item => item.Mode is >= 0 and <= 2)
+                .Select(item => new StoryAssetChoice(
+                    item.Mode,
+                    // 备注是分支自己的名字；没写备注就退回协议内置那三个名字，别只给一个号。
+                    $"{item.Mode}：{(string.IsNullOrWhiteSpace(item.Branch.Remark)
+                        ? StoryFunctionService.GetBackgroundTransitionModeRemark(item.Mode)
+                        : item.Branch.Remark)}"))
+                .ToList();
+            if (choices.Count == 0)
             {
-                new(0, "0：游戏入场黑屏"),
-                new(1, "1：正常黑屏转场"),
-                new(2, "2：背景图渐变过渡")
-            };
+                ShowStoryStatus(
+                    InfoBarSeverity.Warning,
+                    "转场函数没有可用分支",
+                    $"「{function.Name}」函数卡里没有 0 / 1 / 2 这类模式号的分支，请先到素材库补上。");
+                return;
+            }
 
             var indicator = function.Indicator.Trim();
             var row = _storyRows[_currentStoryRowIndex];

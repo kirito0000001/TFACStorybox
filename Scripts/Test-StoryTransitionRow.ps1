@@ -11,6 +11,10 @@ $ErrorActionPreference = 'Stop'
 # 转场和特殊音效是同一类：值写在 Custom 列里、同一句只能有一个，
 # 改了要**就地替换**。背景 / BGM / 环境音走的是"素材号列"（BGindex / BGM / Scene），
 # 结构完全不同，照搬会写出错的东西。这条约束也钉在这儿。
+#
+# 【候选从哪来】跟随函数卡的分支表，不许写死（用户 2026-12-05 明确要求）。
+# 我最初写死了 0/1/2 三条并给了个"协议不该被改"的理由，但那样函数卡上改过的名字
+# 在右栏显示不出来，引擎加模式还得回来改代码。分支表就是唯一出处。
 
 $root = Split-Path -Parent $PSScriptRoot
 $issues = [System.Collections.Generic.List[string]]::new()
@@ -86,11 +90,23 @@ else {
             $issues.Add("The transition handler must not touch ${column}: the transition value belongs to the Custom column.")
         }
     }
-    # 三个模式号是引擎侧协议，候选不能从可编辑的分支表里取。
-    foreach ($mode in @('0：游戏入场黑屏', '1：正常黑屏转场', '2：背景图渐变过渡')) {
-        if ($handler -notmatch [regex]::Escape($mode)) {
-            $issues.Add("Transition candidates must list '$mode' explicitly: branches are user-editable, 0/1/2 is a protocol.")
+    # 候选必须来自函数卡的分支表（2026-12-05 用户：不写死，跟随函数那边的设置）。
+    # 之前在代码里写死过 0/1/2 三条；那样函数卡改了名右栏就对不上，引擎加模式也得改代码。
+    if ($handler -notmatch 'function\.Branches') {
+        $issues.Add('Transition candidates must come from the function card branches, not from a hard-coded list.')
+    }
+    foreach ($hardCoded in @('"0：游戏入场黑屏"', '"1：正常黑屏转场"', '"2：背景图渐变过渡"')) {
+        if ($handler -match [regex]::Escape($hardCoded)) {
+            $issues.Add("The transition handler must not hard-code the candidate name ${hardCoded}: read the branch remark instead.")
         }
+    }
+    # 但分支表里的代号仍要卡在 0/1/2 —— 那是 TryParseBackgroundTransitionMode 认得回来的范围。
+    if ($handler -notmatch 'Mode is >= 0 and <= 2') {
+        $issues.Add('Branches must be filtered to modes 0-2: other codes would be written to Custom but never parse back.')
+    }
+    # 分支没写备注时用协议内置名字兜底，不能只显示一个号。
+    if ($handler -notmatch 'GetBackgroundTransitionModeRemark') {
+        $issues.Add('A branch without a remark must fall back to GetBackgroundTransitionModeRemark, not show a bare number.')
     }
 }
 
