@@ -491,7 +491,6 @@ internal sealed class UnrealSyncService
                 Rows = changePlan.PortraitsChanged ? changePlan.PortraitRows : []
             },
             StoryTables = changePlan.StoryTables,
-            AssetIndexTables = changePlan.AssetIndexTables,
             // 素材改名：脚本会对它们做 rename（**保留引用**），而不是"删旧 + 导新"。
             // 旧路径已经从 DeleteGroups 里摘掉了，所以不会出现"改名又删除"两条矛盾的行。
             Renames = changePlan.Renames.Select(entry => new
@@ -642,7 +641,6 @@ internal sealed class UnrealSyncService
             imported_count = 0
             deleted_count = 0
             story_table_count = 0
-            asset_index_table_count = 0
             story_branches_updated = False
             voice_maps_updated = False
             lustration_updated = False
@@ -737,7 +735,6 @@ internal sealed class UnrealSyncService
                     "ImportedCount": imported_count,
                     "DeletedCount": deleted_count,
                     "StoryTableCount": story_table_count,
-                    "AssetIndexTableCount": asset_index_table_count,
                     "StoryBranchesUpdated": story_branches_updated,
                     "VoiceMapsUpdated": voice_maps_updated,
                     "LustrationUpdated": lustration_updated,
@@ -1205,11 +1202,10 @@ internal sealed class UnrealSyncService
                 return data_table, row_struct
 
             story_tables = manifest.get("StoryTables", [])
-            asset_index_tables = manifest.get("AssetIndexTables", [])
-            total_tables = len(story_tables) + len(asset_index_tables)
+            total_tables = len(story_tables)
             completed_tables = 0
             legacy_assets_to_delete = []
-            write_progress("UpdateTables", "正在更新剧情表和素材索引表", 82, 0, total_tables)
+            write_progress("UpdateTables", "正在更新剧情表", 82, 0, total_tables)
             for story_table in story_tables:
                 table_asset_path = story_table.get("TableAsset")
                 csv_path = story_table.get("CsvPath")
@@ -1235,31 +1231,7 @@ internal sealed class UnrealSyncService
                 else:
                     add_error("GalExcleTools could not create or load story data table: {}".format(table_asset_path))
                 completed_tables += 1
-                write_progress("UpdateTables", "正在更新剧情表和素材索引表", 82 + (8.0 * completed_tables / max(total_tables, 1)), completed_tables, total_tables)
-
-            for index_table in asset_index_tables:
-                table_asset_path = index_table.get("TableAsset")
-                csv_path = index_table.get("CsvPath")
-                row_struct_path = index_table.get("RowStruct")
-                if not table_asset_path or not csv_path:
-                    add_error("GalExcleTools asset index table entry is incomplete: {}".format(index_table))
-                    continue
-                data_table, row_struct = ensure_story_data_table(table_asset_path, row_struct_path)
-                if data_table:
-                    try:
-                        ok = unreal.DataTableFunctionLibrary.fill_data_table_from_csv_file(data_table, csv_path, row_struct)
-                    except TypeError:
-                        ok = unreal.DataTableFunctionLibrary.fill_data_table_from_csv_file(data_table, csv_path)
-                    if ok:
-                        if save_loaded_asset_with_retry(data_table, table_asset_path):
-                            unreal.log("GalExcleTools updated asset index data table: {}".format(table_asset_path))
-                            asset_index_table_count += 1
-                    else:
-                        add_error("GalExcleTools failed to update asset index data table: {}".format(table_asset_path))
-                else:
-                    add_error("GalExcleTools could not create or load asset index data table: {}".format(table_asset_path))
-                completed_tables += 1
-                write_progress("UpdateTables", "正在更新剧情表和素材索引表", 82 + (8.0 * completed_tables / max(total_tables, 1)), completed_tables, total_tables)
+                write_progress("UpdateTables", "正在更新剧情表", 82 + (8.0 * completed_tables / max(total_tables, 1)), completed_tables, total_tables)
 
             def normalize_data_table_path(value):
                 text = str(value or "")
@@ -1998,8 +1970,6 @@ internal sealed class UnrealSyncService
                 type_paths.append((manifest.get(section_key) or {}).get("DataAsset") or "")
             type_paths.append((manifest.get("VoiceMap") or {}).get("BlueprintAsset") or "")
             type_paths.append((manifest.get("StoryBranches") or {}).get("DataTable") or "")
-            for entry in manifest.get("AssetIndexTables", []) or []:
-                type_paths.append(entry.get("TableAsset") or "")
             for entry in manifest.get("StoryTables", []) or []:
                 type_paths.append(entry.get("TableAsset") or "")
 
@@ -2376,7 +2346,6 @@ internal sealed class UnrealSyncService
         IReadOnlyCollection<string> voicePaths,
         ProjectVoiceMapState voiceMapState,
         IReadOnlyList<UnrealStoryTableSyncEntry> allStoryTables,
-        string assetIndexTableCacheFolder,
         Func<CharacterInfo, IReadOnlyDictionary<string, string>> getPortraitPreviewPathsByLayerFileName,
         LustrationAtlasPreparation? atlasPreparation = null)
     {
@@ -2397,8 +2366,8 @@ internal sealed class UnrealSyncService
         // 计划被丢弃的检测里；真同步永远带着准备结果。
         var atlasHashes = atlasPreparation?.MemberHashes ?? EmptyAtlasHashes;
 
-        // 背景图在这一版里还有两处**只有它才需要**的用处：素材索引表、写 UI_Story 的变量。
-        // 用前缀把它挑出来 —— 以后加图集分类时，这两处一个字都不用动
+        // 背景图这一版只有一处**只有它才需要**的用处：写 UI_Story 的变量。
+        // 用前缀把它挑出来 —— 以后加图集分类时，这里一个字都不用动
         // （前提是不要写"第一个就是背景图"那种假设，所以我没按下标取）。
         var backgroundPaths = imageSets
             .FirstOrDefault(set => set.Prefix == ImageSetPrefix.Background)
@@ -2518,20 +2487,8 @@ internal sealed class UnrealSyncService
             .Select(entry => entry.TableAsset)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        var allAssetIndexTables = BuildAssetIndexTableSyncEntries(
-            context,
-            assetIndexTableCacheFolder,
-            backgroundPaths.ToList(),
-            musicPaths.ToList(),
-            ambientPaths.ToList(),
-            soundEffectPaths.ToList());
-        var assetIndexTablesHash = ComputeAssetIndexTablesHash(allAssetIndexTables);
-        var assetIndexTablesChanged =
-            forceFullSync ||
-            requiresVerifiedTableSync ||
-            !string.Equals(syncState.AssetIndexTablesHash, assetIndexTablesHash, StringComparison.OrdinalIgnoreCase) ||
-            allAssetIndexTables.Any(entry => !File.Exists(AssetObjectPathToFilePath(context, entry.TableAsset)));
-        var assetIndexTables = assetIndexTablesChanged ? allAssetIndexTables : [];
+        // 素材索引表（ExsIndexMap）2026-12-05 随 SPSceneMaps 一起退休：
+        // 特殊音效改成写变量列表，那张表已经从工程里删掉，这里不再生成、不再导入。
 
         // 剧情选项分支和语音行号都要读全部章节文档；这里**只加载一次**，两段共用。
         // 原先两段各自 new ProjectWorkspaceService + 逐章 Load，同一份 JSON 每轮计划读两遍。
@@ -2591,8 +2548,7 @@ internal sealed class UnrealSyncService
         var importCount = importGroups.Sum(group => group.Files.Count);
         var deleteCount = deleteGroups.Sum(group => group.Assets.Count);
         var storyTableCount = storyTables.Count;
-        var assetIndexTableCount = assetIndexTables.Count;
-        var totalChanged = importCount + deleteCount + storyTableCount + assetIndexTableCount +
+        var totalChanged = importCount + deleteCount + storyTableCount +
             (storyBranchesChanged ? 1 : 0) +
             (voiceMapsChanged ? 1 : 0) +
             (lustrationChanged ? 1 : 0) +
@@ -2609,10 +2565,6 @@ internal sealed class UnrealSyncService
         if (storyTableCount > 0)
         {
             changeItems.Add($"更新剧情表：{storyTableCount} 张");
-        }
-        if (assetIndexTableCount > 0)
-        {
-            changeItems.Add($"更新素材索引表：{assetIndexTableCount} 张");
         }
         if (storyBranchesChanged)
         {
@@ -2643,10 +2595,6 @@ internal sealed class UnrealSyncService
         if (storyTableCount == 0)
         {
             unchangedItems.Add("剧情表：没有变化");
-        }
-        if (!assetIndexTablesChanged)
-        {
-            unchangedItems.Add("素材索引表：没有变化");
         }
         if (!storyBranchesChanged)
         {
@@ -2690,7 +2638,6 @@ internal sealed class UnrealSyncService
             importGroups,
             deleteGroups,
             storyTables,
-            assetIndexTables,
             renames,
             variablePlan,
             storyBranchesChanged,
@@ -2705,7 +2652,6 @@ internal sealed class UnrealSyncService
             portraitRows,
             lustrationHash,
             portraitsHash,
-            assetIndexTablesHash,
             sourceHashes,
             sourceFingerprints,
             localFileFingerprints,
@@ -3005,50 +2951,10 @@ internal sealed class UnrealSyncService
         return waves.ToList();
     }
 
-    public List<UnrealAssetIndexTableSyncEntry> BuildAssetIndexTableSyncEntries(
-        UnrealSyncContext context,
-        string cacheFolder,
-        IReadOnlyList<string> backgroundPaths,
-        IReadOnlyList<string> musicPaths,
-        IReadOnlyList<string> ambientPaths,
-        IReadOnlyList<string> soundEffectPaths)
-    {
-        Directory.CreateDirectory(cacheFolder);
+    // BuildAssetIndexTableSyncEntries / ComputeAssetIndexTablesHash 已删（2026-12-05）：
+    // ExsIndexMap 是最后一张素材索引表，特殊音效改成写 MusicActor 的 SPSceneMaps 列表后
+    // 这张表也从工程里删了。别再把它加回来 —— 每次同步都会去建一个不该存在的表。
 
-        // 只剩特殊音效这一张表。
-        //
-        // 老做法是 4 张索引/映射表（BGIndexMap 装背景图、BGMap 其实装的是 BGM、
-        // SceneIndexMap 装环境音、ExsIndexMap 装特殊音效），游戏侧查表取素材。
-        // 现在背景图 / BGM / 环境音都改成**直接写变量列表**（见 UnrealSyncVariablePlanBuilder），
-        // 那三张表连同它们的行结构体一起退休 —— 而且那两个结构体
-        // （/Script/GALLibrary.Texture2DTable、/Script/GALLibrary.WaveTable）
-        // 在两个工程里都已经不存在了，本来也建不起来。
-        //
-        // 特殊音效 2026-12-05 也加了变量（`SPSceneMaps`），但**这张表先留着** ——
-        // 游戏侧还有按名字查表的用法；等确认不用了再删，别现在删。
-        // 两边写的是同一个顺序（素材库目录按名字排序）。
-        return
-        [
-            CreateAssetIndexTableSyncEntry(
-                cacheFolder,
-                "ExsIndexMap",
-                UnrealSyncPathPolicy.EffectIndexTableAsset,
-                UnrealSyncPathPolicy.EffectIndexTableRowStruct,
-                UnrealSyncPathPolicy.EffectIndexTableValueColumn,
-                soundEffectPaths
-                    .Select(path => BuildSoundWaveReference(UnrealSyncPathPolicy.SceneEffectFolder, path))
-                    .ToList())
-        ];
-    }
-
-    public static string ComputeAssetIndexTablesHash(IReadOnlyList<UnrealAssetIndexTableSyncEntry> entries)
-    {
-        return ComputeSha256Hex("asset-index-tables-v1|" + string.Join(
-            "\n",
-            entries
-                .OrderBy(entry => entry.TableAsset, StringComparer.OrdinalIgnoreCase)
-                .Select(entry => $"{entry.TableAsset}|{entry.SourceHash}")));
-    }
 
     public static List<string> GetCharacterLayerImportPaths(CharacterInfo character, CharacterLayerKind layerKind)
     {
@@ -3320,7 +3226,6 @@ internal sealed class UnrealSyncService
                 pair => pair.Value,
                 StringComparer.OrdinalIgnoreCase);
             state.PortraitsHash = changePlan.PortraitsHash;
-            state.AssetIndexTablesHash = changePlan.AssetIndexTablesHash;
             state.VoiceMapsHash = changePlan.VoiceMapsHash;
             state.StoryBranchesHash = changePlan.StoryBranchesHash;
             var storyBranchAssetPath = UnrealObjectPathToContentFilePath(context, StoryBranchDataTableAssetPath);
@@ -3689,7 +3594,6 @@ internal sealed class UnrealSyncService
             .Select(entry => entry.TableAsset)
             .Concat(new[]
             {
-                UnrealSyncPathPolicy.EffectIndexTableAsset,
                 // ⚠️ 剧情选项分支表**必须列进来**：这个删除组是 recursive 的，
                 // 凡是 ExcelTexts 下不在期望集合里的资产都会被删。
                 // （2026-10-13：常量与落点已经对齐 —— StoryBranchDataTableAssetPath
@@ -4573,37 +4477,6 @@ internal sealed class UnrealSyncService
             ChapterKind.Minecraft => "Minecraft",
             _ => "Other"
         };
-    }
-
-    private static UnrealAssetIndexTableSyncEntry CreateAssetIndexTableSyncEntry(
-        string cacheFolder,
-        string tableName,
-        string tableAsset,
-        string rowStruct,
-        string valueColumnName,
-        IReadOnlyList<string> assetReferences)
-    {
-        var csvPath = Path.Combine(cacheFolder, $"{tableName}.csv");
-        WriteAssetIndexTableCsv(csvPath, valueColumnName, assetReferences);
-        var hashSource = $"{tableAsset}|{rowStruct}|{valueColumnName}|{string.Join('\n', assetReferences)}";
-        return new UnrealAssetIndexTableSyncEntry(csvPath, tableAsset, rowStruct, ComputeSha256Hex(hashSource));
-    }
-
-    private static void WriteAssetIndexTableCsv(string csvPath, string valueColumnName, IReadOnlyList<string> assetReferences)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(csvPath)!);
-        var builder = new StringBuilder();
-        builder.AppendLine(string.Join(",", [EscapeCsvField("---"), EscapeCsvField(valueColumnName)]));
-        for (var i = 0; i < assetReferences.Count; i++)
-        {
-            builder.AppendLine(string.Join(",",
-            [
-                EscapeCsvField(i.ToString(CultureInfo.InvariantCulture)),
-                EscapeCsvField(assetReferences[i])
-            ]));
-        }
-
-        File.WriteAllText(csvPath, builder.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
     }
 
     private static string ReadLatestLogSnippet(UnrealSyncContext context)

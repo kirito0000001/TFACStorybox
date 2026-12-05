@@ -115,9 +115,6 @@ internal static class WorkspacePathUtility
     /// <summary>语音去噪标记。<c>Derived/Denoise</c>。</summary>
     private const string DerivedDenoiseFolderName = "Denoise";
 
-    /// <summary>同步用的索引表缓存。<c>Derived/UnrealIndexTables</c>。</summary>
-    private const string DerivedUnrealIndexTablesFolderName = "UnrealIndexTables";
-
     /// <summary>图集产物。<c>Derived/Atlas</c>。</summary>
     private const string DerivedAtlasFolderName = "Atlas";
 
@@ -610,12 +607,6 @@ internal static class WorkspacePathUtility
     public static string GetProjectDerivedDenoiseFolderPath(ProjectInfo project)
     {
         return Path.Combine(GetProjectDerivedFolderPath(project), DerivedDenoiseFolderName);
-    }
-
-    /// <summary><c>&lt;项目&gt;/Derived/UnrealIndexTables</c> —— 同步用的索引表缓存。</summary>
-    public static string GetProjectDerivedUnrealIndexTablesFolderPath(ProjectInfo project)
-    {
-        return Path.Combine(GetProjectDerivedFolderPath(project), DerivedUnrealIndexTablesFolderName);
     }
 
     /// <summary><c>&lt;项目&gt;/Derived/Atlas</c> —— 图集产物。</summary>

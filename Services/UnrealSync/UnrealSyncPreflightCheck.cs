@@ -111,12 +111,9 @@ internal static class UnrealSyncPreflightCheck
             "小预览数据资产（蓝图化，所以类名是 Blueprint）",
             "Blueprint",
             UnrealSyncCheckSeverity.Warning));
-        items.Add(CheckAsset(
-            contentPath,
-            assetTypes,
-            UnrealSyncPathPolicy.EffectIndexTableAsset,
-            "特殊音效索引表",
-            "DataTable"));
+        // 特殊音效索引表（ExsIndexMap）2026-12-05 已停用：特殊音效改写成
+        // MusicActor 的 SPSceneMaps 列表，表本身也从工程里删了 —— 这里不再检查它，
+        // 否则每次预检都会报一条"找不到 ExsIndexMap"的假警告。
         items.Add(CheckAsset(
             contentPath,
             assetTypes,

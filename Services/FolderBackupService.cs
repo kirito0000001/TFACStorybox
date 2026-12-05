@@ -24,7 +24,7 @@ internal sealed class FolderBackupService
 
     /// <summary>
     /// **导出**（发给别人 / 存档）时额外要跳过的目录名 —— 比备份多跳这一批"本机工件"：
-    /// 同步中间产物（<c>UnrealAssetIndexTables</c> / <c>UnrealSync</c>）、
+    /// 同步中间产物（<c>UnrealSync</c>）、
     /// AI 填表的逐次备份（<c>AIStoryFillBackups</c>）、
     /// CSV 导出的事务残留（<c>.story-csv-export-transaction</c>，崩在中途才会留下）。
     /// 它们描述的是"**这台机器**上做到哪一步了"，发给对方只会让对方以为已经同步过。
@@ -35,7 +35,6 @@ internal sealed class FolderBackupService
     /// </summary>
     private static readonly string[] ExportExcludedLocalFolderNames =
     [
-        "UnrealAssetIndexTables",
         "UnrealSync",
         "AIStoryFillBackups",
         ".story-csv-export-transaction"

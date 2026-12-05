@@ -356,7 +356,6 @@ namespace GalExcleTools
             // 目录的口径在 UnrealSyncService.GetLustrationLayerDestinationPath（走 EffectiveAssetCode）。
             var characters = GetCharactersForAssetLibrary(context.AssetLibrary);
             var allStoryTables = BuildStoryTableSyncEntries(context);
-            var assetIndexTableCacheFolder = WorkspacePathUtility.GetProjectDerivedUnrealIndexTablesFolderPath(context.Project);
 
             // 同一次变更计划里，"小预览映射"会被服务用三处：导入组、小预览行、删除组。
             // 每调用一次都要走 CleanupPortraitPreviewMeta —— 它会扫角色的三个图层目录
@@ -409,7 +408,6 @@ namespace GalExcleTools
                 ProjectVoiceAssetService.GetVoiceFilePaths(context.Project),
                 _projectTextDataService.ReadVoiceMap(context.Project),
                 allStoryTables,
-                assetIndexTableCacheFolder,
                 GetCachedPortraitPreviewPaths,
                 atlasPreparation);
         }

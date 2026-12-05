@@ -304,9 +304,6 @@ internal sealed class ProjectSelfContainedMigrationService
         // ⚠️ **排除 work/**：那是临时工作目录，不是数据。
         Add(Path.Combine(toolsPath, "VoiceDenoise"), ["work"], "Denoise");
 
-        // 同步索引表：项目/Tools/UnrealAssetIndexTables → Derived/UnrealIndexTables
-        Add(Path.Combine(toolsPath, "UnrealAssetIndexTables"), null, "UnrealIndexTables");
-
         if (!string.IsNullOrWhiteSpace(assetLibraryPath) && Directory.Exists(assetLibraryPath))
         {
             // #7 立绘原始版：素材库/Tools/PortraitOriginals → Derived/Originals/Portrait

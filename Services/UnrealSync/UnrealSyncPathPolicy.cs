@@ -127,18 +127,9 @@ internal static class UnrealSyncPathPolicy
     /// </remarks>
     public const string StoryBranchTableAsset = ExcelTextsRoot + "/AllRoad.AllRoad";
 
-    /// <summary>
-    /// 特殊音效索引表 —— 特殊音效**没有目标变量**，所以只能靠这张表。
-    /// </summary>
-    /// <remarks>
-    /// 行结构体 <c>/Script/GALLibrary.WaveTable</c>（C++ 的 FWaveTable）在两个工程里都遗失过，
-    /// 2026-10-12 已在 GALLibrary 的 GALLRealize.h 里补回。值列名就是结构体里那个字段名。
-    /// </remarks>
-    public const string EffectIndexTableAsset = ExcelTextsRoot + "/ExsIndexMap.ExsIndexMap";
-
-    public const string EffectIndexTableRowStruct = "/Script/GALLibrary.WaveTable";
-
-    public const string EffectIndexTableValueColumn = "Wave";
+    // ExsIndexMap 三件套（EffectIndexTableAsset / RowStruct / ValueColumn）2026-12-05 已删：
+    // 特殊音效改成写 MusicActor 的 SPSceneMaps 列表，表本身也已被用户从工程里移除。
+    // 别再把它加回"期望资产"集合 —— 那会让每次同步都去建一个已经不该存在的表。
 
     // ────────────────────────────────────────────────────────────────
     //  变量名（C++ UPROPERTY 的**名字**，不是 DisplayName）

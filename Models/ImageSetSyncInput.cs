@@ -20,7 +20,7 @@ namespace GalExcleTools;
 /// <param name="DestinationFolder">虚幻落点，例如 <c>/Game/AssetMaterial/ImageS/PlotUse/Background</c>。</param>
 /// <param name="Prefix">
 /// 这个分类的文件名前缀（<see cref="ImageSetPrefix"/>）。同步链上不直接用它做什么，
-/// 但有两处"只有背景图才需要"的老逻辑（素材索引表、写蓝图变量）要靠它把背景图挑出来 ——
+/// 但有一处"只有背景图才需要"的老逻辑（写蓝图变量）要靠它把背景图挑出来 ——
 /// 有前缀就不用写"第一个就是背景图"这种不敢改的假设。
 /// </param>
 /// <param name="FilePaths">本地素材库里这个分类的全部图片（已排序）。</param>

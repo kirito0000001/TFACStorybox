@@ -54,7 +54,6 @@ internal sealed record UnrealSyncChangePlan(
     List<UnrealSyncImportGroup> ImportGroups,
     List<UnrealSyncDeleteGroup> DeleteGroups,
     List<UnrealStoryTableSyncEntry> StoryTables,
-    List<UnrealAssetIndexTableSyncEntry> AssetIndexTables,
     /// <summary>
     /// "其实是同一个素材改了名"的那些项。脚本会对它们做 rename（保留引用），
     /// 而这些**旧路径已经从删除组里摘掉了** —— 不然会被"删掉旧的"那一步清掉。
@@ -73,7 +72,6 @@ internal sealed record UnrealSyncChangePlan(
     List<UnrealLustrationSyncEntry> PortraitRows,
     string LustrationHash,
     string PortraitsHash,
-    string AssetIndexTablesHash,
     Dictionary<string, string> SourceHashes,
     /// <summary>
     /// 目标对象路径 → 源文件轻量指纹（<c>长度|mtime</c>），与 <see cref="SourceHashes"/> 一一对应。
@@ -168,12 +166,6 @@ internal sealed record UnrealStoryTableSyncEntry(
     string ChapterCode,
     int Section);
 
-internal sealed record UnrealAssetIndexTableSyncEntry(
-    string CsvPath,
-    string TableAsset,
-    string RowStruct,
-    string SourceHash);
-
 internal sealed record UnrealStoryBranchRouteSyncEntry(
     string ChoiceFunction,
     string OptionKey,
@@ -223,8 +215,6 @@ internal sealed class UnrealSyncExecutionReport
     public int DeletedCount { get; set; }
 
     public int StoryTableCount { get; set; }
-
-    public int AssetIndexTableCount { get; set; }
 
     public bool StoryBranchesUpdated { get; set; }
 
@@ -305,8 +295,6 @@ internal sealed class UnrealSyncState
     public string? LustrationHash { get; set; }
 
     public string? PortraitsHash { get; set; }
-
-    public string? AssetIndexTablesHash { get; set; }
 
     public string? VoiceMapsHash { get; set; }
 

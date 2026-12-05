@@ -49,7 +49,6 @@ namespace GalExcleTools
         private const string ChapterBackupsFolderName = "ChapterBackups";
         private const string ProjectBackupsFolderName = "ProjectBackups";
         private const string AssetLibraryBackupsFolderName = "AssetLibraryBackups";
-        private const string UnrealAssetIndexTablesFolderName = "UnrealAssetIndexTables";
         private const double PageEntranceOffsetX = -96;
         private static readonly TimeSpan PageEntranceDuration = TimeSpan.FromMilliseconds(280);
         private readonly JsonSerializerOptions _jsonOptions = new()

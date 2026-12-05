@@ -719,7 +719,6 @@ namespace GalExcleTools
                     report is { ProtocolVersion: 1, Completed: true, Success: true } &&
                     report.ImportedCount == changePlan.ImportGroups.Sum(group => group.Files.Count) &&
                     report.StoryTableCount == changePlan.StoryTables.Count &&
-                    report.AssetIndexTableCount == changePlan.AssetIndexTables.Count &&
                     (!changePlan.StoryBranchesChanged || report.StoryBranchesUpdated) &&
                     (!changePlan.VoiceMapsChanged || report.VoiceMapsUpdated) &&
                     (!changePlan.LustrationChanged || report.LustrationUpdated) &&
@@ -731,7 +730,7 @@ namespace GalExcleTools
                     reportSuccess ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
                     reportSuccess ? "同步完成" : "同步未完整完成",
                     reportSuccess
-                        ? $"Unreal 已确认导入 {report!.ImportedCount} 项、更新 {report.StoryTableCount + report.AssetIndexTableCount} 张表{(report.StoryBranchesUpdated ? "，并刷新剧情选项分支" : string.Empty)}{(report.VoiceMapsUpdated ? "，并刷新剧情语音映射" : string.Empty)}{(plannedVariableCount > 0 ? $"，并确认 {confirmedVariableCount} 组变量" : string.Empty)}，复扫 {report.Verification.Count} 项全部核对通过。"
+                        ? $"Unreal 已确认导入 {report!.ImportedCount} 项、更新 {report.StoryTableCount} 张表{(report.StoryBranchesUpdated ? "，并刷新剧情选项分支" : string.Empty)}{(report.VoiceMapsUpdated ? "，并刷新剧情语音映射" : string.Empty)}{(plannedVariableCount > 0 ? $"，并确认 {confirmedVariableCount} 组变量" : string.Empty)}，复扫 {report.Verification.Count} 项全部核对通过。"
                         : report is null
                             ? $"退出码 {result.ExitCode}，但没有收到结构化结果文件：{result.ResultPath}"
                             : failedVerifications.Count > 0
@@ -1320,14 +1319,6 @@ namespace GalExcleTools
                     "剧情表",
                     $"更新 {changePlan.StoryTables.Count} 张",
                     GetUnrealAssetFolderPath(changePlan.StoryTables[0].TableAsset));
-            }
-
-            if (changePlan.AssetIndexTables.Count > 0)
-            {
-                SyncPanel.AddDiffRow(
-                    "特殊音效索引表",
-                    $"更新 {changePlan.AssetIndexTables.Count} 张",
-                    GetUnrealAssetFolderPath(changePlan.AssetIndexTables[0].TableAsset));
             }
 
             if (changePlan.StoryBranchesChanged)
