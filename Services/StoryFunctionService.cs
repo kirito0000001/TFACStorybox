@@ -166,6 +166,16 @@ internal static partial class StoryFunctionService
                     break;
             }
 
+            // 这两条是**普通函数**（Kind = Value、没有分支），但取值长短和别的不同：
+            //   ItemShow_3 —— 带素材下标；ItemOFF —— 就是一个开关字面量。
+            // 不在这里认出来的话，检查器会把 ItemShow_3 标成「未登记」，
+            // 而且 BuildCollectedFunctionEntries 会把它当成一条没见过的函数收成新卡。
+            if (IsItemShowFunctionTemplate(function) &&
+                TryParseItemShowIndex(value, out _, function.Indicator))
+            {
+                return true;
+            }
+
             if (function.Branches.Count == 0 && string.Equals(value, function.Indicator, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
@@ -565,6 +575,22 @@ internal static partial class StoryFunctionService
         }
 
         return "Scene";
+    }
+
+    /// <summary>
+    /// 解析「显示道具」的取值，如 <c>ItemShow_3</c>。
+    /// <paramref name="indicator"/> 传这条函数**当前**的主代号（代号可改，不能写死）；
+    /// 不传就按默认 <c>ItemShow</c>（只给还没掌握函数表的调用点兜底）。
+    /// </summary>
+    public static bool TryParseItemShowIndex(string functionValue, out int index, string? indicator = null)
+    {
+        index = 0;
+        var prefix = string.IsNullOrWhiteSpace(indicator) ? "ItemShow" : indicator.Trim();
+        var match = Regex.Match(
+            functionValue.Trim(),
+            $"^{Regex.Escape(prefix)}_(?<index>\\d+)$",
+            RegexOptions.IgnoreCase);
+        return match.Success && int.TryParse(match.Groups["index"].Value, out index);
     }
 
     public static string GetBackgroundTransitionModeDisplay(int mode)

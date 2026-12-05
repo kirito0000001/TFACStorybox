@@ -241,6 +241,34 @@ internal static partial class StoryFunctionService
     }
 
     /// <summary>
+    /// 「显示道具」函数：取值 = <c>ItemShow_道具图下标</c>，下标来自**道具图片**目录
+    /// （<see cref="ImageSetService.GetFilePaths"/> 的顺序，和 <c>Item00_戒指.png</c> 的编号一致）。
+    ///
+    /// <para><b>为什么按主代号认，而不是按 Id</b>：这两条是用户在素材库里手建的普通函数
+    /// （Kind = Value、没有分支），Id 是随机 GUID，没法当稳定标识。而主代号就是取值的字面前缀，
+    /// 本来就是这条函数最有意义的名字 —— 和「特殊音效」按 Scene 认是同一套思路。</para>
+    ///
+    /// <para>⚠️ 代价：把主代号从 <c>ItemShow</c> 改掉之后，工具就认不出它了，
+    /// 取值会退化成一条"未登记"的普通函数。这是可接受的 —— 改了代号等于改了协议。</para>
+    /// </summary>
+    public static bool IsItemShowFunctionTemplate(FunctionEntry function)
+    {
+        return string.Equals(function.Indicator.Trim(), "ItemShow", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 「关闭道具图显示」函数：取值就是主代号本身，**不带后缀**（一个开关，没有参数）。
+    ///
+    /// <para>它和 <see cref="IsItemShowFunctionTemplate"/> 是<b>互斥的一对</b>：
+    /// 同一句里两个都写没有意义，写后面那个才是最终状态。互斥由编辑侧保证
+    /// （<c>ApplyStoryItemToggleExclusion</c>），这里只负责认出它们是这一类。</para>
+    /// </summary>
+    public static bool IsItemOffFunctionTemplate(FunctionEntry function)
+    {
+        return string.Equals(function.Indicator.Trim(), "ItemOFF", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// 分支代号 → 转场模式名。只认 0/1/2 —— 别的代号不是转场模式，别硬套一个名字上去。
     /// </summary>
     public static bool TryGetTransitionBranchRemark(string code, out string remark)

@@ -96,6 +96,33 @@ namespace GalExcleTools
                 .ToList();
         }
 
+        /// <summary>
+        /// 道具图候选（2026-12-05）：编号和 <see cref="ChooseStoryItemIndexAsync"/> 完全同一套。
+        /// 检查器里「显示道具」那一行靠它把下标翻译成道具名。
+        ///
+        /// <para>下标 = <see cref="ImageSetService.GetFilePaths"/> 的顺序，和素材库里
+        /// <c>Item00_戒指.png</c> 那个编号一致（重排时两者一起变，见 ApplyPropImageOrderAsync）。</para>
+        /// </summary>
+        private List<StoryAssetChoice> GetStoryItemChoices()
+        {
+            if (_currentStoryAssetLibrary is null)
+            {
+                return [];
+            }
+
+            return ImageSetService.GetFilePaths(GetPropImageFolderPath(_currentStoryAssetLibrary))
+                .Select((path, index) =>
+                {
+                    // 备注可能是空的 —— 退回文件名，别只给一个号。
+                    var remark = ImageSetService.ParseFileName(path, ImageSetPrefix.Prop).Remark;
+                    var name = string.IsNullOrWhiteSpace(remark)
+                        ? Path.GetFileNameWithoutExtension(path)
+                        : remark;
+                    return new StoryAssetChoice(index, name, PreviewPath: path);
+                })
+                .ToList();
+        }
+
         /// <summary>「播放视频」候选（只读展示用）：编号和 <see cref="ChooseStoryVideoIndexAsync"/> 同一套。</summary>
         private List<StoryAssetChoice> GetStoryVideoChoices()
         {
@@ -139,7 +166,8 @@ namespace GalExcleTools
                 bgmSuppressed,
                 _storyPersistentState.Semantics.TransitionIndicator,
                 GetStorySoundEffectChoices(),
-                GetStoryVideoChoices());
+                GetStoryVideoChoices(),
+                GetStoryItemChoices());
 
             // 转场模式是**有状态**的：本句的函数可能把它改掉，后面的句沿用这个值。
             _storyBackgroundTransitionMode = snapshot.TransitionMode;
@@ -315,7 +343,10 @@ namespace GalExcleTools
 
             var row = _storyRows[_currentStoryRowIndex];
             var currentValue = row.Get("Custom").Trim();
-            row.Set("Custom", string.IsNullOrWhiteSpace(currentValue) ? functionValue : $"{currentValue}/{functionValue}");
+            // 道具图开关（ItemShow / ItemOFF）是互斥的一对，先摘掉旧的那条再追加。
+            // 其它函数原样拼在后面 —— ApplyStoryItemToggleExclusion 只处理这一对。
+            var merged = string.IsNullOrWhiteSpace(currentValue) ? functionValue : $"{currentValue}/{functionValue}";
+            row.Set("Custom", ApplyStoryItemToggleExclusion(merged, functionValue, GetStoryFunctions()));
             QueueCurrentStoryDocumentSave(choiceNotes: _pendingStoryChoiceNotes);
             _pendingStoryChoiceNotes = null;
             RefreshCurrentStoryFunctionStateAfterEdit();
@@ -474,7 +505,9 @@ namespace GalExcleTools
             CaptureStoryUndoState("更换函数取值");
             var oldValue = values[index];
             values[index] = newValue;
-            row.Set("Custom", string.Join("/", values));
+            // 道具图开关互斥：原来写的是 ItemShow_3，换成 ItemShow_5 或 ItemOFF 时，
+            // 同一句里不该同时留着两条（见 ApplyStoryItemToggleExclusion）。
+            row.Set("Custom", ApplyStoryItemToggleExclusion(string.Join("/", values), newValue, GetStoryFunctions()));
             var migratedChoiceNotes = RemoveUnusedStoryChoiceNotes([oldValue]);
             QueueCurrentStoryDocumentSave(choiceNotes: migratedChoiceNotes);
             RefreshCurrentStoryFunctionStateAfterEdit();
@@ -585,6 +618,36 @@ namespace GalExcleTools
             {
                 var soundEffectIndex = await ChooseStorySoundEffectIndexAsync(function.Name);
                 return soundEffectIndex is null ? null : $"{indicator}_{soundEffectIndex.Value}";
+            }
+
+            // 「显示道具」：值 = ItemShow_{道具图下标}（2026-12-05）。
+            // 和特殊音效一样，必须在"有分支"之前拦下 —— 这两条本身没有分支，
+            // 会一路落到最后那个 `return indicator`，变成只写个 ItemShow 什么都没说。
+            if (StoryFunctionService.IsItemShowFunctionTemplate(function))
+            {
+                // 本句已经指定过道具就预选上，换的时候不用再找一遍。
+                var currentItemIndex = -1;
+                if (_storyRows.Count > 0)
+                {
+                    foreach (var existing in StoryFunctionService.SplitFunctionValues(
+                                 _storyRows[_currentStoryRowIndex].Get("Custom")))
+                    {
+                        if (StoryFunctionService.TryParseItemShowIndex(existing, out var parsedItem, indicator))
+                        {
+                            currentItemIndex = parsedItem;
+                            break;
+                        }
+                    }
+                }
+
+                var itemIndex = await ChooseStoryItemIndexAsync(function.Name, currentItemIndex);
+                return itemIndex is null ? null : $"{indicator}_{itemIndex.Value}";
+            }
+
+            // 「关闭道具图显示」：取值就是主代号本身，一个开关没有参数。
+            if (StoryFunctionService.IsItemOffFunctionTemplate(function))
+            {
+                return indicator;
             }
 
             // 固定分支（以及老数据里"有分支"的自定义函数）：从分支表里选一个。
@@ -944,6 +1007,79 @@ namespace GalExcleTools
                 "特殊音效已设置",
                 $"{selected.Index}: {selected.Name}");
             await ApplyCurrentStoryRowMediaAndFunctionAsync();
+        }
+
+        /// <summary>
+        /// 选一张道具图（「显示道具」用）。返回道具图在**道具图片目录**里的下标，取消返回 <c>null</c>。
+        ///
+        /// <para>和 <see cref="ChooseStorySoundEffectIndexAsync"/> 是同一类：候选永远从素材目录现取，
+        /// 不落在函数卡的分支表上（素材会导入 / 删除 / 重排，分支表跟不上）。</para>
+        ///
+        /// <para>不同的是这里带**图片预览**：道具图是给人看的，只列名字没法挑。
+        /// 走 <see cref="StoryDialogService.SelectAssetChoiceAsync"/> 而不是 SelectSimpleChoiceAsync，
+        /// 就是为了那个悬停预览。</para>
+        /// </summary>
+        private async Task<int?> ChooseStoryItemIndexAsync(string title, int currentIndex)
+        {
+            var choices = GetStoryItemChoices();
+            if (choices.Count == 0)
+            {
+                ShowStoryStatus(
+                    InfoBarSeverity.Warning,
+                    "没有道具图",
+                    "请先在素材库的「道具图片」里导入图片。");
+                return null;
+            }
+
+            var selected = await _storyDialogService.SelectAssetChoiceAsync(title, choices, currentIndex);
+            return selected is null || selected.IsAction ? null : selected.Index;
+        }
+
+        /// <summary>
+        /// 道具图开关是**互斥的一对**（<c>ItemShow_n</c> / <c>ItemOFF</c>），同一句只留一条。
+        ///
+        /// <para>为什么必须互斥：这两条描述的是"道具图现在显不显示"这一个状态。
+        /// 同一句里两个都写，引擎按顺序执行、最终状态取决于谁在后面 —— 用户在界面上看到的
+        /// 却是"两条函数都挂着"，右栏还会出现两行互相矛盾的状态。所以写入前先把
+        /// **同类的那一条**（不管是显示还是关闭）摘掉，再追加新的。</para>
+        ///
+        /// <para>返回处理好的 <c>Custom</c> 全文；<paramref name="newValue"/> 不是道具图开关时原样返回。</para>
+        /// </summary>
+        private string ApplyStoryItemToggleExclusion(string custom, string newValue, IReadOnlyList<FunctionEntry> functions)
+        {
+            var showIndicator = functions
+                .FirstOrDefault(StoryFunctionService.IsItemShowFunctionTemplate)
+                ?.Indicator.Trim();
+            var offIndicator = functions
+                .FirstOrDefault(StoryFunctionService.IsItemOffFunctionTemplate)
+                ?.Indicator.Trim();
+
+            var isNewShow = showIndicator is not null &&
+                StoryFunctionService.TryParseItemShowIndex(newValue, out _, showIndicator);
+            var isNewOff = offIndicator is not null &&
+                string.Equals(newValue, offIndicator, StringComparison.OrdinalIgnoreCase);
+            if (!isNewShow && !isNewOff)
+            {
+                // 不是道具图开关，别碰别人的函数。
+                return custom;
+            }
+
+            var values = StoryFunctionService.SplitFunctionValues(custom)
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Where(value =>
+                {
+                    if (showIndicator is not null &&
+                        StoryFunctionService.TryParseItemShowIndex(value, out _, showIndicator))
+                    {
+                        return false;
+                    }
+
+                    return offIndicator is null ||
+                        !string.Equals(value.Trim(), offIndicator, StringComparison.OrdinalIgnoreCase);
+                })
+                .ToList();
+            values.Add(newValue);
+            return string.Join("/", values);
         }
 
         private async Task<int?> ChooseStorySoundEffectIndexAsync(string title)

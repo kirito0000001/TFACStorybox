@@ -410,7 +410,8 @@ namespace GalExcleTools
                 _storyBackgroundTransitionMode,
                 _storyPersistentState.Semantics.TransitionIndicator,
                 GetStorySoundEffectChoices(),
-                GetStoryVideoChoices());
+                GetStoryVideoChoices(),
+                GetStoryItemChoices());
             _storyBackgroundTransitionMode = inspector.TransitionMode;
             _storyEditorViewModel.CurrentTransitionText = inspector.TransitionText;
             _storyEditorViewModel.HasCurrentTransitionFunction = inspector.HasTransitionFunction;

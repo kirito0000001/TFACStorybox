@@ -100,13 +100,18 @@ internal static class StoryRowInspectorService
     /// <param name="videoChoices">
     /// 视频候选（下标 + 名称）。同理，「播放视频」那一行显示视频名而不是下标。
     /// </param>
+    /// <param name="itemChoices">
+    /// 道具图候选（下标 + 名称）。给了的话，「显示道具」那一行显示**道具名**而不是下标
+    /// （2026-12-05 接的道具图开关，和特殊音效同一套处理）。
+    /// </param>
     public static StoryFunctionInspector BuildFunctionInspector(
         string functionValue,
         IReadOnlyList<FunctionEntry> registeredFunctions,
         int inheritedTransitionMode,
         string? transitionIndicator = null,
         IReadOnlyList<StoryAssetChoice>? soundEffectChoices = null,
-        IReadOnlyList<StoryAssetChoice>? videoChoices = null)
+        IReadOnlyList<StoryAssetChoice>? videoChoices = null,
+        IReadOnlyList<StoryAssetChoice>? itemChoices = null)
     {
         var functionRows = new List<StoryFunctionRow>();
         var hasTransitionFunction = false;
@@ -153,6 +158,25 @@ internal static class StoryRowInspectorService
                 }
             }
 
+            // 「显示道具」：ItemShow_3 → 道具名（用户 2026-12-05）。
+            // 「关闭道具图显示」没有参数，把主代号换成一句人话，别让右栏出现一个裸的 ItemOFF。
+            if (owner is not null && StoryFunctionService.IsItemShowFunctionTemplate(owner))
+            {
+                if (itemChoices is { Count: > 0 } &&
+                    StoryFunctionService.TryParseItemShowIndex(function, out var itemIndex, owner.Indicator))
+                {
+                    var item = itemChoices.FirstOrDefault(candidate => candidate.Index == itemIndex);
+                    if (item is not null)
+                    {
+                        state = item.Name;
+                    }
+                }
+            }
+            else if (owner is not null && StoryFunctionService.IsItemOffFunctionTemplate(owner))
+            {
+                state = "关闭道具图显示";
+            }
+
             functionRows.Add(new StoryFunctionRow(
                 function,
                 owner?.Name ?? function,
@@ -190,7 +214,8 @@ internal static class StoryRowInspectorService
         bool bgmSuppressed,
         string? transitionIndicator = null,
         IReadOnlyList<StoryAssetChoice>? soundEffectChoices = null,
-        IReadOnlyList<StoryAssetChoice>? videoChoices = null)
+        IReadOnlyList<StoryAssetChoice>? videoChoices = null,
+        IReadOnlyList<StoryAssetChoice>? itemChoices = null)
     {
         var backgroundIndex = TextUtility.ParseInt(row.Get("BGindex"));
         var bgmIndex = TextUtility.ParseInt(row.Get("BGM"));
@@ -202,7 +227,8 @@ internal static class StoryRowInspectorService
             inheritedTransitionMode,
             transitionIndicator,
             soundEffectChoices,
-            videoChoices);
+            videoChoices,
+            itemChoices);
 
         return new StoryRowInspectorSnapshot(
             FormatAssetStatus("当前背景图", backgroundIndex, backgroundChoices),
