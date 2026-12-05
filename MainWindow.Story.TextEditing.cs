@@ -476,6 +476,19 @@ public sealed partial class MainWindow
         ScheduleStoryRowSave();
         UpdateStorySpeakerButton();
         UpdateStorySpeakerInspector();
+
+        // ⚠️ **预览必须在这条路径上自己刷**（2026-12-05 用户报的「换完说话人立绘不刷新」）。
+        //
+        // 以前这条以为"写到行里，350ms 后 SaveCurrentStoryRow 会发现 speakerChanged 然后刷预览"。
+        // 但上面第 473 行**已经把 TalkChar 写进行里**了 —— 等 debounce 真的跑起来，
+        // row.Get("TalkChar") 早就等于新值，`speakerChanged` 恒为 false；
+        // 而换说话人通常不改台词，`changed` 也整个是 false，
+        // 于是 `if (changed)` 里那条 RefreshStoryPreviewAsync 一次都走不到。
+        // 表现就是：右栏（读行里的真值）已经更新了，左边立绘还是上一个人。
+        //
+        // 另外两条换角色的路径（预览区 Ctrl+←/→、右键「角色 → 连续更换」）
+        // 都是改完直接刷预览，只有这个弹窗漏了 —— 补齐后三条一致。
+        _ = RefreshStoryPreviewAsync();
     }
 
 

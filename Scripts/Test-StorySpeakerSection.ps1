@@ -120,6 +120,29 @@ if ($previewSrc -notmatch '(?s)private async Task RefreshStoryPreviewAsync\(\).*
     $issues.Add('The speaker section must also refresh at the end of RefreshStoryPreviewAsync: most layer edits only touch the preview.')
 }
 
+# --- 4c. 弹窗换说话人必须自己刷预览（2026-12-05「换完说话人立绘不刷新」）---
+#
+# 这个弹窗**先把 TalkChar 写进行里**（为了右栏立刻更新），然后才 ScheduleStoryRowSave。
+# 于是 350ms 后 SaveCurrentStoryRow 跑起来时，row.Get("TalkChar") 已经等于新值：
+# speakerChanged 恒 false，换说话人又通常不改台词 → changed 也 false
+# → `if (changed)` 里那条 RefreshStoryPreviewAsync 永远走不到。
+# 所以这条路径必须自己刷，不能指望 debounce。
+$textEditingSrc = Read-Source 'MainWindow.Story.TextEditing.cs'
+$applyBody = [regex]::Match(
+    $textEditingSrc,
+    '(?s)private void ApplyStorySpeakerSelection[\s\S]*?(?=\r?\n    /// )').Value
+if ($applyBody.Length -eq 0) {
+    $issues.Add('ApplyStorySpeakerSelection not found.')
+}
+else {
+    if ($applyBody -notmatch 'RefreshStoryPreviewAsync\(\)') {
+        $issues.Add('Changing the speaker must refresh the preview directly: writing TalkChar into the row first makes speakerChanged always false by the time the debounce fires.')
+    }
+    if ($applyBody -notmatch 'Set\("TalkChar",') {
+        $issues.Add('ApplyStorySpeakerSelection must still write TalkChar into the row immediately (the inspector reads the row, not the edit state).')
+    }
+}
+
 # --- 5. 文案口径仍在 Service 里 ---
 foreach ($badge in @('旁白', '自定义', '角色', '别名')) {
     if ($service -notmatch "`"$badge`"") {
