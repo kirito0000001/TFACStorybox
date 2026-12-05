@@ -76,6 +76,11 @@ internal sealed record UnrealSyncChangePlan(
     string AssetIndexTablesHash,
     Dictionary<string, string> SourceHashes,
     /// <summary>
+    /// 目标对象路径 → 源文件轻量指纹（<c>长度|mtime</c>），与 <see cref="SourceHashes"/> 一一对应。
+    /// 写进状态后，下一轮只用 stat 就能判断哪些文件不用重算哈希。
+    /// </summary>
+    Dictionary<string, string> SourceFingerprints,
+    /// <summary>
     /// 这一轮**实际要写**的剧情表资产路径（增量同步时是全部表的一个子集）。
     ///
     /// <para>写状态时用它区分"真写过的表"和"这轮跳过的表"：跳过的表**不能**把
@@ -295,6 +300,23 @@ internal sealed class UnrealSyncState
     public string? StoryBranchesAssetHash { get; set; }
 
     public Dictionary<string, string> SourceHashes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 目标对象路径 → 源文件的**轻量指纹**（<c>长度|最后写入时间</c>）。
+    ///
+    /// 【为什么需要它】
+    /// <see cref="SourceHashes"/> 只有内容哈希，判断"这个文件变了没有"必须**把文件读一遍**。
+    /// 这个素材库一次同步要过 1012 个文件、2.9 GB：实测 4 路并行 SHA256 要 39 秒，
+    /// 8 路也要 24 秒 —— 而一次"检测差异 + 确认同步"要跑两遍。
+    /// UE 侧真正干活只要 3 秒，时间全耗在"反复证明文件没变"上。
+    ///
+    /// 有了这份指纹，下一轮先 stat 一下：长度和修改时间都没变，就直接沿用上一轮的哈希，
+    /// 文件根本不打开。常态同步从几十秒降到几十毫秒。
+    ///
+    /// 【精度边界】这是"快速通道"，不是新的真相来源：只有长度与时间戳**都**相同才敢复用。
+    /// 刻意保留 <c>forceFullSync</c> 这条全量重算的路 —— 怀疑缓存时点「全部重新同步」即可。
+    /// </summary>
+    public Dictionary<string, string> SourceFingerprints { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// 剧情表资产路径 → 上一轮**写完那张表之后** .uasset 的文件哈希。
