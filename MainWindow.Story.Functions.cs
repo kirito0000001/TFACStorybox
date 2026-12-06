@@ -1259,7 +1259,15 @@ namespace GalExcleTools
 
             // 暂停中换了 BGM：自动补一个 BGM_Start。否则换了曲子还是静的，
             // 用户还得自己去「添加函数」里补一次（2026-11-25 用户提的）。
-            var autoAddedBgmStart = fieldName == "BGM" && bgmWasSuppressed &&
+            //
+            // ⚠️ **但下一句已经写了 BGM_Start 时不能补**（2026-12-06）：
+            // 常见排法是「前一句只把 BGM 索引切过去，真正开始交给下一句的 BGM_Start」
+            // —— 用户原话：「BGM_Start 的前一个文本就把索引切过去，现在那里被暂停中占用，
+            // 我自己想改的话就会触发 start」。这时在这里再补一个 Start，播放点会整体提前一句，
+            // 和作者排的时间线对不上。
+            var autoAddedBgmStart = fieldName == "BGM" &&
+                bgmWasSuppressed &&
+                !NextStoryRowHasBgmStart(confirmedPlan.EndIndex) &&
                 TryAppendBgmStartFunction(confirmedPlan.StartIndex);
             if (autoAddedBgmStart)
             {
@@ -1382,6 +1390,24 @@ namespace GalExcleTools
         private bool TryAppendBgmStartFunction(int rowIndex)
         {
             return TryAppendStoryFunctionValue(rowIndex, _storyPersistentState.Semantics.BgmStartValue);
+        }
+
+        /// <summary>
+        /// 下一句是不是已经写了 <c>BGM_Start</c>。
+        ///
+        /// <para>用来决定「暂停中换 BGM」要不要顺手补一个开始函数：作者把开始放在下一句时，
+        /// 在这里补就等于把播放点提前了一句（2026-12-06 用户报的那条）。</para>
+        /// </summary>
+        private bool NextStoryRowHasBgmStart(int rowIndex)
+        {
+            if (rowIndex < 0 || rowIndex + 1 >= _storyRows.Count)
+            {
+                return false;
+            }
+
+            return StoryFunctionService.ContainsExactFunction(
+                _storyRows[rowIndex + 1].Get("Custom"),
+                _storyPersistentState.Semantics.BgmStartValue);
         }
 
         /// <summary>

@@ -251,7 +251,11 @@ internal static class StoryRowInspectorService
             bgmSuppressed
                 ? "前面的句子里有 BGM_Stop，直到遇到 BGM_Start 才恢复"
                 : "当前句的 BGM 正常播放（没有被 BGM_Stop 关掉）",
-            bgmSuppressed ? "暂停中" : FormatAssetValue(bgmIndex, bgmChoices),
+            // 暂停中也要**看得见是哪首**（2026-12-06 用户：「那里被暂停中占用了」）。
+            // 以前这里直接写「暂停中」，曲子号被顶掉，想在前一句提前改索引根本看不到当前是哪首。
+            bgmSuppressed
+                ? $"暂停中 · {FormatAssetValue(bgmIndex, bgmChoices)}"
+                : FormatAssetValue(bgmIndex, bgmChoices),
             IsSilentAmbient(sceneIndex, sceneChoices) ? "无音效" : FormatAssetValue(sceneIndex, sceneChoices),
             BuildAssetWarning(backgroundIndex, backgroundChoices.Count, "背景图", "张",
                 bgmIndex, bgmChoices.Count, "BGM", "首",
