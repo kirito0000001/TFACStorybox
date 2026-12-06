@@ -355,7 +355,21 @@ internal static partial class StoryFunctionService
 
     public static List<StoryObjectChoice> CreateFunctionBranchChoices(FunctionEntry function)
     {
-        return function.Branches
+        return CreateFunctionBranchChoices(function, function.Branches);
+    }
+
+    /// <summary>
+    /// 同上，但分支表由调用方指定。
+    ///
+    /// <para>用于"两张卡共用一份清单"的情况：<c>VFXOFF</c> 的候选要取 <c>VFXON</c> 的分支表，
+    /// 而值仍然要写成 <c>VFXOFF_{code}</c> —— 所以前缀取 <paramref name="function"/> 的代号，
+    /// 清单取 <paramref name="branches"/>。</para>
+    /// </summary>
+    public static List<StoryObjectChoice> CreateFunctionBranchChoices(
+        FunctionEntry function,
+        IReadOnlyList<FunctionBranch> branches)
+    {
+        return branches
             .Select(branch => new StoryObjectChoice(
                 branch.Code,
                 string.IsNullOrWhiteSpace(branch.Remark)

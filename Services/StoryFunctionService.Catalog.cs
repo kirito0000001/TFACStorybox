@@ -678,6 +678,11 @@ internal static partial class StoryFunctionService
             result[existingIndex] = merged with { Kind = ResolveKind(merged) };
         }
 
+        // 「关闭指定特效」的分支表跟随「开启指定特效」（2026-12-06 用户口径：
+        // 关闭那张只读，清单和开启同步）。两张卡各存一份必然会不同步 ——
+        // 老数据里 VFXOFF 就少了 ChromaGlitch / WaterOnce，备注也全空。
+        SyncVfxOffBranches(result);
+
         return result;
     }
 

@@ -280,6 +280,57 @@ internal static partial class StoryFunctionService
     }
 
     /// <summary>
+    /// 「开启指定特效」/「关闭指定特效」是**同一批特效的两个方向**（2026-12-06）。
+    ///
+    /// <para>⚠️ 这两张卡各自存了一份分支表，而它们描述的其实是同一份清单 ——
+    /// 于是必然不同步：老数据里 <c>VFXOFF</c> 只有 9 条（缺 ChromaGlitch / WaterOnce），
+    /// 备注还全是空的，用户在「关闭指定特效」里看到的就是一列裸英文代号。
+    /// 现在 <c>VFXOFF</c> 的分支表**跟随** <c>VFXON</c>（见
+    /// <see cref="SyncVfxOffBranches"/>），不再单独维护。</para>
+    /// </summary>
+    public static bool IsVfxOnFunctionTemplate(FunctionEntry function)
+    {
+        return string.Equals(function.Id, "default-vfx-on", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(function.Indicator.Trim(), "VFXON", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <inheritdoc cref="IsVfxOnFunctionTemplate"/>
+    public static bool IsVfxOffFunctionTemplate(FunctionEntry function)
+    {
+        return string.Equals(function.Id, "default-vfx-off", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(function.Indicator.Trim(), "VFXOFF", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 把「关闭指定特效」的分支表同步成「开启指定特效」那份 —— **它只读，不单独维护**。
+    ///
+    /// <para>用户口径（2026-12-06）：「关闭特效的列表不允许更改，只能做只读，
+    /// 因为他的列表是和开启特效的是同步的」。所以这里挂进函数目录归一化：
+    /// 每次读函数表都对齐一次，用户在素材库里改了也会被覆盖回来。</para>
+    /// </summary>
+    /// <returns>是否改动了任何一张卡（调用方据此决定要不要写盘）。</returns>
+    public static bool SyncVfxOffBranches(List<FunctionEntry> functions)
+    {
+        var onIndex = functions.FindIndex(IsVfxOnFunctionTemplate);
+        var offIndex = functions.FindIndex(IsVfxOffFunctionTemplate);
+        if (onIndex < 0 || offIndex < 0)
+        {
+            return false;
+        }
+
+        var source = functions[onIndex].Branches;
+        var target = functions[offIndex];
+        if (source.Count == 0 || source.SequenceEqual(target.Branches))
+        {
+            return false;
+        }
+
+        // record 的 with 复制出独立实例：别让两张卡共享同一个 List 引用。
+        functions[offIndex] = target with { Branches = source.Select(branch => branch with { }).ToList() };
+        return true;
+    }
+
+    /// <summary>
     /// 分支代号 → 转场模式名。只认 0/1/2 —— 别的代号不是转场模式，别硬套一个名字上去。
     /// </summary>
     public static bool TryGetTransitionBranchRemark(string code, out string remark)

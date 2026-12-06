@@ -89,6 +89,14 @@ public sealed partial class MainWindow
     private void RenderFunctionDetail(FunctionEntry entry)
     {
         var definition = FunctionDefinitionRegistry.For(FunctionTypeIds.Resolve(entry));
+        // 「关闭指定特效」的分支表**只读**（2026-12-06 用户口径：它的清单和「开启指定特效」同步）。
+        // 两张卡描述同一批特效，各改各的必然对不上；归一化每次都会把 VFXOFF 对齐到 VFXON
+        //（StoryFunctionService.SyncVfxOffBranches），所以这里干脆不给编辑入口，
+        // 免得用户改完保存、下次读回来又变回去。
+        if (StoryFunctionService.IsVfxOffFunctionTemplate(entry))
+        {
+            definition = definition with { BranchesEditable = false };
+        }
         FunctionDetailTitleText.Text = string.IsNullOrWhiteSpace(entry.Name)
             ? string.IsNullOrWhiteSpace(entry.Indicator) ? "新建函数" : entry.Indicator
             : entry.Name;

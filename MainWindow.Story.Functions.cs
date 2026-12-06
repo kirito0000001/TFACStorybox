@@ -664,6 +664,28 @@ namespace GalExcleTools
                 return indicator;
             }
 
+            // 「关闭指定特效」的候选**必须用「开启指定特效」的分支表**（2026-12-06）。
+            //
+            // 两张卡描述的是同一批特效，各存一份就必然会不同步：老数据里 VFXOFF 少了两条
+            // （ChromaGlitch / WaterOnce），备注还全空 —— 用户在关闭列表里看到的是一列裸代号，
+            // 和开启那边完全对不上。目录归一化会持续把 VFXOFF 的分支表对齐过去
+            // （StoryFunctionService.SyncVfxOffBranches），这里直接用对齐后的来源取候选，
+            // 值仍然写成 VFXOFF_{code}。
+            if (StoryFunctionService.IsVfxOffFunctionTemplate(function))
+            {
+                var pairedVfx = GetStoryFunctions()
+                    .FirstOrDefault(StoryFunctionService.IsVfxOnFunctionTemplate);
+                if (pairedVfx is { Branches.Count: > 0 })
+                {
+                    var pairedChoices = StoryFunctionService.CreateFunctionBranchChoices(
+                        function,
+                        pairedVfx.Branches);
+                    return await _storyDialogService.SelectSimpleChoiceAsync(
+                        function.Name,
+                        pairedChoices) as string;
+                }
+            }
+
             // 固定分支（以及老数据里"有分支"的自定义函数）：从分支表里选一个。
             if (function.Branches.Count > 0)
             {
