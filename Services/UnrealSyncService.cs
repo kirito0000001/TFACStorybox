@@ -167,6 +167,7 @@ internal sealed class UnrealSyncService
         IReadOnlyCollection<string> ambientPaths,
         IReadOnlyCollection<string> soundEffectPaths,
         IReadOnlyCollection<string> voicePaths,
+        IReadOnlyCollection<string> movieAudioPaths,
         LustrationAtlasIndex atlasIndex)
     {
         var groups = new List<UnrealSyncImportGroup>();
@@ -180,6 +181,16 @@ internal sealed class UnrealSyncService
         AddImportGroup(groups, UnrealSyncPathPolicy.BgmFolder, musicPaths);
         AddImportGroup(groups, UnrealSyncPathPolicy.SceneEffectFolder, ambientPaths.Concat(soundEffectPaths).ToList());
         AddProjectVoiceImportGroups(groups, context, voicePaths);
+
+        // 视频音轨：单独一个子目录。
+        // ⚠️ 不能和视频同目录 —— 视频资产叫 MV00_Event，音轨 wav 也叫 MV00_Event，
+        // 导进同一个目录就是同名覆盖（一个 FileMediaSource 变成 SoundWave）。
+        AddImportGroup(
+            groups,
+            UnrealSyncPathPolicy.MovieAudioFolder,
+            movieAudioPaths,
+            // 音轨的音量分类必须跟 BGM 一致；脚本按这个字段设置，不按目录名猜。
+            UnrealSyncPathPolicy.MovieAudioSoundClassAsset);
 
         // 图层导入只按**本体**走：别名和本体的 ResolvedAssetPath 是同一个目录，
         // 遍历别名会把同一批文件再列一遍（AddImportGroup 虽然会按 destination 合并，
@@ -530,7 +541,15 @@ internal sealed class UnrealSyncService
             // ⚠️ 这里原来还有一份 Filters（角色滤镜配置）。脚本从来没读过它 ——
             // 滤镜是素材库侧预览用的数据，不进 Unreal；带进清单只会让清单看起来
             // "还有一份没被消费的配置"。删掉，别留死载荷。
-            Imports = changePlan.ImportGroups,
+            // 组的 SoundClassPath 是“导入后要把 SoundClass 设成谁”（目前只有视频音轨用）。
+            // 交给脚本在导入完成后设置 —— 音量分类不对，游戏里的音量就对不上。
+            Imports = changePlan.ImportGroups.Select(group => new
+            {
+                group.Destination,
+                group.Files,
+                // 键名用 SoundClass（脚本读的就是这个），源头是 SoundClassPath。
+                SoundClass = group.SoundClassPath
+            }),
             Deletes = changePlan.DeleteGroups
         };
 
@@ -948,6 +967,7 @@ internal sealed class UnrealSyncService
 
             write_progress("PrepareImports", "正在准备素材导入任务", 62)
             task_targets = []
+            task_sound_classes = []
 
             # 资产名的清洗规则，从清单里带过来（见 C# 那边 ImportNameInvalidChars 的注释）。
             # **这边不自己维护一份** —— 两份就会走岔，走岔就是假红。
@@ -971,6 +991,8 @@ internal sealed class UnrealSyncService
                 files = group.get("Files", [])
                 if not destination:
                     continue
+                # 这一组的资产导入后要把 SoundClass 设成谁（空 = 不设）。
+                group_sound_class = group.get("SoundClass") or ""
                 unreal.EditorAssetLibrary.make_directory(destination)
                 for filename in files:
                     if not filename or not os.path.exists(filename):
@@ -1008,6 +1030,7 @@ internal sealed class UnrealSyncService
                     # 记下"它应该落到哪个包"：导入完成后要拿它复扫验证，
                     # 而且导入不回填 imported_object_paths 时也要靠它兜底。
                     task_targets.append(("导入 {}".format(asset_name), "{}/{}".format(destination, asset_name)))
+                    task_sound_classes.append(group_sound_class)
 
             write_progress("PrepareImports", "素材导入任务准备完成", 64, len(tasks), len(tasks))
             if tasks:
@@ -1065,6 +1088,26 @@ internal sealed class UnrealSyncService
                                 if imported_asset and isinstance(imported_asset, unreal.FileMediaSource):
                                     movie_file_name = os.path.basename(task.get_editor_property("filename"))
                                     imported_asset.set_editor_property("file_path", "Movies/" + movie_file_name)
+                                # 视频音轨：音量分类必须是 BGM，否则游戏里音量级别和 BGM 对不上。
+                                # 分类由清单给（ImportGroup.SoundClassPath），脚本不认目录名。
+                                sound_class_path = task_sound_classes[task_index] if task_index < len(task_sound_classes) else ""
+                                if imported_asset and sound_class_path and isinstance(imported_asset, unreal.SoundWave):
+                                    sound_class = unreal.EditorAssetLibrary.load_asset(sound_class_path)
+                                    applied = False
+                                    if sound_class:
+                                        # 属性名在版本间叫法不一，挨个试；这里**不能**用下面那个
+                                        # set_first_editor_property —— 它定义在导入段之后，调用会 NameError。
+                                        for prop_name in ("sound_class", "SoundClass"):
+                                            try:
+                                                imported_asset.set_editor_property(prop_name, sound_class)
+                                                applied = True
+                                                break
+                                            except Exception:
+                                                continue
+                                    if applied:
+                                        unreal.log("GalExcleTools 音轨分类设为 {}：{}".format(sound_class_path, imported_path))
+                                    else:
+                                        add_warning("GalExcleTools 设置音轨分类失败 {}：{}".format(imported_path, sound_class_path))
                             except Exception as movie_exc:
                                 add_warning("GalExcleTools 设置视频路径失败 {}：{}".format(imported_path, movie_exc))
                     # 这里以前会 for 一遍 imported_paths 逐个 save_asset_path_with_retry。
@@ -2344,6 +2387,7 @@ internal sealed class UnrealSyncService
         IReadOnlyCollection<string> ambientPaths,
         IReadOnlyCollection<string> soundEffectPaths,
         IReadOnlyCollection<string> voicePaths,
+        IReadOnlyCollection<string> movieAudioPaths,
         ProjectVoiceMapState voiceMapState,
         IReadOnlyList<UnrealStoryTableSyncEntry> allStoryTables,
         Func<CharacterInfo, IReadOnlyDictionary<string, string>> getPortraitPreviewPathsByLayerFileName,
@@ -2378,6 +2422,11 @@ internal sealed class UnrealSyncService
             .FirstOrDefault(set => set.Prefix == ImageSetPrefix.Prop)
             ?.FilePaths ?? [];
 
+        // 视频源同样按前缀挑（MV），写进 UI_Story 的 MediaMaps。
+        var videoPaths = imageSets
+            .FirstOrDefault(set => set.Prefix == "MV")
+            ?.FilePaths ?? [];
+
         var allImportGroups = BuildImportGroups(
                 context,
                 characters,
@@ -2386,6 +2435,7 @@ internal sealed class UnrealSyncService
                 ambientPaths,
                 soundEffectPaths,
                 voicePaths,
+                movieAudioPaths,
                 atlasIndex)
             .Concat(context.AssetLibrary.IsPortraitPreviewEnabled
                 ? BuildPortraitPreviewImportGroups(context, characters, getPortraitPreviewPathsByLayerFileName)
@@ -2631,7 +2681,14 @@ internal sealed class UnrealSyncService
         // 变量写入计划（背景图 / BGM / 环境音三个列表）。
         // 「要不要写」不在这里做增量判断：值一样时 GALLibrary 的写入器会直接跳过，
         // CDO 那条也只是赋一次值；真正的开销在"编译蓝图"，而那只发生在真的变了的时候。
-        var variablePlan = UnrealSyncVariablePlanBuilder.Build(backgroundPaths, propImagePaths, musicPaths, ambientPaths, soundEffectPaths);
+        var variablePlan = UnrealSyncVariablePlanBuilder.Build(
+            backgroundPaths,
+            propImagePaths,
+            videoPaths,
+            movieAudioPaths,
+            musicPaths,
+            ambientPaths,
+            soundEffectPaths);
 
         // 显式给类型：检测那条路没有准备结果，这里要落成"空列表"而不是 null ——
         // 清单靠它决定要不要写图集段，null 会让每个调用方都加一层判空。
@@ -3418,7 +3475,11 @@ internal sealed class UnrealSyncService
         return written.Count;
     }
 
-    private static void AddImportGroup(List<UnrealSyncImportGroup> groups, string destination, IReadOnlyCollection<string> files)
+    private static void AddImportGroup(
+        List<UnrealSyncImportGroup> groups,
+        string destination,
+        IReadOnlyCollection<string> files,
+        string? soundClassPath = null)
     {
         if (files.Count == 0)
         {
@@ -3436,7 +3497,7 @@ internal sealed class UnrealSyncService
             string.Equals(group.Destination, destination, StringComparison.OrdinalIgnoreCase));
         if (existing is null)
         {
-            groups.Add(new UnrealSyncImportGroup(destination, files.OrderBy(Path.GetFileName).ToList()));
+            groups.Add(new UnrealSyncImportGroup(destination, files.OrderBy(Path.GetFileName).ToList(), soundClassPath));
             return;
         }
 

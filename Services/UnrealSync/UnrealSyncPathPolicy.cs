@@ -75,6 +75,26 @@ internal static class UnrealSyncPathPolicy
     /// <summary>剧情用视频：虚幻固定从 <c>Content/Movies</c> 读，资产落 <c>/Game/Movies</c>。</summary>
     public const string MoviesFolder = GameRoot + "/Movies";
 
+    /// <summary>
+    /// 视频音轨的落点：<c>/Game/Movies/Audio</c>。
+    ///
+    /// <para><b>为什么有独立子目录</b>：虚幻播视频时音画是分开的（<c>MediaPlayer</c> 出画面，
+    /// 音轨挂 <c>MediaAudioMaps</c> 里的 <c>USoundWave</c>）。而音轨 wav 和视频是**同名**的
+    /// （<c>MV00_Event.mp4</c> / <c>MV00_Event.wav</c>），导进同一个目录会互相覆盖 ——
+    /// 一个 <c>FileMediaSource</c> 的包名被写成 <c>SoundWave</c>。</para>
+    /// </summary>
+    public const string MovieAudioFolder = MoviesFolder + "/Audio";
+
+    /// <summary>
+    /// 视频音轨要套用的音量分类（<c>USoundClass</c>）：<c>/Game/AssetMaterial/Sound/BGM/BGM_Class</c>。
+    ///
+    /// <para>音轨不设分类的话走主分类，音量比 BGM 大一截，进游戏就会"画面还没起来声音先炸"。
+    /// 用户 2026-12-06 明确要求：「音轨同步过来时，要把 wave 的分类设置成 BGM 分类，
+    /// 这样子音量大小才能对得上」。</para>
+    /// </summary>
+    public const string MovieAudioSoundClassAsset =
+        AssetMaterialRoot + "/Sound/BGM/BGM_Class.BGM_Class";
+
     /// <summary>视频源文件（裸文件）的落点，相对 Content。</summary>
     public const string MoviesContentRelativePath = "Movies";
 
@@ -165,6 +185,21 @@ internal static class UnrealSyncPathPolicy
     /// 他当时是把背景那份复制过去的，所以里面一开始全是背景图，属于正常。</para>
     /// </summary>
     public const string StoryWidgetItemImageListVariable = "ItemMaps";
+
+    /// <summary>
+    /// 视频源列表（<c>TArray&lt;MediaSource*&gt;</c> —— **硬引用**，注意别照抄软引用那套）。
+    ///
+    /// <para>蓝图自建变量，和背景图/道具图并排，走 <c>BlueprintDefault</c>。
+    /// 元素是 <c>FileMediaSource</c>，由视频导入生成（<c>/Game/Movies</c>）。</para>
+    /// </summary>
+    public const string StoryWidgetMediaListVariable = "MediaMaps";
+
+    /// <summary>
+    /// 视频音轨列表（<c>TArray&lt;TSoftObjectPtr&lt;USoundWave&gt;&gt;</c>）。
+    ///
+    /// <para>虚幻播视频时音画分离：画面走 <c>MediaMaps</c>，声音挂这里。</para>
+    /// </summary>
+    public const string StoryWidgetMediaAudioListVariable = "MediaAudioMaps";
 
     // 刻意**不**写 AudioIndex / SceneIndex：
     // MusicPlayerC.cpp:52 `BGMaps[AudioIndex].LoadSynchronous()` 证明那两个是

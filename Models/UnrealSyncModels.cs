@@ -131,7 +131,18 @@ internal sealed record UnrealSyncChangePlan(
     public bool HasChanges => TotalChangedItems > 0;
 }
 
-internal sealed record UnrealSyncImportGroup(string Destination, List<string> Files);
+/// <summary>一个导入组：落点 + 这一批源文件。</summary>
+/// <param name="Destination">目标目录（<c>/Game/...</c>）。</param>
+/// <param name="Files">源文件，**顺序即导入顺序**（同名冲突时后到的覆盖先到的）。</param>
+/// <param name="SoundClassPath">
+/// 导入完成后要把 <c>USoundWave.SoundClass</c> 设成谁（<c>/Game/.../BGM_Class.BGM_Class</c>）。
+/// 目前只有**视频音轨**用：音轨要跟 BGM 走同一个音量分类，否则游戏里音量对不上。
+/// 空 = 不设。脚本按这个字段干活，不靠目录名猜。
+/// </param>
+internal sealed record UnrealSyncImportGroup(
+    string Destination,
+    List<string> Files,
+    string? SoundClassPath = null);
 
 /// <summary>
 /// 一条"其实是同一个素材改了名"的项。

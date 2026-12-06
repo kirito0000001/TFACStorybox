@@ -122,12 +122,16 @@ internal static class UnrealSyncVariablePlanBuilder
     public static UnrealSyncVariablePlan Build(
         IReadOnlyCollection<string> backgroundPaths,
         IReadOnlyCollection<string> propImagePaths,
+        IReadOnlyCollection<string> videoPaths,
+        IReadOnlyCollection<string> movieAudioPaths,
         IReadOnlyCollection<string> musicPaths,
         IReadOnlyCollection<string> ambientPaths,
         IReadOnlyCollection<string> soundEffectPaths)
     {
         ArgumentNullException.ThrowIfNull(backgroundPaths);
         ArgumentNullException.ThrowIfNull(propImagePaths);
+        ArgumentNullException.ThrowIfNull(videoPaths);
+        ArgumentNullException.ThrowIfNull(movieAudioPaths);
         ArgumentNullException.ThrowIfNull(musicPaths);
         ArgumentNullException.ThrowIfNull(ambientPaths);
         ArgumentNullException.ThrowIfNull(soundEffectPaths);
@@ -158,7 +162,37 @@ internal static class UnrealSyncVariablePlanBuilder
                 [],
                 "道具图列表（剧情 UI 按下标取道具图）"),
 
-            // 3. BGM → MusicActor 的 C++ 列表
+            // 3. 视频源 → 同蓝图上的 MediaMaps。
+            //
+            // ⚠️ 这个变量是**硬引用**（TArray<MediaSource*>，PinCategory=object），
+            // 不像背景/道具那样是 softobject。导出文本照样是 `MediaSource'/Game/…'`，
+            // 但别把它当成软引用去"顺手统一"——那会改坏类型。
+            new(
+                UnrealSyncPathPolicy.StoryWidgetAsset,
+                UnrealSyncPathPolicy.StoryWidgetMediaListVariable,
+                UnrealVariableWriteRoute.BlueprintDefault,
+                UnrealVariableValueKind.AssetList,
+                "MediaSource",
+                BuildObjectPaths(UnrealSyncPathPolicy.MoviesFolder, videoPaths),
+                [],
+                "视频源列表（剧情 UI 按下标取过场视频）"),
+
+            // 4. 视频音轨 → MediaAudioMaps。
+            //
+            // 虚幻播视频时音画分离：画面从 MediaMaps 取 FileMediaSource，
+            // 声音从这个列表取 USoundWave（同名、同序，由素材区的 视频/音轨 目录给）。
+            // 落到 MovieAudioFolder 而不是 MoviesFolder —— 同名 wav 和 mp4 同目录会互相覆盖。
+            new(
+                UnrealSyncPathPolicy.StoryWidgetAsset,
+                UnrealSyncPathPolicy.StoryWidgetMediaAudioListVariable,
+                UnrealVariableWriteRoute.BlueprintDefault,
+                UnrealVariableValueKind.AssetList,
+                "SoundWave",
+                BuildObjectPaths(UnrealSyncPathPolicy.MovieAudioFolder, movieAudioPaths),
+                [],
+                "视频音轨列表（与视频源同序）"),
+
+            // 5. BGM → MusicActor 的 C++ 列表
             new(
                 UnrealSyncPathPolicy.MusicPlayerAsset,
                 UnrealSyncPathPolicy.MusicPlayerBgmListVariable,
@@ -169,7 +203,7 @@ internal static class UnrealSyncVariablePlanBuilder
                 [],
                 "BGM 列表"),
 
-            // 4. BGM 循环起始 → 必须与上一条**等长**，全 0
+            // 6. BGM 循环起始 → 必须与上一条**等长**，全 0
             new(
                 UnrealSyncPathPolicy.MusicPlayerAsset,
                 UnrealSyncPathPolicy.MusicPlayerBgmLoopStartVariable,
@@ -180,7 +214,7 @@ internal static class UnrealSyncVariablePlanBuilder
                 Enumerable.Repeat(0f, musicPaths.Count).ToArray(),
                 "BGM 循环起始（与 BGM 列表等长，默认全 0，防止索引缺失）"),
 
-            // 5. 环境音 → 同上的列表。
+            // 7. 环境音 → 同上的列表。
             //    注意写的是 SceneMaps（列表），**不是** SceneIndex ——
             //    后者与 AudioIndex 对称，是运行时游标（MusicPlayerC.cpp 里 BGMaps[AudioIndex] 为证）。
             new(
@@ -193,7 +227,7 @@ internal static class UnrealSyncVariablePlanBuilder
                 [],
                 "环境音列表"),
 
-            // 6. 特殊音效 → 同目录下的另一个列表 SPSceneMaps。
+            // 8. 特殊音效 → 同目录下的另一个列表 SPSceneMaps。
             //
             // ⚠️ 这段以前**故意空着**：口述是「特殊音效和环境音位置一致，但是不需要置入变量」，
             // 所以它只走 ExsIndexMap 那张表。2026-12-05 游戏侧加了 `SPSceneMaps` 并用

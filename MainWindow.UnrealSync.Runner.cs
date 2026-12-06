@@ -357,6 +357,11 @@ namespace GalExcleTools
             var characters = GetCharactersForAssetLibrary(context.AssetLibrary);
             var allStoryTables = BuildStoryTableSyncEntries(context);
 
+            // 视频音轨：素材区固定是 视频/音轨 下的 wav（和视频同名）。
+            // 单独一份清单，因为它的落点、导入后的 SoundClass 都和视频不一样。
+            var movieAudioPaths = AudioAssetService.GetFilePaths(
+                Path.Combine(GetVideoFolderPath(context.AssetLibrary), "音轨"));
+
             // 同一次变更计划里，"小预览映射"会被服务用三处：导入组、小预览行、删除组。
             // 每调用一次都要走 CleanupPortraitPreviewMeta —— 它会扫角色的三个图层目录
             // 和 Log_Preview，必要的时候还会删文件、写 meta。同一个角色在一份只读快照里
@@ -406,6 +411,7 @@ namespace GalExcleTools
                 AudioAssetService.GetFilePaths(GetAmbientSoundFolderPath(context.AssetLibrary)),
                 AudioAssetService.GetFilePaths(GetSoundEffectFolderPath(context.AssetLibrary)),
                 ProjectVoiceAssetService.GetVoiceFilePaths(context.Project),
+                movieAudioPaths,
                 _projectTextDataService.ReadVoiceMap(context.Project),
                 allStoryTables,
                 GetCachedPortraitPreviewPaths,
