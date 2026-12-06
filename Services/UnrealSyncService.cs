@@ -1087,7 +1087,10 @@ internal sealed class UnrealSyncService
                                 imported_asset = unreal.EditorAssetLibrary.load_asset(imported_path)
                                 if imported_asset and isinstance(imported_asset, unreal.FileMediaSource):
                                     movie_file_name = os.path.basename(task.get_editor_property("filename"))
-                                    imported_asset.set_editor_property("file_path", "Movies/" + movie_file_name)
+                                    # ⚠️ 必须带 "./" 前缀。UFileMediaSource.FilePath 是相对 Content 的路径，
+                                    # UE 认的是 "./Movies/xxx.mp4"；写成 "Movies/xxx.mp4" 编辑器里看着差不多，
+                                    # 播放时却打不开（用户 2026-12-06 报的「媒体打开失败」）。
+                                    imported_asset.set_editor_property("file_path", "./Movies/" + movie_file_name)
                                 # 视频音轨：音量分类必须是 BGM，否则游戏里音量级别和 BGM 对不上。
                                 # 分类由清单给（ImportGroup.SoundClassPath），脚本不认目录名。
                                 sound_class_path = task_sound_classes[task_index] if task_index < len(task_sound_classes) else ""
@@ -1138,6 +1141,35 @@ internal sealed class UnrealSyncService
                         add_error("GalExcleTools 统一保存素材时出错：{} —— {}".format(save_root, exc))
             else:
                 write_progress("ImportAssets", "本次没有需要导入的素材", 80)
+
+            # ── 视频路径校正（每轮都跑，幂等）────────────────────────────
+            # 增量同步不会重导没变的视频，所以"导入时设对"只对**新导的**有效；
+            # 已经在库里的老资产要在这里统一纠一次，否则那三个永远打不开。
+            # 判据只看 FileMediaSource 的 file_path，和"有没有导入"无关。
+            try:
+                corrected_movies = 0
+                movie_assets = unreal.EditorAssetLibrary.list_assets(
+                    "/Game/Movies", recursive=False, include_folder=False)
+                for movie_asset_path in movie_assets:
+                    movie_asset = unreal.EditorAssetLibrary.load_asset(movie_asset_path)
+                    if not isinstance(movie_asset, unreal.FileMediaSource):
+                        continue
+                    current_path = ""
+                    try:
+                        current_path = str(movie_asset.get_editor_property("file_path") or "")
+                    except Exception:
+                        pass
+                    extension = os.path.splitext(current_path)[1] or ".mp4"
+                    expected_path = "./Movies/" + os.path.basename(movie_asset_path.split(".")[0]) + extension
+                    if current_path != expected_path:
+                        movie_asset.set_editor_property("file_path", expected_path)
+                        corrected_movies += 1
+                        unreal.log("GalExcleTools 视频路径修正：{}  {} -> {}".format(
+                            movie_asset_path, current_path, expected_path))
+                if corrected_movies > 0:
+                    unreal.EditorAssetLibrary.save_directory("/Game/Movies", only_if_is_dirty=True, recursive=True)
+            except Exception as movie_fix_exc:
+                add_warning("GalExcleTools 校正视频路径失败：{}".format(movie_fix_exc))
 
             def set_first_editor_property(obj, property_names, value):
                 for property_name in property_names:
