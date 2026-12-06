@@ -533,7 +533,24 @@ namespace GalExcleTools
         private async Task ShowStoryFunctionDetailsAsync(StoryFunctionRow rowValue)
         {
             var function = FindStoryFunctionForValue(rowValue.Value);
-            var lines = new List<string> { $"本句取值：{rowValue.Value}" };
+
+            // 「本句取值」不能直接甩原始值（2026-12-06 用户：「不应该写死，要按自己写的分支显示」）。
+            //
+            // ChapterShow_2 这种在表里存的是「代号_分支码」，但那只是**存储格式**。
+            // 分支上写了备注就该显示备注，没写才退回分支码 —— 翻译规则在
+            // StoryFunctionService.DescribeFunctionValue，和检查器里那一栏同一份，
+            // 别在这儿再写一套。
+            var displayValue = function is null
+                ? rowValue.Value
+                : StoryFunctionService.DescribeFunctionValue(function, rowValue.Value);
+            // 翻译结果和原始值不一样时两个都给（前面是人话，括号里是表里真正存的东西）——
+            // 对着 CSV 排查的时候还要用原值。
+            var lines = new List<string>
+            {
+                string.Equals(displayValue, rowValue.Value, StringComparison.Ordinal)
+                    ? $"本句取值：{rowValue.Value}"
+                    : $"本句取值：{displayValue}（{rowValue.Value}）"
+            };
             if (function is null)
             {
                 lines.Add("状态：素材库里没有登记这条函数（检查器里标着「未登记函数」）。");
