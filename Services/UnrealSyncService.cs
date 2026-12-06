@@ -3111,17 +3111,31 @@ internal sealed class UnrealSyncService
             : 0;
     }
 
+    /// <summary>
+    /// 对象路径 → 磁盘上的 <c>.uasset</c> 路径。
+    ///
+    /// <para><b>两套根</b>：<c>/Game/AssetMaterial/…</c> 落在 <see cref="UnrealSyncContext.TargetContentFolderPath"/>
+    /// （= <c>Content/AssetMaterial</c>）；其余 <c>/Game/…</c>（例如 <c>/Game/Movies</c>）
+    /// 落在 <c>Content</c> 根下。</para>
+    ///
+    /// <para>⚠️ 以前所有路径都拼到 AssetMaterial 底下，于是 <c>/Game/Movies/MV00_Event</c>
+    /// 变成 <c>Content/AssetMaterial/Game/Movies/MV00_Event.uasset</c> —— 永远不存在。
+    /// 结果三个过场视频每轮同步都被判成"目标缺失"重新导入一遍（354 MB 重导 + 包被刷新），
+    /// 用户 2026-12-06 报的「每次同步都刷新这三个视频」就是它。</para>
+    /// </summary>
     public static string AssetObjectPathToFilePath(UnrealSyncContext context, string objectPath)
     {
         var packagePath = objectPath.Split('.')[0].Trim('/');
         var targetRoot = UnrealSyncPathPolicy.AssetMaterialRoot.Trim('/');
-        var relativePath = packagePath.StartsWith(targetRoot, StringComparison.OrdinalIgnoreCase)
-            ? packagePath[targetRoot.Length..].Trim('/')
-            : packagePath;
+        if (packagePath.StartsWith(targetRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            var relativePath = packagePath[targetRoot.Length..].Trim('/');
+            return Path.Combine(
+                context.TargetContentFolderPath,
+                relativePath.Replace('/', Path.DirectorySeparatorChar) + ".uasset");
+        }
 
-        return Path.Combine(
-            context.TargetContentFolderPath,
-            relativePath.Replace('/', Path.DirectorySeparatorChar) + ".uasset");
+        return UnrealObjectPathToContentFilePath(context, objectPath);
     }
 
     private static string AssetFolderPathToFilePath(UnrealSyncContext context, string folderPath)
