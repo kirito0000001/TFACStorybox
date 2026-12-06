@@ -1383,6 +1383,36 @@
                                         Click="RestoreAllCharacterLayersButton_Click" />
                                 </StackPanel>
 
+                                <!--
+                                    图集（背景图 / 道具图片）的清晰度规整：
+                                    用户 2026-12-06：「详情页里有，然后可以给专属设置里加上一键规整」。
+                                    只限宽度 1920，等比缩、不裁切、不放大 —— 目的是省占用，不是统一构图。
+                                    备份走「源文件/自动归档/<分类>」，还原按钮在同一段里。
+                                -->
+                                <StackPanel
+                                    x:Name="ImageSetNormalizeSettingsSection"
+                                    Spacing="8"
+                                    Visibility="Collapsed">
+                                    <TextBlock
+                                        x:Name="ImageSetNormalizeSettingsTitle"
+                                        Text="清晰度"
+                                        FontWeight="SemiBold" />
+                                    <TextBlock
+                                        x:Name="ImageSetNormalizeStatusText"
+                                        Style="{StaticResource SubtleTextStyle}"
+                                        TextWrapping="Wrap" />
+                                    <Button
+                                        x:Name="NormalizeAllImageAssetsButton"
+                                        Content="规整全部"
+                                        HorizontalAlignment="Stretch"
+                                        Click="NormalizeAllImageAssetsButton_Click" />
+                                    <Button
+                                        x:Name="RestoreAllImageAssetsButton"
+                                        Content="还原全部初始文件"
+                                        HorizontalAlignment="Stretch"
+                                        Click="RestoreAllImageAssetsButton_Click" />
+                                </StackPanel>
+
                                 <TextBlock
                                     x:Name="AssetLibraryNoContextSettingsText"
                                     Text="当前页面没有专属设置。"

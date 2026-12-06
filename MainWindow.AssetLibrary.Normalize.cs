@@ -103,14 +103,18 @@ public sealed partial class MainWindow
     ///
     /// 用户 2026-12-03：「规整和打开都是在服装/表情/装饰详情页层级的，所以是统一的。」
     /// 意思是：这张卡片出现的层级 == 规整出现的层级，都是"可编辑的立绘图层详情"
-    /// （服装 / 表情 / 装饰）。源文件区、背景图查看、立绘合成预览都没有"这张图层"这个概念，
+    /// （服装 / 表情 / 装饰）。源文件区、项目图标、立绘合成预览都没有"这张图层"这个概念，
     /// 所以那三处整张收起。
+    ///
+    /// 【2026-12-06 扩到图集】用户要背景图和道具图也能规整（只限宽度 1920）。
+    /// 它们没有"可编辑图层"那一套动作，所以卡片对它们只留「规整图片」一行，
+    /// 三个「用 xx 打开」只给立绘图层。判据仍然只有这里一处。
     ///
     /// 【为什么整张卡片一起判、里面几行不再各自设 Visibility】
     /// 两张卡片分工是固定的：
     ///   《操作》= 文件层面的增删改查（改名 / 替换 / 还原 / 查找引用 / 删除）；
     ///   《编辑》= 拿这张图去干什么（规整 / 换软件继续画）。
-    /// 只要"这张图层能不能编辑"这一件事成立，里面 4 行就都该在 ——
+    /// 只要"这张图能不能编辑"这一件事成立，里面该有的行就都该在 ——
     /// 让每行各判一次，就会出现"卡片出来了、某行还藏着"的不一致。
     /// </summary>
     private void UpdateBackgroundImageViewerEditCard()
@@ -122,25 +126,47 @@ public sealed partial class MainWindow
 
         var editableLayer = _viewingCharacterLayer is { } layer &&
             IsCharacterLayerAssetEditable(layer.Kind);
-        BackgroundImageViewerEditCard.Visibility = editableLayer
+        // 背景图 / 道具图也有「规整图片」：复用同一个按钮，但点下去是**直接规整**
+        //（只限宽度 1920），不开立绘那套拖动定位页 —— 它们没有画布对齐的需求。
+        var normalizableImage = _viewingCharacterLayer is null &&
+            _viewingBackgroundImagePath is { } imagePath &&
+            GetImageAssetCategoryName(imagePath) is not null;
+        var hasEditEntry = editableLayer || normalizableImage;
+
+        BackgroundImageViewerEditCard.Visibility = hasEditEntry
             ? Visibility.Visible
             : Visibility.Collapsed;
+        BackgroundImageViewerNormalizeButton.Visibility = hasEditEntry
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        // 「用画世界 / PS / SAI 打开」只属于立绘图层：图集素材没有"继续画这张图层"的语境。
+        var openWithVisibility = editableLayer ? Visibility.Visible : Visibility.Collapsed;
+        BackgroundImageViewerOpenWithHuashijieButton.Visibility = openWithVisibility;
+        BackgroundImageViewerOpenWithPhotoshopButton.Visibility = openWithVisibility;
+        BackgroundImageViewerOpenWithSaiButton.Visibility = openWithVisibility;
 
-        if (!editableLayer)
+        if (!hasEditEntry)
         {
             // 收起来时把过期请求作废，免得看不见的按钮还在背后读尺寸。
             _portraitNormalizeRequest++;
+            _imageAssetNormalizeStatusRequest++;
         }
     }
 
     private async void BackgroundImageViewerNormalizeButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_currentCharacter is null || _viewingCharacterLayer is not { } viewingLayer)
+        // 立绘图层：开 5282×4500 的规整页（拖动/缩放定位）。
+        if (_currentCharacter is not null && _viewingCharacterLayer is { } viewingLayer)
         {
+            await ShowPortraitNormalizePageAsync(viewingLayer.Path, viewingLayer.Kind);
             return;
         }
 
-        await ShowPortraitNormalizePageAsync(viewingLayer.Path, viewingLayer.Kind);
+        // 背景图 / 道具图：直接规整（宽度上限 1920，等比缩、不裁切）。
+        if (_viewingBackgroundImagePath is { } imagePath)
+        {
+            await NormalizeViewedImageAssetAsync(imagePath);
+        }
     }
 
     // ---------------- 编辑：交给画图软件打开 ----------------

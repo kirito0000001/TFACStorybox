@@ -185,6 +185,8 @@ public sealed partial class MainWindow
             isPortraitLayerGrid && GetCurrentCharacterLayerBrowseKind() is not null
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+        // 图集（背景图 / 道具图片）的清晰度规整：只在它们的网格层出现。
+        UpdateImageSetNormalizeSettingsSection(hasAssetContext);
         AssetLibraryNoContextSettingsText.Visibility =
             hasAssetContext && (isCategoryLanding || isVariantGrid)
                 ? Visibility.Collapsed

@@ -81,6 +81,8 @@ namespace GalExcleTools
             //（2026-11-24 发现）。重命名按位置落成 BG{新位置}，所以最终列表的下标就是新位置。
             var finalOrderedPaths = ImageSetService.GetFilePaths(GetBackgroundFolderPath(_currentAssetLibrary));
             MigrateAssetTagPaths(beforeOrderedPaths, finalOrderedPaths, orderedPaths);
+            // 初始文件按位置跟着改名：重排只换编号，图还是同一张。
+            MigrateImageAssetOriginalsByPosition(beforeOrderedPaths, finalOrderedPaths);
             var newLabels = finalOrderedPaths
                 .Select((path, index) => (index, Name: Path.GetFileNameWithoutExtension(path)))
                 .ToDictionary(item => item.index, item => item.Name);

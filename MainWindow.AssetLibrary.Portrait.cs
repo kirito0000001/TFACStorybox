@@ -546,6 +546,13 @@ public sealed partial class MainWindow
         if (_viewingCharacterLayer is { } layer)
         {
             await RestoreCharacterLayerAsync(layer.Kind, layer.Path);
+            return;
+        }
+
+        // 背景图 / 道具图：同一条「初始文件」制度，覆盖后把备份删掉。
+        if (_viewingBackgroundImagePath is { } imagePath)
+        {
+            await RestoreViewedImageAssetAsync(imagePath);
         }
     }
 

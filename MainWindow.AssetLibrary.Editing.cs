@@ -125,6 +125,8 @@ namespace GalExcleTools
             // 「记录里那张素材已不在列表里」（用户 2026-10-17 遇到的就是这个）。
             if (_currentAssetLibrary is not null && updatedPath is not null)
             {
+                // 初始文件跟着改名：不动它，一次重命名就让「还原初始文件」找不到备份。
+                RenameImageAssetOriginal(imagePath, updatedPath);
                 MigrateAssetTagPath(imagePath, updatedPath);
                 var oldIdentityName = Path.GetFileNameWithoutExtension(imagePath);
                 var newIdentityName = Path.GetFileNameWithoutExtension(updatedPath);
@@ -265,6 +267,9 @@ namespace GalExcleTools
             var finalOrderedPaths = ImageSetService.GetFilePaths(folderPath);
             // 已删文件不参与映射：它的标签条目按“丢失”保留，其他文件按剩余列表逐位搬。
             MigrateAssetTagPaths(remainingPaths, finalOrderedPaths);
+            // 初始文件同理：被删那位的备份一起删掉，剩下的人按位置搬家。
+            DeleteImageAssetOriginal(imagePath);
+            MigrateImageAssetOriginalsByPosition(remainingPaths, finalOrderedPaths);
 
             if (isBackground && indexRemap.Count > 0)
             {
@@ -321,6 +326,17 @@ namespace GalExcleTools
                         "背景图未替换",
                         $"不支持文件 {Path.GetFileName(sourcePath)}。",
                         logMessage: $"替换背景图失败：不支持的文件类型 {Path.GetFileName(sourcePath)}");
+                    return false;
+                }
+
+                // 替换会覆盖文件：先存初始文件（已有就不覆盖）。
+                // 和规整共用同一份 —— 「还原初始文件」永远回到第一次被工具改动前的那一版。
+                if (!BackupImageAssetOriginal(imagePath))
+                {
+                    ShowFloatingTip(
+                        InfoBarSeverity.Error,
+                        "背景图未替换",
+                        "创建初始文件备份失败，当前文件没有改动。");
                     return false;
                 }
 

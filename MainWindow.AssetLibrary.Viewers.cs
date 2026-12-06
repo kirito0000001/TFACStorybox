@@ -65,10 +65,8 @@ namespace GalExcleTools
             _viewingBackgroundImagePath = imagePath;
             _viewingCharacterLayer = null;
             _isViewingCharacterComposite = false;
-            if (BackgroundImageViewerRestoreButton is not null)
-            {
-                BackgroundImageViewerRestoreButton.Visibility = Visibility.Collapsed;
-            }
+            // 背景图 / 道具图也可能有初始文件（规整或替换前存的那一版），按当前对象重算这一行。
+            UpdateImageViewerRestoreButton();
 
             // 源文件区查看的不是图层（上面已把 _viewingCharacterLayer 置空），《编辑》整张卡片自然收起。
             UpdateBackgroundImageViewerEditCard();
@@ -835,6 +833,8 @@ namespace GalExcleTools
             // 右栏那些"按当前查看对象决定在不在"的行，统一在这里重算。
             // 《编辑》卡片（规整 + 三个打开）跟着走，替换/改名/翻图之后都能自动对上。
             UpdateBackgroundImageViewerEditCard();
+            // 「规整图片」这一行的状态：立绘层看 5282×4500，背景图/道具图看宽度是否超过 1920。
+            _ = UpdateImageViewerNormalizeButtonAsync();
             UpdateCharacterRangeMappingButton();
             var imagePath = _viewingBackgroundImagePath ?? _viewingCharacterLayer?.Path;
             if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))

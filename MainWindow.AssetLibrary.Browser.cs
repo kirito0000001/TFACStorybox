@@ -635,6 +635,8 @@ public sealed partial class MainWindow
 
         var finalOrderedPaths = ImageSetService.GetFilePaths(folderPath);
         MigrateAssetTagPaths(beforeOrderedPaths, finalOrderedPaths, orderedPaths);
+        // 初始文件按位置跟着改名：重排只换编号，图还是同一张。
+        MigrateImageAssetOriginalsByPosition(beforeOrderedPaths, finalOrderedPaths);
         TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
         // 只重铺新骨架那一份（另外三个排序方法上一轮都清了，道具这个当时漏了）。
         if (AssetBrowserHost is not null)
