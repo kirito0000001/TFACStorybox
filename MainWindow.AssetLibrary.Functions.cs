@@ -378,15 +378,6 @@ public sealed partial class MainWindow
             };
             _currentFunctionEntry = draft;
             RenderFunctionDetail(draft);
-            if (!string.IsNullOrWhiteSpace(name))
-            {
-                // 名称已经填了，只差代号：明说一句，别让人对着（未设置）猜。
-                ShowFloatingTip(
-                    InfoBarSeverity.Informational,
-                    "还差主函数代号",
-                    "代号是写进剧情 Custom 的取值，填好就会创建这张函数卡。");
-            }
-
             return true;
         }
 
