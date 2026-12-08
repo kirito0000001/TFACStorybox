@@ -144,6 +144,47 @@ public sealed partial class MainWindow
             }
         }
 
+        // 找不到触发行的选项组：正文里已经没有哪一句写着它们的 Choice 函数了
+        //（删小节 / 删行把触发行一起带走最常见）。以前它们只出现在底部那行警告里，
+        // 树上完全看不到 —— 用户既改不了也删不掉，只能去翻 JSON（2026-12-08 用户报的）。
+        // 这里按组挂在树末尾，标题直说"未找到触发行"。
+        foreach (var orphanGroup in _chapterChoiceManagerSession.Flow.OrphanOptions
+                     .GroupBy(option => option.ChoiceFunction, StringComparer.OrdinalIgnoreCase))
+        {
+            var orphanList = orphanGroup.ToList();
+            // 用一个 Section = 0 的合成节承载：模板照常渲染（节一行 + 选项缩进），
+            // 右栏在 ShowChapterChoiceManagerSectionDetail 里按 Section == 0 走专门文案。
+            var orphanFlow = new StoryBranchSectionFlow(
+                0,
+                string.Empty,
+                string.Empty,
+                StoryBranchSectionKind.Choice,
+                null,
+                orphanList);
+            _chapterChoiceManagerRows.Add(new ChapterChoiceManagerRow
+            {
+                Section = orphanFlow,
+                Title = $"未找到触发行 · {orphanGroup.Key}",
+                Subtitle = $"{orphanList.Count} 个选项，正文里没有任何一句触发这组",
+                AccentBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0)),
+                AccentVisibility = Visibility.Collapsed
+            });
+
+            foreach (var orphan in orphanList)
+            {
+                _chapterChoiceManagerRows.Add(new ChapterChoiceManagerRow
+                {
+                    Section = orphanFlow,
+                    Option = orphan,
+                    Key = orphan.OptionKey,
+                    Title = string.IsNullOrWhiteSpace(orphan.Text) ? "（没写文字）" : orphan.Text,
+                    Subtitle = "→ 无去向（没有触发行就没有分支）",
+                    AccentBrush = ChapterChoiceManagerPalette.Brush(nextAccent++),
+                    AccentVisibility = Visibility.Visible
+                });
+            }
+        }
+
         ChapterChoiceManagerTree.SelectedItem =
             _chapterChoiceManagerRows.FirstOrDefault(row => row.IdentityKey == keep)
             ?? _chapterChoiceManagerRows.FirstOrDefault();
@@ -244,6 +285,33 @@ public sealed partial class MainWindow
     private void ShowChapterChoiceManagerSectionDetail(ChapterChoiceManagerRow row)
     {
         var flow = row.Section;
+
+        // Section = 0 是"未找到触发行"的合成分组 —— 它不对应任何真实小节，
+        // 所以不能走下面那套"本节 N 行台词 / 上文 / 下文"（查小节 0 只会得到空）。
+        if (flow.Section == 0)
+        {
+            ChapterChoiceManagerDetailTitle.Text = row.Title;
+            ChapterChoiceManagerSummaryLine.Text =
+                $"{flow.Options.Count} 个选项 · 正文里没有任何一句触发这组";
+            ChapterChoiceManagerCodeButton.Visibility = Visibility.Collapsed;
+            ChapterChoiceManagerGroupButton.Visibility = Visibility.Visible;
+            ChapterChoiceManagerGroupButton.Label = "选择组";
+            ChapterChoiceManagerGroupButton.Value = flow.Options.FirstOrDefault()?.ChoiceFunction ?? string.Empty;
+            ChapterChoiceManagerGroupButton.IsReadOnly = false;
+            ChapterChoiceManagerContextTitle.Text = "怎么修";
+            ChapterChoiceManagerOptionEditor.Visibility = Visibility.Collapsed;
+            // 没有触发行就没有可以定位的地方。
+            ChapterChoiceManagerLocateInEditorButton.Visibility = Visibility.Collapsed;
+            RenderChapterChoiceManagerContext(
+                new ChapterChoiceManagerContextBlock(
+                    "原因",
+                    "正文里已经没有哪一句写着这组选项的 Choice 函数了 —— 多半是删小节 / 删行时，把唯一触发它的那一句一起删掉了。"),
+                new ChapterChoiceManagerContextBlock(
+                    "修法",
+                    "在剧情编辑器里找一句合适的位置，用「添加函数」重新选这组选项；如果这组本来就不需要了，把它从函数列里彻底清掉，这里会自动消失。"));
+            return;
+        }
+
         var dialogueCount = GetChapterChoiceManagerDialogueLines(flow.Section).Count;
 
         ChapterChoiceManagerDetailTitle.Text = row.Title;

@@ -13,6 +13,7 @@ internal static class StoryBranchFlowService
             .ToList();
         var issues = new List<string>();
         var optionsBySection = new Dictionary<int, List<StoryBranchFlowOption>>();
+        var orphanOptions = new List<StoryBranchFlowOption>();
         var branchTargetToCommon = new Dictionary<int, int?>();
         var commonSections = new HashSet<int>();
 
@@ -22,6 +23,23 @@ internal static class StoryBranchFlowService
             if (sourceSection is null)
             {
                 issues.Add($"选项函数 {pair.Key} 没有对应的触发行。");
+
+                // 组还在、触发行没了（删小节 / 删行时很容易带走）。
+                // 不能只留一条 issue 就 continue —— 那样这组选项在界面上彻底消失，
+                // 用户既看不到也改不了，只能去翻 JSON。这里把它们单独收出来，
+                // 由「选项与分支」在树末尾挂成"未找到触发行"分组（2026-12-08）。
+                for (var orphanIndex = 0; orphanIndex < pair.Value.Count; orphanIndex++)
+                {
+                    orphanOptions.Add(new StoryBranchFlowOption(
+                        pair.Key,
+                        orphanIndex,
+                        StoryBranchService.GetOptionKey(orphanIndex),
+                        pair.Value[orphanIndex],
+                        null,
+                        null,
+                        false));
+                }
+
                 continue;
             }
 
@@ -107,6 +125,6 @@ internal static class StoryBranchFlowService
                 options));
         }
 
-        return new StoryChapterBranchFlow(sections, issues);
+        return new StoryChapterBranchFlow(sections, issues, orphanOptions);
     }
 }
