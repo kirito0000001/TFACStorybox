@@ -225,6 +225,15 @@ if ($page -notmatch 'CheckAll\(_allRows') {
     Add-Issue 'The checker must run over all rows, not just the current chapter.'
 }
 
+# 命中列表必须能"走过去"：跨章命中要能跳到那一章并选中它
+#（用户 2026-12-08：命中列表可跳转并自动切章）。
+if ($page -notmatch 'JumpToRowInItsChapter') {
+    Add-Issue 'Search hits from other chapters must be reachable inside the table (jump to that chapter).'
+}
+if ($page -notmatch 'ScrollIntoView') {
+    Add-Issue 'Jumping to a row must scroll it into view; otherwise the jump looks like nothing happened.'
+}
+
 if ($issues.Count -gt 0) {
     foreach ($issue in $issues) {
         Write-Host "  · $issue" -ForegroundColor Red

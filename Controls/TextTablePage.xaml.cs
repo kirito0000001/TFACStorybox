@@ -146,6 +146,9 @@ public sealed partial class TextTablePage : UserControl
     {
         CancelEdit(commit: true);
         _allRows = null;
+        // 检查结果跟着数据走：重新读了盘，旧的"问题"标记可能已经不成立了，
+        // 留着会让人对着一行已经改好的文本继续看到 ⚠。
+        ClearIssues();
         LoadChapterRows();
         if (!string.IsNullOrWhiteSpace(SearchBox.Text))
         {
@@ -227,6 +230,54 @@ public sealed partial class TextTablePage : UserControl
         ChapterChanged?.Invoke(this, chapterCode);
     }
 
+    /// <summary>
+    /// 跳到这一行所在的章节，并把它选中、滚到眼前。
+    ///
+    /// 【它解决什么】搜索是跨章的，命中可能来自 M5；原来的表格只能"显示"跨章命中，
+    /// 没法"走过去"——用户想接着看这一章的前后文时只能自己记住章节号再手动切。
+    /// 现在右键「跳到这一章」就是这一下（用户 2026-12-08：命中列表可跳转并自动切章）。
+    /// </summary>
+    private void JumpToRowInItsChapter(TextTableRow row)
+    {
+        if (!string.Equals(row.ChapterCode, _chapterCode, StringComparison.OrdinalIgnoreCase))
+        {
+            CancelEdit(commit: true);
+            ResetOnlyIssues();
+            _chapterCode = row.ChapterCode;
+            _selectedRow = null;
+            _chapterRows = [];
+            UpdateChapterButtonText();
+            LoadChapterRows();
+            ChapterChanged?.Invoke(this, row.ChapterCode);
+        }
+
+        // 清掉搜索：跳过去之后要看到的是"这一章"，不是"全项目的命中"。
+        if (!string.IsNullOrWhiteSpace(SearchBox.Text))
+        {
+            SetSearchText(string.Empty);
+        }
+
+        RenderRows();
+        SelectRow(row.Key);
+    }
+
+    /// <summary>选中某一行并滚到可视区（按行键，跨视角都能用）。</summary>
+    private void SelectRow(string key)
+    {
+        _selectedRow = _displayRows.FirstOrDefault(candidate =>
+            string.Equals(candidate.Key, key, StringComparison.OrdinalIgnoreCase))
+            ?? _chapterRows.FirstOrDefault(candidate =>
+                string.Equals(candidate.Key, key, StringComparison.OrdinalIgnoreCase));
+
+        UpdateSelectionVisual();
+        OpenInEditorButton.Visibility = _selectedRow is null ? Visibility.Collapsed : Visibility.Visible;
+
+        if (_selectedRow is not null && _visuals.TryGetValue(_selectedRow.Key, out var visual))
+        {
+            RowsList.ScrollIntoView(visual.Root);
+        }
+    }
+
     private void LoadChapterRows()
     {
         _chapterRows = [];
@@ -306,6 +357,15 @@ public sealed partial class TextTablePage : UserControl
         var open = new MenuFlyoutItem { Text = "在编辑器中打开" };
         open.Click += (_, _) => OpenRowRequested?.Invoke(this, row);
 
+        // 搜索结果可能来自别的章节：这一项就是"从命中跳到那一章"。
+        // 当前章的行没有可跳的（点了等于原地），直接置灰。
+        var jump = new MenuFlyoutItem
+        {
+            Text = "跳到这一章",
+            IsEnabled = !string.Equals(row.ChapterCode, _chapterCode, StringComparison.OrdinalIgnoreCase)
+        };
+        jump.Click += (_, _) => JumpToRowInItsChapter(row);
+
         var copyText = new MenuFlyoutItem { Text = "复制正文" };
         copyText.Click += (_, _) => CopyToClipboard(row.Text);
 
@@ -313,7 +373,7 @@ public sealed partial class TextTablePage : UserControl
         copyLocation.Click += (_, _) => CopyToClipboard(
             $"{row.ChapterCode} / {StorySectionDisplay.FormatName(row.Section)} / 第 {row.RowName} 句");
 
-        return new MenuFlyout { Items = { open, copyText, copyLocation } };
+        return new MenuFlyout { Items = { open, jump, copyText, copyLocation } };
     }
 
     private static void CopyToClipboard(string text)
@@ -352,8 +412,7 @@ public sealed partial class TextTablePage : UserControl
 
     private void Row_Tapped(object sender, TappedRoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { Tag: string key } ||
-            !_visuals.TryGetValue(key, out var visual))
+        if (sender is not FrameworkElement { Tag: string key })
         {
             return;
         }
@@ -722,6 +781,15 @@ public sealed partial class TextTablePage : UserControl
         _onlyIssues = OnlyIssuesToggle.IsChecked == true;
         _selectedRow = null;
         RenderRows();
+    }
+
+    /// <summary>丢掉旧的检查结果（重新读盘之后调）。</summary>
+    private void ClearIssues()
+    {
+        _issues.Clear();
+        _onlyIssues = false;
+        OnlyIssuesToggle.IsChecked = false;
+        OnlyIssuesToggle.IsEnabled = false;
     }
 
     /// <summary>退出"只看问题"视角（换章、开始搜索时调 —— 两种跨章视角不该叠着）。</summary>
