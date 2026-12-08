@@ -208,6 +208,9 @@ if ($page -notmatch 'ShowProjectPackagePage' -or $page -notmatch 'PackageTreeRow
 if ($page -notmatch 'PackageTreeRowFactory\.BuildDetail') {
     Add-Issue 'The export page must show the per-node detail panel.'
 }
+if ($page -notmatch '搜索节点' -or $page -notmatch '只看已勾' -or $page -notmatch '展开全部') {
+    Add-Issue 'The export page must offer search / only-checked / expand-all in the tree toolbar.'
+}
 if ($page -match 'ToolboxDialog') {
     Add-Issue 'Export must not open a dialog any more.'
 }

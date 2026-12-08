@@ -42,6 +42,8 @@ namespace GalExcleTools
         private StackPanel? _packageTreePanel;
         private ScrollViewer? _packageTreeScroll;
         private StackPanel? _packageDetailHost;
+        private TextBox? _packageSearchBox;
+        private CheckBox? _packageOnlyCheckedCheck;
         private CheckBox? _packageEncryptCheck;
         private RadioButton? _packagePassphraseRadio;
         private PasswordBox? _packagePassphraseBox;
@@ -204,7 +206,47 @@ namespace GalExcleTools
             };
             _packageTreePanel = treePanel;
             _packageTreeScroll = treeScroll;
-            main.Children.Add(treeScroll);
+
+            // 树区工具条：搜索 / 只看已勾 / 展开收起。页面"详细"的一半在这里。
+            var toolbar = new Grid { ColumnSpacing = 8 };
+            toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            toolbar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var searchBox = new TextBox
+            {
+                PlaceholderText = "搜索节点…",
+                MinWidth = 160
+            };
+            _packageSearchBox = searchBox;
+            searchBox.TextChanged += (_, _) => RebuildPackageTreeRows();
+            toolbar.Children.Add(searchBox);
+
+            var onlyChecked = new CheckBox
+            {
+                Content = "只看已勾",
+                MinWidth = 0,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            _packageOnlyCheckedCheck = onlyChecked;
+            onlyChecked.Click += (_, _) => RebuildPackageTreeRows();
+            Grid.SetColumn(onlyChecked, 1);
+            toolbar.Children.Add(onlyChecked);
+
+            var expandButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+            expandButtons.Children.Add(BuildPackageActionButton("展开全部", ExpandAllPackageNodes));
+            expandButtons.Children.Add(BuildPackageActionButton("收起全部", CollapseAllPackageNodes));
+            Grid.SetColumn(expandButtons, 2);
+            toolbar.Children.Add(expandButtons);
+
+            var leftGrid = new Grid { RowSpacing = 8 };
+            leftGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            leftGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            leftGrid.Children.Add(toolbar);
+            Grid.SetRow(treeScroll, 1);
+            leftGrid.Children.Add(treeScroll);
+
+            main.Children.Add(leftGrid);
 
             var rightScroll = new ScrollViewer
             {
@@ -326,16 +368,60 @@ namespace GalExcleTools
             var rootTotalBytes = tree.Root.TotalBytes;
             var selectedNode = _packageSelectedNode;
             var expanded = _packageExpanded;
+            var search = _packageSearchBox?.Text?.Trim() ?? string.Empty;
+            var onlyChecked = _packageOnlyCheckedCheck?.IsChecked == true;
             panel.Children.Clear();
+
+            bool Matches(PackageNode node)
+            {
+                if (search.Length == 0)
+                {
+                    return true;
+                }
+
+                return node.Title.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                       node.Key.Contains(search, StringComparison.OrdinalIgnoreCase);
+            }
+
+            bool HasMatchInSubtree(PackageNode node)
+            {
+                if (Matches(node))
+                {
+                    return true;
+                }
+
+                foreach (var child in node.Children)
+                {
+                    if (HasMatchInSubtree(child))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
 
             void AddVisible(PackageNode node, int depth)
             {
+                // 只看已勾：整枝都没勾的连行都不出现（子项自然跟着没有）。
+                if (onlyChecked && selection.StateOf(node) == PackageNodeState.Unchecked)
+                {
+                    return;
+                }
+
+                // 搜索：没有命中也不含命中的子项就整枝跳过；命中时自动展开。
+                if (search.Length > 0 && !HasMatchInSubtree(node))
+                {
+                    return;
+                }
+
+                var isExpanded = search.Length > 0 || expanded.Contains(node.Key);
                 panel.Children.Add(PackageTreeRowFactory.BuildRow(new PackageTreeRowModel
                 {
                     Node = node,
                     Depth = depth,
                     State = selection,
-                    IsExpanded = expanded.Contains(node.Key),
+                    IsExpanded = isExpanded,
                     IsSelected = ReferenceEquals(node, selectedNode),
                     RootTotalBytes = rootTotalBytes,
                     ToggleExpand = TogglePackageNodeExpanded,
@@ -343,7 +429,7 @@ namespace GalExcleTools
                     Select = SelectPackageNode
                 }));
 
-                if (!node.HasChildren || !expanded.Contains(node.Key))
+                if (!node.HasChildren || !isExpanded)
                 {
                     return;
                 }
@@ -372,6 +458,31 @@ namespace GalExcleTools
                 _packageExpanded.Add(node.Key);
             }
 
+            RebuildPackageTreeRows();
+        }
+
+        private void ExpandAllPackageNodes()
+        {
+            var tree = _packageTree;
+            if (tree is null)
+            {
+                return;
+            }
+
+            foreach (var node in tree.DisplayNodes)
+            {
+                if (node.HasChildren)
+                {
+                    _packageExpanded.Add(node.Key);
+                }
+            }
+
+            RebuildPackageTreeRows();
+        }
+
+        private void CollapseAllPackageNodes()
+        {
+            _packageExpanded.Clear();
             RebuildPackageTreeRows();
         }
 
