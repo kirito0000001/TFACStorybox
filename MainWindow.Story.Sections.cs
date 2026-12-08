@@ -214,19 +214,31 @@ namespace GalExcleTools
             var firstRowIndex = sectionRowIndexes[0];
             for (var index = sectionRowIndexes[^1]; index >= firstRowIndex; index--)
             {
-                _storyEditorService.DeleteCurrentRowWithRepair(
+                var deleteResult = _storyEditorService.DeleteCurrentRowWithRepair(
                     _storyEditorViewModel.Document,
                     index,
                     _currentStoryChapter?.Code,
                     _currentProject?.Code);
+
+                // ⚠️ **每一行的迁移结果都要立刻落回文档**（2026-12-08 用户：「改变小节的都要改选项代号，
+                // 不然对不上」）。NormalizeChoiceFunctionPrefixes 会把行里的 Choice 代号改名，
+                // 但迁移后的「选项备注」只以返回值的形式给出、**不会自动写回** document.ChoiceNotes。
+                // 删一整节是逐行删的，中间几次若丢掉这个返回值，备注就还挂在旧代号上：
+                // 行里已经是 M3-01-Choice1、备注的键还是 M3-04-Choice1 —— 于是那组选项变成
+                // "没有对应的触发行"，在「选项与分支」里彻底对不上（正是用户看到的第三章那种）。
+                if (deleteResult.MigratedChoiceNotes is not null)
+                {
+                    _storyEditorViewModel.Document.ChoiceNotes = deleteResult.MigratedChoiceNotes.Clone();
+                }
             }
 
             // 逐次删除内部的 Choice 名迁移只覆盖它自己那一步；收尾再对齐一次，
             // 保证最终小节号和函数名一致（和打开章节走的是同一个归一化）。
-            NormalizeStoryChoiceFunctionPrefixes(out var migratedChoiceNotes);
+            // 这时多半已经全对，返回 null（= 备注没变），传下去也不会覆盖刚写好的备注。
+            NormalizeStoryChoiceFunctionPrefixes(out var finalChoiceNotes);
 
             _currentStoryRowIndex = Math.Clamp(firstRowIndex, 0, Math.Max(0, _storyRows.Count - 1));
-            QueueCurrentStoryDocumentSave(choiceNotes: migratedChoiceNotes);
+            QueueCurrentStoryDocumentSave(choiceNotes: finalChoiceNotes);
             SaveCurrentChapterProgress();
             RebuildStoryPersistentFunctionState(_currentStoryRowIndex);
             EnsureStorySectionOptions(_storyRowSections.Values.DefaultIfEmpty(1).Max());
