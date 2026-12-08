@@ -441,7 +441,7 @@ namespace GalExcleTools
             var (files, bytes, topNodes) = _packageSelection.SelectedTotals();
             _packageSummaryText.Text = topNodes == 0
                 ? "没有勾选任何内容。"
-                : $"已选 {topNodes} 项 · {PackageSelectionSize.FormatBytes(bytes)} · {files} 个文件";
+                : $"已选 {topNodes} 项 · {PackageSizeFormatter.FormatBytes(bytes)} · {files} 个文件";
         }
 
         private void RefreshPackageDetail()

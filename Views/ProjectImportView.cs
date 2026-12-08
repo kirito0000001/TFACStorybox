@@ -8,143 +8,168 @@ using Microsoft.UI.Xaml.Controls;
 namespace GalExcleTools.Views;
 
 /// <summary>
-/// 导入项目的确认面板：识别结果 + 勾选项 + **替换/合并**开关。
+/// 导入项目的确认面板：识别结果 + 按包建的勾选树 + **替换/合并**开关。
 ///
-/// 【用户 2026-11-30 定的流程】先识别包 → 再勾选 → 多一个「替换 / 合并」。
-/// 语义差别很大，所以开关旁边必须写清楚：
-///   · 替换 = 完全按包来，勾选范围内包里没有的文件**会被删掉**；
-///   · 合并 = 只补目标里没有的，已存在的一律不动。
+/// 【用户 2026-12-08 定的流程】先识别包 → 再勾选 → 多一个「替换 / 合并」。
+/// 树和导出页共用 <see cref="PackageTreeRowFactory"/>；勾选状态是
+/// <see cref="PackageSelectionState"/>，展开结果直接就是导入的写入/删除范围 ——
+/// 界面勾了什么和实际动什么只有一份解释。
 /// </summary>
 internal static class ProjectImportView
 {
-    /// <summary>
-    /// 造面板。
-    /// </summary>
-    /// <param name="inspection">识别结果（决定显示哪些勾选项）。</param>
-    /// <param name="targetProjectName">导到哪个项目（同名就地导入）。</param>
-    /// <param name="result">读回勾选与模式。</param>
-    public static UIElement Build(
-        ProjectPackageInspection inspection,
-        string targetProjectName,
-        ProjectImportResult result)
+    public static ProjectImportContent Build(ProjectPackageInspection inspection, string targetProjectName)
     {
+        return new ProjectImportContent(inspection, targetProjectName);
+    }
+}
+
+/// <summary>导入面板本体（可读回勾选、展开状态与替换开关）。</summary>
+internal sealed class ProjectImportContent
+{
+    private readonly PackageSelectionState _selection;
+    private readonly HashSet<string> _expanded = new(StringComparer.OrdinalIgnoreCase);
+    private readonly StackPanel _treePanel = new() { Spacing = 2 };
+    private readonly TextBlock _summary = new() { FontSize = 12, Opacity = 0.72, TextWrapping = TextWrapping.Wrap };
+    private readonly ToggleSwitch _modeSwitch;
+    private readonly UIElement _root;
+
+    public ProjectImportContent(ProjectPackageInspection inspection, string targetProjectName)
+    {
+        var tree = inspection.Tree;
+        _selection = new PackageSelectionState(tree);
+        _selection.SetChecked(tree.Root, true);
+        foreach (var node in tree.Nodes.Where(node => node.HasChildren))
+        {
+            _expanded.Add(node.Key);
+        }
+
         var panel = new StackPanel { Spacing = 10, MinWidth = 460 };
 
         // ---- 识别信息 ----
         var manifest = inspection.Manifest;
-        var info = new TextBlock
+        panel.Children.Add(new TextBlock
         {
             Opacity = 0.85,
             TextWrapping = TextWrapping.Wrap,
             Text = manifest is null
                 ? "这个包没有清单，已按目录结构识别。"
                 : $"包：{manifest.Name}（{manifest.Code}） · 导出于 {manifest.ExportedAt.LocalDateTime:yyyy-MM-dd HH:mm}"
-                  + $"\n工具版本 {manifest.ToolVersion} · 共 {FormatBytes(inspection.TotalBytes)}"
-        };
-        panel.Children.Add(info);
+                  + $"\n工具版本 {manifest.ToolVersion} · 共 {PackageSizeFormatter.FormatBytes(inspection.TotalBytes)}"
+        });
 
-        var target = new TextBlock
+        panel.Children.Add(new TextBlock
         {
             Opacity = 0.72,
             FontSize = 12,
             TextWrapping = TextWrapping.Wrap,
             Text = $"导入到：{targetProjectName}（同名项目就地导入，不新建）"
-        };
-        panel.Children.Add(target);
-
-        // ---- 勾选项 ----
-        var listPanel = new StackPanel { Spacing = 6, Margin = new Thickness(0, 4, 0, 0) };
-        var sizeByKey = inspection.Groups.ToDictionary(group => group.Key, StringComparer.OrdinalIgnoreCase);
-        foreach (var entry in PackageSelectionCatalog.Entries)
-        {
-            // 包里没有的项不列出来 —— 摆一个勾上也导不出东西的行只会让人困惑。
-            if (!sizeByKey.TryGetValue(entry.Key, out var group))
-            {
-                continue;
-            }
-
-            var isChild = entry.Key.StartsWith("assets.", StringComparison.OrdinalIgnoreCase);
-            var row = new Grid { ColumnSpacing = 16, MinWidth = 400 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            var checkBox = new CheckBox
-            {
-                Content = entry.Title.Trim(),
-                IsChecked = true,
-                Tag = entry.Key,
-                Margin = new Thickness(isChild ? 24 : 0, 0, 0, 0)
-            };
-            checkBox.Checked += (_, _) => result.Set(entry.Key, true);
-            checkBox.Unchecked += (_, _) => result.Set(entry.Key, false);
-
-            var sizeText = new TextBlock
-            {
-                Text = $"{FormatBytes(group.TotalBytes)} · {group.FileCount} 项",
-                Opacity = 0.72,
-                FontSize = 12,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            Grid.SetColumn(sizeText, 1);
-            row.Children.Add(checkBox);
-            row.Children.Add(sizeText);
-            listPanel.Children.Add(row);
-        }
-
-        panel.Children.Add(new ScrollViewer
-        {
-            Content = listPanel,
-            MaxHeight = 320,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         });
 
+        if (inspection.SkippedFileCount > 0)
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Opacity = 0.72,
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Text = $"包里有 {inspection.SkippedFileCount} 个根级/位置不认识的文件不会导入。"
+            });
+        }
+
+        // ---- 勾选树 ----
+        panel.Children.Add(_treePanel);
+        panel.Children.Add(_summary);
+
         // ---- 替换 / 合并 ----
-        var modeSwitch = new ToggleSwitch
+        _modeSwitch = new ToggleSwitch
         {
             Header = "导入模式",
-            OnContent = "替换（覆盖同名，并删掉包里没有的）",
+            OnContent = "替换（覆盖同名，并删掉勾选范围内包里没有的）",
             OffContent = "合并（覆盖同名，不删除任何东西）",
             IsOn = false,
             Margin = new Thickness(0, 6, 0, 0)
         };
-        modeSwitch.Toggled += (_, _) => result.ReplaceMode = modeSwitch.IsOn;
-        result.ReplaceMode = modeSwitch.IsOn;
-        panel.Children.Add(modeSwitch);
+        panel.Children.Add(_modeSwitch);
 
-        var warning = new TextBlock
+        panel.Children.Add(new TextBlock
         {
             Opacity = 0.72,
             FontSize = 12,
             TextWrapping = TextWrapping.Wrap,
             Text = "两种模式都会用包里的同名文件覆盖目标里的。"
-                   + "差别只在结尾：替换会删掉勾选范围内、包里没有的文件；合并什么都不删。"
-        };
-        panel.Children.Add(warning);
+                + "差别只在结尾：替换会删掉勾选范围内、包里没有的文件；合并什么都不删。"
+        });
 
-        return panel;
+        _root = panel;
+        RebuildRows();
+        RefreshSummary();
     }
 
-    private static string FormatBytes(long bytes) => PackageSelectionSize.FormatBytes(bytes);
-}
+    public UIElement Content => _root;
 
-/// <summary>导入面板读回的结果。</summary>
-internal sealed class ProjectImportResult
-{
-    private readonly Dictionary<string, bool> _checked = new(StringComparer.OrdinalIgnoreCase);
+    public PackageSelectionState Selection => _selection;
 
-    /// <summary>true = 替换模式。</summary>
-    public bool ReplaceMode { get; set; }
+    public bool ReplaceMode => _modeSwitch.IsOn;
 
-    public void Set(string key, bool value)
+    private void RebuildRows()
     {
-        _checked[key] = value;
+        var rootTotalBytes = _selection.Tree.Root.TotalBytes;
+        _treePanel.Children.Clear();
+
+        void AddVisible(PackageNode node, int depth)
+        {
+            _treePanel.Children.Add(PackageTreeRowFactory.BuildRow(new PackageTreeRowModel
+            {
+                Node = node,
+                Depth = depth,
+                State = _selection,
+                IsExpanded = _expanded.Contains(node.Key),
+                IsSelected = false,
+                RootTotalBytes = rootTotalBytes,
+                ToggleExpand = ToggleExpand,
+                ToggleChecked = ToggleChecked,
+                Select = static _ => { }
+            }));
+
+            if (!node.HasChildren || !_expanded.Contains(node.Key))
+            {
+                return;
+            }
+
+            foreach (var child in node.Children)
+            {
+                AddVisible(child, depth + 1);
+            }
+        }
+
+        foreach (var top in _selection.Tree.Root.Children)
+        {
+            AddVisible(top, 0);
+        }
     }
 
-    public IReadOnlyList<string> GetCheckedKeys()
+    private void ToggleExpand(PackageNode node)
     {
-        return PackageSelectionCatalog.Entries
-            .Where(entry => _checked.TryGetValue(entry.Key, out var value) && value)
-            .Select(entry => entry.Key)
-            .ToList();
+        if (!_expanded.Remove(node.Key))
+        {
+            _expanded.Add(node.Key);
+        }
+
+        RebuildRows();
+    }
+
+    private void ToggleChecked(PackageNode node)
+    {
+        _selection.Toggle(node);
+        RebuildRows();
+        RefreshSummary();
+    }
+
+    private void RefreshSummary()
+    {
+        var (files, bytes, topNodes) = _selection.SelectedTotals();
+        _summary.Text = topNodes == 0
+            ? "没有勾选任何内容。"
+            : $"将导入 {topNodes} 项 · {PackageSizeFormatter.FormatBytes(bytes)} · {files} 个文件";
     }
 }

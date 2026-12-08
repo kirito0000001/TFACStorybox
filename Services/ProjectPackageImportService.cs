@@ -10,19 +10,18 @@ using System.Threading.Tasks;
 namespace GalExcleTools.Services;
 
 /// <summary>
-/// 项目包导入：**识别 → 勾选 → 替换/合并**（用户 2026-11-30 定的流程）。
+/// 项目包导入：**识别 → 按包建树 → 勾选 → 替换/合并**。
 ///
-/// 【两种模式的语义（用户 2026-11-30 定）】
-/// <list type="bullet">
-/// <item>两种模式**都覆盖同名文件** —— 包里的新版本替换目标里的旧的。</item>
-/// <item><b>替换</b>：勾选范围内，包里没有的文件**删掉**（让目标等于包）。</item>
-/// <item><b>合并</b>：不删任何东西，只做"同名覆盖 + 补新增"。</item>
-/// </list>
-/// 所以两者唯一的差别是**删不删**，不是"动不动"。
-/// 想保留目标里有、包里没有的东西 → 合并；想让目标完全等于包 → 替换。
+/// 【两种模式的语义】两种模式**都覆盖同名文件**；差别只在结尾：
+///   · <b>替换</b>：勾选范围内、包里没有的文件**删掉**（让目标等于包）；
+///   · <b>合并</b>：不删任何东西，只做"同名覆盖 + 补新增"。
 ///
-/// 【安全顺序】替换会删数据，所以按「先解压到临时目录做完整校验 → 再删目标范围 → 最后落位」
-/// 走。任何一步失败都停在原地，目标是「宁可没导，也不要有半截」。
+/// 【删除范围从哪来】<see cref="PackageSelectionState.ExpandPaths"/> —— 和导出打包
+/// 同一个实现。树里每个节点的 OwnPaths 都写死到具体目录，所以替换模式**只会在
+/// 用户勾中的那些目录里删**，绝不会出现"整片 Assets"这种宽范围。
+///
+/// 【安全顺序】替换会删数据，所以按「先解压到临时目录做完整校验 → 再删目标范围 → 最后落位」走。
+/// 任何一步失败都停在原地：宁可没导，也不要有半截。
 /// </summary>
 internal sealed class ProjectPackageImportService
 {
@@ -30,7 +29,7 @@ internal sealed class ProjectPackageImportService
     private const string ManifestEntryName = WorkspacePackageManifest.FileName;
 
     /// <summary>
-    /// 识别一个包：读清单 + 按勾选项归类条目。
+    /// 识别一个包：读清单 + 按包内条目建树。
     ///
     /// 只读条目表，不解压——6 G 的包也能瞬间给出统计。
     /// </summary>
@@ -72,12 +71,10 @@ internal sealed class ProjectPackageImportService
             }
         }
 
-        // 按勾选项归类：同一组的条目数与解压后大小都加起来。
-        var counters = new Dictionary<string, (int Files, long Bytes, bool HasMeta)>(StringComparer.OrdinalIgnoreCase);
-        long totalBytes = 0;
+        // 只收内容条目（目录条目与清单自己不算）。条目名统一成"正斜杠、无前导斜杠"。
+        var rawEntries = new List<PackageArchiveEntry>();
         foreach (var entry in archive.Entries)
         {
-            // 目录条目（以 / 或 \ 结尾）跳过；清单本身不算内容。
             if (IsDirectoryEntry(entry.FullName))
             {
                 continue;
@@ -88,111 +85,71 @@ internal sealed class ProjectPackageImportService
                 continue;
             }
 
-            var key = ClassifyEntry(entry.FullName);
-            var isProjectMeta = entry.FullName.Replace('\\', '/')
-                .EndsWith("Tools/project.meta.json", StringComparison.OrdinalIgnoreCase);
-
-            counters.TryGetValue(key, out var current);
-            counters[key] = (
-                current.Files + 1,
-                current.Bytes + entry.Length,
-                current.HasMeta || isProjectMeta);
-            totalBytes += entry.Length;
+            rawEntries.Add(new PackageArchiveEntry(
+                PackageArchiveLayout.NormalizePath(entry.FullName),
+                entry.Length));
         }
 
-        // 按清单顺序输出，界面上的顺序就稳定了。
-        var groups = PackageSelectionCatalog.Entries
-            .Where(entry => counters.ContainsKey(entry.Key))
-            .Select(entry => new PackageEntryGroup(
-                entry.Key,
-                counters[entry.Key].Files,
-                counters[entry.Key].Bytes,
-                counters[entry.Key].HasMeta))
-            .ToList();
-
-        return new ProjectPackageInspection(manifest, groups, totalBytes);
-    }
-
-    /// <summary>
-    /// 把一个条目归到哪个勾选项。
-    ///
-    /// 规则和 <see cref="PackageSelectionCatalog"/> 的 RelativePaths 对齐：
-    ///   <c>Assets/源文件/…</c> → 源文件；<c>Assets/&lt;分类&gt;/…</c> → 该分类；
-    ///   <c>Voice/…</c> → 语音；<c>Derived/…</c> → 派生；
-    ///   其余（Chapters / Tools / 根下文件）→ 项目数据。
-    /// </summary>
-    private static string ClassifyEntry(string entryPath)
-    {
-        var normalized = entryPath.Replace('\\', '/').TrimStart('/');
-
-        if (normalized.StartsWith("Assets/源文件/", StringComparison.OrdinalIgnoreCase))
+        // 别人右键压出来的包会多一层根目录：先识别再剥掉，后面全按扁平布局处理。
+        var rootPrefix = PackageArchiveLayout.DetectRootPrefix(
+            rawEntries.Select(entry => entry.RelativePath).ToList());
+        var entries = new List<PackageArchiveEntry>(rawEntries.Count);
+        foreach (var entry in rawEntries)
         {
-            return PackageSelectionCatalog.SourceFilesKey;
+            var relativePath = PackageArchiveLayout.StripPrefix(entry.RelativePath, rootPrefix);
+            if (relativePath.Length == 0)
+            {
+                continue;
+            }
+
+            entries.Add(entry with { RelativePath = relativePath });
         }
 
-        if (normalized.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase))
-        {
-            var rest = normalized["Assets/".Length..];
-            var slash = rest.IndexOf('/');
-            var category = slash < 0 ? rest : rest[..slash];
-            var categoryKey = "assets." + category;
-            return PackageSelectionCatalog.Find(categoryKey) is not null
-                ? categoryKey
-                : PackageSelectionCatalog.AssetsKey;
-        }
+        var hasProjectMeta = entries.Any(entry =>
+            entry.RelativePath.EndsWith("Tools/project.meta.json", StringComparison.OrdinalIgnoreCase));
+        var tree = PackageTreeBuilder.BuildImportTree(entries, out var skippedFileCount);
+        var totalBytes = entries.Sum(entry => entry.Length);
 
-        if (normalized.StartsWith("Voice/", StringComparison.OrdinalIgnoreCase))
-        {
-            return PackageSelectionCatalog.VoiceKey;
-        }
-
-        if (normalized.StartsWith("Derived/", StringComparison.OrdinalIgnoreCase))
-        {
-            return PackageSelectionCatalog.DerivedKey;
-        }
-
-        return PackageSelectionCatalog.ProjectDataKey;
+        return new ProjectPackageInspection(
+            manifest,
+            tree,
+            rootPrefix,
+            totalBytes,
+            hasProjectMeta,
+            skippedFileCount);
     }
 
     /// <summary>
     /// 执行导入。
     /// </summary>
-    /// <param name="packagePath">zip 路径。</param>
-    /// <param name="projectPath">导到哪个项目（同名就地导入，用户明确不新建）。</param>
-    /// <param name="checkedKeys">勾选的项；只有落在这些项范围内的条目会被写入/删除。</param>
-    /// <param name="replaceMode">
-    /// true = 替换：勾选范围内，包里没有的文件删掉；
-    /// false = 合并：只补缺失，已存在的不动。
-    /// </param>
+    /// <param name="packagePath">zip 路径（加密包由调用方先解密到临时文件）。</param>
+    /// <param name="projectPath">导到哪个项目（同名就地导入）。</param>
+    /// <param name="selection">导入树上的勾选（写入与删除范围都从它展开）。</param>
+    /// <param name="rootPrefix">识别时得到的包内根目录前缀（扁平包为空串）。</param>
+    /// <param name="replaceMode">true = 替换：勾选范围内包里没有的文件删掉；false = 合并。</param>
     public async Task<ProjectPackageImportResult> ImportAsync(
         string packagePath,
         string projectPath,
-        IReadOnlyCollection<string> checkedKeys,
+        PackageSelectionState selection,
+        string rootPrefix,
         bool replaceMode,
         IProgress<ProjectPackageImportProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packagePath);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
+        ArgumentNullException.ThrowIfNull(selection);
 
-        var checkedSet = checkedKeys.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (checkedSet.Count == 0)
+        // 勾选展开出来的目录/文件：写入只收落在这些路径下的条目，替换模式也只删这些范围。
+        var scopePaths = selection.ExpandPaths();
+        if (scopePaths.Count == 0)
         {
             throw new InvalidOperationException("没有勾选任何要导入的内容。");
         }
 
-        // 勾选项覆盖的相对根（用于"替换模式"圈定删除范围）。
-        var scopeRoots = PackageSelectionCatalog.Entries
-            .Where(entry => checkedSet.Contains(entry.Key))
-            .SelectMany(entry => entry.RelativePaths)
-            .Select(path => path.Replace('\\', '/').Trim('/'))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
         using var archive = ZipFile.OpenRead(packagePath);
 
-        // 只挑勾选范围内的条目（清单本身也带上，导入完目标里还是自描述的）。
-        var entries = new List<ZipArchiveEntry>();
+        var entries = new List<(ZipArchiveEntry Entry, string RelativePath)>();
         foreach (var entry in archive.Entries)
         {
             if (IsDirectoryEntry(entry.FullName))
@@ -200,16 +157,21 @@ internal sealed class ProjectPackageImportService
                 continue;
             }
 
+            // 清单只在识别时用，不再写进项目目录（那里没人读它）。
             if (string.Equals(entry.FullName, ManifestEntryName, StringComparison.OrdinalIgnoreCase))
             {
-                entries.Add(entry);
                 continue;
             }
 
-            if (checkedSet.Contains(ClassifyEntry(entry.FullName)))
+            var relativePath = PackageArchiveLayout.StripPrefix(
+                PackageArchiveLayout.NormalizePath(entry.FullName),
+                rootPrefix);
+            if (relativePath.Length == 0 || !IsUnderAnyScope(relativePath, scopePaths))
             {
-                entries.Add(entry);
+                continue;
             }
+
+            entries.Add((entry, relativePath));
         }
 
         if (entries.Count == 0)
@@ -227,15 +189,15 @@ internal sealed class ProjectPackageImportService
 
         try
         {
-            long totalBytes = entries.Sum(entry => entry.Length);
+            long totalBytes = entries.Sum(item => item.Entry.Length);
             long copiedBytes = 0;
             for (var index = 0; index < entries.Count; index++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var entry = entries[index];
-                // 路径安全：zip 条目可能含 ".."，直接 Path.Combine 会写到项目外面。
-                // 规范化后必须仍在暂存目录内，否则整包作废 —— 这种包不可信。
-                if (!TryResolveInside(stagingRoot, entry.FullName, out var targetFile))
+                var (entry, relativePath) = entries[index];
+
+                // 路径安全：条目名可能含 ".."，规范化后必须仍在暂存目录内，否则整包作废。
+                if (!TryResolveInside(stagingRoot, relativePath, out var targetFile))
                 {
                     throw new InvalidDataException(
                         $"包里有非法路径，已停止导入（可能是损坏或被篡改的包）：{entry.FullName}");
@@ -260,23 +222,12 @@ internal sealed class ProjectPackageImportService
                 progress?.Report(new ProjectPackageImportProgress(
                     $"正在解压 {index + 1}/{entries.Count}",
                     Math.Min(60, copiedBytes * 60d / Math.Max(1, totalBytes)),
-                    entry.FullName));
+                    relativePath));
             }
 
             // ---------- 第二步：把内容写进目标（**先写，不删任何东西**）----------
-            //
-            // 顺序是刻意这样的（用户 2026-11-30 明确：等到完全替换完成才删多余的）。
-            // 先删后写的话，中途断电/关机就会留下一个被掏空的项目。
-            // 现在的顺序下，任何时刻中断，目标里至少是"旧的 + 新的"，不会丢。
-            //
-            // **用哈希判定要不要写**（用户 2026-11-30）：
-            //   目标里已有且内容完全一样 → 跳过，不碰磁盘；
-            //   内容不一样 → 覆盖；
-            //   目标里没有 → 新增。
-            // 这样大工程重复导入同一份包时几乎是瞬时的，也能给出"到底动了什么"的统计。
             progress?.Report(new ProjectPackageImportProgress("正在比对并写入…", 62));
 
-            // 包里有哪些文件（相对项目根、正斜杠），删多余文件时要用。
             var packageRelativePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var added = 0;
             var updated = 0;
@@ -344,9 +295,6 @@ internal sealed class ProjectPackageImportService
             }
 
             // ---------- 第三步：校验写入结果（**哈希**，不是大小）----------
-            //
-            // 大小相同但内容不同是可能的（尤其是改了几个字节的文本/图片），
-            // 所以这里逐文件比 SHA-256：只有哈希一致才算写对。
             progress?.Report(new ProjectPackageImportProgress("正在校验写入结果（SHA-256）…", 82));
             var failures = new List<string>();
             foreach (var relativePath in packageRelativePaths)
@@ -383,7 +331,7 @@ internal sealed class ProjectPackageImportService
             {
                 progress?.Report(new ProjectPackageImportProgress("正在清理包里没有的文件…", 92));
                 deleted = await Task.Run(
-                    () => DeleteFilesOutsidePackage(projectPath, scopeRoots, packageRelativePaths, cancellationToken),
+                    () => DeleteFilesOutsidePackage(projectPath, scopePaths, packageRelativePaths, cancellationToken),
                     cancellationToken);
             }
 
@@ -394,6 +342,31 @@ internal sealed class ProjectPackageImportService
         {
             TryDeleteDirectory(stagingRoot);
         }
+    }
+
+    /// <summary>这条包内相对路径落在勾选展开出来的哪个范围里。</summary>
+    private static bool IsUnderAnyScope(string relativePath, IReadOnlyList<string> scopePaths)
+    {
+        foreach (var scope in scopePaths)
+        {
+            var normalizedScope = PackageArchiveLayout.NormalizePath(scope).TrimEnd('/');
+            if (normalizedScope.Length == 0)
+            {
+                continue;
+            }
+
+            if (string.Equals(relativePath, normalizedScope, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (relativePath.StartsWith(normalizedScope + "/", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -413,7 +386,13 @@ internal sealed class ProjectPackageImportService
         var deleted = 0;
         foreach (var relativeRoot in scopeRoots)
         {
-            var absoluteRoot = Path.Combine(projectPath, relativeRoot.Replace('/', Path.DirectorySeparatorChar));
+            var normalizedRoot = PackageArchiveLayout.NormalizePath(relativeRoot).TrimEnd('/');
+            if (normalizedRoot.Length == 0)
+            {
+                continue;
+            }
+
+            var absoluteRoot = Path.Combine(projectPath, normalizedRoot.Replace('/', Path.DirectorySeparatorChar));
             if (!Directory.Exists(absoluteRoot))
             {
                 continue;
@@ -446,7 +425,7 @@ internal sealed class ProjectPackageImportService
     /// 把 <paramref name="entryName"/>（zip 条目名或相对路径）解析到 <paramref name="rootPath"/> 内。
     ///
     /// 【为什么必须有】zip 条目名可以是 <c>../../evil.txt</c> 或 <c>C:\Windows\x</c>，
-    /// 直接 <c>Path.Combine</c> 再写就会**跑到目录外面**（zip slip）。
+    /// 直接 <c>Path.Combine</c> 再写就会**跑到目录外面**（zip-slip）。
     /// 这里规范化后必须仍以根目录开头，否则返回 false，调用方当作"不可信的包"处理。
     /// </summary>
     private static bool TryResolveInside(string rootPath, string entryName, out string fullPath)

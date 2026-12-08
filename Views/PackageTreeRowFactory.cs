@@ -160,7 +160,7 @@ internal static class PackageTreeRowFactory
         // ---- 体积 ----
         var sizeText = new TextBlock
         {
-            Text = PackageSelectionSize.FormatBytes(node.TotalBytes),
+            Text = PackageSizeFormatter.FormatBytes(node.TotalBytes),
             FontSize = 12,
             Opacity = 0.7,
             VerticalAlignment = VerticalAlignment.Center,
@@ -259,7 +259,7 @@ internal static class PackageTreeRowFactory
         var share = rootTotalBytes > 0 ? node.TotalBytes * 100d / rootTotalBytes : 0d;
         panel.Children.Add(BuildItem(
             "体积",
-            $"{PackageSelectionSize.FormatBytes(node.TotalBytes)} · {node.FileCount} 个文件"
+            $"{PackageSizeFormatter.FormatBytes(node.TotalBytes)} · {node.FileCount} 个文件"
             + (share >= 0.1 ? $"（占整包 {share:0.#}%）" : string.Empty)));
 
         if (node.HasChildren)
@@ -274,7 +274,7 @@ internal static class PackageTreeRowFactory
         {
             panel.Children.Add(BuildItem(
                 "直属文件",
-                $"{PackageSelectionSize.FormatBytes(node.OwnTotalBytes)} · {node.OwnFileCount} 个（不含子项）"));
+                $"{PackageSizeFormatter.FormatBytes(node.OwnTotalBytes)} · {node.OwnFileCount} 个（不含子项）"));
         }
 
         panel.Children.Add(BuildItem(

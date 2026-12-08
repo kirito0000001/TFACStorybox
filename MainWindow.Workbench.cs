@@ -639,7 +639,7 @@ namespace GalExcleTools
                     return;
                 }
 
-                if (inspection.Groups.Count == 0)
+                if (inspection.Tree.DisplayNodes.Count == 0)
                 {
                     ShowFloatingTip(InfoBarSeverity.Warning, "这个包里没有内容", Path.GetFileName(sourcePath));
                     return;
@@ -697,13 +697,12 @@ namespace GalExcleTools
                 return;
             }
 
-            // ---- 4. 勾选 + 替换/合并 ----
-            var result = new ProjectImportResult();
-            var content = ProjectImportView.Build(inspection, targetProject.Name, result);
+            // ---- 4. 勾选 + 替换/合并（按包内条目建的树）----
+            var importContent = ProjectImportView.Build(inspection, targetProject.Name);
             var confirmed = await Controls.ToolboxDialog.ShowAsync(
                 RootGrid.XamlRoot,
                 $"导入项目：{Path.GetFileName(sourcePath)}",
-                content,
+                importContent.Content,
                 "开始导入",
                 "取消");
             if (!confirmed)
@@ -711,14 +710,14 @@ namespace GalExcleTools
                 return;
             }
 
-            var checkedKeys = result.GetCheckedKeys();
-            if (checkedKeys.Count == 0)
+            var selection = importContent.Selection;
+            if (selection.CheckedKeys().Count == 0)
             {
                 ShowFloatingTip(InfoBarSeverity.Warning, "没有勾选内容", "至少勾一项才能导入。");
                 return;
             }
 
-            var replaceMode = result.ReplaceMode;
+            var replaceMode = importContent.ReplaceMode;
 
             // ---- 5. 替换模式再确认一次（它会删文件）----
             if (replaceMode)
@@ -747,7 +746,8 @@ namespace GalExcleTools
                 var importResult = await service.ImportAsync(
                     workingPath,
                     targetProject.Path,
-                    checkedKeys,
+                    selection,
+                    inspection.RootPrefix,
                     replaceMode,
                     progress,
                     GetGlobalProgressCancellationToken());

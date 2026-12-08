@@ -1,38 +1,34 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 
 namespace GalExcleTools;
+
+/// <summary>包里的一个文件条目：相对包根（正斜杠）与字节数。</summary>
+internal sealed record PackageArchiveEntry(string RelativePath, long Length);
 
 /// <summary>
 /// 一个项目包被**识别**之后的样子（还没开始导）。
 /// </summary>
 /// <param name="Manifest">包清单；老包可能没有，这时为 null。</param>
-/// <param name="Groups">按勾选项归类后的条目与体积。</param>
-/// <param name="TotalBytes">包里所有条目的总字节（含未勾选的）。</param>
+/// <param name="Tree">按包内条目建的勾选树（叶子只包含包里真有的东西）。</param>
+/// <param name="RootPrefix">包里多出来的那一层根目录；扁平包为空串。</param>
+/// <param name="TotalBytes">包里所有内容条目的总字节。</param>
+/// <param name="HasProjectMeta">包里有没有 <c>Tools/project.meta.json</c> —— 没有清单的老包靠它认。</param>
+/// <param name="SkippedFileCount">布局不认识（例如直接扔在 Assets 根层）的文件数，只用于提示。</param>
 internal sealed record ProjectPackageInspection(
     WorkspacePackageManifest? Manifest,
-    IReadOnlyList<PackageEntryGroup> Groups,
-    long TotalBytes)
+    PackageTree Tree,
+    string RootPrefix,
+    long TotalBytes,
+    bool HasProjectMeta,
+    int SkippedFileCount)
 {
     /// <summary>这个包看起来是不是一个项目包。</summary>
     public bool LooksLikeProjectPackage =>
         Manifest is not null
             ? string.Equals(Manifest.PackageType, WorkspacePackageManifest.ProjectPackageTypeValue, StringComparison.OrdinalIgnoreCase)
-            // 没有清单的老包：靠"有没有 Tools/project.meta.json"认。
-            : Groups.Any(group => group.Key == PackageSelectionCatalog.ProjectDataKey && group.HasProjectMeta);
+            : HasProjectMeta;
 }
-
-/// <summary>包里归到同一个勾选项的那批条目。</summary>
-/// <param name="Key">对应的勾选项 key（见 <see cref="PackageSelectionCatalog"/>）。</param>
-/// <param name="FileCount">条目数。</param>
-/// <param name="TotalBytes">解压后总字节（zip 条目里记的是原始大小）。</param>
-/// <param name="HasProjectMeta">这一组里有没有 <c>Tools/project.meta.json</c> —— 判断老包用。</param>
-internal sealed record PackageEntryGroup(
-    string Key,
-    int FileCount,
-    long TotalBytes,
-    bool HasProjectMeta);
 
 /// <summary>导入结果。</summary>
 /// <param name="AddedFiles">目标里原本没有、这次新写进去的文件数。</param>

@@ -185,6 +185,345 @@ internal static class PackageTreeBuilder
 
     private const string SourceRootRelativePath = "Assets/源文件";
 
+    private const string SourceFolderName = "源文件";
+
+    // ---------- 导入：按包里的条目建树 ----------
+
+    /// <summary>
+    /// 按包内条目建导入树：只收包里真有的节点，路径写死到具体目录。
+    ///
+    /// 【为什么不能复用导出树】导出树按本机磁盘展开；导入要看**包里**有什么，
+    /// 而且替换模式的删除范围会读这棵树 —— 多写一条路径就等于多删一片目录。
+    /// </summary>
+    public static PackageTree BuildImportTree(
+        IReadOnlyList<PackageArchiveEntry> entries,
+        out int skippedFileCount)
+    {
+        var groups = new Dictionary<string, ImportGroup>(StringComparer.OrdinalIgnoreCase);
+        var topFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var skipped = 0;
+
+        foreach (var entry in entries)
+        {
+            var path = PackageArchiveLayout.NormalizePath(entry.RelativePath);
+            var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (segments.Length < 2)
+            {
+                // 根级散文件：工具箱自己的包不会有，忽略并把数量报给界面。
+                skipped++;
+                continue;
+            }
+
+            var top = segments[0];
+            string key;
+            switch (top.ToLowerInvariant())
+            {
+                case "assets":
+                    if (segments.Length < 3)
+                    {
+                        skipped++;
+                        continue;
+                    }
+
+                    if (string.Equals(segments[1], SourceFolderName, StringComparison.Ordinal))
+                    {
+                        key = segments.Length >= 4 ? $"{SourceFilesKey}.{segments[2]}" : SourceFilesKey;
+                    }
+                    else
+                    {
+                        key = $"{AssetsKey}.{segments[1]}";
+                    }
+
+                    break;
+
+                case "derived":
+                    key = segments.Length >= 3 ? $"{DerivedKey}.{segments[1]}" : DerivedKey;
+                    break;
+
+                case "voice":
+                    key = VoiceKey;
+                    break;
+
+                case "chapters":
+                case "tools":
+                    key = ProjectKey;
+                    break;
+
+                default:
+                    key = $"other.{top}";
+                    break;
+            }
+
+            topFolders.Add(top);
+            if (!groups.TryGetValue(key, out var group))
+            {
+                group = new ImportGroup();
+                groups[key] = group;
+            }
+
+            group.Add(path, entry.Length);
+        }
+
+        var root = new PackageNode { Key = RootKey, Title = "项目包" };
+
+        // 项目数据：只把包里真出现过的顶层目录算进来（替换模式就只删这些范围）。
+        var projectPaths = new List<string>();
+        if (topFolders.Contains("Chapters"))
+        {
+            projectPaths.Add("Chapters");
+        }
+
+        if (topFolders.Contains("Tools"))
+        {
+            projectPaths.Add("Tools");
+        }
+
+        if (projectPaths.Count > 0)
+        {
+            root.Children.Add(BuildStatNode(
+                ProjectKey,
+                "项目数据",
+                projectPaths,
+                groups,
+                "包里的章节正文与工具箱元数据。"));
+        }
+
+        AddAssetsImportNode(root, groups);
+
+        if (groups.ContainsKey(VoiceKey))
+        {
+            root.Children.Add(BuildStatNode(VoiceKey, "语音", ["Voice"], groups, "包里的配音 wav。"));
+        }
+
+        AddSourceFilesImportNode(root, groups);
+        AddDerivedImportNode(root, groups);
+        AddOtherImportNodes(root, groups);
+
+        PackageTreeStats.Aggregate(root);
+        skippedFileCount = skipped;
+        return new PackageTree(root);
+    }
+
+    private static void AddAssetsImportNode(PackageNode root, Dictionary<string, ImportGroup> groups)
+    {
+        var knownFolders = WorkspacePathUtility.AssetLibraryCategoryFolderNames;
+        var knownKeys = knownFolders
+            .Select(name => $"{AssetsKey}.{name}")
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var unknownKeys = groups.Keys
+            .Where(key => key.StartsWith(AssetsKey + ".", StringComparison.OrdinalIgnoreCase))
+            .Where(key => !knownKeys.Contains(key))
+            .OrderBy(key => key, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var node = new PackageNode
+        {
+            Key = AssetsKey,
+            Title = "素材",
+            Description = "包里带上的素材分类（只列包里真有的）。"
+        };
+
+        foreach (var folderName in knownFolders)
+        {
+            var key = $"{AssetsKey}.{folderName}";
+            if (groups.ContainsKey(key))
+            {
+                node.Children.Add(BuildStatNode(key, folderName, [$"Assets/{folderName}"], groups));
+            }
+        }
+
+        foreach (var key in unknownKeys)
+        {
+            var folderName = key[(AssetsKey.Length + 1)..];
+            node.Children.Add(BuildStatNode(
+                key,
+                $"其他 · {folderName}",
+                [$"Assets/{folderName}"],
+                groups,
+                "包里出现的分类不在当前工具箱的清单里，按原目录导入。",
+                "未知分类"));
+        }
+
+        if (node.Children.Count > 0)
+        {
+            root.Children.Add(node);
+        }
+    }
+
+    private static void AddSourceFilesImportNode(PackageNode root, Dictionary<string, ImportGroup> groups)
+    {
+        var prefix = SourceFilesKey + ".";
+        var childKeys = groups.Keys
+            .Where(key => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(key => key, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var archiveKeys = new[]
+        {
+            $"{prefix}{WorkspacePathUtility.SourceArchiveFolderName}",
+            $"{prefix}{WorkspacePathUtility.LegacySourceArchiveFolderName}"
+        };
+
+        var node = new PackageNode
+        {
+            Key = SourceFilesKey,
+            Title = "源文件",
+            OwnPaths = groups.ContainsKey(SourceFilesKey) ? [SourceRootRelativePath] : [],
+            Description = "包里的原始件（工程文件与只有一份的原件）。"
+        };
+
+        foreach (var archiveKey in archiveKeys)
+        {
+            if (!childKeys.Contains(archiveKey, StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var isLegacy = archiveKey.EndsWith(
+                WorkspacePathUtility.LegacySourceArchiveFolderName,
+                StringComparison.OrdinalIgnoreCase);
+            var folderName = isLegacy
+                ? WorkspacePathUtility.LegacySourceArchiveFolderName
+                : WorkspacePathUtility.SourceArchiveFolderName;
+            node.Children.Add(BuildStatNode(
+                archiveKey,
+                isLegacy ? "规整前原件（旧目录）" : "规整前原件",
+                [$"{SourceRootRelativePath}/{folderName}"],
+                groups,
+                "工具在规整 / 替换素材之前留下的原件。源文件分区里是只读区，分享时一般不带。",
+                isLegacy ? "只读 · 旧目录" : "只读 · 工具旧原件",
+                readOnly: true));
+        }
+
+        foreach (var key in childKeys)
+        {
+            if (archiveKeys.Contains(key, StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var folderName = key[prefix.Length..];
+            node.Children.Add(BuildStatNode(key, folderName, [$"{SourceRootRelativePath}/{folderName}"], groups));
+        }
+
+        if (node.Children.Count > 0 || node.OwnPaths.Count > 0)
+        {
+            root.Children.Add(node);
+        }
+    }
+
+    private static void AddDerivedImportNode(PackageNode root, Dictionary<string, ImportGroup> groups)
+    {
+        var prefix = DerivedKey + ".";
+        var childKeys = groups.Keys
+            .Where(key => key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(key => key, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var node = new PackageNode
+        {
+            Key = DerivedKey,
+            Title = "派生数据",
+            OwnPaths = groups.ContainsKey(DerivedKey) ? ["Derived"] : [],
+            Description = "包里的派生数据（响度缓存、原始版副本、快照、图集产物）。"
+        };
+
+        foreach (var key in childKeys)
+        {
+            var folderName = key[prefix.Length..];
+            node.Children.Add(BuildStatNode(key, folderName, [$"Derived/{folderName}"], groups));
+        }
+
+        if (node.Children.Count > 0 || node.OwnPaths.Count > 0)
+        {
+            root.Children.Add(node);
+        }
+    }
+
+    private static void AddOtherImportNodes(PackageNode root, Dictionary<string, ImportGroup> groups)
+    {
+        var otherKeys = groups.Keys
+            .Where(key => key.StartsWith("other.", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(key => key, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        foreach (var key in otherKeys)
+        {
+            var folderName = key["other.".Length..];
+            root.Children.Add(BuildStatNode(
+                key,
+                $"其他 · {folderName}",
+                [folderName],
+                groups,
+                "包里有当前工具箱不认识的顶层目录，按原目录导入；替换模式只会动这个目录。",
+                "未知目录"));
+        }
+    }
+
+    private static PackageNode BuildStatNode(
+        string key,
+        string title,
+        IReadOnlyList<string> paths,
+        Dictionary<string, ImportGroup> groups,
+        string description = "",
+        string? badge = null,
+        bool readOnly = false)
+    {
+        var node = new PackageNode
+        {
+            Key = key,
+            Title = title,
+            OwnPaths = paths,
+            Description = description,
+            Badge = badge,
+            IsReadOnly = readOnly
+        };
+
+        if (groups.TryGetValue(key, out var group))
+        {
+            node.OwnFileCount = group.Files;
+            node.OwnTotalBytes = group.Bytes;
+            foreach (var pair in group.ExtensionCounts)
+            {
+                node.ExtensionCounts[pair.Key] = pair.Value;
+            }
+
+            node.SampleFiles.AddRange(group.Samples);
+        }
+
+        return node;
+    }
+
+    /// <summary>导入树里一个节点对应的文件累计（读包时一次扫出来）。</summary>
+    private sealed class ImportGroup
+    {
+        public int Files { get; private set; }
+
+        public long Bytes { get; private set; }
+
+        public Dictionary<string, int> ExtensionCounts { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public List<string> Samples { get; } = [];
+
+        public void Add(string path, long length)
+        {
+            Files++;
+            Bytes += length;
+
+            var extension = Path.GetExtension(path);
+            if (!string.IsNullOrWhiteSpace(extension))
+            {
+                var key = extension.ToLowerInvariant();
+                ExtensionCounts[key] = ExtensionCounts.GetValueOrDefault(key) + 1;
+            }
+
+            if (Samples.Count < 5)
+            {
+                Samples.Add(Path.GetFileName(path));
+            }
+        }
+    }
+
     private static IEnumerable<string> EnumerateChildFolderNames(string folderPath)
     {
         return Directory
