@@ -28,6 +28,15 @@ if ($detail -match 'Header\s*=\s*"') {
 if ($detail -notmatch 'SaveFunctionEntryAsync[\s\S]*?Indicator = indicator[\s\S]*?Branches[\s\S]*?WriteFunction') {
     throw 'Function save must normalize the main code and branches before writing one JSON file.'
 }
+# 2026-12-08：新建函数只要求「主函数代号」，中文名称留空就用代号顶上。
+# 之前要求两项都填才落盘，用户填了代号返回列表什么都没有（「无法创建代号为 END 的函数」），
+# 而读取那边（ReadFunctions）本来就把空名称显示成代号 —— 两边口径必须一致。
+if ($detail -notmatch 'if \(_isCreatingFunction && string\.IsNullOrWhiteSpace\(indicator\)\)') {
+    throw 'Creating a function must only require the main code; the name may stay empty.'
+}
+if ($detail -notmatch 'name = indicator;') {
+    throw 'An empty function name must fall back to the main code (same rule as ReadFunctions).'
+}
 if ($dialog -match 'FunctionEditorDialogContent|CreateFunctionEditorContent|选项备注') {
     throw 'The legacy function dialog editor (and choice-note editing) must stay removed.'
 }

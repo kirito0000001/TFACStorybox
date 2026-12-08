@@ -361,9 +361,14 @@ public sealed partial class MainWindow
         var indicator = updated.Indicator.Trim();
         var name = updated.Name.Trim();
 
-        // 新建时名称/代号往往是一行一行填的：先留在草稿里，等两项都齐了再写文件，
-        // 避免“填了名称却因为代号为空被丢掉”。
-        if (_isCreatingFunction && (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(indicator)))
+        // 新建时只差「主函数代号」才留在草稿里 —— 代号是写进剧情 CSV 的取值，必须由人给。
+        //
+        // 【名称为什么不再是必需项】读取那边（StoryFunctionService.ReadFunctions）
+        // 本来就把空名称显示成代号，保存这边却要求先填名称，于是"填了代号、名字还没想好"
+        // 就一直挂着不落盘；用户以为建好了，一返回列表什么都没有，
+        // 再回来草稿也没了（2026-12-08 报的「无法创建代号为 END 的函数」就是这个）。
+        // 现在名称留空就退成代号，和读取同一口径。
+        if (_isCreatingFunction && string.IsNullOrWhiteSpace(indicator))
         {
             var draft = updated with
             {
@@ -373,19 +378,28 @@ public sealed partial class MainWindow
             };
             _currentFunctionEntry = draft;
             RenderFunctionDetail(draft);
-            return true;
-        }
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                // 名称已经填了，只差代号：明说一句，别让人对着（未设置）猜。
+                ShowFloatingTip(
+                    InfoBarSeverity.Informational,
+                    "还差主函数代号",
+                    "代号是写进剧情 Custom 的取值，填好就会创建这张函数卡。");
+            }
 
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            ShowFloatingTip(InfoBarSeverity.Warning, "名称不能为空", "先填中文名称再保存。");
-            return false;
+            return true;
         }
 
         if (string.IsNullOrWhiteSpace(indicator))
         {
             ShowFloatingTip(InfoBarSeverity.Warning, "主函数代号不能为空", "先填代号再保存。");
             return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            // 名称留空 → 用代号顶上（读取那边也是这么显示的），不再拦着不让建。
+            name = indicator;
         }
 
         if (indicator.Contains('_') || indicator.Contains('/') || indicator.Any(char.IsWhiteSpace))
@@ -468,7 +482,7 @@ public sealed partial class MainWindow
         var normalized = updated with
         {
             Indicator = indicator,
-            Name = updated.Name.Trim(),
+            Name = name,
             Description = updated.Description?.Trim() ?? string.Empty,
             Type = type,
             Kind = kind,
