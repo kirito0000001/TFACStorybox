@@ -282,6 +282,21 @@ namespace GalExcleTools
             }
         }
 
+        /// <summary>
+        /// 页面已经换成剧情编辑器之后，把左栏选中项和分区记忆一起校正到「剧情」。
+        ///
+        /// 【为什么需要这一下】<see cref="ShowStoryEditorPageAsync"/> 只调 <c>ShowShellPage</c>
+        /// 换页面，它不知道左栏选中项。从别的分区（文本 / 语音）跳过来时，
+        /// 正文已经变成剧情编辑器、左栏却还亮着原来那个分区 ——
+        /// 看起来像"跳转没生效"（2026-12-08 用户截图：「跳转没有跳分区」）。
+        /// </summary>
+        private void SyncNavigationToStoryEditor()
+        {
+            _applicationViewModel.SelectedModule = ToolboxModuleKey.StoryEditor;
+            RememberLastModule(ToolboxModuleKey.StoryEditor);
+            SelectShellNavigationItemByModule(ToolboxModuleKey.StoryEditor);
+        }
+
         private static void PlayPageEntrance(FrameworkElement page)
         {
             if (page.Visibility != Visibility.Visible)

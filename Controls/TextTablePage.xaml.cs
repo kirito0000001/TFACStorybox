@@ -484,6 +484,11 @@ public sealed partial class TextTablePage : UserControl
         _editingVisual = visual;
         _cancelEdit = false;
 
+        // ⚠️ 必须把行里那层字藏起来：编辑框就盖在同一个格子上，
+        // 两行字会透在一起（用户 2026-12-08 截图："字重叠了"）。
+        // 编辑框自己的底色在半透明主题下盖不全，藏底层是最干脆的。
+        visual.TextBlock.Visibility = Visibility.Collapsed;
+
         // 浮层坐标：拿正文档格子在 EditLayer 里的位置和大小。
         // ⚠️ TransformToVisual 要放在**已经排版**的元素上；刚铺完行就点的情况
         // 位置是对的（ListView 已经量过），但滚动后再点要重新算 —— 每次点都算，不用缓存。
@@ -533,6 +538,12 @@ public sealed partial class TextTablePage : UserControl
     {
         if (CellEditor.Visibility != Visibility.Visible || _editingRow is null || _editingVisual is null)
         {
+            // 编辑状态被别处清掉了（比如重铺）：别让那一格的文字永远空着。
+            if (_editingVisual is not null)
+            {
+                _editingVisual.TextBlock.Visibility = Visibility.Visible;
+            }
+
             CellEditor.Visibility = Visibility.Collapsed;
             _editingRow = null;
             _editingVisual = null;
@@ -553,6 +564,9 @@ public sealed partial class TextTablePage : UserControl
         {
             _suppressLostFocusCommit = false;
         }
+
+        // 恢复被藏起来的那层字（提交的话 SaveText 会顺手把新文本写进去）。
+        visual.TextBlock.Visibility = Visibility.Visible;
 
         _editingRow = null;
         _editingVisual = null;

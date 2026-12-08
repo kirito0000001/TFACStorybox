@@ -3015,6 +3015,9 @@ namespace GalExcleTools
             {
                 await ShowStoryEditorPageAsync(chapter);
 
+                // 同一个坑：换页不动左栏，这里补一下（语音页跳剧情编辑器）。
+                SyncNavigationToStoryEditor();
+
                 var index = _storyRows.FindIndex(item =>
                     string.Equals(item.StableId, row.StableRowId, StringComparison.OrdinalIgnoreCase));
                 if (index < 0)

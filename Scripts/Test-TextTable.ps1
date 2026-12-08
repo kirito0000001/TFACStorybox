@@ -234,6 +234,26 @@ if ($page -notmatch 'ScrollIntoView') {
     Add-Issue 'Jumping to a row must scroll it into view; otherwise the jump looks like nothing happened.'
 }
 
+# --- 9. 行内编辑与跨分区跳转的两个坑 -----------------------------------------
+
+# 编辑时要把底层文字藏起来：编辑框就盖在同一个格子上，两行字会透在一起
+#（用户 2026-12-08 截图："编辑的时候字重叠了"）。
+if ($page -notmatch 'TextBlock\.Visibility = Visibility\.Collapsed') {
+    Add-Issue 'Inline editing must hide the underlying text; otherwise the cell shows two overlapping lines.'
+}
+if ($page -notmatch 'TextBlock\.Visibility = Visibility\.Visible') {
+    Add-Issue 'Inline editing must restore the underlying text when the editor closes.'
+}
+
+# 从文本页跳到剧情编辑器之后，左栏要跟着切到「剧情」——
+# 只换页面不动导航，看起来像"跳转没生效"（用户 2026-12-08 截图）。
+if ($textHost -notmatch 'SyncNavigationToStoryEditor') {
+    Add-Issue 'Jumping to the story editor must also sync the sidebar selection to 剧情.'
+}
+if ((Read-Source 'MainWindow.Navigation.cs') -notmatch 'private void SyncNavigationToStoryEditor') {
+    Add-Issue 'SyncNavigationToStoryEditor must exist as the one place that fixes the sidebar after cross-partition jumps.'
+}
+
 if ($issues.Count -gt 0) {
     foreach ($issue in $issues) {
         Write-Host "  · $issue" -ForegroundColor Red

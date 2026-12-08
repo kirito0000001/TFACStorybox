@@ -144,6 +144,11 @@ public sealed partial class MainWindow
         {
             await ShowStoryEditorPageAsync(chapter);
 
+            // ⚠️ 左栏必须跟着切到「剧情」。
+            // ShowStoryEditorPageAsync 只换页面，不动导航选中项 —— 不补这一下，
+            // 左栏还亮着「文本」而正文已经是剧情编辑器（用户 2026-12-08 截图）。
+            SyncNavigationToStoryEditor();
+
             var index = _storyRows.FindIndex(item =>
                 string.Equals(item.StableId, row.StableRowId, StringComparison.OrdinalIgnoreCase));
             if (index >= 0)
