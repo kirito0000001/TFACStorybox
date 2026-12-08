@@ -1233,6 +1233,20 @@ namespace GalExcleTools
             }
 
             var displayName = StoryAssetFieldService.GetDisplayName(fieldName);
+
+            // 换 BGM 时要不要**连前一句一起改**（2026-12-08 用户口径）。
+            //
+            // 触发条件：这一句会开始播（有 BGM_Start），或者 BGM 现在就是播放中。
+            // 为什么：BGM 号是**逐句存**的，而真正开始播是 BGM_Start 那一下。
+            // 只改当前这一句的话，前一句还挂着旧号 —— 从上一句翻过来时先响的是旧曲子，
+            // 要等这一句的 Start 才换，听起来就是"切了 BGM 却先播上一首"。
+            // 从后往前读也一样：前一句本来就该是"已经准备好要播的那首"。
+            var includePreviousBgmRow = fieldName == "BGM" &&
+                _currentStoryRowIndex > 0 &&
+                (IsCurrentStoryFunction(StoryBgmStartValue) ||
+                 !_storyPersistentState.IsBgmSuppressed(_storyRows, _currentStoryRowIndex));
+            var previousBgmRowIndex = includePreviousBgmRow ? _currentStoryRowIndex - 1 : -1;
+
             var replacementPlan = StoryAssetFieldService.BuildForwardContiguousPlan(
                 _storyRows,
                 _currentStoryRowIndex,
@@ -1248,6 +1262,11 @@ namespace GalExcleTools
                 StoryAssetReplacementStopReason.EndOfChapter => "连续范围一直到本章最后一句。",
                 _ => string.Empty
             };
+            if (previousBgmRowIndex >= 0)
+            {
+                // 提示里说清楚"上一句也会改"，否则用户看到多改了一句会以为出错。
+                stopText += $"{Environment.NewLine}第 {previousBgmRowIndex + 1} 句（上一句）也会一起改成本次选的曲子。";
+            }
             var confirmedPlan = await ConfirmStoryReplacementAsync(
                 replacementPlan,
                 new StoryReplacementPrompt(
@@ -1266,13 +1285,32 @@ namespace GalExcleTools
             var bgmWasSuppressed = fieldName == "BGM" &&
                 _storyPersistentState.IsBgmSuppressed(_storyRows, _currentStoryRowIndex);
 
+            var previousBgmChanged = false;
             var changedCount = CommitStoryReplacement(
                 confirmedPlan,
                 $"更换{displayName}",
                 $"连续更换{displayName}",
                 plan => StoryAssetFieldService.ApplyForwardContiguousPlan(_storyRows, plan),
                 // 用户自己挑的素材 → 身份指纹重记成现状（指纹只跟"用户的意思"走）。
-                plan => CaptureStoryAssetIdentities(plan.StartIndex, plan.EndIndex));
+                plan =>
+                {
+                    CaptureStoryAssetIdentities(plan.StartIndex, plan.EndIndex);
+                    // 前一句一起改（见 includePreviousBgmRow）。放在 afterApply 里是为了
+                    // 和主范围共享同一个撤销快照 —— 一次 Ctrl+Z 能把两句一起撤回。
+                    if (previousBgmRowIndex >= 0 &&
+                        ParseInt(_storyRows[previousBgmRowIndex].Get("BGM")) != plan.ReplacementIndex)
+                    {
+                        _storyRows[previousBgmRowIndex].Set(
+                            "BGM",
+                            plan.ReplacementIndex.ToString(CultureInfo.InvariantCulture));
+                        CaptureStoryAssetIdentities(previousBgmRowIndex, previousBgmRowIndex);
+                        previousBgmChanged = true;
+                    }
+                });
+            if (previousBgmChanged)
+            {
+                changedCount++;
+            }
 
             // 暂停中换了 BGM：自动补一个 BGM_Start。否则换了曲子还是静的，
             // 用户还得自己去「添加函数」里补一次（2026-11-25 用户提的）。
