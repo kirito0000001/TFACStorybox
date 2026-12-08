@@ -651,6 +651,288 @@ public sealed partial class TextTablePage : UserControl
         }
     }
 
+    // ---------------- 批量替换 ----------------
+
+    /// <summary>上一次替换的备份（撤销用）。null = 这次会话还没替换过。</summary>
+    private TextReplaceResult? _lastReplace;
+
+    private async void ReplaceButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_service is null || _chapters.Count == 0)
+        {
+            return;
+        }
+
+        await ShowReplaceDialogAsync();
+    }
+
+    /// <summary>
+    /// 替换对话框：查找 / 替换 / 选项 / 范围 / 逐条预览 / 勾选。
+    ///
+    /// 【为什么先出预览再改】这是从 Excel「查找全部」和 memoQ「Preview and replace」抄的：
+    /// 批量改文本最怕"点完才发现改错了对象"，而改完再看就晚了。
+    /// 【为什么动手前备份】文本没有后悔药就是灾难（Lokalise 的文档里也是这么提醒的）。
+    /// </summary>
+    private async Task ShowReplaceDialogAsync()
+    {
+        if (_service is null)
+        {
+            return;
+        }
+
+        var findBox = new TextBox
+        {
+            Header = "查找",
+            PlaceholderText = "要替换的文字（正则模式下按表达式）"
+        };
+        var replaceBox = new TextBox
+        {
+            Header = "替换为",
+            PlaceholderText = "留空 = 删除匹配到的内容"
+        };
+
+        var matchCase = new CheckBox { Content = "区分大小写" };
+        var wholeCell = new CheckBox { Content = "整句匹配" };
+        var regex = new CheckBox { Content = "正则" };
+        var optionsRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 14,
+            Children = { matchCase, wholeCell, regex }
+        };
+
+        var scope = new ComboBox
+        {
+            Header = "范围",
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        scope.Items.Add("当前章节");
+        scope.Items.Add("全部章节");
+        scope.SelectedIndex = 0;
+
+        var summaryText = new TextBlock
+        {
+            FontSize = 12,
+            Opacity = 0.75,
+            TextWrapping = TextWrapping.Wrap
+        };
+
+        var rowsPanel = new StackPanel { Spacing = 2 };
+        var checks = new List<(TextReplacePlanItem Item, CheckBox Box)>();
+
+        var body = new StackPanel { Spacing = 12, MinWidth = 520 };
+        body.Children.Add(findBox);
+        body.Children.Add(replaceBox);
+        body.Children.Add(optionsRow);
+        body.Children.Add(scope);
+        body.Children.Add(summaryText);
+        body.Children.Add(new ScrollViewer
+        {
+            Content = rowsPanel,
+            MaxHeight = 300,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+        });
+
+        var refreshTimer = DispatcherQueue.CreateTimer();
+        refreshTimer.Interval = TimeSpan.FromMilliseconds(200);
+        refreshTimer.IsRepeating = false;
+
+        async Task RefreshAsync()
+        {
+            checks.Clear();
+            rowsPanel.Children.Clear();
+
+            var find = findBox.Text ?? string.Empty;
+            if (find.Length == 0)
+            {
+                summaryText.Text = "先输入要查找的内容。";
+                return;
+            }
+
+            var allChapters = scope.SelectedIndex == 1;
+            if (allChapters && _allRows is null && _project is not null)
+            {
+                summaryText.Text = "正在读取全部章节…";
+                var project = _project;
+                var chapters = _chapters.ToList();
+                var service = _service!;
+                var todoCounts = TextTableService.LoadTodoCounts(project);
+                _allRows = await Task.Run(() => service.LoadAllRows(chapters, todoCounts));
+            }
+
+            var source = allChapters ? (_allRows ?? []) : _chapterRows;
+            var plan = TextTableService.BuildReplacePreview(source, find, replaceBox.Text ?? string.Empty, BuildOptions());
+
+            if (plan.Count == 0)
+            {
+                summaryText.Text = "没有会被改动的行。";
+                return;
+            }
+
+            summaryText.Text = allChapters
+                ? $"将影响 {plan.Count} 行（跨章节）。勾掉不想改的，再点「替换选中」。"
+                : $"将影响 {plan.Count} 行。勾掉不想改的，再点「替换选中」。";
+
+            foreach (var item in plan)
+            {
+                var box = new CheckBox
+                {
+                    IsChecked = true,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0, 4, 0, 0)
+                };
+
+                var caption = new StackPanel { Spacing = 1 };
+                caption.Children.Add(new TextBlock
+                {
+                    Text = $"{item.ChapterCode} · {StorySectionDisplay.FormatName(item.Section)} · 第 {item.RowName} 句",
+                    FontSize = 11,
+                    Opacity = 0.65
+                });
+                caption.Children.Add(new TextBlock
+                {
+                    Text = $"{item.BeforeText}  →  {item.AfterText}",
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    MaxLines = 2
+                });
+
+                var line = new Grid { ColumnSpacing = 6 };
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                line.Children.Add(box);
+                Grid.SetColumn(caption, 1);
+                line.Children.Add(caption);
+                rowsPanel.Children.Add(line);
+
+                checks.Add((item, box));
+            }
+        }
+
+        TextSearchOptions BuildOptions() => new(
+            MatchCase: matchCase.IsChecked == true,
+            WholeCell: wholeCell.IsChecked == true,
+            UseRegex: regex.IsChecked == true);
+
+        void ScheduleRefresh()
+        {
+            refreshTimer.Stop();
+            refreshTimer.Start();
+        }
+
+        refreshTimer.Tick += (_, _) => _ = RefreshAsync();
+        findBox.TextChanged += (_, _) => ScheduleRefresh();
+        replaceBox.TextChanged += (_, _) => ScheduleRefresh();
+        matchCase.Click += (_, _) => ScheduleRefresh();
+        wholeCell.Click += (_, _) => ScheduleRefresh();
+        regex.Click += (_, _) => ScheduleRefresh();
+        scope.SelectionChanged += (_, _) => ScheduleRefresh();
+
+        var confirmed = await ToolboxDialog.ShowAsync(
+            XamlRoot,
+            "批量替换",
+            body,
+            "替换选中",
+            "取消");
+
+        if (!confirmed)
+        {
+            return;
+        }
+
+        var selected = checks.Where(entry => entry.Box.IsChecked == true)
+            .Select(entry => entry.Item)
+            .ToList();
+
+        if (selected.Count == 0)
+        {
+            ShowTip("一处都没勾选，什么都没改。");
+            return;
+        }
+
+        var find = findBox.Text ?? string.Empty;
+        var result = _service.ApplyReplace(
+            selected,
+            _chapters,
+            find,
+            replaceBox.Text ?? string.Empty,
+            BuildOptions(),
+            out var error);
+
+        if (error is not null)
+        {
+            ShowTip(error);
+        }
+
+        if (result.Replaced > 0)
+        {
+            _lastReplace = result;
+            UndoReplaceButton.Visibility = Visibility.Visible;
+
+            // 改完要让编辑器知道（它内存里那份旧文档会把改动盖回去）。
+            foreach (var backup in result.Backups)
+            {
+                TextSaved?.Invoke(this, backup.Chapter.Code);
+            }
+
+            _allRows = null;
+            Reload();
+
+            TipToast.Show(
+                TipToastSeverity.Success,
+                "已替换",
+                $"{result.Replaced} 行 · 备份 {result.Backups.Count} 章",
+                owner: this);
+        }
+    }
+
+    /// <summary>
+    /// 撤销上一次批量替换。
+    ///
+    /// ⚠️ 是**整章回滚**：备份之后对这一章的任何改动都会一起没。所以先问一句，
+    /// 而且把"整章"这两个字写在确认框里 —— 不能让人以为只撤了那几行。
+    /// </summary>
+    private async void UndoReplaceButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_service is null || _lastReplace is null || _lastReplace.Backups.Count == 0)
+        {
+            return;
+        }
+
+        var chapters = string.Join("、", _lastReplace.Backups.Select(item => item.Chapter.Code));
+        var confirmed = await ToolboxDialog.ConfirmAsync(
+            XamlRoot,
+            "撤销这次替换？",
+            $"会用替换前的备份把 {chapters} 还原成**整章**的旧样子。\n\n"
+            + "注意：替换之后你如果又在别处改过这一章，那些改动也会一起没。",
+            "还原整章",
+            "取消");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        var restored = _service.RestoreBackups(_lastReplace.Backups, out var error);
+        if (error is not null)
+        {
+            ShowTip(error);
+            return;
+        }
+
+        foreach (var backup in _lastReplace.Backups)
+        {
+            TextSaved?.Invoke(this, backup.Chapter.Code);
+        }
+
+        _lastReplace = null;
+        UndoReplaceButton.Visibility = Visibility.Collapsed;
+        _allRows = null;
+        Reload();
+
+        TipToast.Show(TipToastSeverity.Success, "已还原", $"{restored} 章", owner: this);
+    }
+
     // ---------------- 导出 ----------------
 
     private async void ExportButton_Click(object sender, RoutedEventArgs e)

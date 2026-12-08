@@ -177,6 +177,35 @@ if ($page -notmatch 'EscapeCsv') {
     Add-Issue 'CSV export must escape quotes/commas/newlines.'
 }
 
+# --- 7. 批量替换：先预览、先备份、能撤销 -------------------------------------
+
+if ($service -notmatch 'BuildReplacePreview') {
+    Add-Issue 'Batch replace must build a preview list before touching any file.'
+}
+if ($page -notmatch 'BuildReplacePreview') {
+    Add-Issue 'The replace dialog must show the preview (user picks which lines to change).'
+}
+# 两阶段：先备份全部涉及的章节，再写。顺序反过来会留下"前几章改了、后面备份失败"的半截状态。
+$backupIndex = $service.IndexOf('CreateBackup')
+$writeIndex = $service.IndexOf('_repository.Save(chapter, document)', $backupIndex)
+if ($backupIndex -lt 0 -or $writeIndex -lt 0 -or $backupIndex -gt $writeIndex) {
+    Add-Issue 'Replace must back up every affected chapter BEFORE writing anything.'
+}
+if ($service -notmatch 'FolderBackupService\.ChapterBackupsFolderName') {
+    Add-Issue 'Chapter backups must go to the standard ChapterBackups folder (shared with the rest of the app).'
+}
+if ($service -notmatch 'RestoreBackups') {
+    Add-Issue 'Batch replace must be undoable (restore from the pre-replace backup).'
+}
+if ($page -notmatch 'UndoReplaceButton') {
+    Add-Issue 'The page must offer an undo entry point for the last batch replace.'
+}
+# 预览和执行必须用同一个替换函数，否则"预览说改 3 处、实际改 5 处"。
+if ($service -notmatch 'public static string ReplaceIn' -or
+    $service -notmatch 'ReplaceIn\(row\.Get\("Tesxt"\)') {
+    Add-Issue 'Preview and apply must share one ReplaceIn implementation.'
+}
+
 if ($issues.Count -gt 0) {
     foreach ($issue in $issues) {
         Write-Host "  · $issue" -ForegroundColor Red

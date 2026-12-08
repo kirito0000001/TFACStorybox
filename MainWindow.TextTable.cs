@@ -51,7 +51,8 @@ public sealed partial class MainWindow
         }
 
         var chapters = _projectWorkspaceService.GetChapters(project);
-        _textTableService ??= new TextTableService(_storyDocumentRepository);
+        // 备份服务要传进去：批量替换动手前会给每一章做一份备份（撤销靠它）。
+        _textTableService ??= new TextTableService(_storyDocumentRepository, _folderBackupService);
 
         // 说话人染色：这份目录读一次就够（和语音页共用同一套判断）。
         if (_speakerDirectory.Count == 0)

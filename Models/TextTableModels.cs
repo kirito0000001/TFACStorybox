@@ -84,3 +84,27 @@ internal sealed record TextSearchHit(
     TextTableRow Row,
     int MatchIndex,
     int MatchLength);
+
+/// <summary>
+/// 批量替换的一条预览。**只列会被改的行**（改完文本不变的行不该出现在"将修改 N 处"里）。
+/// </summary>
+/// <param name="BeforeText">改之前的完整正文（预览里显示前后对照）。</param>
+/// <param name="AfterText">改之后的完整正文。</param>
+/// <param name="Hits">这一行命中了几处（同一行可能改多处）。</param>
+internal sealed record TextReplacePlanItem(
+    string ChapterCode,
+    string StableRowId,
+    string RowName,
+    int Section,
+    string Speaker,
+    string BeforeText,
+    string AfterText,
+    int Hits);
+
+/// <summary>替换前给某一章做的备份（撤销要用）。</summary>
+internal sealed record TextReplaceBackup(ChapterInfo Chapter, FolderBackupEntry Entry);
+
+/// <summary>一次批量替换的结果。</summary>
+/// <param name="Replaced">真正改了几行。</param>
+/// <param name="Backups">每章一份备份，按章排重。</param>
+internal sealed record TextReplaceResult(int Replaced, IReadOnlyList<TextReplaceBackup> Backups);

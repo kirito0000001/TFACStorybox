@@ -126,14 +126,30 @@
                     </Button>
                 </Grid>
 
-                <Button
-                    x:Name="ExportButton"
-                    Grid.Column="4"
-                    Height="32"
-                    Padding="12,0"
-                    Content="导出 CSV"
-                    Click="ExportButton_Click"
-                    ToolTipService.ToolTip="把当前表格（含筛选结果）导出成 CSV" />
+                <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6">
+                    <Button
+                        x:Name="ReplaceButton"
+                        Height="32"
+                        Padding="12,0"
+                        Content="替换…"
+                        Click="ReplaceButton_Click"
+                        ToolTipService.ToolTip="批量替换正文：先出逐条预览，确认后才改，改前自动备份" />
+                    <Button
+                        x:Name="UndoReplaceButton"
+                        Height="32"
+                        Padding="12,0"
+                        Content="撤销替换"
+                        Visibility="Collapsed"
+                        Click="UndoReplaceButton_Click"
+                        ToolTipService.ToolTip="用替换前的备份把涉及的章节还原（整章回滚）" />
+                    <Button
+                        x:Name="ExportButton"
+                        Height="32"
+                        Padding="12,0"
+                        Content="导出 CSV"
+                        Click="ExportButton_Click"
+                        ToolTipService.ToolTip="把当前表格（含筛选结果）导出成 CSV" />
+                </StackPanel>
 
                 <Button
                     x:Name="RefreshButton"
