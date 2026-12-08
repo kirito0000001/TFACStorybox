@@ -30,6 +30,7 @@ $xaml = Read-Source 'MainWindow.xaml'
 $sourcePage = Read-Source 'MainWindow.SourceFiles.cs'
 $taxonomyTable = Read-Source 'Services\SourceFileTaxonomy.cs'
 $paths = Read-Source 'Services\WorkspacePathUtility.cs'
+$archiveMigration = Read-Source 'Services\SourceArchiveMigrationService.cs'
 $gate = Read-Source 'MainWindow.NavigationGate.cs'
 $memory = Read-Source 'MainWindow.ProjectMemory.cs'
 $modules = Read-Source 'ViewModels\ApplicationViewModel.cs'
@@ -92,8 +93,11 @@ if ($listStart -ge 0) {
         }
     }
 }
-if ($sourcePage -notmatch '"自动归档"') {
-    Add-Issue '源文件分区需要「自动归档」目录（工具备份的替换前版本，设计 §9.7）。'
+if ($sourcePage -notmatch 'SourceArchiveFolderName' -or $paths -notmatch '"规整前原件"') {
+    Add-Issue '源文件分区需要「规整前原件」目录（工具在规整/替换前留下的原件）。'
+}
+if ($paths -notmatch 'LegacySourceArchiveFolderName') {
+    Add-Issue '旧目录名「自动归档」必须留着给迁移与兼容读用（只改常量会把它变成看不见的孤儿）。'
 }
 
 # --- 2b. 常驻格子按「进不进游戏」染色（用户 2026-12-01）---
@@ -408,8 +412,11 @@ if ($scanService -match 'Where\(group => group\.Any\(item => item\.IsSourceSide\
 if ($scanService -notmatch 'DuplicateGroupKind\.SourceInternal') {
     Add-Issue '查重要能区分跨区重复与源文件区内部重复。'
 }
-if ($scanService -notmatch '"自动归档"') {
-    Add-Issue '自动归档不应参与查重（它是工具自己收的旧版本）。'
+if ($scanService -notmatch 'SourceArchiveFolderName' -or $scanService -notmatch 'LegacySourceArchiveFolderName') {
+    Add-Issue '规整前原件（含旧名字）不应参与查重（它是工具自己收的旧版本）。'
+}
+if ($archiveMigration -notmatch 'Directory\.Move' -or $archiveMigration -notmatch 'LegacySourceArchiveFolderName') {
+    Add-Issue '改名要有一次性的目录迁移（新名字不存在就 Directory.Move），否则老项目里的「自动归档」会变成孤儿。'
 }
 if ($sourcePage -notmatch 'RunSourceDuplicateScanAsync') {
     Add-Issue '源文件页缺少查重入口。'

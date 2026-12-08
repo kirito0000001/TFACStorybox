@@ -1180,6 +1180,10 @@ namespace GalExcleTools
             _workbenchReturnPage = WorkbenchReturnPage.ProjectDetail;
             StopStoryEditorAudio();
             _currentProject = project;
+
+            // 源文件「自动归档」→「规整前原件」的目录改名（2026-12-08）。幂等，没有旧目录就是空操作。
+            SourceArchiveMigrationService.EnsureRenamed(project);
+
             // 有了项目：左栏后半段（素材/剧情/语音/本地化/同步）解锁。
             SetNavigationHasProject(true);
             // 记住「我在做哪个项目」：重启后直接回到这里，不用重新点。

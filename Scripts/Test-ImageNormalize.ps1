@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 # 口径（用户 2026-12-06）：
 #   · 只限**宽度 1920**，等比缩、不裁切、不补边、比上限窄的不放大（目的是省占用）；
 #   · 详情页里能规整单张；路径栏 ⚙ 里能一键规整整个分类；
-#   · 备份进「源文件/自动归档/<分类>」，单份永不覆盖；还原会把备份删掉。
+#   · 备份进「源文件/规整前原件/<分类>」，单份永不覆盖；还原会把备份删掉。
 #
 # 这个脚本钉住四件事，不构建：
 #   1. 判据只有宽度上限，没有"统一画布"；
@@ -56,9 +56,9 @@ if ($service -notmatch 'ScaledWidth = \(uint\)targetWidth' -or
     Add-Issue 'The encoder must receive the explicitly computed target size (aspect preserved by GetTargetHeight).'
 }
 
-# 2) 备份根：跟音频/视频/立绘同一套「自动归档」。
+# 2) 备份根：跟音频/视频/立绘同一套「规整前原件」。
 if ($window -notmatch 'GetProjectSourceArchiveCategoryFolderPath') {
-    Add-Issue 'Image originals must live under 源文件/自动归档/<分类> like audio/video/portrait originals.'
+    Add-Issue 'Image originals must live under 源文件/规整前原件/<分类> like audio/video/portrait originals.'
 }
 if ($window -notmatch 'private bool BackupImageAssetOriginal') {
     Add-Issue 'BackupImageAssetOriginal is missing.'

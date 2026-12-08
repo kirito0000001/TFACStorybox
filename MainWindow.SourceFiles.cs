@@ -260,9 +260,6 @@ public sealed partial class MainWindow
     /// <summary>目录深度上限：**含第一层**（外部实践建议 4~5 层封顶）。</summary>
     private const int SourceFileMaxDepth = 5;
 
-    /// <summary>工具自动归档的目录名（替换前的版本）。默认隐藏，见设计 §9.7。</summary>
-    private const string SourceArchiveFolderName = "自动归档";
-
     /// <summary>能内置预览的图片格式（其余走程序链接）。</summary>
     private static readonly string[] SourceImageExtensions =
     [
@@ -334,7 +331,7 @@ public sealed partial class MainWindow
         EnsureSourceSelectionHandlers();
         ShowEmbeddedSourceBrowser();
 
-        // 路径栏按钮随当前目录变：根层置灰 ←、自动归档里收「导入」。
+        // 路径栏按钮随当前目录变：根层置灰 ←、规整前原件里收「导入」。
         UpdateAssetLibraryImportAvailability();
         PlayPageEntrance(AssetLibraryDetailPage);
     }
@@ -378,8 +375,8 @@ public sealed partial class MainWindow
         SetAssetLibraryBackEnabled(!atFirstLevel);
         // 「返回」= 回本区第一层：已经在第一层就置灰（用户 2026-12-01）。
         AssetLibraryPathBar?.SetRootEnabled(!atFirstLevel);
-        // 「导入」在自动归档里必须收掉（那是只读区）。每次换目录都重算 ——
-        // 只算一次的话，从普通目录走进自动归档，按钮会一直挂着。
+        // 「导入」在规整前原件里必须收掉（那是只读区）。每次换目录都重算 ——
+        // 只算一次的话，从普通目录走进规整前原件，按钮会一直挂着。
         UpdateAssetLibraryImportAvailability();
         AssetBrowserHost.SetCardsVisible(true);
         AssetBrowserHost.ResetScroll();
@@ -669,17 +666,24 @@ public sealed partial class MainWindow
             "第一、二层是定死的骨架，改了工具就找不到东西。要整理就在它里面建自己的文件夹。");
     }
 
-    /// <summary>这张文件夹卡要不要隐藏（自动归档默认不可见）。</summary>
+    /// <summary>
+    /// 这张文件夹卡要不要隐藏（规整前原件默认不可见）。
+    ///
+    /// 新旧两个名字都认：目录改名（自动归档 → 规整前原件）在打开项目时搬，
+    /// 万一半路失败/项目还没打开过，旧目录也不能当成普通源文件露出来。
+    /// </summary>
     private static bool IsSourceFolderHidden(string folderName, bool showArchive)
     {
-        return string.Equals(folderName, SourceArchiveFolderName, StringComparison.OrdinalIgnoreCase)
-               && !showArchive;
+        var isArchive =
+            string.Equals(folderName, SourceArchiveFolderName, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(folderName, LegacySourceArchiveFolderName, StringComparison.OrdinalIgnoreCase);
+        return isArchive && !showArchive;
     }
 
-    /// <summary>自动归档是否可见（设计 §9.7：默认藏，整体设置里能打开）。</summary>
+    /// <summary>规整前原件是否可见（设计 §9.7：默认藏，整体设置里能打开）。</summary>
     private bool IsSourceArchiveVisible => _appSettings.ShowSourceArchive;
 
-    /// <summary>这个路径是不是在「自动归档」里 —— 里面的东西**只读**。</summary>
+    /// <summary>这个路径是不是在「规整前原件」里 —— 里面的东西**只读**。</summary>
     private bool IsInsideArchive(string path)
     {
         if (_currentProject is null)
@@ -687,9 +691,16 @@ public sealed partial class MainWindow
             return false;
         }
 
-        var archiveRoot = GetProjectSourceArchiveRootPath(_currentProject)
-            .TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        return Path.GetFullPath(path).StartsWith(archiveRoot, StringComparison.OrdinalIgnoreCase);
+        var project = _currentProject;
+        // 新旧两个目录都算只读区（迁移成功后旧目录就不存在了）。
+        return IsUnderFolders(path, SourceArchiveFolderName) || IsUnderFolders(path, LegacySourceArchiveFolderName);
+
+        bool IsUnderFolders(string candidate, string folderName)
+        {
+            var root = Path.Combine(GetProjectSourceFileFolderPath(project), folderName)
+                .TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            return Path.GetFullPath(candidate).StartsWith(root, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     /// <summary>路径栏显示「面包屑」，但「打开文件夹」要拿真实绝对路径。</summary>
@@ -831,9 +842,9 @@ public sealed partial class MainWindow
             EnterSourceFolder(name);
         };
 
-        // 自动归档里的目录同样只读：能进、能定位，不能改名/移动/删除/新建。
+        // 规整前原件里的目录同样只读：能进、能定位，不能改名/移动/删除/新建。
         // 三种权限，从紧到松：
-        //   · 自动归档里 → 只读（连新建都不给，设计 §9.7）
+        //   · 规整前原件里 → 只读（连新建都不给，设计 §9.7）
         //   · 固定的第一/二层 → 锁死骨架（不能改名/移动/删除，但能往里放东西）
         //   · 用户自建的层 → 全都能
         if (IsInsideArchive(directoryPath))
@@ -958,7 +969,7 @@ public sealed partial class MainWindow
             ToolTipService.SetToolTip(card, "移动中不能打开文件。按 Esc 取消移动。");
         }
 
-        // 自动归档里的文件**只读**（设计 §9.7）：只给「打开 / 在资源管理器里显示」。
+        // 规整前原件里的文件**只读**（设计 §9.7）：只给「打开 / 在资源管理器里显示」。
         card.ContextFlyout = IsInsideArchive(path)
             ? GridViewItemFactory.CreateMenu(
                 GridViewItemFactory.CreateMenuItem("打开", async (_, _) => await OpenSourceFileAsync(path)),
@@ -1289,7 +1300,7 @@ public sealed partial class MainWindow
     /// 重新编号 → 同步剧情索引。源文件没有编号、不进剧情，要的是真·移动目录。
     ///
     /// 【目标怎么选】用现成的选择弹窗，列出源文件区里所有目录（相对路径）。
-    /// 隐藏目录（自动归档）不在候选里 —— 它是只读的，不该往里放东西。
+    /// 隐藏目录（规整前原件）不在候选里 —— 它是只读的，不该往里放东西。
     /// </summary>
     /// <summary>
     /// 正在「移动」的东西：非 null = 当前处在移动模式。
@@ -1321,7 +1332,7 @@ public sealed partial class MainWindow
     /// 进入移动模式：记下要搬的东西，重铺当前目录（每张文件夹卡会多出「移动到此处」）。
     ///
     /// 【和锁定/只读的关系】移动模式里**仍然不能**把东西放进只读区
-    ///（自动归档）—— 目标卡上没有那个按钮，见 <see cref="CanDropIntoFolder"/>。
+    ///（规整前原件）—— 目标卡上没有那个按钮，见 <see cref="CanDropIntoFolder"/>。
     /// </summary>
     private void BeginSourceMove(SourceMoveSession session)
     {
@@ -1380,7 +1391,7 @@ public sealed partial class MainWindow
     /// 这张文件夹卡能不能作为移动目标。
     ///
     /// 排除三种，和 <see cref="CollectSourceFolderChoices"/> 的老口径一致：
-    /// · 自动归档（只读区，不许往里放东西）；
+    /// · 规整前原件（只读区，不许往里放东西）；
     /// · 被移动的文件夹自己；
     /// · 它的子目录（移到自己里面等于丢文件）。
     /// </summary>
@@ -1389,7 +1400,7 @@ public sealed partial class MainWindow
     ///
     /// 排除：
     /// · **根和大类**（「源文件/」本身、「源文件/设定」）—— 往里直接扔散件等于没分类；
-    /// · 自动归档（只读区）；
+    /// · 规整前原件（只读区）；
     /// · 被移动的文件夹自己 + 它的子目录（移到自己里面等于丢文件）。
     ///
     /// ⚠️ **固定二层可以放**（`设定/角色`、`音频/BGM`…）—— 它本来就是装东西的格子。
@@ -2245,7 +2256,7 @@ public sealed partial class MainWindow
     ///
     /// 【口径】和 <see cref="CanDropIntoFolder"/> 保持一致，排除：
     /// · 固定的第一/二层（用户 2026-12-01：「1层和2层也不能放置」）；
-    /// · 隐藏目录（自动归档，只读）；
+    /// · 隐藏目录（规整前原件，只读）；
     /// · 被移动的文件夹自己 + 它的子目录（移到自己里面等于丢文件）。
     ///
     /// 【为什么不含根】根下面直接扔文件等于没分类，和"1层不能放"是同一个道理。
@@ -2701,7 +2712,7 @@ public sealed partial class MainWindow
     ///
     /// 【挡住的两类】
     /// · 没在源文件分区 / 没有当前项目 —— 不该有落点；
-    /// · 在「自动归档」里 —— 那是只读区（设计 §9.7：「不允许……从这儿导入」）。
+    /// · 在「规整前原件」里 —— 那是只读区（设计 §9.7：「不允许……从这儿导入」）。
     /// </summary>
     private bool CanAcceptSourceImport()
     {
@@ -2761,7 +2772,7 @@ public sealed partial class MainWindow
             ShowFloatingTip(
                 InfoBarSeverity.Warning,
                 "这里不能导入",
-                "「自动归档」是只读的，只能在别处放东西进来。");
+                "「规整前原件」是只读的，只能在别处放东西进来。");
             return;
         }
 

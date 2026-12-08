@@ -1404,7 +1404,7 @@
                                     图集（背景图 / 道具图片）的清晰度规整：
                                     用户 2026-12-06：「详情页里有，然后可以给专属设置里加上一键规整」。
                                     只限宽度 1920，等比缩、不裁切、不放大 —— 目的是省占用，不是统一构图。
-                                    备份走「源文件/自动归档/<分类>」，还原按钮在同一段里。
+                                    备份走「源文件/规整前原件/<分类>」，还原按钮在同一段里。
                                 -->
                                 <StackPanel
                                     x:Name="ImageSetNormalizeSettingsSection"
@@ -2847,7 +2847,7 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="显示源文件的「自动归档」" VerticalAlignment="Center" />
+                                <TextBlock Text="显示源文件的「规整前原件」" VerticalAlignment="Center" />
                                 <ToggleSwitch
                                     Grid.Column="1"
                                     VerticalAlignment="Center"

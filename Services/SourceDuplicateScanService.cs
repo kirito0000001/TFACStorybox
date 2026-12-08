@@ -60,8 +60,14 @@ internal sealed record DuplicateScanProgress(string Message, double Percent);
 /// </summary>
 internal sealed class SourceDuplicateScanService
 {
-    /// <summary>自动归档不参与查重：它是工具自己收的旧版本，本来就可能和素材重名。</summary>
-    private const string ArchiveFolderName = "自动归档";
+    /// <summary>
+    /// 规整前原件不参与查重：它是工具自己收的旧版本，本来就可能和素材重名。
+    /// 新旧两个目录名都排除（改名过渡期老项目里可能还是旧名字）。
+    /// </summary>
+    private const string ArchiveFolderName = WorkspacePathUtility.SourceArchiveFolderName;
+
+    /// <summary>改名之前的目录名，见 <see cref="WorkspacePathUtility.LegacySourceArchiveFolderName"/>。</summary>
+    private const string LegacyArchiveFolderName = WorkspacePathUtility.LegacySourceArchiveFolderName;
 
     /// <summary>源文件区里**不参与**查重的目录名（相对 <c>Assets/源文件</c> 的首层）。</summary>
     private const string SourceRootFolderName = "源文件";
@@ -210,11 +216,11 @@ internal sealed class SourceDuplicateScanService
         return files;
     }
 
-    /// <summary>这个文件是不是在 <c>源文件/自动归档/</c> 下。</summary>
+    /// <summary>这个文件是不是在 <c>源文件/规整前原件/</c> 下（旧名字也算）。</summary>
     private static bool IsUnderArchive(string sourceRoot, string filePath)
     {
-        var archiveRoot = Path.Combine(sourceRoot, ArchiveFolderName);
-        return IsUnder(filePath, archiveRoot);
+        return IsUnder(filePath, Path.Combine(sourceRoot, ArchiveFolderName)) ||
+               IsUnder(filePath, Path.Combine(sourceRoot, LegacyArchiveFolderName));
     }
 
     private static bool IsUnder(string path, string root)

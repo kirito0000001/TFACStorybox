@@ -885,7 +885,7 @@ public sealed partial class MainWindow
                 (!_isAssetCategoryLayerOpen &&
                     IsAssetCategoryImportSupported(_currentAssetCategoryKey)));
 
-        // 源文件分区：只要不在只读的「自动归档」里就露出来（设计 §9.7 反向约束）。
+        // 源文件分区：只要不在只读的「规整前原件」里就露出来（设计 §9.7 反向约束）。
         if (_browsingSourceFiles)
         {
             visible = CanAcceptSourceImport();

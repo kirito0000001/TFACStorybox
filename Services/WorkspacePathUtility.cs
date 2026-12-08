@@ -466,11 +466,24 @@ internal static class WorkspacePathUtility
             categoryFolderName);
     }
 
-    /// <summary>工具自动归档的目录名（替换前的版本），默认隐藏，见设计 §9.7。</summary>
-    public const string SourceArchiveFolderName = "自动归档";
+    /// <summary>
+    /// 工具「规整前原件」的目录名 —— 规整 / 替换素材之前留下的原件，默认隐藏、只读。
+    ///
+    /// 【为什么改名】用户 2026-12-08：叫「自动归档」名不副实 —— 里面装的是
+    /// **规整（缩清晰度 / 重编码 / 换格式）之前的原件**，不是泛泛的归档。
+    /// 目录名和界面文案一起改；老目录由
+    /// <see cref="SourceArchiveMigrationService.EnsureRenamed(ProjectInfo)"/> 搬过来。
+    /// </summary>
+    public const string SourceArchiveFolderName = "规整前原件";
 
     /// <summary>
-    /// **工具自动归档**的分类目录：<c>&lt;项目&gt;/Assets/源文件/自动归档/&lt;分类&gt;</c>。
+    /// 改名**之前**的目录名。只给迁移与兼容读用：见到它就搬进
+    /// <see cref="SourceArchiveFolderName"/>，源文件分区里两个名字都按"只读区"处理。
+    /// </summary>
+    public const string LegacySourceArchiveFolderName = "自动归档";
+
+    /// <summary>
+    /// **工具规整前原件**的分类目录：<c>&lt;项目&gt;/Assets/源文件/规整前原件/&lt;分类&gt;</c>。
     ///
     /// 【为什么和人工整理的源文件分开】用户 2026-11-30：
     /// 「这个非常对，平时默认看不到，因为这个是不允许更改的」——
@@ -492,7 +505,7 @@ internal static class WorkspacePathUtility
             categoryFolderName);
     }
 
-    /// <summary>自动归档的根：<c>&lt;项目&gt;/Assets/源文件/自动归档</c>。</summary>
+    /// <summary>规整前原件的根：<c>&lt;项目&gt;/Assets/源文件/规整前原件</c>。</summary>
     public static string GetProjectSourceArchiveRootPath(ProjectInfo project)
     {
         return Path.Combine(GetProjectSourceFileFolderPath(project), SourceArchiveFolderName);

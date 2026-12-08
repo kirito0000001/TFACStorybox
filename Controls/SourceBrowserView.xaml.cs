@@ -35,8 +35,20 @@ public sealed partial class SourceBrowserView : UserControl
     /// <summary>源文件根目录名（相对 <c>Assets/</c>）。</summary>
     private const string SourceRootFolderName = "源文件";
 
-    /// <summary>工具自动归档的目录名，默认不显示（设计 §9.7）。</summary>
-    private const string ArchiveFolderName = "自动归档";
+    /// <summary>
+    /// 规整前原件的目录名（默认不显示）。新旧两个名字都认：
+    /// 改名迁移（规整前原件 → 规整前原件）在打开项目时做，独立的浏览窗口可能先于它打开。
+    /// </summary>
+    private const string ArchiveFolderName = WorkspacePathUtility.SourceArchiveFolderName;
+
+    private const string LegacyArchiveFolderName = WorkspacePathUtility.LegacySourceArchiveFolderName;
+
+    /// <summary>这一层目录名是不是"只读的原件区"（新旧名字都算）。</summary>
+    private static bool IsArchiveFolderName(string name)
+    {
+        return string.Equals(name, ArchiveFolderName, StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(name, LegacyArchiveFolderName, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>进游戏 / 不进游戏的两个颜色（和主窗口、工厂同一套）。</summary>
     private static Windows.UI.Color FeedsGameColor => SourceCardFactory.FeedsGameColor;
@@ -181,7 +193,7 @@ public sealed partial class SourceBrowserView : UserControl
         host.Drop += CardsHost_Drop;
     }
 
-    /// <summary>自动归档是只读区（设计 §9.7）：不接受拖入。</summary>
+    /// <summary>规整前原件是只读区（设计 §9.7）：不接受拖入。</summary>
     private bool CanAcceptDrop() =>
         !string.IsNullOrEmpty(_sourceRoot) && !IsInsideArchive(_relativePath);
 
@@ -976,7 +988,7 @@ public sealed partial class SourceBrowserView : UserControl
                          .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
             {
                 var name = Path.GetFileName(directory);
-                if (string.IsNullOrEmpty(name) || name == ArchiveFolderName)
+                if (string.IsNullOrEmpty(name) || IsArchiveFolderName(name))
                 {
                     continue;
                 }
@@ -1018,7 +1030,7 @@ public sealed partial class SourceBrowserView : UserControl
             SourceCardFactory.GetFormatColor(string.Empty));
 
         // 三种权限，从紧到松（和主窗口同一套口径）：
-        //   · 自动归档里 → 只读（设计 §9.7）
+        //   · 规整前原件里 → 只读（设计 §9.7）
         //   · 固定的第一/二层 → 锁死骨架：不能改名/删除，但能往里新建
         //   · 用户自建的层 → 全都能
         var inArchive = IsInsideArchive(relative);
@@ -1105,7 +1117,7 @@ public sealed partial class SourceBrowserView : UserControl
             ToolTipService.SetToolTip(card, "移动中不能打开文件。按 Esc 取消移动。");
         }
 
-        // 自动归档里的文件**只读**（设计 §9.7）：只给「打开 / 在资源管理器里显示」。
+        // 规整前原件里的文件**只读**（设计 §9.7）：只给「打开 / 在资源管理器里显示」。
         var inArchive = IsInsideArchive(GetRelativePath(path));
         if (inArchive)
         {
@@ -1474,7 +1486,7 @@ public sealed partial class SourceBrowserView : UserControl
         }
 
         var parts = relativePath.Split('/');
-        return parts[0] == ArchiveFolderName;
+        return IsArchiveFolderName(parts[0]);
     }
 
     // ---------------- 多选（用户 2026-12-01 定的交互） ----------------
@@ -1774,7 +1786,7 @@ public sealed partial class SourceBrowserView : UserControl
     ///
     /// 排除：
     /// · **根和大类**（「源文件/」本身、「源文件/设定」）—— 往那一层直接扔散件等于没分类；
-    /// · 自动归档（只读区）；
+    /// · 规整前原件（只读区）；
     /// · 被移动的文件夹自己 + 它的子目录（移进自己等于丢文件）。
     ///
     /// ⚠️ 固定二层**可以放**（`设定/角色`、`音频/BGM`…）—— 它本来就是装东西的格子。
@@ -2473,7 +2485,7 @@ public sealed partial class SourceBrowserView : UserControl
     /// <summary>
     /// 能放进哪：枚举源文件区所有目录，去掉
     ///   · 根和第一层大类（那是骨架，不是格子）；
-    ///   · 自动归档（只读区）；
+    ///   · 规整前原件（只读区）；
     ///   · 被移动的这些项自己及其子目录（拖进自己会无限套娃）。
     /// </summary>
     private List<string> CollectTargetFolders(IReadOnlyList<string> movingFullPaths)
@@ -2502,7 +2514,7 @@ public sealed partial class SourceBrowserView : UserControl
 
                 var parts = relative.Split('/');
                 // 第一层大类不能放（固定二层才是装东西的格子）。
-                if (parts.Length < 2 || parts[0] == ArchiveFolderName)
+                if (parts.Length < 2 || IsArchiveFolderName(parts[0]))
                 {
                     continue;
                 }

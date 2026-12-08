@@ -21,7 +21,7 @@ namespace GalExcleTools;
 /// 备份 → 缩放编码 → 原子替换 → 刷新界面。
 ///
 /// 【备份在哪】和音频 / 视频 / 立绘同一套「初始文件」制度：
-/// <c>&lt;项目&gt;/Assets/源文件/自动归档/&lt;分类&gt;/&lt;文件名&gt;</c>
+/// <c>&lt;项目&gt;/Assets/源文件/规整前原件/&lt;分类&gt;/&lt;文件名&gt;</c>
 /// （新结构；老素材库退回 <c>DerivedDataRoot/&lt;分类&gt;Originals</c>）。
 /// 单份、永不覆盖：第一次被工具改动前是哪一版，还原就回哪一版。
 ///
@@ -101,7 +101,7 @@ public sealed partial class MainWindow
             return null;
         }
 
-        // 新结构：和音频/视频/立绘同一个"自动归档"根，删了素材库也不会丢；
+        // 新结构：和音频/视频/立绘同一个"规整前原件"根，删了素材库也不会丢；
         // 老结构（素材库独立）：DerivedDataRoot 下的 <分类>Originals。
         return _currentAssetLibrary.IsProjectScoped
             ? GetProjectSourceArchiveCategoryFolderPath(_currentAssetLibrary.ProjectPath!, categoryName)
@@ -362,7 +362,7 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(
             BackgroundImageViewerNormalizeButton,
             needsDownscale
-                ? $"当前 {sizeValue.Width}×{sizeValue.Height}；会等比缩成 {ImageAssetMaxWidth}×{targetHeight}，不裁切；原图备份到 源文件/自动归档/{categoryName}。"
+                ? $"当前 {sizeValue.Width}×{sizeValue.Height}；会等比缩成 {ImageAssetMaxWidth}×{targetHeight}，不裁切；原图备份到 源文件/规整前原件/{categoryName}。"
                 : $"宽度已经不超过 {ImageAssetMaxWidth}，不放大、不再动这个文件。");
     }
 
@@ -435,7 +435,7 @@ public sealed partial class MainWindow
             $"{Path.GetFileName(imagePath)}\n"
             + $"{sizeValue.Width}×{sizeValue.Height} → {ImageAssetMaxWidth}×{targetHeight}"
             + "（等比缩放，不裁切、不补边）\n"
-            + $"原图会存到「源文件/自动归档/{categoryName}」，之后可以还原。",
+            + $"原图会存到「源文件/规整前原件/{categoryName}」，之后可以还原。",
             "规整",
             "取消"));
         if (!confirmed)
@@ -622,7 +622,7 @@ public sealed partial class MainWindow
             "规整全部" + categoryName,
             $"将把 {pending} 张宽度超过 {ImageAssetMaxWidth} 的图等比缩到 {ImageAssetMaxWidth} 宽"
             + "（不裁切、不补边、比上限窄的不放大）。\n"
-            + $"原图会存到「源文件/自动归档/{categoryName}」，之后可以还原。",
+            + $"原图会存到「源文件/规整前原件/{categoryName}」，之后可以还原。",
             "开始规整",
             "取消"));
         if (!confirmed)
