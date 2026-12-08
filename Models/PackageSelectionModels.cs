@@ -96,6 +96,25 @@ internal static class PackageSelectionCatalog
             .ToArray();
 
     /// <summary>
+    /// 「素材」整项覆盖的相对路径：逐个**分类目录**。
+    ///
+    /// 【为什么不直接写 "Assets"】`Assets/源文件` 也在 `Assets/` 底下，但它是另一个
+    /// 勾选项（默认不勾）。整项写成 "Assets" 的话，勾着「素材」就会把源文件一起带走 ——
+    /// 2026-12-08 实测：那个项目 Assets 21 GB，其中源文件 19 GB，
+    /// 正好是「发给协作者不该带 PSD」那条设计的反面。
+    ///
+    /// 这条路径同时被**导出、体积统计、替换模式的删除范围**读（见
+    /// <see cref="Services.ProjectPackageImportService"/>），所以必须精确到分类：
+    /// 写宽了，导入时会把源文件当"包里没有的多余文件"删掉。
+    /// </summary>
+    private static IReadOnlyList<string> BuildAssetCategoryRelativePaths()
+    {
+        return AssetSubCategories
+            .Select(category => $"Assets/{category.FolderName}")
+            .ToArray();
+    }
+
+    /// <summary>
     /// 全部可勾选项。
     ///
     /// 默认勾选口径（设计 §8.3）：项目数据 ✅ 素材 ✅ 语音 ✅ 源文件 ❌ 派生 ❌。
@@ -117,9 +136,9 @@ internal static class PackageSelectionCatalog
             new(
                 AssetsKey,
                 "素材",
-                ["Assets"],
+                BuildAssetCategoryRelativePaths(),
                 DefaultChecked: true,
-                "背景图、道具、音频、视频、立绘、函数卡、角色滤镜。"),
+                "背景图、道具图片、音乐、环境音、特殊音效、视频、立绘、函数、角色滤镜、项目图标。源文件单独一项。"),
             new(
                 VoiceKey,
                 "语音",

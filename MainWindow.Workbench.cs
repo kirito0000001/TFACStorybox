@@ -584,6 +584,17 @@ namespace GalExcleTools
                 return;
             }
 
+            // 还没搬进项目内的老项目：素材还躺在外部素材库里，勾「素材」这里是 0 字节。
+            // 提前说出来 —— 否则用户会以为导出的包带了素材，发出去才发现是空壳。
+            if (!Directory.Exists(WorkspacePathUtility.GetProjectAssetsFolderPath(project)))
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "这个项目还没有项目内素材",
+                    "没有 Assets/（未迁移到项目自包含结构），勾选「素材」不会带走任何素材。",
+                    logMessage: $"导出项目：{project.Name} 没有 Assets/，素材勾选范围为空。");
+            }
+
             // 上次勾过就用上次的，否则用清单里的默认勾选。
             var remembered = service.ReadCheckedKeys(project);
             var initialKeys = remembered ?? PackageSelectionCatalog.DefaultExportKeys;

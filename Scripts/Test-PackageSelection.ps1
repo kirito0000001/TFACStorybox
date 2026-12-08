@@ -29,6 +29,7 @@ function Read-Source([string]$relativePath) {
 $catalog = Read-Source 'Models\PackageSelectionModels.cs'
 $service = Read-Source 'Services\PackageSelectionService.cs'
 $backup = Read-Source 'Services\FolderBackupService.cs'
+$ignore = Read-Source 'Services\ExportIgnoreRules.cs'
 
 # 1) 五项顶层分类必须齐，key 也要对得上。
 foreach ($key in @('project', 'assets', 'voice', 'sources', 'derived')) {
@@ -119,6 +120,45 @@ if ($service -notmatch 'tempFullPath') {
 }
 if ($service -notmatch 'ZipFile\.OpenRead\(tempFullPath\)') {
     Add-Issue 'Export must re-open the produced zip and verify its entry count before replacing the target.'
+}
+
+# 11) 「素材」不许顺手带走源文件（2026-12-08 实测：Assets 21 G，源文件 19 G）。
+#
+# 起因：AssetsKey 原来写成 ["Assets"]，而 Assets/源文件 是同一个父目录下的另一个勾选项。
+# 勾「素材」就把源文件一起打了 —— 设计 §8.3 明确源文件默认不勾、发给协作者不该带 PSD。
+# 删除范围读的是同一份路径（导入的替换模式），所以这里也必须是"逐个分类目录"。
+if ($catalog -notmatch 'BuildAssetCategoryRelativePaths') {
+    Add-Issue 'The "assets" entry must be projected into category paths instead of the whole Assets folder.'
+}
+if ($catalog -match 'AssetsKey,\s*\r?\n\s*"素材",\s*\r?\n\s*\["Assets"\]') {
+    Add-Issue 'The "assets" entry must not cover all of Assets: source files would ride along by default.'
+}
+if ($catalog -notmatch '\$"Assets/\{category\.FolderName\}"') {
+    Add-Issue 'Asset category paths must come from the unique category list (Assets/{category}), not hand-written names.'
+}
+
+# 12) 本机工件（同步状态 / 中间产物 / AI 备份 / 语音映射迁移备份）不许进包。
+#
+# 判据只有一份：Services\ExportIgnoreRules.cs。两处各写一份就会漂成
+# 「导出」和「备份」对同一个目录给出不同结果。
+foreach ($artifact in @(
+        'UnrealSync',
+        'AIStoryFillBackups',
+        '.story-csv-export-transaction',
+        'unreal-sync-state.json',
+        'ai-story-import-state.json',
+        'story.voice-map.')) {
+    if ($ignore -notmatch [regex]::Escape($artifact)) {
+        Add-Issue "Export ignore rules must list '$artifact' (machine-local artifacts must not travel)."
+    }
+}
+if ($service -notmatch 'ExportIgnoreRules\.ShouldSkipLocalArtifact') {
+    Add-Issue 'PackageSelectionService must reuse ExportIgnoreRules instead of keeping its own artifact list.'
+}
+
+# 13) 本机工件的判据按"相对路径段"算，不许从盘符算（上层目录同名会整份跳空）。
+if ($ignore -notmatch 'Split\(' -or $ignore -notmatch 'segments\[\^1\]') {
+    Add-Issue 'Export ignore rules must decide by relative path segments, not by absolute drive paths.'
 }
 
 if ($issues.Count -gt 0) {

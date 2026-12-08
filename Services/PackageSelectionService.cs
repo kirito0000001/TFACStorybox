@@ -183,9 +183,10 @@ internal sealed class PackageSelectionService
     /// <summary>
     /// 打包时要跳过的文件。
     ///
-    /// 【为什么在这里再写一遍】<see cref="FolderBackupService"/> 的过滤是私有的、
-    /// 且按「被备份文件夹」算相对路径；这里的根是项目目录，口径不同。
-    /// 两处都只认**相对项目根**的路径段，判据保持同一批名字。
+    /// 【判据分两层】
+    ///   1. **备份目录**：两种模式都不进包（备份套娃），判据在这里；
+    ///   2. **本机工件**：判据只有一份，见 <see cref="ExportIgnoreRules"/> ——
+    ///      和整目录导出/备份同一批名字，免得两处各写一份漂掉。
     /// </summary>
     private static bool ShouldSkipInPackage(string projectPath, string filePath)
     {
@@ -200,14 +201,9 @@ internal sealed class PackageSelectionService
             return true;
         }
 
-        // CSV 导出的事务残留（崩在中途才会留下）。
-        if (segments.Any(segment =>
-                string.Equals(segment, ".story-csv-export-transaction", StringComparison.OrdinalIgnoreCase)))
-        {
-            return true;
-        }
-
-        return false;
+        // 本机工件：同步状态、同步中间产物、AI 填表备份、语音映射的迁移备份。
+        // 这些描述的是"这台机器做到哪一步了"，不是内容。
+        return ExportIgnoreRules.ShouldSkipLocalArtifact(relativePath);
     }
 
     /// <summary>
