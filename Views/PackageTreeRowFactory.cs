@@ -55,16 +55,9 @@ internal static class PackageTreeRowFactory
 
         if (model.IsSelected)
         {
-            if (Application.Current is { } app &&
-                app.Resources.TryGetValue("SystemControlHighlightListLowBrush", out var selectedValue) &&
-                selectedValue is Brush selectedBrush)
-            {
-                grid.Background = selectedBrush;
-            }
-            else
-            {
-                grid.Background = new SolidColorBrush(Microsoft.UI.Colors.Gray) { Opacity = 0.18 };
-            }
+            // 不去查主题资源键（WinUI 3 的 ResourceDictionary 不保证有公开的 TryGetValue），
+            // 半透明灰在明暗两套主题下都看得见。
+            grid.Background = new SolidColorBrush(Microsoft.UI.Colors.Gray) { Opacity = 0.18 };
         }
 
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

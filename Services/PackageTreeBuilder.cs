@@ -100,7 +100,7 @@ internal static class PackageTreeBuilder
             Title = "源文件",
             // 只有根层真有文件时才把根目录算进来；否则父项 OwnPaths 为空，
             // 半选就不会波及整片源文件区。
-            OwnPaths = Directory.Exists(sourceRoot) ? [SourceRootRelativePath] : [],
+            OwnPaths = Directory.Exists(sourceRoot) ? new[] { SourceRootRelativePath } : Array.Empty<string>(),
             DefaultChecked = false,
             Description = "PSD、CLIP 等工程文件与只有一份的原件。勾上会让包大很多，发出去一般不带。"
         };
@@ -161,7 +161,7 @@ internal static class PackageTreeBuilder
         {
             Key = DerivedKey,
             Title = "派生数据",
-            OwnPaths = Directory.Exists(derivedRoot) ? ["Derived"] : [],
+            OwnPaths = Directory.Exists(derivedRoot) ? new[] { "Derived" } : Array.Empty<string>(),
             DefaultChecked = false,
             Description = "响度缓存、原始版副本、时间戳快照、图集产物。删了不损失内容，但还原与重算会变慢。"
         };
@@ -368,7 +368,7 @@ internal static class PackageTreeBuilder
         {
             Key = SourceFilesKey,
             Title = "源文件",
-            OwnPaths = groups.ContainsKey(SourceFilesKey) ? [SourceRootRelativePath] : [],
+            OwnPaths = groups.ContainsKey(SourceFilesKey) ? new[] { SourceRootRelativePath } : Array.Empty<string>(),
             Description = "包里的原始件（工程文件与只有一份的原件）。"
         };
 
@@ -424,7 +424,7 @@ internal static class PackageTreeBuilder
         {
             Key = DerivedKey,
             Title = "派生数据",
-            OwnPaths = groups.ContainsKey(DerivedKey) ? ["Derived"] : [],
+            OwnPaths = groups.ContainsKey(DerivedKey) ? new[] { "Derived" } : Array.Empty<string>(),
             Description = "包里的派生数据（响度缓存、原始版副本、快照、图集产物）。"
         };
 
