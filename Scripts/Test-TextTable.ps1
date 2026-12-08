@@ -206,6 +206,25 @@ if ($service -notmatch 'public static string ReplaceIn' -or
     Add-Issue 'Preview and apply must share one ReplaceIn implementation.'
 }
 
+# --- 8. 检查器 ---------------------------------------------------------------
+
+if ($service -notmatch 'public static Dictionary<string, IReadOnlyList<TextIssue>> CheckAll') {
+    Add-Issue 'The checker must produce per-row issues.'
+}
+if ($service -notmatch 'TextIssueKind\.Duplicate') {
+    Add-Issue 'Duplicate lines must be one of the checks (copy-paste errors are the most common).'
+}
+if ($page -notmatch 'CheckButton') {
+    Add-Issue 'The page must expose the check entry point.'
+}
+if ($page -notmatch 'OnlyIssuesToggle') {
+    Add-Issue 'Check results must be usable as a filter (只看问题), not just a toast number.'
+}
+# 检查要覆盖全项目：只在当前章跑的话，"同一句在两章各一份"永远发现不了。
+if ($page -notmatch 'CheckAll\(_allRows') {
+    Add-Issue 'The checker must run over all rows, not just the current chapter.'
+}
+
 if ($issues.Count -gt 0) {
     foreach ($issue in $issues) {
         Write-Host "  · $issue" -ForegroundColor Red

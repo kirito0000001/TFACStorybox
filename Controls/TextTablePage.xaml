@@ -143,6 +143,21 @@
                         Click="UndoReplaceButton_Click"
                         ToolTipService.ToolTip="用替换前的备份把涉及的章节还原（整章回滚）" />
                     <Button
+                        x:Name="CheckButton"
+                        Height="32"
+                        Padding="12,0"
+                        Content="检查"
+                        Click="CheckButton_Click"
+                        ToolTipService.ToolTip="扫一遍全项目：空文本 / 过长 / 首尾空格 / 全半角标点混用 / 花括号不配对 / 重复句" />
+                    <ToggleButton
+                        x:Name="OnlyIssuesToggle"
+                        Height="32"
+                        Padding="12,0"
+                        IsEnabled="False"
+                        Content="只看问题"
+                        Click="OnlyIssuesToggle_Click"
+                        ToolTipService.ToolTip="只显示检查出问题的行" />
+                    <Button
                         x:Name="ExportButton"
                         Height="32"
                         Padding="12,0"

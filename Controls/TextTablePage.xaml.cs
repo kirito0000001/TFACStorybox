@@ -207,6 +207,7 @@ public sealed partial class TextTablePage : UserControl
         }
 
         CancelEdit(commit: true);
+        ResetOnlyIssues();
         _chapterCode = chapterCode;
         _selectedRow = null;
         _chapterRows = [];
@@ -254,9 +255,24 @@ public sealed partial class TextTablePage : UserControl
         CancelEdit(commit: true);
         RowsList.Items.Clear();
         _visuals.Clear();
-        _displayRows = _isSearching ? _displayRows : _chapterRows.ToList();
 
-        var rows = _displayRows;
+        // 三种视角，优先级：只看问题 > 搜索结果 > 当前章。
+        // 「只看问题」要压过搜索：检查是按全项目跑的，叠在搜索上面只会让人以为检查漏了。
+        List<TextTableRow> rows;
+        if (_onlyIssues)
+        {
+            rows = (_allRows ?? _chapterRows).Where(row => row.HasIssues).ToList();
+        }
+        else if (_isSearching)
+        {
+            rows = _displayRows;
+        }
+        else
+        {
+            rows = _chapterRows.ToList();
+        }
+
+        _displayRows = rows;
         foreach (var row in rows)
         {
             var visual = TextTableRowFactory.CreateRow(row, _speakerBrush);
@@ -276,9 +292,11 @@ public sealed partial class TextTablePage : UserControl
         UpdateStats();
         UpdateSelectionVisual();
         EmptyText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        EmptyText.Text = string.IsNullOrWhiteSpace(SearchBox.Text)
-            ? (CurrentChapter is null ? "这个项目还没有章节。" : "这一章没有可显示的文本。")
-            : "没有命中。换个关键字试试。";
+        EmptyText.Text = _onlyIssues
+            ? "没有发现问题行。"
+            : string.IsNullOrWhiteSpace(SearchBox.Text)
+                ? (CurrentChapter is null ? "这个项目还没有章节。" : "这一章没有可显示的文本。")
+                : "没有命中。换个关键字试试。";
 
         OpenInEditorButton.Visibility = _selectedRow is null ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -309,6 +327,12 @@ public sealed partial class TextTablePage : UserControl
     {
         var chapter = CurrentChapter;
         var chapterName = chapter is null ? "—" : $"{chapter.Code}　{chapter.Name}";
+
+        if (_onlyIssues)
+        {
+            PageStatsText.Text = $"只看问题 · {_displayRows.Count} 行";
+            return;
+        }
 
         if (_isSearching)
         {
@@ -637,6 +661,7 @@ public sealed partial class TextTablePage : UserControl
             hits = TextTableService.Search(_allRows, query, options with { UseRegex = false });
         }
 
+        ResetOnlyIssues();
         _isSearching = true;
         _displayRows = hits.Select(hit => hit.Row).ToList();
         RenderRows();
@@ -648,6 +673,83 @@ public sealed partial class TextTablePage : UserControl
             {
                 visual.TextBlock.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
             }
+        }
+    }
+
+    // ---------------- 检查器 ----------------
+
+    /// <summary>行键 → 问题列表（检查跑一次，跟着表格一起用）。</summary>
+    private readonly Dictionary<string, IReadOnlyList<TextIssue>> _issues =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private bool _onlyIssues;
+
+    private async void CheckButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_service is null || _project is null)
+        {
+            return;
+        }
+
+        if (_allRows is null)
+        {
+            var project = _project;
+            var chapters = _chapters.ToList();
+            var service = _service;
+            var todoCounts = TextTableService.LoadTodoCounts(project);
+            _allRows = await Task.Run(() => service.LoadAllRows(chapters, todoCounts));
+        }
+
+        _issues.Clear();
+        foreach (var pair in TextTableService.CheckAll(_allRows))
+        {
+            _issues[pair.Key] = pair.Value;
+        }
+
+        PatchIssues();
+        OnlyIssuesToggle.IsEnabled = _issues.Count > 0;
+        RenderRows();
+
+        TipToast.Show(
+            _issues.Count == 0 ? TipToastSeverity.Success : TipToastSeverity.Warning,
+            _issues.Count == 0 ? "没发现问题" : $"发现 {_issues.Count} 行有问题",
+            _issues.Count == 0 ? "空文本 / 过长 / 首尾空格 / 标点 / 花括号 / 重复句 都没命中。" : "点「只看问题」把它们筛出来。",
+            owner: this);
+    }
+
+    private void OnlyIssuesToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _onlyIssues = OnlyIssuesToggle.IsChecked == true;
+        _selectedRow = null;
+        RenderRows();
+    }
+
+    /// <summary>退出"只看问题"视角（换章、开始搜索时调 —— 两种跨章视角不该叠着）。</summary>
+    private void ResetOnlyIssues()
+    {
+        if (!_onlyIssues)
+        {
+            return;
+        }
+
+        _onlyIssues = false;
+        OnlyIssuesToggle.IsChecked = false;
+    }
+
+    /// <summary>
+    /// 把检查结果贴到行上（行是 record，只能换新实例）。
+    /// 三份列表都要贴：当前章、搜索结果、全项目缓存 —— 否则换个视角问题标记就没了。
+    /// </summary>
+    private void PatchIssues()
+    {
+        TextTableRow Patch(TextTableRow row) =>
+            row with { Issues = _issues.TryGetValue(row.Key, out var list) ? list : null };
+
+        _chapterRows = _chapterRows.Select(Patch).ToList();
+        _displayRows = _displayRows.Select(Patch).ToList();
+        if (_allRows is not null)
+        {
+            _allRows = _allRows.Select(Patch).ToList();
         }
     }
 
