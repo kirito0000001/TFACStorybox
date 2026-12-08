@@ -604,6 +604,24 @@ namespace GalExcleTools
             {
                 return;
             }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // 统计失败不该把导出也堵死：体积显示 0，勾选和导出照常。
+                if (ReferenceEquals(_packageMeasureCts, cts))
+                {
+                    _packageMeasureRunning = false;
+                }
+
+                RefreshPackageSummary();
+                SetPackageExportEnabled(true);
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "统计体积失败",
+                    "体积会显示 0，导出仍然可用。详情已写入 Log。",
+                    error,
+                    "导出项目：统计体积失败");
+                return;
+            }
             finally
             {
                 if (ReferenceEquals(_packageMeasureCts, cts))
