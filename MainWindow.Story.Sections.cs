@@ -146,6 +146,99 @@ namespace GalExcleTools
             MergeStorySection(mergeWithPrevious: false);
         }
 
+        private async void DeleteStorySectionButton_Click(object sender, RoutedEventArgs e)
+        {
+            await DeleteStorySectionAsync();
+        }
+
+        /// <summary>
+        /// 删除当前小节：**把这一节里的句子全删掉**，后面的小节号往前补一位。
+        ///
+        /// <para>和「向前 / 向后合并」不一样 —— 合并只去掉一条边界、行一句都不少；
+        /// 这个是真的删行，所以有确认框，而且能 Ctrl+Z 撤回。</para>
+        ///
+        /// <para><b>逐行调用 <see cref="StoryEditorService.DeleteCurrentRowWithRepair"/>，从后往前删。</b>
+        /// 不自己拼一套删行逻辑 —— 那里面的四步（小节锚点顺延 → 选项备注剪枝 →
+        /// 补小节号空洞 → Choice 名迁移）顺序是硬约束，重写一遍必然漏。
+        /// 从后往前是为了让"待删范围前面的下标"在删的过程中一直有效。</para>
+        /// </summary>
+        private async Task DeleteStorySectionAsync()
+        {
+            if (!CanEditStoryData() || _currentStoryDocumentPath is null || _storyRows.Count == 0)
+            {
+                return;
+            }
+
+            // 先把当前句的编辑落进行里，否则待会儿删掉的就是"没保存的那份"。
+            SaveCurrentStoryRow();
+
+            var section = GetCurrentStorySection();
+            var sectionRowIndexes = Enumerable.Range(0, _storyRows.Count)
+                .Where(index => GetStorySectionAtRowIndex(index) == section)
+                .ToList();
+            if (sectionRowIndexes.Count == 0)
+            {
+                return;
+            }
+
+            // 只有一节时不删：那样会把整章删空，而"删空章节"不是这个按钮的意思
+            //（真要从头重来，用逐句删除或「清空当前行数据」）。
+            var lastSection = _storyRowSections.Values.DefaultIfEmpty(1).Max();
+            if (lastSection <= 1)
+            {
+                ShowStoryStatus(
+                    InfoBarSeverity.Informational,
+                    "无法删除小节",
+                    "本章只有一个小节。要删空整章请逐句删除，或者重新导入章节。");
+                return;
+            }
+
+            var sectionName = StorySectionDisplay.FormatName(section);
+            var hasFollowingSection = section < lastSection;
+            var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
+                "删除此小节",
+                $"将删除 {sectionName} 的全部 {sectionRowIndexes.Count} 句。"
+                    + (hasFollowingSection
+                        ? $"后面的小节号会往前补一位，Choice 函数名一并更新。{Environment.NewLine}"
+                        : Environment.NewLine)
+                    + "可以用 Ctrl+Z 撤回。",
+                "删除",
+                "取消",
+                PrimarySound: DialogSoundIntent.Negative));
+            if (!confirmed)
+            {
+                return;
+            }
+
+            CaptureStoryUndoState("删除此小节");
+            var firstRowIndex = sectionRowIndexes[0];
+            for (var index = sectionRowIndexes[^1]; index >= firstRowIndex; index--)
+            {
+                _storyEditorService.DeleteCurrentRowWithRepair(
+                    _storyEditorViewModel.Document,
+                    index,
+                    _currentStoryChapter?.Code,
+                    _currentProject?.Code);
+            }
+
+            // 逐次删除内部的 Choice 名迁移只覆盖它自己那一步；收尾再对齐一次，
+            // 保证最终小节号和函数名一致（和打开章节走的是同一个归一化）。
+            NormalizeStoryChoiceFunctionPrefixes(out var migratedChoiceNotes);
+
+            _currentStoryRowIndex = Math.Clamp(firstRowIndex, 0, Math.Max(0, _storyRows.Count - 1));
+            QueueCurrentStoryDocumentSave(choiceNotes: migratedChoiceNotes);
+            SaveCurrentChapterProgress();
+            RebuildStoryPersistentFunctionState(_currentStoryRowIndex);
+            EnsureStorySectionOptions(_storyRowSections.Values.DefaultIfEmpty(1).Max());
+            _storyEditorViewModel.RefreshCommandStates();
+            LoadStoryRowIntoUi();
+            ShowStoryStatus(
+                InfoBarSeverity.Success,
+                "小节已删除",
+                $"{sectionName}的 {sectionRowIndexes.Count} 句已移除"
+                    + (hasFollowingSection ? "，后面的小节号已往前补一位。" : "。"));
+        }
+
         /// <summary>
         /// 合并小节：向前 = 并进前面那一节，向后 = 把后面那一节并进来。
         ///
