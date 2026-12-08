@@ -1198,7 +1198,7 @@ public sealed partial class TextTablePage : UserControl
     /// </summary>
     private void HookScrollToFinishEditing()
     {
-        if (RowsList.FindDescendantByType<ScrollViewer>() is not { } scrollViewer)
+        if (FindDescendantByType<ScrollViewer>(RowsList) is not { } scrollViewer)
         {
             return;
         }

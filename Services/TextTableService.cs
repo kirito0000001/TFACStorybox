@@ -244,7 +244,8 @@ internal sealed class TextTableService
     /// 而 <see cref="StoryRow.StableId"/> 不会 —— 项目里 TODO 备注就是因为按行号定位
     /// 贴错过句子，那次之后统一改成认 id。
     /// </summary>
-    /// <param name="rowIndex">改的是第几行（0 起），用来更新章节的"最后编辑到哪一行"。</param>    public bool TryUpdateText(
+    /// <param name="rowIndex">改的是第几行（0 起），用来更新章节的"最后编辑到哪一行"。</param>
+    public bool TryUpdateText(
         ChapterInfo chapter,
         string stableRowId,
         string newText,

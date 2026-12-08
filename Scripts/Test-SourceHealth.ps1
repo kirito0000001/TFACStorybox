@@ -364,6 +364,31 @@ Require-MethodPattern "MainWindow.UnrealSync.cs" "RunUnrealSyncFlowAsync" 'Prepa
 Require-SourcePattern "MainWindow.Story.TextEditing.cs" 'StoryCsvExporter|StoryCsvService|WriteRows' "Text editing must never generate CSV." -NotMatch
 Require-SourcePattern "MainWindow.Story.Persistence.cs" 'StoryCsvExporter|ExportChapter' "Normal story persistence must never generate CSV." -NotMatch
 
+# 文档注释不许把声明吞进注释里。
+#
+# 【为什么会有这一条】2026-12-08 真发生过一次：编辑时把
+#   /// <param name="rowIndex">…</param>    public bool TryUpdateText(
+# 留在同一行 —— 整行是注释，方法声明连同参数列表一起被吞掉，
+# 编译器报的是"应输入标识符"，行号离真正的错因很远。
+# 判据刻意收得很窄：**行首是 /// 且整行以 "(" 结尾**，只可能是"声明被接到注释后面"。
+$swallowed = [System.Collections.Generic.List[string]]::new()
+$repoRoot = Split-Path -Parent $PSScriptRoot
+$codeFiles = Get-ChildItem -LiteralPath $repoRoot -Filter *.cs -Recurse |
+    Where-Object { $_.FullName -notmatch '[\\/](obj|bin)[\\/]' }
+foreach ($file in $codeFiles) {
+    $lineNumber = 0
+    foreach ($line in [System.IO.File]::ReadAllLines($file.FullName)) {
+        $lineNumber++
+        if ($line -match '^\s*///' -and $line -match '\b(public|private|internal|protected)\b' -and $line -match '\(\s*$') {
+            $swallowed.Add("$($file.Name):$lineNumber")
+        }
+    }
+}
+
+if ($swallowed.Count -gt 0) {
+    $issues.Add("Documentation comments must not swallow declarations: $($swallowed -join ', ')")
+}
+
 if ($Build) {
     dotnet build GalExcleTools.csproj --configuration Release --runtime win-x64 -p:Platform=x64 -p:WindowsPackageType=None -p:WindowsAppSDKSelfContained=true
     if ($LASTEXITCODE -ne 0) {
