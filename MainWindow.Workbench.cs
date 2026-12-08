@@ -215,7 +215,6 @@ namespace GalExcleTools
                 GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameProjectAsync(project)),
                 GridViewItemFactory.CreateMenuItem("更改目标素材库", async (_, _) => await ChangeProjectAssetLibraryAsync(project)),
                 GridViewItemFactory.CreateMenuItem("打开文件夹", (_, _) => OpenFolderInExplorer(project.Path)),
-                GridViewItemFactory.CreateMenuItem("导出", async (_, _) => await ExportProjectFromUiAsync(project)),
                 GridViewItemFactory.CreateMenuItem("备份", async (_, _) => await BackupProjectFromUiAsync(project)),
                 GridViewItemFactory.CreateMenuItem("还原", async (_, _) => await RestoreProjectFromUiAsync(project)),
                 GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteProjectAsync(project)));
@@ -502,7 +501,6 @@ namespace GalExcleTools
                 GridViewItemFactory.CreateMenu(
                 GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameAssetLibraryAsync(assetLibrary)),
                 GridViewItemFactory.CreateMenuItem("打开文件夹", (_, _) => OpenFolderInExplorer(assetLibrary.Path)),
-                GridViewItemFactory.CreateMenuItem("导出", async (_, _) => await ExportAssetLibraryFromUiAsync(assetLibrary)),
                 GridViewItemFactory.CreateMenuItem("备份", async (_, _) => await BackupAssetLibraryFromUiAsync(assetLibrary)),
                 GridViewItemFactory.CreateMenuItem("还原", async (_, _) => await RestoreAssetLibraryFromUiAsync(assetLibrary)),
                 GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteAssetLibraryAsync(assetLibrary))));
@@ -950,79 +948,6 @@ namespace GalExcleTools
             CloseProjectOverviewOverlay();
         }
 
-        private async Task ExportProjectFromUiAsync(ProjectInfo project)
-        {
-            try
-            {
-                var picker = new FileSavePicker
-                {
-                    SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
-                    // 项目中文名在前、日期序号在后（和章节编辑包一个规矩）：这东西是发给别人的，
-                    // 收件人一眼就知道是哪个项目、哪一次导的。
-                    SuggestedFileName = $"{SanitizeBackupFileName(project.Name)}_{DateTime.Now:yyyyMMdd_HHmmss}"
-                };
-                picker.FileTypeChoices.Add("TFACStorybox 项目包", [".zip"]);
-                InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-
-                var exportFile = await picker.PickSaveFileAsync();
-                if (exportFile is null)
-                {
-                    return;
-                }
-
-                if (string.IsNullOrWhiteSpace(exportFile.Path))
-                {
-                    ShowFloatingTip(
-                        InfoBarSeverity.Warning,
-                        "项目未导出",
-                        "请选择本机文件夹里的保存位置。",
-                        logMessage: "导出项目失败：请选择本机文件夹里的保存位置。");
-                    return;
-                }
-
-                // 包里带一份清单：对方（以及以后的导入逻辑）不用靠猜就知道这是什么包、
-                // 该配哪个素材库。清单里的文件数 / 字节数由导出那边填。
-                var manifest = new WorkspacePackageManifest
-                {
-                    PackageType = WorkspacePackageManifest.ProjectPackageTypeValue,
-                    PackageId = Guid.NewGuid().ToString("N"),
-                    ExportedAt = DateTimeOffset.Now,
-                    ToolVersion = AppVersionService.GetDisplayVersion(),
-                    Name = project.Name,
-                    Code = project.Code,
-                    FolderName = project.FolderName,
-                    AssetLibraryName = project.AssetLibraryName,
-                    AssetLibraryFolderName = project.AssetLibraryFolderName,
-                    ChapterCount = _projectWorkspaceService.GetChapters(project).Count
-                };
-
-                var export = await ShowFolderBackupProgressDialogAsync(
-                    "正在导出项目",
-                    project.Name,
-                    progress => Task.Run(() => _folderBackupService.ExportToZip(
-                        project.Path,
-                        exportFile.Path,
-                        "项目",
-                        progress,
-                        GetGlobalProgressCancellationToken(),
-                        manifest)));
-                ShowFloatingTip(
-                    InfoBarSeverity.Success,
-                    "项目已导出",
-                    Path.GetFileName(export.Path),
-                    logMessage: $"导出项目：{project.Name} -> {export.Path}");
-            }
-            catch (Exception ex)
-            {
-                ShowFloatingTip(
-                    InfoBarSeverity.Error,
-                    "项目导出失败",
-                    "错误详情已复制到剪贴板，并写入 Log。",
-                    ex,
-                    "导出项目失败。");
-            }
-        }
-
         private async Task RestoreProjectFromUiAsync(ProjectInfo project)
         {
             try
@@ -1102,74 +1027,6 @@ namespace GalExcleTools
                     "错误详情已复制到剪贴板，并写入 Log。",
                     ex,
                     "备份素材库失败。");
-            }
-        }
-
-        private async Task ExportAssetLibraryFromUiAsync(AssetLibraryInfo assetLibrary)
-        {
-            try
-            {
-                var picker = new FileSavePicker
-                {
-                    SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
-                    // 素材库中文名在前、日期序号在后（和项目包 / 章节包一个规矩）。
-                    // 注意用 Name 而不是 FolderName —— 后者带着"素材库-"前缀。
-                    SuggestedFileName = $"{SanitizeBackupFileName(assetLibrary.Name)}_{DateTime.Now:yyyyMMdd_HHmmss}"
-                };
-                picker.FileTypeChoices.Add("TFACStorybox 素材库包", [".zip"]);
-                InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-
-                var exportFile = await picker.PickSaveFileAsync();
-                if (exportFile is null)
-                {
-                    return;
-                }
-
-                if (string.IsNullOrWhiteSpace(exportFile.Path))
-                {
-                    ShowFloatingTip(
-                        InfoBarSeverity.Warning,
-                        "素材库未导出",
-                        "请选择本机文件夹里的保存位置。",
-                        logMessage: "导出素材库失败：请选择本机文件夹里的保存位置。");
-                    return;
-                }
-
-                // 清单里带上"导出时的文件夹名"：对方按同名导入，项目的关联才不会断。
-                var manifest = new WorkspacePackageManifest
-                {
-                    PackageType = WorkspacePackageManifest.AssetLibraryPackageTypeValue,
-                    PackageId = Guid.NewGuid().ToString("N"),
-                    ExportedAt = DateTimeOffset.Now,
-                    ToolVersion = AppVersionService.GetDisplayVersion(),
-                    Name = assetLibrary.Name,
-                    FolderName = assetLibrary.FolderName
-                };
-
-                var export = await ShowFolderBackupProgressDialogAsync(
-                    "正在导出素材库",
-                    assetLibrary.Name,
-                    progress => Task.Run(() => _folderBackupService.ExportToZip(
-                        assetLibrary.Path,
-                        exportFile.Path,
-                        "素材库",
-                        progress,
-                        GetGlobalProgressCancellationToken(),
-                        manifest)));
-                ShowFloatingTip(
-                    InfoBarSeverity.Success,
-                    "素材库已导出",
-                    Path.GetFileName(export.Path),
-                    logMessage: $"导出素材库：{assetLibrary.Name} -> {export.Path}");
-            }
-            catch (Exception ex)
-            {
-                ShowFloatingTip(
-                    InfoBarSeverity.Error,
-                    "素材库导出失败",
-                    "错误详情已复制到剪贴板，并写入 Log。",
-                    ex,
-                    "导出素材库失败。");
             }
         }
 

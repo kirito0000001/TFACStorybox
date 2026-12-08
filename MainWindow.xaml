@@ -185,9 +185,6 @@
                         VerticalScrollBarVisibility="Auto">
                         <GridView
                             x:Name="ProjectsGridView"
-                            AllowDrop="True"
-                            DragOver="ProjectsGridView_DragOver"
-                            Drop="ProjectsGridView_Drop"
                             SelectionMode="None" />
                     </ScrollViewer>
 
@@ -316,8 +313,10 @@
                                 </Border>
 
                                 <!--
-                                    操作（用户 2026-11-30）。导入/导出项目这一轮先不做，
-                                    等单独讨论完流程再加（它们涉及打包格式与覆盖策略）。
+                                    操作（用户 2026-11-30）。
+                                    项目的导出 / 导入只留这一对（2026-12-08）：项目卡右键的整包导出、
+                                    两个网格的拖入导入、章节卡上的导出/导入章节都已退役，
+                                    这里是指向项目包的唯一入口。
                                 -->
                                 <Border Style="{StaticResource PanelBorderStyle}">
                                     <StackPanel Padding="12" Spacing="8">
@@ -1156,9 +1155,6 @@
                         VerticalScrollBarVisibility="Auto">
                         <GridView
                             x:Name="AssetLibrariesGridView"
-                            AllowDrop="True"
-                            DragOver="AssetLibrariesGridView_DragOver"
-                            Drop="AssetLibrariesGridView_Drop"
                             SelectionMode="None" />
                     </ScrollViewer>
 
