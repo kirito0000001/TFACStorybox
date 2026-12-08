@@ -210,6 +210,15 @@ public sealed partial class MainWindow
                 ShowSourceFilesPage();
                 return true;
 
+            case ToolboxModuleKey.Text:
+                if (_currentProject is null)
+                {
+                    return false;
+                }
+
+                ShowTextTablePage();
+                return true;
+
             case ToolboxModuleKey.UnrealSync:
                 if (_currentProject is null)
                 {

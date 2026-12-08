@@ -511,6 +511,26 @@ namespace GalExcleTools
                 return;
             }
 
+            // 「文本」：表格形态的章节文本工作台（用户 2026-12-08）。
+            // 不需要章节卡这一层 —— 它直接显示"剧情编辑器当前那一章"，
+            // 换章节在页面顶部那个按钮里换。
+            if (module?.Key == ToolboxModuleKey.Text)
+            {
+                if (!CanEnterModule(ToolboxModuleKey.Text))
+                {
+                    RestoreShellSelectionToCurrent();
+                    return;
+                }
+
+                await PrepareWorkbenchSessionForModuleChangeAsync();
+                if (navigationRequestId != _shellNavigationRequestId)
+                {
+                    return;
+                }
+                ShowTextTablePage();
+                return;
+            }
+
             // 「语音」「本地化」共用 ProjectTextToolPage，只是 mode 不同。
             if (module?.Key == ToolboxModuleKey.Voice)
             {

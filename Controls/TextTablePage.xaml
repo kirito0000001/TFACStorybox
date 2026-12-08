@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="GalExcleTools.Controls.TextTablePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!--
+        「文本」分区：表格形态的章节文本工作台（用户 2026-12-08 定）。
+
+        和「语音 / 本地化」页同一个壳：顶部一条工具带 + 表格。
+        区别是表格里显示的是**剧情正文本身**（Tesxt），而且能直接改。
+
+        【为什么表格容器是手写的】WinUI 3 没有第一方 DataGrid；官方实验 TableView 只到
+        只读预览级，社区 WinUI.TableView 的强项（列重排 / 区域选择）这里一个都不需要，
+        而它的已知坑（Auto 列宽只测可视区、滚动跳动）一定会撞上。6 列、无横向滚动、
+        固定行高 —— 这个形状手写最省事（用户 2026-12-08：「1，手写」）。
+    -->
+    <Grid RowSpacing="12" IsTabStop="True">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!--  工具带：标题 + 统计 + 章节 + 搜索 + 导出  -->
+        <Border Style="{StaticResource PanelBorderStyle}" Padding="10,8">
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <TextBlock
+                    x:Name="PageTitleText"
+                    VerticalAlignment="Center"
+                    FontSize="18"
+                    FontWeight="SemiBold"
+                    Text="文本" />
+
+                <TextBlock
+                    x:Name="PageStatsText"
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    Style="{StaticResource SubtleTextStyle}" />
+
+                <!--  章节：和剧情编辑器同步的那一章，点开可切换  -->
+                <Button
+                    x:Name="ChapterButton"
+                    Grid.Column="2"
+                    MinWidth="150"
+                    Height="32"
+                    Padding="10,0"
+                    ToolTipService.ToolTip="切换章节（和剧情编辑器用的是同一份记忆）">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon FontSize="12" Glyph="&#xE8FD;" />
+                        <TextBlock x:Name="ChapterButtonText" Text="选择章节" />
+                    </StackPanel>
+                    <Button.Flyout>
+                        <MenuFlyout x:Name="ChapterMenu" Placement="BottomEdgeAlignedLeft" />
+                    </Button.Flyout>
+                </Button>
+
+                <!--
+                    搜索框：输入即过滤（防抖在代码里）。
+                    默认**全项目**搜 —— 这是这个分区存在的理由（编辑器那边只能搜当前章）。
+                    命中来自别的章节时，点结果会把章节切过去。
+                -->
+                <Grid Grid.Column="3" ColumnSpacing="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox
+                        x:Name="SearchBox"
+                        Height="32"
+                        PlaceholderText="搜全项目正文（Ctrl+F）"
+                        TextChanged="SearchBox_TextChanged"
+                        KeyDown="SearchBox_KeyDown" />
+                    <ToggleButton
+                        x:Name="MatchCaseToggle"
+                        Grid.Column="1"
+                        Width="34"
+                        Height="32"
+                        Padding="0"
+                        ToolTipService.ToolTip="区分大小写"
+                        Click="SearchOption_Changed">
+                        <TextBlock Text="Aa" FontSize="12" />
+                    </ToggleButton>
+                    <ToggleButton
+                        x:Name="WholeCellToggle"
+                        Grid.Column="2"
+                        Width="34"
+                        Height="32"
+                        Padding="0"
+                        ToolTipService.ToolTip="整句匹配"
+                        Click="SearchOption_Changed">
+                        <TextBlock Text="全" FontSize="12" />
+                    </ToggleButton>
+                    <ToggleButton
+                        x:Name="RegexToggle"
+                        Grid.Column="3"
+                        Width="34"
+                        Height="32"
+                        Padding="0"
+                        ToolTipService.ToolTip="按正则表达式搜索"
+                        Click="SearchOption_Changed">
+                        <TextBlock Text=".*" FontSize="12" />
+                    </ToggleButton>
+                    <Button
+                        x:Name="ClearSearchButton"
+                        Grid.Column="4"
+                        Width="32"
+                        Height="32"
+                        Padding="0"
+                        Visibility="Collapsed"
+                        Click="ClearSearchButton_Click"
+                        ToolTipService.ToolTip="清空搜索">
+                        <FontIcon FontSize="12" Glyph="&#xE711;" />
+                    </Button>
+                </Grid>
+
+                <Button
+                    x:Name="ExportButton"
+                    Grid.Column="4"
+                    Height="32"
+                    Padding="12,0"
+                    Content="导出 CSV"
+                    Click="ExportButton_Click"
+                    ToolTipService.ToolTip="把当前表格（含筛选结果）导出成 CSV" />
+
+                <Button
+                    x:Name="RefreshButton"
+                    Grid.Column="5"
+                    Width="34"
+                    Height="32"
+                    Padding="0"
+                    Click="RefreshButton_Click"
+                    ToolTipService.ToolTip="重新从磁盘读取">
+                    <FontIcon FontSize="14" Glyph="&#xE72C;" />
+                </Button>
+
+                <Button
+                    x:Name="OpenInEditorButton"
+                    Grid.Column="6"
+                    Height="32"
+                    Padding="12,0"
+                    Content="在编辑器中打开"
+                    Visibility="Collapsed"
+                    Click="OpenInEditorButton_Click"
+                    ToolTipService.ToolTip="跳到剧情编辑器，定位到选中的这一句" />
+            </Grid>
+        </Border>
+
+        <!--  表格：表头固定 + 行虚拟化  -->
+        <Border Grid.Row="1" Style="{StaticResource PanelBorderStyle}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid x:Name="HeaderRow" Padding="0" />
+
+                <!--
+                    ListView 而不是 GridView：这是**一行一条**的表，GridView 会折行成网格。
+                    SelectionMode=None：选中由我们自己的高亮表达（第 N 行整行底色），
+                    否则系统选中态和行内编辑的焦点会打架。
+
+                    ItemContainerTransitions 必须显式关掉：GridView/ListView 默认给每一项
+                    挂入场动画（从下方淡入），和整页的横滑叠在一起就是两份动画
+                    （2026-12-02 在素材页踩过，见 Controls/AssetBrowser）。
+                -->
+                <ListView
+                    x:Name="RowsList"
+                    Grid.Row="1"
+                    Padding="0,0,0,8"
+                    SelectionMode="None"
+                    IsItemClickEnabled="False">
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem">
+                            <Setter Property="Padding" Value="0" />
+                            <Setter Property="MinHeight" Value="0" />
+                            <Setter Property="Margin" Value="0" />
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                </ListView>
+
+                <!--
+                    行内编辑用的浮层：**全场只有一个 TextBox**，点哪个单元格就挪到哪儿。
+                    不给每行都塞 TextBox —— 一千行就是一千个可编辑控件，
+                    焦点回收、滚动跳动、虚拟化回收全是坑（这也是当初选
+                    "点哪改哪"而不是"每行常驻输入框"的原因）。
+                -->
+                <Canvas x:Name="EditLayer" Grid.Row="1" IsHitTestVisible="True">
+                    <TextBox
+                        x:Name="CellEditor"
+                        Visibility="Collapsed"
+                        MinHeight="30"
+                        Padding="8,2"
+                        AcceptsReturn="False"
+                        FontSize="14"
+                        LostFocus="CellEditor_LostFocus"
+                        KeyDown="CellEditor_KeyDown" />
+                </Canvas>
+
+                <TextBlock
+                    x:Name="EmptyText"
+                    Grid.Row="1"
+                    Margin="0,40,0,0"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Top"
+                    Style="{StaticResource SubtleTextStyle}"
+                    Visibility="Collapsed"
+                    TextWrapping="Wrap" />
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

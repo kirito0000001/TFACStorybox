@@ -40,6 +40,7 @@ public sealed partial class MainWindow
         AddNavigationItem("Workbench", WorkbenchNavItem);
         AddNavigationItem("Assets", AssetLibraryNavItem);
         AddNavigationItem("Story", StoryNavItem);
+        AddNavigationItem("Text", TextNavItem);
         AddNavigationItem("Voice", VoiceNavItem);
         AddNavigationItem("Localization", LocalizationNavItem);
         AddNavigationItem("SourceFiles", SourceFilesNavItem);

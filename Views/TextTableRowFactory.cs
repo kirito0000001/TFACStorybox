@@ -1,0 +1,224 @@
+using System;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+
+namespace GalExcleTools.Views;
+
+/// <summary>
+/// 「文本」分区表格的视觉构建：表头一行、数据行一行。
+///
+/// <para>
+/// 【为什么单独一个文件】语音页和本地化页各有一套行构建（`MainWindow.Workbench.TextTool.cs`），
+/// 那两套的列是"正文 + 语音文件/译文"，和这里的"章节/小节/句/说话人/正文/标记"不一样。
+/// 硬合并会把两边都改难。所以这里只服务文本分区，但**列宽只定义一份**
+/// （<see cref="ColumnWidths"/>），表头和数据行共用，永远不会错位。
+/// </para>
+/// </summary>
+internal static class TextTableRowFactory
+{
+    /// <summary>行高。固定高度是虚拟化能工作的前提（变高会让滚动条乱跳）。</summary>
+    public const double RowHeight = 34;
+
+    /// <summary>列宽：章节 / 小节 / 句 / 说话人 / 标记 固定，正文那列吃满剩余。</summary>
+    public static readonly double[] FixedColumnWidths = [92, 88, 56, 104, 56];
+
+    private const double CellPaddingX = 8;
+
+    /// <summary>一行 + 它里面那几个后面要动的元素。</summary>
+    /// <param name="Root">整行。</param>
+    /// <param name="TextCell">正文那个格子（行内编辑要拿它的位置和宽度）。</param>
+    /// <param name="TextBlock">正文文本（搜索高亮、改完回写都动它）。</param>
+    /// <param name="MarkerCell">标记格（备注 / 问题）。</param>
+    internal sealed record RowVisual(Grid Root, Border TextCell, TextBlock TextBlock, TextBlock MarkerBlock);
+
+    public static Grid CreateHeader()
+    {
+        var grid = CreateGrid();
+        grid.Background = ResolveBrush("SolidBackgroundFillColorSecondaryBrush");
+
+        // 列序：章节 0 / 小节 1 / 句 2 / 说话人 3 / 正文 4（星号） / 标记 5。
+        // ⚠️ 标题必须按这个列序摆 —— 循环里一旦多摆一格，正文列就会和"标记"标题撞在一起
+        //（列是 Grid 定义的，摆错不报错，只是文字压在别人身上）。
+        var titles = new[] { "章节", "小节", "句", "说话人" };
+        for (var index = 0; index < titles.Length; index++)
+        {
+            grid.Children.Add(CreateCell(
+                new TextBlock
+                {
+                    Text = titles[index],
+                    FontSize = 12,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                    Opacity = 0.85
+                },
+                index,
+                withRightBorder: index is 0 or 2));
+        }
+
+        grid.Children.Add(CreateCell(
+            new TextBlock
+            {
+                Text = "正文",
+                FontSize = 12,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Opacity = 0.85
+            },
+            4,
+            withRightBorder: false,
+            isTextColumn: true));
+
+        grid.Children.Add(CreateCell(
+            new TextBlock
+            {
+                Text = "标记",
+                FontSize = 12,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Opacity = 0.85,
+                HorizontalAlignment = HorizontalAlignment.Center
+            },
+            5));
+
+        return grid;
+    }
+
+    /// <summary>
+    /// 建一行。
+    /// </summary>
+    /// <param name="row">数据。</param>
+    /// <param name="speakerBrush">说话人染色（可以给 null = 不染色）。</param>
+    public static RowVisual CreateRow(TextTableRow row, Func<string, Brush?>? speakerBrush)
+    {
+        var grid = CreateGrid();
+
+        grid.Children.Add(CreateCell(NewText(row.ChapterCode), 0, withRightBorder: true));
+        grid.Children.Add(CreateCell(NewText(Services.StorySectionDisplay.FormatName(row.Section)), 1));
+
+        var number = NewText(row.RowName);
+        number.HorizontalAlignment = HorizontalAlignment.Right;
+        number.Opacity = 0.7;
+        grid.Children.Add(CreateCell(number, 2, withRightBorder: true));
+
+        var speaker = NewText(string.IsNullOrWhiteSpace(row.Speaker) ? "旁白" : row.Speaker);
+        speaker.Opacity = string.IsNullOrWhiteSpace(row.Speaker) ? 0.45 : 1;
+        if (speakerBrush?.Invoke(row.Speaker) is { } brush && !string.IsNullOrWhiteSpace(row.Speaker))
+        {
+            speaker.Foreground = brush;
+        }
+
+        grid.Children.Add(CreateCell(speaker, 3, withRightBorder: true));
+
+        var text = NewText(row.Text);
+        text.TextWrapping = TextWrapping.NoWrap;
+        text.TextTrimming = TextTrimming.CharacterEllipsis;
+        var textCell = CreateCell(text, 4, withRightBorder: false, isTextColumn: true);
+        grid.Children.Add(textCell);
+
+        var marker = NewText(BuildMarkerText(row));
+        marker.FontSize = 12;
+        marker.HorizontalAlignment = HorizontalAlignment.Center;
+        if (row.HasIssues)
+        {
+            marker.Foreground = ResolveBrush("SystemFillColorCautionBrush") ?? marker.Foreground;
+        }
+
+        var markerCell = CreateCell(marker, 5);
+        grid.Children.Add(markerCell);
+
+        // 悬停给全文：表格里是单行省略，长句只能靠这一下看全。
+        ToolTipService.SetToolTip(
+            textCell,
+            string.IsNullOrWhiteSpace(row.Text) ? "（空）" : row.Text);
+
+        return new RowVisual(grid, textCell, text, marker);
+    }
+
+    /// <summary>标记列的文字：备注数 + 问题。两者都没有就是空的（不占视觉）。</summary>
+    public static string BuildMarkerText(TextTableRow row)
+    {
+        if (row.HasIssues)
+        {
+            return "⚠";
+        }
+
+        return row.TodoCount > 0 ? "📝" : string.Empty;
+    }
+
+    private static Grid CreateGrid()
+    {
+        var grid = new Grid
+        {
+            Height = RowHeight,
+            // ⚠️ 透明背景是为了**能被点到**：Grid/Border 没有背景时不参与命中测试，
+            // 整行点击、正文格双击都会直接穿透过去（这个坑在别处也踩过）。
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderBrush = ResolveBrush("CardStrokeColorDefaultBrush"),
+            BorderThickness = new Thickness(0, 0, 0, 1)
+        };
+
+        foreach (var width in FixedColumnWidths)
+        {
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(width) });
+        }
+
+        // 正文列：吃满剩余。最后一列（标记）在固定列里，所以这里插的是倒数第二列。
+        grid.ColumnDefinitions.Insert(4, new ColumnDefinition
+        {
+            Width = new GridLength(1, GridUnitType.Star),
+            MinWidth = 160
+        });
+
+        return grid;
+    }
+
+    private static Border CreateCell(
+        UIElement content,
+        int column,
+        bool withRightBorder = false,
+        bool isTextColumn = false)
+    {
+        var border = new Border
+        {
+            Padding = new Thickness(CellPaddingX, 0, CellPaddingX, 0),
+            VerticalAlignment = VerticalAlignment.Stretch,
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            BorderBrush = ResolveBrush("CardStrokeColorDefaultBrush"),
+            BorderThickness = withRightBorder ? new Thickness(0, 0, 1, 0) : new Thickness(0),
+            Child = content
+        };
+
+        if (isTextColumn)
+        {
+            // 正文格子：内容靠左、垂直居中；背景留给选中/编辑时用。
+            border.HorizontalAlignment = HorizontalAlignment.Stretch;
+        }
+
+        Grid.SetColumn(border, column);
+        return border;
+    }
+
+    private static TextBlock NewText(string text)
+    {
+        return new TextBlock
+        {
+            Text = text ?? string.Empty,
+            FontSize = 13,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.NoWrap,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+    }
+
+    internal static Brush? ResolveBrush(string key)
+    {
+        return Application.Current?.Resources is { } resources && resources.TryGetValue(key, out var value)
+            ? value as Brush
+            : null;
+    }
+
+    /// <summary>
+    /// 选中行的底色。**不跟主题走**：主题里的 ListView 选中色是按"系统列表项"调的，
+    /// 用在自绘行上偏亮/偏暗都不对；这里固定一个品牌青的低透明度，深浅两套主题都读得清。
+    /// </summary>
+    public static Brush SelectionBrush { get; } =
+        new SolidColorBrush(Windows.UI.Color.FromArgb(0x2A, 0x00, 0x8F, 0x8D));
+}

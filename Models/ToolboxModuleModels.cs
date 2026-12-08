@@ -11,6 +11,15 @@ internal enum ToolboxModuleKey
     /// <summary>剧情：章节卡 → 剧情编辑器。</summary>
     StoryEditor,
 
+    /// <summary>
+    /// 文本：全项目剧情文本的表格化工作台，用来查找和批量修改
+    /// （用户 2026-12-08 定，设计见 Docs/2026-12-08-文本分区-设计.md）。
+    ///
+    /// 【和「剧情」的分工】剧情编辑器负责写（逐句、素材、分支、预览），
+    /// 这边负责查账：一屏一章、跨章搜、直接改正文、导出。
+    /// </summary>
+    Text,
+
     /// <summary>语音：章节卡 → 按章节维护 wav 映射。</summary>
     Voice,
 

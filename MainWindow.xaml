@@ -93,6 +93,16 @@
                         <FontIcon Glyph="&#xE70F;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem x:Name="TextNavItem" Content="文本" Tag="Text">
+                    <NavigationViewItem.Icon>
+                        <!--
+                            E8A9 = ViewAll（四宫格），读起来最像"表格"。
+                            刻意不用 SymbolIcon：Symbol 枚举里没有表格类的项，
+                            硬凑一个（比如 Read）反而让人以为这里是"阅读器"。
+                        -->
+                        <FontIcon Glyph="&#xE8A9;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItem x:Name="VoiceNavItem" Content="语音" Tag="Voice">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="Microphone" />
@@ -461,6 +471,16 @@
                         </ScrollViewer>
                     </Border>
                 </Grid>
+
+                <!--
+                    「文本」分区（用户 2026-12-08）：表格形态的章节文本工作台。
+                    和「语音 / 本地化」页同一个壳（顶部工具带 + 表格），
+                    但表格里是剧情正文本身，能直接改。
+                    控件在 Controls/TextTablePage，逻辑在 MainWindow.TextTable.cs。
+                -->
+                <controls:TextTablePage
+                    x:Name="TextTableHost"
+                    Visibility="Collapsed" />
 
                 <Grid
                     x:Name="StoryEditorPage"

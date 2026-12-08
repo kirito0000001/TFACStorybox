@@ -1,0 +1,188 @@
+$ErrorActionPreference = 'Stop'
+
+# 「文本」分区（用户 2026-12-08）
+#
+# 只做静态断言，不构建：
+#   · 分区注册要齐（枚举 / Modules / 左栏项 / 整页清单 / 分发 / 启动恢复），
+#     而且顺序必须是「剧情 → 文本 → 语音」
+#   · 表格必须手写 ListView，并且**关掉行入场动画**（否则和整页横滑叠成两份）
+#   · 正文编辑要写回 story.document.json（按 StableId 定位，不按行号）
+#   · 搜索必须跨章（只搜一章的话这个分区没有存在意义）
+#   · 章节记忆必须和剧情编辑器共用 last-view.json 的 StoryChapterCode
+#   · 导出 CSV 必须带 BOM（不带的话 Excel 打开是乱码）
+#
+# 起因：用户 2026-12-08「我准备开始新作一个分区，叫文本……表格软件那样，
+#       用作一些查找和修改工具」。
+
+$root = Split-Path -Parent $PSScriptRoot
+$issues = [System.Collections.Generic.List[string]]::new()
+
+function Add-Issue([string]$message) {
+    $issues.Add($message)
+}
+
+function Read-Source([string]$relativePath) {
+    $path = Join-Path $root $relativePath
+    if (-not (Test-Path -LiteralPath $path)) {
+        Add-Issue "Missing file: $relativePath"
+        return ''
+    }
+
+    return Get-Content -Raw -Encoding UTF8 -LiteralPath $path
+}
+
+$modules = Read-Source 'Models/ToolboxModuleModels.cs'
+$appVm = Read-Source 'ViewModels/ApplicationViewModel.cs'
+$windowXaml = Read-Source 'MainWindow.xaml'
+$pageShell = Read-Source 'MainWindow.PageShell.cs'
+$navigationGate = Read-Source 'MainWindow.NavigationGate.cs'
+$settings = Read-Source 'MainWindow.Settings.cs'
+$memory = Read-Source 'MainWindow.ProjectMemory.cs'
+$textHost = Read-Source 'MainWindow.TextTable.cs'
+$page = Read-Source 'Controls/TextTablePage.xaml.cs'
+$pageXaml = Read-Source 'Controls/TextTablePage.xaml'
+$service = Read-Source 'Services/TextTableService.cs'
+$factory = Read-Source 'Views/TextTableRowFactory.cs'
+
+# --- 1. 分区注册 -------------------------------------------------------------
+
+if ($modules -notmatch 'Text,') {
+    Add-Issue 'ToolboxModuleKey must declare a Text module.'
+}
+
+# 顺序：枚举里 Text 必须在 StoryEditor 之后、Voice 之前。
+$enumBody = [regex]::Match($modules, 'internal enum ToolboxModuleKey\s*\{([\s\S]*?)\n\}')
+if (-not $enumBody.Success) {
+    Add-Issue 'ToolboxModuleKey enum could not be located.'
+} else {
+    $body = $enumBody.Groups[1].Value
+    $story = $body.IndexOf('StoryEditor')
+    $text = $body.IndexOf('Text,')
+    $voice = $body.IndexOf('Voice,')
+    if ($story -lt 0 -or $text -lt 0 -or $voice -lt 0) {
+        Add-Issue 'StoryEditor / Text / Voice must all be declared in ToolboxModuleKey.'
+    } elseif (-not ($story -lt $text -and $text -lt $voice)) {
+        Add-Issue 'ToolboxModuleKey order must be StoryEditor -> Text -> Voice (left nav order follows this list).'
+    }
+}
+
+# Modules 列表里也要在同样的位置（左栏顺序就是这张表的顺序）。
+$storyIndex = $appVm.IndexOf('ToolboxModuleKey.StoryEditor')
+$textIndex = $appVm.IndexOf('ToolboxModuleKey.Text')
+$voiceIndex = $appVm.IndexOf('ToolboxModuleKey.Voice')
+if ($textIndex -lt 0) {
+    Add-Issue 'ApplicationViewModel.Modules must register the Text module.'
+} elseif (-not ($storyIndex -lt $textIndex -and $textIndex -lt $voiceIndex)) {
+    Add-Issue 'The Text module must sit between Story and Voice in Modules (that list is the sidebar order).'
+}
+
+if ($windowXaml -notmatch 'x:Name="TextNavItem"') {
+    Add-Issue 'MainWindow.xaml must declare the TextNavItem.'
+}
+$storyNav = $windowXaml.IndexOf('x:Name="StoryNavItem"')
+$textNav = $windowXaml.IndexOf('x:Name="TextNavItem"')
+$voiceNav = $windowXaml.IndexOf('x:Name="VoiceNavItem"')
+if ($storyNav -lt 0 -or $textNav -lt 0 -or $voiceNav -lt 0) {
+    Add-Issue 'The sidebar must declare Story / Text / Voice navigation items.'
+} elseif (-not ($storyNav -lt $textNav -and $textNav -lt $voiceNav)) {
+    Add-Issue 'The TextNavItem must sit between StoryNavItem and VoiceNavItem.'
+}
+
+if ($pageShell -notmatch 'TextTableHost') {
+    Add-Issue 'GetShellPages must include TextTableHost; otherwise switching pages leaves it visible.'
+}
+if ($navigationGate -notmatch 'AddNavigationItem\("Text", TextNavItem\)') {
+    Add-Issue 'RegisterNavigationItems must register the Text nav item (the gate needs it).'
+}
+if ($settings -notmatch 'ToolboxModuleKey\.Text[\s\S]{0,400}?ShowTextTablePage') {
+    Add-Issue 'The shell navigation dispatch must open the text partition.'
+}
+if ($memory -notmatch 'case ToolboxModuleKey\.Text:[\s\S]{0,200}?ShowTextTablePage') {
+    Add-Issue 'Startup restore (TryShowModule) must handle the Text module.'
+}
+
+# --- 2. 表格容器 -------------------------------------------------------------
+
+if ($pageXaml -notmatch '<ListView' -or $pageXaml -notmatch 'x:Name="RowsList"') {
+    Add-Issue 'The table must be a hand-written ListView (user 2026-12-08: no third-party grid).'
+}
+if ($page -notmatch 'RowsList\.ItemContainerTransitions = null') {
+    Add-Issue 'Item entrance transitions must be disabled, otherwise rows fade in on top of the page slide.'
+}
+# 不引第三方表格控件：看 csproj 的包引用，别拿注释里提过 DataGrid 当证据
+# （说明"为什么不用"的注释会误伤，第一版就是这么假报的）。
+$projectFile = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'GalExcleTools.csproj')
+if ($projectFile -match '(?i)datagrid|syncfusion|devexpress|tableview') {
+    Add-Issue 'Do not pull in a third-party data grid; the table is hand-written on purpose.'
+}
+if ($factory -notmatch 'RowHeight') {
+    Add-Issue 'Rows must have a fixed height (variable height breaks scrolling/virtualisation).'
+}
+# 透明背景：没有背景的 Grid/Border 不参与命中测试，整行点击和正文双击会穿透。
+if ($factory -notmatch 'Microsoft\.UI\.Colors\.Transparent') {
+    Add-Issue 'Row/cell backgrounds must be transparent so clicks are hit-tested.'
+}
+
+# --- 3. 写回正文 -------------------------------------------------------------
+
+if ($service -notmatch 'StableId, stableRowId') {
+    Add-Issue 'Saving a line must locate it by StableId (row numbers drift when rows are inserted/deleted).'
+}
+if ($service -notmatch '_repository\.Save\(chapter, document\)') {
+    Add-Issue 'Text edits must be persisted through StoryDocumentRepository.'
+}
+if ($page -notmatch 'TryUpdateText\(') {
+    Add-Issue 'The page must persist edits through TextTableService.TryUpdateText.'
+}
+# 写完要更新章节 meta，否则章节卡上的"上次编辑时间"不动。
+if ($page -notmatch 'SaveChapterProgress') {
+    Add-Issue 'After saving text the chapter meta must be touched (last edited time / row).'
+}
+# 编辑器内存里压着同一章的旧文档时，必须让它重读，否则它下一次保存会把改动盖掉。
+if ($textHost -notmatch 'LoadStoryDocument\(current\)') {
+    Add-Issue 'When the open chapter is edited elsewhere, the story editor document must be reloaded to avoid overwriting the edit.'
+}
+
+# --- 4. 搜索跨章 -------------------------------------------------------------
+
+if ($service -notmatch 'public static List<TextSearchHit> Search') {
+    Add-Issue 'TextTableService must expose a search implementation.'
+}
+if ($page -notmatch 'LoadAllRows') {
+    Add-Issue 'Search must run over the whole project (LoadAllRows), not just the current chapter.'
+}
+if ($page -notmatch 'MaxSearchHits|Task\.Run') {
+    Add-Issue 'Loading every chapter for search must happen off the UI thread.'
+}
+
+# --- 5. 章节记忆与剧情编辑器共用 ---------------------------------------------
+
+if ($textHost -notmatch 'state\.StoryChapterCode = chapterCode') {
+    Add-Issue 'Switching chapters in the text partition must write StoryChapterCode (shared with the story editor).'
+}
+if ($textHost -notmatch '_currentStoryChapter') {
+    Add-Issue 'Entering the text partition should prefer the chapter the story editor currently has open.'
+}
+# 不能碰编辑器的活动状态（改了会把旧文档存错章）。
+if ($textHost -match '_currentStoryChapter\s*=\s*chapter;') {
+    Add-Issue 'The text partition must not reassign _currentStoryChapter; it only writes the remembered chapter code.'
+}
+
+# --- 6. 导出 CSV -------------------------------------------------------------
+
+if ($page -notmatch 'encoderShouldEmitUTF8Identifier: true') {
+    Add-Issue 'CSV export must write a UTF-8 BOM, otherwise Excel shows mojibake.'
+}
+if ($page -notmatch 'EscapeCsv') {
+    Add-Issue 'CSV export must escape quotes/commas/newlines.'
+}
+
+if ($issues.Count -gt 0) {
+    foreach ($issue in $issues) {
+        Write-Host "  · $issue" -ForegroundColor Red
+    }
+
+    Write-Error "$($issues.Count) 个检查未通过（明细见上面列出的条目）。"
+}
+
+Write-Host 'Text partition checks passed.' -ForegroundColor Green

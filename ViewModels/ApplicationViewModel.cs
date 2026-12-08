@@ -55,6 +55,10 @@ internal sealed class ApplicationViewModel : ObservableObject
         {
             Group = ToolboxModuleGroup.Production
         },
+        new(ToolboxModuleKey.Text, "Text", "文本", ToolboxModuleCategory.Story, "全项目剧情文本的表格：查找、批量修改、导出")
+        {
+            Group = ToolboxModuleGroup.Production
+        },
         new(ToolboxModuleKey.Voice, "Voice", "语音", ToolboxModuleCategory.Story, "按章节维护配音映射")
         {
             Group = ToolboxModuleGroup.Production

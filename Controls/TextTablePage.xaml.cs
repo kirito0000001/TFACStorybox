@@ -1,0 +1,792 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using GalExcleTools.Services;
+using GalExcleTools.Views;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.Storage.Pickers;
+
+namespace GalExcleTools.Controls;
+
+/// <summary>
+/// 「文本」分区：表格形态的章节文本工作台。
+///
+/// <para>
+/// 【它和剧情编辑器的分工】编辑器负责**写**（逐句、素材、分支、预览都在那边）；
+/// 这里负责**查账**：一屏看全一章、跨章搜、直接改正文、导出。
+/// 需要看上下文才能决定的动作留在编辑器，看到就够的动作放这里。
+/// </para>
+///
+/// <para>
+/// 【章节为什么和编辑器同步】用户 2026-12-08：「进来后和其他语音，本地化界面一致，
+/// 然后记忆和当前剧情编辑器章节保持一致，方便来回切换」。所以这个页面没有章节卡这一层：
+/// 进来就是"当前那一章的表格"，换章节 = 换表格；切换章节会把记忆写回
+/// <c>last-view.json</c> 的 <c>StoryChapterCode</c>，剧情编辑器下次打开就是同一章。
+/// </para>
+///
+/// <para>
+/// 【搜索为什么能跨章】编辑器那边 Ctrl+F 只能搜当前章 —— 这正是这个分区存在的理由。
+/// 搜索框默认搜**全项目**，命中来自别的章时点一下就把那一章切过来并定位过去。
+/// </para>
+/// </summary>
+public sealed partial class TextTablePage : UserControl
+{
+    /// <summary>输入停止多久之后才真的搜（防抖）。</summary>
+    private const int SearchDebounceMilliseconds = 150;
+
+    // ---------------- 宿主注入 ----------------
+
+    private ProjectInfo? _project;
+    private IReadOnlyList<ChapterInfo> _chapters = [];
+    private TextTableService? _service;
+    private Func<string, Brush?>? _speakerBrush;
+
+    // ---------------- 页面状态 ----------------
+
+    private string? _chapterCode;
+    private List<TextTableRow> _chapterRows = [];
+    private List<TextTableRow> _displayRows = [];
+    private TextTableRow? _selectedRow;
+
+    /// <summary>全项目行的缓存，只给搜索用（懒加载；改过文本就作废）。</summary>
+    private List<TextTableRow>? _allRows;
+
+    private readonly Dictionary<string, TextTableRowFactory.RowVisual> _visuals =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private DispatcherQueueTimer? _searchTimer;
+    private bool _isSearching;
+
+    // ---------------- 行内编辑状态 ----------------
+
+    private TextTableRow? _editingRow;
+    private TextTableRowFactory.RowVisual? _editingVisual;
+    private bool _cancelEdit;
+
+    /// <summary>
+    /// 正在程序里收编辑框（不是用户真的点走）。
+    ///
+    /// 【为什么需要】把 <c>Visibility</c> 设成 Collapsed 会触发 LostFocus，
+    /// 那个处理器会再走一遍"提交"——于是同一笔修改被写两次（第二次是在
+    /// 编辑状态已经清空之后）。这个标志在收框期间把这些冒出来的失焦挡掉。
+    /// </summary>
+    private bool _suppressLostFocusCommit;
+
+    public TextTablePage()
+    {
+        InitializeComponent();
+
+        // 搜索防抖：每敲一个字就重算一次 3857 行没必要。
+        _searchTimer = DispatcherQueue.CreateTimer();
+        _searchTimer.Interval = TimeSpan.FromMilliseconds(SearchDebounceMilliseconds);
+        _searchTimer.IsRepeating = false;
+        _searchTimer.Tick += (_, _) => _ = ApplySearchAsync();
+
+        HeaderRow.Children.Add(TextTableRowFactory.CreateHeader());
+
+        // ListView 默认给每一项挂入场动画（新行从下方淡入），和整页横滑叠在一起就是两份动画
+        // （2026-12-02 在素材页踩过，见 Controls/AssetBrowser）。表格尤其明显：每次换章
+        // 整屏行一起"浮现"一次，看着像卡了一下。
+        RowsList.ItemContainerTransitions = null;
+
+        // 内部 ScrollViewer 要等模板套上之后才存在，所以挂在 Loaded 上（只挂一次）。
+        Loaded += (_, _) => HookScrollToFinishEditing();
+    }
+
+    // ---------------- 对外 ----------------
+
+    /// <summary>这个页面所在的窗口（导出 CSV 要拿它的句柄做模态）。</summary>
+    public Window? HostWindow { get; set; }
+
+    /// <summary>当前显示的是哪一章。</summary>
+    public string? CurrentChapterCode => _chapterCode;
+
+    /// <summary>用户在页面里换了章节（宿主负责写进分区记忆）。</summary>
+    internal event EventHandler<string>? ChapterChanged;
+
+    /// <summary>用户要求「在编辑器中打开这一句」。</summary>
+    internal event EventHandler<TextTableRow>? OpenRowRequested;
+
+    /// <summary>正文被改过（宿主据此让剧情编辑器重新读，免得它下次保存把改动盖掉）。</summary>
+    internal event EventHandler<string>? TextSaved;
+
+    /// <summary>
+    /// 进分区时调用：给数据、给服务、给章节，然后铺表。
+    /// </summary>
+    /// <param name="chapterCode">要显示哪一章；null / 找不到 = 第一章。</param>
+    internal void Initialize(
+        ProjectInfo project,
+        IReadOnlyList<ChapterInfo> chapters,
+        TextTableService service,
+        string? chapterCode,
+        Func<string, Brush?>? speakerBrush)
+    {
+        _project = project;
+        _chapters = chapters;
+        _service = service;
+        _speakerBrush = speakerBrush;
+
+        _chapterCode = ResolveChapterCode(chapterCode);
+        _allRows = null;
+        _selectedRow = null;
+        BuildChapterMenu();
+        LoadChapterRows();
+        RenderRows();
+    }
+
+    /// <summary>重新从磁盘读（刷新按钮 / 外部改过文件）。</summary>
+    public void Reload()
+    {
+        CancelEdit(commit: true);
+        _allRows = null;
+        LoadChapterRows();
+        if (!string.IsNullOrWhiteSpace(SearchBox.Text))
+        {
+            _ = ApplySearchAsync();
+        }
+        else
+        {
+            RenderRows();
+        }
+    }
+
+    // ---------------- 章节 ----------------
+
+    private string? ResolveChapterCode(string? preferred)
+    {
+        if (!string.IsNullOrWhiteSpace(preferred) &&
+            _chapters.Any(chapter => string.Equals(chapter.Code, preferred, StringComparison.OrdinalIgnoreCase)))
+        {
+            return _chapters.First(chapter =>
+                string.Equals(chapter.Code, preferred, StringComparison.OrdinalIgnoreCase)).Code;
+        }
+
+        return _chapters.Count > 0 ? _chapters[0].Code : null;
+    }
+
+    private ChapterInfo? CurrentChapter => _chapters.FirstOrDefault(chapter =>
+        string.Equals(chapter.Code, _chapterCode, StringComparison.OrdinalIgnoreCase));
+
+    private void BuildChapterMenu()
+    {
+        ChapterMenu.Items.Clear();
+        foreach (var chapter in _chapters)
+        {
+            var item = new MenuFlyoutItem
+            {
+                Text = $"{chapter.Code}　{chapter.Name}",
+                Tag = chapter.Code
+            };
+            item.Click += (_, _) => SwitchChapter((string)item.Tag);
+            ChapterMenu.Items.Add(item);
+        }
+
+        UpdateChapterButtonText();
+    }
+
+    private void UpdateChapterButtonText()
+    {
+        var chapter = CurrentChapter;
+        ChapterButtonText.Text = chapter is null
+            ? "没有章节"
+            : $"{chapter.Code}　{chapter.Name}";
+    }
+
+    private void SwitchChapter(string chapterCode)
+    {
+        if (string.Equals(_chapterCode, chapterCode, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        CancelEdit(commit: true);
+        _chapterCode = chapterCode;
+        _selectedRow = null;
+        _chapterRows = [];
+        UpdateChapterButtonText();
+        LoadChapterRows();
+
+        // 换章等于清空搜索：留着搜索会让表格停在"别的章的命中"上，和刚选的章节对不上。
+        if (!string.IsNullOrWhiteSpace(SearchBox.Text))
+        {
+            SetSearchText(string.Empty);
+        }
+        else
+        {
+            RenderRows();
+        }
+
+        ChapterChanged?.Invoke(this, chapterCode);
+    }
+
+    private void LoadChapterRows()
+    {
+        _chapterRows = [];
+        _visuals.Clear();
+
+        if (_service is null || _project is null || CurrentChapter is not { } chapter)
+        {
+            return;
+        }
+
+        try
+        {
+            _chapterRows = _service.LoadRows(chapter, TextTableService.LoadTodoCounts(_project));
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or FormatException)
+        {
+            _chapterRows = [];
+            ToolboxLog.Warn($"[文本] 读取章节失败：{chapter.Code}", error);
+        }
+    }
+
+    // ---------------- 铺表 ----------------
+
+    private void RenderRows()
+    {
+        CancelEdit(commit: true);
+        RowsList.Items.Clear();
+        _visuals.Clear();
+        _displayRows = _isSearching ? _displayRows : _chapterRows.ToList();
+
+        var rows = _displayRows;
+        foreach (var row in rows)
+        {
+            var visual = TextTableRowFactory.CreateRow(row, _speakerBrush);
+            var key = row.Key;
+            _visuals[key] = visual;
+
+            visual.Root.Tag = key;
+            visual.Root.Tapped += Row_Tapped;
+            visual.Root.DoubleTapped += Row_DoubleTapped;
+            visual.TextCell.Tag = key;
+            visual.TextCell.DoubleTapped += TextCell_DoubleTapped;
+            visual.Root.ContextFlyout = BuildRowMenu(row);
+
+            RowsList.Items.Add(visual.Root);
+        }
+
+        UpdateStats();
+        UpdateSelectionVisual();
+        EmptyText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyText.Text = string.IsNullOrWhiteSpace(SearchBox.Text)
+            ? (CurrentChapter is null ? "这个项目还没有章节。" : "这一章没有可显示的文本。")
+            : "没有命中。换个关键字试试。";
+
+        OpenInEditorButton.Visibility = _selectedRow is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private MenuFlyout BuildRowMenu(TextTableRow row)
+    {
+        var open = new MenuFlyoutItem { Text = "在编辑器中打开" };
+        open.Click += (_, _) => OpenRowRequested?.Invoke(this, row);
+
+        var copyText = new MenuFlyoutItem { Text = "复制正文" };
+        copyText.Click += (_, _) => CopyToClipboard(row.Text);
+
+        var copyLocation = new MenuFlyoutItem { Text = "复制位置" };
+        copyLocation.Click += (_, _) => CopyToClipboard(
+            $"{row.ChapterCode} / {StorySectionDisplay.FormatName(row.Section)} / 第 {row.RowName} 句");
+
+        return new MenuFlyout { Items = { open, copyText, copyLocation } };
+    }
+
+    private static void CopyToClipboard(string text)
+    {
+        var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
+        package.SetText(text ?? string.Empty);
+        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
+    }
+
+    private void UpdateStats()
+    {
+        var chapter = CurrentChapter;
+        var chapterName = chapter is null ? "—" : $"{chapter.Code}　{chapter.Name}";
+
+        if (_isSearching)
+        {
+            var hitChapters = _displayRows
+                .Select(row => row.ChapterCode)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count();
+            PageStatsText.Text = $"命中 {_displayRows.Count} 句 · {hitChapters} 章";
+            return;
+        }
+
+        var textCount = _chapterRows.Count(row => !string.IsNullOrWhiteSpace(row.Text));
+        PageStatsText.Text = $"{chapterName} · {_chapterRows.Count} 行 / {textCount} 行有文本";
+    }
+
+    // ---------------- 选中 ----------------
+
+    private void Row_Tapped(object sender, TappedRoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string key } ||
+            !_visuals.TryGetValue(key, out var visual))
+        {
+            return;
+        }
+
+        _selectedRow = _displayRows.FirstOrDefault(row => string.Equals(row.Key, key, StringComparison.OrdinalIgnoreCase));
+        UpdateSelectionVisual();
+        OpenInEditorButton.Visibility = _selectedRow is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void Row_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: string key })
+        {
+            return;
+        }
+
+        if (_displayRows.FirstOrDefault(row => string.Equals(row.Key, key, StringComparison.OrdinalIgnoreCase)) is { } row)
+        {
+            OpenRowRequested?.Invoke(this, row);
+        }
+    }
+
+    private void TextCell_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        // 正文格子上的双击 = 改这一句（不是跳编辑器）。跳编辑器还有工具栏按钮和右键菜单。
+        if (sender is Border { Tag: string key } &&
+            _displayRows.FirstOrDefault(row => string.Equals(row.Key, key, StringComparison.OrdinalIgnoreCase)) is { } row &&
+            _visuals.TryGetValue(key, out var visual))
+        {
+            e.Handled = true;
+            BeginEdit(row, visual);
+        }
+    }
+
+    private void UpdateSelectionVisual()
+    {
+        foreach (var (key, visual) in _visuals)
+        {
+            var selected = _selectedRow is not null &&
+                string.Equals(_selectedRow.Key, key, StringComparison.OrdinalIgnoreCase);
+
+            // 用底色表达选中，不改边框：改 BorderThickness 会让行内文字左右跳 2px。
+            visual.Root.Background = selected
+                ? TextTableRowFactory.SelectionBrush
+                : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        }
+    }
+
+    private void OpenInEditorButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedRow is { } row)
+        {
+            OpenRowRequested?.Invoke(this, row);
+        }
+    }
+
+    // ---------------- 行内编辑 ----------------
+
+    private void BeginEdit(TextTableRow row, TextTableRowFactory.RowVisual visual)
+    {
+        if (_service is null || CurrentChapter is null)
+        {
+            return;
+        }
+
+        CancelEdit(commit: true);
+
+        _editingRow = row;
+        _editingVisual = visual;
+        _cancelEdit = false;
+
+        // 浮层坐标：拿正文档格子在 EditLayer 里的位置和大小。
+        // ⚠️ TransformToVisual 要放在**已经排版**的元素上；刚铺完行就点的情况
+        // 位置是对的（ListView 已经量过），但滚动后再点要重新算 —— 每次点都算，不用缓存。
+        var position = visual.TextCell
+            .TransformToVisual(EditLayer)
+            .TransformPoint(new Windows.Foundation.Point(0, 0));
+
+        CellEditor.Width = Math.Max(120, visual.TextCell.ActualWidth - 4);
+        CellEditor.Height = Math.Max(28, visual.TextCell.ActualHeight - 4);
+        Canvas.SetLeft(CellEditor, position.X + 2);
+        Canvas.SetTop(CellEditor, position.Y + 2);
+        CellEditor.Text = row.Text;
+        CellEditor.Visibility = Visibility.Visible;
+        CellEditor.Focus(FocusState.Programmatic);
+        CellEditor.Select(CellEditor.Text.Length, 0);
+    }
+
+    private void CellEditor_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Windows.System.VirtualKey.Escape:
+                e.Handled = true;
+                CancelEdit(commit: false);
+                break;
+
+            case Windows.System.VirtualKey.Enter:
+                e.Handled = true;
+                CancelEdit(commit: true);
+                break;
+        }
+    }
+
+    private void CellEditor_LostFocus(object sender, RoutedEventArgs e)
+    {
+        // 点了别处 = 确认（数据表格的常规行为）。Esc 那条路已经把 _cancelEdit 立起来了。
+        if (_suppressLostFocusCommit || CellEditor.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        CancelEdit(commit: true);
+    }
+
+    /// <summary>结束行内编辑。<paramref name="commit"/> = false 时丢掉这次输入。</summary>
+    private void CancelEdit(bool commit)
+    {
+        if (CellEditor.Visibility != Visibility.Visible || _editingRow is null || _editingVisual is null)
+        {
+            CellEditor.Visibility = Visibility.Collapsed;
+            _editingRow = null;
+            _editingVisual = null;
+            return;
+        }
+
+        var row = _editingRow;
+        var visual = _editingVisual;
+        var newText = CellEditor.Text;
+        var shouldCommit = commit && !_cancelEdit;
+
+        _suppressLostFocusCommit = true;
+        try
+        {
+            CellEditor.Visibility = Visibility.Collapsed;
+        }
+        finally
+        {
+            _suppressLostFocusCommit = false;
+        }
+
+        _editingRow = null;
+        _editingVisual = null;
+        _cancelEdit = false;
+
+        if (!shouldCommit || string.Equals(newText, row.Text, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        SaveText(row, visual, newText);
+    }
+
+    private void SaveText(TextTableRow row, TextTableRowFactory.RowVisual visual, string newText)
+    {
+        var chapter = _chapters.FirstOrDefault(item =>
+            string.Equals(item.Code, row.ChapterCode, StringComparison.OrdinalIgnoreCase));
+        if (chapter is null || _service is null)
+        {
+            return;
+        }
+
+        if (!_service.TryUpdateText(chapter, row.StableRowId, newText, out var rowIndex, out var error))
+        {
+            ShowTip($"没保存成功：{error}");
+            return;
+        }
+
+        visual.TextBlock.Text = newText;
+        ToolTipService.SetToolTip(visual.TextCell, string.IsNullOrWhiteSpace(newText) ? "（空）" : newText);
+
+        // 行是 record：改文本要换一个新实例，两份列表都跟着换，否则再搜一次会拿到旧文本。
+        ReplaceRow(_chapterRows, row, newText);
+        ReplaceRow(_displayRows, row, newText);
+        if (_allRows is not null)
+        {
+            ReplaceRow(_allRows, row, newText);
+        }
+
+        if (_selectedRow is not null &&
+            string.Equals(_selectedRow.Key, row.Key, StringComparison.OrdinalIgnoreCase))
+        {
+            _selectedRow = _displayRows.FirstOrDefault(item =>
+                string.Equals(item.Key, row.Key, StringComparison.OrdinalIgnoreCase));
+        }
+
+        // 章节"最后编辑到哪一行"要跟着更新：章节卡上那个时间戳靠它。
+        ProjectWorkspaceService?.SaveChapterProgress(chapter, Math.Max(0, rowIndex));
+
+        UpdateStats();
+        TextSaved?.Invoke(this, chapter.Code);
+    }
+
+    /// <summary>宿主（MainWindow）塞进来的工作区服务：改完正文要更新章节 meta 的时间戳。</summary>
+    internal ProjectWorkspaceService? ProjectWorkspaceService { get; set; }
+
+    private static void ReplaceRow(List<TextTableRow> rows, TextTableRow row, string newText)
+    {
+        for (var index = 0; index < rows.Count; index++)
+        {
+            if (string.Equals(rows[index].Key, row.Key, StringComparison.OrdinalIgnoreCase))
+            {
+                rows[index] = rows[index] with { Text = newText };
+                return;
+            }
+        }
+    }
+
+    private void ShowTip(string message)
+    {
+        TipToast.Show(TipToastSeverity.Warning, "文本", message, owner: this);
+    }
+
+    // ---------------- 搜索 ----------------
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        _searchTimer?.Stop();
+        _searchTimer?.Start();
+        ClearSearchButton.Visibility = string.IsNullOrWhiteSpace(SearchBox.Text)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+    }
+
+    private void SearchBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Escape)
+        {
+            e.Handled = true;
+            SetSearchText(string.Empty);
+        }
+        else if (e.Key == Windows.System.VirtualKey.Enter)
+        {
+            // 回车立刻搜，不等防抖。
+            e.Handled = true;
+            _searchTimer?.Stop();
+            _ = ApplySearchAsync();
+        }
+    }
+
+    private void SearchOption_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(SearchBox.Text))
+        {
+            _ = ApplySearchAsync();
+        }
+    }
+
+    private void ClearSearchButton_Click(object sender, RoutedEventArgs e) => SetSearchText(string.Empty);
+
+    private void SetSearchText(string text)
+    {
+        SearchBox.Text = text;
+        _searchTimer?.Stop();
+        _ = ApplySearchAsync();
+    }
+
+    private TextSearchOptions BuildSearchOptions()
+    {
+        return new TextSearchOptions(
+            MatchCase: MatchCaseToggle.IsChecked == true,
+            WholeCell: WholeCellToggle.IsChecked == true,
+            UseRegex: RegexToggle.IsChecked == true);
+    }
+
+    private async Task ApplySearchAsync()
+    {
+        var query = SearchBox.Text?.Trim() ?? string.Empty;
+        if (query.Length == 0)
+        {
+            _isSearching = false;
+            _allRows = null;
+            RenderRows();
+            return;
+        }
+
+        // 全项目第一次搜要读 7 个 json（≈5.7MB），放后台，别卡界面。
+        if (_allRows is null)
+        {
+            if (_project is null || _service is null)
+            {
+                return;
+            }
+
+            var chapters = _chapters.ToList();
+            var todoCounts = TextTableService.LoadTodoCounts(_project);
+            var service = _service;
+            var loaded = await Task.Run(() => service.LoadAllRows(chapters, todoCounts));
+
+            // 读盘期间用户可能又改了关键字：这一批已经过时，丢了重来。
+            if (!string.Equals(SearchBox.Text?.Trim(), query, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _allRows = loaded;
+        }
+
+        var options = BuildSearchOptions();
+        var hits = TextTableService.Search(_allRows, query, options);
+
+        // 兜底：正则写坏了当普通文本搜，用户至少能看到"按文本搜的结果"而不是空表。
+        if (hits.Count == 0 && options.UseRegex)
+        {
+            hits = TextTableService.Search(_allRows, query, options with { UseRegex = false });
+        }
+
+        _isSearching = true;
+        _displayRows = hits.Select(hit => hit.Row).ToList();
+        RenderRows();
+
+        // 命中直接加粗标出来（只做第一处，够了）。
+        foreach (var hit in hits)
+        {
+            if (_visuals.TryGetValue(hit.Row.Key, out var visual))
+            {
+                visual.TextBlock.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+            }
+        }
+    }
+
+    // ---------------- 导出 ----------------
+
+    private async void ExportButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_displayRows.Count == 0)
+        {
+            ShowTip("表格里还没有东西可导出。");
+            return;
+        }
+
+        var picker = new FileSavePicker
+        {
+            SuggestedFileName = _isSearching
+                ? "文本搜索结果"
+                : $"{_chapterCode}_文本",
+            SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+            DefaultFileExtension = ".csv"
+        };
+        picker.FileTypeChoices.Add("CSV 表格", new List<string> { ".csv" });
+
+        if (HostWindow is not null)
+        {
+            WinRT.Interop.InitializeWithWindow.Initialize(
+                picker,
+                WinRT.Interop.WindowNative.GetWindowHandle(HostWindow));
+        }
+
+        var file = await picker.PickSaveFileAsync();
+        if (file is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var csv = BuildCsv(_displayRows);
+            // 带 BOM：不带的话 Excel 打开是乱码，这是用户最容易骂街的一步。
+            await File.WriteAllTextAsync(file.Path, csv, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+            TipToast.Show(
+                TipToastSeverity.Success,
+                "已导出",
+                $"{_displayRows.Count} 行 → {Path.GetFileName(file.Path)}",
+                owner: this);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ShowTip($"导出失败：{error.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 生成 CSV。口径：章节 / 小节 / 句 / 说话人 / 正文。
+    /// 小节用**显示口径**（0 起），和界面上看到的一致 —— 两处对不上会让人以为导错了文件。
+    /// </summary>
+    internal static string BuildCsv(IEnumerable<TextTableRow> rows)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine("章节,小节,句,说话人,正文");
+        foreach (var row in rows)
+        {
+            builder.Append(EscapeCsv(row.ChapterCode)).Append(',')
+                .Append(EscapeCsv(StorySectionDisplay.FormatName(row.Section))).Append(',')
+                .Append(EscapeCsv(row.RowName)).Append(',')
+                .Append(EscapeCsv(string.IsNullOrWhiteSpace(row.Speaker) ? "旁白" : row.Speaker)).Append(',')
+                .Append(EscapeCsv(row.Text))
+                .AppendLine();
+        }
+
+        return builder.ToString();
+    }
+
+    private static string EscapeCsv(string value)
+    {
+        var text = value ?? string.Empty;
+        if (text.IndexOfAny([',', '"', '\n', '\r']) < 0)
+        {
+            return text;
+        }
+
+        return "\"" + text.Replace("\"", "\"\"") + "\"";
+    }
+
+    // ---------------- 杂项 ----------------
+
+    private void RefreshButton_Click(object sender, RoutedEventArgs e) => Reload();
+
+    /// <summary>
+    /// 表格滚动时收掉行内编辑。
+    ///
+    /// 【为什么必须收】编辑框是浮在表格**外面**的一层（Canvas 里只有一个 TextBox），
+    /// ListView 滚走之后它还钉在原来的像素位置 —— 用户会看到一个输入框飘在别的行上。
+    /// 提交再收起是最不容易出错的处理（Esc 仍然是"丢弃"）。
+    /// </summary>
+    private void HookScrollToFinishEditing()
+    {
+        if (RowsList.FindDescendantByType<ScrollViewer>() is not { } scrollViewer)
+        {
+            return;
+        }
+
+        scrollViewer.ViewChanged += (_, _) =>
+        {
+            if (CellEditor.Visibility == Visibility.Visible)
+            {
+                CancelEdit(commit: true);
+            }
+        };
+    }
+
+    private static T? FindDescendantByType<T>(DependencyObject root) where T : DependencyObject
+    {
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var index = 0; index < count; index++)
+        {
+            var child = VisualTreeHelper.GetChild(root, index);
+            if (child is T match)
+            {
+                return match;
+            }
+
+            if (FindDescendantByType<T>(child) is { } nested)
+            {
+                return nested;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 页面隐藏时收尾：行内编辑要提交（不提交等于用户输入白丢了），
+    /// 搜索缓存要丢（下次进来重新读，免得显示陈旧数据）。
+    /// </summary>
+    public void CloseTransientState()
+    {
+        CancelEdit(commit: true);
+        _allRows = null;
+    }
+}

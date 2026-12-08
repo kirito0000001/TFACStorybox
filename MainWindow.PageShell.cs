@@ -20,6 +20,8 @@ public sealed partial class MainWindow
         WorkbenchPage,
         ProjectDetailPage,
         StoryEditorPage,
+        // 「文本」分区（用户 2026-12-08）：表格形态的章节文本工作台。
+        TextTableHost,
         AssetLibraryPage,
         AssetLibraryDetailPage,
         CreateProjectPage,
