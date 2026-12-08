@@ -554,153 +554,16 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 导出项目（勾选树版）。
+        /// 导出项目（2026-12-08 起是整页）。
         ///
-        /// 【流程】统计体积 → 弹勾选树 → 选保存位置 → 按勾选打 zip → 记住这次的勾选。
-        /// 用户 2026-11-30：「导出之前我们已经设计过了」—— 勾选项清单就是
-        /// <see cref="PackageSelectionCatalog"/>，和导入共用同一份。
+        /// 这里只负责进页面：勾选树、体积统计、加密与导出都在
+        /// <see cref="ShowProjectPackagePage"/>（MainWindow.PackageExport.cs）里。
+        /// 弹窗版已经退役（用户：不做弹窗，详情页里一整个页面）。
         /// </summary>
         private async Task ExportProjectWithSelectionAsync(ProjectInfo project)
         {
-            if (_currentProjectPackageService is null)
-            {
-                _currentProjectPackageService = new PackageSelectionService();
-            }
-
-            var service = _currentProjectPackageService;
-
-            // 体积统计要扫盘，先给个提示；项目小的时侯几乎瞬间。
-            ShowFloatingTip(InfoBarSeverity.Informational, "正在统计体积", "统计完会弹出勾选项。");
-            IReadOnlyList<PackageSelectionSize> sizes;
-            try
-            {
-                sizes = await service.MeasureAsync(project.Path);
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                ShowFloatingTip(InfoBarSeverity.Error, "统计体积失败", "详情已写入 Log。", error, "导出项目：统计体积失败");
-                return;
-            }
-
-            // 还没搬进项目内的老项目：素材还躺在外部素材库里，勾「素材」这里是 0 字节。
-            // 提前说出来 —— 否则用户会以为导出的包带了素材，发出去才发现是空壳。
-            if (!Directory.Exists(WorkspacePathUtility.GetProjectAssetsFolderPath(project)))
-            {
-                ShowFloatingTip(
-                    InfoBarSeverity.Warning,
-                    "这个项目还没有项目内素材",
-                    "没有 Assets/（未迁移到项目自包含结构），勾选「素材」不会带走任何素材。",
-                    logMessage: $"导出项目：{project.Name} 没有 Assets/，素材勾选范围为空。");
-            }
-
-            // 上次勾过就用上次的，否则用清单里的默认勾选。
-            var remembered = service.ReadCheckedKeys(project);
-            var initialKeys = remembered ?? PackageSelectionCatalog.DefaultExportKeys;
-            var result = new PackageSelectionResult();
-            var content = PackageSelectionView.Build(sizes, initialKeys, result);
-
-            var confirmed = await Controls.ToolboxDialog.ShowAsync(
-                RootGrid.XamlRoot,
-                $"导出项目：{project.Name}",
-                content,
-                "选择保存位置…",
-                "取消");
-            if (!confirmed)
-            {
-                return;
-            }
-
-            var checkedKeys = result.GetCheckedKeys();
-            if (checkedKeys.Count == 0)
-            {
-                ShowFloatingTip(InfoBarSeverity.Warning, "没有勾选内容", "至少勾一项才能导出。");
-                return;
-            }
-
-            // ---- 加密准备（用户 2026-11-30：可选，用于发给别人做备份件）----
-            ExportKeyMaterial? keyMaterial = null;
-            if (result.Encryption.Enabled)
-            {
-                keyMaterial = result.Encryption.Mode == ExportKeyMode.Passphrase
-                    ? ExportKeyMaterial.CreatePassphrase(result.Encryption.Passphrase)
-                    : ExportKeyMaterial.CreateRandom();
-
-                if (result.Encryption.Mode == ExportKeyMode.Passphrase &&
-                    result.Encryption.Passphrase.Trim().Length < ExportEncryptionService.MinPassphraseLength)
-                {
-                    ShowFloatingTip(
-                        InfoBarSeverity.Warning,
-                        "口令太短",
-                        $"至少 {ExportEncryptionService.MinPassphraseLength} 个字符。");
-                    return;
-                }
-            }
-
-            var picker = new FileSavePicker
-            {
-                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
-                SuggestedFileName = $"{SanitizeBackupFileName(project.Name)}_{DateTime.Now:yyyyMMdd_HHmmss}"
-            };
-            picker.FileTypeChoices.Add("TFACStorybox 项目包", [".zip"]);
-            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-
-            var exportFile = await picker.PickSaveFileAsync();
-            if (exportFile is null || string.IsNullOrWhiteSpace(exportFile.Path))
-            {
-                return;
-            }
-
-            // 清单口径和既有导入一致：导入侧靠它判断"这是什么包"。
-            var manifest = new WorkspacePackageManifest
-            {
-                PackageType = WorkspacePackageManifest.ProjectPackageTypeValue,
-                PackageId = Guid.NewGuid().ToString("N"),
-                ExportedAt = DateTimeOffset.Now,
-                ToolVersion = AppVersionService.GetDisplayVersion(),
-                Name = project.Name,
-                Code = project.Code,
-                FolderName = project.FolderName,
-                ChapterCount = _projectWorkspaceService.GetChapters(project).Count
-            };
-
-            ShowGlobalProgress("正在导出项目", project.Name);
-            try
-            {
-                var progress = new Progress<PackageSelectionProgress>(update =>
-                    UpdateGlobalProgress(update.Message, update.Percent, update.Detail));
-                await service.CreatePackageAsync(
-                    project.Path,
-                    checkedKeys,
-                    exportFile.Path,
-                    manifest,
-                    result.Encryption.Enabled ? result.Encryption : null,
-                    keyMaterial,
-                    progress,
-                    GetGlobalProgressCancellationToken());
-
-                CompleteGlobalProgress(
-                    keyMaterial is null ? "项目已导出" : "项目已导出（已加密）",
-                    Path.GetFileName(exportFile.Path));
-                await HideGlobalProgressAfterDelayAsync(900);
-
-                // 记住这次的勾选（持久记录：同一个项目下次默认还是这套）。
-                service.WriteCheckedKeys(project, checkedKeys);
-                AppendLog(
-                    LogKind.User,
-                    $"导出项目：{Path.GetFileName(exportFile.Path)}"
-                    + $"（勾选 {checkedKeys.Count} 项{(keyMaterial is null ? string.Empty : "，已加密")}）");
-
-                // 随机密钥模式：把恢复码交给用户 —— 没有它这个包就打不开了。
-                if (keyMaterial is { IsPassphrase: false })
-                {
-                    await ShowExportRecoveryCodeAsync(project, exportFile.Path, keyMaterial);
-                }
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
-            {
-                CompleteGlobalProgress("导出失败", error.Message);
-                ShowFloatingTip(InfoBarSeverity.Error, "导出项目失败", "详情已写入 Log。", error, "导出项目失败");
-            }
+            ShowProjectPackagePage(project);
+            await Task.CompletedTask;
         }
 
         /// <summary>导出项目（勾选树版）。</summary>

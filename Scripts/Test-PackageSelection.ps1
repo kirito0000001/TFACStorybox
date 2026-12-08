@@ -27,9 +27,11 @@ function Read-Source([string]$relativePath) {
 }
 
 $catalog = Read-Source 'Models\PackageSelectionModels.cs'
+$treeModels = $catalog
 $service = Read-Source 'Services\PackageSelectionService.cs'
 $backup = Read-Source 'Services\FolderBackupService.cs'
 $ignore = Read-Source 'Services\ExportIgnoreRules.cs'
+$workbench = Read-Source 'MainWindow.Workbench.cs'
 
 # 1) 五项顶层分类必须齐，key 也要对得上。
 foreach ($key in @('project', 'assets', 'voice', 'sources', 'derived')) {
@@ -159,6 +161,87 @@ if ($service -notmatch 'ExportIgnoreRules\.ShouldSkipLocalArtifact') {
 # 13) 本机工件的判据按"相对路径段"算，不许从盘符算（上层目录同名会整份跳空）。
 if ($ignore -notmatch 'Split\(' -or $ignore -notmatch 'segments\[\^1\]') {
     Add-Issue 'Export ignore rules must decide by relative path segments, not by absolute drive paths.'
+}
+
+# 14) 层级勾选 + 整页（2026-12-08 用户：「不做弹窗，详情页一整个页面，勾选做详细一些」）。
+$treeBuilder = Read-Source 'Services\PackageTreeBuilder.cs'
+$page = Read-Source 'MainWindow.PackageExport.cs'
+$pageShell = Read-Source 'MainWindow.PageShell.cs'
+$xamlText = Read-Source 'MainWindow.xaml'
+
+foreach ($key in @('package', 'project', 'assets', 'voice', 'sources', 'derived')) {
+    if ($treeBuilder -notmatch "`"$key`"") {
+        Add-Issue "Package tree is missing the '$key' node key."
+    }
+}
+if ($treeBuilder -notmatch 'AssetLibraryCategoryFolderNames') {
+    Add-Issue 'The asset categories must come from the unique folder-name list.'
+}
+
+# 素材必须是纯分组：它自己的 OwnPaths 为空，路径全挂在十个分类子项上。
+# 一旦它自己拥有 Assets，勾「素材」就会把源文件一起带走（2026-12-08 的实测）。
+$assetsIndex = $treeBuilder.IndexOf('Key = AssetsKey')
+if ($assetsIndex -lt 0) {
+    Add-Issue 'The 素材 node key (AssetsKey) is missing from the tree builder.'
+}
+else {
+    $assetsWindow = $treeBuilder.Substring($assetsIndex, [Math]::Min(1200, $treeBuilder.Length - $assetsIndex))
+    $loopIndex = $assetsWindow.IndexOf('foreach')
+    $assetsNode = if ($loopIndex -ge 0) { $assetsWindow.Substring(0, $loopIndex) } else { $assetsWindow }
+    if ($assetsNode -match 'OwnPaths') {
+        Add-Issue 'The 素材 node must be a pure group (its children carry the category paths, not the whole Assets folder).'
+    }
+}
+if ($treeBuilder -notmatch 'SourceArchiveKey' -or
+    $treeBuilder -notmatch 'SourceArchiveKey[\s\S]{0,400}?DefaultChecked = false') {
+    Add-Issue '规整前原件 must be its own node under 源文件 and default to unchecked.'
+}
+if ($treeBuilder -notmatch 'LegacySourceArchiveFolderName') {
+    Add-Issue 'The tree must still pick up the legacy 自动归档 folder until the rename has run.'
+}
+if ($treeModels -notmatch 'Indeterminate' -or $treeModels -notmatch 'ExpandPaths') {
+    Add-Issue 'The selection state must support tri-state nodes and path expansion.'
+}
+
+# 半选分支不许碰父项自己的 OwnPaths —— 它同时是导入替换模式的删除范围。
+$expandIndex = $treeModels.IndexOf('private void Expand(PackageNode node')
+if ($expandIndex -lt 0) {
+    Add-Issue 'PackageSelectionState.Expand is missing.'
+}
+else {
+    $expandWindow = $treeModels.Substring($expandIndex, [Math]::Min(1600, $treeModels.Length - $expandIndex))
+    $cut = $expandWindow.IndexOf('private static void AddSubtreePaths')
+    if ($cut -lt 0) {
+        $cut = [Math]::Min(1200, $expandWindow.Length)
+    }
+
+    $expandBody = $expandWindow.Substring(0, $cut)
+    if ($expandBody -match 'OwnPaths') {
+        Add-Issue 'Half-checked parents must not contribute their own paths (the import delete scope reads this).'
+    }
+    if ($expandBody -notmatch 'AddSubtreePaths') {
+        Add-Issue 'Fully checked nodes must collect the whole subtree.'
+    }
+}
+
+# 整页：宿主在 XAML、注册在 PageShell、入口走页面（不再有弹窗）。
+if ($xamlText -notmatch 'x:Name="ProjectPackagePage"') {
+    Add-Issue 'ProjectPackagePage host is missing from MainWindow.xaml.'
+}
+if ($pageShell -notmatch 'ProjectPackagePage') {
+    Add-Issue 'ProjectPackagePage must be registered in GetShellPages (visibility lives in one list).'
+}
+if ($page -notmatch 'ShowProjectPackagePage' -or $page -notmatch 'PackageTreeRowFactory\.BuildRow') {
+    Add-Issue 'The export page must show the tree rows.'
+}
+if ($page -match 'ToolboxDialog') {
+    Add-Issue 'Export must not open a dialog any more.'
+}
+if (Test-Path -LiteralPath (Join-Path $root 'Views\PackageSelectionView.cs')) {
+    Add-Issue 'The old export dialog (Views/PackageSelectionView.cs) must be deleted.'
+}
+if ($workbench -notmatch 'ExportProjectWithSelectionAsync[\s\S]{0,400}?ShowProjectPackagePage') {
+    Add-Issue 'The detail page export row must lead to the new page.'
 }
 
 if ($issues.Count -gt 0) {

@@ -12,16 +12,16 @@ using System.Threading.Tasks;
 namespace GalExcleTools.Services;
 
 /// <summary>
-/// 「勾选了什么就打什么」的实现（设计 §8.3）。
+/// 「勾选树上勾了什么就打什么」的实现（2026-12-08 由平表改成树）。
 ///
-/// 【为什么单独一个服务，而不是塞进 <see cref="FolderBackupService"/>】
-/// 那个服务是「整个目录打 zip」，它的输入是一个文件夹；
-/// 这里是「按一份白名单挑着打」，输入是若干条**相对路径**。
-/// 两者混在一起的话，备份那条路径要为了导出新增一堆 if。
+/// 【为什么拆成两步】统计体积要扫盘、打包要写盘，两件事互不需要对方的中间结果：
+///   · <see cref="MeasureAsync"/> 只负责把每个节点的文件数 / 体积填进树；
+///   · <see cref="CreatePackageAsync"/> 只吃**已经展开好的相对路径**。
+/// 展开（全选 / 半选 / 未选）是 <see cref="PackageSelectionState"/> 的事，
+/// 导出与导入删除范围共用它 —— 这样"界面勾了什么"和"实际动了什么"只有一份解释。
 ///
-/// 【体积统计为什么单独一次】素材多的时候扫一遍目录就要好几秒，
-/// 而勾选树上每一项的体积都要显示 —— 所以做成一次扫描算全部，
-/// 而不是每项扫一次（那是 N 倍 IO）。
+/// 【体积为什么不按子项重叠】父节点只统计直属文件（不递归），子项自己算自己的：
+/// 源文件那 19 GB 全落在子目录上，父项不会和子项重叠。
 /// </summary>
 internal sealed class PackageSelectionService
 {
@@ -48,9 +48,6 @@ internal sealed class PackageSelectionService
 
     /// <summary>
     /// 读这个项目上次的勾选；没存过返回 null（由调用方用默认勾选）。
-    ///
-    /// 【为什么要记住】用户 2026-11-30：「可以做成持久记录」。同一个项目
-    /// 每次导出/导入想勾的东西基本一样，不记住就得每次重勾一遍。
     /// </summary>
     public IReadOnlyList<string>? ReadCheckedKeys(ProjectInfo project)
     {
@@ -73,7 +70,7 @@ internal sealed class PackageSelectionService
         }
     }
 
-    /// <summary>把这一轮的勾选记下来，下次同项目默认用它。</summary>
+    /// <summary>把这一轮的勾选记下来，下次同项目默认用它。传进来的是**规范化后**的 key。</summary>
     public void WriteCheckedKeys(ProjectInfo project, IEnumerable<string> keys)
     {
         var path = WorkspacePathUtility.GetProjectPackageSelectionPath(project);
@@ -95,69 +92,215 @@ internal sealed class PackageSelectionService
             ToolboxLog.Warn($"保存打包勾选状态失败：{path}", error);
         }
     }
+
     /// <summary>
-    /// 统计每一项的体积与文件数。
+    /// 统计每个节点的文件数与体积，填进树里。
     ///
-    /// 【扫描范围】只算**存在的**路径 —— 还没建 <c>Assets/源文件</c> 的项目
-    /// 应该显示 0 而不是报错。
+    /// 【口径】有子项的节点只算 <see cref="PackageNode.OwnPaths"/> 的**直属文件**（不递归）；
+    /// 叶子递归统计自己的 OwnPaths。最后 <see cref="PackageTreeStats.Aggregate"/> 把子项合进父项。
     /// </summary>
-    public async Task<IReadOnlyList<PackageSelectionSize>> MeasureAsync(
+    public async Task MeasureAsync(
         string projectPath,
+        PackageTree tree,
         IProgress<PackageSelectionProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
+        ArgumentNullException.ThrowIfNull(tree);
 
-        var results = new List<PackageSelectionSize>();
-        var entries = PackageSelectionCatalog.Entries;
-        for (var index = 0; index < entries.Count; index++)
+        var nodes = tree.DisplayNodes;
+        for (var index = 0; index < nodes.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var entry = entries[index];
+            var node = nodes[index];
             progress?.Report(new PackageSelectionProgress(
-                $"正在统计{entry.Title}...",
-                Math.Min(95, index * 95d / Math.Max(1, entries.Count)),
-                entry.Title));
+                $"正在统计{node.Title}…",
+                Math.Min(95, index * 95d / Math.Max(1, nodes.Count)),
+                node.Title));
 
-            var (fileCount, totalBytes) = await Task.Run(
-                () => MeasureEntry(projectPath, entry),
+            await Task.Run(() => MeasureNode(projectPath, node), cancellationToken);
+        }
+
+        PackageTreeStats.Aggregate(tree.Root);
+        progress?.Report(new PackageSelectionProgress("统计完成。", 100));
+    }
+
+    /// <summary>
+    /// 按勾选展开出来的相对路径打一个 zip。
+    ///
+    /// 【成败判据】写完回头再打开 zip 核对**条目数**，产物真的完整才替换目标文件 ——
+    /// 和同步那条链路的纪律一致：不看返回值，看产物。
+    /// </summary>
+    public async Task<string> CreatePackageAsync(
+        string projectPath,
+        IReadOnlyCollection<string> relativePaths,
+        string exportPath,
+        WorkspacePackageManifest? manifest = null,
+        ExportEncryptionOptions? encryption = null,
+        ExportKeyMaterial? keyMaterial = null,
+        IProgress<PackageSelectionProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(exportPath);
+        ArgumentNullException.ThrowIfNull(relativePaths);
+
+        if (relativePaths.Count == 0)
+        {
+            throw new InvalidOperationException("没有勾选任何要打包的内容。");
+        }
+
+        var exportFullPath = Path.GetFullPath(exportPath);
+        var exportDirectory = Path.GetDirectoryName(exportFullPath);
+        if (string.IsNullOrWhiteSpace(exportDirectory))
+        {
+            throw new IOException("导出路径无效。");
+        }
+
+        Directory.CreateDirectory(exportDirectory);
+
+        // 写临时文件、成功后再原子替换：失败时用户原来的那份包原样还在。
+        var tempFullPath = $"{exportFullPath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            progress?.Report(new PackageSelectionProgress("正在扫描要打包的文件...", 0));
+            var files = await Task.Run(
+                () => EnumerateFiles(projectPath, relativePaths),
                 cancellationToken);
 
-            results.Add(new PackageSelectionSize(entry.Key, fileCount, totalBytes));
-        }
+            if (files.Count == 0)
+            {
+                throw new InvalidOperationException("勾选的内容里没有任何文件，未生成打包。");
+            }
 
-        progress?.Report(new PackageSelectionProgress("统计完成。", 100));
-        return results;
-    }
+            var totalBytes = files.Sum(filePath =>
+            {
+                try
+                {
+                    return new FileInfo(filePath).Length;
+                }
+                catch (IOException)
+                {
+                    return 0L;
+                }
+            });
 
-    private static (int FileCount, long TotalBytes) MeasureEntry(string projectPath, PackageSelectionEntry entry)
-    {
-        var files = EnumerateEntryFiles(projectPath, entry).ToList();
-        long totalBytes = 0;
-        foreach (var filePath in files)
-        {
+            await Task.Run(() =>
+            {
+                using var archive = ZipFile.Open(tempFullPath, ZipArchiveMode.Create);
+
+                // 清单放**第一个**条目：导入侧扫一下条目表就知道这是什么包、多大、谁导的。
+                if (manifest is not null)
+                {
+                    manifest.FileCount = files.Count;
+                    manifest.TotalBytes = totalBytes;
+                    var entry = archive.CreateEntry(WorkspacePackageManifest.FileName, CompressionLevel.NoCompression);
+                    using var stream = entry.Open();
+                    using var writer = new StreamWriter(stream, Encoding.UTF8);
+                    writer.Write(JsonSerializer.Serialize(manifest, ManifestJsonOptions));
+                }
+
+                long completedBytes = 0;
+                for (var index = 0; index < files.Count; index++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var filePath = files[index];
+                    var relativePath = Path.GetRelativePath(projectPath, filePath).Replace('\\', '/');
+                    var percent = Math.Min(99, completedBytes * 99d / Math.Max(1, totalBytes));
+                    progress?.Report(new PackageSelectionProgress(
+                        $"正在打包 {index + 1}/{files.Count}",
+                        percent,
+                        relativePath));
+
+                    archive.CreateEntryFromFile(filePath, relativePath, CompressionLevel.Optimal);
+                    try
+                    {
+                        completedBytes += new FileInfo(filePath).Length;
+                    }
+                    catch (IOException)
+                    {
+                        // 打包过程中文件没了：zip 里已经有了它的快照，继续。
+                    }
+                }
+            }, cancellationToken);
+
+            // ---------- 回读校验：条目数对得上才替换目标 ----------
             try
             {
-                totalBytes += new FileInfo(filePath).Length;
+                using var verification = ZipFile.OpenRead(tempFullPath);
+                var contentEntries = verification.Entries.Count(entry =>
+                    !string.Equals(entry.FullName, WorkspacePackageManifest.FileName, StringComparison.OrdinalIgnoreCase));
+                if (contentEntries != files.Count)
+                {
+                    throw new IOException(
+                        $"打包结果不完整：应有 {files.Count} 个内容条目，实际 {contentEntries} 个。");
+                }
             }
-            catch (IOException)
+            catch (InvalidDataException error)
             {
-                // 统计时文件被占用/删掉：跳过，不因此让整个统计失败。
+                throw new IOException($"打包结果不是有效的 zip：{tempFullPath}", error);
             }
-        }
 
-        return (files.Count, totalBytes);
+            var info = new FileInfo(tempFullPath);
+            if (!info.Exists || info.Length <= 0)
+            {
+                throw new IOException($"打包没有产出有效文件：{tempFullPath}");
+            }
+
+            // 加密是可选的外层：明文 zip 先按原样打好，需要加密时再整体包一层容器。
+            var shouldEncrypt = encryption is { Enabled: true } && keyMaterial is not null;
+            if (shouldEncrypt)
+            {
+                var encryptor = new ExportEncryptionService();
+                await encryptor.EncryptAsync(
+                    tempFullPath,
+                    exportFullPath,
+                    encryption!,
+                    keyMaterial!,
+                    new Progress<EncryptionProgress>(update =>
+                        progress?.Report(new PackageSelectionProgress(update.Message, update.Percent))),
+                    cancellationToken);
+
+                // 明文 zip **立刻删掉**：留在磁盘上就等于没加密。
+                TryDeleteTempFile(tempFullPath);
+            }
+            else
+            {
+                File.Move(tempFullPath, exportFullPath, overwrite: true);
+            }
+
+            progress?.Report(new PackageSelectionProgress("打包完成。", 100, Path.GetFileName(exportFullPath)));
+            return exportFullPath;
+        }
+        catch
+        {
+            // 失败/取消：把临时文件清掉，**目标位置的旧包原样保留**。
+            TryDeleteTempFile(tempFullPath);
+            throw;
+        }
     }
 
-    /// <summary>列出一项覆盖到的全部文件（相对路径 → 绝对路径）。</summary>
-    private static IEnumerable<string> EnumerateEntryFiles(string projectPath, PackageSelectionEntry entry)
+    /// <summary>把展开出来的相对路径铺成文件清单（去掉重叠与备份/本机工件）。</summary>
+    private static List<string> EnumerateFiles(string projectPath, IReadOnlyCollection<string> relativePaths)
     {
-        foreach (var relativePath in entry.RelativePaths)
+        var files = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var relativePath in relativePaths)
         {
+            if (string.IsNullOrWhiteSpace(relativePath))
+            {
+                continue;
+            }
+
             var fullPath = Path.Combine(projectPath, relativePath.Replace('/', Path.DirectorySeparatorChar));
             if (File.Exists(fullPath))
             {
-                yield return fullPath;
+                if (seen.Add(fullPath))
+                {
+                    files.Add(fullPath);
+                }
+
                 continue;
             }
 
@@ -168,15 +311,77 @@ internal sealed class PackageSelectionService
 
             foreach (var filePath in Directory.EnumerateFiles(fullPath, "*", SearchOption.AllDirectories))
             {
-                // 备份目录与派生数据的临时残留不进包 —— 和备份那边同一套规则，
-                // 否则「导出」和「备份」对同一个目录会给出不同结果，很难解释。
                 if (ShouldSkipInPackage(projectPath, filePath))
                 {
                     continue;
                 }
 
-                yield return filePath;
+                if (seen.Add(filePath))
+                {
+                    files.Add(filePath);
+                }
             }
+        }
+
+        return files;
+    }
+
+    /// <summary>统计一个节点自己的文件（有子项 → 直属；叶子 → 递归）。</summary>
+    private static void MeasureNode(string projectPath, PackageNode node)
+    {
+        var recursive = !node.HasChildren;
+        foreach (var relativePath in node.OwnPaths)
+        {
+            var fullPath = Path.Combine(projectPath, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            if (File.Exists(fullPath))
+            {
+                AddFile(node, fullPath);
+                continue;
+            }
+
+            if (!Directory.Exists(fullPath))
+            {
+                continue;
+            }
+
+            var option = recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
+            foreach (var filePath in Directory.EnumerateFiles(fullPath, "*", option))
+            {
+                if (ShouldSkipInPackage(projectPath, filePath))
+                {
+                    continue;
+                }
+
+                AddFile(node, filePath);
+            }
+        }
+    }
+
+    private static void AddFile(PackageNode node, string filePath)
+    {
+        long length = 0;
+        try
+        {
+            length = new FileInfo(filePath).Length;
+        }
+        catch (IOException)
+        {
+            // 统计时文件被占用/删掉：跳过它的大小，不让整个统计失败。
+        }
+
+        node.OwnFileCount++;
+        node.OwnTotalBytes += length;
+
+        var extension = Path.GetExtension(filePath);
+        if (!string.IsNullOrWhiteSpace(extension))
+        {
+            var key = extension.ToLowerInvariant();
+            node.ExtensionCounts[key] = node.ExtensionCounts.GetValueOrDefault(key) + 1;
+        }
+
+        if (node.SampleFiles.Count < 5)
+        {
+            node.SampleFiles.Add(Path.GetFileName(filePath));
         }
     }
 
@@ -185,8 +390,7 @@ internal sealed class PackageSelectionService
     ///
     /// 【判据分两层】
     ///   1. **备份目录**：两种模式都不进包（备份套娃），判据在这里；
-    ///   2. **本机工件**：判据只有一份，见 <see cref="ExportIgnoreRules"/> ——
-    ///      和整目录导出/备份同一批名字，免得两处各写一份漂掉。
+    ///   2. **本机工件**：判据只有一份，见 <see cref="ExportIgnoreRules"/>。
     /// </summary>
     private static bool ShouldSkipInPackage(string projectPath, string filePath)
     {
@@ -202,192 +406,7 @@ internal sealed class PackageSelectionService
         }
 
         // 本机工件：同步状态、同步中间产物、AI 填表备份、语音映射的迁移备份。
-        // 这些描述的是"这台机器做到哪一步了"，不是内容。
         return ExportIgnoreRules.ShouldSkipLocalArtifact(relativePath);
-    }
-
-    /// <summary>
-    /// 按勾选的项目打一个 zip。
-    ///
-    /// 【成败判据】写完之后回头确认 zip 存在且大小大于 0 —— 和同步那条链路的纪律一致：
-    /// 不看返回值，看**产物是不是真的在**。
-    /// </summary>
-    public async Task<string> CreatePackageAsync(
-        string projectPath,
-        IEnumerable<string> checkedKeys,
-        string exportPath,
-        WorkspacePackageManifest? manifest = null,
-        ExportEncryptionOptions? encryption = null,
-        ExportKeyMaterial? keyMaterial = null,
-        IProgress<PackageSelectionProgress>? progress = null,
-        CancellationToken cancellationToken = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
-        ArgumentException.ThrowIfNullOrWhiteSpace(exportPath);
-
-        var entries = PackageSelectionCatalog.Entries
-            .Where(entry => checkedKeys.Contains(entry.Key, StringComparer.OrdinalIgnoreCase))
-            .ToList();
-        if (entries.Count == 0)
-        {
-            throw new InvalidOperationException("没有勾选任何要打包的内容。");
-        }
-
-        var exportFullPath = Path.GetFullPath(exportPath);
-        var exportDirectory = Path.GetDirectoryName(exportFullPath);
-        if (string.IsNullOrWhiteSpace(exportDirectory))
-        {
-            throw new IOException("导出路径无效。");
-        }
-
-        Directory.CreateDirectory(exportDirectory);
-
-        // 【为什么不先删目标文件】原来这里 File.Delete(exportFullPath) 再直接往目标写，
-        // 一旦打包中途失败/取消，用户原来的那份包已经被删掉了。
-        // 改成写临时文件、成功后再原子替换：失败时旧文件原样还在。
-        var tempFullPath = $"{exportFullPath}.{Guid.NewGuid():N}.tmp";
-        try
-        {
-
-        progress?.Report(new PackageSelectionProgress("正在扫描要打包的文件...", 0));
-        var files = await Task.Run(() =>
-        {
-            var collected = new List<string>();
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var entry in entries)
-            {
-                foreach (var filePath in EnumerateEntryFiles(projectPath, entry))
-                {
-                    if (seen.Add(filePath))
-                    {
-                        collected.Add(filePath);
-                    }
-                }
-            }
-
-            return collected;
-        }, cancellationToken);
-
-        if (files.Count == 0)
-        {
-            throw new InvalidOperationException("勾选的内容里没有任何文件，未生成打包。");
-        }
-
-        var totalBytes = files.Sum(filePath =>
-        {
-            try
-            {
-                return new FileInfo(filePath).Length;
-            }
-            catch (IOException)
-            {
-                return 0L;
-            }
-        });
-
-        await Task.Run(() =>
-        {
-            using var archive = ZipFile.Open(tempFullPath, ZipArchiveMode.Create);
-
-            // 清单放**第一个条目**：导入侧扫一下条目表就知道这是什么包、多大、谁导的，
-            // 不用解压。字段口径与既有导出完全一致（WorkspacePackageManifest）。
-            if (manifest is not null)
-            {
-                manifest.FileCount = files.Count;
-                manifest.TotalBytes = totalBytes;
-                var entry = archive.CreateEntry(WorkspacePackageManifest.FileName, CompressionLevel.NoCompression);
-                using var stream = entry.Open();
-                using var writer = new StreamWriter(stream, Encoding.UTF8);
-                writer.Write(JsonSerializer.Serialize(manifest, ManifestJsonOptions));
-            }
-
-            long completedBytes = 0;
-            for (var index = 0; index < files.Count; index++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var filePath = files[index];
-                var relativePath = Path.GetRelativePath(projectPath, filePath).Replace('\\', '/');
-                var percent = Math.Min(99, completedBytes * 99d / Math.Max(1, totalBytes));
-                progress?.Report(new PackageSelectionProgress(
-                    $"正在打包 {index + 1}/{files.Count}",
-                    percent,
-                    relativePath));
-
-                archive.CreateEntryFromFile(filePath, relativePath, CompressionLevel.Optimal);
-                try
-                {
-                    completedBytes += new FileInfo(filePath).Length;
-                }
-                catch (IOException)
-                {
-                    // 打包过程中文件没了：zip 里已经有了它的快照，继续。
-                }
-            }
-        }, cancellationToken);
-
-        // ---------- 回读校验：产物真的完整才替换目标文件 ----------
-        //
-        // 只看"文件在不在、大小大于 0"是不够的：半截 zip 也可能有字节。
-        // 这里重新打开它，核对**条目数**与清单记的一致，再确认总长度对得上。
-        var expectedEntries = files.Count + (manifest is not null ? 1 : 0);
-        try
-        {
-            using var verification = ZipFile.OpenRead(tempFullPath);
-            var contentEntries = verification.Entries.Count(entry =>
-                !string.Equals(entry.FullName, WorkspacePackageManifest.FileName, StringComparison.OrdinalIgnoreCase));
-            if (contentEntries != files.Count)
-            {
-                throw new IOException(
-                    $"打包结果不完整：应有 {files.Count} 个内容条目，实际 {contentEntries} 个。");
-            }
-        }
-        catch (InvalidDataException error)
-        {
-            throw new IOException($"打包结果不是有效的 zip：{tempFullPath}", error);
-        }
-
-        var info = new FileInfo(tempFullPath);
-        if (!info.Exists || info.Length <= 0)
-        {
-            throw new IOException($"打包没有产出有效文件：{tempFullPath}");
-        }
-
-        // 全部通过 → 落盘。
-        //
-        // 加密是**可选的外层**（用户 2026-11-30）：明文 zip 先按原样打好，
-        // 需要加密时再整体包一层容器。这样打包逻辑与加密逻辑互不干扰，
-        // 也保证「不加密」这条老路径一个字节都没变。
-        var shouldEncrypt = encryption is { Enabled: true } && keyMaterial is not null;
-        if (shouldEncrypt)
-        {
-            // 加密器自己也是"先写临时再原子替换"，所以这里直接让它写目标路径。
-            var encryptor = new ExportEncryptionService();
-            await encryptor.EncryptAsync(
-                tempFullPath,
-                exportFullPath,
-                encryption!,
-                keyMaterial!,
-                new Progress<EncryptionProgress>(update =>
-                    progress?.Report(new PackageSelectionProgress(update.Message, update.Percent))),
-                cancellationToken);
-
-            // 明文 zip **立刻删掉**：留在磁盘上就等于没加密。
-            TryDeleteTempFile(tempFullPath);
-        }
-        else
-        {
-            File.Move(tempFullPath, exportFullPath, overwrite: true);
-        }
-
-        progress?.Report(new PackageSelectionProgress("打包完成。", 100, Path.GetFileName(exportFullPath)));
-        return exportFullPath;
-        }
-        catch
-        {
-            // 失败/取消：把临时文件清掉，**目标位置的旧包原样保留**。
-            TryDeleteTempFile(tempFullPath);
-            throw;
-        }
     }
 
     /// <summary>删临时文件；失败不影响主流程。</summary>
@@ -400,9 +419,9 @@ internal sealed class PackageSelectionService
                 File.Delete(path);
             }
         }
-        catch
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            // 临时文件清理失败不报错。
+            // 临时文件删不掉时，至少别把导出流程搞崩。
         }
     }
 }

@@ -365,6 +365,16 @@
 
                 </Grid>
 
+                <!--
+                    导出项目（2026-12-08 用户：「不做弹窗，详情页里一整个页面」）。
+                    页面内容在 MainWindow.PackageExport.cs 里建，这里只留宿主；
+                    可见性归 PageShell 那份清单管。
+                -->
+                <Grid
+                    x:Name="ProjectPackagePage"
+                    Visibility="Collapsed"
+                    RowSpacing="14" />
+
                 <Grid
                     x:Name="ProjectTextToolPage"
                     Visibility="Collapsed"
