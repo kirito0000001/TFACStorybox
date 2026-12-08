@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using AxTools.UpdateKit;
 using GalExcleTools.Services;
 using GalExcleTools.Views;
 using Microsoft.UI.Xaml;
