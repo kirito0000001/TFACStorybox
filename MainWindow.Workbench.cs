@@ -826,12 +826,42 @@ namespace GalExcleTools
             // ---- 5. 替换模式再确认一次（它会删文件）----
             if (replaceMode)
             {
+                // 把「会删多少个」算出来：只有一句"会被删除"没人有概念，
+                // 合作场景下对方发回来的常常只有几个文件的增量包，
+                // 这时替换会清掉本地几乎所有内容 —— 数字必须摆出来。
+                var deleteCount = 0;
+                try
+                {
+                    var scopeRoots = selection.ExpandPaths();
+                    deleteCount = await Task.Run(() => service.CountFilesThatReplaceWouldDelete(
+                        targetProject.Path,
+                        scopeRoots,
+                        inspection.PackageRelativePaths));
+                }
+                catch (Exception error)
+                {
+                    // 预演失败不该挡住导入本身，只是少了那个数字。
+                    AppendLog(LogKind.Warning, "统计替换将删除的文件数失败。", error);
+                }
+
+                var packageFileCount = inspection.PackageRelativePaths.Count;
+
+                var detail = deleteCount > 0
+                    ? $"· 包里没有的文件**会被删除**：按当前勾选范围，这次会删掉 {deleteCount} 个文件。\n"
+                    : "· 按当前勾选范围，没有会被删掉的文件。\n";
+
+                var warning = deleteCount >= Math.Max(20, packageFileCount * 3)
+                    ? "\n⚠ 这个包很小，替换会大范围清理本地内容。\n"
+                        + "如果你只是想用对方的改动覆盖同名文件，请改用「合并」。\n\n"
+                    : "\n";
+
                 var confirmReplace = await _dialogService.ConfirmAsync(new DialogRequest(
                     "确认替换",
                     $"将把「{targetProject.Name}」勾选范围内改成包里的内容：\n"
                     + "· 同名文件会被包里的覆盖；\n"
-                    + "· 包里没有的文件**会被删除**；\n"
-                    + "· 删除放在所有内容都写完并校验通过之后才做，中途中断不会丢数据。\n\n"
+                    + detail
+                    + "· 删除放在所有内容都写完并校验通过之后才做，中途中断不会丢数据。\n"
+                    + warning
                     + "只想覆盖、不想删任何东西的话请改用「合并」。确定替换吗？",
                     "替换",
                     "取消"));

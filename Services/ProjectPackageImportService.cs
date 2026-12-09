@@ -116,7 +116,12 @@ internal sealed class ProjectPackageImportService
             rootPrefix,
             totalBytes,
             hasProjectMeta,
-            skippedFileCount);
+            skippedFileCount)
+        {
+            PackageRelativePaths = new HashSet<string>(
+                entries.Select(entry => entry.RelativePath),
+                StringComparer.OrdinalIgnoreCase)
+        };
     }
 
     /// <summary>
@@ -377,6 +382,64 @@ internal sealed class ProjectPackageImportService
     ///
     /// 【边界】只看 <paramref name="scopeRoots"/> 罩住的路径；未勾选的项一概不碰。
     /// </summary>
+    /// <summary>
+    /// 替换模式下「这次会删掉多少个文件」的预演（**只统计，不删**）。
+    ///
+    /// 【为什么要有】替换是按包镜像：包里没有的文件都会被删。合作时对方发回来的
+    /// 往往只有一个「本次修改」包（几个文件），如果误点替换，本地一个月的活儿会被清掉。
+    /// 确认框里把真实数字摆出来，比一句「会被删除」有用得多。
+    ///
+    /// 判定口径必须和 <see cref="DeleteFilesOutsidePackage"/> **逐条一致**：
+    /// 同样的范围根、同样的包内路径集合、同样不额外跳过任何文件。
+    /// 删除那边不跳备份/本机工件（它们靠「不在范围根下」自然避开），
+    /// 这里也就不能多跳 —— 否则会出现「说删 10 个、实际删 200 个」，
+    /// 那比不提示更坏。
+    /// </summary>
+    public int CountFilesThatReplaceWouldDelete(
+        string projectPath,
+        IReadOnlyList<string> scopeRoots,
+        IReadOnlySet<string> packageRelativePaths,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
+        ArgumentNullException.ThrowIfNull(scopeRoots);
+        ArgumentNullException.ThrowIfNull(packageRelativePaths);
+
+        var count = 0;
+        foreach (var relativeRoot in scopeRoots)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var normalizedRoot = PackageArchiveLayout.NormalizePath(relativeRoot).TrimEnd('/');
+            if (normalizedRoot.Length == 0)
+            {
+                continue;
+            }
+
+            var absoluteRoot = Path.Combine(
+                projectPath,
+                normalizedRoot.Replace('/', Path.DirectorySeparatorChar));
+            if (!Directory.Exists(absoluteRoot))
+            {
+                continue;
+            }
+
+            foreach (var file in Directory.EnumerateFiles(absoluteRoot, "*", SearchOption.AllDirectories))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var relativePath = Path.GetRelativePath(projectPath, file)
+                    .Replace(Path.DirectorySeparatorChar, '/');
+                if (packageRelativePaths.Contains(relativePath))
+                {
+                    continue;
+                }
+
+                count++;
+            }
+        }
+
+        return count;
+    }
+
     private static int DeleteFilesOutsidePackage(
         string projectPath,
         IReadOnlyList<string> scopeRoots,

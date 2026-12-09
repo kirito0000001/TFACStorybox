@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace GalExcleTools;
@@ -23,6 +24,14 @@ internal sealed record ProjectPackageInspection(
     bool HasProjectMeta,
     int SkippedFileCount)
 {
+    /// <summary>
+    /// 包里**全部**文件的相对路径（已剥掉根前缀）。
+    ///
+    /// 【为什么要单独存】「替换会删哪些」要拿包内全集去比，而不是拿勾选展开的结果：
+    /// 勾选决定写什么，全集决定留什么。两者混用会算错要删的数量。
+    /// </summary>
+    public IReadOnlySet<string> PackageRelativePaths { get; init; } =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     /// <summary>这个包看起来是不是一个项目包。</summary>
     public bool LooksLikeProjectPackage =>
         Manifest is not null
