@@ -581,12 +581,30 @@ namespace GalExcleTools
         private void RevealPackageNodePath(string relativePath)
         {
             var project = _currentProject;
-            if (project is null || string.IsNullOrWhiteSpace(relativePath))
+            if (project is null)
             {
                 return;
             }
 
-            var fullPath = Path.Combine(project.Path, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            var projectRoot = Path.GetFullPath(project.Path);
+            var fullPath = string.IsNullOrWhiteSpace(relativePath) || relativePath == "."
+                ? projectRoot
+                : Path.GetFullPath(Path.Combine(projectRoot, relativePath.Replace('/', Path.DirectorySeparatorChar)));
+
+            // 目标被删/还没建时，往上找到最近一个存在的目录再打开，别点了没反应。
+            if (!File.Exists(fullPath) && !Directory.Exists(fullPath))
+            {
+                var parent = Path.GetDirectoryName(fullPath);
+                while (!string.IsNullOrEmpty(parent) &&
+                       !Directory.Exists(parent) &&
+                       !File.Exists(parent))
+                {
+                    parent = Path.GetDirectoryName(parent);
+                }
+
+                fullPath = parent ?? projectRoot;
+            }
+
             try
             {
                 if (File.Exists(fullPath))

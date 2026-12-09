@@ -282,9 +282,10 @@ internal static class PackageTreeRowFactory
                 ? "纯分组项，没有直属文件"
                 : string.Join(Environment.NewLine, node.OwnPaths)));
 
-        if (revealPath is not null && node.OwnPaths.Count > 0)
+        if (revealPath is not null)
         {
             var reveal = revealPath;
+            var locations = BuildLocationPaths(node);
             var openPanel = new StackPanel { Spacing = 4 };
             openPanel.Children.Add(new TextBlock
             {
@@ -293,12 +294,12 @@ internal static class PackageTreeRowFactory
                 Opacity = 0.6
             });
 
-            foreach (var path in node.OwnPaths.Take(6))
+            foreach (var location in locations)
             {
-                var target = path;
+                var target = location;
                 var openButton = new Button
                 {
-                    Content = node.OwnPaths.Count == 1 ? "打开到位置" : $"打开：{path}",
+                    Content = locations.Count == 1 ? "打开到位置" : $"打开：{location}",
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     HorizontalContentAlignment = HorizontalAlignment.Left
                 };
@@ -337,6 +338,70 @@ internal static class PackageTreeRowFactory
         }
 
         return panel;
+    }
+
+    /// <summary>
+    /// 这一行"打开到位置"应该去哪儿。
+    ///
+    /// 每一行都有：有直属路径的直接用它（多路径就每条一个按钮）；
+    /// 纯分组行（素材 / 缓存数据 / 孤儿数据…）取所有子项路径的**共同上级目录**，
+    /// 一个都没有就退到项目根（"."）。
+    /// </summary>
+    private static List<string> BuildLocationPaths(PackageNode node)
+    {
+        if (node.OwnPaths.Count > 0)
+        {
+            return node.OwnPaths.Take(6).ToList();
+        }
+
+        var descendantPaths = new List<string>();
+        CollectOwnPaths(node, descendantPaths);
+        if (descendantPaths.Count == 0)
+        {
+            return ["."];
+        }
+
+        var common = GetCommonDirectory(descendantPaths);
+        return [common.Length == 0 ? "." : common];
+    }
+
+    private static void CollectOwnPaths(PackageNode node, List<string> paths)
+    {
+        foreach (var path in node.OwnPaths)
+        {
+            paths.Add(path);
+        }
+
+        foreach (var child in node.Children)
+        {
+            CollectOwnPaths(child, paths);
+        }
+    }
+
+    /// <summary>一组相对路径的共同上级目录（按路径段比，不按字符）。</summary>
+    private static string GetCommonDirectory(IReadOnlyList<string> paths)
+    {
+        var split = paths.Select(path => path.Split('/')).ToList();
+        var common = split[0].ToList();
+
+        foreach (var segments in split.Skip(1))
+        {
+            var length = Math.Min(common.Count, segments.Length);
+            var index = 0;
+            while (index < length &&
+                   string.Equals(common[index], segments[index], StringComparison.OrdinalIgnoreCase))
+            {
+                index++;
+            }
+
+            common = common.Take(index).ToList();
+            if (common.Count == 0)
+            {
+                return string.Empty;
+            }
+        }
+
+        return string.Join('/', common);
     }
 
     private static UIElement BuildItem(string label, string value)

@@ -252,7 +252,10 @@ if ($rowFactory -notmatch 'Colors\.Transparent') {
     Add-Issue '树行要给透明背景，整行（含空白处）才点得中。'
 }
 if ($rowFactory -notmatch '打开到位置') {
-    Add-Issue '详情面板要提供「打开到位置」，给缓存/孤儿数据用。'
+    Add-Issue '详情面板要提供「打开到位置」。'
+}
+if ($rowFactory -notmatch 'BuildLocationPaths' -or $rowFactory -notmatch 'GetCommonDirectory') {
+    Add-Issue '「打开到位置」每一行都要有：分组行没有直属路径时用子项的共同上级目录。'
 }
 
 if ($issues.Count -gt 0) {
