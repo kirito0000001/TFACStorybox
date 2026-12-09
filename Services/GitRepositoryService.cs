@@ -141,7 +141,91 @@ internal sealed class GitRepositoryService
     }
 
     /// <summary>
-    /// 读一次完整状态：分支 / HEAD / 领先落后 / 变更列表。
+    /// 把远端仓库克隆进一个已有（基本为空）的项目目录。
+    ///
+    /// 【为什么要绕临时目录】libgit2 的 clone 要求目标目录不存在或为空；项目目录里
+    /// 已经有 Tools/ 等文件，直接 clone 会失败。先克隆到临时目录，再把工作区和 .git
+    /// 搬进来；素材目录不受影响（远端本来就没有素材）。
+    /// </summary>
+    public void CloneToProject(string url, string projectPath, string login, string token)
+    {
+        if (IsRepository(projectPath))
+        {
+            throw new InvalidOperationException("当前项目已经是 git 仓库，不再克隆。");
+        }
+
+        var tempRoot = Path.Combine(
+            Path.GetTempPath(),
+            "GalExcleTools",
+            "Clone",
+            Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempRoot);
+        try
+        {
+            Repository.Clone(url, tempRoot, new CloneOptions
+            {
+                CredentialsProvider = BuildCredentials(login, token)
+            });
+
+            CopyWorkingTree(tempRoot, projectPath);
+
+            var sourceGit = Path.Combine(tempRoot, ".git");
+            var targetGit = Path.Combine(projectPath, ".git");
+            if (Directory.Exists(targetGit))
+            {
+                Directory.Delete(targetGit, true);
+            }
+
+            Directory.Move(sourceGit, targetGit);
+            EnsureTextFile(projectPath, ".gitignore", GitIgnoreContent);
+            EnsureTextFile(projectPath, ".gitattributes", GitAttributesContent);
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(tempRoot))
+                {
+                    Directory.Delete(tempRoot, true);
+                }
+            }
+            catch (IOException)
+            {
+                // 临时目录删不掉不影响结果。
+            }
+        }
+    }
+
+    private static void CopyWorkingTree(string sourceRoot, string targetRoot)
+    {
+        var separator = Path.DirectorySeparatorChar;
+
+        foreach (var directory in Directory.EnumerateDirectories(sourceRoot, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(sourceRoot, directory);
+            if (relative.Split(separator).Contains(".git", StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            Directory.CreateDirectory(Path.Combine(targetRoot, relative));
+        }
+
+        foreach (var file in Directory.EnumerateFiles(sourceRoot, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(sourceRoot, file);
+            if (relative.Split(separator).Contains(".git", StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var destination = Path.Combine(targetRoot, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(file, destination, overwrite: true);
+        }
+    }
+
+    /// <summary>读一次完整状态：分支 / HEAD / 领先落后 / 变更列表。
     ///
     /// 变更列表里刻意**不含被忽略的文件**（Assets、Voice、CSV、本机状态）——
     /// 21 GB 的素材如果进状态扫描，每次刷新都要几十秒。

@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using GalExcleTools.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace GalExcleTools;
 
@@ -38,6 +39,7 @@ public sealed partial class MainWindow
     private readonly IssueService _issueService = new();
     private readonly ServerSettingsService _serverSettingsService = new();
     private readonly TeamRoleService _teamRoleService = new();
+    private readonly GitHubDeviceFlowService _gitHubDeviceFlowService = new();
     private string? _serverLoadedForPath;
     private GitRepositoryStatus? _collaborationStatus;
     private readonly HashSet<string> _collaborationSelectedPaths =
@@ -1946,6 +1948,7 @@ public sealed partial class MainWindow
         CollaborationMirrorStatus.Text = string.IsNullOrWhiteSpace(settings.MirrorUrl)
             ? "没有配置 GitHub 镜像。"
             : $"镜像：{settings.MirrorUrl}";
+        CollaborationGitHubClientIdBox.Text = _appSettings.GitHubOAuthClientId ?? string.Empty;
         _serverLoadedForPath = project.Path;
     }
 
@@ -2167,6 +2170,145 @@ public sealed partial class MainWindow
             AppendLog(LogKind.Error, "下载缺失素材失败。", exception);
             CollaborationServerStatus.Text = "下载失败：" + exception.Message;
             await ShowCollaborationMessageAsync("下载失败", exception.Message);
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
+        }
+    }
+
+    private async void CollaborationCloneButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_collaborationBusy || _currentProject is not { } project)
+        {
+            return;
+        }
+
+        var url = CollaborationCloneUrlBox.Text.Trim();
+        var account = CollaborationCloneAccountBox.Text.Trim();
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps)
+        {
+            await ShowCollaborationMessageAsync("地址不对", "远端地址要是 https 开头。");
+            return;
+        }
+
+        if (account.Length == 0)
+        {
+            await ShowCollaborationMessageAsync("还差账号", "填一下远端账号。");
+            return;
+        }
+
+        var token = CollaborationCloneTokenBox.Password;
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            token = _gitCredentialStore.TryRead(
+                GitCredentialStore.DetectPlatform(url),
+                account);
+        }
+
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            await ShowCollaborationMessageAsync("还差令牌", "填一下私人令牌。");
+            return;
+        }
+
+        SetCollaborationBusy(true);
+        var cloned = false;
+        try
+        {
+            await Task.Run(() => GitService.CloneToProject(url, project.Path, account, token));
+            cloned = true;
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, "从远端克隆失败。", exception);
+            CollaborationCloneStatus.Text = "克隆失败：" + exception.Message;
+            await ShowCollaborationMessageAsync("克隆失败", exception.Message);
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
+        }
+
+        if (cloned)
+        {
+            CollaborationCloneStatus.Text = "已克隆到当前项目。";
+            AppendLog(LogKind.User, $"已从远端克隆：{url}");
+            await RefreshCollaborationPageAsync();
+        }
+    }
+
+    private async void CollaborationGitHubLoginButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_collaborationBusy)
+        {
+            return;
+        }
+
+        var clientId = CollaborationGitHubClientIdBox.Text.Trim();
+        if (clientId.Length == 0)
+        {
+            await ShowCollaborationMessageAsync(
+                "还差 client_id",
+                "去 GitHub → Settings → Developer settings → OAuth Apps 建一个应用，"
+                    + "勾上 Device Flow，把 client_id 填进来（不是 secret）。");
+            return;
+        }
+
+        _appSettings.GitHubOAuthClientId = clientId;
+        SaveAppSettings();
+
+        SetCollaborationBusy(true);
+        try
+        {
+            var deviceCode = await _gitHubDeviceFlowService.StartAsync(
+                clientId,
+                CancellationToken.None);
+
+            try
+            {
+                var package = new DataPackage();
+                package.SetText(deviceCode.UserCode);
+                Clipboard.SetContent(package);
+            }
+            catch (Exception)
+            {
+                // 剪贴板被占用不影响登录，用户还能手抄。
+            }
+
+            try
+            {
+                Process.Start(new ProcessStartInfo(deviceCode.VerificationUri)
+                {
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception)
+            {
+                // 打不开浏览器就只看提示。
+            }
+
+            CollaborationGitHubLoginStatus.Text =
+                $"在浏览器输入 {deviceCode.UserCode}（已复制），等待授权…";
+            var progress = new Progress<string>(message =>
+                CollaborationGitHubLoginStatus.Text = message);
+            var login = await _gitHubDeviceFlowService.PollAsync(
+                clientId,
+                deviceCode,
+                progress,
+                CancellationToken.None);
+
+            _gitCredentialStore.Save("github", login.Login, login.Token);
+            CollaborationMirrorAccountBox.Text = login.Login;
+            CollaborationGitHubLoginStatus.Text = $"已登录：{login.Login}（令牌已保存）。";
+            AppendLog(LogKind.User, $"GitHub 登录成功：{login.Login}");
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, "GitHub 登录失败。", exception);
+            CollaborationGitHubLoginStatus.Text = "登录失败：" + exception.Message;
+            await ShowCollaborationMessageAsync("登录失败", exception.Message);
         }
         finally
         {
@@ -2457,6 +2599,8 @@ public sealed partial class MainWindow
         CollaborationUploadMissingButton.IsEnabled = !busy;
         CollaborationDownloadMissingButton.IsEnabled = !busy;
         CollaborationSyncMirrorButton.IsEnabled = !busy;
+        CollaborationCloneButton.IsEnabled = !busy;
+        CollaborationGitHubLoginButton.IsEnabled = !busy;
     }
 
     private async Task ShowCollaborationMessageAsync(string title, string message)

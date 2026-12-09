@@ -140,6 +140,14 @@ internal sealed class AppSettings
 
     /// <summary>git 提交身份的邮箱，和 <see cref="GitUserName"/> 一起用。</summary>
     public string? GitUserEmail { get; set; }
+
+    /// <summary>
+    /// GitHub OAuth App 的 client_id（Device Flow 用，公开值、不是 secret）。
+    ///
+    /// 【为什么让用户自己填】程序不内置任何凭据；用户在 GitHub 建一个 OAuth App、
+    /// 勾上 Device Flow，把 client_id 填进来即可。填一次本机记住。
+    /// </summary>
+    public string? GitHubOAuthClientId { get; set; }
 }
 
 internal sealed class ProjectMeta

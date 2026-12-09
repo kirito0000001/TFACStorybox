@@ -493,6 +493,36 @@
                                         x:Name="CollaborationInitializeButton"
                                         Content="初始化协作仓库"
                                         Click="CollaborationInitializeButton_Click" />
+
+                                    <Border Height="1" Background="Gray" Opacity="0.25" />
+
+                                    <TextBlock Text="或者从远端克隆" Style="{StaticResource SectionTitleStyle}" />
+                                    <TextBlock
+                                        Style="{StaticResource SubtleTextStyle}"
+                                        Text="先把远端仓库（文本 + 清单）克隆到这个项目目录；素材仍按清单提示补增量包。当前项目已有 git 仓库时不会克隆。" />
+                                    <TextBox
+                                        x:Name="CollaborationCloneUrlBox"
+                                        Header="远端地址"
+                                        PlaceholderText="https://gitee.com/账号/仓库.git" />
+                                    <Grid ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox
+                                            x:Name="CollaborationCloneAccountBox"
+                                            Header="账号" />
+                                        <PasswordBox
+                                            x:Name="CollaborationCloneTokenBox"
+                                            Grid.Column="1"
+                                            Header="令牌"
+                                            PlaceholderText="留空表示沿用已保存的令牌" />
+                                    </Grid>
+                                    <Button
+                                        x:Name="CollaborationCloneButton"
+                                        Content="克隆到当前项目"
+                                        Click="CollaborationCloneButton_Click" />
+                                    <TextBlock x:Name="CollaborationCloneStatus" Style="{StaticResource SubtleTextStyle}" />
                                 </StackPanel>
                             </Border>
 
@@ -846,6 +876,19 @@
                                         <Border Height="1" Background="Gray" Opacity="0.25" />
 
                                         <TextBlock Text="GitHub 镜像（管理员）" Style="{StaticResource SectionTitleStyle}" />
+                                        <TextBox
+                                            x:Name="CollaborationGitHubClientIdBox"
+                                            Header="GitHub OAuth App client_id"
+                                            PlaceholderText="在 GitHub → Settings → Developer settings → OAuth Apps 创建后填这里" />
+                                        <Button
+                                            x:Name="CollaborationGitHubLoginButton"
+                                            Content="GitHub 登录（Device Flow）"
+                                            HorizontalAlignment="Left"
+                                            Click="CollaborationGitHubLoginButton_Click" />
+                                        <TextBlock
+                                            x:Name="CollaborationGitHubLoginStatus"
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            Text="没有 client_id 也能用私人令牌；Device Flow 只是省得手填 token。" />
                                         <TextBox
                                             x:Name="CollaborationMirrorUrlBox"
                                             Header="镜像仓库地址"
