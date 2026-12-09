@@ -69,6 +69,8 @@ namespace GalExcleTools
         private bool _syncingPackageMode;
         private RadioButton? _packageRecentModeRadio;
         private StackPanel? _packageRecentPanel;
+        private ScrollViewer? _packageAssetScroll;
+        private ScrollViewer? _packageRecentScroll;
         private TextBlock? _recentSummaryText;
         private ComboBox? _recentRangeCombo;
         private RadioButton? _recentWholeRadio;
@@ -169,8 +171,10 @@ namespace GalExcleTools
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            // 三块互斥的主区域（勾选树 / 素材增量包 / 本次修改）**共用同一行**：
+            // 谁可见谁就吃掉全部剩余高度。早先它们各占一个 Star 行，
+            // 结果是隐藏的那两块仍然分走 2/3 的高度，勾选树只剩一条缝
+            // （2026-12-09 用户报「半个屏都没了」）。
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
             // ---- 第 0 行：返回 + 标题 ----
@@ -354,22 +358,43 @@ namespace GalExcleTools
             Grid.SetColumn(rightScroll, 1);
             main.Children.Add(rightScroll);
 
+            // 三块互斥区域都放第 3 行：靠 Visibility 切换，不靠分高度。
             Grid.SetRow(main, 3);
             root.Children.Add(main);
 
-            // ---- 第 4 行：素材增量包（和上面互斥，靠模式切换）----
+            // ---- 第 3 行：素材增量包（和勾选树互斥，靠模式切换）----
+            // 外面套 ScrollViewer：这一行高度固定，内容比屏幕高时必须能滚，
+            // 否则下半截（导入部分、说明文字）会被直接裁掉。
             var assetPanel = BuildAssetPackPanel();
             _packageAssetPanel = assetPanel;
-            assetPanel.Visibility = Visibility.Collapsed;
-            Grid.SetRow(assetPanel, 4);
-            root.Children.Add(assetPanel);
+            var assetScroll = new ScrollViewer
+            {
+                Content = assetPanel,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Padding = new Thickness(0, 0, 12, 0)
+            };
+            assetScroll.Visibility = Visibility.Collapsed;
+            Grid.SetRow(assetScroll, 3);
+            root.Children.Add(assetScroll);
 
-            // ---- 第 5 行：本次修改 ----
+            // ---- 第 3 行：本次修改 ----
             var recentPanel = BuildRecentChangesPanel();
             _packageRecentPanel = recentPanel;
-            recentPanel.Visibility = Visibility.Collapsed;
-            Grid.SetRow(recentPanel, 5);
-            root.Children.Add(recentPanel);
+            var recentScroll = new ScrollViewer
+            {
+                Content = recentPanel,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Padding = new Thickness(0, 0, 12, 0)
+            };
+            recentScroll.Visibility = Visibility.Collapsed;
+            Grid.SetRow(recentScroll, 3);
+            root.Children.Add(recentScroll);
+
+            // 模式切换时改的是 ScrollViewer 的可见性，不是里面面板的。
+            _packageAssetScroll = assetScroll;
+            _packageRecentScroll = recentScroll;
         }
 
         /// <summary>
@@ -735,9 +760,19 @@ namespace GalExcleTools
                 _packageAssetPanel.Visibility = isAssetPack ? Visibility.Visible : Visibility.Collapsed;
             }
 
+            if (_packageAssetScroll is not null)
+            {
+                _packageAssetScroll.Visibility = isAssetPack ? Visibility.Visible : Visibility.Collapsed;
+            }
+
             if (_packageRecentPanel is not null)
             {
                 _packageRecentPanel.Visibility = isRecent ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            if (_packageRecentScroll is not null)
+            {
+                _packageRecentScroll.Visibility = isRecent ? Visibility.Visible : Visibility.Collapsed;
             }
 
             if (_packageTitleText is not null && _currentProject is { } project)

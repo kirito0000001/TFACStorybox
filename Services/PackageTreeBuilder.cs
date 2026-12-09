@@ -56,16 +56,6 @@ internal static class PackageTreeBuilder
         });
 
         root.Children.Add(BuildAssetsNode(extra));
-
-        root.Children.Add(new PackageNode
-        {
-            Key = VoiceKey,
-            Title = "语音",
-            OwnPaths = ["Voice"],
-            DefaultChecked = true,
-            Description = "按章节存放的配音 wav。"
-        });
-
         root.Children.Add(BuildSourceFilesNode(project));
         root.Children.Add(BuildDerivedNode(project));
 
@@ -91,7 +81,7 @@ internal static class PackageTreeBuilder
             Key = AssetsKey,
             Title = "素材",
             DefaultChecked = true,
-            Description = "背景图、道具图片、音乐、环境音、特殊音效、视频、立绘、函数、角色滤镜、项目图标。"
+            Description = "背景图、道具图片、音乐、环境音、特殊音效、视频、立绘、函数、角色滤镜、项目图标、语音。"
                 + "源文件单独一项，不在这里面。"
         };
 
@@ -108,6 +98,19 @@ internal static class PackageTreeBuilder
                 Description = $"素材分类：{folderName}。"
             });
         }
+
+        // 语音也算素材：它同样是「做游戏要用的资源」，只是不放在 Assets/ 下。
+        // 早先它单开在根上（2026-12-09 用户：语音应该算作素材的子类），
+        // 结果勾「素材」全选时会漏掉语音，得另外再勾一次。
+        // 键名 "voice" 保持不变：老项目记住的勾选状态照样能读回来。
+        assets.Children.Add(new PackageNode
+        {
+            Key = VoiceKey,
+            Title = "语音",
+            OwnPaths = ["Voice"],
+            DefaultChecked = true,
+            Description = "按章节存放的配音 wav。"
+        });
 
         return assets;
     }
