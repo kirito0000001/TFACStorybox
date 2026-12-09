@@ -34,6 +34,15 @@ internal enum ToolboxModuleKey
 
     UnrealSync,
 
+    /// <summary>
+    /// 协作：版本管理、推送、更新与合并请求（用户 2026-12-09：
+    /// 「给左分区新建一个 git 区」）。
+    ///
+    /// 【为什么排在「整合」之后】它管的是「做完的东西怎么汇合、怎么交给别人」，
+    /// 和虚幻同步台同属收尾阶段，不是制作流程里的某一步。
+    /// </summary>
+    Collaboration,
+
     /// <summary>工具箱 —— 加工工具的集中入口（本轮留占位）。</summary>
     Toolbox,
 
@@ -68,6 +77,9 @@ internal enum ToolboxModuleGroup
 
     /// <summary>整合：虚幻同步台。</summary>
     Integration,
+
+    /// <summary>协作：版本管理、推送与合并请求（最后一个制作分组）。</summary>
+    Collaboration,
 
     /// <summary>页脚：工具箱 / 整体设置。不参与前几组的启用判断。</summary>
     Footer

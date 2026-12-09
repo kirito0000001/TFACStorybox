@@ -131,6 +131,19 @@
                         <SymbolIcon Symbol="Sync" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+
+                <NavigationViewItemHeader Content="协作" />
+
+                <!--
+                    「协作」= 版本管理 / 推送 / 更新 / 合并请求（用户 2026-12-09：
+                    「给左分区新建一个 git 区」）。
+                    图标用 People：Symbol 枚举里没有分支类图标，People 表达「多人」最直接。
+                -->
+                <NavigationViewItem x:Name="CollaborationNavItem" Content="协作" Tag="Git">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="People" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
             </NavigationView.MenuItems>
             <NavigationView.FooterMenuItems>
                 <!--
@@ -380,6 +393,94 @@
                     x:Name="ProjectPackagePage"
                     Visibility="Collapsed"
                     RowSpacing="14" />
+
+                <!--
+                    「协作」整页（用户 2026-12-09：「给左分区新建一个 git 区」）。
+                    页面骨架在 XAML 里（主题画笔必须走 ThemeResource，代码里取会拿错主题），
+                    状态值由 MainWindow.Collaboration.cs 填。
+                    可见性同样归 PageShell 那份清单管。
+                -->
+                <Grid
+                    x:Name="CollaborationPage"
+                    Visibility="Collapsed"
+                    RowSpacing="0">
+                    <ScrollViewer
+                        HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="14" Padding="0,0,12,24">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <Button
+                                    Width="36"
+                                    Height="36"
+                                    Padding="0"
+                                    Click="BackToProjectDetailFromCollaboration_Click"
+                                    ToolTipService.ToolTip="返回项目详情">
+                                    <SymbolIcon Symbol="Back" />
+                                </Button>
+
+                                <StackPanel
+                                    Grid.Column="1"
+                                    Spacing="4"
+                                    VerticalAlignment="Center">
+                                    <TextBlock Text="协作" Style="{StaticResource PageTitleStyle}" />
+                                    <TextBlock x:Name="CollaborationSubtitleText" Style="{StaticResource SubtleTextStyle}" />
+                                </StackPanel>
+
+                                <Button
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    Content="刷新状态"
+                                    Click="RefreshCollaborationStatusButton_Click"
+                                    ToolTipService.ToolTip="重新读取本机仓库状态" />
+                            </Grid>
+
+                            <InfoBar
+                                Title="协作分区的第一步"
+                                Message="这一版只读本机仓库状态，不写任何文件；初始化、提交、推送与合并请求按设计分阶段接入（Docs/2026-12-09-多人协作与版本管理-设计.md）。"
+                                Severity="Informational"
+                                IsClosable="False"
+                                IsOpen="True" />
+
+                            <Border Style="{StaticResource PanelBorderStyle}" Padding="16">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="本机仓库" Style="{StaticResource SectionTitleStyle}" />
+                                    <StackPanel x:Name="CollaborationStatusRows" Spacing="6" />
+                                    <TextBlock
+                                        x:Name="CollaborationEmptyHint"
+                                        Visibility="Collapsed"
+                                        Style="{StaticResource SubtleTextStyle}" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource PanelBorderStyle}" Padding="16">
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="接下来会做什么" Style="{StaticResource SectionTitleStyle}" />
+                                    <TextBlock
+                                        Style="{StaticResource SubtleTextStyle}"
+                                        Text="P0 本地仓库：初始化（生成忽略规则）、提交、历史与单文件还原。" />
+                                    <TextBlock
+                                        Style="{StaticResource SubtleTextStyle}"
+                                        Text="P1 远端：关联/克隆、更新（拉取）、推送、凭据与进度。" />
+                                    <TextBlock
+                                        Style="{StaticResource SubtleTextStyle}"
+                                        Text="P2 合并请求：列表、创建、审阅 diff、通过并合并。" />
+                                    <TextBlock
+                                        Style="{StaticResource SubtleTextStyle}"
+                                        Text="P3 冲突：剧情 JSON 按行合并，二进制素材保留两份让你选。" />
+                                    <TextBlock
+                                        Style="{StaticResource SubtleTextStyle}"
+                                        Text="P4 大文件：素材按类别同步、LFS、源文件默认不进仓库。" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
 
                 <Grid
                     x:Name="ProjectTextToolPage"

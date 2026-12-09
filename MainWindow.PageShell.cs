@@ -21,6 +21,8 @@ public sealed partial class MainWindow
         ProjectDetailPage,
         // 「导出项目」整页（2026-12-08）：详情页点进来，树 + 右侧详情 + 加密/导出。
         ProjectPackagePage,
+        // 「协作」整页（2026-12-09）：本机仓库状态、提交、推送与合并请求。
+        CollaborationPage,
         StoryEditorPage,
         // 「文本」分区（用户 2026-12-08）：表格形态的章节文本工作台。
         TextTableHost,

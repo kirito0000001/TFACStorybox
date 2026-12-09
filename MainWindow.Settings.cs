@@ -585,6 +585,26 @@ namespace GalExcleTools
                 return;
             }
 
+            // 「协作」：版本管理、推送、更新与合并请求（用户 2026-12-09）。
+            // 和别的分区同一个骨架：先过门禁，再切「工作台会话」，最后进页面。
+            if (module?.Key == ToolboxModuleKey.Collaboration)
+            {
+                if (!CanEnterModule(ToolboxModuleKey.Collaboration))
+                {
+                    RestoreShellSelectionToCurrent();
+                    return;
+                }
+
+                await PrepareWorkbenchSessionForModuleChangeAsync();
+                if (navigationRequestId != _shellNavigationRequestId)
+                {
+                    return;
+                }
+
+                ShowCollaborationPage();
+                return;
+            }
+
             // 「工具箱」本轮是占位：先给一句说明，不做假的可用按钮。
             if (module?.Key == ToolboxModuleKey.Toolbox)
             {

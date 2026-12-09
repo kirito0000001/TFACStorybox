@@ -75,6 +75,10 @@ internal sealed class ApplicationViewModel : ObservableObject
         {
             Group = ToolboxModuleGroup.Integration
         },
+        new(ToolboxModuleKey.Collaboration, "Git", "协作", ToolboxModuleCategory.Integration, "版本管理、推送、更新与合并请求")
+        {
+            Group = ToolboxModuleGroup.Collaboration
+        },
         new(ToolboxModuleKey.Toolbox, "Toolbox", "工具箱", ToolboxModuleCategory.Settings, "立绘规整、图集等加工工具（当前占位）")
         {
             Group = ToolboxModuleGroup.Footer,

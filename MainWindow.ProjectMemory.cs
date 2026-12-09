@@ -228,6 +228,15 @@ public sealed partial class MainWindow
                 ShowUnrealSyncPage();
                 return true;
 
+            case ToolboxModuleKey.Collaboration:
+                if (_currentProject is null)
+                {
+                    return false;
+                }
+
+                ShowCollaborationPage();
+                return true;
+
             default:
                 return false;
         }

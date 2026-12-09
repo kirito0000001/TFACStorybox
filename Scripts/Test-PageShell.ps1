@@ -44,6 +44,7 @@ $pageNames = @(
     'AssetLibraryPage',
     'AssetLibraryDetailPage',
     'ProjectPackagePage',
+    'CollaborationPage',
     'CreateAssetLibraryPage',
     'ProjectTextToolPage',
     'SyncPanel',

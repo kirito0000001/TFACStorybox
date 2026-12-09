@@ -45,6 +45,7 @@ public sealed partial class MainWindow
         AddNavigationItem("Localization", LocalizationNavItem);
         AddNavigationItem("SourceFiles", SourceFilesNavItem);
         AddNavigationItem("UnrealSync", UnrealSyncNavItem);
+        AddNavigationItem("Git", CollaborationNavItem);
         AddNavigationItem("Toolbox", ToolboxNavItem);
         AddNavigationItem("Settings", GlobalSettingsNavItem);
     }
