@@ -52,6 +52,7 @@ internal sealed class GitRepositoryService
         Tools/.asset-sync-state.json
         Tools/.issue-cache.json
         Tools/.issue-drafts.json
+        Tools/.server.json
         Tools/.git-*
         *.tmp
 

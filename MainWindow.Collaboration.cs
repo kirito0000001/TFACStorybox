@@ -36,7 +36,8 @@ public sealed partial class MainWindow
     private readonly GiteePullRequestProvider _pullRequestProvider = new();
     private readonly GiteeIssueProvider _issueProvider = new();
     private readonly IssueService _issueService = new();
-    private readonly ChapterClaimService _chapterClaimService = new();
+    private readonly ServerSettingsService _serverSettingsService = new();
+    private string? _serverLoadedForPath;
     private GitRepositoryStatus? _collaborationStatus;
     private readonly HashSet<string> _collaborationSelectedPaths =
         new(StringComparer.OrdinalIgnoreCase);
@@ -103,10 +104,11 @@ public sealed partial class MainWindow
         }
 
         LoadCollaborationRemote(project);
+        LoadServerSettings(project);
         UpdateCollaborationManifestSummary(project);
         UpdatePullRequestStatus(project);
         UpdateIssueStatus(project);
-        UpdateClaimsUi(project);
+        _ = UpdateClaimsUiAsync(project);
         UpdateConflictsUi(project);
         SetCollaborationBusy(true);
         try
@@ -1550,11 +1552,32 @@ public sealed partial class MainWindow
         return string.IsNullOrEmpty(badge) ? text : $"{text} · {badge}";
     }
 
-    // ============================== P7：章节认领 ==============================
+    // ============================== P7/P8：章节认领 ==============================
 
-    private void UpdateClaimsUi(ProjectInfo project)
+    /// <summary>有服务器走 HTTP、没服务器读写 claims.json；界面只认 IClaimService。</summary>
+    private IClaimService GetClaimService(ProjectInfo project)
     {
-        var claims = _chapterClaimService.ReadActive(project.Path);
+        var settings = _serverSettingsService.Read(project.Path);
+        return settings.IsConfigured
+            ? new HttpClaimService(settings.Url, ResolveServerToken(settings.Url))
+            : new FileClaimService();
+    }
+
+    private async Task UpdateClaimsUiAsync(ProjectInfo project)
+    {
+        IReadOnlyList<ChapterClaimEntry> claims;
+        try
+        {
+            claims = await GetClaimService(project).ReadActiveAsync(
+                project.Path,
+                CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            CollaborationClaimStatus.Text = "读取认领失败：" + exception.Message;
+            return;
+        }
+
         CollaborationClaimList.Children.Clear();
         if (claims.Count == 0)
         {
@@ -1588,11 +1611,11 @@ public sealed partial class MainWindow
             : $"共 {claims.Count} 条生效中的认领。";
     }
 
-    private void CollaborationRefreshClaimButton_Click(object sender, RoutedEventArgs e)
+    private async void CollaborationRefreshClaimButton_Click(object sender, RoutedEventArgs e)
     {
         if (_currentProject is { } project)
         {
-            UpdateClaimsUi(project);
+            await UpdateClaimsUiAsync(project);
         }
     }
 
@@ -1612,16 +1635,18 @@ public sealed partial class MainWindow
         }
 
         var note = CollaborationClaimNoteBox.Text.Trim();
+        var claimService = GetClaimService(project);
         SetCollaborationBusy(true);
         ChapterClaimResult? result = null;
         try
         {
-            result = await Task.Run(() => _chapterClaimService.Claim(
+            result = await claimService.ClaimAsync(
                 project.Path,
                 chapter,
                 member,
                 note,
-                force: false));
+                force: false,
+                CancellationToken.None);
         }
         catch (Exception exception)
         {
@@ -1648,12 +1673,13 @@ public sealed partial class MainWindow
 
             try
             {
-                result = await Task.Run(() => _chapterClaimService.Claim(
+                result = await claimService.ClaimAsync(
                     project.Path,
                     chapter,
                     member,
                     note,
-                    force: true));
+                    force: true,
+                    CancellationToken.None);
             }
             catch (Exception exception)
             {
@@ -1666,7 +1692,7 @@ public sealed partial class MainWindow
         if (result?.Claimed == true)
         {
             AppendLog(LogKind.User, $"已认领章节 {chapter}。");
-            UpdateClaimsUi(project);
+            await UpdateClaimsUiAsync(project);
         }
     }
 
@@ -1688,7 +1714,11 @@ public sealed partial class MainWindow
         var released = false;
         try
         {
-            released = await Task.Run(() => _chapterClaimService.Release(project.Path, chapter, member));
+            released = await GetClaimService(project).ReleaseAsync(
+                project.Path,
+                chapter,
+                member,
+                CancellationToken.None);
         }
         catch (Exception exception)
         {
@@ -1700,7 +1730,7 @@ public sealed partial class MainWindow
         if (released)
         {
             AppendLog(LogKind.User, $"已释放章节 {chapter} 的认领。");
-            UpdateClaimsUi(project);
+            await UpdateClaimsUiAsync(project);
         }
         else
         {
@@ -1888,6 +1918,252 @@ public sealed partial class MainWindow
         if (_currentProject is { } project)
         {
             UpdateConflictsUi(project);
+        }
+    }
+
+    // ============================== P8：服务器（可选） ==============================
+
+    private void LoadServerSettings(ProjectInfo project)
+    {
+        if (string.Equals(
+                _serverLoadedForPath,
+                project.Path,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var settings = _serverSettingsService.Read(project.Path);
+        CollaborationServerUrlBox.Text = settings.Url;
+        CollaborationServerTokenBox.Password = string.Empty;
+        CollaborationServerStatus.Text = settings.IsConfigured
+            ? $"已配置：{settings.Url}"
+            : "没有配置服务器；素材仍走增量包。";
+        _serverLoadedForPath = project.Path;
+    }
+
+    private string? ResolveServerToken(string url)
+    {
+        var typed = CollaborationServerTokenBox.Password;
+        if (!string.IsNullOrWhiteSpace(typed))
+        {
+            return typed;
+        }
+
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            return null;
+        }
+
+        return _gitCredentialStore.TryRead("server", uri.Host);
+    }
+
+    private void PersistServerToken(string url)
+    {
+        var typed = CollaborationServerTokenBox.Password;
+        if (string.IsNullOrWhiteSpace(typed) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            return;
+        }
+
+        _gitCredentialStore.Save("server", uri.Host, typed);
+        CollaborationServerTokenBox.Password = string.Empty;
+    }
+
+    private async void CollaborationSaveServerButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentProject is not { } project)
+        {
+            return;
+        }
+
+        try
+        {
+            var settings = _serverSettingsService.Read(project.Path);
+            settings.Url = CollaborationServerUrlBox.Text;
+            _serverSettingsService.Save(project.Path, settings);
+            PersistServerToken(settings.Url);
+            CollaborationServerStatus.Text = settings.Url.Length == 0
+                ? "已清空服务器地址。"
+                : $"已保存：{settings.Url}";
+            AppendLog(LogKind.User, "已保存服务器设置。");
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, "保存服务器设置失败。", exception);
+            await ShowCollaborationMessageAsync("保存失败", exception.Message);
+        }
+    }
+
+    private async void CollaborationTestServerButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_collaborationBusy)
+        {
+            return;
+        }
+
+        var url = CollaborationServerUrlBox.Text.Trim();
+        if (url.Length == 0)
+        {
+            await ShowCollaborationMessageAsync("还差地址", "先填服务器地址。");
+            return;
+        }
+
+        SetCollaborationBusy(true);
+        try
+        {
+            var transport = new HttpAssetTransport(url, ResolveServerToken(url));
+            // 用一个肯定不存在的对象探一下：404 = 通了；其它错误会把状态码抛出来。
+            var exists = await Task.Run(() => transport.ExistsAsync(
+                new string('0', 64),
+                CancellationToken.None));
+            CollaborationServerStatus.Text = exists
+                ? "服务器可达（零对象返回存在，检查一下服务端实现）。"
+                : "服务器可达（404 视为正常）。";
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, "测试服务器失败。", exception);
+            CollaborationServerStatus.Text = "连接失败：" + exception.Message;
+            await ShowCollaborationMessageAsync("连接失败", exception.Message);
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
+        }
+    }
+
+    private async void CollaborationUploadMissingButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_collaborationBusy || _currentProject is not { } project)
+        {
+            return;
+        }
+
+        var url = CollaborationServerUrlBox.Text.Trim();
+        if (url.Length == 0)
+        {
+            await ShowCollaborationMessageAsync("还差地址", "先保存服务器地址。");
+            return;
+        }
+
+        var manifest = _assetManifestService.ReadManifest(project.Path);
+        if (manifest.Entries.Count == 0)
+        {
+            await ShowCollaborationMessageAsync("还没有清单", "先在「素材清单」里扫描一次。");
+            return;
+        }
+
+        SetCollaborationBusy(true);
+        var uploaded = 0;
+        var skipped = 0;
+        var missingLocal = 0;
+        try
+        {
+            var transport = new HttpAssetTransport(url, ResolveServerToken(url));
+            var progress = new Progress<string>(message => CollaborationServerStatus.Text = message);
+            await Task.Run(async () =>
+            {
+                foreach (var (path, entry) in manifest.Entries)
+                {
+                    if (entry.Sha256.Length != 64)
+                    {
+                        continue;
+                    }
+
+                    if (await transport.ExistsAsync(entry.Sha256, CancellationToken.None))
+                    {
+                        skipped++;
+                        continue;
+                    }
+
+                    var fullPath = Path.Combine(
+                        project.Path,
+                        path.Replace('/', Path.DirectorySeparatorChar));
+                    if (!File.Exists(fullPath))
+                    {
+                        missingLocal++;
+                        continue;
+                    }
+
+                    progress.Report($"上传 {path}…");
+                    await transport.UploadAsync(fullPath, entry.Sha256, CancellationToken.None);
+                    uploaded++;
+                }
+            });
+
+            CollaborationServerStatus.Text =
+                $"上传完成：新传 {uploaded}、服务器已有 {skipped}、本地缺 {missingLocal}。";
+            AppendLog(LogKind.User, $"服务器上传完成：{uploaded} 个。");
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, "上传缺失素材失败。", exception);
+            CollaborationServerStatus.Text = "上传失败：" + exception.Message;
+            await ShowCollaborationMessageAsync("上传失败", exception.Message);
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
+        }
+    }
+
+    private async void CollaborationDownloadMissingButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_collaborationBusy || _currentProject is not { } project)
+        {
+            return;
+        }
+
+        var url = CollaborationServerUrlBox.Text.Trim();
+        if (url.Length == 0)
+        {
+            await ShowCollaborationMessageAsync("还差地址", "先保存服务器地址。");
+            return;
+        }
+
+        SetCollaborationBusy(true);
+        var downloaded = 0;
+        try
+        {
+            var transport = new HttpAssetTransport(url, ResolveServerToken(url));
+            var manifest = _assetManifestService.ReadManifest(project.Path);
+            var comparison = await Task.Run(() => _assetManifestService.Compare(project.Path));
+            var progress = new Progress<string>(message => CollaborationServerStatus.Text = message);
+
+            await Task.Run(async () =>
+            {
+                foreach (var path in comparison.MissingPaths)
+                {
+                    if (!manifest.Entries.TryGetValue(path, out var entry)
+                        || entry.Sha256.Length != 64)
+                    {
+                        continue;
+                    }
+
+                    var target = Path.Combine(
+                        project.Path,
+                        path.Replace('/', Path.DirectorySeparatorChar));
+                    progress.Report($"下载 {path}…");
+                    await transport.DownloadAsync(entry.Sha256, target, CancellationToken.None);
+                    downloaded++;
+                }
+            });
+
+            CollaborationServerStatus.Text = downloaded == 0
+                ? "没有缺失的素材。"
+                : $"下载完成：{downloaded} 个文件。";
+            AppendLog(LogKind.User, $"服务器下载完成：{downloaded} 个。");
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, "下载缺失素材失败。", exception);
+            CollaborationServerStatus.Text = "下载失败：" + exception.Message;
+            await ShowCollaborationMessageAsync("下载失败", exception.Message);
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
         }
     }
 
@@ -2087,6 +2363,10 @@ public sealed partial class MainWindow
         CollaborationClaimButton.IsEnabled = !busy;
         CollaborationReleaseClaimButton.IsEnabled = !busy;
         CollaborationRefreshConflictButton.IsEnabled = !busy;
+        CollaborationSaveServerButton.IsEnabled = !busy;
+        CollaborationTestServerButton.IsEnabled = !busy;
+        CollaborationUploadMissingButton.IsEnabled = !busy;
+        CollaborationDownloadMissingButton.IsEnabled = !busy;
     }
 
     private async Task ShowCollaborationMessageAsync(string title, string message)

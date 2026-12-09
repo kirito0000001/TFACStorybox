@@ -807,6 +807,43 @@
                                             Text="剧情 JSON 可以按 StableId 自动合并（只合双方没改同一格的内容）；其它文件选「用我的 / 用对方的」。解决后需要再提交一次完成合并。" />
                                     </StackPanel>
                                 </Border>
+
+                                <!-- 服务器（P8） -->
+                                <Border Style="{StaticResource PanelBorderStyle}" Padding="16">
+                                    <StackPanel Spacing="10">
+                                        <TextBlock Text="服务器（可选）" Style="{StaticResource SectionTitleStyle}" />
+                                        <TextBlock x:Name="CollaborationServerStatus" Style="{StaticResource SubtleTextStyle}" />
+                                        <TextBox
+                                            x:Name="CollaborationServerUrlBox"
+                                            Header="服务器地址"
+                                            PlaceholderText="例如 https://nas.local:8443/tfac" />
+                                        <PasswordBox
+                                            x:Name="CollaborationServerTokenBox"
+                                            Header="令牌（可选）"
+                                            PlaceholderText="留空表示沿用已保存的令牌" />
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Button
+                                                x:Name="CollaborationSaveServerButton"
+                                                Content="保存"
+                                                Click="CollaborationSaveServerButton_Click" />
+                                            <Button
+                                                x:Name="CollaborationTestServerButton"
+                                                Content="测试"
+                                                Click="CollaborationTestServerButton_Click" />
+                                            <Button
+                                                x:Name="CollaborationUploadMissingButton"
+                                                Content="上传缺失素材"
+                                                Click="CollaborationUploadMissingButton_Click" />
+                                            <Button
+                                                x:Name="CollaborationDownloadMissingButton"
+                                                Content="下载缺失素材"
+                                                Click="CollaborationDownloadMissingButton_Click" />
+                                        </StackPanel>
+                                        <TextBlock
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            Text="服务器只做加速/直连，不配也能用（素材走增量包）。接口是 GET/PUT/HEAD /objects/{sha256}；认领在有服务器时改走 /claims。" />
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
