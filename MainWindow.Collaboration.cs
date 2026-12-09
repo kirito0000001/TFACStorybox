@@ -36,6 +36,7 @@ public sealed partial class MainWindow
     private readonly GiteePullRequestProvider _pullRequestProvider = new();
     private readonly GiteeIssueProvider _issueProvider = new();
     private readonly IssueService _issueService = new();
+    private readonly ChapterClaimService _chapterClaimService = new();
     private GitRepositoryStatus? _collaborationStatus;
     private readonly HashSet<string> _collaborationSelectedPaths =
         new(StringComparer.OrdinalIgnoreCase);
@@ -105,6 +106,7 @@ public sealed partial class MainWindow
         UpdateCollaborationManifestSummary(project);
         UpdatePullRequestStatus(project);
         UpdateIssueStatus(project);
+        UpdateClaimsUi(project);
         SetCollaborationBusy(true);
         try
         {
@@ -1547,6 +1549,164 @@ public sealed partial class MainWindow
         return string.IsNullOrEmpty(badge) ? text : $"{text} · {badge}";
     }
 
+    // ============================== P7：章节认领 ==============================
+
+    private void UpdateClaimsUi(ProjectInfo project)
+    {
+        var claims = _chapterClaimService.ReadActive(project.Path);
+        CollaborationClaimList.Children.Clear();
+        if (claims.Count == 0)
+        {
+            CollaborationClaimList.Children.Add(new TextBlock
+            {
+                Text = "还没有人认领章节。",
+                Opacity = 0.65
+            });
+        }
+        else
+        {
+            foreach (var claim in claims)
+            {
+                var text = $"{claim.ChapterCode} · {claim.Member} · {claim.StartedAt.ToLocalTime():MM-dd HH:mm}";
+                if (!string.IsNullOrWhiteSpace(claim.Note))
+                {
+                    text += $" · {claim.Note}";
+                }
+
+                CollaborationClaimList.Children.Add(new TextBlock
+                {
+                    Text = text,
+                    TextWrapping = TextWrapping.Wrap,
+                    Opacity = 0.85
+                });
+            }
+        }
+
+        CollaborationClaimStatus.Text = claims.Count == 0
+            ? "没有生效中的认领。"
+            : $"共 {claims.Count} 条生效中的认领。";
+    }
+
+    private void CollaborationRefreshClaimButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentProject is { } project)
+        {
+            UpdateClaimsUi(project);
+        }
+    }
+
+    private async void CollaborationClaimButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_collaborationBusy || _currentProject is not { } project)
+        {
+            return;
+        }
+
+        var chapter = CollaborationClaimChapterBox.Text.Trim();
+        var member = CollaborationNameBox.Text.Trim();
+        if (chapter.Length == 0 || member.Length == 0)
+        {
+            await ShowCollaborationMessageAsync("还差一点", "章节代号和提交身份里的名字都要有。");
+            return;
+        }
+
+        var note = CollaborationClaimNoteBox.Text.Trim();
+        SetCollaborationBusy(true);
+        ChapterClaimResult? result = null;
+        try
+        {
+            result = await Task.Run(() => _chapterClaimService.Claim(
+                project.Path,
+                chapter,
+                member,
+                note,
+                force: false));
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, "认领章节失败。", exception);
+            await ShowCollaborationMessageAsync("认领失败", exception.Message);
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
+        }
+
+        if (result is { Claimed: false, Existing: { } existing })
+        {
+            var takeOver = await _dialogService.ConfirmAsync(new DialogRequest(
+                "这一章有人认领了",
+                $"{existing.Member} 从 {existing.StartedAt.ToLocalTime():MM-dd HH:mm} 起在改 {existing.ChapterCode}。"
+                    + "要强制接管吗？",
+                "接管",
+                "取消"));
+            if (!takeOver)
+            {
+                return;
+            }
+
+            try
+            {
+                result = await Task.Run(() => _chapterClaimService.Claim(
+                    project.Path,
+                    chapter,
+                    member,
+                    note,
+                    force: true));
+            }
+            catch (Exception exception)
+            {
+                AppendLog(LogKind.Error, "接管章节失败。", exception);
+                await ShowCollaborationMessageAsync("接管失败", exception.Message);
+                return;
+            }
+        }
+
+        if (result?.Claimed == true)
+        {
+            AppendLog(LogKind.User, $"已认领章节 {chapter}。");
+            UpdateClaimsUi(project);
+        }
+    }
+
+    private async void CollaborationReleaseClaimButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_collaborationBusy || _currentProject is not { } project)
+        {
+            return;
+        }
+
+        var chapter = CollaborationClaimChapterBox.Text.Trim();
+        var member = CollaborationNameBox.Text.Trim();
+        if (chapter.Length == 0 || member.Length == 0)
+        {
+            await ShowCollaborationMessageAsync("还差一点", "章节代号和名字都要有。");
+            return;
+        }
+
+        var released = false;
+        try
+        {
+            released = await Task.Run(() => _chapterClaimService.Release(project.Path, chapter, member));
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, "释放认领失败。", exception);
+            await ShowCollaborationMessageAsync("释放失败", exception.Message);
+            return;
+        }
+
+        if (released)
+        {
+            AppendLog(LogKind.User, $"已释放章节 {chapter} 的认领。");
+            UpdateClaimsUi(project);
+        }
+        else
+        {
+            await ShowCollaborationMessageAsync("没有你的认领", "这一章没有用当前名字认领过。");
+        }
+    }
+
     private async void CollaborationScanManifestButton_Click(object sender, RoutedEventArgs e)
     {
         if (_collaborationBusy || _currentProject is not { } project)
@@ -1739,6 +1899,9 @@ public sealed partial class MainWindow
         CollaborationRefreshIssueButton.IsEnabled = !busy;
         CollaborationCreateIssueButton.IsEnabled = !busy;
         CollaborationRetryIssueDraftButton.IsEnabled = !busy;
+        CollaborationRefreshClaimButton.IsEnabled = !busy;
+        CollaborationClaimButton.IsEnabled = !busy;
+        CollaborationReleaseClaimButton.IsEnabled = !busy;
     }
 
     private async Task ShowCollaborationMessageAsync(string title, string message)

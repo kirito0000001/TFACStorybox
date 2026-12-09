@@ -733,6 +733,57 @@
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>
+
+                                <!-- 认领（P7） -->
+                                <Border Style="{StaticResource PanelBorderStyle}" Padding="16">
+                                    <StackPanel Spacing="10">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="章节认领（软锁）" Style="{StaticResource SectionTitleStyle}" />
+                                            <Button
+                                                x:Name="CollaborationRefreshClaimButton"
+                                                Grid.Column="1"
+                                                Content="刷新"
+                                                Click="CollaborationRefreshClaimButton_Click" />
+                                        </Grid>
+                                        <TextBlock x:Name="CollaborationClaimStatus" Style="{StaticResource SubtleTextStyle}" />
+                                        <StackPanel x:Name="CollaborationClaimList" Spacing="4" />
+
+                                        <Border Height="1" Background="Gray" Opacity="0.25" />
+
+                                        <TextBlock
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            Text="认领只是提醒，不是禁止：记录写进 Tools/claims.json，随提交走；超过 24 小时自动过期。" />
+                                        <Grid ColumnSpacing="10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox
+                                                x:Name="CollaborationClaimChapterBox"
+                                                Header="章节代号"
+                                                PlaceholderText="例如 WHK-M3-00" />
+                                            <TextBox
+                                                x:Name="CollaborationClaimNoteBox"
+                                                Grid.Column="1"
+                                                Header="备注（可选）"
+                                                PlaceholderText="例如：今天改前两节" />
+                                        </Grid>
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Button
+                                                x:Name="CollaborationClaimButton"
+                                                Content="认领"
+                                                Click="CollaborationClaimButton_Click" />
+                                            <Button
+                                                x:Name="CollaborationReleaseClaimButton"
+                                                Content="释放"
+                                                Click="CollaborationReleaseClaimButton_Click" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
