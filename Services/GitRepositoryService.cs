@@ -600,7 +600,7 @@ internal sealed class GitRepositoryService
             MergeOptions = new MergeOptions { FastForwardStrategy = FastForwardStrategy.Default }
         };
 
-        PullResult result;
+        MergeResult result;
         try
         {
             result = Commands.Pull(repo, signature, options);

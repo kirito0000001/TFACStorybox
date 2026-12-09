@@ -2077,7 +2077,7 @@ public sealed partial class MainWindow
         try
         {
             var transport = new HttpAssetTransport(url, ResolveServerToken(url));
-            var progress = new Progress<string>(message => CollaborationServerStatus.Text = message);
+            IProgress<string> progress = new Progress<string>(message => CollaborationServerStatus.Text = message);
             await Task.Run(async () =>
             {
                 foreach (var (path, entry) in manifest.Entries)
@@ -2145,7 +2145,7 @@ public sealed partial class MainWindow
             var transport = new HttpAssetTransport(url, ResolveServerToken(url));
             var manifest = _assetManifestService.ReadManifest(project.Path);
             var comparison = await Task.Run(() => _assetManifestService.Compare(project.Path));
-            var progress = new Progress<string>(message => CollaborationServerStatus.Text = message);
+            IProgress<string> progress = new Progress<string>(message => CollaborationServerStatus.Text = message);
 
             await Task.Run(async () =>
             {

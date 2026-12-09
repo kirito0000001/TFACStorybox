@@ -90,7 +90,7 @@ internal sealed class IssueService
         try
         {
             var file = JsonSerializer.Deserialize<IssueDraftFile>(File.ReadAllText(path));
-            return file?.Drafts ?? Array.Empty<IssueDraft>();
+            return file?.Drafts ?? new List<IssueDraft>();
         }
         catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException)
         {
