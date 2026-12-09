@@ -147,7 +147,12 @@ internal sealed class GitRepositoryService
     /// 已经有 Tools/ 等文件，直接 clone 会失败。先克隆到临时目录，再把工作区和 .git
     /// 搬进来；素材目录不受影响（远端本来就没有素材）。
     /// </summary>
-    public void CloneToProject(string url, string projectPath, string login, string token)
+    public void CloneToProject(
+        string url,
+        string projectPath,
+        string login,
+        string token,
+        IProgress<string>? progress = null)
     {
         if (IsRepository(projectPath))
         {
@@ -162,10 +167,17 @@ internal sealed class GitRepositoryService
         Directory.CreateDirectory(tempRoot);
         try
         {
-            Repository.Clone(url, tempRoot, new CloneOptions
+            var cloneOptions = new CloneOptions(new FetchOptions
             {
-                CredentialsProvider = BuildCredentials(login, token)
+                CredentialsProvider = BuildCredentials(login, token),
+                OnTransferProgress = transfer =>
+                {
+                    progress?.Report(
+                        $"克隆：接收对象 {transfer.ReceivedObjects}/{transfer.TotalObjects}");
+                    return true;
+                }
             });
+            Repository.Clone(url, tempRoot, cloneOptions);
 
             CopyWorkingTree(tempRoot, projectPath);
 
@@ -518,7 +530,12 @@ internal sealed class GitRepositoryService
     }
 
     /// <summary>fetch 一次：只更新远端跟踪分支，不动工作区。</summary>
-    public void Fetch(string projectPath, string login, string token, string remoteName = "origin")
+    public void Fetch(
+        string projectPath,
+        string login,
+        string token,
+        string remoteName = "origin",
+        IProgress<string>? progress = null)
     {
         using var repo = new Repository(projectPath);
         var remote = repo.Network.Remotes[remoteName]
@@ -531,7 +548,16 @@ internal sealed class GitRepositoryService
             repo,
             remote.Name,
             refSpecs,
-            new FetchOptions { CredentialsProvider = BuildCredentials(login, token) },
+            new FetchOptions
+            {
+                CredentialsProvider = BuildCredentials(login, token),
+                OnTransferProgress = transfer =>
+                {
+                    progress?.Report(
+                        $"接收对象 {transfer.ReceivedObjects}/{transfer.TotalObjects}（{transfer.ReceivedBytes / 1024} KB）");
+                    return true;
+                }
+            },
             logMessage: null);
     }
 
@@ -542,7 +568,12 @@ internal sealed class GitRepositoryService
     /// 这时候强行 merge 会把仓库留在冲突状态，用户反而没法继续写；
     /// 所以分叉时明确报「先在网页/命令行合并」，不假装成功。
     /// </summary>
-    public GitPullResult Pull(string projectPath, GitIdentity identity, string login, string token)
+    public GitPullResult Pull(
+        string projectPath,
+        GitIdentity identity,
+        string login,
+        string token,
+        IProgress<string>? progress = null)
     {
         using var repo = new Repository(projectPath);
         if (repo.Info.IsHeadUnborn || repo.Head.Tip is null)
@@ -555,7 +586,16 @@ internal sealed class GitRepositoryService
         var signature = new Signature(identity.Name, identity.Email, DateTimeOffset.Now);
         var options = new PullOptions
         {
-            FetchOptions = new FetchOptions { CredentialsProvider = BuildCredentials(login, token) },
+            FetchOptions = new FetchOptions
+            {
+                CredentialsProvider = BuildCredentials(login, token),
+                OnTransferProgress = transfer =>
+                {
+                    progress?.Report(
+                        $"接收对象 {transfer.ReceivedObjects}/{transfer.TotalObjects}");
+                    return true;
+                }
+            },
             // P7 接入冲突页之后允许普通合并：分叉时先自动合，合不动的文件交给冲突页。
             MergeOptions = new MergeOptions { FastForwardStrategy = FastForwardStrategy.Default }
         };
@@ -586,7 +626,12 @@ internal sealed class GitRepositoryService
     /// 【没跟踪分支时怎么办】第一次推送用显式 refspec，成功后把上游指好；
     /// 之后再推就走 <c>Network.Push(branch)</c>，和命令行行为一致。
     /// </summary>
-    public GitPushResult Push(string projectPath, string login, string token, string remoteName = "origin")
+    public GitPushResult Push(
+        string projectPath,
+        string login,
+        string token,
+        string remoteName = "origin",
+        IProgress<string>? progress = null)
     {
         using var repo = new Repository(projectPath);
         if (repo.Info.IsHeadUnborn || repo.Head.Tip is null)
@@ -598,7 +643,15 @@ internal sealed class GitRepositoryService
             ?? throw new InvalidOperationException("当前不在任何分支上，先切回分支。");
         var remote = repo.Network.Remotes[remoteName]
             ?? throw new InvalidOperationException("还没有配置远端地址。");
-        var options = new PushOptions { CredentialsProvider = BuildCredentials(login, token) };
+        var options = new PushOptions
+        {
+            CredentialsProvider = BuildCredentials(login, token),
+            OnPushTransferProgress = (current, total, bytes) =>
+            {
+                progress?.Report($"推送对象 {current}/{total}（{bytes / 1024} KB）");
+                return true;
+            }
+        };
 
         try
         {

@@ -693,11 +693,12 @@ public sealed partial class MainWindow
         }
 
         PersistTypedToken(url, account);
+        var transfer = new Progress<string>(message => CollaborationBusyText.Text = message);
         SetCollaborationBusy(true);
         GitPullResult? result = null;
         try
         {
-            result = await Task.Run(() => GitService.Pull(project.Path, identity, account, token));
+            result = await Task.Run(() => GitService.Pull(project.Path, identity, account, token, transfer));
         }
         catch (Exception exception)
         {
@@ -749,11 +750,16 @@ public sealed partial class MainWindow
         }
 
         PersistTypedToken(url, account);
+        var transfer = new Progress<string>(message => CollaborationBusyText.Text = message);
         SetCollaborationBusy(true);
         GitPushResult? result = null;
         try
         {
-            result = await Task.Run(() => GitService.Push(project.Path, account, token));
+            result = await Task.Run(() => GitService.Push(
+                project.Path,
+                account,
+                token,
+                progress: transfer));
         }
         catch (Exception exception)
         {
@@ -2215,9 +2221,15 @@ public sealed partial class MainWindow
 
         SetCollaborationBusy(true);
         var cloned = false;
+        var transfer = new Progress<string>(message => CollaborationCloneStatus.Text = message);
         try
         {
-            await Task.Run(() => GitService.CloneToProject(url, project.Path, account, token));
+            await Task.Run(() => GitService.CloneToProject(
+                url,
+                project.Path,
+                account,
+                token,
+                transfer));
             cloned = true;
         }
         catch (Exception exception)
