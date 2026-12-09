@@ -214,6 +214,25 @@ internal enum PackageNodeState
 }
 
 /// <summary>
+/// 「导出项目」页的三种模式。
+///
+/// 【为什么不是一个勾选框】三者是互斥的取数口径：整包看勾选树、
+/// 素材增量包看清单差异、本次修改看文件时间。给它们各一个单选按钮，
+/// 用户一眼就知道自己现在打的是哪一种。
+/// </summary>
+internal enum PackagePageMode
+{
+    /// <summary>整包：按勾选树打，用于入伙。</summary>
+    Project = 0,
+
+    /// <summary>素材增量包：按清单差异打，用于日常同步素材。</summary>
+    AssetPack = 1,
+
+    /// <summary>本次修改：按修改时间打，用于短期合作「我这两天改了啥」。</summary>
+    RecentChanges = 2
+}
+
+/// <summary>
 /// 勾选状态 + 展开（导出打什么、导入删什么共用这一个实现）。
 ///
 /// <para>存的是**显式勾选**的 key：勾父项时整棵子树都记成显式勾选（展开后子项才显示对），

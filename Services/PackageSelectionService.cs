@@ -139,7 +139,8 @@ internal sealed class PackageSelectionService
         ExportEncryptionOptions? encryption = null,
         ExportKeyMaterial? keyMaterial = null,
         IProgress<PackageSelectionProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        DateTimeOffset? modifiedSince = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(exportPath);
@@ -165,7 +166,7 @@ internal sealed class PackageSelectionService
         {
             progress?.Report(new PackageSelectionProgress("正在扫描要打包的文件...", 0));
             var files = await Task.Run(
-                () => EnumerateFiles(projectPath, scopes),
+                () => EnumerateFiles(projectPath, scopes, modifiedSince),
                 cancellationToken);
 
             if (files.Count == 0)
@@ -286,7 +287,10 @@ internal sealed class PackageSelectionService
     /// 【排除为什么按段算】缓存与孤儿数据有自己的勾选项；勾了「素材」不该把它们带上，
     /// 但单独勾「缓存数据」时它自己的文件必须照常进包 —— 所以排除只在这一段的枚举里生效。
     /// </summary>
-    private static List<string> EnumerateFiles(string projectPath, IReadOnlyList<PackagePathScope> scopes)
+    private static List<string> EnumerateFiles(
+        string projectPath,
+        IReadOnlyList<PackagePathScope> scopes,
+        DateTimeOffset? modifiedSince = null)
     {
         var files = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -301,7 +305,9 @@ internal sealed class PackageSelectionService
             var fullPath = Path.Combine(projectPath, scope.RelativePath.Replace('/', Path.DirectorySeparatorChar));
             if (File.Exists(fullPath))
             {
-                if (!IsPathExcluded(projectPath, fullPath, scope.ExcludedPaths) && seen.Add(fullPath))
+                if (!IsPathExcluded(projectPath, fullPath, scope.ExcludedPaths)
+                    && IsModifiedSince(fullPath, modifiedSince)
+                    && seen.Add(fullPath))
                 {
                     files.Add(fullPath);
                 }
@@ -326,6 +332,11 @@ internal sealed class PackageSelectionService
                     continue;
                 }
 
+                if (!IsModifiedSince(filePath, modifiedSince))
+                {
+                    continue;
+                }
+
                 if (seen.Add(filePath))
                 {
                     files.Add(filePath);
@@ -334,6 +345,66 @@ internal sealed class PackageSelectionService
         }
 
         return files;
+    }
+
+    /// <summary>
+    /// 只统计「<paramref name="modifiedSince"/> 之后改过」的文件数与体积。
+    ///
+    /// 【为什么不复用 MeasureAsync】那条路是按树逐节点统计、还要聚合，用来做
+    /// 「本次修改」的预览太重：这里只关心总数，扫一遍就够。
+    /// </summary>
+    public Task<(int FileCount, long TotalBytes)> MeasureModifiedSinceAsync(
+        string projectPath,
+        IReadOnlyList<PackagePathScope> scopes,
+        DateTimeOffset? modifiedSince,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
+        ArgumentNullException.ThrowIfNull(scopes);
+
+        return Task.Run(() =>
+        {
+            var files = EnumerateFiles(projectPath, scopes, modifiedSince);
+            long total = 0;
+            foreach (var file in files)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    total += new FileInfo(file).Length;
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    // 读不到大小就当 0，不让一个坏文件毁掉整次预览。
+                }
+            }
+
+            return (files.Count, total);
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// 文件是不是在 <paramref name="modifiedSince"/> 之后改过。
+    ///
+    /// 【为什么用修改时间而不是 git】短期合作时对方可能根本没装 git；
+    /// 「本次修改」只要答得出「上次导出之后我动过哪些文件」，时间就够用。
+    /// 拿不到时间戳（文件刚被删/被占用）时按「改过」处理 —— 宁可多带，不要漏带。
+    /// </summary>
+    private static bool IsModifiedSince(string filePath, DateTimeOffset? modifiedSince)
+    {
+        if (modifiedSince is not { } threshold)
+        {
+            return true;
+        }
+
+        try
+        {
+            return File.GetLastWriteTimeUtc(filePath) >= threshold.UtcDateTime;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 
     /// <summary>这个文件是不是落在这段范围要刨掉的路径里（文件精确匹配，或目录前缀）。</summary>

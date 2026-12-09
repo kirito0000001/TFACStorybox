@@ -67,6 +67,15 @@ namespace GalExcleTools
         private AssetPackPlan? _assetPackPlan;
         private bool _assetPackMode;
         private bool _syncingPackageMode;
+        private RadioButton? _packageRecentModeRadio;
+        private StackPanel? _packageRecentPanel;
+        private TextBlock? _recentSummaryText;
+        private ComboBox? _recentRangeCombo;
+        private RadioButton? _recentWholeRadio;
+        private RadioButton? _recentCheckedRadio;
+        private Button? _recentExportButton;
+        private TextBlock? _recentStatusText;
+        private PackagePageMode _packagePageMode;
 
         /// <summary>
         /// 打开导出页。tree 每次现造（源文件 / 派生按磁盘现状展开），
@@ -101,8 +110,8 @@ namespace GalExcleTools
                 _packageTitleText.Text = $"导出项目：{project.Name}";
             }
 
-            // 记住上次停在哪一种模式；首次进入是整包。
-            SetPackagePageMode(_assetPackMode);
+            // 记住上次停在哪种模式；首次进入是整包。
+            SetPackagePageMode(_packagePageMode);
 
             ShowShellPage(ProjectPackagePage);
             if (!ReferenceEquals(ShellNavigation.SelectedItem, WorkbenchNavItem))
@@ -162,6 +171,7 @@ namespace GalExcleTools
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
             // ---- 第 0 行：返回 + 标题 ----
             var header = new Grid { ColumnSpacing = 12 };
@@ -212,12 +222,20 @@ namespace GalExcleTools
                 Content = "素材增量包（日常更新）",
                 GroupName = "PackagePageMode"
             };
+            var recentMode = new RadioButton
+            {
+                Content = "本次修改（短期合作）",
+                GroupName = "PackagePageMode"
+            };
             _packageProjectModeRadio = projectMode;
             _packageAssetsModeRadio = assetsMode;
-            projectMode.Checked += (_, _) => SetPackagePageMode(false);
-            assetsMode.Checked += (_, _) => SetPackagePageMode(true);
+            _packageRecentModeRadio = recentMode;
+            projectMode.Checked += (_, _) => SetPackagePageMode(PackagePageMode.Project);
+            assetsMode.Checked += (_, _) => SetPackagePageMode(PackagePageMode.AssetPack);
+            recentMode.Checked += (_, _) => SetPackagePageMode(PackagePageMode.RecentChanges);
             modeRow.Children.Add(projectMode);
             modeRow.Children.Add(assetsMode);
+            modeRow.Children.Add(recentMode);
             Grid.SetRow(modeRow, 1);
             root.Children.Add(modeRow);
 
@@ -345,12 +363,326 @@ namespace GalExcleTools
             assetPanel.Visibility = Visibility.Collapsed;
             Grid.SetRow(assetPanel, 4);
             root.Children.Add(assetPanel);
+
+            // ---- 第 5 行：本次修改 ----
+            var recentPanel = BuildRecentChangesPanel();
+            _packageRecentPanel = recentPanel;
+            recentPanel.Visibility = Visibility.Collapsed;
+            Grid.SetRow(recentPanel, 5);
+            root.Children.Add(recentPanel);
+        }
+
+        /// <summary>
+        /// 「本次修改」导出面板（短期合作）。
+        ///
+        /// 【为什么按时间而不是 git】短期合作的人很可能没装 git、也不会用分支；
+        /// 他们真正要的是一句话：「把这两天的改动打个包发我」。
+        /// 所以这里只问「从什么时候起算」，其它都复用整包那套打包与加密。
+        /// </summary>
+        private StackPanel BuildRecentChangesPanel()
+        {
+            var panel = new StackPanel { Spacing = 14, Margin = new Thickness(0, 10, 0, 0) };
+
+            panel.Children.Add(new TextBlock
+            {
+                Text = "导出本次修改",
+                FontSize = 18,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+            });
+            panel.Children.Add(new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                Opacity = 0.8,
+                Text = "只打包「这段时间里改过的文件」，包含剧情、配置、素材索引和素材本体。"
+                    + "适合短期合作：不用 git、不用建分支，发个包对方导入即可。"
+            });
+
+            var rangeCombo = new ComboBox
+            {
+                Header = "从什么时候起算",
+                MinWidth = 240,
+                SelectedIndex = 2
+            };
+            foreach (var (label, hours) in RecentRangeOptions)
+            {
+                rangeCombo.Items.Add(new ComboBoxItem { Content = label, Tag = hours });
+            }
+
+            _recentRangeCombo = rangeCombo;
+            rangeCombo.SelectionChanged += (_, _) => _ = RefreshRecentChangesAsync();
+            panel.Children.Add(rangeCombo);
+
+            // 范围：整包口径（默认）还是「只按当前勾选树」
+            var wholeRadio = new RadioButton
+            {
+                Content = "按整包范围找改动（推荐：素材 + 剧情 + 语音）",
+                GroupName = "RecentRange",
+                IsChecked = true
+            };
+            var checkedRadio = new RadioButton
+            {
+                Content = "只在当前勾选树里找改动（排除源文件等大件）",
+                GroupName = "RecentRange"
+            };
+            _recentWholeRadio = wholeRadio;
+            _recentCheckedRadio = checkedRadio;
+            wholeRadio.Checked += (_, _) => _ = RefreshRecentChangesAsync();
+            checkedRadio.Checked += (_, _) => _ = RefreshRecentChangesAsync();
+            panel.Children.Add(wholeRadio);
+            panel.Children.Add(checkedRadio);
+
+            panel.Children.Add(new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                Opacity = 0.8,
+                Text = "「源文件」默认不进这个包：PSD 之类的工程件一天能改几个 G，"
+                    + "短期合作通常只在需要原件时才单独发。要带就选第二个选项并勾上源文件。"
+            });
+
+            var summary = new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                Opacity = 0.85,
+                Text = "正在统计…"
+            };
+            _recentSummaryText = summary;
+            panel.Children.Add(summary);
+
+            var buttons = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8
+            };
+            var refresh = new Button { Content = "重新统计" };
+            refresh.Click += async (_, _) => await RefreshRecentChangesAsync();
+            buttons.Children.Add(refresh);
+
+            var export = new Button
+            {
+                Content = "选择保存位置并导出",
+                Height = 36,
+                IsEnabled = false
+            };
+            _recentExportButton = export;
+            export.Click += async (_, _) => await ExportRecentChangesAsync();
+            buttons.Children.Add(export);
+            panel.Children.Add(buttons);
+
+            var status = new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                Opacity = 0.8
+            };
+            _recentStatusText = status;
+            panel.Children.Add(status);
+
+            return panel;
+        }
+
+        /// <summary>时间档位。0 小时 = 「全部」（不限时间，等于整包口径）。</summary>
+        private static readonly (string Label, int Hours)[] RecentRangeOptions =
+        [
+            ("最近 1 小时", 1),
+            ("最近 6 小时", 6),
+            ("最近 1 天", 24),
+            ("最近 3 天", 72),
+            ("最近 7 天", 168),
+            ("最近 30 天", 720),
+            ("不限时间（等于整包范围）", 0)
+        ];
+
+        private DateTimeOffset? ReadRecentThreshold()
+        {
+            if (_recentRangeCombo?.SelectedItem is not ComboBoxItem { Tag: int hours })
+            {
+                return DateTimeOffset.Now.AddDays(-1);
+            }
+
+            return hours <= 0 ? null : DateTimeOffset.Now.AddHours(-hours);
+        }
+
+        /// <summary>本次修改用哪些范围：整包口径，还是当前勾选树。</summary>
+        private IReadOnlyList<PackagePathScope> ReadRecentScopes()
+        {
+            if (_recentCheckedRadio?.IsChecked == true && _packageSelection is { } selection)
+            {
+                return selection.ExpandScopes();
+            }
+
+            // 整包口径：项目数据 + 素材 + 语音（和默认勾选一致），不含源文件/派生/缓存/孤儿。
+            return
+            [
+                new PackagePathScope("Chapters", Array.Empty<string>()),
+                new PackagePathScope("Tools", Array.Empty<string>()),
+                new PackagePathScope("Assets", Array.Empty<string>()),
+                new PackagePathScope("Voice", Array.Empty<string>())
+            ];
+        }
+
+        private async Task RefreshRecentChangesAsync()
+        {
+            if (_recentSummaryText is null || _currentProject is not { } project)
+            {
+                return;
+            }
+
+            var threshold = ReadRecentThreshold();
+            var scopes = ReadRecentScopes();
+            if (scopes.Count == 0)
+            {
+                _recentSummaryText.Text = "当前勾选树没有勾任何东西。";
+                if (_recentExportButton is not null)
+                {
+                    _recentExportButton.IsEnabled = false;
+                }
+
+                return;
+            }
+
+            _recentSummaryText.Text = "正在统计…";
+            try
+            {
+                var service = _currentProjectPackageService ??= new PackageSelectionService();
+                var (count, bytes) = await service.MeasureModifiedSinceAsync(
+                    project.Path,
+                    scopes,
+                    threshold,
+                    CancellationToken.None);
+
+                var rangeText = threshold is null
+                    ? "不限时间"
+                    : $"{threshold.Value.ToLocalTime():yyyy-MM-dd HH:mm} 之后";
+                _recentSummaryText.Text = count == 0
+                    ? $"这段时间没有改动（{rangeText}）。"
+                    : $"{rangeText}：{count} 个文件 / {PackageSizeFormatter.FormatBytes(bytes)}。";
+
+                if (_recentExportButton is not null)
+                {
+                    _recentExportButton.IsEnabled = count > 0;
+                }
+            }
+            catch (Exception error)
+            {
+                AppendLog(LogKind.Error, "统计本次修改失败。", error);
+                _recentSummaryText.Text = "统计失败：" + error.Message;
+                if (_recentExportButton is not null)
+                {
+                    _recentExportButton.IsEnabled = false;
+                }
+            }
+        }
+
+        private async Task ExportRecentChangesAsync()
+        {
+            if (_currentProject is not { } project)
+            {
+                return;
+            }
+
+            var threshold = ReadRecentThreshold();
+            var scopes = ReadRecentScopes();
+            if (scopes.Count == 0)
+            {
+                await _dialogService.ShowAsync(new DialogRequest(
+                    "没有可导出的内容",
+                    "当前勾选树是空的。",
+                    "好",
+                    "关闭"));
+                return;
+            }
+
+            var picker = new FileSavePicker
+            {
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                SuggestedFileName = $"{SanitizeBackupFileName(project.Name)}_本次修改_{DateTime.Now:yyyyMMdd_HHmm}"
+            };
+            picker.FileTypeChoices.Add("项目包", [".zip"]);
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+            var file = await picker.PickSaveFileAsync();
+            if (file is null || string.IsNullOrWhiteSpace(file.Path))
+            {
+                return;
+            }
+
+            if (_recentExportButton is not null)
+            {
+                _recentExportButton.IsEnabled = false;
+            }
+
+            if (_recentStatusText is not null)
+            {
+                _recentStatusText.Text = "正在打包…";
+            }
+
+            try
+            {
+                var service = _currentProjectPackageService ??= new PackageSelectionService();
+                var manifest = new WorkspacePackageManifest
+                {
+                    PackageType = WorkspacePackageManifest.ProjectPackageTypeValue,
+                    PackageId = Guid.NewGuid().ToString("N"),
+                    ExportedAt = DateTimeOffset.Now,
+                    ToolVersion = AppVersionService.GetDisplayVersion(),
+                    Name = project.Name,
+                    Code = project.Code,
+                    FolderName = project.FolderName,
+                    ChapterCount = _projectWorkspaceService.GetChapters(project).Count
+                };
+
+                var progress = new Progress<PackageSelectionProgress>(update =>
+                {
+                    if (_recentStatusText is not null)
+                    {
+                        _recentStatusText.Text = update.Message;
+                    }
+                });
+
+                var exported = await service.CreatePackageAsync(
+                    project.Path,
+                    scopes,
+                    file.Path,
+                    manifest,
+                    encryption: null,
+                    keyMaterial: null,
+                    progress,
+                    CancellationToken.None,
+                    threshold);
+
+                AppendLog(LogKind.User, $"已导出本次修改：{Path.GetFileName(exported)}");
+                if (_recentStatusText is not null)
+                {
+                    _recentStatusText.Text = $"已导出：{Path.GetFileName(exported)}";
+                }
+
+                await RefreshRecentChangesAsync();
+            }
+            catch (Exception error)
+            {
+                AppendLog(LogKind.Error, "导出本次修改失败。", error);
+                if (_recentStatusText is not null)
+                {
+                    _recentStatusText.Text = "导出失败：" + error.Message;
+                }
+
+                await _dialogService.ShowAsync(new DialogRequest(
+                    "导出失败",
+                    error.Message,
+                    "好",
+                    "关闭"));
+            }
+            finally
+            {
+                if (_recentExportButton is not null)
+                {
+                    _recentExportButton.IsEnabled = true;
+                }
+            }
         }
 
         /// <summary>
         /// 整包 / 增量包切换：只换可见的那一组，不重建整页。
         /// </summary>
-        private void SetPackagePageMode(bool assetsMode)
+        private void SetPackagePageMode(PackagePageMode mode)
         {
             // 设置 RadioButton.IsChecked 会同步触发 Checked；这里挡住重入，
             // 让「谁调用谁负责把可见性一次配好」。
@@ -362,15 +694,21 @@ namespace GalExcleTools
             _syncingPackageMode = true;
             try
             {
-                _assetPackMode = assetsMode;
+                _packagePageMode = mode;
+                _assetPackMode = mode == PackagePageMode.AssetPack;
                 if (_packageProjectModeRadio is not null)
                 {
-                    _packageProjectModeRadio.IsChecked = !assetsMode;
+                    _packageProjectModeRadio.IsChecked = mode == PackagePageMode.Project;
                 }
 
                 if (_packageAssetsModeRadio is not null)
                 {
-                    _packageAssetsModeRadio.IsChecked = assetsMode;
+                    _packageAssetsModeRadio.IsChecked = mode == PackagePageMode.AssetPack;
+                }
+
+                if (_packageRecentModeRadio is not null)
+                {
+                    _packageRecentModeRadio.IsChecked = mode == PackagePageMode.RecentChanges;
                 }
             }
             finally
@@ -378,31 +716,47 @@ namespace GalExcleTools
                 _syncingPackageMode = false;
             }
 
+            var isProject = mode == PackagePageMode.Project;
+            var isAssetPack = mode == PackagePageMode.AssetPack;
+            var isRecent = mode == PackagePageMode.RecentChanges;
+
             if (_packageSummaryRow is not null)
             {
-                _packageSummaryRow.Visibility = assetsMode ? Visibility.Collapsed : Visibility.Visible;
+                _packageSummaryRow.Visibility = isProject ? Visibility.Visible : Visibility.Collapsed;
             }
 
             if (_packageMainRow is not null)
             {
-                _packageMainRow.Visibility = assetsMode ? Visibility.Collapsed : Visibility.Visible;
+                _packageMainRow.Visibility = isProject ? Visibility.Visible : Visibility.Collapsed;
             }
 
             if (_packageAssetPanel is not null)
             {
-                _packageAssetPanel.Visibility = assetsMode ? Visibility.Visible : Visibility.Collapsed;
+                _packageAssetPanel.Visibility = isAssetPack ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            if (_packageRecentPanel is not null)
+            {
+                _packageRecentPanel.Visibility = isRecent ? Visibility.Visible : Visibility.Collapsed;
             }
 
             if (_packageTitleText is not null && _currentProject is { } project)
             {
-                _packageTitleText.Text = assetsMode
-                    ? $"素材增量包：{project.Name}"
-                    : $"导出项目：{project.Name}";
+                _packageTitleText.Text = mode switch
+                {
+                    PackagePageMode.AssetPack => $"素材增量包：{project.Name}",
+                    PackagePageMode.RecentChanges => $"本次修改：{project.Name}",
+                    _ => $"导出项目：{project.Name}"
+                };
             }
 
-            if (assetsMode)
+            if (isAssetPack)
             {
                 _ = RefreshAssetPackPlanAsync();
+            }
+            else if (isRecent)
+            {
+                _ = RefreshRecentChangesAsync();
             }
         }
 
