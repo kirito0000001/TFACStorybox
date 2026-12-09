@@ -28,6 +28,12 @@ internal static class PackageTreeBuilder
     public const string SourceFilesKey = "sources";
     public const string DerivedKey = "derived";
 
+    /// <summary>图集构建缓存（立绘/&lt;角色&gt;/tool）。和素材分开，默认不勾。</summary>
+    public const string CacheKey = "cache";
+
+    /// <summary>孤儿数据（分类目录里认不出来的文件）。和素材分开，默认不勾。</summary>
+    public const string OrphanKey = "orphan";
+
     /// <summary>源文件下"规整前原件"那个子项的 key。</summary>
     public const string SourceArchiveKey = "sources." + WorkspacePathUtility.SourceArchiveFolderName;
 
@@ -36,6 +42,7 @@ internal static class PackageTreeBuilder
     {
         ArgumentNullException.ThrowIfNull(project);
 
+        var extra = AssetExtraDataService.Scan(project);
         var root = new PackageNode { Key = RootKey, Title = "项目包" };
 
         root.Children.Add(new PackageNode
@@ -48,7 +55,7 @@ internal static class PackageTreeBuilder
                 + "同步状态、AI 填表备份这些本机工件不进包。"
         });
 
-        root.Children.Add(BuildAssetsNode());
+        root.Children.Add(BuildAssetsNode(extra));
 
         root.Children.Add(new PackageNode
         {
@@ -62,10 +69,22 @@ internal static class PackageTreeBuilder
         root.Children.Add(BuildSourceFilesNode(project));
         root.Children.Add(BuildDerivedNode(project));
 
+        var cacheNode = BuildCacheNode(extra);
+        if (cacheNode is not null)
+        {
+            root.Children.Add(cacheNode);
+        }
+
+        var orphanNode = BuildOrphanNode(extra);
+        if (orphanNode is not null)
+        {
+            root.Children.Add(orphanNode);
+        }
+
         return new PackageTree(root);
     }
 
-    private static PackageNode BuildAssetsNode()
+    private static PackageNode BuildAssetsNode(AssetExtraData extra)
     {
         var assets = new PackageNode
         {
@@ -83,6 +102,8 @@ internal static class PackageTreeBuilder
                 Key = $"assets.{folderName}",
                 Title = folderName,
                 OwnPaths = [$"Assets/{folderName}"],
+                // 缓存与孤儿数据从这一项里刨掉：它们各有自己的勾选项。
+                ExcludedPaths = CollectExclusionsForCategory(extra, folderName),
                 DefaultChecked = true,
                 Description = $"素材分类：{folderName}。"
             });
@@ -178,6 +199,86 @@ internal static class PackageTreeBuilder
                     Description = "派生数据的一个子目录，删了不损失内容。"
                 });
             }
+        }
+
+        return node;
+    }
+
+    /// <summary>某个素材分类里要刨掉的路径（缓存 + 孤儿）。</summary>
+    private static IReadOnlyList<string> CollectExclusionsForCategory(AssetExtraData extra, string folderName)
+    {
+        var prefix = $"Assets/{folderName}/";
+        return extra.AtlasCachePaths
+            .Concat(extra.OrphanFiles)
+            .Where(path => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    /// <summary>「缓存数据」：立绘/&lt;角色&gt;/tool。没有就整项不显示。</summary>
+    private static PackageNode? BuildCacheNode(AssetExtraData extra)
+    {
+        if (extra.AtlasCachePaths.Count == 0)
+        {
+            return null;
+        }
+
+        var node = new PackageNode
+        {
+            Key = CacheKey,
+            Title = "缓存数据",
+            DefaultChecked = false,
+            Badge = "可丢弃",
+            Description = "图集构建缓存（立绘/<角色>/tool）。删了会重新生成，不进游戏；"
+                + "和素材分开，一般不用勾。"
+        };
+
+        foreach (var cachePath in extra.AtlasCachePaths)
+        {
+            // Assets/立绘/<角色>/tool → 取 <角色> 当标题
+            var segments = cachePath.Split('/');
+            var characterName = segments.Length >= 2 ? segments[^2] : cachePath;
+            node.Children.Add(new PackageNode
+            {
+                Key = $"cache.{characterName}",
+                Title = $"{characterName} · tool",
+                OwnPaths = [cachePath],
+                Badge = "缓存",
+                Description = cachePath
+            });
+        }
+
+        return node;
+    }
+
+    /// <summary>「孤儿数据」：分类目录里认不出来的文件，平铺列出（用户：不需要做区分）。</summary>
+    private static PackageNode? BuildOrphanNode(AssetExtraData extra)
+    {
+        if (extra.OrphanFiles.Count == 0)
+        {
+            return null;
+        }
+
+        var node = new PackageNode
+        {
+            Key = OrphanKey,
+            Title = "孤儿数据",
+            DefaultChecked = false,
+            Badge = "不勾选",
+            Description = "素材分类里不认识的文件（.bak、压缩包…）。和素材分开、默认不勾；"
+                + "选中后可以「打开到位置」再删。"
+        };
+
+        for (var index = 0; index < extra.OrphanFiles.Count; index++)
+        {
+            var orphanPath = extra.OrphanFiles[index];
+            node.Children.Add(new PackageNode
+            {
+                Key = $"orphan.{index}",
+                Title = Path.GetFileName(orphanPath),
+                OwnPaths = [orphanPath],
+                Badge = "孤儿",
+                Description = orphanPath
+            });
         }
 
         return node;

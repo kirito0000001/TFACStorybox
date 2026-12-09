@@ -133,7 +133,7 @@ internal sealed class PackageSelectionService
     /// </summary>
     public async Task<string> CreatePackageAsync(
         string projectPath,
-        IReadOnlyCollection<string> relativePaths,
+        IReadOnlyList<PackagePathScope> scopes,
         string exportPath,
         WorkspacePackageManifest? manifest = null,
         ExportEncryptionOptions? encryption = null,
@@ -143,9 +143,9 @@ internal sealed class PackageSelectionService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(exportPath);
-        ArgumentNullException.ThrowIfNull(relativePaths);
+        ArgumentNullException.ThrowIfNull(scopes);
 
-        if (relativePaths.Count == 0)
+        if (scopes.Count == 0)
         {
             throw new InvalidOperationException("没有勾选任何要打包的内容。");
         }
@@ -165,7 +165,7 @@ internal sealed class PackageSelectionService
         {
             progress?.Report(new PackageSelectionProgress("正在扫描要打包的文件...", 0));
             var files = await Task.Run(
-                () => EnumerateFiles(projectPath, relativePaths),
+                () => EnumerateFiles(projectPath, scopes),
                 cancellationToken);
 
             if (files.Count == 0)
@@ -280,23 +280,28 @@ internal sealed class PackageSelectionService
         }
     }
 
-    /// <summary>把展开出来的相对路径铺成文件清单（去掉重叠与备份/本机工件）。</summary>
-    private static List<string> EnumerateFiles(string projectPath, IReadOnlyCollection<string> relativePaths)
+    /// <summary>
+    /// 把展开出来的"范围 + 排除"铺成文件清单（去掉重叠、备份/本机工件、缓存与被刨掉的路径）。
+    ///
+    /// 【排除为什么按段算】缓存与孤儿数据有自己的勾选项；勾了「素材」不该把它们带上，
+    /// 但单独勾「缓存数据」时它自己的文件必须照常进包 —— 所以排除只在这一段的枚举里生效。
+    /// </summary>
+    private static List<string> EnumerateFiles(string projectPath, IReadOnlyList<PackagePathScope> scopes)
     {
         var files = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var relativePath in relativePaths)
+        foreach (var scope in scopes)
         {
-            if (string.IsNullOrWhiteSpace(relativePath))
+            if (string.IsNullOrWhiteSpace(scope.RelativePath))
             {
                 continue;
             }
 
-            var fullPath = Path.Combine(projectPath, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            var fullPath = Path.Combine(projectPath, scope.RelativePath.Replace('/', Path.DirectorySeparatorChar));
             if (File.Exists(fullPath))
             {
-                if (seen.Add(fullPath))
+                if (!IsPathExcluded(projectPath, fullPath, scope.ExcludedPaths) && seen.Add(fullPath))
                 {
                     files.Add(fullPath);
                 }
@@ -316,6 +321,11 @@ internal sealed class PackageSelectionService
                     continue;
                 }
 
+                if (IsPathExcluded(projectPath, filePath, scope.ExcludedPaths))
+                {
+                    continue;
+                }
+
                 if (seen.Add(filePath))
                 {
                     files.Add(filePath);
@@ -324,6 +334,39 @@ internal sealed class PackageSelectionService
         }
 
         return files;
+    }
+
+    /// <summary>这个文件是不是落在这段范围要刨掉的路径里（文件精确匹配，或目录前缀）。</summary>
+    private static bool IsPathExcluded(
+        string projectPath,
+        string filePath,
+        IReadOnlyList<string> excludedPaths)
+    {
+        if (excludedPaths.Count == 0)
+        {
+            return false;
+        }
+
+        var candidate = Path.GetFullPath(filePath);
+        foreach (var excludedPath in excludedPaths)
+        {
+            var full = Path.GetFullPath(Path.Combine(
+                projectPath,
+                excludedPath.Replace('/', Path.DirectorySeparatorChar)));
+
+            if (string.Equals(full, candidate, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            var directoryPrefix = full.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (candidate.StartsWith(directoryPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>统计一个节点自己的文件（有子项 → 直属；叶子 → 递归）。</summary>
@@ -335,7 +378,11 @@ internal sealed class PackageSelectionService
             var fullPath = Path.Combine(projectPath, relativePath.Replace('/', Path.DirectorySeparatorChar));
             if (File.Exists(fullPath))
             {
-                AddFile(node, fullPath);
+                if (!IsPathExcluded(projectPath, fullPath, node.ExcludedPaths))
+                {
+                    AddFile(node, fullPath);
+                }
+
                 continue;
             }
 
@@ -348,6 +395,11 @@ internal sealed class PackageSelectionService
             foreach (var filePath in Directory.EnumerateFiles(fullPath, "*", option))
             {
                 if (ShouldSkipInPackage(projectPath, filePath))
+                {
+                    continue;
+                }
+
+                if (IsPathExcluded(projectPath, filePath, node.ExcludedPaths))
                 {
                     continue;
                 }

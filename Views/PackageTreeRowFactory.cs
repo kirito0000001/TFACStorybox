@@ -50,7 +50,9 @@ internal static class PackageTreeRowFactory
         {
             Height = RowHeight,
             ColumnSpacing = 8,
-            Padding = new Thickness(model.Depth * IndentPerLevel, 0, 8, 0)
+            Padding = new Thickness(model.Depth * IndentPerLevel, 0, 8, 0),
+            // 透明背景是"整行可点"的关键：Grid 背景为 null 时，点空白处根本不会命中这一行。
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent)
         };
 
         if (model.IsSelected)
@@ -214,7 +216,11 @@ internal static class PackageTreeRowFactory
     /// 右侧详情：选中这一项包含什么。
     /// 体积 / 文件数 / 直属于它自己的文件 / 路径 / 扩展名分布 / 示例文件 / 说明。
     /// </summary>
-    public static UIElement BuildDetail(PackageNode? node, long rootTotalBytes, PackageSelectionState? state)
+    public static UIElement BuildDetail(
+        PackageNode? node,
+        long rootTotalBytes,
+        PackageSelectionState? state,
+        Action<string>? revealPath = null)
     {
         var panel = new StackPanel { Spacing = 10 };
 
@@ -275,6 +281,34 @@ internal static class PackageTreeRowFactory
             node.OwnPaths.Count == 0
                 ? "纯分组项，没有直属文件"
                 : string.Join(Environment.NewLine, node.OwnPaths)));
+
+        if (revealPath is not null && node.OwnPaths.Count > 0)
+        {
+            var reveal = revealPath;
+            var openPanel = new StackPanel { Spacing = 4 };
+            openPanel.Children.Add(new TextBlock
+            {
+                Text = "位置",
+                FontSize = 12,
+                Opacity = 0.6
+            });
+
+            foreach (var path in node.OwnPaths.Take(6))
+            {
+                var target = path;
+                var openButton = new Button
+                {
+                    Content = node.OwnPaths.Count == 1 ? "打开到位置" : $"打开：{path}",
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Left
+                };
+                ToolTipService.SetToolTip(openButton, "在资源管理器里打开所在文件夹；是文件会直接选中它。");
+                openButton.Click += (_, _) => reveal(target);
+                openPanel.Children.Add(openButton);
+            }
+
+            panel.Children.Add(openPanel);
+        }
 
         if (node.ExtensionCounts.Count > 0)
         {

@@ -105,7 +105,11 @@ if ($expandIndex -lt 0) {
 }
 else {
     $expandWindow = $treeModels.Substring($expandIndex, [Math]::Min(1600, $treeModels.Length - $expandIndex))
-    $cut = $expandWindow.IndexOf('private static void AddSubtreePaths')
+    # 只截到 Expand 本体：后面紧跟的 ExpandScopes / AddSubtreePaths 都会出现 OwnPaths。
+    $cut = $expandWindow.IndexOf('private void ExpandScopes')
+    if ($cut -lt 0) {
+        $cut = $expandWindow.IndexOf('private static void AddSubtreePaths')
+    }
     if ($cut -lt 0) {
         $cut = [Math]::Min(1200, $expandWindow.Length)
     }
@@ -222,6 +226,33 @@ if ($workbench -notmatch 'ExportProjectWithSelectionAsync[\s\S]{0,400}?ShowProje
 }
 if ($rowFactory -notmatch 'IsThreeState' -or $rowFactory -notmatch 'ToggleChecked') {
     Add-Issue 'Tree rows must expose a tri-state checkbox and a checked callback.'
+}
+
+# ───────────────────────── 6. 缓存 / 孤儿数据分离（2026-12-09） ─────────────────────────
+$extraData = Read-Source 'Services\AssetExtraDataService.cs'
+
+if ($treeBuilder -notmatch 'CacheKey' -or $treeBuilder -notmatch 'OrphanKey') {
+    Add-Issue '缓存数据与孤儿数据必须是导出树里单独的两项。'
+}
+if ($treeBuilder -notmatch 'ExcludedPaths') {
+    Add-Issue '素材分类要把缓存/孤儿从自己的范围里刨出去（否则勾素材还是会把它们带走）。'
+}
+if ($extraData -notmatch 'AtlasCache' -and $extraData -notmatch 'tool') {
+    Add-Issue 'AssetExtraDataService must locate the atlas cache folders.'
+}
+if ($extraData -notmatch '\.bak' -and $extraData -notmatch 'IsRecognizedAsset') {
+    Add-Issue '孤儿数据要按"这个分类认不认这个扩展名"判，.bak / 压缩包才算孤儿。'
+}
+if ($service -notmatch 'PackagePathScope' -or $service -notmatch 'IsPathExcluded') {
+    Add-Issue '打包与统计必须按"范围 + 排除"处理，缓存不该因为勾了素材而被打进去。'
+}
+
+# 整行可点：Grid 背景必须给透明画刷，否则点空白处不会命中。
+if ($rowFactory -notmatch 'Colors\.Transparent') {
+    Add-Issue '树行要给透明背景，整行（含空白处）才点得中。'
+}
+if ($rowFactory -notmatch '打开到位置') {
+    Add-Issue '详情面板要提供「打开到位置」，给缓存/孤儿数据用。'
 }
 
 if ($issues.Count -gt 0) {

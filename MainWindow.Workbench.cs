@@ -451,13 +451,15 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 净素材大小 = <c>Assets/</c> 下除「源文件」以外的分类 + <c>Voice/</c>。
+        /// 净素材大小 = <c>Assets/</c> 下除「源文件」以外的分类 + <c>Voice/</c>，
+        /// **再刨掉图集缓存与孤儿数据**（2026-12-09）。
         ///
-        /// 【口径】用户 2026-11-30：「不包含源文件等其他非进入项目的素材」。
-        /// 所以：
+        /// 【口径】
         ///   · <c>Assets/源文件</c> 不算（PSD 等原始件不进游戏）；
         ///   · <c>Derived/</c> 不算（可丢弃的派生数据）；
         ///   · <c>Tools/</c> 不算（工具箱自己的账）；
+        ///   · 图集缓存（立绘/&lt;角色&gt;/tool）与分类里认不出来的孤儿文件不算 ——
+        ///     它们在导出树里是单独两项、默认不勾，净素材要跟导出勾选对得上；
         ///   · <c>Voice/</c> 算（配音是真正进游戏的素材，只是它不在 Assets 下）。
         /// </summary>
         private static long MeasureProjectAssetBytes(ProjectInfo project)
@@ -468,6 +470,14 @@ namespace GalExcleTools
 
             if (Directory.Exists(assetsRoot))
             {
+                var extra = AssetExtraDataService.Scan(project);
+                var excludedFullPaths = extra.AtlasCachePaths
+                    .Concat(extra.OrphanFiles)
+                    .Select(relativePath => Path.GetFullPath(Path.Combine(
+                        project.Path,
+                        relativePath.Replace('/', Path.DirectorySeparatorChar))))
+                    .ToList();
+
                 foreach (var categoryFolder in Directory.EnumerateDirectories(assetsRoot))
                 {
                     if (FileSystemUtility.PathsEqual(categoryFolder, sourceRoot))
@@ -475,7 +485,22 @@ namespace GalExcleTools
                         continue;
                     }
 
-                    total += FileSystemUtility.CountDirectoryBytes(categoryFolder);
+                    foreach (var file in Directory.EnumerateFiles(categoryFolder, "*", SearchOption.AllDirectories))
+                    {
+                        if (IsUnderAnyFullPath(file, excludedFullPaths))
+                        {
+                            continue;
+                        }
+
+                        try
+                        {
+                            total += new FileInfo(file).Length;
+                        }
+                        catch (IOException)
+                        {
+                            // 被占用/刚好删掉：跳过，不为一个文件让整次统计失败。
+                        }
+                    }
                 }
 
                 // Assets 根下直接放的文件（正常不会有，但别漏算）。
@@ -487,7 +512,7 @@ namespace GalExcleTools
                     }
                     catch (IOException)
                     {
-                        // 被占用/刚好删掉：跳过，不为一个文件让整次统计失败。
+                        // 同上。
                     }
                 }
             }
@@ -499,6 +524,32 @@ namespace GalExcleTools
             }
 
             return total;
+        }
+
+        /// <summary>文件是不是等于某个排除文件、或落在某个排除目录下。</summary>
+        private static bool IsUnderAnyFullPath(string filePath, IReadOnlyList<string> excludedFullPaths)
+        {
+            if (excludedFullPaths.Count == 0)
+            {
+                return false;
+            }
+
+            var candidate = Path.GetFullPath(filePath);
+            foreach (var excluded in excludedFullPaths)
+            {
+                if (string.Equals(excluded, candidate, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                var directoryPrefix = excluded.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                if (candidate.StartsWith(directoryPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>

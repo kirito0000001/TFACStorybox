@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -566,8 +567,44 @@ namespace GalExcleTools
             }
 
             host.Children.Clear();
-            host.Children.Add(
-                PackageTreeRowFactory.BuildDetail(_packageSelectedNode, tree.Root.TotalBytes, _packageSelection));
+            host.Children.Add(PackageTreeRowFactory.BuildDetail(
+                _packageSelectedNode,
+                tree.Root.TotalBytes,
+                _packageSelection,
+                RevealPackageNodePath));
+        }
+
+        /// <summary>
+        /// 「打开到位置」：目录直接打开，文件在资源管理器里选中它。
+        /// 给「缓存数据 / 孤儿数据」用 —— 用户要看着位置去删。
+        /// </summary>
+        private void RevealPackageNodePath(string relativePath)
+        {
+            var project = _currentProject;
+            if (project is null || string.IsNullOrWhiteSpace(relativePath))
+            {
+                return;
+            }
+
+            var fullPath = Path.Combine(project.Path, relativePath.Replace('/', Path.DirectorySeparatorChar));
+            try
+            {
+                if (File.Exists(fullPath))
+                {
+                    Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{fullPath}\"")
+                    {
+                        UseShellExecute = true
+                    });
+                }
+                else if (Directory.Exists(fullPath))
+                {
+                    Process.Start(new ProcessStartInfo { FileName = fullPath, UseShellExecute = true });
+                }
+            }
+            catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception)
+            {
+                ShowFloatingTip(InfoBarSeverity.Warning, "打开位置失败", error.Message, error, "打开素材位置失败");
+            }
         }
 
         private void SetPackageExportEnabled(bool enabled)
@@ -660,8 +697,8 @@ namespace GalExcleTools
                 return;
             }
 
-            var relativePaths = selection.ExpandPaths();
-            if (relativePaths.Count == 0)
+            var scopes = selection.ExpandScopes();
+            if (scopes.Count == 0)
             {
                 ShowFloatingTip(InfoBarSeverity.Warning, "没有勾选内容", "至少勾一项才能导出。");
                 return;
@@ -735,7 +772,7 @@ namespace GalExcleTools
 
                 await service.CreatePackageAsync(
                     project.Path,
-                    relativePaths,
+                    scopes,
                     exportFile.Path,
                     manifest,
                     encryption,

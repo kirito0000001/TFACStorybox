@@ -62,6 +62,16 @@ internal sealed class PackageNode
     /// <summary>这个节点自己覆盖的相对路径（相对项目根）。纯分组节点为空。</summary>
     public IReadOnlyList<string> OwnPaths { get; init; } = [];
 
+    /// <summary>
+    /// 这个节点覆盖范围里**要刨掉**的路径（相对项目根，目录或文件都行）。
+    ///
+    /// <para>典型用途：素材·立绘 的 OwnPaths 是整个 <c>Assets/立绘</c>，
+    /// 但 <c>&lt;角色&gt;/tool</c> 是图集缓存、另有「缓存数据」一项单独管；
+    /// 立绘里认不出来的文件（zip、bak…）归「孤儿数据」。
+    /// 这些刨掉的路径由分离出去的那一项自己列，勾它时才带上。</para>
+    /// </summary>
+    public IReadOnlyList<string> ExcludedPaths { get; init; } = [];
+
     public List<PackageNode> Children { get; } = [];
 
     public bool DefaultChecked { get; init; }
@@ -186,6 +196,14 @@ internal static class PackageTreeStats
         node.TotalBytes = bytes;
     }
 }
+
+/// <summary>
+/// 一段展开出来的打包范围：路径 + 这段范围里要刨掉的子路径。
+///
+/// 【为什么要带排除】「勾了素材就把缓存也带上」是错的 —— 缓存与孤儿数据有自己的勾选项。
+/// 排除只在**这一段的枚举**里生效，所以勾了「缓存数据」时它自己的文件照常进包。
+/// </summary>
+internal sealed record PackagePathScope(string RelativePath, IReadOnlyList<string> ExcludedPaths);
 
 /// <summary>三态里的三档。</summary>
 internal enum PackageNodeState
@@ -336,6 +354,24 @@ internal sealed class PackageSelectionState
         return result;
     }
 
+    /// <summary>
+    /// 展开成"范围 + 排除"的清单（导出打包用）。
+    ///
+    /// <para>和 <see cref="ExpandPaths"/> 的区别：那个只给路径（导入的删除范围用它），
+    /// 这里每个路径带上自己节点的排除项，打包时按段刨掉缓存/孤儿。</para>
+    /// </summary>
+    public IReadOnlyList<PackagePathScope> ExpandScopes()
+    {
+        var scopes = new List<PackagePathScope>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var top in Tree.Root.Children)
+        {
+            ExpandScopes(top, scopes, seen);
+        }
+
+        return scopes;
+    }
+
     /// <summary>处于"全选"状态的最上层节点（汇总与统计用，不会重复计）。</summary>
     public IReadOnlyList<PackageNode> CheckedTopNodes()
     {
@@ -381,6 +417,39 @@ internal sealed class PackageSelectionState
         foreach (var child in node.Children)
         {
             Expand(child, result, seen);
+        }
+    }
+
+    private void ExpandScopes(PackageNode node, List<PackagePathScope> scopes, HashSet<string> seen)
+    {
+        var state = StateOf(node);
+        if (state == PackageNodeState.Unchecked)
+        {
+            return;
+        }
+
+        if (state == PackageNodeState.Checked)
+        {
+            foreach (var path in node.OwnPaths)
+            {
+                if (seen.Add(path))
+                {
+                    scopes.Add(new PackagePathScope(path, node.ExcludedPaths));
+                }
+            }
+
+            foreach (var child in node.Children)
+            {
+                ExpandScopes(child, scopes, seen);
+            }
+
+            return;
+        }
+
+        // 半选：只要勾中的子项（不含父项自己的路径）。
+        foreach (var child in node.Children)
+        {
+            ExpandScopes(child, scopes, seen);
         }
     }
 

@@ -17,7 +17,14 @@ internal static class WorkspacePathUtility
     /// 落点是 <c>ImageS/PlotUse/ItemImage</c>（见 UnrealSyncPathPolicy）。
     /// </summary>
     private const string PropImageFolderName = "道具图片";
-    private const string CharacterFolderName = "立绘";
+
+    /// <summary>
+    /// 立绘分类的目录名。公开出去是因为「图集构建缓存」要按它定位
+    /// （<c>&lt;项目&gt;/Assets/立绘/&lt;角色&gt;/tool</c>，见 <see cref="AssetExtraDataService"/>）。
+    /// </summary>
+    public const string CharacterCategoryFolderName = "立绘";
+
+    private const string CharacterFolderName = CharacterCategoryFolderName;
     private const string MusicFolderName = "音乐";
     private const string AmbientSoundFolderName = "环境音";
     private const string SoundEffectFolderName = "特殊音效";
