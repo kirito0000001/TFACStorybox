@@ -232,6 +232,32 @@ if ($service -match 'Password\s*=\s*"') {
     Add-Issue 'GitRepositoryService must not hardcode a token/password.'
 }
 
+# 14) P3 素材清单：清单文件 + 哈希缓存 + 扫描/对账。
+$manifest = Read-Source 'Services/AssetManifestService.cs'
+foreach ($token in @(
+    'Tools/asset-manifest.json',
+    'Tools/.asset-hash-cache.json',
+    'SHA256',
+    'ScanAndWrite(',
+    'Compare(',
+    'EnumerationOptions'
+)) {
+    if (-not $manifest.Contains($token)) {
+        Add-Issue "AssetManifestService must implement P3 through $token."
+    }
+}
+foreach ($field in @('CollaborationManifestSummary', 'CollaborationScanManifestButton')) {
+    if (-not $xaml.Contains("x:Name=`"$field`"")) {
+        Add-Issue "MainWindow.xaml must declare $field for the manifest card."
+    }
+}
+if (-not $page.Contains('AssetManifestService')) {
+    Add-Issue 'The collaboration page must use AssetManifestService.'
+}
+if (-not $page.Contains('CollaborationScanManifestButton_Click')) {
+    Add-Issue 'The collaboration page must implement the manifest scan handler.'
+}
+
 # 10) 页面上的指路文档要真的在。
 if (-not (Test-Path -LiteralPath (Join-Path $root 'Docs/2026-12-09-多人协作与版本管理-设计.md'))) {
     Add-Issue 'The collaboration design doc referenced by the page is missing.'

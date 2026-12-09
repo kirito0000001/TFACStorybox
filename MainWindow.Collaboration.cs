@@ -28,6 +28,7 @@ public sealed partial class MainWindow
 {
     private GitRepositoryService? _gitRepositoryService;
     private readonly GitCredentialStore _gitCredentialStore = new();
+    private readonly AssetManifestService _assetManifestService = new();
     private GitRepositoryStatus? _collaborationStatus;
     private readonly HashSet<string> _collaborationSelectedPaths =
         new(StringComparer.OrdinalIgnoreCase);
@@ -94,6 +95,7 @@ public sealed partial class MainWindow
         }
 
         LoadCollaborationRemote(project);
+        UpdateCollaborationManifestSummary(project);
         SetCollaborationBusy(true);
         try
         {
@@ -174,9 +176,16 @@ public sealed partial class MainWindow
         _collaborationRemoteLoadedForPath = project.Path;
     }
 
-    private void UpdateCollaborationCredentialHint()
+    private void UpdateCollaborationManifestSummary(ProjectInfo project)
     {
-        var platform = GitCredentialStore.DetectPlatform(CollaborationRemoteUrlBox.Text);
+        var info = _assetManifestService.GetManifestInfo(project.Path);
+        CollaborationManifestSummary.Text = info.Exists
+            ? $"共 {info.Count} 条，最后更新 {info.UpdatedAt!.Value.ToLocalTime():yyyy-MM-dd HH:mm}。"
+            : "还没有生成清单。";
+    }
+
+    private void UpdateCollaborationCredentialHint()
+    {        var platform = GitCredentialStore.DetectPlatform(CollaborationRemoteUrlBox.Text);
         var login = CollaborationAccountBox.Text.Trim();
         var stored = login.Length > 0 && _gitCredentialStore.TryRead(platform, login) is not null;
         CollaborationCredentialHint.Text = stored
@@ -746,6 +755,40 @@ public sealed partial class MainWindow
         }
     }
 
+    private async void CollaborationScanManifestButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_collaborationBusy || _currentProject is not { } project)
+        {
+            return;
+        }
+
+        SetCollaborationBusy(true);
+        CollaborationBusyText.Text = "扫描素材…（首次会慢）";
+        AssetManifestScanResult? result = null;
+        try
+        {
+            result = await Task.Run(() => _assetManifestService.ScanAndWrite(project.Path));
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, "扫描素材清单失败。", exception);
+            await ShowCollaborationMessageAsync("扫描失败", exception.Message);
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
+        }
+
+        if (result is not null)
+        {
+            UpdateCollaborationManifestSummary(project);
+            AppendLog(
+                LogKind.User,
+                $"素材清单：共 {result.Total} 条，新增 {result.Added}、更新 {result.Updated}、移除 {result.Removed}。");
+            await RefreshCollaborationPageAsync();
+        }
+    }
+
     private async void CollaborationCommitButton_Click(object sender, RoutedEventArgs e)
     {
         if (_collaborationBusy || _currentProject is not { } project)
@@ -897,6 +940,7 @@ public sealed partial class MainWindow
         CollaborationTestButton.IsEnabled = !busy;
         CollaborationPullButton.IsEnabled = !busy;
         CollaborationPushButton.IsEnabled = !busy;
+        CollaborationScanManifestButton.IsEnabled = !busy;
     }
 
     private async Task ShowCollaborationMessageAsync(string title, string message)

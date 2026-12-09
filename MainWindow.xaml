@@ -520,6 +520,24 @@
                                     </StackPanel>
                                 </Border>
 
+                                <!-- 素材清单 -->
+                                <Border Style="{StaticResource PanelBorderStyle}" Padding="16">
+                                    <StackPanel Spacing="10">
+                                        <TextBlock Text="素材清单" Style="{StaticResource SectionTitleStyle}" />
+                                        <TextBlock
+                                            x:Name="CollaborationManifestSummary"
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            Text="还没有生成清单。" />
+                                        <Button
+                                            x:Name="CollaborationScanManifestButton"
+                                            Content="扫描并更新清单"
+                                            Click="CollaborationScanManifestButton_Click" />
+                                        <TextBlock
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            Text="清单只记路径、大小和 sha256；素材本体仍走增量包。首次扫描 21 GB 会慢，之后只重算改动过的文件。" />
+                                    </StackPanel>
+                                </Border>
+
                                 <!-- 远端 -->
                                 <Border Style="{StaticResource PanelBorderStyle}" Padding="16">
                                     <StackPanel Spacing="10">
