@@ -90,7 +90,6 @@ namespace GalExcleTools
         private void ShowWorkbenchPage()
         {
             _workbenchReturnPage = WorkbenchReturnPage.Root;
-            ResetCreateProjectForm();
             _currentAssetLibrary = null;
             // 回项目列表：源文件分流开关也关掉（那一套状态已经不属于任何分区）。
             LeaveSourceFilesPartition();
@@ -225,18 +224,6 @@ namespace GalExcleTools
                 AppendLog(
                     LogKind.Info,
                     $"[性能] 打开素材库页：{openWatch.ElapsedMilliseconds} ms（准备 {prepareMilliseconds} / 默认素材 {defaultsMilliseconds} / 分类卡 {categoriesMilliseconds}）");
-            }
-        }
-
-        private void ShowCreateProjectPage()
-        {
-            LoadAssetLibraryOptions();
-            ShowShellPage(CreateProjectPage);
-            PlayPageEntrance(CreateProjectPage);
-
-            if (ProjectAssetLibraryComboBox.Items.Count == 0)
-            {
-                ShowCreateProjectError("还没有素材库，请先到“素材库”页面创建素材库。");
             }
         }
 

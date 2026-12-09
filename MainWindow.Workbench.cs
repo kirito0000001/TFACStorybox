@@ -47,7 +47,6 @@ namespace GalExcleTools
         {
             LoadAssetLibraries();
             LoadProjects();
-            LoadAssetLibraryOptions();
         }
 
         private List<AssetLibraryInfo> GetAssetLibraries()
@@ -212,22 +211,17 @@ namespace GalExcleTools
             };
 
             card.ContextFlyout = GridViewItemFactory.CreateMenu(
-                GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameProjectAsync(project)),
-                GridViewItemFactory.CreateMenuItem("更改目标素材库", async (_, _) => await ChangeProjectAssetLibraryAsync(project)),
                 GridViewItemFactory.CreateMenuItem("打开文件夹", (_, _) => OpenFolderInExplorer(project.Path)),
-                GridViewItemFactory.CreateMenuItem("备份", async (_, _) => await BackupProjectFromUiAsync(project)),
-                GridViewItemFactory.CreateMenuItem("还原", async (_, _) => await RestoreProjectFromUiAsync(project)),
                 GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteProjectAsync(project)));
 
             return card;
         }
 
         /// <summary>
-        /// 「新建项目」卡：和项目卡同尺寸的 CardShell 壳，居中一个大加号 + 「新建项目」。
+        /// 「新建 / 导入项目」卡：和项目卡同尺寸的 CardShell 壳，居中一个大加号 + 标题。
         ///
-        /// 【用户 2026-11-30】原先把「新建项目」放在副标题样式里（12 号），
-        /// 既太小又靠左；现在换成 16 号居中，加号也用 FontIcon 放到 36 号。
-        /// <see cref="SymbolIcon"/> 没有字号可调，只能用 FontIcon 才能把加号放大。
+        /// 【2026-12-09 用户改的流程】点一下不再进表单页：直接建一个空项目（名字用时间戳），
+        /// 进详情页，再问「要不要从项目包导入内容」。旧的 <c>CreateProjectPage</c> 整个删掉。
         /// </summary>
         private Button CreateProjectAddCard(double cardWidth)
         {
@@ -250,7 +244,7 @@ namespace GalExcleTools
                     },
                     new TextBlock
                     {
-                        Text = "新建项目",
+                        Text = "新建/导入项目",
                         FontSize = 16,
                         HorizontalAlignment = HorizontalAlignment.Center,
                         TextAlignment = TextAlignment.Center
@@ -268,15 +262,80 @@ namespace GalExcleTools
             card.HorizontalContentAlignment = HorizontalAlignment.Center;
             card.VerticalContentAlignment = VerticalAlignment.Center;
 
-            ToolTipService.SetToolTip(card, "创建项目文件夹");
-            card.Click += (_, _) =>
+            ToolTipService.SetToolTip(card, "建一个空项目（名字用时间戳），或从项目包导入内容");
+            card.Click += async (_, _) =>
             {
                 PlayPositiveSound();
-                ShowCreateProjectPage();
-                AppendLog(LogKind.User, "打开创建项目页面。");
+                await CreateProjectFromAddCardAsync();
             };
 
             return card;
+        }
+
+        /// <summary>新建项目的默认代号（之后可在项目详情里改）。</summary>
+        private const string DefaultNewProjectCode = "NEW";
+
+        /// <summary>
+        /// 「新建 / 导入项目」卡点下去：直接建一个空项目（时间戳命名）→ 进详情 → 问要不要导入。
+        ///
+        /// 【2026-12-09 用户】不要表单页了：点一下就先有项目，导入是可选项；
+        /// 不导入就留在空项目里，自己改设置。
+        /// </summary>
+        private async Task CreateProjectFromAddCardAsync()
+        {
+            if (!EnsureProjectRootDirectory(_projectRootPath))
+            {
+                return;
+            }
+
+            var projectName = BuildTimestampProjectName();
+            ProjectInfo project;
+            try
+            {
+                project = _projectWorkspaceService.CreateProject(
+                    _projectRootPath,
+                    projectName,
+                    DefaultNewProjectCode);
+            }
+            catch (IOException error)
+            {
+                ShowFloatingTip(InfoBarSeverity.Error, "新建项目失败", error.Message, error, "新建项目失败");
+                return;
+            }
+
+            LoadProjects();
+            ShowProjectDetailPage(project);
+            RequestDelayedRefresh();
+            AppendLog(LogKind.User, $"新建项目：{project.Name}");
+
+            var wantImport = await _dialogService.ConfirmAsync(new DialogRequest(
+                "新建项目",
+                $"已创建「{project.Name}」。\n\n要现在从项目包导入内容吗？\n"
+                + "· 选「导入」：打开选包窗口，把包里的内容并进这个新项目（导完会采用包里的项目名与代号）；\n"
+                + "· 选「先不用」：留在空项目里，之后可以在详情页改设置或再导入。",
+                "导入",
+                "先不用"));
+            if (!wantImport)
+            {
+                return;
+            }
+
+            await ImportProjectFromUiAsync(project, adoptManifestIdentity: true);
+        }
+
+        /// <summary>新项目的默认名字：时间戳，避免「未命名项目 2、3」这种事后认不出的名字。</summary>
+        private string BuildTimestampProjectName()
+        {
+            var baseName = $"新项目_{DateTime.Now:yyyyMMdd_HHmmss}";
+            var candidate = baseName;
+            var index = 2;
+            while (Directory.Exists(_projectWorkspaceService.BuildProjectFolderPath(_projectRootPath, candidate)))
+            {
+                candidate = $"{baseName}_{index}";
+                index++;
+            }
+
+            return candidate;
         }
 
         /// <summary>
@@ -463,32 +522,6 @@ namespace GalExcleTools
             AssetLibrariesGridView.Items.Add(CreateAddCard("新建素材库", "创建素材合集", AddAssetLibraryCard_Tapped));
         }
 
-        private void LoadAssetLibraryOptions()
-        {
-            var selectedFolderName = (ProjectAssetLibraryComboBox.SelectedItem as ComboBoxItem)?.Tag as string;
-            ProjectAssetLibraryComboBox.Items.Clear();
-
-            foreach (var assetLibrary in GetAssetLibraries().OrderBy(library => library.Name))
-            {
-                var item = new ComboBoxItem
-                {
-                    Content = assetLibrary.Name,
-                    Tag = assetLibrary.FolderName
-                };
-                ProjectAssetLibraryComboBox.Items.Add(item);
-
-                if (assetLibrary.FolderName == selectedFolderName)
-                {
-                    ProjectAssetLibraryComboBox.SelectedItem = item;
-                }
-            }
-
-            if (ProjectAssetLibraryComboBox.SelectedItem is null && ProjectAssetLibraryComboBox.Items.Count > 0)
-            {
-                ProjectAssetLibraryComboBox.SelectedIndex = 0;
-            }
-        }
-
         private GridViewItem CreateAssetLibraryCard(AssetLibraryInfo assetLibrary)
         {
             return DashboardCardFactory.CreateInfoCard(
@@ -520,40 +553,7 @@ namespace GalExcleTools
             });
         }
 
-        private async Task BackupProjectFromUiAsync(ProjectInfo project)
-        {
-            try
-            {
-                var note = await ShowBackupNoteDialogAsync("备份项目", project.Name);
-                if (note is null)
-                {
-                    return;
-                }
-
-                var backup = await ShowFolderBackupProgressDialogAsync(
-                    "正在备份项目",
-                    project.Name,
-                    progress => Task.Run(() => _folderBackupService.CreateBackup(project.Path, ProjectBackupsFolderName, project.Code, note, progress, GetGlobalProgressCancellationToken())));
-                LoadProjects();
-                RequestDelayedRefresh();
-                ShowFloatingTip(
-                    InfoBarSeverity.Success,
-                    "项目已备份",
-                    backup.DisplayName,
-                    logMessage: $"备份项目：{project.Name} -> {backup.Path}");
-            }
-            catch (Exception ex)
-            {
-                ShowFloatingTip(
-                    InfoBarSeverity.Error,
-                    "项目备份失败",
-                    "错误详情已复制到剪贴板，并写入 Log。",
-                    ex,
-                    "备份项目失败。");
-            }
-        }
-
-        /// <summary>
+                /// <summary>
         /// 导出项目（2026-12-08 起是整页）。
         ///
         /// 这里只负责进页面：勾选树、体积统计、加密与导出都在
@@ -579,12 +579,63 @@ namespace GalExcleTools
         }
 
         /// <summary>
+        /// 项目详情「重命名」：名称和英文代号一起改（项目卡右键那条已删，只留在这里）。
+        /// 文件夹跟着名称改；改代号会同步已有章节的代号前缀（走 SaveProjectSettingsAsync）。
+        /// </summary>
+        private async void ProjectDetailRenameRow_Click(object sender, RoutedEventArgs e)
+        {
+            if (_currentProject is null)
+            {
+                return;
+            }
+
+            PlaySelectionSound();
+            var project = _currentProject;
+
+            var nameBox = new TextBox { Header = "项目名称", Text = project.Name };
+            var codeBox = new TextBox { Header = "项目英文代号", Text = project.Code };
+            var panel = new StackPanel { Spacing = 10, MinWidth = 420 };
+            panel.Children.Add(new TextBlock
+            {
+                Text = "文件夹会跟着项目名称改；改英文代号会同步已有章节的代号前缀。",
+                Opacity = 0.72,
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap
+            });
+            panel.Children.Add(nameBox);
+            panel.Children.Add(codeBox);
+
+            var confirmed = await Controls.ToolboxDialog.ShowAsync(
+                RootGrid.XamlRoot,
+                "重命名项目",
+                panel,
+                "保存",
+                "取消");
+            if (!confirmed)
+            {
+                return;
+            }
+
+            var newName = nameBox.Text.Trim();
+            var newCode = codeBox.Text.Trim();
+            if (!ValidateCardName(newName, "项目名称") || !ValidateCardName(newCode, "项目英文代号"))
+            {
+                return;
+            }
+
+            await SaveProjectSettingsAsync(project, newName, newCode);
+        }
+
+        /// <summary>
         /// 导入项目（识别 → 勾选 → 替换/合并）。
         ///
-        /// 【用户 2026-11-30】同名项目**就地导入，不新建**；替换 = 按包镜像，
-        /// 要保留目标里的东西就走合并。
+        /// 【2026-12-09】可选入参给「新建/导入项目」那条路用：
+        /// targetOverride 指定目标项目（不再按清单名字找），adoptManifestIdentity 导完采用包里的名字与代号。
+        /// 详情页「导入项目」不传，行为不变：同名项目就地导入，不新建；替换 = 按包镜像，要保留就走合并。
         /// </summary>
-        private async Task ImportProjectFromUiAsync()
+        private async Task ImportProjectFromUiAsync(
+            ProjectInfo? targetOverride = null,
+            bool adoptManifestIdentity = false)
         {
             _projectImportService ??= new ProjectPackageImportService();
             var service = _projectImportService;
@@ -654,7 +705,7 @@ namespace GalExcleTools
                     return;
                 }
 
-                await RunProjectImportAsync(service, workingPath, sourcePath, inspection);
+                await RunProjectImportAsync(service, workingPath, sourcePath, inspection, targetOverride, adoptManifestIdentity);
             }
             catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
             {
@@ -676,15 +727,17 @@ namespace GalExcleTools
             ProjectPackageImportService service,
             string workingPath,
             string sourcePath,
-            ProjectPackageInspection inspection)
+            ProjectPackageInspection inspection,
+            ProjectInfo? targetOverride = null,
+            bool adoptManifestIdentity = false)
         {
-            // ---- 3. 找同名项目（不新建）----
+            // ---- 3. 找同名项目（普通入口）；新建那条路直接指定目标 ----
             var manifest = inspection.Manifest;
-            var targetProject = manifest is null
+            var targetProject = targetOverride ?? (manifest is null
                 ? _currentProject
                 : GetProjects().FirstOrDefault(project =>
                     string.Equals(project.FolderName, manifest.FolderName, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(project.Name, manifest.Name, StringComparison.OrdinalIgnoreCase));
+                    string.Equals(project.Name, manifest.Name, StringComparison.OrdinalIgnoreCase)));
 
             if (targetProject is null)
             {
@@ -765,6 +818,41 @@ namespace GalExcleTools
                     ShowProjectDetailPage(refreshed);
                 }
 
+                // 新建项目那条路：导完采用包里的项目名与代号（文件夹跟着改名）。
+                if (adoptManifestIdentity && manifest is not null && !string.IsNullOrWhiteSpace(manifest.Name))
+                {
+                    try
+                    {
+                        var adoptedCode = string.IsNullOrWhiteSpace(manifest.Code) ? refreshed.Code : manifest.Code;
+                        var adopted = _projectWorkspaceService.UpdateProjectInfo(
+                            _projectRootPath,
+                            refreshed,
+                            manifest.Name,
+                            adoptedCode);
+                        LoadProjects();
+                        if (_currentProject is not null &&
+                            string.Equals(_currentProject.Path, refreshed.Path, StringComparison.OrdinalIgnoreCase))
+                        {
+                            _projectSizeCache.Remove(refreshed.Path);
+                            _currentProject = adopted;
+                            ShowProjectDetailPage(adopted);
+                        }
+
+                        refreshed = adopted;
+                        AppendLog(LogKind.User, $"导入后采用包里的项目名：{adopted.Name}（{adopted.Code}）");
+                    }
+                    catch (IOException error)
+                    {
+                        // 改名失败不影响已经导进来的内容。
+                        ShowFloatingTip(
+                            InfoBarSeverity.Warning,
+                            "没改成包里的项目名",
+                            error.Message,
+                            error,
+                            "导入后改名失败");
+                    }
+                }
+
                 AppendLog(LogKind.User, $"导入项目：{Path.GetFileName(sourcePath)} → {refreshed.Name}（{importResult.Summary}）");
             }
             catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
@@ -811,53 +899,6 @@ namespace GalExcleTools
             CloseProjectOverviewOverlay();
         }
 
-        private async Task RestoreProjectFromUiAsync(ProjectInfo project)
-        {
-            try
-            {
-                var backups = _folderBackupService.GetBackups(project.Path, ProjectBackupsFolderName);
-                if (backups.Count == 0)
-                {
-                    ShowFloatingTip(
-                        InfoBarSeverity.Warning,
-                        "没有项目备份",
-                        project.Name,
-                        logMessage: $"项目没有可还原的备份：{project.Name}");
-                    return;
-                }
-
-                var selectedBackup = await ShowFolderRestoreDialogAsync("还原项目", project.Name, backups);
-                if (selectedBackup is null)
-                {
-                    return;
-                }
-
-                ShowGlobalProgress("还原项目", project.Name);
-                UpdateGlobalProgress("正在还原项目备份...", 15, selectedBackup.DisplayName);
-                await Task.Run(() => _folderBackupService.Restore(project.Path, ProjectBackupsFolderName, selectedBackup));
-                CompleteGlobalProgress("项目还原完成", selectedBackup.DisplayName);
-                await HideGlobalProgressAfterDelayAsync();
-                LoadProjects();
-                RequestDelayedRefresh();
-                ShowFloatingTip(
-                    InfoBarSeverity.Success,
-                    "项目已还原",
-                    selectedBackup.DisplayName,
-                    logMessage: $"还原项目：{project.Name} <- {selectedBackup.Path}");
-            }
-            catch (Exception ex)
-            {
-                CompleteGlobalProgress("项目还原失败", ex.Message);
-                await HideGlobalProgressAfterDelayAsync();
-                ShowFloatingTip(
-                    InfoBarSeverity.Error,
-                    "项目还原失败",
-                    "错误详情已复制到剪贴板，并写入 Log。",
-                    ex,
-                    "还原项目失败。");
-            }
-        }
-
         private async Task BackupAssetLibraryFromUiAsync(AssetLibraryInfo assetLibrary)
         {
             try
@@ -874,7 +915,6 @@ namespace GalExcleTools
                     progress => Task.Run(() => _folderBackupService.CreateBackup(assetLibrary.Path, AssetLibraryBackupsFolderName, assetLibrary.FolderName, note, progress, GetGlobalProgressCancellationToken())));
                 LoadAssetLibraries();
                 LoadProjects();
-                LoadAssetLibraryOptions();
                 RequestDelayedRefresh();
                 ShowFloatingTip(
                     InfoBarSeverity.Success,
@@ -921,7 +961,6 @@ namespace GalExcleTools
                 await HideGlobalProgressAfterDelayAsync();
                 LoadAssetLibraries();
                 LoadProjects();
-                LoadAssetLibraryOptions();
                 RequestDelayedRefresh();
                 ShowFloatingTip(
                     InfoBarSeverity.Success,

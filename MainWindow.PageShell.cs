@@ -26,7 +26,6 @@ public sealed partial class MainWindow
         TextTableHost,
         AssetLibraryPage,
         AssetLibraryDetailPage,
-        CreateProjectPage,
         CreateAssetLibraryPage,
         ProjectTextToolPage,
         SyncPanel,

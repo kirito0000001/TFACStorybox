@@ -384,37 +384,54 @@ internal sealed class ProjectWorkspaceService
         });
     }
 
-    public ProjectInfo CreateProject(
-        string projectRootPath,
-        string projectName,
-        string projectCode,
-        AssetLibraryInfo assetLibrary,
-        string? thumbnailSourcePath)
+    /// <summary>
+    /// 建一个**空的自包含项目**（2026-12-09 起「新建/导入项目」卡直接建它）。
+    ///
+    /// 【为什么不挑素材库】项目自包含之后素材住在 <c>&lt;项目&gt;/Assets</c>，
+    /// 项目不再绑定外部素材库（用户 2026-12-09：「这个已经是旧版底层了，完全抛弃」）。
+    /// 所以只铺最小结构：<c>Tools/</c> + <c>Chapters/</c> + <c>Assets/</c>；
+    /// 分类目录与默认素材留给素材页第一次打开时补（那一步本来就幂等）。
+    /// </summary>
+    public ProjectInfo CreateProject(string projectRootPath, string projectName, string projectCode)
     {
         ValidateFolderName(projectName, "项目名称");
-        ValidateFolderName(projectCode, "项目英文代号");
+        if (!string.IsNullOrWhiteSpace(projectCode))
+        {
+            ValidateFolderName(projectCode, "项目英文代号");
+        }
+
         var projectPath = BuildProjectFolderPath(projectRootPath, projectName);
-        if (Directory.Exists(projectPath))
+        if (Directory.Exists(projectPath) || File.Exists(projectPath))
         {
             throw new IOException("同名文件夹已经存在。");
         }
 
-        var toolsPath = Path.Combine(projectPath, ToolsFolderName);
-        Directory.CreateDirectory(toolsPath);
-        Directory.CreateDirectory(Path.Combine(projectPath, ChaptersFolderName));
-
-        var thumbnailFileName = CopyThumbnailToTools(thumbnailSourcePath, toolsPath);
-        var meta = new ProjectMeta
+        Directory.CreateDirectory(projectPath);
+        try
         {
-            ProjectName = projectName,
-            ProjectCode = projectCode,
-            ThumbnailFileName = thumbnailFileName,
-            AssetLibraryName = assetLibrary.Name,
-            AssetLibraryFolderName = assetLibrary.FolderName,
-            LastEditedAt = DateTime.Now
-        };
-        File.WriteAllText(Path.Combine(toolsPath, ProjectMetaFileName), JsonSerializer.Serialize(meta, JsonOptions));
-        return ReadProjectInfo(projectPath);
+            var toolsPath = Path.Combine(projectPath, ToolsFolderName);
+            Directory.CreateDirectory(toolsPath);
+            Directory.CreateDirectory(Path.Combine(projectPath, ChaptersFolderName));
+            // Assets/ 先立起来：素材页靠它判断"素材归项目"，否则会退回去找外部素材库。
+            Directory.CreateDirectory(WorkspacePathUtility.GetProjectAssetsFolderPath(projectPath));
+
+            var meta = new ProjectMeta
+            {
+                ProjectName = projectName,
+                ProjectCode = projectCode,
+                LastEditedAt = DateTime.Now
+            };
+            File.WriteAllText(
+                Path.Combine(toolsPath, ProjectMetaFileName),
+                JsonSerializer.Serialize(meta, JsonOptions));
+            return ReadProjectInfo(projectPath);
+        }
+        catch
+        {
+            // 半份"看起来像个项目"的目录比没有更糟：失败就把刚铺的整个删掉。
+            DeleteDirectoryQuietly(projectPath);
+            throw;
+        }
     }
 
     public AssetLibraryInfo CreateAssetLibrary(string projectRootPath, string assetLibraryName, string? thumbnailSourcePath)
@@ -760,6 +777,22 @@ internal sealed class ProjectWorkspaceService
     private static string? CopyThumbnailToTools(string? sourcePath, string toolsPath)
     {
         return CopyImageToTools(sourcePath, toolsPath, "thumbnail");
+    }
+
+    /// <summary>删一个刚建了一半的目录；失败只吞掉，不盖住真正的原因。</summary>
+    private static void DeleteDirectoryQuietly(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+        }
+        catch (Exception)
+        {
+            // 清不掉就算了：报错信息里已经带上真正的原因，别用一个清理异常把它盖掉。
+        }
     }
 
     /// <summary>

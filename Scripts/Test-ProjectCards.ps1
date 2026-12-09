@@ -90,7 +90,7 @@ if ($xamlPage -match '项目会关联一个素材库，故事填表时从该素�
     Add-Issue 'The page-header description line must stay deleted.'
 }
 if ($xamlPage -match 'ShowCreateProjectPageButton_Click') {
-    Add-Issue 'The page-header "+" button must stay deleted (the grid already has a 新建项目 card).'
+    Add-Issue 'The page-header "+" button must stay deleted (the grid already has a 新建/导入项目 card).'
 }
 
 # 9) 项目名居中。
@@ -101,12 +101,50 @@ if ($workbench -notmatch 'TextAlignment = TextAlignment\.Center') {
     Add-Issue 'The card title must actually set TextAlignment.Center.'
 }
 
-# 10) 「新建项目」要够大且居中。
+# 10) 「新建/导入项目」要够大且居中。
 if ($workbench -notmatch 'Glyph = "\\uE710"') {
     Add-Issue 'The add card should use a FontIcon glyph so the plus can be sized up (SymbolIcon has no font size).'
 }
 if ($workbench -notmatch 'HorizontalContentAlignment = HorizontalAlignment\.Center') {
     Add-Issue 'The add card content must be centered (CardButtonStyle defaults to left).'
+}
+
+
+# --- 2026-12-09：新建/导入项目 ---
+# 卡片改名；点一下直接建空项目、进详情、再问要不要导入；旧的新建页整个删掉。
+if ($workbench -notmatch 'Text = "新建/导入项目"') {
+    Add-Issue 'The add card caption must read 「新建/导入项目」.'
+}
+if ($workbench -notmatch 'CreateProjectFromAddCardAsync') {
+    Add-Issue 'The add card must create the project immediately (CreateProjectFromAddCardAsync).'
+}
+if ($workbench -notmatch 'BuildTimestampProjectName') {
+    Add-Issue 'Auto-created projects must be named with a timestamp.'
+}
+if ($workbench -match 'ShowCreateProjectPage\(' -or $xamlPage -match 'x:Name="CreateProjectPage"') {
+    Add-Issue 'The old 新建项目 form page must be gone.'
+}
+
+# 项目卡右键只留「打开文件夹 / 删除」：重命名搬到详情页，素材库绑定与备份还原都退役。
+if ($body.Contains('CreateMenuItem("重命名"')) {
+    Add-Issue 'The project card must not offer 重命名 any more (it lives on the detail page).'
+}
+if ($body.Contains('CreateMenuItem("更改目标素材库"')) {
+    Add-Issue 'The project card must not offer 更改目标素材库 (the binding is retired).'
+}
+if ($body.Contains('CreateMenuItem("备份"') -or $body.Contains('CreateMenuItem("还原"')) {
+    Add-Issue 'The project card must not offer 备份/还原 any more.'
+}
+if (-not $body.Contains('CreateMenuItem("打开文件夹"') -or -not $body.Contains('CreateMenuItem("删除"')) {
+    Add-Issue 'The project card menu must keep 打开文件夹 and 删除.'
+}
+
+# 详情页要有重命名行。
+if ($xamlPage -notmatch 'x:Name="ProjectDetailRenameRow"') {
+    Add-Issue 'The project detail page must offer 重命名项目.'
+}
+if ($workbench -notmatch 'ProjectDetailRenameRow_Click') {
+    Add-Issue 'The detail rename row needs a click handler.'
 }
 
 if ($issues.Count -gt 0) {

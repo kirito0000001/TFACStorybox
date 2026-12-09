@@ -42,8 +42,8 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
-        // ShowCreateProjectPageButton_Click 已删（2026-11-30）：
-        // 页头右上角那个「+」去掉了，新建项目统一走网格里那张「新建项目」卡。
+        // 新建项目表单页在 2026-12-09 整个删掉了：首页「新建/导入项目」卡点一下就建空项目、
+        // 进详情页，再问要不要从项目包导入。这里只剩「新建素材库」那一页。
 
         private void ShowCreateAssetLibraryPageButton_Click(object sender, RoutedEventArgs e)
         {
@@ -65,32 +65,10 @@ namespace GalExcleTools
             AppendLog(LogKind.User, "手动刷新素材库列表。");
         }
 
-        private void CancelCreateProjectButton_Click(object sender, RoutedEventArgs e)
-        {
-            PlayNegativeSound();
-            ShowWorkbenchPage();
-        }
-
         private void CancelCreateAssetLibraryButton_Click(object sender, RoutedEventArgs e)
         {
             PlayNegativeSound();
             ShowAssetLibraryPage();
-        }
-
-        private async void ChooseProjectThumbnailButton_Click(object sender, RoutedEventArgs e)
-        {
-            PlaySelectionSound();
-            var selectedPath = await PickThumbnailPathAsync();
-            if (selectedPath is null)
-            {
-                return;
-            }
-
-            _selectedProjectThumbnailPath = selectedPath;
-            CreateProjectThumbnailImage.Source = new BitmapImage(new Uri(selectedPath));
-            CreateProjectThumbnailImage.Visibility = Visibility.Visible;
-            CreateProjectDefaultThumbnail.Visibility = Visibility.Collapsed;
-            AppendLog(LogKind.User, $"已选择项目缩略图：{selectedPath}");
         }
 
         private async void ChooseAssetLibraryThumbnailButton_Click(object sender, RoutedEventArgs e)
@@ -143,46 +121,6 @@ namespace GalExcleTools
             return selectedFile?.Path;
         }
 
-        private void CreateProjectButton_Click(object sender, RoutedEventArgs e)
-        {
-            PlayPositiveSound();
-            var projectName = CreateProjectNameTextBox.Text.Trim();
-            var projectCode = CreateProjectCodeTextBox.Text.Trim();
-
-            if (ProjectAssetLibraryComboBox.SelectedItem is not ComboBoxItem { Tag: string assetLibraryFolderName })
-            {
-                ShowCreateProjectError("请先创建并选择一个素材库。");
-                return;
-            }
-
-            var assetLibrary = GetAssetLibraries().FirstOrDefault(library => library.FolderName == assetLibraryFolderName);
-            if (assetLibrary is null)
-            {
-                ShowCreateProjectError("选择的素材库不存在，请刷新后重试。");
-                return;
-            }
-
-            try
-            {
-                _projectWorkspaceService.CreateProject(
-                    _projectRootPath,
-                    projectName,
-                    projectCode,
-                    assetLibrary,
-                    _selectedProjectThumbnailPath);
-            }
-            catch (IOException ex)
-            {
-                ShowCreateProjectError(ex.Message);
-                return;
-            }
-
-            ResetCreateProjectForm();
-            ShowWorkbenchPage();
-            RequestDelayedRefresh();
-            AppendLog(LogKind.User, $"创建项目：{projectName}，关联素材库：{assetLibrary.Name}");
-        }
-
         private void CreateAssetLibraryButton_Click(object sender, RoutedEventArgs e)
         {
             PlayPositiveSound();
@@ -224,15 +162,6 @@ namespace GalExcleTools
             ProjectWorkspaceService.EnsureAssetLibraryCategoryFolders(assetLibrary);
         }
 
-        private void ShowCreateProjectError(string message)
-        {
-            CreateProjectInfoBar.Title = "无法创建项目";
-            CreateProjectInfoBar.Message = message;
-            CreateProjectInfoBar.Severity = InfoBarSeverity.Error;
-            CreateProjectInfoBar.IsOpen = true;
-            AppendLog(LogKind.Error, $"无法创建项目：{message}");
-        }
-
         private void ShowCreateAssetLibraryError(string message)
         {
             CreateAssetLibraryInfoBar.Title = "无法创建素材库";
@@ -240,18 +169,6 @@ namespace GalExcleTools
             CreateAssetLibraryInfoBar.Severity = InfoBarSeverity.Error;
             CreateAssetLibraryInfoBar.IsOpen = true;
             AppendLog(LogKind.Error, $"无法创建素材库：{message}");
-        }
-
-        private void ResetCreateProjectForm()
-        {
-            _selectedProjectThumbnailPath = null;
-            CreateProjectNameTextBox.Text = string.Empty;
-            CreateProjectCodeTextBox.Text = string.Empty;
-            ProjectAssetLibraryComboBox.SelectedItem = null;
-            CreateProjectInfoBar.IsOpen = false;
-            CreateProjectThumbnailImage.Source = null;
-            CreateProjectThumbnailImage.Visibility = Visibility.Collapsed;
-            CreateProjectDefaultThumbnail.Visibility = Visibility.Visible;
         }
 
         private void ResetCreateAssetLibraryForm()

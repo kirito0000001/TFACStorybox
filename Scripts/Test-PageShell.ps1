@@ -43,7 +43,7 @@ $pageNames = @(
     'StoryEditorPage',
     'AssetLibraryPage',
     'AssetLibraryDetailPage',
-    'CreateProjectPage',
+    'ProjectPackagePage',
     'CreateAssetLibraryPage',
     'ProjectTextToolPage',
     'SyncPanel',

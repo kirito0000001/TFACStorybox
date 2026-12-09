@@ -437,42 +437,6 @@ namespace GalExcleTools
             _projectWorkspaceService.TouchAssetLibraryLastEditedAt(assetLibrary);
         }
 
-        private async Task RenameProjectAsync(ProjectInfo project)
-        {
-            var newName = await ShowNameInputDialogAsync("重命名项目", "项目名称", project.Name);
-            if (newName is null)
-            {
-                return;
-            }
-
-            if (!ValidateCardName(newName, "项目名称"))
-            {
-                return;
-            }
-
-            try
-            {
-                _projectWorkspaceService.RenameProject(_projectRootPath, project, newName);
-            }
-            catch (IOException ex)
-            {
-                ShowFloatingTip(
-                    InfoBarSeverity.Warning,
-                    "项目未重命名",
-                    ex.Message,
-                    logMessage: $"无法重命名项目：{ex.Message}");
-                return;
-            }
-
-            LoadProjects();
-            RequestDelayedRefresh();
-            ShowFloatingTip(
-                InfoBarSeverity.Success,
-                "项目已重命名",
-                $"{project.Name} -> {newName}",
-                logMessage: $"重命名项目：{project.Name} -> {newName}");
-        }
-
         private async Task DeleteProjectAsync(ProjectInfo project)
         {
             var confirmed = await ShowDeleteConfirmDialogAsync("删除项目", $"确定删除项目 {project.Name} 吗？这会删除整个项目文件夹。");
@@ -485,45 +449,6 @@ namespace GalExcleTools
             LoadProjects();
             RequestDelayedRefresh();
             ShowFloatingTip(InfoBarSeverity.Success, "项目已删除", project.Name, logMessage: $"删除项目：{project.Name}");
-        }
-
-        private async Task ChangeProjectAssetLibraryAsync(ProjectInfo project)
-        {
-            var assetLibraries = GetAssetLibraries().OrderBy(library => library.Name).ToList();
-            if (assetLibraries.Count == 0)
-            {
-                ShowFloatingTip(
-                    InfoBarSeverity.Warning,
-                    "无法更改素材库",
-                    "当前没有可选择的素材库。",
-                    logMessage: "无法更改目标素材库：当前没有可选择的素材库。");
-                return;
-            }
-
-            var selectedLibrary = await _dialogService.SelectAsync(new SelectionDialogRequest<AssetLibraryInfo>(
-                "更改目标素材库",
-                "选择这个项目后续读取索引时使用的素材库。",
-                assetLibraries
-                    .Select(assetLibrary => new SelectionDialogItem<AssetLibraryInfo>(assetLibrary.Name, assetLibrary))
-                    .ToList(),
-                "确定",
-                "取消",
-                420,
-                360,
-                assetLibrary => string.Equals(assetLibrary.FolderName, project.AssetLibraryFolderName, StringComparison.OrdinalIgnoreCase)));
-            if (selectedLibrary is null)
-            {
-                return;
-            }
-
-            _projectWorkspaceService.SetProjectAssetLibrary(project, selectedLibrary);
-            LoadProjects();
-            RequestDelayedRefresh();
-            ShowFloatingTip(
-                InfoBarSeverity.Success,
-                "目标素材库已更改",
-                selectedLibrary.Name,
-                logMessage: $"项目 {project.Name} 的目标素材库改为：{selectedLibrary.Name}");
         }
 
         private async Task SaveProjectSettingsAsync(ProjectInfo project, string name, string code)
@@ -615,7 +540,6 @@ namespace GalExcleTools
                 updatedAssetLibrary.FolderName);
             LoadAssetLibraries();
             LoadProjects();
-            LoadAssetLibraryOptions();
             RequestDelayedRefresh();
             ShowFloatingTip(
                 InfoBarSeverity.Success,
@@ -642,7 +566,6 @@ namespace GalExcleTools
             {
                 LoadAssetLibraries();
                 LoadProjects();
-                LoadAssetLibraryOptions();
             }
 
             RequestDelayedRefresh();

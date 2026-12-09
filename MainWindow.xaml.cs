@@ -47,7 +47,6 @@ namespace GalExcleTools
         private const string ToolsFolderName = "Tools";
         private const string NoStoryCharacterChoice = "__NO_STORY_CHARACTER__";
         private const string ChapterBackupsFolderName = "ChapterBackups";
-        private const string ProjectBackupsFolderName = "ProjectBackups";
         private const string AssetLibraryBackupsFolderName = "AssetLibraryBackups";
         private const double PageEntranceOffsetX = -96;
         private static readonly TimeSpan PageEntranceDuration = TimeSpan.FromMilliseconds(280);
@@ -105,12 +104,6 @@ namespace GalExcleTools
         private ProjectWorkbenchViewModel Workbench => _applicationViewModel.Workbench;
         private AssetLibraryViewModel AssetLibraryState => _applicationViewModel.AssetLibrary;
         private UnrealSyncViewModel UnrealSyncState => _applicationViewModel.UnrealSync;
-
-        private string? _selectedProjectThumbnailPath
-        {
-            get => Workbench.SelectedProjectThumbnailPath;
-            set => Workbench.SelectedProjectThumbnailPath = value;
-        }
 
         private string? _selectedAssetLibraryThumbnailPath
         {

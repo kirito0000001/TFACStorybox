@@ -4,7 +4,6 @@ namespace GalExcleTools.ViewModels;
 
 internal sealed class ProjectWorkbenchViewModel : ObservableObject
 {
-    private string? _selectedProjectThumbnailPath;
     private ProjectInfo? _currentProject;
     private ProjectVoiceMapState _projectVoiceMapState = new();
     private ProjectLocalizationState _projectLocalizationState = new();
@@ -13,12 +12,6 @@ internal sealed class ProjectWorkbenchViewModel : ObservableObject
     private string _selectedLocalizationLanguage = "English";
     private ProjectTextToolMode _projectTextToolMode = ProjectTextToolMode.Voice;
     private bool _isCreatingChapter;
-
-    public string? SelectedProjectThumbnailPath
-    {
-        get => _selectedProjectThumbnailPath;
-        set => SetProperty(ref _selectedProjectThumbnailPath, value);
-    }
 
     public ProjectInfo? CurrentProject
     {

@@ -322,6 +322,12 @@
                                     <StackPanel Padding="12" Spacing="8">
                                         <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
                                         <controls:SettingRowButton
+                                            x:Name="ProjectDetailRenameRow"
+                                            Label="重命名项目"
+                                            Value="改名称 / 代号…"
+                                            Click="ProjectDetailRenameRow_Click"
+                                            ToolTipService.ToolTip="文件夹跟着项目名称改；改英文代号会同步已有章节的代号前缀。项目卡右键那条已删，只留这里。" />
+                                        <controls:SettingRowButton
                                             x:Name="ProjectDetailChangeCoverRow"
                                             Label="更换项目头图"
                                             Value="选择新图片…"
@@ -1176,90 +1182,6 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="AssetLibraryStatusText" VerticalAlignment="Center" Style="{StaticResource SubtleTextStyle}" Text="{Binding Settings.AssetLibraryStatusText, Mode=OneWay}" />
                             <Button Grid.Column="1" Content="刷新素材库" Click="RefreshAssetLibrariesButton_Click" />
-                        </Grid>
-                    </Border>
-                </Grid>
-
-                <Grid x:Name="CreateProjectPage" Visibility="Collapsed" RowSpacing="18">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Button
-                            Width="36"
-                            Height="36"
-                            Padding="0"
-                            Click="CancelCreateProjectButton_Click"
-                            ToolTipService.ToolTip="返回项目工作台">
-                            <SymbolIcon Symbol="Back" />
-                        </Button>
-                        <StackPanel Grid.Column="1" Spacing="6">
-                            <TextBlock Text="创建项目" Style="{StaticResource PageTitleStyle}" />
-                            <TextBlock Text="项目必须选择一个素材库。项目缩略图和项目元数据会单独保存，不会写入素材库。" Style="{StaticResource SubtleTextStyle}" />
-                        </StackPanel>
-                    </Grid>
-
-                    <Border Grid.Row="1" MaxWidth="760" HorizontalAlignment="Left" Style="{StaticResource PanelBorderStyle}">
-                        <StackPanel Padding="22" Spacing="18">
-                            <StackPanel Spacing="8">
-                                <TextBlock Text="项目缩略图" Style="{StaticResource SectionTitleStyle}" />
-                                <Button
-                                    Width="260"
-                                    Height="180"
-                                    Padding="0"
-                                    HorizontalAlignment="Left"
-                                    Click="ChooseProjectThumbnailButton_Click"
-                                    ToolTipService.ToolTip="选择自定义项目缩略图">
-                                    <Grid>
-                                        <Border Background="White" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" CornerRadius="6" />
-                                        <Image x:Name="CreateProjectThumbnailImage" Stretch="Uniform" Visibility="Collapsed" />
-                                        <Image x:Name="CreateProjectDefaultThumbnail" Source="ms-appx:///Assets/DefaultProjectThumbnail.png" Stretch="Uniform" />
-                                    </Grid>
-                                </Button>
-                            </StackPanel>
-
-                            <TextBox
-                                x:Name="CreateProjectNameTextBox"
-                                Header="项目名称"
-                                MaxWidth="420"
-                                PlaceholderText="例如：星海序章" />
-
-                            <TextBox
-                                x:Name="CreateProjectCodeTextBox"
-                                Header="项目英文代号"
-                                MaxWidth="420"
-                                PlaceholderText="例如：StarPrologue" />
-
-                            <ComboBox
-                                x:Name="ProjectAssetLibraryComboBox"
-                                Header="素材库"
-                                MaxWidth="420"
-                                PlaceholderText="选择项目使用的素材库" />
-
-                            <InfoBar
-                                x:Name="CreateProjectInfoBar"
-                                IsOpen="False"
-                                Severity="Error" />
-                        </StackPanel>
-                    </Border>
-
-                    <Border Grid.Row="2" Style="{StaticResource PanelBorderStyle}">
-                        <Grid Padding="14,10" ColumnSpacing="10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="创建后会生成项目文件夹、Tools、Chapters，并记录关联素材库。" VerticalAlignment="Center" Style="{StaticResource SubtleTextStyle}" />
-                            <Button Grid.Column="1" Content="取消" Click="CancelCreateProjectButton_Click" />
-                            <Button Grid.Column="2" Content="确定" Click="CreateProjectButton_Click" />
                         </Grid>
                     </Border>
                 </Grid>
