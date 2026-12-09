@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -33,6 +34,8 @@ public sealed partial class MainWindow
     private readonly GitCredentialStore _gitCredentialStore = new();
     private readonly AssetManifestService _assetManifestService = new();
     private readonly GiteePullRequestProvider _pullRequestProvider = new();
+    private readonly GiteeIssueProvider _issueProvider = new();
+    private readonly IssueService _issueService = new();
     private GitRepositoryStatus? _collaborationStatus;
     private readonly HashSet<string> _collaborationSelectedPaths =
         new(StringComparer.OrdinalIgnoreCase);
@@ -101,6 +104,7 @@ public sealed partial class MainWindow
         LoadCollaborationRemote(project);
         UpdateCollaborationManifestSummary(project);
         UpdatePullRequestStatus(project);
+        UpdateIssueStatus(project);
         SetCollaborationBusy(true);
         try
         {
@@ -1203,6 +1207,346 @@ public sealed partial class MainWindow
         return result.Length == 0 ? "change" : result;
     }
 
+    // ============================== P6：任务（Issue） ==============================
+
+    private void UpdateIssueStatus(ProjectInfo project)
+    {
+        var drafts = _issueService.ReadDrafts(project.Path).Count;
+        CollaborationIssueStatus.Text = drafts > 0
+            ? $"有 {drafts} 条草稿还没发出去；联网后点「重试草稿」。"
+            : "点「刷新列表」读取未关闭的 Issue。";
+    }
+
+    private async void CollaborationRefreshIssueButton_Click(object sender, RoutedEventArgs e)
+    {
+        await RefreshIssuesAsync();
+    }
+
+    private async Task RefreshIssuesAsync()
+    {
+        if (_collaborationBusy || _currentProject is not { } project)
+        {
+            return;
+        }
+
+        if (!TryPreparePullRequest(project, out var owner, out var repo, out var token, out var error))
+        {
+            await ShowCollaborationMessageAsync("还差一点", error!);
+            return;
+        }
+
+        SetCollaborationBusy(true);
+        CollaborationIssueStatus.Text = "正在读取 Issue…";
+        try
+        {
+            var list = await Task.Run(() => _issueProvider.ListOpenAsync(
+                owner,
+                repo,
+                token,
+                CancellationToken.None));
+            _issueService.UpdateChapterCache(project.Path, list);
+            BuildIssueRows(list, owner, repo, token);
+            CollaborationIssueStatus.Text = list.Count == 0
+                ? "没有未关闭的 Issue。"
+                : $"共 {list.Count} 条未关闭 Issue。";
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, "读取 Issue 列表失败。", exception);
+            CollaborationIssueStatus.Text = "读取失败：" + exception.Message;
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
+        }
+    }
+
+    private void BuildIssueRows(
+        IReadOnlyList<IssueSummary> list,
+        string owner,
+        string repo,
+        string token)
+    {
+        CollaborationIssueList.Children.Clear();
+        if (list.Count == 0)
+        {
+            CollaborationIssueList.Children.Add(new TextBlock
+            {
+                Text = "没有未关闭的 Issue。",
+                Opacity = 0.65
+            });
+            return;
+        }
+
+        foreach (var issue in list)
+        {
+            var row = new Grid { ColumnSpacing = 10, Padding = new Thickness(2, 2, 2, 2) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(96) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var number = new TextBlock
+            {
+                Text = $"#{issue.Number}",
+                Opacity = 0.65,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            var title = new TextBlock
+            {
+                Text = issue.Title,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            ToolTipService.SetToolTip(title, issue.Title);
+
+            var chapter = new TextBlock
+            {
+                Text = string.IsNullOrEmpty(issue.ChapterCode) ? "—" : issue.ChapterCode,
+                Opacity = 0.65,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            var meta = new TextBlock
+            {
+                Text = issue.CreatedAt is null
+                    ? issue.Author
+                    : $"{issue.Author} · {issue.CreatedAt.Value.ToLocalTime():MM-dd HH:mm}",
+                Opacity = 0.65,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            var buttons = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            var open = new Button
+            {
+                Content = "打开",
+                MinWidth = 0,
+                Padding = new Thickness(8, 2, 8, 2)
+            };
+            open.Click += (_, _) => OpenPullRequestInBrowser(issue.WebUrl);
+            buttons.Children.Add(open);
+
+            var comment = new Button
+            {
+                Content = "评论",
+                MinWidth = 0,
+                Padding = new Thickness(8, 2, 8, 2)
+            };
+            comment.Click += async (_, _) => await CommentIssueAsync(issue, owner, repo, token);
+            buttons.Children.Add(comment);
+
+            row.Children.Add(number);
+            Grid.SetColumn(title, 1);
+            row.Children.Add(title);
+            Grid.SetColumn(chapter, 2);
+            row.Children.Add(chapter);
+            Grid.SetColumn(meta, 3);
+            row.Children.Add(meta);
+            Grid.SetColumn(buttons, 4);
+            row.Children.Add(buttons);
+            CollaborationIssueList.Children.Add(row);
+        }
+    }
+
+    private async Task CommentIssueAsync(
+        IssueSummary issue,
+        string owner,
+        string repo,
+        string token)
+    {
+        if (_collaborationBusy)
+        {
+            return;
+        }
+
+        var text = await _dialogService.PromptTextAsync(new TextInputDialogRequest(
+            "评论 Issue",
+            $"给 #{issue.Number}「{issue.Title}」写评论",
+            InitialText: string.Empty,
+            PlaceholderText: "评论内容",
+            PrimaryButtonText: "发送",
+            CloseButtonText: "取消",
+            Width: 460));
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return;
+        }
+
+        SetCollaborationBusy(true);
+        try
+        {
+            await Task.Run(() => _issueProvider.CommentAsync(
+                owner,
+                repo,
+                token,
+                issue.Number,
+                text,
+                CancellationToken.None));
+            AppendLog(LogKind.User, $"已评论 Issue #{issue.Number}。");
+            CollaborationIssueStatus.Text = $"已评论 #{issue.Number}。";
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, $"评论 Issue #{issue.Number} 失败。", exception);
+            await ShowCollaborationMessageAsync("评论失败", exception.Message);
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
+        }
+    }
+
+    private async void CollaborationCreateIssueButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_collaborationBusy || _currentProject is not { } project)
+        {
+            return;
+        }
+
+        var title = CollaborationIssueTitleBox.Text.Trim();
+        if (title.Length == 0)
+        {
+            await ShowCollaborationMessageAsync("先写标题", "Issue 至少要有一个标题。");
+            return;
+        }
+
+        if (!TryPreparePullRequest(project, out var owner, out var repo, out var token, out var error))
+        {
+            await ShowCollaborationMessageAsync("还差一点", error!);
+            return;
+        }
+
+        var chapterCode = CollaborationIssueChapterBox.Text.Trim();
+        var body = IssueChapterMarker.Append(CollaborationIssueBodyBox.Text.Trim(), chapterCode);
+
+        SetCollaborationBusy(true);
+        IssueCreateResult? created = null;
+        try
+        {
+            created = await Task.Run(() => _issueProvider.CreateAsync(
+                owner,
+                repo,
+                token,
+                title,
+                body,
+                CancellationToken.None));
+        }
+        catch (Exception exception)
+        {
+            if (IsOffline(exception))
+            {
+                _issueService.SaveDraft(project.Path, new IssueDraft
+                {
+                    Title = title,
+                    Body = body,
+                    ChapterCode = chapterCode,
+                    CreatedAt = DateTimeOffset.Now
+                });
+                CollaborationIssueStatus.Text = "网络不通：已存成草稿，联网后点「重试草稿」。";
+                AppendLog(LogKind.Warning, "创建 Issue 失败，已存成草稿。", exception);
+            }
+            else
+            {
+                AppendLog(LogKind.Error, "创建 Issue 失败。", exception);
+                await ShowCollaborationMessageAsync("创建 Issue 失败", exception.Message);
+            }
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
+        }
+
+        if (created is not null)
+        {
+            CollaborationIssueTitleBox.Text = string.Empty;
+            CollaborationIssueBodyBox.Text = string.Empty;
+            AppendLog(LogKind.User, $"已创建 Issue #{created.Number}：{title}");
+            await RefreshIssuesAsync();
+        }
+    }
+
+    private async void CollaborationRetryIssueDraftButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_collaborationBusy || _currentProject is not { } project)
+        {
+            return;
+        }
+
+        var drafts = _issueService.ReadDrafts(project.Path);
+        if (drafts.Count == 0)
+        {
+            CollaborationIssueStatus.Text = "没有草稿。";
+            return;
+        }
+
+        if (!TryPreparePullRequest(project, out var owner, out var repo, out var token, out var error))
+        {
+            await ShowCollaborationMessageAsync("还差一点", error!);
+            return;
+        }
+
+        SetCollaborationBusy(true);
+        var sent = 0;
+        string? lastError = null;
+        foreach (var draft in drafts.ToList())
+        {
+            try
+            {
+                await Task.Run(() => _issueProvider.CreateAsync(
+                    owner,
+                    repo,
+                    token,
+                    draft.Title,
+                    draft.Body,
+                    CancellationToken.None));
+                _issueService.RemoveDraft(project.Path, draft);
+                sent++;
+            }
+            catch (Exception exception)
+            {
+                lastError = exception.Message;
+                break;
+            }
+        }
+
+        SetCollaborationBusy(false);
+        CollaborationIssueStatus.Text = sent > 0
+            ? $"已补发 {sent} 条草稿。" + (lastError is null ? string.Empty : $" 还有失败：{lastError}")
+            : "草稿还没发出去：" + lastError;
+        if (sent > 0)
+        {
+            await RefreshIssuesAsync();
+        }
+    }
+
+    private static bool IsOffline(Exception exception)
+    {
+        return exception is HttpRequestException or TaskCanceledException
+            || exception.InnerException is HttpRequestException;
+    }
+
+    /// <summary>章节卡尾行：有未关闭 Issue 就追加一项，没有就原样返回。</summary>
+    private string BuildChapterCardStatusLine(ChapterInfo chapter, string text)
+    {
+        if (_currentProject is not { } project)
+        {
+            return text;
+        }
+
+        var badge = _issueService.GetChapterBadgeText(project.Path, chapter.Code);
+        return string.IsNullOrEmpty(badge) ? text : $"{text} · {badge}";
+    }
+
     private async void CollaborationScanManifestButton_Click(object sender, RoutedEventArgs e)
     {
         if (_collaborationBusy || _currentProject is not { } project)
@@ -1392,6 +1736,9 @@ public sealed partial class MainWindow
         CollaborationRefreshPullRequestButton.IsEnabled = !busy;
         CollaborationCreatePullRequestButton.IsEnabled = !busy;
         CollaborationCreateBranchButton.IsEnabled = !busy;
+        CollaborationRefreshIssueButton.IsEnabled = !busy;
+        CollaborationCreateIssueButton.IsEnabled = !busy;
+        CollaborationRetryIssueDraftButton.IsEnabled = !busy;
     }
 
     private async Task ShowCollaborationMessageAsync(string title, string message)

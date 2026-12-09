@@ -187,7 +187,7 @@ public sealed partial class MainWindow
             null,
             chapter.Name,
             $"{typeName} | {chapter.Code}",
-            $"上次编辑时间 {chapter.LastEditedAt:yyyy-MM-dd HH:mm}",
+            BuildChapterCardStatusLine(chapter, $"上次编辑时间 {chapter.LastEditedAt:yyyy-MM-dd HH:mm}"),
             (_, _) => OpenProjectTextTool(mode, chapter),
             GridViewItemFactory.CreateMenu(
                 GridViewItemFactory.CreateMenuItem(

@@ -50,7 +50,7 @@ namespace GalExcleTools
                 null,
                 chapter.Name,
                 $"{typeName} | {chapter.Code}",
-                $"上次编辑时间 {chapter.LastEditedAt:yyyy-MM-dd HH:mm}",
+                BuildChapterCardStatusLine(chapter, $"上次编辑时间 {chapter.LastEditedAt:yyyy-MM-dd HH:mm}"),
                 (_, _) => OpenStoryEditorFromUi(chapter),
                 GridViewItemFactory.CreateMenu(
                 GridViewItemFactory.CreateMenuItem("修改", async (_, _) => await EditChapterFromUiAsync(chapter)),

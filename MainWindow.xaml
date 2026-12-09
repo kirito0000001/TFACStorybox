@@ -683,6 +683,56 @@
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>
+
+                                <!-- 任务（P6） -->
+                                <Border Style="{StaticResource PanelBorderStyle}" Padding="16">
+                                    <StackPanel Spacing="10">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="任务（Issue）" Style="{StaticResource SectionTitleStyle}" />
+                                            <Button
+                                                x:Name="CollaborationRefreshIssueButton"
+                                                Grid.Column="1"
+                                                Content="刷新列表"
+                                                Click="CollaborationRefreshIssueButton_Click" />
+                                        </Grid>
+                                        <TextBlock x:Name="CollaborationIssueStatus" Style="{StaticResource SubtleTextStyle}" />
+                                        <StackPanel x:Name="CollaborationIssueList" Spacing="4" />
+
+                                        <Border Height="1" Background="Gray" Opacity="0.25" />
+
+                                        <TextBlock
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            Text="从某一章提问题：正文会带隐藏的章节标记，章节卡上显示未关闭数量；断网时会先存成草稿。" />
+                                        <TextBox
+                                            x:Name="CollaborationIssueChapterBox"
+                                            Header="章节代号（可选）"
+                                            PlaceholderText="例如 WHK-M3-00" />
+                                        <TextBox
+                                            x:Name="CollaborationIssueTitleBox"
+                                            Header="标题"
+                                            PlaceholderText="例如：第三章 第 12 行台词不自然" />
+                                        <TextBox
+                                            x:Name="CollaborationIssueBodyBox"
+                                            Header="说明"
+                                            AcceptsReturn="True"
+                                            TextWrapping="Wrap"
+                                            MinHeight="60" />
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Button
+                                                x:Name="CollaborationCreateIssueButton"
+                                                Content="创建 Issue"
+                                                Click="CollaborationCreateIssueButton_Click" />
+                                            <Button
+                                                x:Name="CollaborationRetryIssueDraftButton"
+                                                Content="重试草稿"
+                                                Click="CollaborationRetryIssueDraftButton_Click" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
                         </StackPanel>
                     </ScrollViewer>

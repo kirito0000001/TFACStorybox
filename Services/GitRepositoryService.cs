@@ -50,6 +50,8 @@ internal sealed class GitRepositoryService
         Tools/ai-story-import-state.json
         Tools/.asset-hash-cache.json
         Tools/.asset-sync-state.json
+        Tools/.issue-cache.json
+        Tools/.issue-drafts.json
         Tools/.git-*
         *.tmp
 
