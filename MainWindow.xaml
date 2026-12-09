@@ -784,6 +784,29 @@
                                         </StackPanel>
                                     </StackPanel>
                                 </Border>
+
+                                <!-- 冲突（P7） -->
+                                <Border Style="{StaticResource PanelBorderStyle}" Padding="16">
+                                    <StackPanel Spacing="10">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="冲突" Style="{StaticResource SectionTitleStyle}" />
+                                            <Button
+                                                x:Name="CollaborationRefreshConflictButton"
+                                                Grid.Column="1"
+                                                Content="刷新"
+                                                Click="CollaborationRefreshConflictButton_Click" />
+                                        </Grid>
+                                        <TextBlock x:Name="CollaborationConflictStatus" Style="{StaticResource SubtleTextStyle}" />
+                                        <StackPanel x:Name="CollaborationConflictList" Spacing="4" />
+                                        <TextBlock
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            Text="剧情 JSON 可以按 StableId 自动合并（只合双方没改同一格的内容）；其它文件选「用我的 / 用对方的」。解决后需要再提交一次完成合并。" />
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
                         </StackPanel>
                     </ScrollViewer>

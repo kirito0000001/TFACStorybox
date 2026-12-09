@@ -466,18 +466,14 @@ internal sealed class GitRepositoryService
         var options = new PullOptions
         {
             FetchOptions = new FetchOptions { CredentialsProvider = BuildCredentials(login, token) },
-            MergeOptions = new MergeOptions { FastForwardStrategy = FastForwardStrategy.FastForwardOnly }
+            // P7 接入冲突页之后允许普通合并：分叉时先自动合，合不动的文件交给冲突页。
+            MergeOptions = new MergeOptions { FastForwardStrategy = FastForwardStrategy.Default }
         };
 
         PullResult result;
         try
         {
             result = Commands.Pull(repo, signature, options);
-        }
-        catch (NonFastForwardException)
-        {
-            throw new InvalidOperationException(
-                "本地和远端分叉了。快进合并做不了，先在 Gitee 网页或 git 命令行合并，再回来拉。");
         }
         catch (CheckoutConflictException)
         {
@@ -610,6 +606,130 @@ internal sealed class GitRepositoryService
         result.Sort(static (left, right) =>
             StringComparer.OrdinalIgnoreCase.Compare(left.Path, right.Path));
         return result;
+    }
+
+    // ============================== P7：冲突 ==============================
+
+    /// <summary>当前索引里的冲突文件（拉取/合并停在中途时才有）。</summary>
+    public IReadOnlyList<GitConflictEntry> GetConflicts(string projectPath)
+    {
+        using var repo = new Repository(projectPath);
+        var result = new List<GitConflictEntry>();
+        foreach (var conflict in repo.Index.Conflicts)
+        {
+            var path = ConflictPath(conflict);
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                continue;
+            }
+
+            result.Add(new GitConflictEntry(
+                NormalizeRelativePath(path),
+                ReadBlobText(repo, conflict.Ancestor),
+                ReadBlobText(repo, conflict.Ours),
+                ReadBlobText(repo, conflict.Theirs)));
+        }
+
+        result.Sort(static (left, right) =>
+            StringComparer.OrdinalIgnoreCase.Compare(left.Path, right.Path));
+        return result;
+    }
+
+    /// <summary>用「我的」或「对方的」整份内容解决一个冲突，并把它移出冲突状态。</summary>
+    public void ResolveConflictWithSide(string projectPath, string relativePath, bool useOurs)
+    {
+        var path = NormalizeRelativePath(relativePath);
+        using var repo = new Repository(projectPath);
+        var conflict = repo.Index.Conflicts.FirstOrDefault(item =>
+            string.Equals(ConflictPath(item), path, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException("找不到这个冲突（可能已经解决了）。");
+
+        var entry = useOurs ? conflict.Ours : conflict.Theirs;
+        if (entry is null)
+        {
+            throw new InvalidOperationException("这一边没有内容（有人删除了文件），不能直接选。");
+        }
+
+        var blob = repo.Lookup<Blob>(entry.Id)
+            ?? throw new InvalidDataException("读不到冲突内容。");
+        var target = Path.Combine(
+            projectPath,
+            path.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        using (var stream = blob.GetContentStream())
+        using (var output = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            stream.CopyTo(output);
+        }
+
+        Commands.Stage(repo, new[] { path });
+        repo.Index.Write();
+    }
+
+    /// <summary>
+    /// 对 <c>story.document.json</c> 做三方语义合并；成功后写盘并移出冲突。
+    /// 有真冲突时**不写盘**，把冲突明细交给界面。
+    /// </summary>
+    public StoryMergeOutcome ResolveStoryDocumentConflict(
+        string projectPath,
+        GitConflictEntry conflict)
+    {
+        if (!conflict.IsStoryDocument)
+        {
+            return new StoryMergeOutcome(false, null, ["这个文件不是剧情 JSON。"], 0);
+        }
+
+        if (conflict.BaseText is null
+            || conflict.OursText is null
+            || conflict.TheirsText is null)
+        {
+            return new StoryMergeOutcome(
+                false,
+                null,
+                ["缺少三方内容（有人删了文件），不能自动合并。"],
+                0);
+        }
+
+        var outcome = StoryDocumentMerger.Merge(
+            conflict.BaseText,
+            conflict.OursText,
+            conflict.TheirsText);
+        if (!outcome.Success || outcome.MergedJson is null)
+        {
+            return outcome;
+        }
+
+        var target = Path.Combine(
+            projectPath,
+            conflict.Path.Replace('/', Path.DirectorySeparatorChar));
+        AtomicFileWriter.WriteAllText(target, outcome.MergedJson);
+        using var repo = new Repository(projectPath);
+        Commands.Stage(repo, new[] { conflict.Path });
+        repo.Index.Write();
+        return outcome;
+    }
+
+    private static string? ConflictPath(Conflict conflict)
+    {
+        return conflict.Ours?.Path ?? conflict.Theirs?.Path ?? conflict.Ancestor?.Path;
+    }
+
+    private static string? ReadBlobText(Repository repo, IndexEntry? entry)
+    {
+        if (entry is null)
+        {
+            return null;
+        }
+
+        var blob = repo.Lookup<Blob>(entry.Id);
+        if (blob is null)
+        {
+            return null;
+        }
+
+        using var stream = blob.GetContentStream();
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
     }
 
     /// <summary>工作区有未提交改动时不让拉，避免 checkout 冲突把文件弄乱。</summary>

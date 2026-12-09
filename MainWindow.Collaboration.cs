@@ -107,6 +107,7 @@ public sealed partial class MainWindow
         UpdatePullRequestStatus(project);
         UpdateIssueStatus(project);
         UpdateClaimsUi(project);
+        UpdateConflictsUi(project);
         SetCollaborationBusy(true);
         try
         {
@@ -1707,6 +1708,189 @@ public sealed partial class MainWindow
         }
     }
 
+    // ============================== P7：冲突 ==============================
+
+    private void UpdateConflictsUi(ProjectInfo project)
+    {
+        IReadOnlyList<GitConflictEntry> conflicts;
+        try
+        {
+            conflicts = GitService.GetConflicts(project.Path);
+        }
+        catch (Exception exception)
+        {
+            CollaborationConflictStatus.Text = "读取冲突失败：" + exception.Message;
+            return;
+        }
+
+        CollaborationConflictList.Children.Clear();
+        if (conflicts.Count == 0)
+        {
+            CollaborationConflictStatus.Text = "没有冲突。";
+            CollaborationConflictList.Children.Add(new TextBlock
+            {
+                Text = "当前没有未解决的冲突。",
+                Opacity = 0.65
+            });
+            return;
+        }
+
+        CollaborationConflictStatus.Text = $"有 {conflicts.Count} 个文件冲突，逐个选一边或语义合并。";
+        foreach (var conflict in conflicts)
+        {
+            CollaborationConflictList.Children.Add(BuildConflictRow(project, conflict));
+        }
+    }
+
+    private Grid BuildConflictRow(ProjectInfo project, GitConflictEntry conflict)
+    {
+        var row = new Grid { ColumnSpacing = 8, Padding = new Thickness(2, 2, 2, 2) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var path = new TextBlock
+        {
+            Text = conflict.Path,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        ToolTipService.SetToolTip(path, conflict.Path);
+
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        if (conflict.OursText is not null)
+        {
+            var ours = new Button
+            {
+                Content = "用我的",
+                MinWidth = 0,
+                Padding = new Thickness(8, 2, 8, 2)
+            };
+            ours.Click += async (_, _) => await ResolveConflictAsync(project, conflict, useOurs: true);
+            buttons.Children.Add(ours);
+        }
+
+        if (conflict.TheirsText is not null)
+        {
+            var theirs = new Button
+            {
+                Content = "用对方的",
+                MinWidth = 0,
+                Padding = new Thickness(8, 2, 8, 2)
+            };
+            theirs.Click += async (_, _) => await ResolveConflictAsync(project, conflict, useOurs: false);
+            buttons.Children.Add(theirs);
+        }
+
+        if (conflict.IsStoryDocument)
+        {
+            var merge = new Button
+            {
+                Content = "语义合并",
+                MinWidth = 0,
+                Padding = new Thickness(8, 2, 8, 2)
+            };
+            merge.Click += async (_, _) => await ResolveStoryConflictAsync(project, conflict);
+            buttons.Children.Add(merge);
+        }
+
+        row.Children.Add(path);
+        Grid.SetColumn(buttons, 1);
+        row.Children.Add(buttons);
+        return row;
+    }
+
+    private async Task ResolveConflictAsync(
+        ProjectInfo project,
+        GitConflictEntry conflict,
+        bool useOurs)
+    {
+        if (_collaborationBusy)
+        {
+            return;
+        }
+
+        SetCollaborationBusy(true);
+        try
+        {
+            await Task.Run(() => GitService.ResolveConflictWithSide(
+                project.Path,
+                conflict.Path,
+                useOurs));
+            AppendLog(LogKind.User, $"冲突已解决（{(useOurs ? "我的" : "对方的")}）：{conflict.Path}");
+            UpdateConflictsUi(project);
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, "解决冲突失败。", exception);
+            await ShowCollaborationMessageAsync("解决冲突失败", exception.Message);
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
+        }
+    }
+
+    private async Task ResolveStoryConflictAsync(ProjectInfo project, GitConflictEntry conflict)
+    {
+        if (_collaborationBusy)
+        {
+            return;
+        }
+
+        SetCollaborationBusy(true);
+        try
+        {
+            var outcome = await Task.Run(() => GitService.ResolveStoryDocumentConflict(
+                project.Path,
+                conflict));
+            if (outcome.Success)
+            {
+                AppendLog(LogKind.User, $"语义合并完成：{conflict.Path}");
+                UpdateConflictsUi(project);
+                await ShowCollaborationMessageAsync(
+                    "语义合并完成",
+                    $"已自动合并 {outcome.AppliedChanges} 处对方改动，没有真冲突。\n"
+                        + "记得再提交一次完成合并。");
+                return;
+            }
+
+            var message = outcome.Conflicts.Count == 0
+                ? string.Join(Environment.NewLine, outcome.Conflicts)
+                : string.Join(
+                    Environment.NewLine,
+                    outcome.Conflicts.Take(20))
+                    + (outcome.Conflicts.Count > 20
+                        ? $"{Environment.NewLine}…还有 {outcome.Conflicts.Count - 20} 处"
+                        : string.Empty);
+            await ShowCollaborationMessageAsync(
+                "合并不了，需要人选",
+                "这些地方两边改的是同一格，自动合并会丢改动：\n\n" + message);
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, "语义合并失败。", exception);
+            await ShowCollaborationMessageAsync("语义合并失败", exception.Message);
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
+        }
+    }
+
+    private void CollaborationRefreshConflictButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentProject is { } project)
+        {
+            UpdateConflictsUi(project);
+        }
+    }
+
     private async void CollaborationScanManifestButton_Click(object sender, RoutedEventArgs e)
     {
         if (_collaborationBusy || _currentProject is not { } project)
@@ -1902,6 +2086,7 @@ public sealed partial class MainWindow
         CollaborationRefreshClaimButton.IsEnabled = !busy;
         CollaborationClaimButton.IsEnabled = !busy;
         CollaborationReleaseClaimButton.IsEnabled = !busy;
+        CollaborationRefreshConflictButton.IsEnabled = !busy;
     }
 
     private async Task ShowCollaborationMessageAsync(string title, string message)
