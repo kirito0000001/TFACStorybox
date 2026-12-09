@@ -129,6 +129,17 @@ internal sealed class AppSettings
     /// 重启后直接回到那个分区，而不是永远回到项目概览。认不出来就回项目概览。
     /// </summary>
     public string? LastModuleKey { get; set; }
+
+    /// <summary>
+    /// git 提交身份的名字（协作功能，2026-12-09）。
+    ///
+    /// 【为什么放应用设置】它是「这台机器上默认用谁的身份提交」，
+    /// 换项目不用重填；仓库自己的 .git/config 优先，这里只是兜底。
+    /// </summary>
+    public string? GitUserName { get; set; }
+
+    /// <summary>git 提交身份的邮箱，和 <see cref="GitUserName"/> 一起用。</summary>
+    public string? GitUserEmail { get; set; }
 }
 
 internal sealed class ProjectMeta

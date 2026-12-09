@@ -1,0 +1,14 @@
+<Project>
+  <!--
+    协作功能（2026-12-09）的 git 内核：LibGit2Sharp 0.32.0（net8.0，原生库随包）。
+
+    【为什么写在这里而不是 GalExcleTools.csproj】
+    csproj 当前有用户自己的未提交改动，直接往里加 PackageReference，
+    提交时会把他的改动一起带进去。Directory.Build.props 是 MSBuild 的官方入口，
+    NuGet 还原同样认这里的 PackageReference；等用户的 csproj 改动落地后，
+    可以再把这一项搬回 csproj。
+  -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'GalExcleTools'">
+    <PackageReference Include="LibGit2Sharp" Version="0.32.0" />
+  </ItemGroup>
+</Project>

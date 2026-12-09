@@ -397,8 +397,11 @@
                 <!--
                     「协作」整页（用户 2026-12-09：「给左分区新建一个 git 区」）。
                     页面骨架在 XAML 里（主题画笔必须走 ThemeResource，代码里取会拿错主题），
-                    状态值由 MainWindow.Collaboration.cs 填。
+                    状态与列表由 MainWindow.Collaboration.cs 填。
                     可见性同样归 PageShell 那份清单管。
+
+                    P0（2026-12-09）：本地仓库初始化、变更、提交、历史、单文件还原。
+                    远端推送 / 素材包 / PR / Issue 按设计后续接入，这里不放假按钮。
                 -->
                 <Grid
                     x:Name="CollaborationPage"
@@ -440,44 +443,128 @@
                                     ToolTipService.ToolTip="重新读取本机仓库状态" />
                             </Grid>
 
-                            <InfoBar
-                                Title="协作分区的第一步"
-                                Message="这一版只读本机仓库状态，不写任何文件；初始化、提交、推送与合并请求按设计分阶段接入（Docs/2026-12-09-多人协作与版本管理-设计.md）。"
-                                Severity="Informational"
-                                IsClosable="False"
-                                IsOpen="True" />
+                            <TextBlock
+                                Style="{StaticResource SubtleTextStyle}"
+                                Text="本地仓库已接入：初始化、变更、提交、历史、单文件还原。远端推送与素材包在后续阶段接入。" />
 
+                            <!-- 提交身份：初始化和提交都要用，所以放在仓库面板外面 -->
                             <Border Style="{StaticResource PanelBorderStyle}" Padding="16">
                                 <StackPanel Spacing="10">
-                                    <TextBlock Text="本机仓库" Style="{StaticResource SectionTitleStyle}" />
-                                    <StackPanel x:Name="CollaborationStatusRows" Spacing="6" />
+                                    <TextBlock Text="提交身份" Style="{StaticResource SectionTitleStyle}" />
+                                    <Grid ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox
+                                            x:Name="CollaborationNameBox"
+                                            Header="名字"
+                                            PlaceholderText="例如：主策" />
+                                        <TextBox
+                                            x:Name="CollaborationEmailBox"
+                                            Grid.Column="1"
+                                            Header="邮箱"
+                                            PlaceholderText="name@example.com" />
+                                        <Button
+                                            Grid.Column="2"
+                                            VerticalAlignment="Bottom"
+                                            Content="保存身份"
+                                            Click="CollaborationSaveIdentityButton_Click" />
+                                    </Grid>
                                     <TextBlock
-                                        x:Name="CollaborationEmptyHint"
-                                        Visibility="Collapsed"
-                                        Style="{StaticResource SubtleTextStyle}" />
+                                        Style="{StaticResource SubtleTextStyle}"
+                                        Text="只写进本机设置和当前仓库的 .git/config，不会上传。" />
                                 </StackPanel>
                             </Border>
 
-                            <Border Style="{StaticResource PanelBorderStyle}" Padding="16">
-                                <StackPanel Spacing="8">
-                                    <TextBlock Text="接下来会做什么" Style="{StaticResource SectionTitleStyle}" />
+                            <!-- 还没有仓库 -->
+                            <Border
+                                x:Name="CollaborationUninitializedPanel"
+                                Visibility="Collapsed"
+                                Style="{StaticResource PanelBorderStyle}"
+                                Padding="16">
+                                <StackPanel Spacing="10">
+                                    <TextBlock Text="这个项目还没有版本库" Style="{StaticResource SectionTitleStyle}" />
                                     <TextBlock
                                         Style="{StaticResource SubtleTextStyle}"
-                                        Text="P0 本地仓库：初始化（生成忽略规则）、提交、历史与单文件还原。" />
-                                    <TextBlock
-                                        Style="{StaticResource SubtleTextStyle}"
-                                        Text="P1 远端：关联/克隆、更新（拉取）、推送、凭据与进度。" />
-                                    <TextBlock
-                                        Style="{StaticResource SubtleTextStyle}"
-                                        Text="P2 合并请求：列表、创建、审阅 diff、通过并合并。" />
-                                    <TextBlock
-                                        Style="{StaticResource SubtleTextStyle}"
-                                        Text="P3 冲突：剧情 JSON 按行合并，二进制素材保留两份让你选。" />
-                                    <TextBlock
-                                        Style="{StaticResource SubtleTextStyle}"
-                                        Text="P4 大文件：素材按类别同步、LFS、源文件默认不进仓库。" />
+                                        Text="初始化会新建 .git、.gitignore、.gitattributes，把剧情和配置纳入版本管理；素材、语音、CSV 不进仓库，不会改动现有文件。" />
+                                    <Button
+                                        x:Name="CollaborationInitializeButton"
+                                        Content="初始化协作仓库"
+                                        Click="CollaborationInitializeButton_Click" />
                                 </StackPanel>
                             </Border>
+
+                            <!-- 已经有仓库 -->
+                            <StackPanel
+                                x:Name="CollaborationRepositoryPanel"
+                                Spacing="14"
+                                Visibility="Collapsed">
+                                <!-- 状态 -->
+                                <Border Style="{StaticResource PanelBorderStyle}" Padding="16">
+                                    <StackPanel Spacing="10">
+                                        <Grid ColumnSpacing="10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="本机仓库" Style="{StaticResource SectionTitleStyle}" />
+                                            <TextBlock
+                                                x:Name="CollaborationBusyText"
+                                                Grid.Column="1"
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource SubtleTextStyle}" />
+                                        </Grid>
+                                        <StackPanel x:Name="CollaborationStatusRows" Spacing="6" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 变更 -->
+                                <Border Style="{StaticResource PanelBorderStyle}" Padding="16">
+                                    <StackPanel Spacing="10">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="变更" Style="{StaticResource SectionTitleStyle}" VerticalAlignment="Center" />
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                                <Button Content="刷新" Click="CollaborationRefreshButton_Click" />
+                                                <Button Content="全选" Click="CollaborationSelectAllButton_Click" />
+                                                <Button Content="清空" Click="CollaborationClearSelectionButton_Click" />
+                                            </StackPanel>
+                                        </Grid>
+                                        <TextBlock x:Name="CollaborationChangesSummary" Style="{StaticResource SubtleTextStyle}" />
+                                        <StackPanel x:Name="CollaborationChangesPanel" Spacing="2" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 提交 -->
+                                <Border Style="{StaticResource PanelBorderStyle}" Padding="16">
+                                    <StackPanel Spacing="10">
+                                        <TextBlock Text="提交" Style="{StaticResource SectionTitleStyle}" />
+                                        <TextBox
+                                            x:Name="CollaborationCommitMessageBox"
+                                            AcceptsReturn="True"
+                                            TextWrapping="Wrap"
+                                            MinHeight="72"
+                                            PlaceholderText="提交说明（留空会按改动自动生成）" />
+                                        <Button
+                                            x:Name="CollaborationCommitButton"
+                                            Content="提交选中"
+                                            Click="CollaborationCommitButton_Click" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 历史 -->
+                                <Border Style="{StaticResource PanelBorderStyle}" Padding="16">
+                                    <StackPanel Spacing="8">
+                                        <TextBlock Text="历史" Style="{StaticResource SectionTitleStyle}" />
+                                        <StackPanel x:Name="CollaborationHistoryPanel" Spacing="4" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>

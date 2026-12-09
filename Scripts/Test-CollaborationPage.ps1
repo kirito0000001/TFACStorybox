@@ -4,11 +4,12 @@ $ErrorActionPreference = 'Stop'
 #
 # 只做静态断言，不构建：
 #   · 模块清单 / 左栏 XAML / 门禁登记 / 导航分支 / 整页清单 五处必须对齐；
-#   · 协作页只读本机仓库状态 —— 探测代码里不许出现任何写盘 API；
-#   · 设计文档必须在仓库里，页面上的指路不能指到空气。
+#   · P0 的本地仓库能力（初始化、状态、提交、还原）必须在服务里落地；
+#   · ignore 规则必须把素材 / 语音 / CSV / 本机状态挡在仓库外；
+#   · LibGit2Sharp 的引用和提交身份设置必须存在。
 #
 # 起因：用户要求「支持项目的推送、合作制作流程、PR、更新」，
-# 第一步先把左栏的位置和状态口径定下来，别一上来就接一堆 git 逻辑。
+# 第一步先把左栏的位置定下来，P0 再把本地仓库跑通。
 
 $root = Split-Path -Parent $PSScriptRoot
 $issues = [System.Collections.Generic.List[string]]::new()
@@ -33,8 +34,10 @@ $gate = Read-Source 'MainWindow.NavigationGate.cs'
 $shell = Read-Source 'MainWindow.Settings.cs'
 $pageShell = Read-Source 'MainWindow.PageShell.cs'
 $page = Read-Source 'MainWindow.Collaboration.cs'
-$probe = Read-Source 'Services/GitRepositoryProbe.cs'
+$service = Read-Source 'Services/GitRepositoryService.cs'
 $model = Read-Source 'Models/GitCollaborationModels.cs'
+$settingsModel = Read-Source 'Models/AppSettingsModels.cs'
+$props = Read-Source 'Directory.Build.props'
 $xaml = Read-Source 'MainWindow.xaml'
 
 # 1) 模块键与分组都要有 Collaboration，否则导航分支没有可比的枚举值。
@@ -107,15 +110,17 @@ if (-not $xaml.Contains('x:Name="CollaborationPage"')) {
     Add-Issue 'MainWindow.xaml must declare the CollaborationPage host.'
 }
 
-# 7) 页面实现：切页、拨左栏、探测。
+# 7) 页面实现：切页、拨左栏、走服务。
 if (-not $page.Contains('ShowShellPage(CollaborationPage)')) {
     Add-Issue 'ShowCollaborationPage must switch through ShowShellPage.'
 }
 if (-not $page.Contains('SelectShellNavigationItem(CollaborationNavItem)')) {
     Add-Issue 'ShowCollaborationPage must move the left rail selection to the collaboration item.'
 }
-if (-not $page.Contains('GitRepositoryProbe.Inspect(')) {
-    Add-Issue 'The collaboration page must read the repository through GitRepositoryProbe.'
+foreach ($call in @('GitService.Initialize(', 'GitService.GetStatus(', 'GitService.GetHistory(', 'GitService.Commit(', 'GitService.RestoreFile(')) {
+    if (-not $page.Contains($call)) {
+        Add-Issue "The collaboration page must go through $call."
+    }
 }
 
 # 启动恢复：上次停在协作页，重启后要能自己回来。
@@ -126,30 +131,68 @@ if (-not $memory.Contains('case ToolboxModuleKey.Collaboration:')) {
 if (-not $memory.Contains('ShowCollaborationPage()')) {
     Add-Issue 'TryShowModule must open the collaboration page for ToolboxModuleKey.Collaboration.'
 }
-foreach ($name in @('CollaborationStatusRows', 'CollaborationEmptyHint', 'CollaborationSubtitleText')) {
+
+# 页面控件：XAML 里声明、代码里填。
+foreach ($name in @(
+    'CollaborationSubtitleText',
+    'CollaborationStatusRows',
+    'CollaborationUninitializedPanel',
+    'CollaborationRepositoryPanel',
+    'CollaborationChangesPanel',
+    'CollaborationChangesSummary',
+    'CollaborationCommitMessageBox',
+    'CollaborationCommitButton',
+    'CollaborationHistoryPanel',
+    'CollaborationNameBox',
+    'CollaborationEmailBox'
+)) {
     if (-not $xaml.Contains("x:Name=`"$name`"")) {
         Add-Issue "MainWindow.xaml must declare $name (the page fills it from code)."
     }
 }
 
-# 8) 探测必须是只读的：出现任何写盘 API 都算破坏「先只读」这条边界。
-$writeApis = @(
-    'File.WriteAllText', 'File.WriteAllBytes', 'File.AppendAllText', 'File.Create',
-    'File.Delete', 'File.Move', 'File.Copy', 'Directory.CreateDirectory',
-    'Directory.Delete', 'Directory.Move', 'StreamWriter', 'FileStream'
-)
-foreach ($api in $writeApis) {
-    if ($probe.Contains($api)) {
-        Add-Issue "GitRepositoryProbe must stay read-only, but it uses $api."
+# 8) P0 服务：初始化 / 状态 / 提交 / 还原 必须真的调用 libgit2。
+foreach ($token in @(
+    'Repository.Init(',
+    'RetrieveStatus(',
+    'Commands.Stage(',
+    'repo.Commit(',
+    'CheckoutPaths(',
+    'DefaultBranchName = "main"'
+)) {
+    if (-not $service.Contains($token)) {
+        Add-Issue "GitRepositoryService must implement P0 through $token."
     }
 }
 
-# 9) 快照模型与「未初始化」口径。
-if (-not $model.Contains('record GitRepositorySnapshot')) {
-    Add-Issue 'GitRepositorySnapshot must exist (models/GitCollaborationModels.cs).'
+# 9) ignore 规则：素材 / 语音 / CSV / 本机状态不进仓库。
+foreach ($pattern in @('Assets/', 'Voice/', 'Chapters/**/*.csv', 'Derived/', 'Tools/last-view.json', 'Tools/package-selection.json')) {
+    if (-not $service.Contains($pattern)) {
+        Add-Issue "GitRepositoryService.GitIgnoreContent must exclude $pattern."
+    }
 }
-if (-not $model.Contains('NotInitialized')) {
-    Add-Issue 'GitRepositorySnapshot must expose a NotInitialized value.'
+if (-not $service.Contains('text=auto eol=lf')) {
+    Add-Issue 'GitRepositoryService.GitAttributesContent must normalize text to LF.'
+}
+
+# 10) 依赖与设置：提交身份、LibGit2Sharp 引用。
+foreach ($token in @('GitUserName', 'GitUserEmail')) {
+    if (-not $settingsModel.Contains($token)) {
+        Add-Issue "AppSettings must carry $token."
+    }
+}
+if (-not $props.Contains('LibGit2Sharp')) {
+    Add-Issue 'Directory.Build.props must reference LibGit2Sharp (csproj is user-owned right now).'
+}
+if (-not $props.Contains('0.32.0')) {
+    Add-Issue 'Directory.Build.props must pin LibGit2Sharp 0.32.0 (first version with net8.0 target).'
+}
+
+# 11) 模型：变更 / 状态 / 提交 / 身份。
+foreach ($record in @('GitChangeEntry', 'GitRepositoryStatus', 'GitCommitInfo', 'GitIdentity', 'GitCommitResult')) {
+    if (-not $model.Contains("record $record")) {
+        Add-Issue "GitCollaborationModels must declare $record."
+    }
 }
 
 # 10) 页面上的指路文档要真的在。
