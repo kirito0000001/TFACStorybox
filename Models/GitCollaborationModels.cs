@@ -95,3 +95,9 @@ internal sealed record GitCommitResult(string Sha, string Message)
 {
     public string ShortSha => Sha[..Math.Min(7, Sha.Length)];
 }
+
+/// <summary>拉取结果（一句话给界面显示）。</summary>
+internal sealed record GitPullResult(string Summary);
+
+/// <summary>推送结果（一句话给界面显示）。</summary>
+internal sealed record GitPushResult(string Summary);

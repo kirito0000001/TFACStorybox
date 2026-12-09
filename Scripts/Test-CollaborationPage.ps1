@@ -189,10 +189,47 @@ if (-not $props.Contains('0.32.0')) {
 }
 
 # 11) 模型：变更 / 状态 / 提交 / 身份。
-foreach ($record in @('GitChangeEntry', 'GitRepositoryStatus', 'GitCommitInfo', 'GitIdentity', 'GitCommitResult')) {
+foreach ($record in @('GitChangeEntry', 'GitRepositoryStatus', 'GitCommitInfo', 'GitIdentity', 'GitCommitResult', 'GitPullResult', 'GitPushResult')) {
     if (-not $model.Contains("record $record")) {
         Add-Issue "GitCollaborationModels must declare $record."
     }
+}
+
+# 12) P2 远端：地址 / 连接测试 / 拉取 / 推送 / 凭据。
+foreach ($token in @(
+    'GetRemoteUrl(',
+    'SetRemoteUrl(',
+    'TestRemote(',
+    'Commands.Fetch(',
+    'Commands.Pull(',
+    'repo.Network.Push(',
+    'UsernamePasswordCredentials'
+)) {
+    if (-not $service.Contains($token)) {
+        Add-Issue "GitRepositoryService must implement P2 through $token."
+    }
+}
+foreach ($field in @('CollaborationRemoteUrlBox', 'CollaborationAccountBox', 'CollaborationTokenBox', 'CollaborationConnectButton', 'CollaborationTestButton', 'CollaborationPullButton', 'CollaborationPushButton')) {
+    if (-not $xaml.Contains("x:Name=`"$field`"")) {
+        Add-Issue "MainWindow.xaml must declare $field for the remote card."
+    }
+}
+foreach ($handler in @('CollaborationConnectRemoteButton_Click', 'CollaborationTestRemoteButton_Click', 'CollaborationPullButton_Click', 'CollaborationPushButton_Click')) {
+    if (-not $page.Contains($handler)) {
+        Add-Issue "The collaboration page must implement $handler."
+    }
+}
+
+# 13) 令牌只能进 Windows 凭据管理器，不许写进仓库配置或明文文件。
+$credentials = Read-Source 'Services/GitCredentialStore.cs'
+if (-not $credentials.Contains('PasswordVault')) {
+    Add-Issue 'GitCredentialStore must use PasswordVault (no plaintext token files).'
+}
+if (-not $credentials.Contains('DetectPlatform')) {
+    Add-Issue 'GitCredentialStore must derive the vault key from gitee/github.'
+}
+if ($service -match 'Password\s*=\s*"') {
+    Add-Issue 'GitRepositoryService must not hardcode a token/password.'
 }
 
 # 10) 页面上的指路文档要真的在。

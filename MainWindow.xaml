@@ -520,6 +520,54 @@
                                     </StackPanel>
                                 </Border>
 
+                                <!-- 远端 -->
+                                <Border Style="{StaticResource PanelBorderStyle}" Padding="16">
+                                    <StackPanel Spacing="10">
+                                        <TextBlock Text="远端（Gitee / GitHub）" Style="{StaticResource SectionTitleStyle}" />
+                                        <TextBox
+                                            x:Name="CollaborationRemoteUrlBox"
+                                            Header="仓库地址"
+                                            PlaceholderText="https://gitee.com/账号/仓库.git" />
+                                        <Grid ColumnSpacing="10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox
+                                                x:Name="CollaborationAccountBox"
+                                                Header="账号"
+                                                PlaceholderText="Gitee / GitHub 登录名" />
+                                            <PasswordBox
+                                                x:Name="CollaborationTokenBox"
+                                                Grid.Column="1"
+                                                Header="私人令牌"
+                                                PlaceholderText="留空表示沿用已保存的令牌" />
+                                        </Grid>
+                                        <TextBlock
+                                            x:Name="CollaborationCredentialHint"
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            Text="Gitee：设置 → 私人令牌；GitHub：Settings → Developer settings → Tokens。" />
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Button
+                                                x:Name="CollaborationConnectButton"
+                                                Content="保存并连接"
+                                                Click="CollaborationConnectRemoteButton_Click" />
+                                            <Button
+                                                x:Name="CollaborationTestButton"
+                                                Content="测试连接"
+                                                Click="CollaborationTestRemoteButton_Click" />
+                                            <Button
+                                                x:Name="CollaborationPullButton"
+                                                Content="更新（拉取）"
+                                                Click="CollaborationPullButton_Click" />
+                                            <Button
+                                                x:Name="CollaborationPushButton"
+                                                Content="推送"
+                                                Click="CollaborationPushButton_Click" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
                                 <!-- 变更 -->
                                 <Border Style="{StaticResource PanelBorderStyle}" Padding="16">
                                     <StackPanel Spacing="10">

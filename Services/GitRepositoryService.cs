@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using LibGit2Sharp;
+using LibGit2Sharp.Handlers;
 
 namespace GalExcleTools.Services;
 
@@ -344,6 +345,232 @@ internal sealed class GitRepositoryService
         return (path ?? string.Empty)
             .Replace('\\', '/')
             .TrimStart('/');
+    }
+
+    // ============================== P1/P2：远端 ==============================
+
+    /// <summary>读远端地址（默认 origin）。没配过返回 null。</summary>
+    public string? GetRemoteUrl(string projectPath, string remoteName = "origin")
+    {
+        if (!IsRepository(projectPath))
+        {
+            return null;
+        }
+
+        using var repo = new Repository(projectPath);
+        return repo.Network.Remotes[remoteName]?.Url;
+    }
+
+    /// <summary>
+    /// 保存远端地址（没有就新建 origin，有就改 URL）。
+    ///
+    /// 【为什么顺带把上游指好】没配上游时 Pull 会直接报「没有跟踪分支」，
+    /// 而用户眼里只是「我连了仓库」；这里按同名分支把 upstream 指过去，
+    /// 推第一次之后就能正常拉。
+    /// </summary>
+    public void SetRemoteUrl(string projectPath, string url, string remoteName = "origin")
+    {
+        using var repo = new Repository(projectPath);
+        var existing = repo.Network.Remotes[remoteName];
+        if (existing is null)
+        {
+            repo.Network.Remotes.Add(remoteName, url);
+        }
+        else if (!string.Equals(existing.Url, url, StringComparison.Ordinal))
+        {
+            repo.Network.Remotes.Update(remoteName, updater => updater.Url = url);
+        }
+
+        if (!repo.Info.IsHeadUnborn)
+        {
+            var branch = repo.Branches[repo.Head.FriendlyName];
+            if (branch is not null)
+            {
+                repo.Branches.Update(
+                    branch,
+                    updater => updater.Remote = remoteName,
+                    updater => updater.UpstreamBranch = $"refs/heads/{branch.FriendlyName}");
+            }
+        }
+    }
+
+    /// <summary>记住上次用的账号（只存登录名，token 不落仓库）。</summary>
+    public string? GetAccount(string projectPath)
+    {
+        if (!IsRepository(projectPath))
+        {
+            return null;
+        }
+
+        using var repo = new Repository(projectPath);
+        return repo.Config.Get<string>("galtools.account")?.Value;
+    }
+
+    /// <summary>把账号写进仓库本地配置，换机器不会带出去。</summary>
+    public void SetAccount(string projectPath, string account)
+    {
+        using var repo = new Repository(projectPath);
+        repo.Config.Set("galtools.account", account, ConfigurationLevel.Local);
+    }
+
+    /// <summary>
+    /// 测试远端：只列引用，不 clone、不写盘。返回引用数量。
+    /// 失败会抛 LibGit2SharpException（认证失败 / 地址不对 / 网络不通）。
+    /// </summary>
+    public int TestRemote(string url, string login, string token)
+    {
+        return Repository
+            .ListRemoteReferences(url, BuildCredentials(login, token))
+            .Count();
+    }
+
+    /// <summary>fetch 一次：只更新远端跟踪分支，不动工作区。</summary>
+    public void Fetch(string projectPath, string login, string token, string remoteName = "origin")
+    {
+        using var repo = new Repository(projectPath);
+        var remote = repo.Network.Remotes[remoteName]
+            ?? throw new InvalidOperationException("还没有配置远端地址。");
+        var refSpecs = remote.FetchRefSpecs
+            .Select(spec => spec.Specification)
+            .ToArray();
+
+        Commands.Fetch(
+            repo,
+            remote.Name,
+            refSpecs,
+            new FetchOptions { CredentialsProvider = BuildCredentials(login, token) },
+            logMessage: null);
+    }
+
+    /// <summary>
+    /// 拉取（fetch + 快进）。
+    ///
+    /// 【为什么只做快进】本地和远端分叉要合并，而合并冲突的界面在 P7 才接。
+    /// 这时候强行 merge 会把仓库留在冲突状态，用户反而没法继续写；
+    /// 所以分叉时明确报「先在网页/命令行合并」，不假装成功。
+    /// </summary>
+    public GitPullResult Pull(string projectPath, GitIdentity identity, string login, string token)
+    {
+        using var repo = new Repository(projectPath);
+        if (repo.Info.IsHeadUnborn || repo.Head.Tip is null)
+        {
+            throw new InvalidOperationException("还没有提交，先提交一次再拉取。");
+        }
+
+        EnsureCleanWorktree(repo);
+
+        var signature = new Signature(identity.Name, identity.Email, DateTimeOffset.Now);
+        var options = new PullOptions
+        {
+            FetchOptions = new FetchOptions { CredentialsProvider = BuildCredentials(login, token) },
+            MergeOptions = new MergeOptions { FastForwardStrategy = FastForwardStrategy.FastForwardOnly }
+        };
+
+        PullResult result;
+        try
+        {
+            result = Commands.Pull(repo, signature, options);
+        }
+        catch (NonFastForwardException)
+        {
+            throw new InvalidOperationException(
+                "本地和远端分叉了。快进合并做不了，先在 Gitee 网页或 git 命令行合并，再回来拉。");
+        }
+        catch (CheckoutConflictException)
+        {
+            throw new InvalidOperationException("本地有文件挡住了更新，先提交或还原那几个文件。");
+        }
+
+        return result.Status switch
+        {
+            MergeStatus.UpToDate => new GitPullResult("已经是最新。"),
+            MergeStatus.FastForward => new GitPullResult("已快进到远端最新。"),
+            MergeStatus.NonFastForward => new GitPullResult("已合并（产生了一次合并提交）。"),
+            MergeStatus.Conflicts => new GitPullResult("拉下来了，但有冲突：冲突页在 P7 接入。"),
+            _ => new GitPullResult("拉取完成。")
+        };
+    }
+
+    /// <summary>
+    /// 推送当前分支。
+    ///
+    /// 【没跟踪分支时怎么办】第一次推送用显式 refspec，成功后把上游指好；
+    /// 之后再推就走 <c>Network.Push(branch)</c>，和命令行行为一致。
+    /// </summary>
+    public GitPushResult Push(string projectPath, string login, string token, string remoteName = "origin")
+    {
+        using var repo = new Repository(projectPath);
+        if (repo.Info.IsHeadUnborn || repo.Head.Tip is null)
+        {
+            throw new InvalidOperationException("还没有提交，先提交一次再推送。");
+        }
+
+        var branch = repo.Branches[repo.Head.FriendlyName]
+            ?? throw new InvalidOperationException("当前不在任何分支上，先切回分支。");
+        var remote = repo.Network.Remotes[remoteName]
+            ?? throw new InvalidOperationException("还没有配置远端地址。");
+        var options = new PushOptions { CredentialsProvider = BuildCredentials(login, token) };
+
+        try
+        {
+            if (branch.IsTracking)
+            {
+                repo.Network.Push(branch, options);
+            }
+            else
+            {
+                repo.Network.Push(
+                    remote,
+                    $"refs/heads/{branch.FriendlyName}:refs/heads/{branch.FriendlyName}",
+                    options);
+            }
+        }
+        catch (LibGit2SharpException error)
+        {
+            throw new InvalidOperationException("推送失败：" + error.Message, error);
+        }
+
+        var refreshed = repo.Branches[branch.FriendlyName];
+        if (refreshed is not null)
+        {
+            repo.Branches.Update(
+                refreshed,
+                updater => updater.Remote = remoteName,
+                updater => updater.UpstreamBranch = $"refs/heads/{branch.FriendlyName}");
+        }
+
+        return new GitPushResult($"已推送 {branch.FriendlyName}。");
+    }
+
+    /// <summary>工作区有未提交改动时不让拉，避免 checkout 冲突把文件弄乱。</summary>
+    private static void EnsureCleanWorktree(Repository repo)
+    {
+        var status = repo.RetrieveStatus(new StatusOptions
+        {
+            IncludeUntracked = true,
+            RecurseUntrackedDirs = true,
+            IncludeIgnored = false
+        });
+
+        if (status.Any())
+        {
+            throw new InvalidOperationException("本地还有未提交的改动，先提交或还原再更新。");
+        }
+    }
+
+    /// <summary>
+    /// 账号 + 令牌 → libgit2 的凭据回调。
+    ///
+    /// Gitee / GitHub 的 HTTPS 都接受「登录名 + 私人令牌当密码」；
+    /// 登录名留空时用 git（GitHub 对 token 不校验用户名）。
+    /// </summary>
+    private static CredentialsHandler BuildCredentials(string login, string token)
+    {
+        return (url, usernameFromUrl, types) => new UsernamePasswordCredentials
+        {
+            Username = string.IsNullOrWhiteSpace(login) ? "git" : login,
+            Password = token
+        };
     }
 
     private static void WriteHeadToDefaultBranch(string projectPath)

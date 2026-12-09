@@ -27,12 +27,14 @@ namespace GalExcleTools;
 public sealed partial class MainWindow
 {
     private GitRepositoryService? _gitRepositoryService;
+    private readonly GitCredentialStore _gitCredentialStore = new();
     private GitRepositoryStatus? _collaborationStatus;
     private readonly HashSet<string> _collaborationSelectedPaths =
         new(StringComparer.OrdinalIgnoreCase);
     private bool _collaborationBusy;
     private ProjectInfo? _collaborationProject;
     private string? _collaborationIdentityLoadedForPath;
+    private string? _collaborationRemoteLoadedForPath;
 
     private GitRepositoryService GitService => _gitRepositoryService ??= new GitRepositoryService();
 
@@ -91,11 +93,13 @@ public sealed partial class MainWindow
             return;
         }
 
+        LoadCollaborationRemote(project);
         SetCollaborationBusy(true);
         try
         {
             var status = await Task.Run(() => GitService.GetStatus(project.Path));
             var history = await Task.Run(() => GitService.GetHistory(project.Path, 20));
+            var remoteUrl = GitService.GetRemoteUrl(project.Path);
             if (_currentProject?.Path != project.Path)
             {
                 return;
@@ -108,7 +112,7 @@ public sealed partial class MainWindow
                 _collaborationSelectedPaths.Add(change.Path);
             }
 
-            ApplyCollaborationStatus(status);
+            ApplyCollaborationStatus(status, remoteUrl);
             BuildCollaborationChangeRows(status);
             BuildCollaborationHistoryRows(history);
         }
@@ -152,7 +156,91 @@ public sealed partial class MainWindow
         _collaborationIdentityLoadedForPath = project.Path;
     }
 
-    private void ApplyCollaborationStatus(GitRepositoryStatus status)
+    /// <summary>把仓库里记的远端地址和账号灌进输入框（同一项目只灌一次）。</summary>
+    private void LoadCollaborationRemote(ProjectInfo project)
+    {
+        if (string.Equals(
+                _collaborationRemoteLoadedForPath,
+                project.Path,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        CollaborationRemoteUrlBox.Text = GitService.GetRemoteUrl(project.Path) ?? string.Empty;
+        CollaborationAccountBox.Text = GitService.GetAccount(project.Path) ?? string.Empty;
+        CollaborationTokenBox.Password = string.Empty;
+        UpdateCollaborationCredentialHint();
+        _collaborationRemoteLoadedForPath = project.Path;
+    }
+
+    private void UpdateCollaborationCredentialHint()
+    {
+        var platform = GitCredentialStore.DetectPlatform(CollaborationRemoteUrlBox.Text);
+        var login = CollaborationAccountBox.Text.Trim();
+        var stored = login.Length > 0 && _gitCredentialStore.TryRead(platform, login) is not null;
+        CollaborationCredentialHint.Text = stored
+            ? "这个账号的令牌已保存在 Windows 凭据管理器；留空表示沿用。"
+            : "第一次连接要填私人令牌：Gitee 在「设置 → 私人令牌」，GitHub 在「Settings → Developer settings → Tokens」。";
+    }
+
+    /// <summary>读三个输入框并做基本校验（https + 账号）。</summary>
+    private bool TryReadRemoteSettings(out string url, out string account, out string? error)
+    {
+        url = CollaborationRemoteUrlBox.Text.Trim();
+        account = CollaborationAccountBox.Text.Trim();
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps)
+        {
+            error = "仓库地址要是 https 开头，例如 https://gitee.com/账号/仓库.git。";
+            return false;
+        }
+
+        if (account.Length == 0)
+        {
+            error = "填一下 Gitee / GitHub 的登录名。";
+            return false;
+        }
+
+        error = null;
+        return true;
+    }
+
+    /// <summary>输入框里有就用输入的，没有就取凭据库里存的。</summary>
+    private string? ResolveCollaborationToken(string url, string account)
+    {
+        var typed = CollaborationTokenBox.Password;
+        if (!string.IsNullOrWhiteSpace(typed))
+        {
+            return typed;
+        }
+
+        return _gitCredentialStore.TryRead(GitCredentialStore.DetectPlatform(url), account);
+    }
+
+    private void PersistTypedToken(string url, string account)
+    {
+        var typed = CollaborationTokenBox.Password;
+        if (string.IsNullOrWhiteSpace(typed))
+        {
+            return;
+        }
+
+        _gitCredentialStore.Save(GitCredentialStore.DetectPlatform(url), account, typed);
+        CollaborationTokenBox.Password = string.Empty;
+        UpdateCollaborationCredentialHint();
+    }
+
+    /// <summary>拉取/推送前确认：输入框里的地址确实已经保存进仓库。</summary>
+    private bool EnsureRemoteSaved(ProjectInfo project, string url)
+    {
+        return string.Equals(
+            GitService.GetRemoteUrl(project.Path),
+            url,
+            StringComparison.Ordinal);
+    }
+
+    private void ApplyCollaborationStatus(GitRepositoryStatus status, string? remoteUrl)
     {
         CollaborationStatusRows.Children.Clear();
         CollaborationStatusRows.Children.Add(CreateCollaborationKeyValueRow(
@@ -171,7 +259,15 @@ public sealed partial class MainWindow
                 : $"{status.HeadAuthor} · {status.HeadWhen.Value.ToLocalTime():yyyy-MM-dd HH:mm}"));
         CollaborationStatusRows.Children.Add(CreateCollaborationKeyValueRow(
             "远端",
-            status.UpstreamBranch ?? "（未配置，P2 接入）"));
+            remoteUrl ?? "（未配置）",
+            remoteUrl));
+        if (!status.IsUnborn && status.UpstreamBranch is not null)
+        {
+            CollaborationStatusRows.Children.Add(CreateCollaborationKeyValueRow(
+                "领先/落后",
+                $"领先 {status.AheadBy ?? 0} 个提交 · 落后 {status.BehindBy ?? 0} 个提交"));
+        }
+
         CollaborationStatusRows.Children.Add(CreateCollaborationKeyValueRow(
             "变更",
             status.Changes.Count == 0
@@ -446,6 +542,210 @@ public sealed partial class MainWindow
         }
     }
 
+    private async void CollaborationConnectRemoteButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_collaborationBusy || _currentProject is not { } project)
+        {
+            return;
+        }
+
+        if (!TryReadRemoteSettings(out var url, out var account, out var error))
+        {
+            await ShowCollaborationMessageAsync("远端还没填好", error!);
+            return;
+        }
+
+        var token = ResolveCollaborationToken(url, account);
+        if (token is null)
+        {
+            await ShowCollaborationMessageAsync("还差令牌", "第一次连接需要填私人令牌。");
+            return;
+        }
+
+        SetCollaborationBusy(true);
+        var referenceCount = -1;
+        try
+        {
+            await Task.Run(() =>
+            {
+                GitService.SetRemoteUrl(project.Path, url);
+                GitService.SetAccount(project.Path, account);
+            });
+            PersistTypedToken(url, account);
+            referenceCount = await Task.Run(() => GitService.TestRemote(url, account, token));
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, "连接远端失败。", exception);
+            await ShowCollaborationMessageAsync("连接失败", exception.Message);
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
+        }
+
+        if (referenceCount >= 0)
+        {
+            AppendLog(LogKind.User, $"已连接远端：{url}（{referenceCount} 个引用）。");
+            await RefreshCollaborationPageAsync();
+        }
+    }
+
+    private async void CollaborationTestRemoteButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_collaborationBusy)
+        {
+            return;
+        }
+
+        if (!TryReadRemoteSettings(out var url, out var account, out var error))
+        {
+            await ShowCollaborationMessageAsync("远端还没填好", error!);
+            return;
+        }
+
+        var token = ResolveCollaborationToken(url, account);
+        if (token is null)
+        {
+            await ShowCollaborationMessageAsync("还差令牌", "填一下私人令牌再测试。");
+            return;
+        }
+
+        SetCollaborationBusy(true);
+        var referenceCount = -1;
+        try
+        {
+            referenceCount = await Task.Run(() => GitService.TestRemote(url, account, token));
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, "测试远端失败。", exception);
+            await ShowCollaborationMessageAsync("连接失败", exception.Message);
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
+        }
+
+        if (referenceCount >= 0)
+        {
+            AppendLog(LogKind.User, $"测试成功：能看到 {referenceCount} 个引用。");
+            await ShowCollaborationMessageAsync("连接成功", $"能看到 {referenceCount} 个引用。");
+        }
+    }
+
+    private async void CollaborationPullButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_collaborationBusy || _currentProject is not { } project)
+        {
+            return;
+        }
+
+        if (!TryReadRemoteSettings(out var url, out var account, out var error))
+        {
+            await ShowCollaborationMessageAsync("远端还没填好", error!);
+            return;
+        }
+
+        if (!EnsureRemoteSaved(project, url))
+        {
+            await ShowCollaborationMessageAsync("先保存并连接", "这个地址还没保存进仓库，点一下「保存并连接」。");
+            return;
+        }
+
+        if (!TryReadCollaborationIdentity(out var identity, out var identityError))
+        {
+            await ShowCollaborationMessageAsync("先填提交身份", identityError!);
+            return;
+        }
+
+        var token = ResolveCollaborationToken(url, account);
+        if (token is null)
+        {
+            await ShowCollaborationMessageAsync("还差令牌", "填一下私人令牌再更新。");
+            return;
+        }
+
+        PersistTypedToken(url, account);
+        SetCollaborationBusy(true);
+        GitPullResult? result = null;
+        try
+        {
+            result = await Task.Run(() => GitService.Pull(project.Path, identity, account, token));
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, "拉取失败。", exception);
+            await ShowCollaborationMessageAsync("更新失败", exception.Message);
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
+        }
+
+        if (result is not null)
+        {
+            AppendLog(LogKind.User, "更新：" + result.Summary);
+            await RefreshCollaborationPageAsync();
+        }
+    }
+
+    private async void CollaborationPushButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_collaborationBusy || _currentProject is not { } project)
+        {
+            return;
+        }
+
+        if (!TryReadRemoteSettings(out var url, out var account, out var error))
+        {
+            await ShowCollaborationMessageAsync("远端还没填好", error!);
+            return;
+        }
+
+        if (!EnsureRemoteSaved(project, url))
+        {
+            await ShowCollaborationMessageAsync("先保存并连接", "这个地址还没保存进仓库，点一下「保存并连接」。");
+            return;
+        }
+
+        if (!TryReadCollaborationIdentity(out var identity, out var identityError))
+        {
+            await ShowCollaborationMessageAsync("先填提交身份", identityError!);
+            return;
+        }
+
+        var token = ResolveCollaborationToken(url, account);
+        if (token is null)
+        {
+            await ShowCollaborationMessageAsync("还差令牌", "填一下私人令牌再推送。");
+            return;
+        }
+
+        PersistTypedToken(url, account);
+        SetCollaborationBusy(true);
+        GitPushResult? result = null;
+        try
+        {
+            result = await Task.Run(() => GitService.Push(project.Path, account, token));
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, "推送失败。", exception);
+            await ShowCollaborationMessageAsync("推送失败", exception.Message);
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
+        }
+
+        if (result is not null)
+        {
+            AppendLog(LogKind.User, result.Summary);
+            await RefreshCollaborationPageAsync();
+        }
+    }
+
     private async void CollaborationCommitButton_Click(object sender, RoutedEventArgs e)
     {
         if (_collaborationBusy || _currentProject is not { } project)
@@ -590,9 +890,13 @@ public sealed partial class MainWindow
     private void SetCollaborationBusy(bool busy)
     {
         _collaborationBusy = busy;
-        CollaborationBusyText.Text = busy ? "读取中…" : string.Empty;
+        CollaborationBusyText.Text = busy ? "处理中…" : string.Empty;
         CollaborationCommitButton.IsEnabled = !busy;
         CollaborationInitializeButton.IsEnabled = !busy;
+        CollaborationConnectButton.IsEnabled = !busy;
+        CollaborationTestButton.IsEnabled = !busy;
+        CollaborationPullButton.IsEnabled = !busy;
+        CollaborationPushButton.IsEnabled = !busy;
     }
 
     private async Task ShowCollaborationMessageAsync(string title, string message)
