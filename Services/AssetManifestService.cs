@@ -54,7 +54,28 @@ internal sealed class AssetManifestService
 
         try
         {
-            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            return ParseManifest(File.ReadAllText(path));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return new AssetManifestFile();
+        }
+    }
+
+    /// <summary>
+    /// 解析清单 JSON。给「从 git 提交里读旧清单」复用（增量包的基准），
+    /// 也避免解析逻辑写两份。
+    /// </summary>
+    public AssetManifestFile ParseManifest(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return new AssetManifestFile();
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
             var manifest = new AssetManifestFile();
             if (document.RootElement.TryGetProperty("Entries", out var entries)
                 && entries.ValueKind == JsonValueKind.Object)
@@ -77,7 +98,7 @@ internal sealed class AssetManifestService
 
             return manifest;
         }
-        catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException)
+        catch (JsonException)
         {
             return new AssetManifestFile();
         }

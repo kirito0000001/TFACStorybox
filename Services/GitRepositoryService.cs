@@ -49,6 +49,7 @@ internal sealed class GitRepositoryService
         Tools/unreal-sync-state.json
         Tools/ai-story-import-state.json
         Tools/.asset-hash-cache.json
+        Tools/.asset-sync-state.json
         Tools/.git-*
         *.tmp
 
