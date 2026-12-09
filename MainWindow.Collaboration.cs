@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using GalExcleTools.Services;
 using Microsoft.UI.Xaml;
@@ -29,6 +32,7 @@ public sealed partial class MainWindow
     private GitRepositoryService? _gitRepositoryService;
     private readonly GitCredentialStore _gitCredentialStore = new();
     private readonly AssetManifestService _assetManifestService = new();
+    private readonly GiteePullRequestProvider _pullRequestProvider = new();
     private GitRepositoryStatus? _collaborationStatus;
     private readonly HashSet<string> _collaborationSelectedPaths =
         new(StringComparer.OrdinalIgnoreCase);
@@ -96,6 +100,7 @@ public sealed partial class MainWindow
 
         LoadCollaborationRemote(project);
         UpdateCollaborationManifestSummary(project);
+        UpdatePullRequestStatus(project);
         SetCollaborationBusy(true);
         try
         {
@@ -755,6 +760,449 @@ public sealed partial class MainWindow
         }
     }
 
+    // ============================== P5：合并请求（Gitee） ==============================
+
+    private void UpdatePullRequestStatus(ProjectInfo project)
+    {
+        var branch = GitService.GetCurrentBranchName(project.Path);
+        CollaborationPullRequestStatus.Text = $"当前分支：{branch}。点「刷新列表」读取 Gitee 上的 PR。";
+    }
+
+    private async void CollaborationRefreshPullRequestButton_Click(object sender, RoutedEventArgs e)
+    {
+        await RefreshPullRequestsAsync();
+    }
+
+    private async Task RefreshPullRequestsAsync()
+    {
+        if (_collaborationBusy || _currentProject is not { } project)
+        {
+            return;
+        }
+
+        if (!TryPreparePullRequest(project, out var owner, out var repo, out var token, out var error))
+        {
+            await ShowCollaborationMessageAsync("还差一点", error!);
+            return;
+        }
+
+        SetCollaborationBusy(true);
+        CollaborationPullRequestStatus.Text = "正在读取 PR 列表…";
+        try
+        {
+            var list = await Task.Run(() => _pullRequestProvider.ListAsync(
+                owner,
+                repo,
+                token,
+                PullRequestFilter.All,
+                CancellationToken.None));
+            BuildPullRequestRows(list, owner, repo, token);
+            CollaborationPullRequestStatus.Text = list.Count == 0
+                ? "没有 PR。"
+                : $"共 {list.Count} 条 PR。";
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, "读取 PR 列表失败。", exception);
+            CollaborationPullRequestStatus.Text = "读取失败：" + exception.Message;
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
+        }
+    }
+
+    private void BuildPullRequestRows(
+        IReadOnlyList<PullRequestSummary> list,
+        string owner,
+        string repo,
+        string token)
+    {
+        CollaborationPullRequestList.Children.Clear();
+        if (list.Count == 0)
+        {
+            CollaborationPullRequestList.Children.Add(new TextBlock
+            {
+                Text = "还没有 PR。",
+                Opacity = 0.65
+            });
+            return;
+        }
+
+        foreach (var pullRequest in list)
+        {
+            var row = new Grid { ColumnSpacing = 10, Padding = new Thickness(2, 2, 2, 2) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var number = new TextBlock
+            {
+                Text = $"#{pullRequest.Number}",
+                Opacity = 0.65,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            var title = new TextBlock
+            {
+                Text = pullRequest.Title,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            ToolTipService.SetToolTip(title, pullRequest.Title);
+
+            var state = new TextBlock
+            {
+                Text = pullRequest.StateText,
+                Opacity = 0.7,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            var meta = new TextBlock
+            {
+                Text = string.IsNullOrEmpty(pullRequest.CreatedAt?.ToString())
+                    ? pullRequest.Author
+                    : $"{pullRequest.Author} · {pullRequest.CreatedAt.Value.ToLocalTime():MM-dd HH:mm}",
+                Opacity = 0.65,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            ToolTipService.SetToolTip(meta, pullRequest.Author);
+
+            var buttons = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            var open = new Button
+            {
+                Content = "打开",
+                MinWidth = 0,
+                Padding = new Thickness(8, 2, 8, 2)
+            };
+            open.Click += (_, _) => OpenPullRequestInBrowser(pullRequest.WebUrl);
+            buttons.Children.Add(open);
+
+            var changes = new Button
+            {
+                Content = "改动",
+                MinWidth = 0,
+                Padding = new Thickness(8, 2, 8, 2)
+            };
+            changes.Click += async (_, _) => await ShowPullRequestChangesAsync(pullRequest);
+            buttons.Children.Add(changes);
+
+            if (string.Equals(pullRequest.State, "open", StringComparison.OrdinalIgnoreCase))
+            {
+                var merge = new Button
+                {
+                    Content = "合并",
+                    MinWidth = 0,
+                    Padding = new Thickness(8, 2, 8, 2)
+                };
+                merge.Click += async (_, _) => await MergePullRequestAsync(pullRequest, owner, repo, token);
+                buttons.Children.Add(merge);
+            }
+
+            row.Children.Add(number);
+            Grid.SetColumn(title, 1);
+            row.Children.Add(title);
+            Grid.SetColumn(state, 2);
+            row.Children.Add(state);
+            Grid.SetColumn(meta, 3);
+            row.Children.Add(meta);
+            Grid.SetColumn(buttons, 4);
+            row.Children.Add(buttons);
+            CollaborationPullRequestList.Children.Add(row);
+        }
+    }
+
+    private async Task ShowPullRequestChangesAsync(PullRequestSummary pullRequest)
+    {
+        if (_collaborationBusy || _currentProject is not { } project)
+        {
+            return;
+        }
+
+        IReadOnlyList<GitChangedFile> changes;
+        try
+        {
+            changes = await Task.Run(() => GitService.GetChangesBetween(
+                project.Path,
+                pullRequest.BaseRef,
+                pullRequest.HeadRef));
+        }
+        catch (Exception exception)
+        {
+            await ShowCollaborationMessageAsync("读取改动失败", exception.Message);
+            return;
+        }
+
+        if (changes.Count == 0)
+        {
+            await ShowCollaborationMessageAsync(
+                "本地还没有这个分支的提交",
+                "先更新（拉取）一次，让远端分支落到本地，再点「改动」。");
+            return;
+        }
+
+        var assetCount = changes.Count(change => change.IsAsset);
+        var lines = new StringBuilder();
+        lines.AppendLine($"#{pullRequest.Number} {pullRequest.Title}");
+        lines.AppendLine($"{pullRequest.HeadRef} → {pullRequest.BaseRef} · 共 {changes.Count} 个文件（素材 {assetCount}）");
+        lines.AppendLine();
+        foreach (var change in changes.Take(40))
+        {
+            lines.AppendLine($"[{change.StatusText}] {change.Path}");
+        }
+
+        if (changes.Count > 40)
+        {
+            lines.AppendLine($"…还有 {changes.Count - 40} 个文件，打开网页看完整 diff。");
+        }
+
+        await ShowCollaborationMessageAsync("PR 改动（文件级）", lines.ToString());
+    }
+
+    private async Task MergePullRequestAsync(
+        PullRequestSummary pullRequest,
+        string owner,
+        string repo,
+        string token)
+    {
+        if (_collaborationBusy)
+        {
+            return;
+        }
+
+        var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
+            "合并 PR",
+            $"把 #{pullRequest.Number}「{pullRequest.Title}」合并到 main？",
+            "合并",
+            "取消"));
+        if (!confirmed)
+        {
+            return;
+        }
+
+        SetCollaborationBusy(true);
+        PullRequestMergeResult? result = null;
+        try
+        {
+            result = await Task.Run(() => _pullRequestProvider.MergeAsync(
+                owner,
+                repo,
+                token,
+                pullRequest.Number,
+                CancellationToken.None));
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, $"合并 PR #{pullRequest.Number} 失败。", exception);
+            await ShowCollaborationMessageAsync("合并失败", exception.Message);
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
+        }
+
+        if (result is not null)
+        {
+            AppendLog(
+                LogKind.User,
+                result.Merged
+                    ? $"已合并 PR #{pullRequest.Number}。"
+                    : $"PR #{pullRequest.Number} 没有合并：{result.Message}");
+            await RefreshPullRequestsAsync();
+        }
+    }
+
+    private async void CollaborationCreateBranchButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_collaborationBusy || _currentProject is not { } project)
+        {
+            return;
+        }
+
+        var suffix = CollaborationWorkBranchBox.Text.Trim();
+        if (suffix.Length == 0)
+        {
+            suffix = DateTime.Now.ToString("MMdd-HHmm");
+        }
+
+        var branchName = "work/" + SanitizeBranchSuffix(suffix);
+        SetCollaborationBusy(true);
+        var created = false;
+        try
+        {
+            await Task.Run(() => GitService.CreateAndCheckoutBranch(project.Path, branchName));
+            created = true;
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, $"创建分支 {branchName} 失败。", exception);
+            await ShowCollaborationMessageAsync("创建分支失败", exception.Message);
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
+        }
+
+        if (created)
+        {
+            AppendLog(LogKind.User, $"已切换到工作分支 {branchName}。");
+            await RefreshCollaborationPageAsync();
+        }
+    }
+
+    private async void CollaborationCreatePullRequestButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_collaborationBusy || _currentProject is not { } project)
+        {
+            return;
+        }
+
+        if (!TryPreparePullRequest(project, out var owner, out var repo, out var token, out var error))
+        {
+            await ShowCollaborationMessageAsync("还差一点", error!);
+            return;
+        }
+
+        var branch = GitService.GetCurrentBranchName(project.Path);
+        if (string.Equals(branch, "main", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(branch, "master", StringComparison.OrdinalIgnoreCase))
+        {
+            await ShowCollaborationMessageAsync(
+                "先建工作分支",
+                "main 受保护，直接在 main 上的改动不能开 PR。先在下面新建并切换一个工作分支，再提交。");
+            return;
+        }
+
+        var title = CollaborationPullRequestTitleBox.Text.Trim();
+        if (title.Length == 0)
+        {
+            title = $"{branch} 的改动";
+        }
+
+        var body = CollaborationPullRequestBodyBox.Text.Trim();
+        SetCollaborationBusy(true);
+        PullRequestCreateResult? created = null;
+        try
+        {
+            created = await Task.Run(() => _pullRequestProvider.CreateAsync(
+                owner,
+                repo,
+                token,
+                title,
+                body,
+                branch,
+                "main",
+                CancellationToken.None));
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, "创建 PR 失败。", exception);
+            await ShowCollaborationMessageAsync("创建 PR 失败", exception.Message);
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
+        }
+
+        if (created is not null)
+        {
+            CollaborationPullRequestTitleBox.Text = string.Empty;
+            CollaborationPullRequestBodyBox.Text = string.Empty;
+            AppendLog(LogKind.User, $"已创建 PR #{created.Number}：{title}");
+            await RefreshPullRequestsAsync();
+        }
+    }
+
+    /// <summary>PR 操作共用的前置检查：远端已保存、是 Gitee、能拆出 owner/repo、有 token。</summary>
+    private bool TryPreparePullRequest(
+        ProjectInfo project,
+        out string owner,
+        out string repo,
+        out string token,
+        out string? error)
+    {
+        owner = string.Empty;
+        repo = string.Empty;
+        token = string.Empty;
+
+        if (!TryReadRemoteSettings(out var url, out var account, out error))
+        {
+            return false;
+        }
+
+        if (!_pullRequestProvider.CanHandle(url))
+        {
+            error = "PR 目前只支持 Gitee；GitHub/Gitea 的 provider 以后再加。";
+            return false;
+        }
+
+        var parsed = _pullRequestProvider.ParseRepository(url);
+        if (parsed is null)
+        {
+            error = "从仓库地址里看不出 owner/repo，确认地址形如 https://gitee.com/账号/仓库.git。";
+            return false;
+        }
+
+        if (!EnsureRemoteSaved(project, url))
+        {
+            error = "这个地址还没保存进仓库，点一下「保存并连接」。";
+            return false;
+        }
+
+        var resolved = ResolveCollaborationToken(url, account);
+        if (resolved is null)
+        {
+            error = "还没有令牌：填一下私人令牌。";
+            return false;
+        }
+
+        owner = parsed.Value.Owner;
+        repo = parsed.Value.Repo;
+        token = resolved;
+        error = null;
+        return true;
+    }
+
+    private void OpenPullRequestInBrowser(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Warning, "打不开 PR 网页。", exception);
+        }
+    }
+
+    private static string SanitizeBranchSuffix(string value)
+    {
+        var builder = new StringBuilder(value.Length);
+        foreach (var ch in value)
+        {
+            var invalid = ch is '~' or '^' or ':' or '?' or '*' or '[' or '\\'
+                || char.IsWhiteSpace(ch);
+            builder.Append(invalid ? '-' : ch);
+        }
+
+        var result = builder.ToString().Trim('/', '-');
+        return result.Length == 0 ? "change" : result;
+    }
+
     private async void CollaborationScanManifestButton_Click(object sender, RoutedEventArgs e)
     {
         if (_collaborationBusy || _currentProject is not { } project)
@@ -941,6 +1389,9 @@ public sealed partial class MainWindow
         CollaborationPullButton.IsEnabled = !busy;
         CollaborationPushButton.IsEnabled = !busy;
         CollaborationScanManifestButton.IsEnabled = !busy;
+        CollaborationRefreshPullRequestButton.IsEnabled = !busy;
+        CollaborationCreatePullRequestButton.IsEnabled = !busy;
+        CollaborationCreateBranchButton.IsEnabled = !busy;
     }
 
     private async Task ShowCollaborationMessageAsync(string title, string message)

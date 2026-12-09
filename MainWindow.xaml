@@ -630,6 +630,59 @@
                                         <StackPanel x:Name="CollaborationHistoryPanel" Spacing="4" />
                                     </StackPanel>
                                 </Border>
+
+                                <!-- 合并请求（P5） -->
+                                <Border Style="{StaticResource PanelBorderStyle}" Padding="16">
+                                    <StackPanel Spacing="10">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="合并请求（Gitee）" Style="{StaticResource SectionTitleStyle}" />
+                                            <Button
+                                                x:Name="CollaborationRefreshPullRequestButton"
+                                                Grid.Column="1"
+                                                Content="刷新列表"
+                                                Click="CollaborationRefreshPullRequestButton_Click" />
+                                        </Grid>
+                                        <TextBlock x:Name="CollaborationPullRequestStatus" Style="{StaticResource SubtleTextStyle}" />
+                                        <StackPanel x:Name="CollaborationPullRequestList" Spacing="4" />
+
+                                        <Border
+                                            Height="1"
+                                            Background="Gray"
+                                            Opacity="0.25" />
+
+                                        <TextBlock
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            Text="从当前分支开 PR（目标 main）。main 受保护，先建工作分支再提交，不要直接改 main。" />
+                                        <TextBox
+                                            x:Name="CollaborationPullRequestTitleBox"
+                                            Header="PR 标题"
+                                            PlaceholderText="例如：第三章 校对与改动" />
+                                        <TextBox
+                                            x:Name="CollaborationPullRequestBodyBox"
+                                            Header="说明"
+                                            AcceptsReturn="True"
+                                            TextWrapping="Wrap"
+                                            MinHeight="60" />
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <TextBox
+                                                x:Name="CollaborationWorkBranchBox"
+                                                MinWidth="220"
+                                                PlaceholderText="工作分支后缀，例如 ch03-fix" />
+                                            <Button
+                                                x:Name="CollaborationCreateBranchButton"
+                                                Content="新建并切换分支"
+                                                Click="CollaborationCreateBranchButton_Click" />
+                                            <Button
+                                                x:Name="CollaborationCreatePullRequestButton"
+                                                Content="创建 PR"
+                                                Click="CollaborationCreatePullRequestButton_Click" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
                         </StackPanel>
                     </ScrollViewer>

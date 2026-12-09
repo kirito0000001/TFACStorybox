@@ -543,6 +543,73 @@ internal sealed class GitRepositoryService
         return new GitPushResult($"已推送 {branch.FriendlyName}。");
     }
 
+    /// <summary>当前分支名（PR 的 head 用它）。</summary>
+    public string GetCurrentBranchName(string projectPath)
+    {
+        using var repo = new Repository(projectPath);
+        return repo.Head.FriendlyName;
+    }
+
+    /// <summary>
+    /// 从当前 HEAD 建一个工作分支并切过去。
+    ///
+    /// 【为什么要切分支】main 受保护、只接受 PR；直接改 main 再开 PR 是不成立的。
+    /// 这里不做命名规范校验（界面会加 work/ 前缀），只挡重名和空名字。
+    /// </summary>
+    public void CreateAndCheckoutBranch(string projectPath, string branchName)
+    {
+        if (string.IsNullOrWhiteSpace(branchName))
+        {
+            throw new InvalidOperationException("分支名不能为空。");
+        }
+
+        using var repo = new Repository(projectPath);
+        if (repo.Info.IsHeadUnborn || repo.Head.Tip is null)
+        {
+            throw new InvalidOperationException("还没有提交，先提交一次再建分支。");
+        }
+
+        if (repo.Branches[branchName] is not null)
+        {
+            throw new InvalidOperationException($"分支 {branchName} 已经存在。");
+        }
+
+        var branch = repo.Branches.Add(branchName, repo.Head.Tip);
+        Commands.Checkout(repo, branch);
+    }
+
+    /// <summary>
+    /// 两个分支之间改了哪些文件（PR 审阅列表用）。
+    /// 素材文件单独标出来，界面上和文本 diff 分开展示。
+    /// </summary>
+    public IReadOnlyList<GitChangedFile> GetChangesBetween(
+        string projectPath,
+        string baseRef,
+        string headRef)
+    {
+        using var repo = new Repository(projectPath);
+        var baseCommit = repo.Branches[baseRef]?.Tip ?? repo.Lookup<Commit>(baseRef);
+        var headCommit = repo.Branches[headRef]?.Tip ?? repo.Lookup<Commit>(headRef);
+        if (baseCommit is null || headCommit is null)
+        {
+            return Array.Empty<GitChangedFile>();
+        }
+
+        var changes = repo.Diff.Compare<TreeChanges>(baseCommit.Tree, headCommit.Tree);
+        var result = new List<GitChangedFile>();
+        foreach (var change in changes)
+        {
+            var path = NormalizeRelativePath(change.Path);
+            var isAsset = path.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase)
+                || path.StartsWith("Voice/", StringComparison.OrdinalIgnoreCase);
+            result.Add(new GitChangedFile(path, change.Status.ToString(), isAsset));
+        }
+
+        result.Sort(static (left, right) =>
+            StringComparer.OrdinalIgnoreCase.Compare(left.Path, right.Path));
+        return result;
+    }
+
     /// <summary>工作区有未提交改动时不让拉，避免 checkout 冲突把文件弄乱。</summary>
     private static void EnsureCleanWorktree(Repository repo)
     {
