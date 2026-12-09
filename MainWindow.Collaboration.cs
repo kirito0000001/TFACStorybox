@@ -37,6 +37,7 @@ public sealed partial class MainWindow
     private readonly GiteeIssueProvider _issueProvider = new();
     private readonly IssueService _issueService = new();
     private readonly ServerSettingsService _serverSettingsService = new();
+    private readonly TeamRoleService _teamRoleService = new();
     private string? _serverLoadedForPath;
     private GitRepositoryStatus? _collaborationStatus;
     private readonly HashSet<string> _collaborationSelectedPaths =
@@ -1939,6 +1940,12 @@ public sealed partial class MainWindow
         CollaborationServerStatus.Text = settings.IsConfigured
             ? $"已配置：{settings.Url}"
             : "没有配置服务器；素材仍走增量包。";
+        CollaborationMirrorUrlBox.Text = settings.MirrorUrl;
+        CollaborationMirrorAccountBox.Text = settings.MirrorAccount;
+        CollaborationMirrorTokenBox.Password = string.Empty;
+        CollaborationMirrorStatus.Text = string.IsNullOrWhiteSpace(settings.MirrorUrl)
+            ? "没有配置 GitHub 镜像。"
+            : $"镜像：{settings.MirrorUrl}";
         _serverLoadedForPath = project.Path;
     }
 
@@ -2167,6 +2174,88 @@ public sealed partial class MainWindow
         }
     }
 
+    private string? ResolveMirrorToken(string account)
+    {
+        var typed = CollaborationMirrorTokenBox.Password;
+        if (!string.IsNullOrWhiteSpace(typed))
+        {
+            return typed;
+        }
+
+        return account.Length == 0 ? null : _gitCredentialStore.TryRead("github", account);
+    }
+
+    private async void CollaborationSyncMirrorButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_collaborationBusy || _currentProject is not { } project)
+        {
+            return;
+        }
+
+        var giteeLogin = CollaborationAccountBox.Text.Trim();
+        if (!_teamRoleService.IsAdmin(project.Path, giteeLogin))
+        {
+            await ShowCollaborationMessageAsync(
+                "没有权限",
+                "只有 .team/roles.json 里标成 admin（或「主策」）的账号能同步 GitHub。\n"
+                    + "把当前 Gitee 账号加进那份文件再试。");
+            return;
+        }
+
+        var url = CollaborationMirrorUrlBox.Text.Trim();
+        var account = CollaborationMirrorAccountBox.Text.Trim();
+        if (url.Length == 0 || account.Length == 0)
+        {
+            await ShowCollaborationMessageAsync("还差一点", "镜像地址和 GitHub 账号都要填。");
+            return;
+        }
+
+        var token = ResolveMirrorToken(account);
+        if (token is null)
+        {
+            await ShowCollaborationMessageAsync("还差令牌", "填一下 GitHub 私人令牌。");
+            return;
+        }
+
+        var settings = _serverSettingsService.Read(project.Path);
+        settings.MirrorUrl = url;
+        settings.MirrorAccount = account;
+        _serverSettingsService.Save(project.Path, settings);
+        var typedToken = CollaborationMirrorTokenBox.Password;
+        if (!string.IsNullOrWhiteSpace(typedToken))
+        {
+            _gitCredentialStore.Save("github", account, typedToken);
+            CollaborationMirrorTokenBox.Password = string.Empty;
+        }
+
+        SetCollaborationBusy(true);
+        GitPushResult? result = null;
+        try
+        {
+            result = await Task.Run(() =>
+            {
+                GitService.SetRemoteUrl(project.Path, url, "github", setUpstream: false);
+                return GitService.PushToRemote(project.Path, "github", account, token);
+            });
+        }
+        catch (Exception exception)
+        {
+            AppendLog(LogKind.Error, "同步 GitHub 镜像失败。", exception);
+            CollaborationMirrorStatus.Text = "同步失败：" + exception.Message;
+            await ShowCollaborationMessageAsync("同步失败", exception.Message);
+        }
+        finally
+        {
+            SetCollaborationBusy(false);
+        }
+
+        if (result is not null)
+        {
+            CollaborationMirrorStatus.Text = result.Summary;
+            AppendLog(LogKind.User, result.Summary);
+        }
+    }
+
     private async void CollaborationScanManifestButton_Click(object sender, RoutedEventArgs e)
     {
         if (_collaborationBusy || _currentProject is not { } project)
@@ -2367,6 +2456,7 @@ public sealed partial class MainWindow
         CollaborationTestServerButton.IsEnabled = !busy;
         CollaborationUploadMissingButton.IsEnabled = !busy;
         CollaborationDownloadMissingButton.IsEnabled = !busy;
+        CollaborationSyncMirrorButton.IsEnabled = !busy;
     }
 
     private async Task ShowCollaborationMessageAsync(string title, string message)

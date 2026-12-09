@@ -842,6 +842,36 @@
                                         <TextBlock
                                             Style="{StaticResource SubtleTextStyle}"
                                             Text="服务器只做加速/直连，不配也能用（素材走增量包）。接口是 GET/PUT/HEAD /objects/{sha256}；认领在有服务器时改走 /claims。" />
+
+                                        <Border Height="1" Background="Gray" Opacity="0.25" />
+
+                                        <TextBlock Text="GitHub 镜像（管理员）" Style="{StaticResource SectionTitleStyle}" />
+                                        <TextBox
+                                            x:Name="CollaborationMirrorUrlBox"
+                                            Header="镜像仓库地址"
+                                            PlaceholderText="例如 https://github.com/账号/仓库.git" />
+                                        <Grid ColumnSpacing="10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox
+                                                x:Name="CollaborationMirrorAccountBox"
+                                                Header="GitHub 账号" />
+                                            <PasswordBox
+                                                x:Name="CollaborationMirrorTokenBox"
+                                                Grid.Column="1"
+                                                Header="GitHub 令牌"
+                                                PlaceholderText="留空表示沿用已保存的令牌" />
+                                        </Grid>
+                                        <Button
+                                            x:Name="CollaborationSyncMirrorButton"
+                                            Content="同步到 GitHub"
+                                            Click="CollaborationSyncMirrorButton_Click" />
+                                        <TextBlock x:Name="CollaborationMirrorStatus" Style="{StaticResource SubtleTextStyle}" />
+                                        <TextBlock
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            Text="只有 .team/roles.json 里标成 admin（或「主策」）的账号能推；镜像只推文本和清单，不推素材包。" />
                                     </StackPanel>
                                 </Border>
                             </StackPanel>

@@ -372,7 +372,11 @@ internal sealed class GitRepositoryService
     /// 而用户眼里只是「我连了仓库」；这里按同名分支把 upstream 指过去，
     /// 推第一次之后就能正常拉。
     /// </summary>
-    public void SetRemoteUrl(string projectPath, string url, string remoteName = "origin")
+    public void SetRemoteUrl(
+        string projectPath,
+        string url,
+        string remoteName = "origin",
+        bool setUpstream = true)
     {
         using var repo = new Repository(projectPath);
         var existing = repo.Network.Remotes[remoteName];
@@ -385,7 +389,8 @@ internal sealed class GitRepositoryService
             repo.Network.Remotes.Update(remoteName, updater => updater.Url = url);
         }
 
-        if (!repo.Info.IsHeadUnborn)
+        // 镜像远端（github）不能抢 origin 的上游，否则拉取会跑到镜像上去。
+        if (setUpstream && !repo.Info.IsHeadUnborn)
         {
             var branch = repo.Branches[repo.Head.FriendlyName];
             if (branch is not null)
@@ -734,6 +739,39 @@ internal sealed class GitRepositoryService
     }
 
     /// <summary>工作区有未提交改动时不让拉，避免 checkout 冲突把文件弄乱。</summary>
+    /// <summary>
+    /// 推到指定远端（GitHub 镜像用），**不改当前分支的上游**。
+    /// 镜像只是备份/展示，不能把日常拉取带偏。
+    /// </summary>
+    public GitPushResult PushToRemote(string projectPath, string remoteName, string login, string token)
+    {
+        using var repo = new Repository(projectPath);
+        if (repo.Info.IsHeadUnborn || repo.Head.Tip is null)
+        {
+            throw new InvalidOperationException("还没有提交，不能推送。");
+        }
+
+        var branch = repo.Branches[repo.Head.FriendlyName]
+            ?? throw new InvalidOperationException("当前不在任何分支上。");
+        var remote = repo.Network.Remotes[remoteName]
+            ?? throw new InvalidOperationException($"还没有配置远端 {remoteName}。");
+        var options = new PushOptions { CredentialsProvider = BuildCredentials(login, token) };
+
+        try
+        {
+            repo.Network.Push(
+                remote,
+                $"refs/heads/{branch.FriendlyName}:refs/heads/{branch.FriendlyName}",
+                options);
+        }
+        catch (LibGit2SharpException error)
+        {
+            throw new InvalidOperationException("推送镜像失败：" + error.Message, error);
+        }
+
+        return new GitPushResult($"已推送 {branch.FriendlyName} → {remoteName}。");
+    }
+
     private static void EnsureCleanWorktree(Repository repo)
     {
         var status = repo.RetrieveStatus(new StatusOptions
