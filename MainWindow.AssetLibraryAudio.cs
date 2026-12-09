@@ -671,7 +671,7 @@ namespace GalExcleTools
                         $"分析响度 {ratio * 100:0}%",
                         5 + Math.Clamp(ratio * 90d, 0d, 90d),
                         Path.GetFileName(path)));
-                if (!IsMeasurementUsable(measurement))
+                if (!IsMeasurementUsable(measurement) || measurement is null)
                 {
                     BgmCheckButton.Label = BgmCheckRowLabel();
                     BgmCheckButton.Value = "测不出";
@@ -1094,7 +1094,7 @@ namespace GalExcleTools
                             5 + Math.Clamp(ratio * 50d, 0d, 50d),
                             Path.GetFileName(path)));
 
-                if (!IsMeasurementUsable(measurement))
+                if (!IsMeasurementUsable(measurement) || measurement is null)
                 {
                     SetBgmText(BgmStatusText, "测不出电平，已跳过（文件未改动）。");
                     return;
@@ -1196,7 +1196,7 @@ namespace GalExcleTools
                         $"复测规整结果 {ratio * 100:0}%",
                         90 + Math.Clamp(ratio * 9d, 0d, 9d),
                         Path.GetFileName(path)));
-                if (IsMeasurementUsable(after))
+                if (IsMeasurementUsable(after) && after is not null)
                 {
                     UpdateGlobalProgress("更新记录", 99, Path.GetFileName(path));
                     SaveBgmLoudnessCache(path, afterInfo, after, normalized: true);
@@ -1803,7 +1803,7 @@ namespace GalExcleTools
                         Path.GetFileName(path));
                 }
 
-                TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
+                TouchAssetLibraryLastEditedAtIfAvailable();
                 RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
                 RequestDelayedRefresh();
                 AppendLog(LogKind.User, $"音频后处理（{preset.Label}）：{Path.GetFileName(path)}");
