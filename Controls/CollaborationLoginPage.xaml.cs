@@ -41,14 +41,13 @@ public sealed partial class CollaborationLoginPage : UserControl
     /// <summary>
     /// 登录成功：宿主据此进入下一步。参数是平台信息与账号名。
     ///
-    /// 【为什么是 internal】账号模型 <see cref="GitAccountSession"/> 是 internal，
-    /// 公开成员暴露 internal 类型会触发 CS7025/CS0053。控件本身仍是 public
-    /// （XAML 要引用），同一程序集里的宿主照样能订阅。
+    /// 【为什么本来就是 public】XAML 编译器要求 UserControl 上的事件签名里
+    /// 所有类型都可见；<see cref="GitAccountSession"/> 因此也是 public。
     /// </summary>
-    internal event EventHandler<GitAccountSession>? LoggedIn;
+    public event EventHandler<GitAccountSession>? LoggedIn;
 
-    /// <summary>已登录账号（宿主用来判断是否需要再显示这个页面）。internal 理由同上。</summary>
-    internal GitAccountSession? CurrentAccount => _accountService.GetCurrent();
+    /// <summary>已登录账号（宿主用来判断是否需要再显示这个页面）。</summary>
+    public GitAccountSession? CurrentAccount => _accountService.GetCurrent();
 
     public CollaborationLoginPage()
     {
