@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="GalExcleTools.Controls.CollaborationLoginPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!--
+        协作向导 · 登录页（用户 2026-12-10）。
+
+        【为什么独立成控件】用户：「最好一个页面一个文件吧，这些功能之后也有可能会复用的」。
+        放在 MainWindow.xaml 里改一次就牵动整张主窗（之前已经把协作页改乱过两次），
+        而且登录这块以后自建服务器可能单独复用。
+
+        【布局】三张卡平铺剩余高度，底部页点。不套 Border / 内层 StackPanel：
+        用户 2026-12-10「最好不要叠那么多层，如果能行的话我甚至一层都不想要」。
+    -->
+    <Grid RowSpacing="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock
+            Grid.Row="0"
+            Text="选择账号"
+            FontSize="20"
+            FontWeight="SemiBold"
+            HorizontalAlignment="Center" />
+
+        <!--  三张卡平铺剩余高度  -->
+        <Grid x:Name="PlatformChooser" Grid.Row="1" ColumnSpacing="24">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Button
+                x:Name="GiteeButton"
+                Grid.Column="0"
+                Style="{StaticResource CardButtonStyle}"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                VerticalContentAlignment="Center"
+                Click="PlatformButton_Click"
+                Tag="Gitee">
+                <StackPanel Spacing="16" HorizontalAlignment="Center">
+                    <TextBlock Text="Gitee" FontSize="34" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    <TextBlock Text="推荐" FontSize="15" Opacity="0.7" HorizontalAlignment="Center" />
+                </StackPanel>
+            </Button>
+
+            <Button
+                x:Name="GitHubButton"
+                Grid.Column="1"
+                Style="{StaticResource CardButtonStyle}"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                VerticalContentAlignment="Center"
+                Click="PlatformButton_Click"
+                Tag="GitHub">
+                <StackPanel Spacing="16" HorizontalAlignment="Center">
+                    <TextBlock Text="GitHub" FontSize="34" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    <TextBlock Text="需要梯子" FontSize="15" Opacity="0.7" HorizontalAlignment="Center" />
+                </StackPanel>
+            </Button>
+
+            <Button
+                x:Name="SelfHostedButton"
+                Grid.Column="2"
+                Style="{StaticResource CardButtonStyle}"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                VerticalContentAlignment="Center"
+                Click="PlatformButton_Click"
+                Tag="SelfHosted">
+                <StackPanel Spacing="16" HorizontalAlignment="Center">
+                    <TextBlock Text="自建" FontSize="34" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    <TextBlock Text="暂未开放" FontSize="15" Opacity="0.7" HorizontalAlignment="Center" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <!--  等待授权：盖住卡片那一片  -->
+        <StackPanel
+            x:Name="WaitingPanel"
+            Grid.Row="1"
+            Spacing="16"
+            VerticalAlignment="Center"
+            HorizontalAlignment="Center"
+            Visibility="Collapsed">
+            <TextBlock
+                x:Name="WaitingTitle"
+                Style="{StaticResource SectionTitleStyle}"
+                HorizontalAlignment="Center"
+                Text="正在等待浏览器授权…" />
+            <TextBlock
+                x:Name="WaitingDetail"
+                Style="{StaticResource SubtleTextStyle}"
+                HorizontalAlignment="Center"
+                TextAlignment="Center" />
+            <ProgressBar x:Name="WaitingProgress" IsIndeterminate="True" Width="320" Height="4" />
+            <TextBlock
+                x:Name="WaitingHint"
+                Style="{StaticResource SubtleTextStyle}"
+                MaxWidth="560"
+                TextWrapping="Wrap"
+                TextAlignment="Center"
+                HorizontalAlignment="Center"
+                Text="如果浏览器没有自动打开，点下面的按钮手动打开。授权完成后这里会自动进入下一步。" />
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                <Button x:Name="ReopenButton" Content="重新打开浏览器" Click="ReopenButton_Click" />
+                <Button x:Name="PasteButton" Content="我拿到令牌了" Click="PasteButton_Click" />
+                <Button x:Name="CancelButton" Content="返回" Click="CancelButton_Click" />
+            </StackPanel>
+
+            <StackPanel
+                x:Name="PastePanel"
+                Spacing="10"
+                Width="420"
+                Visibility="Collapsed">
+                <TextBox
+                    x:Name="SelfHostedUrlBox"
+                    Header="服务器地址"
+                    Visibility="Collapsed"
+                    PlaceholderText="https://你的服务器（Gitea / Forgejo 都行）" />
+                <PasswordBox
+                    x:Name="TokenBox"
+                    Header="私人令牌"
+                    PlaceholderText="粘贴令牌（不是密码）" />
+                <Button
+                    x:Name="SubmitTokenButton"
+                    Content="用这个令牌登录"
+                    HorizontalAlignment="Stretch"
+                    Style="{StaticResource AccentButtonStyle}"
+                    Click="SubmitTokenButton_Click" />
+            </StackPanel>
+
+            <TextBlock
+                x:Name="StatusText"
+                Style="{StaticResource SubtleTextStyle}"
+                TextWrapping="Wrap"
+                TextAlignment="Center"
+                HorizontalAlignment="Center" />
+        </StackPanel>
+
+        <!--  页点：当前页那颗拉长  -->
+        <StackPanel
+            x:Name="PageDots"
+            Grid.Row="2"
+            Orientation="Horizontal"
+            Spacing="10"
+            HorizontalAlignment="Center" />
+    </Grid>
+</UserControl>
