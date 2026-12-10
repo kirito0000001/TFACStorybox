@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="GalExcleTools.Controls.CollaborationSetupPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!--
+        协作向导 · 第 2 页：选择身份与目标（用户 2026-12-10）。
+
+        【一页两态】进来先选「创建仓库 / 加入别人的仓库」，选完才显示对应的少量输入：
+          · 创建：只问仓库名（预填项目代号）+ 私有/公开；
+          · 加入：只问仓库地址，并提示「私有仓库要先被加进成员」。
+        用户原话：「创建的就什么都不用问了，加入的只需要问一下仓库之类的，就能一键构建了」。
+    -->
+    <Grid RowSpacing="20" Margin="24,8,24,24">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock
+            x:Name="PageTitle"
+            Grid.Row="0"
+            Text="这个项目还没有版本库"
+            FontSize="20"
+            FontWeight="SemiBold"
+            HorizontalAlignment="Center"
+            Visibility="Collapsed" />
+
+        <!--  ========== 一：选方向 ==========  -->
+        <Grid x:Name="DirectionChooser" Grid.Row="1" ColumnSpacing="24">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Button
+                x:Name="CreateDirectionButton"
+                Grid.Column="0"
+                Style="{StaticResource CardButtonStyle}"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                VerticalContentAlignment="Center"
+                Click="CreateDirectionButton_Click">
+                <StackPanel Spacing="14" HorizontalAlignment="Center">
+                    <TextBlock Text="创建仓库" FontSize="32" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    <TextBlock Text="我是主策，从这台机器开始" FontSize="15" Opacity="0.7" HorizontalAlignment="Center" />
+                </StackPanel>
+            </Button>
+
+            <Button
+                x:Name="JoinDirectionButton"
+                Grid.Column="1"
+                Style="{StaticResource CardButtonStyle}"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch"
+                HorizontalContentAlignment="Center"
+                VerticalContentAlignment="Center"
+                Click="JoinDirectionButton_Click">
+                <StackPanel Spacing="14" HorizontalAlignment="Center">
+                    <TextBlock Text="加入" FontSize="32" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    <TextBlock Text="别人给了我仓库地址" FontSize="15" Opacity="0.7" HorizontalAlignment="Center" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <!--  ========== 二：创建 ==========  -->
+        <StackPanel
+            x:Name="CreatePanel"
+            Grid.Row="1"
+            Spacing="16"
+            MaxWidth="620"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Visibility="Collapsed">
+            <TextBlock Text="创建仓库" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <TextBlock
+                Style="{StaticResource SubtleTextStyle}"
+                TextAlignment="Center"
+                Text="会在这台机器上初始化仓库，同时在 Gitee 建一个同名远端，然后把内容推上去。" />
+            <TextBox x:Name="RepoNameBox" Header="仓库名（只能用英文、数字、横杠）" />
+            <StackPanel Orientation="Horizontal" Spacing="16" HorizontalAlignment="Center">
+                <RadioButton x:Name="PrivateRadio" Content="私有（推荐）" GroupName="RepoVisibility" IsChecked="True" />
+                <RadioButton x:Name="PublicRadio" Content="公开" GroupName="RepoVisibility" />
+            </StackPanel>
+            <TextBlock
+                Style="{StaticResource SubtleTextStyle}"
+                TextAlignment="Center"
+                Text="私有仓库要加人才能协作：Gitee 免费账号下所有私有仓合计最多 5 人。" />
+            <Button
+                x:Name="CreateSubmitButton"
+                Content="创建并推送"
+                HorizontalAlignment="Stretch"
+                Height="40"
+                Style="{StaticResource AccentButtonStyle}"
+                Click="CreateSubmitButton_Click" />
+            <Button x:Name="CreateBackButton" Content="返回" HorizontalAlignment="Center" Click="BackButton_Click" />
+            <TextBlock x:Name="CreateStatusText" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" TextAlignment="Center" />
+        </StackPanel>
+
+        <!--  ========== 三：加入 ==========  -->
+        <StackPanel
+            x:Name="JoinPanel"
+            Grid.Row="1"
+            Spacing="16"
+            MaxWidth="620"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            Visibility="Collapsed">
+            <TextBlock Text="加入别人的仓库" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" />
+            <TextBox x:Name="RemoteUrlBox" Header="仓库地址" PlaceholderText="https://gitee.com/账号/仓库.git" />
+
+            <Border Style="{StaticResource PanelBorderStyle}" Padding="12">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="加入前请确认" FontSize="14" FontWeight="SemiBold" />
+                    <TextBlock
+                        Style="{StaticResource SubtleTextStyle}"
+                        Text="私有仓库必须先被仓库主加进成员，否则克隆会失败。" />
+                    <TextBlock
+                        x:Name="InviteHintText"
+                        Style="{StaticResource SubtleTextStyle}"
+                        IsTextSelectionEnabled="True"
+                        TextWrapping="Wrap" />
+                    <Button x:Name="CopyInviteButton" Content="复制这段话发给仓库主" HorizontalAlignment="Left" Click="CopyInviteButton_Click" />
+                </StackPanel>
+            </Border>
+
+            <Button
+                x:Name="JoinSubmitButton"
+                Content="克隆到当前项目"
+                HorizontalAlignment="Stretch"
+                Height="40"
+                Style="{StaticResource AccentButtonStyle}"
+                Click="JoinSubmitButton_Click" />
+            <Button x:Name="JoinBackButton" Content="返回" HorizontalAlignment="Center" Click="BackButton_Click" />
+            <TextBlock x:Name="JoinStatusText" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" TextAlignment="Center" />
+        </StackPanel>
+
+        <!--  页点  -->
+        <StackPanel
+            x:Name="PageDots"
+            Grid.Row="2"
+            Orientation="Horizontal"
+            Spacing="10"
+            HorizontalAlignment="Center" />
+    </Grid>
+</UserControl>

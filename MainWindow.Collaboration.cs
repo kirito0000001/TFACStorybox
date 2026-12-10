@@ -40,6 +40,16 @@ public sealed partial class MainWindow
     private readonly IssueService _issueService = new();
     private readonly ServerSettingsService _serverSettingsService = new();
     private readonly TeamRoleService _teamRoleService = new();
+    private readonly GitAccountService _gitAccountService = new();
+
+    /// <summary>
+    /// 当前提交署名（名字 + 邮箱）。
+    ///
+    /// 【为什么是字段不是输入框】原来靠「提交署名」那一页的两个 TextBox 读，
+    /// 用户 2026-12-10 要求省掉那页：署名直接由登录账号派生。要改的话走
+    /// <see cref="SetCollaborationIdentity"/>（设置页里也能改）。
+    /// </summary>
+    private GitIdentity _collaborationIdentity = GitIdentity.Empty;
     private string? _serverLoadedForPath;
     private GitRepositoryStatus? _collaborationStatus;
     private readonly HashSet<string> _collaborationSelectedPaths =
@@ -77,7 +87,35 @@ public sealed partial class MainWindow
         CollaborationLoginHost.RebuildPageDots(0);
 
         RefreshLoginUi();
+        PrepareSetupPage();
         _ = RefreshCollaborationPageAsync();
+    }
+
+    /// <summary>
+    /// 把当前项目、账号、令牌交给第 2 页（选身份与目标）。
+    ///
+    /// 【为什么令牌在这里取】页面自己不该去碰凭据管理器：那是宿主的职责，
+    /// 而且页面换了（自建服务器版）也只该换实现、不该各读一次凭据。
+    /// </summary>
+    private void PrepareSetupPage()
+    {
+        if (CollaborationSetupHost is null)
+        {
+            return;
+        }
+
+        var session = CollaborationLoginHost.CurrentAccount;
+        if (session is null || _currentProject is not { } project)
+        {
+            return;
+        }
+
+        CollaborationSetupHost.ProjectPath = project.Path;
+        CollaborationSetupHost.ProjectName = project.Name;
+        CollaborationSetupHost.ProjectCode = project.Code;
+        CollaborationSetupHost.Session = session;
+        CollaborationSetupHost.Token = _gitAccountService.ReadToken(session);
+        CollaborationSetupHost.Prepare();
     }
 
     // ============================== 第 1 步：登录 ==============================
@@ -103,7 +141,21 @@ public sealed partial class MainWindow
         if (!hasAccount)
         {
             CollaborationLoginHost.RebuildPageDots(0);
+            return;
         }
+
+        // 第 2 页（选身份与目标）只在「还没有仓库」时占位；有仓库就直接让给正式页面。
+        var project = _currentProject;
+        var hasRepository = project is not null && GitService.IsRepository(project.Path);
+        CollaborationSetupHost.Visibility = hasRepository ? Visibility.Collapsed : Visibility.Visible;
+        CollaborationRepositoryPanel.Visibility = hasRepository ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>第 2 页完成（建好或克隆好仓库）：刷新整页，交给正式界面的那套。</summary>
+    private void CollaborationSetupHost_SetupCompleted(object? sender, EventArgs e)
+    {
+        RefreshLoginUi();
+        _ = RefreshCollaborationPageAsync();
     }
 
     /// <summary>登录页报上来的成功事件：存好账号后自动进入下一步。</summary>
@@ -132,9 +184,8 @@ public sealed partial class MainWindow
 
         LoadCollaborationIdentity(project);
         var isRepository = GitService.IsRepository(project.Path);
-        CollaborationUninitializedPanel.Visibility = isRepository
-            ? Visibility.Collapsed
-            : Visibility.Visible;
+        // 「还没有仓库」这一态由第 2 页控件（CollaborationSetupHost）负责，
+        // 这里只管正式页面（RepositoryPanel）什么时候显示。
         CollaborationRepositoryPanel.Visibility = isRepository
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -213,8 +264,16 @@ public sealed partial class MainWindow
                 _appSettings.GitUserName ?? string.Empty,
                 _appSettings.GitUserEmail ?? string.Empty);
 
-        CollaborationNameBox.Text = identity.Name;
-        CollaborationEmailBox.Text = identity.Email;
+        // 没填过署名时，直接用登录账号派生（用户 2026-12-10：能省步骤就省）。
+        // 不再单独做「提交署名」那一页。
+        if (!identity.IsComplete && CollaborationLoginHost?.CurrentAccount is { } session)
+        {
+            identity = new GitIdentity(
+                session.Login,
+                $"{session.Login}@users.noreply.gitee.com");
+        }
+
+        _collaborationIdentity = identity;
         _collaborationIdentityLoadedForPath = project.Path;
     }
 
@@ -557,59 +616,6 @@ public sealed partial class MainWindow
 
         _collaborationSelectedPaths.Clear();
         BuildCollaborationChangeRows(status);
-    }
-
-    private void CollaborationSaveIdentityButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (!TryReadCollaborationIdentity(out var identity, out var error))
-        {
-            _ = ShowCollaborationMessageAsync("身份还没填好", error!);
-            return;
-        }
-
-        SaveCollaborationIdentity(identity);
-        AppendLog(LogKind.User, "已保存提交身份。");
-    }
-
-    private async void CollaborationInitializeButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_collaborationBusy || _currentProject is not { } project)
-        {
-            return;
-        }
-
-        if (!TryReadCollaborationIdentity(out var identity, out var error))
-        {
-            await ShowCollaborationMessageAsync("先填提交身份", error!);
-            return;
-        }
-
-        SaveCollaborationIdentity(identity);
-        SetCollaborationBusy(true);
-        GitInitializationResult? result = null;
-        try
-        {
-            result = await Task.Run(() => GitService.Initialize(project.Path, identity));
-        }
-        catch (Exception exception)
-        {
-            AppendLog(LogKind.Error, "初始化协作仓库失败。", exception);
-            await ShowCollaborationMessageAsync("初始化失败", exception.Message);
-        }
-        finally
-        {
-            SetCollaborationBusy(false);
-        }
-
-        if (result is not null)
-        {
-            AppendLog(
-                LogKind.User,
-                result.Created
-                    ? $"已初始化协作仓库（{GitRepositoryService.DefaultBranchName} 分支）。"
-                    : "仓库已经存在，没有重复初始化。");
-            await RefreshCollaborationPageAsync();
-        }
     }
 
     private async void CollaborationConnectRemoteButton_Click(object sender, RoutedEventArgs e)
@@ -1680,7 +1686,7 @@ public sealed partial class MainWindow
         }
 
         var chapter = CollaborationClaimChapterBox.Text.Trim();
-        var member = CollaborationNameBox.Text.Trim();
+        var member = _collaborationIdentity.Name;
         if (chapter.Length == 0 || member.Length == 0)
         {
             await ShowCollaborationMessageAsync("还差一点", "章节代号和提交身份里的名字都要有。");
@@ -1757,7 +1763,7 @@ public sealed partial class MainWindow
         }
 
         var chapter = CollaborationClaimChapterBox.Text.Trim();
-        var member = CollaborationNameBox.Text.Trim();
+        var member = _collaborationIdentity.Name;
         if (chapter.Length == 0 || member.Length == 0)
         {
             await ShowCollaborationMessageAsync("还差一点", "章节代号和名字都要有。");
@@ -2226,74 +2232,6 @@ public sealed partial class MainWindow
         }
     }
 
-    private async void CollaborationCloneButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_collaborationBusy || _currentProject is not { } project)
-        {
-            return;
-        }
-
-        var url = CollaborationCloneUrlBox.Text.Trim();
-        var account = CollaborationCloneAccountBox.Text.Trim();
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
-            || uri.Scheme != Uri.UriSchemeHttps)
-        {
-            await ShowCollaborationMessageAsync("地址不对", "远端地址要是 https 开头。");
-            return;
-        }
-
-        if (account.Length == 0)
-        {
-            await ShowCollaborationMessageAsync("还差账号", "填一下远端账号。");
-            return;
-        }
-
-        var token = CollaborationCloneTokenBox.Password;
-        if (string.IsNullOrWhiteSpace(token))
-        {
-            token = _gitCredentialStore.TryRead(
-                GitCredentialStore.DetectPlatform(url),
-                account);
-        }
-
-        if (string.IsNullOrWhiteSpace(token))
-        {
-            await ShowCollaborationMessageAsync("还差令牌", "填一下私人令牌。");
-            return;
-        }
-
-        SetCollaborationBusy(true);
-        var cloned = false;
-        var transfer = new Progress<string>(message => CollaborationCloneStatus.Text = message);
-        try
-        {
-            await Task.Run(() => GitService.CloneToProject(
-                url,
-                project.Path,
-                account,
-                token,
-                transfer));
-            cloned = true;
-        }
-        catch (Exception exception)
-        {
-            AppendLog(LogKind.Error, "从远端克隆失败。", exception);
-            CollaborationCloneStatus.Text = "克隆失败：" + exception.Message;
-            await ShowCollaborationMessageAsync("克隆失败", exception.Message);
-        }
-        finally
-        {
-            SetCollaborationBusy(false);
-        }
-
-        if (cloned)
-        {
-            CollaborationCloneStatus.Text = "已克隆到当前项目。";
-            AppendLog(LogKind.User, $"已从远端克隆：{url}");
-            await RefreshCollaborationPageAsync();
-        }
-    }
-
     private string? ResolveMirrorToken(string account)
     {
         var typed = CollaborationMirrorTokenBox.Password;
@@ -2506,8 +2444,8 @@ public sealed partial class MainWindow
 
     private bool TryReadCollaborationIdentity(out GitIdentity identity, out string? error)
     {
-        var name = CollaborationNameBox.Text.Trim();
-        var email = CollaborationEmailBox.Text.Trim();
+        var name = _collaborationIdentity.Name;
+        var email = _collaborationIdentity.Email;
         if (name.Length == 0)
         {
             identity = GitIdentity.Empty;
@@ -2556,7 +2494,6 @@ public sealed partial class MainWindow
         _collaborationBusy = busy;
         CollaborationBusyText.Text = busy ? "处理中…" : string.Empty;
         CollaborationCommitButton.IsEnabled = !busy;
-        CollaborationInitializeButton.IsEnabled = !busy;
         CollaborationConnectButton.IsEnabled = !busy;
         CollaborationTestButton.IsEnabled = !busy;
         CollaborationPullButton.IsEnabled = !busy;
@@ -2577,7 +2514,6 @@ public sealed partial class MainWindow
         CollaborationUploadMissingButton.IsEnabled = !busy;
         CollaborationDownloadMissingButton.IsEnabled = !busy;
         CollaborationSyncMirrorButton.IsEnabled = !busy;
-        CollaborationCloneButton.IsEnabled = !busy;
     }
 
     private async Task ShowCollaborationMessageAsync(string title, string message)

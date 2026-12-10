@@ -406,12 +406,14 @@
                 <Grid
                     x:Name="CollaborationPage"
                     Visibility="Collapsed"
-                    RowSpacing="0">
-                    <ScrollViewer
-                        HorizontalScrollBarVisibility="Disabled"
-                        VerticalScrollBarVisibility="Auto">
-                        <StackPanel Spacing="14" Padding="0,0,12,24">
-                            <Grid ColumnSpacing="12">
+                    RowSpacing="14"
+                    Padding="0,0,12,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" ColumnSpacing="12">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
@@ -441,7 +443,7 @@
                                     Content="刷新状态"
                                     Click="RefreshCollaborationStatusButton_Click"
                                     ToolTipService.ToolTip="重新读取本机仓库状态" />
-                            </Grid>
+                    </Grid>
 
                             <!--
                                 第 1 页：选账号。逻辑与布局都在 Controls/CollaborationLoginPage，
@@ -449,106 +451,25 @@
                             -->
                             <controls:CollaborationLoginPage
                                 x:Name="CollaborationLoginHost"
+                                Grid.Row="1"
+                                Margin="24,8,24,24"
                                 Visibility="Collapsed"
                                 LoggedIn="CollaborationLoginHost_LoggedIn" />
                             <!--
                                 登录之后才显示：提交身份 + 后面的仓库步骤。
                                 身份是「提交时署名」，和登录不是一回事，所以单独一张卡。
                             -->
-                            <StackPanel
+                            <ScrollViewer
                                 x:Name="CollaborationAfterLoginPanel"
-                                Spacing="14"
-                                Visibility="Collapsed">
-                                <Border Style="{StaticResource PanelBorderStyle}" Padding="16">
-                                    <StackPanel Spacing="10">
-                                        <Grid ColumnSpacing="10">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Spacing="4">
-                                                <TextBlock Text="第 2 步 · 提交署名" Style="{StaticResource SectionTitleStyle}" />
-                                                <TextBlock
-                                                    Style="{StaticResource SubtleTextStyle}"
-                                                    Text="每条提交都会记下这个名字和邮箱。只写进本机设置和当前仓库的 .git/config，不会上传。" />
-                                            </StackPanel>
-                                            <TextBlock
-                                                Grid.Column="1"
-                                                VerticalAlignment="Center"
-                                                Style="{StaticResource SubtleTextStyle}"
-                                                Text="2 / 4" />
-                                        </Grid>
-                                        <Grid ColumnSpacing="10">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBox
-                                                x:Name="CollaborationNameBox"
-                                                Header="名字"
-                                                PlaceholderText="例如：主策" />
-                                            <TextBox
-                                                x:Name="CollaborationEmailBox"
-                                                Grid.Column="1"
-                                                Header="邮箱"
-                                                PlaceholderText="name@example.com" />
-                                            <Button
-                                                Grid.Column="2"
-                                                VerticalAlignment="Bottom"
-                                                Content="保存身份"
-                                                Click="CollaborationSaveIdentityButton_Click" />
-                                        </Grid>
-                                    </StackPanel>
-                                </Border>
-
-                            <!-- 还没有仓库 -->
-                            <Border
-                                x:Name="CollaborationUninitializedPanel"
+                                Grid.Row="1"
                                 Visibility="Collapsed"
-                                Style="{StaticResource PanelBorderStyle}"
-                                Padding="16">
-                                <StackPanel Spacing="10">
-                                    <TextBlock Text="这个项目还没有版本库" Style="{StaticResource SectionTitleStyle}" />
-                                    <TextBlock
-                                        Style="{StaticResource SubtleTextStyle}"
-                                        Text="初始化会新建 .git、.gitignore、.gitattributes，把剧情和配置纳入版本管理；素材、语音、CSV 不进仓库，不会改动现有文件。" />
-                                    <Button
-                                        x:Name="CollaborationInitializeButton"
-                                        Content="初始化协作仓库"
-                                        Click="CollaborationInitializeButton_Click" />
-
-                                    <Border Height="1" Background="Gray" Opacity="0.25" />
-
-                                    <TextBlock Text="或者从远端克隆" Style="{StaticResource SectionTitleStyle}" />
-                                    <TextBlock
-                                        Style="{StaticResource SubtleTextStyle}"
-                                        Text="先把远端仓库（文本 + 清单）克隆到这个项目目录；素材仍按清单提示补增量包。当前项目已有 git 仓库时不会克隆。" />
-                                    <TextBox
-                                        x:Name="CollaborationCloneUrlBox"
-                                        Header="远端地址"
-                                        PlaceholderText="https://gitee.com/账号/仓库.git" />
-                                    <Grid ColumnSpacing="10">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBox
-                                            x:Name="CollaborationCloneAccountBox"
-                                            Header="账号" />
-                                        <PasswordBox
-                                            x:Name="CollaborationCloneTokenBox"
-                                            Grid.Column="1"
-                                            Header="令牌"
-                                            PlaceholderText="留空表示沿用已保存的令牌" />
-                                    </Grid>
-                                    <Button
-                                        x:Name="CollaborationCloneButton"
-                                        Content="克隆到当前项目"
-                                        Click="CollaborationCloneButton_Click" />
-                                    <TextBlock x:Name="CollaborationCloneStatus" Style="{StaticResource SubtleTextStyle}" />
-                                </StackPanel>
-                            </Border>
+                                HorizontalScrollBarVisibility="Disabled"
+                                VerticalScrollBarVisibility="Auto">
+                                <StackPanel Spacing="14" Padding="0,0,0,24">
+                            <controls:CollaborationSetupPage
+                                x:Name="CollaborationSetupHost"
+                                Visibility="Collapsed"
+                                SetupCompleted="CollaborationSetupHost_SetupCompleted" />
 
                             <!-- 已经有仓库 -->
                             <StackPanel
@@ -929,9 +850,8 @@
                                     </StackPanel>
                                 </Border>
                                 </StackPanel>
-                            </StackPanel>
-                        </StackPanel>
-                    </ScrollViewer>
+                                </StackPanel>
+                            </ScrollViewer>
                 </Grid>
 
                 <Grid
