@@ -259,13 +259,4 @@ internal sealed class GitAccountService
     {
         return $"{platform}|{host}|{login}".ToLowerInvariant();
     }
-
-    /// <summary>
-    /// 给界面用的同一个组合键（判断"这条是不是当前账号"）。
-    /// 键的算法只该有一处，所以开放这个而不是让调用方自己拼字符串。
-    /// </summary>
-    public static string BuildKeyForCompare(GitAccountSession session)
-    {
-        return BuildKey(session.Platform, session.Login, session.Host);
-    }
 }

@@ -448,93 +448,176 @@
                                 Text="本地仓库已接入：初始化、变更、提交、历史、单文件还原。远端推送与素材包在后续阶段接入。" />
 
                             <!--
-                                协作向导 · 第 1 步：登录账号（用户 2026-12-10）。
-                                拆页的理由：原来一屏塞了身份、初始化、克隆、远端、清单，
-                                看得懂但不知道先做哪个。第一页只做一件事——选平台并登录。
-                                登录成功后再显示后面的步骤（由 MainWindow.Collaboration.cs 控可见性）。
+                                协作向导 · 第 1 步：选择账号平台（用户 2026-12-10 画的稿）。
+                                三个大按钮各管一个平台；点下去之后整块换成「等待登录」，
+                                浏览器授权完自动进下一步。这一页只在初次 / 重新登录时出现，
+                                所以不显示"已登录"列表 —— 没有意义，还会让人以为要切账号。
                             -->
                             <Border
                                 x:Name="CollaborationLoginPanel"
                                 Style="{StaticResource PanelBorderStyle}"
-                                Padding="16">
-                                <StackPanel Spacing="12">
-                                    <Grid ColumnSpacing="10">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Spacing="4">
-                                            <TextBlock Text="第 1 步 · 登录账号" Style="{StaticResource SectionTitleStyle}" />
-                                            <TextBlock
-                                                Style="{StaticResource SubtleTextStyle}"
-                                                Text="选一个你已经在用的托管平台，用私人令牌登录。登录之后才能看到别人的仓库，别人也才能在平台上看到你。" />
-                                        </StackPanel>
-                                        <TextBlock
-                                            x:Name="CollaborationLoginStepText"
-                                            Grid.Column="1"
-                                            VerticalAlignment="Center"
-                                            Style="{StaticResource SubtleTextStyle}"
-                                            Text="1 / 4" />
-                                    </Grid>
+                                Padding="20">
+                                <StackPanel Spacing="14">
 
-                                    <!-- 三个平台任选其一 -->
-                                    <StackPanel x:Name="CollaborationPlatformRow" Orientation="Horizontal" Spacing="10">
-                                        <RadioButton
-                                            x:Name="CollaborationGiteeRadio"
-                                            Content="Gitee"
-                                            GroupName="CollabPlatform"
-                                            IsChecked="True"
-                                            Checked="CollaborationPlatformRadio_Checked" />
-                                        <RadioButton
-                                            x:Name="CollaborationGitHubRadio"
-                                            Content="GitHub"
-                                            GroupName="CollabPlatform"
-                                            Checked="CollaborationPlatformRadio_Checked" />
-                                        <RadioButton
-                                            x:Name="CollaborationSelfHostedRadio"
-                                            Content="自建服务器"
-                                            GroupName="CollabPlatform"
-                                            Checked="CollaborationPlatformRadio_Checked" />
+                                    <!-- ========== 三选一 ========== -->
+                                    <StackPanel x:Name="CollaborationPlatformChooser" Spacing="14">
+                                        <Grid ColumnSpacing="10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Spacing="4">
+                                                <TextBlock Text="第 1 步 · 选择账号" Style="{StaticResource SectionTitleStyle}" />
+                                                <TextBlock
+                                                    Style="{StaticResource SubtleTextStyle}"
+                                                    Text="项目放在哪个平台，就选哪个。点下去会打开浏览器登录，回来自动继续。" />
+                                            </StackPanel>
+                                            <TextBlock
+                                                Grid.Column="1"
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource SubtleTextStyle}"
+                                                Text="1 / 4" />
+                                        </Grid>
+
+                                        <Grid ColumnSpacing="14">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <Button
+                                                x:Name="CollaborationChooseGiteeButton"
+                                                Grid.Column="0"
+                                                Style="{StaticResource CardButtonStyle}"
+                                                Padding="16"
+                                                MinHeight="150"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Stretch"
+                                                Click="CollaborationChoosePlatform_Click"
+                                                Tag="Gitee">
+                                                <StackPanel Spacing="8">
+                                                    <TextBlock Text="Gitee" FontSize="22" FontWeight="SemiBold" />
+                                                    <TextBlock
+                                                        Style="{StaticResource SubtleTextStyle}"
+                                                        Text="国内访问快，私有仓库免费。" />
+                                                    <TextBlock
+                                                        Style="{StaticResource SubtleTextStyle}"
+                                                        Text="推荐" />
+                                                </StackPanel>
+                                            </Button>
+
+                                            <Button
+                                                x:Name="CollaborationChooseGitHubButton"
+                                                Grid.Column="1"
+                                                Style="{StaticResource CardButtonStyle}"
+                                                Padding="16"
+                                                MinHeight="150"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Stretch"
+                                                Click="CollaborationChoosePlatform_Click"
+                                                Tag="GitHub">
+                                                <StackPanel Spacing="8">
+                                                    <TextBlock Text="GitHub" FontSize="22" FontWeight="SemiBold" />
+                                                    <TextBlock
+                                                        Style="{StaticResource SubtleTextStyle}"
+                                                        Text="成员在海外，或者已经在用 GitHub。" />
+                                                    <TextBlock
+                                                        Style="{StaticResource SubtleTextStyle}"
+                                                        Text="需要梯子" />
+                                                </StackPanel>
+                                            </Button>
+
+                                            <Button
+                                                x:Name="CollaborationChooseSelfHostedButton"
+                                                Grid.Column="2"
+                                                Style="{StaticResource CardButtonStyle}"
+                                                Padding="16"
+                                                MinHeight="150"
+                                                HorizontalAlignment="Stretch"
+                                                HorizontalContentAlignment="Stretch"
+                                                Click="CollaborationChoosePlatform_Click"
+                                                Tag="SelfHosted">
+                                                <StackPanel Spacing="8">
+                                                    <TextBlock Text="自建" FontSize="22" FontWeight="SemiBold" />
+                                                    <TextBlock
+                                                        Style="{StaticResource SubtleTextStyle}"
+                                                        Text="跑在自己的机器上，数据不出门。" />
+                                                    <TextBlock
+                                                        Style="{StaticResource SubtleTextStyle}"
+                                                        Text="暂未开放" />
+                                                </StackPanel>
+                                            </Button>
+                                        </Grid>
                                     </StackPanel>
 
-                                    <!-- 自建服务器才需要先填它是谁 -->
-                                    <TextBox
-                                        x:Name="CollaborationSelfHostedUrlBox"
-                                        Header="服务器地址"
-                                        Visibility="Collapsed"
-                                        PlaceholderText="https://你的服务器（Gitea / Forgejo 都行）"
-                                        TextChanged="CollaborationSelfHostedUrlBox_TextChanged" />
+                                    <!-- ========== 等待登录 ========== -->
+                                    <StackPanel
+                                        x:Name="CollaborationLoginWaiting"
+                                        Spacing="14"
+                                        Visibility="Collapsed">
+                                        <StackPanel Spacing="4">
+                                            <TextBlock
+                                                x:Name="CollaborationWaitingTitle"
+                                                Style="{StaticResource SectionTitleStyle}"
+                                                Text="正在等待浏览器授权…" />
+                                            <TextBlock
+                                                x:Name="CollaborationWaitingDetail"
+                                                Style="{StaticResource SubtleTextStyle}" />
+                                        </StackPanel>
 
-                                    <TextBlock
-                                        x:Name="CollaborationTokenHintText"
-                                        Style="{StaticResource SubtleTextStyle}" />
+                                        <ProgressBar
+                                            x:Name="CollaborationWaitingProgress"
+                                            IsIndeterminate="True"
+                                            Height="4" />
 
-                                    <Grid ColumnSpacing="10">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <PasswordBox
-                                            x:Name="CollaborationLoginTokenBox"
-                                            Header="私人令牌"
-                                            PlaceholderText="粘贴令牌（不是密码）" />
-                                        <Button
-                                            x:Name="CollaborationLoginButton"
-                                            Grid.Column="1"
-                                            VerticalAlignment="Bottom"
-                                            Height="32"
-                                            Content="登录"
-                                            Style="{StaticResource AccentButtonStyle}"
-                                            Click="CollaborationLoginButton_Click" />
-                                    </Grid>
+                                        <TextBlock
+                                            x:Name="CollaborationWaitingHint"
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            TextWrapping="Wrap"
+                                            Text="如果浏览器没有自动打开，点下面的按钮手动打开。授权完成后这里会自动进入下一步。" />
 
-                                    <TextBlock
-                                        x:Name="CollaborationLoginStatusText"
-                                        Style="{StaticResource SubtleTextStyle}"
-                                        TextWrapping="Wrap" />
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <Button
+                                                x:Name="CollaborationReopenBrowserButton"
+                                                Content="重新打开浏览器"
+                                                Click="CollaborationReopenBrowserButton_Click" />
+                                            <Button
+                                                x:Name="CollaborationPasteTokenButton"
+                                                Content="我拿到令牌了，直接粘贴"
+                                                Click="CollaborationPasteTokenButton_Click" />
+                                            <Button
+                                                x:Name="CollaborationCancelLoginButton"
+                                                Content="返回"
+                                                Click="CollaborationCancelLoginButton_Click" />
+                                        </StackPanel>
 
-                                    <!-- 已登录账号列表（可切换 / 退出） -->
-                                    <StackPanel x:Name="CollaborationAccountList" Spacing="6" />
+                                        <!-- 粘贴令牌（默认收起，只有点了「我拿到令牌了」才出现） -->
+                                        <StackPanel
+                                            x:Name="CollaborationPasteTokenPanel"
+                                            Spacing="10"
+                                            Visibility="Collapsed">
+                                            <TextBox
+                                                x:Name="CollaborationSelfHostedUrlBox"
+                                                Header="服务器地址"
+                                                Visibility="Collapsed"
+                                                PlaceholderText="https://你的服务器（Gitea / Forgejo 都行）" />
+                                            <PasswordBox
+                                                x:Name="CollaborationLoginTokenBox"
+                                                Header="私人令牌"
+                                                PlaceholderText="粘贴令牌（不是密码）" />
+                                            <Button
+                                                x:Name="CollaborationLoginButton"
+                                                Content="用这个令牌登录"
+                                                Style="{StaticResource AccentButtonStyle}"
+                                                Click="CollaborationLoginButton_Click" />
+                                        </StackPanel>
+
+                                        <TextBlock
+                                            x:Name="CollaborationLoginStatusText"
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            TextWrapping="Wrap" />
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
 
