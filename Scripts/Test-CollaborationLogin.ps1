@@ -49,6 +49,37 @@ if ($xaml -match 'GroupName="CollabPlatform"') {
     Add-Issue 'Platform selection must be three cards, not radio buttons.'
 }
 
+# 1b) 卡片内容居中、页点指示器。
+$start = $xaml.IndexOf('x:Name="CollaborationPage"')
+$end = $xaml.IndexOf('x:Name="ProjectTextToolPage"', $start)
+$collabSeg = if ($start -ge 0 -and $end -gt $start) { $xaml.Substring($start, $end - $start) } else { '' }
+
+foreach ($card in @('CollaborationChooseGiteeButton', 'CollaborationChooseGitHubButton', 'CollaborationChooseSelfHostedButton')) {
+    if ($collabSeg -notmatch "x:Name=`"$card`"[\s\S]{0,600}?HorizontalContentAlignment=`"Center`"") {
+        Add-Issue "$card must center its content."
+    }
+}
+if (-not $xaml.Contains('x:Name="CollaborationPageDots"')) {
+    Add-Issue 'The wizard must show page dots at the bottom.'
+}
+if (-not $page.Contains('RebuildPageDots')) {
+    Add-Issue 'Page dots must be rendered from code (current page is a wider bar).'
+}
+if (-not $page.Contains('Width = isCurrent ? 22 : 8')) {
+    Add-Issue 'The current page dot must be wider than the others.'
+}
+
+# 1c) 这页不该再堆说明文字（注释里提到不算，只看真正的 Text= 属性）。
+if ($collabSeg -match 'Text="本地仓库已接入') {
+    Add-Issue 'Remove the "本地仓库已接入..." blurb from the collaboration page.'
+}
+if ($collabSeg -match 'Text="第 1 步 · 选择账号"') {
+    Add-Issue 'The step title text must be a plain "选择账号" (user asked to drop step numbering).'
+}
+if ($collabSeg -match 'Text="1 / 4"') {
+    Add-Issue 'Drop the "1 / 4" step counter; the page dots replace it.'
+}
+
 # 2) 等待态 + 自动进入。
 foreach ($name in @(
     'CollaborationLoginWaiting',

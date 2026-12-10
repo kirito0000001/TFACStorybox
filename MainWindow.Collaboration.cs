@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using GalExcleTools.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 
 namespace GalExcleTools;
@@ -97,11 +98,50 @@ public sealed partial class MainWindow
 
         var hasAccount = _gitAccountService.GetCurrent() is not null;
         CollaborationPlatformChooser.Visibility = hasAccount ? Visibility.Collapsed : Visibility.Visible;
-        CollaborationLoginWaiting.Visibility = hasAccount ? Visibility.Collapsed : Visibility.Collapsed;
+        CollaborationLoginWaiting.Visibility = Visibility.Collapsed;
 
         // 已登录就整块藏起来（这一页只在初次 / 重新登录时出现）。
         CollaborationLoginPanel.Visibility = hasAccount ? Visibility.Collapsed : Visibility.Visible;
         CollaborationAfterLoginPanel.Visibility = hasAccount ? Visibility.Visible : Visibility.Collapsed;
+
+        RebuildPageDots(hasAccount ? 1 : 0);
+    }
+
+    /// <summary>
+    /// 底部页点：当前页那一颗拉长成小横条，其余是圆点。
+    ///
+    /// 【为什么用圆点不用「1 / 4」文字】用户 2026-12-10 的画稿就是这种——
+    /// 一眼看得出"我在第几步、还有几步"，不用读数字。
+    ///
+    /// 【为什么画笔不用 Application.Current.Resources】夜间模式切的是元素的
+    /// RequestedTheme，应用级资源拿到的是另一套画笔（App.xaml 里记过这条坑）。
+    /// 这里用代码里的固定色，配 CurrentTheme 不需要额外照顾。
+    /// </summary>
+    private void RebuildPageDots(int currentIndex)
+    {
+        if (CollaborationPageDots is null)
+        {
+            return;
+        }
+
+        // 协作向导暂时按四页规划：登录 → 仓库 → 远端 → 完成。
+        const int totalPages = 4;
+        CollaborationPageDots.Children.Clear();
+        for (var index = 0; index < totalPages; index++)
+        {
+            var isCurrent = index == currentIndex;
+            var dot = new Border
+            {
+                Width = isCurrent ? 22 : 8,
+                Height = 8,
+                CornerRadius = new CornerRadius(4),
+                VerticalAlignment = VerticalAlignment.Center,
+                Background = new SolidColorBrush(isCurrent
+                    ? Windows.UI.Color.FromArgb(255, 76, 194, 255)
+                    : Windows.UI.Color.FromArgb(90, 140, 140, 140))
+            };
+            CollaborationPageDots.Children.Add(dot);
+        }
     }
 
     /// <summary>切换到「等待授权」：藏掉三张卡，显示进度与操纵按钮。</summary>

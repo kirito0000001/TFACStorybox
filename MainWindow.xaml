@@ -443,43 +443,27 @@
                                     ToolTipService.ToolTip="重新读取本机仓库状态" />
                             </Grid>
 
-                            <TextBlock
-                                Style="{StaticResource SubtleTextStyle}"
-                                Text="本地仓库已接入：初始化、变更、提交、历史、单文件还原。远端推送与素材包在后续阶段接入。" />
-
                             <!--
-                                协作向导 · 第 1 步：选择账号平台（用户 2026-12-10 画的稿）。
-                                三个大按钮各管一个平台；点下去之后整块换成「等待登录」，
-                                浏览器授权完自动进下一步。这一页只在初次 / 重新登录时出现，
-                                所以不显示"已登录"列表 —— 没有意义，还会让人以为要切账号。
+                                协作向导 · 第 1 步（用户 2026-12-10 画稿）：
+                                三张居中的平台卡，底部一排页点指示器。
+                                不要把"第几步""本地仓库已接入……"这类说明堆在这页上——
+                                这一页只做一件事：选平台登录。
                             -->
                             <Border
                                 x:Name="CollaborationLoginPanel"
                                 Style="{StaticResource PanelBorderStyle}"
-                                Padding="20">
-                                <StackPanel Spacing="14">
+                                Padding="28">
+                                <StackPanel Spacing="24">
 
                                     <!-- ========== 三选一 ========== -->
-                                    <StackPanel x:Name="CollaborationPlatformChooser" Spacing="14">
-                                        <Grid ColumnSpacing="10">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <StackPanel Spacing="4">
-                                                <TextBlock Text="第 1 步 · 选择账号" Style="{StaticResource SectionTitleStyle}" />
-                                                <TextBlock
-                                                    Style="{StaticResource SubtleTextStyle}"
-                                                    Text="项目放在哪个平台，就选哪个。点下去会打开浏览器登录，回来自动继续。" />
-                                            </StackPanel>
-                                            <TextBlock
-                                                Grid.Column="1"
-                                                VerticalAlignment="Center"
-                                                Style="{StaticResource SubtleTextStyle}"
-                                                Text="1 / 4" />
-                                        </Grid>
+                                    <StackPanel x:Name="CollaborationPlatformChooser" Spacing="24">
+                                        <TextBlock
+                                            Text="选择账号"
+                                            FontSize="20"
+                                            FontWeight="SemiBold"
+                                            HorizontalAlignment="Center" />
 
-                                        <Grid ColumnSpacing="14">
+                                        <Grid ColumnSpacing="16" MaxWidth="900" HorizontalAlignment="Center">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="*" />
@@ -490,19 +474,24 @@
                                                 x:Name="CollaborationChooseGiteeButton"
                                                 Grid.Column="0"
                                                 Style="{StaticResource CardButtonStyle}"
-                                                Padding="16"
-                                                MinHeight="150"
+                                                Padding="20"
+                                                MinHeight="200"
+                                                MinWidth="240"
                                                 HorizontalAlignment="Stretch"
-                                                HorizontalContentAlignment="Stretch"
+                                                VerticalContentAlignment="Center"
+                                                HorizontalContentAlignment="Center"
                                                 Click="CollaborationChoosePlatform_Click"
                                                 Tag="Gitee">
-                                                <StackPanel Spacing="8">
-                                                    <TextBlock Text="Gitee" FontSize="22" FontWeight="SemiBold" />
+                                                <StackPanel Spacing="12" HorizontalAlignment="Center">
+                                                    <TextBlock
+                                                        Text="Gitee"
+                                                        FontSize="26"
+                                                        FontWeight="SemiBold"
+                                                        HorizontalAlignment="Center" />
                                                     <TextBlock
                                                         Style="{StaticResource SubtleTextStyle}"
-                                                        Text="国内访问快，私有仓库免费。" />
-                                                    <TextBlock
-                                                        Style="{StaticResource SubtleTextStyle}"
+                                                        TextAlignment="Center"
+                                                        HorizontalAlignment="Center"
                                                         Text="推荐" />
                                                 </StackPanel>
                                             </Button>
@@ -511,19 +500,24 @@
                                                 x:Name="CollaborationChooseGitHubButton"
                                                 Grid.Column="1"
                                                 Style="{StaticResource CardButtonStyle}"
-                                                Padding="16"
-                                                MinHeight="150"
+                                                Padding="20"
+                                                MinHeight="200"
+                                                MinWidth="240"
                                                 HorizontalAlignment="Stretch"
-                                                HorizontalContentAlignment="Stretch"
+                                                VerticalContentAlignment="Center"
+                                                HorizontalContentAlignment="Center"
                                                 Click="CollaborationChoosePlatform_Click"
                                                 Tag="GitHub">
-                                                <StackPanel Spacing="8">
-                                                    <TextBlock Text="GitHub" FontSize="22" FontWeight="SemiBold" />
+                                                <StackPanel Spacing="12" HorizontalAlignment="Center">
+                                                    <TextBlock
+                                                        Text="GitHub"
+                                                        FontSize="26"
+                                                        FontWeight="SemiBold"
+                                                        HorizontalAlignment="Center" />
                                                     <TextBlock
                                                         Style="{StaticResource SubtleTextStyle}"
-                                                        Text="成员在海外，或者已经在用 GitHub。" />
-                                                    <TextBlock
-                                                        Style="{StaticResource SubtleTextStyle}"
+                                                        TextAlignment="Center"
+                                                        HorizontalAlignment="Center"
                                                         Text="需要梯子" />
                                                 </StackPanel>
                                             </Button>
@@ -532,19 +526,24 @@
                                                 x:Name="CollaborationChooseSelfHostedButton"
                                                 Grid.Column="2"
                                                 Style="{StaticResource CardButtonStyle}"
-                                                Padding="16"
-                                                MinHeight="150"
+                                                Padding="20"
+                                                MinHeight="200"
+                                                MinWidth="240"
                                                 HorizontalAlignment="Stretch"
-                                                HorizontalContentAlignment="Stretch"
+                                                VerticalContentAlignment="Center"
+                                                HorizontalContentAlignment="Center"
                                                 Click="CollaborationChoosePlatform_Click"
                                                 Tag="SelfHosted">
-                                                <StackPanel Spacing="8">
-                                                    <TextBlock Text="自建" FontSize="22" FontWeight="SemiBold" />
+                                                <StackPanel Spacing="12" HorizontalAlignment="Center">
+                                                    <TextBlock
+                                                        Text="自建"
+                                                        FontSize="26"
+                                                        FontWeight="SemiBold"
+                                                        HorizontalAlignment="Center" />
                                                     <TextBlock
                                                         Style="{StaticResource SubtleTextStyle}"
-                                                        Text="跑在自己的机器上，数据不出门。" />
-                                                    <TextBlock
-                                                        Style="{StaticResource SubtleTextStyle}"
+                                                        TextAlignment="Center"
+                                                        HorizontalAlignment="Center"
                                                         Text="暂未开放" />
                                                 </StackPanel>
                                             </Button>
@@ -556,14 +555,18 @@
                                         x:Name="CollaborationLoginWaiting"
                                         Spacing="14"
                                         Visibility="Collapsed">
-                                        <StackPanel Spacing="4">
+                                        <StackPanel Spacing="6">
                                             <TextBlock
                                                 x:Name="CollaborationWaitingTitle"
                                                 Style="{StaticResource SectionTitleStyle}"
+                                                HorizontalAlignment="Center"
+                                                TextAlignment="Center"
                                                 Text="正在等待浏览器授权…" />
                                             <TextBlock
                                                 x:Name="CollaborationWaitingDetail"
-                                                Style="{StaticResource SubtleTextStyle}" />
+                                                Style="{StaticResource SubtleTextStyle}"
+                                                HorizontalAlignment="Center"
+                                                TextAlignment="Center" />
                                         </StackPanel>
 
                                         <ProgressBar
@@ -575,9 +578,11 @@
                                             x:Name="CollaborationWaitingHint"
                                             Style="{StaticResource SubtleTextStyle}"
                                             TextWrapping="Wrap"
+                                            TextAlignment="Center"
+                                            HorizontalAlignment="Center"
                                             Text="如果浏览器没有自动打开，点下面的按钮手动打开。授权完成后这里会自动进入下一步。" />
 
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
                                             <Button
                                                 x:Name="CollaborationReopenBrowserButton"
                                                 Content="重新打开浏览器"
@@ -618,9 +623,16 @@
                                             Style="{StaticResource SubtleTextStyle}"
                                             TextWrapping="Wrap" />
                                     </StackPanel>
+
+                                    <!-- 页点指示器：当前页那个圆点拉长（用户 2026-12-10 画稿） -->
+                                    <StackPanel
+                                        x:Name="CollaborationPageDots"
+                                        Orientation="Horizontal"
+                                        Spacing="10"
+                                        HorizontalAlignment="Center"
+                                        Margin="0,4,0,0" />
                                 </StackPanel>
                             </Border>
-
                             <!--
                                 登录之后才显示：提交身份 + 后面的仓库步骤。
                                 身份是「提交时署名」，和登录不是一回事，所以单独一张卡。
