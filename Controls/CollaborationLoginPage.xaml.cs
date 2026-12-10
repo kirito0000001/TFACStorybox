@@ -38,11 +38,17 @@ public sealed partial class CollaborationLoginPage : UserControl
     private CancellationTokenSource? _cancellation;
     private bool _busy;
 
-    /// <summary>登录成功：宿主据此进入下一步。参数是平台信息与账号名。</summary>
-    public event EventHandler<GitAccountSession>? LoggedIn;
+    /// <summary>
+    /// 登录成功：宿主据此进入下一步。参数是平台信息与账号名。
+    ///
+    /// 【为什么是 internal】账号模型 <see cref="GitAccountSession"/> 是 internal，
+    /// 公开成员暴露 internal 类型会触发 CS7025/CS0053。控件本身仍是 public
+    /// （XAML 要引用），同一程序集里的宿主照样能订阅。
+    /// </summary>
+    internal event EventHandler<GitAccountSession>? LoggedIn;
 
-    /// <summary>已登录账号（宿主用来判断是否需要再显示这个页面）。</summary>
-    public GitAccountSession? CurrentAccount => _accountService.GetCurrent();
+    /// <summary>已登录账号（宿主用来判断是否需要再显示这个页面）。internal 理由同上。</summary>
+    internal GitAccountSession? CurrentAccount => _accountService.GetCurrent();
 
     public CollaborationLoginPage()
     {
@@ -52,9 +58,6 @@ public sealed partial class CollaborationLoginPage : UserControl
 
     /// <summary>GitHub 设备码流程要用；没配就退化成粘贴令牌。</summary>
     public string? GitHubClientId { get; set; }
-
-    /// <summary>宿主注入的对话服务（退出登录等确认用）。没有就跳过确认。</summary>
-    public Func<string, string, Task<bool>>? ConfirmAsync { get; set; }
 
     // ============================== 页点 ==============================
 

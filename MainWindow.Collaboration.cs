@@ -1998,7 +1998,6 @@ public sealed partial class MainWindow
         CollaborationMirrorStatus.Text = string.IsNullOrWhiteSpace(settings.MirrorUrl)
             ? "没有配置 GitHub 镜像。"
             : $"镜像：{settings.MirrorUrl}";
-        CollaborationGitHubClientIdBox.Text = _appSettings.GitHubOAuthClientId ?? string.Empty;
         _serverLoadedForPath = project.Path;
     }
 
@@ -2579,7 +2578,6 @@ public sealed partial class MainWindow
         CollaborationDownloadMissingButton.IsEnabled = !busy;
         CollaborationSyncMirrorButton.IsEnabled = !busy;
         CollaborationCloneButton.IsEnabled = !busy;
-        CollaborationGitHubLoginButton.IsEnabled = !busy;
     }
 
     private async Task ShowCollaborationMessageAsync(string title, string message)
