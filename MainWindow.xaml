@@ -447,36 +447,147 @@
                                 Style="{StaticResource SubtleTextStyle}"
                                 Text="本地仓库已接入：初始化、变更、提交、历史、单文件还原。远端推送与素材包在后续阶段接入。" />
 
-                            <!-- 提交身份：初始化和提交都要用，所以放在仓库面板外面 -->
-                            <Border Style="{StaticResource PanelBorderStyle}" Padding="16">
-                                <StackPanel Spacing="10">
-                                    <TextBlock Text="提交身份" Style="{StaticResource SectionTitleStyle}" />
+                            <!--
+                                协作向导 · 第 1 步：登录账号（用户 2026-12-10）。
+                                拆页的理由：原来一屏塞了身份、初始化、克隆、远端、清单，
+                                看得懂但不知道先做哪个。第一页只做一件事——选平台并登录。
+                                登录成功后再显示后面的步骤（由 MainWindow.Collaboration.cs 控可见性）。
+                            -->
+                            <Border
+                                x:Name="CollaborationLoginPanel"
+                                Style="{StaticResource PanelBorderStyle}"
+                                Padding="16">
+                                <StackPanel Spacing="12">
                                     <Grid ColumnSpacing="10">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Spacing="4">
+                                            <TextBlock Text="第 1 步 · 登录账号" Style="{StaticResource SectionTitleStyle}" />
+                                            <TextBlock
+                                                Style="{StaticResource SubtleTextStyle}"
+                                                Text="选一个你已经在用的托管平台，用私人令牌登录。登录之后才能看到别人的仓库，别人也才能在平台上看到你。" />
+                                        </StackPanel>
+                                        <TextBlock
+                                            x:Name="CollaborationLoginStepText"
+                                            Grid.Column="1"
+                                            VerticalAlignment="Center"
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            Text="1 / 4" />
+                                    </Grid>
+
+                                    <!-- 三个平台任选其一 -->
+                                    <StackPanel x:Name="CollaborationPlatformRow" Orientation="Horizontal" Spacing="10">
+                                        <RadioButton
+                                            x:Name="CollaborationGiteeRadio"
+                                            Content="Gitee"
+                                            GroupName="CollabPlatform"
+                                            IsChecked="True"
+                                            Checked="CollaborationPlatformRadio_Checked" />
+                                        <RadioButton
+                                            x:Name="CollaborationGitHubRadio"
+                                            Content="GitHub"
+                                            GroupName="CollabPlatform"
+                                            Checked="CollaborationPlatformRadio_Checked" />
+                                        <RadioButton
+                                            x:Name="CollaborationSelfHostedRadio"
+                                            Content="自建服务器"
+                                            GroupName="CollabPlatform"
+                                            Checked="CollaborationPlatformRadio_Checked" />
+                                    </StackPanel>
+
+                                    <!-- 自建服务器才需要先填它是谁 -->
+                                    <TextBox
+                                        x:Name="CollaborationSelfHostedUrlBox"
+                                        Header="服务器地址"
+                                        Visibility="Collapsed"
+                                        PlaceholderText="https://你的服务器（Gitea / Forgejo 都行）"
+                                        TextChanged="CollaborationSelfHostedUrlBox_TextChanged" />
+
+                                    <TextBlock
+                                        x:Name="CollaborationTokenHintText"
+                                        Style="{StaticResource SubtleTextStyle}" />
+
+                                    <Grid ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBox
-                                            x:Name="CollaborationNameBox"
-                                            Header="名字"
-                                            PlaceholderText="例如：主策" />
-                                        <TextBox
-                                            x:Name="CollaborationEmailBox"
-                                            Grid.Column="1"
-                                            Header="邮箱"
-                                            PlaceholderText="name@example.com" />
+                                        <PasswordBox
+                                            x:Name="CollaborationLoginTokenBox"
+                                            Header="私人令牌"
+                                            PlaceholderText="粘贴令牌（不是密码）" />
                                         <Button
-                                            Grid.Column="2"
+                                            x:Name="CollaborationLoginButton"
+                                            Grid.Column="1"
                                             VerticalAlignment="Bottom"
-                                            Content="保存身份"
-                                            Click="CollaborationSaveIdentityButton_Click" />
+                                            Height="32"
+                                            Content="登录"
+                                            Style="{StaticResource AccentButtonStyle}"
+                                            Click="CollaborationLoginButton_Click" />
                                     </Grid>
+
                                     <TextBlock
+                                        x:Name="CollaborationLoginStatusText"
                                         Style="{StaticResource SubtleTextStyle}"
-                                        Text="只写进本机设置和当前仓库的 .git/config，不会上传。" />
+                                        TextWrapping="Wrap" />
+
+                                    <!-- 已登录账号列表（可切换 / 退出） -->
+                                    <StackPanel x:Name="CollaborationAccountList" Spacing="6" />
                                 </StackPanel>
                             </Border>
+
+                            <!--
+                                登录之后才显示：提交身份 + 后面的仓库步骤。
+                                身份是「提交时署名」，和登录不是一回事，所以单独一张卡。
+                            -->
+                            <StackPanel
+                                x:Name="CollaborationAfterLoginPanel"
+                                Spacing="14"
+                                Visibility="Collapsed">
+                                <Border Style="{StaticResource PanelBorderStyle}" Padding="16">
+                                    <StackPanel Spacing="10">
+                                        <Grid ColumnSpacing="10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Spacing="4">
+                                                <TextBlock Text="第 2 步 · 提交署名" Style="{StaticResource SectionTitleStyle}" />
+                                                <TextBlock
+                                                    Style="{StaticResource SubtleTextStyle}"
+                                                    Text="每条提交都会记下这个名字和邮箱。只写进本机设置和当前仓库的 .git/config，不会上传。" />
+                                            </StackPanel>
+                                            <TextBlock
+                                                Grid.Column="1"
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource SubtleTextStyle}"
+                                                Text="2 / 4" />
+                                        </Grid>
+                                        <Grid ColumnSpacing="10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox
+                                                x:Name="CollaborationNameBox"
+                                                Header="名字"
+                                                PlaceholderText="例如：主策" />
+                                            <TextBox
+                                                x:Name="CollaborationEmailBox"
+                                                Grid.Column="1"
+                                                Header="邮箱"
+                                                PlaceholderText="name@example.com" />
+                                            <Button
+                                                Grid.Column="2"
+                                                VerticalAlignment="Bottom"
+                                                Content="保存身份"
+                                                Click="CollaborationSaveIdentityButton_Click" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
 
                             <!-- 还没有仓库 -->
                             <Border
@@ -917,6 +1028,7 @@
                                             Text="只有 .team/roles.json 里标成 admin（或「主策」）的账号能推；镜像只推文本和清单，不推素材包。" />
                                     </StackPanel>
                                 </Border>
+                                </StackPanel>
                             </StackPanel>
                         </StackPanel>
                     </ScrollViewer>

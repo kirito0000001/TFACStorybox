@@ -40,6 +40,9 @@ public sealed partial class MainWindow
     private readonly ServerSettingsService _serverSettingsService = new();
     private readonly TeamRoleService _teamRoleService = new();
     private readonly GitHubDeviceFlowService _gitHubDeviceFlowService = new();
+    private readonly GitAccountService _gitAccountService = new();
+    private GitPlatform _selectedPlatform = GitPlatform.Gitee;
+    private bool _loginBusy;
     private string? _serverLoadedForPath;
     private GitRepositoryStatus? _collaborationStatus;
     private readonly HashSet<string> _collaborationSelectedPaths =
@@ -71,7 +74,290 @@ public sealed partial class MainWindow
         }
 
         PlayPageEntrance(CollaborationPage);
+        RefreshLoginUi();
         _ = RefreshCollaborationPageAsync();
+    }
+
+    // ============================== 第 1 步：登录账号 ==============================
+
+    /// <summary>
+    /// 按「当前选的是哪个平台」刷新登录卡：提示语、地址框、占位文字。
+    ///
+    /// 【为什么地址框只在自建服务器时出现】Gitee / GitHub 的域名是固定的，
+    /// 让人填是多余的；自建服务器不填就根本不知道问谁。
+    /// </summary>
+    private void RefreshLoginUi()
+    {
+        if (CollaborationPlatformRow is null)
+        {
+            return;
+        }
+
+        var info = GitPlatformCatalog.Get(_selectedPlatform);
+        CollaborationSelfHostedUrlBox.Visibility = info.IsSelfHosted
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        CollaborationTokenHintText.Text = "令牌从哪来：" + info.TokenHint;
+        ToolTipService.SetToolTip(CollaborationLoginTokenBox, info.TokenHint);
+
+        RefreshAccountList();
+        RefreshAfterLoginVisibility();
+    }
+
+    /// <summary>
+    /// 已登录账号列表：显示成「平台 · 账号（当前）」，可切换、可退出。
+    ///
+    /// 【为什么要列出来】一台机器可能同时登着 Gitee 和 GitHub，
+    /// 换账号时得看得见现在用的是谁，否则会出现「推到了上一个账号的仓库」。
+    /// </summary>
+    private void RefreshAccountList()
+    {
+        if (CollaborationAccountList is null)
+        {
+            return;
+        }
+
+        CollaborationAccountList.Children.Clear();
+        var file = _gitAccountService.ReadAccounts();
+        if (file.Accounts.Count == 0)
+        {
+            CollaborationAccountList.Children.Add(new TextBlock
+            {
+                Text = "还没有登录过账号。",
+                Opacity = 0.65
+            });
+            return;
+        }
+
+        foreach (var account in file.Accounts)
+        {
+            var info = GitPlatformCatalog.Get(account.Platform);
+            var isCurrent = string.Equals(
+                GitAccountService.BuildKeyForCompare(account),
+                file.CurrentKey,
+                StringComparison.OrdinalIgnoreCase);
+
+            var row = new Grid { ColumnSpacing = 10 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var label = new TextBlock
+            {
+                Text = $"{info.DisplayName} · {account.Login}"
+                    + (string.IsNullOrWhiteSpace(account.Host) ? string.Empty : $"@{account.Host}")
+                    + (isCurrent ? "（当前）" : string.Empty),
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            ToolTipService.SetToolTip(
+                label,
+                $"登录时间 {account.SavedAt.ToLocalTime():yyyy-MM-dd HH:mm}");
+
+            var buttons = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 6,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            if (!isCurrent)
+            {
+                var switchButton = new Button
+                {
+                    Content = "切换",
+                    MinWidth = 0,
+                    Padding = new Thickness(8, 2, 8, 2)
+                };
+                switchButton.Click += (_, _) => SwitchAccount(account);
+                buttons.Children.Add(switchButton);
+            }
+
+            var removeButton = new Button
+            {
+                Content = "退出",
+                MinWidth = 0,
+                Padding = new Thickness(8, 2, 8, 2)
+            };
+            removeButton.Click += (_, _) => RemoveAccount(account);
+            buttons.Children.Add(removeButton);
+
+            row.Children.Add(label);
+            Grid.SetColumn(buttons, 1);
+            row.Children.Add(buttons);
+            CollaborationAccountList.Children.Add(row);
+        }
+    }
+
+    /// <summary>
+    /// 登录之后才显示后面的步骤。
+    ///
+    /// 【为什么要这样挡】没登录就让人看见「初始化仓库 / 克隆」，
+    /// 用户会先点那个，然后在推送时才卡住——引导顺序应该由界面保证，
+    /// 而不是靠用户自己想明白。
+    /// </summary>
+    private void RefreshAfterLoginVisibility()
+    {
+        if (CollaborationAfterLoginPanel is null)
+        {
+            return;
+        }
+
+        var hasAccount = _gitAccountService.GetCurrent() is not null;
+        CollaborationAfterLoginPanel.Visibility = hasAccount
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        CollaborationLoginStepText.Text = hasAccount ? "已完成" : "1 / 4";
+    }
+
+    private void CollaborationPlatformRadio_Checked(object sender, RoutedEventArgs e)
+    {
+        if (ReferenceEquals(sender, CollaborationGitHubRadio))
+        {
+            _selectedPlatform = GitPlatform.GitHub;
+        }
+        else if (ReferenceEquals(sender, CollaborationSelfHostedRadio))
+        {
+            _selectedPlatform = GitPlatform.SelfHosted;
+        }
+        else
+        {
+            _selectedPlatform = GitPlatform.Gitee;
+        }
+
+        RefreshLoginUi();
+    }
+
+    private void CollaborationSelfHostedUrlBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        // 地址还没填全时不提示，等用户停下来再说。
+        if (_selectedPlatform != GitPlatform.SelfHosted)
+        {
+            return;
+        }
+
+        var url = CollaborationSelfHostedUrlBox.Text.Trim();
+        CollaborationLoginStatusText.Text = url.Length == 0
+            ? string.Empty
+            : Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
+                ? $"将向 {uri.Host} 验证身份。"
+                : "地址要以 https:// 开头。";
+    }
+
+    private async void CollaborationLoginButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_loginBusy)
+        {
+            return;
+        }
+
+        var token = CollaborationLoginTokenBox.Password;
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            CollaborationLoginStatusText.Text = "先粘贴私人令牌。";
+            return;
+        }
+
+        var info = GitPlatformCatalog.Get(_selectedPlatform);
+        var serverUrl = info.IsSelfHosted ? CollaborationSelfHostedUrlBox.Text.Trim() : null;
+        if (info.IsSelfHosted
+            && (!Uri.TryCreate(serverUrl, UriKind.Absolute, out var uri)
+                || uri.Scheme != Uri.UriSchemeHttps))
+        {
+            CollaborationLoginStatusText.Text = "自建服务器要先填 https 地址。";
+            return;
+        }
+
+        SetLoginBusy(true, "正在验证令牌…");
+        GitLoginCheck? check = null;
+        try
+        {
+            check = await _gitAccountService.VerifyAsync(
+                _selectedPlatform,
+                token,
+                serverUrl,
+                CancellationToken.None);
+        }
+        catch (Exception error)
+        {
+            AppendLog(LogKind.Error, "登录验证失败。", error);
+            CollaborationLoginStatusText.Text = "登录失败：" + error.Message;
+        }
+        finally
+        {
+            SetLoginBusy(false, null);
+        }
+
+        if (check is null)
+        {
+            return;
+        }
+
+        if (!check.Success)
+        {
+            CollaborationLoginStatusText.Text = check.Error ?? "登录失败。";
+            return;
+        }
+
+        _gitAccountService.SaveAccount(
+            new GitAccountSession
+            {
+                Platform = _selectedPlatform,
+                Login = check.Login!,
+                Host = info.IsSelfHosted
+                    ? new Uri(serverUrl!).Host
+                    : info.Host,
+                ServerUrl = serverUrl
+            },
+            token);
+
+        CollaborationLoginTokenBox.Password = string.Empty;
+        CollaborationLoginStatusText.Text = $"已登录：{info.DisplayName} · {check.Login}";
+        AppendLog(LogKind.User, $"协作账号登录成功：{info.DisplayName} · {check.Login}");
+
+        RefreshLoginUi();
+        _ = RefreshCollaborationPageAsync();
+    }
+
+    private void SwitchAccount(GitAccountSession account)
+    {
+        if (!_gitAccountService.SetCurrent(account))
+        {
+            return;
+        }
+
+        RefreshLoginUi();
+        AppendLog(
+            LogKind.User,
+            $"已切换到 {GitPlatformCatalog.Get(account.Platform).DisplayName} · {account.Login}");
+    }
+
+    private async void RemoveAccount(GitAccountSession account)
+    {
+        var info = GitPlatformCatalog.Get(account.Platform);
+        var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
+            "退出登录",
+            $"从这台机器上退出 {info.DisplayName} · {account.Login}？\n"
+                + "令牌会从 Windows 凭据管理器里删掉，仓库本身不受影响。",
+            "退出",
+            "取消"));
+        if (!confirmed)
+        {
+            return;
+        }
+
+        _gitAccountService.RemoveAccount(account);
+        RefreshLoginUi();
+        AppendLog(LogKind.User, $"已退出 {info.DisplayName} · {account.Login}");
+    }
+
+    private void SetLoginBusy(bool busy, string? status)
+    {
+        _loginBusy = busy;
+        CollaborationLoginButton.IsEnabled = !busy;
+        if (status is not null)
+        {
+            CollaborationLoginStatusText.Text = status;
+        }
     }
 
     /// <summary>
