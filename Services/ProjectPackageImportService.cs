@@ -214,9 +214,12 @@ internal sealed class ProjectPackageImportService
                     Directory.CreateDirectory(targetDirectory);
                 }
 
-                entry.ExtractToFile(targetFile, overwrite: true);
+                // 【为什么不用 ExtractToFile】它把整个条目一次解压完，中途没有取消点：
+                // 一个几百 MB 的素材要等它写完才停得下来。这里自己分块拷贝，
+                // 每块查一次取消，取消延迟降到「一块」。
+                ExtractEntryInChunks(entry, targetFile, cancellationToken);
 
-                // 解压结果必须与 zip 里记的长度一致：坏包会留下截断文件而 ExtractToFile 不一定抛。
+                // 解压结果必须与 zip 里记的长度一致：坏包会留下截断文件。
                 if (new FileInfo(targetFile).Length != entry.Length)
                 {
                     throw new InvalidDataException(
@@ -438,6 +441,42 @@ internal sealed class ProjectPackageImportService
         }
 
         return count;
+    }
+
+    /// <summary>
+    /// 把一个 zip 条目分块解压到文件，每块检查一次取消。
+    ///
+    /// 【为什么要自己解】<c>ExtractToFile</c> 是「整个条目一次写完」，中途没有回调点，
+    /// 用户点了取消也要等那个大文件解完（2026-12-09 用户报打包取消要等十几秒，
+    /// 导入这边是同一类问题，一并修掉）。
+    /// </summary>
+    private static void ExtractEntryInChunks(
+        ZipArchiveEntry entry,
+        string targetFile,
+        CancellationToken cancellationToken)
+    {
+        const int bufferSize = 1024 * 1024;
+        var buffer = new byte[bufferSize];
+        using var input = entry.Open();
+        using var output = new FileStream(
+            targetFile,
+            FileMode.Create,
+            FileAccess.Write,
+            FileShare.None,
+            bufferSize);
+
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var read = input.Read(buffer, 0, buffer.Length);
+            if (read <= 0)
+            {
+                break;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            output.Write(buffer, 0, read);
+        }
     }
 
     private static int DeleteFilesOutsidePackage(

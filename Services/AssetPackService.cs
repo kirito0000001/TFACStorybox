@@ -365,7 +365,23 @@ internal sealed class AssetPackService
                         FileOptions.SequentialScan);
                     var entry = archive.CreateEntry(item.Path, CompressionLevel.NoCompression);
                     using var destination = entry.Open();
-                    source.CopyTo(destination, BufferSize);
+
+                    // 【为什么不用 CopyTo】它把整个文件一次拷完，中途没有取消点；
+                    // 一个几百 MB 的视频压到一半用户点取消，仍要等它拷完才停。
+                    // 自己分块，取消延迟从「整个文件」降到「一块」。
+                    var chunk = new byte[BufferSize];
+                    while (true)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var read = source.Read(chunk, 0, chunk.Length);
+                        if (read <= 0)
+                        {
+                            break;
+                        }
+
+                        cancellationToken.ThrowIfCancellationRequested();
+                        destination.Write(chunk, 0, read);
+                    }
                 }
             }
 

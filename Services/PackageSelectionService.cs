@@ -25,6 +25,13 @@ namespace GalExcleTools.Services;
 /// </summary>
 internal sealed class PackageSelectionService
 {
+    /// <summary>
+    /// 打包时每次读写的块大小。1 MB 是「够大不至于系统调用太碎」和
+    /// 「够小以至于取消能在一瞬间被看到」之间的折中：
+    /// 真正的取消延迟上限就是「压缩一块」的时间。
+    /// </summary>
+    private const int BufferSize = 1024 * 1024;
+
     /// <summary>清单序列化选项：和既有导出保持一致（缩进、中文不转义）。</summary>
     private static readonly JsonSerializerOptions ManifestJsonOptions = new()
     {
@@ -186,6 +193,9 @@ internal sealed class PackageSelectionService
                 }
             });
 
+            // 实际写进 zip 的内容条目数：在 lambda 外声明，校验时要用。
+            // 它可能小于 files.Count —— 扫描之后被删掉/被独占的文件会被跳过。
+            var writtenEntryCount = 0;
             await Task.Run(() =>
             {
                 using var archive = ZipFile.Open(tempFullPath, ZipArchiveMode.Create);
@@ -202,39 +212,76 @@ internal sealed class PackageSelectionService
                 }
 
                 long completedBytes = 0;
+                var buffer = new byte[BufferSize];
+                var lastReportedPercent = -1d;
                 for (var index = 0; index < files.Count; index++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var filePath = files[index];
                     var relativePath = Path.GetRelativePath(projectPath, filePath).Replace('\\', '/');
-                    var percent = Math.Min(99, completedBytes * 99d / Math.Max(1, totalBytes));
+                    var entryPercent = Math.Min(99, completedBytes * 99d / Math.Max(1, totalBytes));
                     progress?.Report(new PackageSelectionProgress(
                         $"正在打包 {index + 1}/{files.Count}",
-                        percent,
+                        entryPercent,
                         relativePath));
+                    lastReportedPercent = entryPercent;
 
-                    archive.CreateEntryFromFile(filePath, relativePath, CompressionLevel.Optimal);
-                    try
+                    // 【为什么不用 CreateEntryFromFile】那个方法把整个文件的压缩/拷贝
+                    // 关在一次 native 调用里，中途**没有任何机会**响应取消：
+                    // 用户点了暂停，遇到一个几百 MB 的视频仍要干等它压完
+                    //（2026-12-09 用户报「点了暂停还是等了十几秒」）。
+                    // 这里自己开流、分块拷贝，每块查一次取消；同时按字节细粒度报进度。
+                    var baseBytes = completedBytes;
+                    var (written, entryCreated) = CopyFileIntoEntry(
+                        archive,
+                        filePath,
+                        relativePath,
+                        buffer,
+                        baseBytes,
+                        totalBytes,
+                        cancellationToken,
+                        percent =>
+                        {
+                            // 百分比每涨 1% 才报一次，避免大文件狂刷 UI 线程。
+                            if (percent - lastReportedPercent < 1)
+                            {
+                                return;
+                            }
+
+                            lastReportedPercent = percent;
+                            progress?.Report(new PackageSelectionProgress(
+                                $"正在打包 {index + 1}/{files.Count}",
+                                percent,
+                                relativePath));
+                        });
+
+                    if (entryCreated)
                     {
-                        completedBytes += new FileInfo(filePath).Length;
+                        writtenEntryCount++;
                     }
-                    catch (IOException)
-                    {
-                        // 打包过程中文件没了：zip 里已经有了它的快照，继续。
-                    }
+
+                    completedBytes = baseBytes + written;
                 }
             }, cancellationToken);
 
             // ---------- 回读校验：条目数对得上才替换目标 ----------
+            // 基准是「实际写进去的条目数」，不是「扫描到的文件数」：
+            // 扫描之后被删掉的文件会被跳过（不写空条目），拿扫描数去比会误判成坏包。
+            if (writtenEntryCount == 0)
+            {
+                // 一个都没写进去：包是空的，等同于失败。不能产出一个只有清单的假包。
+                throw new IOException("要打包的文件在打包过程中都不见了，没有生成有效的内容。");
+            }
+
             try
             {
                 using var verification = ZipFile.OpenRead(tempFullPath);
                 var contentEntries = verification.Entries.Count(entry =>
                     !string.Equals(entry.FullName, WorkspacePackageManifest.FileName, StringComparison.OrdinalIgnoreCase));
-                if (contentEntries != files.Count)
+                if (contentEntries != writtenEntryCount)
                 {
                     throw new IOException(
-                        $"打包结果不完整：应有 {files.Count} 个内容条目，实际 {contentEntries} 个。");
+                        $"打包结果不完整：应有 {writtenEntryCount} 个内容条目，实际 {contentEntries} 个。");
                 }
             }
             catch (InvalidDataException error)
@@ -287,6 +334,74 @@ internal sealed class PackageSelectionService
     /// 【排除为什么按段算】缓存与孤儿数据有自己的勾选项；勾了「素材」不该把它们带上，
     /// 但单独勾「缓存数据」时它自己的文件必须照常进包 —— 所以排除只在这一段的枚举里生效。
     /// </summary>
+    /// <summary>
+    /// 把一个文件分块写进 zip 条目，每块检查一次取消。返回实际写入的字节数。
+    ///
+    /// 【为什么不用 <c>CreateEntryFromFile</c>】它把「打开 + 压缩 + 拷贝」关在一次
+    /// native 调用里，中途没有回调点；一个 300 MB 的视频压到一半用户点取消，
+    /// 也要等它压完才停（表现为「点了暂停还得等十几秒」）。
+    /// 这里把循环拿回托管侧，取消延迟从「整个文件」降到「一块（1 MB）」。
+    /// </summary>
+    private static (long Written, bool EntryCreated) CopyFileIntoEntry(
+        ZipArchive archive,
+        string filePath,
+        string entryName,
+        byte[] buffer,
+        long bytesAlreadyDone,
+        long totalBytes,
+        CancellationToken cancellationToken,
+        Action<double>? onPercent)
+    {
+        FileStream source;
+        try
+        {
+            // 素材可能正被预览/编辑器占用：共享读，不独占。
+            source = new FileStream(
+                filePath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite,
+                BufferSize,
+                FileOptions.SequentialScan);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // 扫描之后文件没了 / 被独占：跳过这一个，不要毁掉整次导出。
+            // 【注意】这种情况**不创建条目**，否则 zip 里会留一个 0 字节的假文件；
+            // 调用方用 EntryCreated 决定校验时的基准条目数。
+            return (0, false);
+        }
+
+        using (source)
+        {
+            var entry = archive.CreateEntry(entryName, CompressionLevel.Optimal);
+            long written = 0;
+            using var destination = entry.Open();
+
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var read = source.Read(buffer, 0, buffer.Length);
+                if (read <= 0)
+                {
+                    break;
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                destination.Write(buffer, 0, read);
+                written += read;
+
+                if (onPercent is not null)
+                {
+                    var percent = Math.Min(99, (bytesAlreadyDone + written) * 99d / Math.Max(1, totalBytes));
+                    onPercent(percent);
+                }
+            }
+
+            return (written, true);
+        }
+    }
+
     private static List<string> EnumerateFiles(
         string projectPath,
         IReadOnlyList<PackagePathScope> scopes,
