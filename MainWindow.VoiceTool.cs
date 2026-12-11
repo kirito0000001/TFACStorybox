@@ -39,6 +39,14 @@ namespace GalExcleTools
         private readonly VoiceOriginalArchiveService _voiceOriginalArchive = new();
 
         /// <summary>
+        /// 当前正在编辑 / 试听的语种（来自 <c>Tools/voice.settings.json</c>）。
+        ///
+        /// 语音页的一切"这一行有没有语音 / 时长多少 / 检查哪一批"都只对**当前语种**成立：
+        /// 同一个行号在每种语言里各有一条 wav，切语种就是换一个目录去看。
+        /// </summary>
+        private string VoiceLanguage => _voiceTrackSettings.GetActiveLanguage();
+
+        /// <summary>
         /// 当前章节每条语音的判定结果，key = 文件名。
         ///
         /// 为什么按「文件名」而不是「行」：同一章里两行引用同一个 wav 是允许的，
@@ -141,7 +149,7 @@ namespace GalExcleTools
             TextBlock PeakText,
             TextBlock RangeText);
 
-        /// <summary>当前章节的语音文件夹（<c>{项目}/Voice/{章节代号}</c>）里的全部 wav。</summary>
+        /// <summary>当前章节**当前语种**的语音文件夹（<c>{项目}/Voice/{章}/{语种}</c>）里的全部 wav。</summary>
         private IReadOnlyList<string> GetCurrentChapterVoiceFiles()
         {
             if (_currentProject is null || _selectedTextToolChapter is null)
@@ -151,7 +159,8 @@ namespace GalExcleTools
 
             var folderPath = WorkspacePathUtility.GetProjectChapterVoiceFolderPath(
                 _currentProject,
-                _selectedTextToolChapter.Code);
+                _selectedTextToolChapter.Code,
+                VoiceLanguage);
             if (!Directory.Exists(folderPath))
             {
                 return [];
@@ -179,7 +188,8 @@ namespace GalExcleTools
 
             var folderPath = WorkspacePathUtility.GetProjectChapterVoiceFolderPath(
                 _currentProject,
-                _selectedTextToolChapter.Code);
+                _selectedTextToolChapter.Code,
+                VoiceLanguage);
             if (!Directory.Exists(folderPath))
             {
                 return false;
@@ -532,7 +542,11 @@ namespace GalExcleTools
             }
 
             var preset = VoiceLoudnessPreset.GameDialogue;
-            var cached = _voiceLoudnessCacheService.Read(_currentProject, _selectedTextToolChapter.Code, preset.TargetLufs);
+            var cached = _voiceLoudnessCacheService.Read(
+                _currentProject,
+                _selectedTextToolChapter.Code,
+                VoiceLanguage,
+                preset.TargetLufs);
             if (cached is null || cached.Entries.Count == 0)
             {
                 return;
@@ -643,9 +657,8 @@ namespace GalExcleTools
         private void UpdateVoiceMapPath(string oldPath, string newPath)
         {
             var oldName = Path.GetFileName(oldPath);
-            foreach (var key in _projectVoiceMapState.Voices.Keys.ToList())
+            foreach (var (rowId, language, current) in _projectVoiceMapState.EnumeratePaths().ToList())
             {
-                var current = _projectVoiceMapState.Voices[key];
                 if (string.IsNullOrWhiteSpace(current))
                 {
                     continue;
@@ -664,7 +677,7 @@ namespace GalExcleTools
 
                 if (samePath || sameNameInSameFolder)
                 {
-                    _projectVoiceMapState.Voices[key] = newPath;
+                    _projectVoiceMapState.SetPath(rowId, language, newPath);
                 }
             }
         }
@@ -738,8 +751,14 @@ namespace GalExcleTools
             _projectTextDataService.WriteVoiceMap(_currentProject, _projectVoiceMapState);
 
             // 按钮文字就地换（刷新整页会把滚动位置打回顶部）。
-            foreach (var (rowId, voicePath) in _projectVoiceMapState.Voices)
+            foreach (var (rowId, language, voicePath) in _projectVoiceMapState.EnumeratePaths())
             {
+                // 按钮上显示的是**当前语种**的文件名，别的语种改了名不该动它。
+                if (!string.Equals(language, VoiceLanguage, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
                 if (_voiceButtons.TryGetValue(rowId, out var button))
                 {
                     UpdateProjectVoiceButton(button, voicePath);
@@ -771,7 +790,7 @@ namespace GalExcleTools
             }
 
             var chapterFolder = WorkspacePathUtility.GetProjectChapterVoiceFolderPath(
-                _currentProject, _selectedTextToolChapter.Code);
+                _currentProject, _selectedTextToolChapter.Code, VoiceLanguage);
             if (!Directory.Exists(chapterFolder))
             {
                 return 0;
@@ -779,9 +798,11 @@ namespace GalExcleTools
 
             var referencedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var referencedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var mappedPath in _projectVoiceMapState.Voices.Values)
+            foreach (var (_, language, mappedPath) in _projectVoiceMapState.EnumeratePaths())
             {
-                if (string.IsNullOrWhiteSpace(mappedPath))
+                // 只跟当前语种比：别的语种的同名文件在这台机器上是另一条语音。
+                if (!string.Equals(language, VoiceLanguage, StringComparison.OrdinalIgnoreCase) ||
+                    string.IsNullOrWhiteSpace(mappedPath))
                 {
                     continue;
                 }
@@ -881,6 +902,7 @@ namespace GalExcleTools
             _voiceLoudnessCacheService.Write(
                 _currentProject,
                 _selectedTextToolChapter.Code,
+                VoiceLanguage,
                 preset.TargetLufs,
                 entries);
         }
@@ -928,7 +950,8 @@ namespace GalExcleTools
         /// <summary>右键「后期处理」的入口：单行走这里，转成批量接口。</summary>
         private async Task ShowVoicePostProcessDialogAsync(ProjectTextRow row)
         {
-            if (_projectVoiceMapState.Voices.TryGetValue(row.Id, out var path) && File.Exists(path))
+            var path = _projectVoiceMapState.GetPath(row.Id, VoiceLanguage);
+            if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
             {
                 await ShowVoicePostProcessDialogAsync([path]);
                 return;
@@ -1054,7 +1077,8 @@ namespace GalExcleTools
                         done++;
 
                         // 换了内容：这文件已经去过噪，别让下次规整因为 mtime 变了又重跑 UVR。
-                        new VoiceDenoiseCacheService().MarkDenoised(project, chapter.Code, voicePath);
+                        new VoiceDenoiseCacheService().MarkDenoised(
+                            project, chapter.Code, VoiceLanguage, voicePath);
                     }
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                     {
@@ -1322,7 +1346,7 @@ namespace GalExcleTools
 
                 case 2:
                     var paths = rows
-                        .Select(row => _projectVoiceMapState.Voices.TryGetValue(row.Id, out var path) ? path : null)
+                        .Select(row => _projectVoiceMapState.GetPath(row.Id, VoiceLanguage))
                         .Where(path => !string.IsNullOrWhiteSpace(path) && File.Exists(path))
                         .Select(path => path!)
                         .ToList();
@@ -1341,18 +1365,56 @@ namespace GalExcleTools
         /// <summary>设置弹窗里那个「清空所有音频处理」是否被点过。</summary>
         private bool _voiceResetRequested;
 
+        /// <summary>
+        /// 设置弹窗最底部的「危险操作」区。
+        ///
+        /// 【为什么单独一块】它原来只是表单里的一个普通按钮，被前面的字段挤到
+        /// 滚动区底部，用户要滚到底才看得到 —— 而它恰恰是最不能误触、
+        /// 也最该被看见的一类操作。现在给独立小标题 + 红色描边按钮 + 一行说明
+        ///（2026-12-11，参考设计库的"功能性颜色 + 清晰层级"）。
+        ///
+        /// 点击只是**记下来**：真正执行放到弹窗关掉之后
+        ///（模态弹窗里跑几十秒的还原，用户什么都看不到）。
+        /// </summary>
         private UIElement BuildVoiceResetField()
         {
             _voiceResetRequested = false;
-            var button = new Button { Content = "清空所有音频处理" };
+            var critical = Application.Current.Resources["SystemFillColorCriticalBrush"] as Brush;
+            var button = new Button
+            {
+                Content = "清空所有音频处理",
+                Foreground = critical,
+                BorderBrush = critical,
+                BorderThickness = new Thickness(1)
+            };
             button.Click += (_, _) =>
             {
                 _voiceResetRequested = true;
                 button.Content = "已请求 · 保存后执行";
             };
 
-            // 只放按钮本身：标题和说明都是多余的（按钮文字已经说清了）。
-            return button;
+            // 和 ToolboxDialog.BuildSection 的组标题同一套样子，只是颜色换成危险色。
+            var title = new TextBlock
+            {
+                Text = "危险操作",
+                FontSize = 12,
+                CharacterSpacing = 60,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = critical
+            };
+            var hint = new TextBlock
+            {
+                Text = "把语音还原到最初版并清空响度缓存。点按钮只是先记下来，点「保存」之后才开始执行。",
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = Application.Current.Resources["TextFillColorSecondaryBrush"] as Brush
+            };
+
+            var panel = new StackPanel { Spacing = 8 };
+            panel.Children.Add(title);
+            panel.Children.Add(button);
+            panel.Children.Add(hint);
+            return panel;
         }
 
         /// <summary>
@@ -1429,9 +1491,12 @@ namespace GalExcleTools
                 }
 
                 // 缓存全清：文件内容回到最初，任何旧的测量/去噪结论都不再成立。
+                // 去噪标记与响度缓存都按「章节 + 语种」分开，只清当前语种这一份。
                 TryDeleteFile(Path.Combine(
-                    _currentProject.Path, WorkspacePathUtility.ToolsFolderName, "VoiceDenoise", chapter.Code + ".json"));
-                TryDeleteFile(WorkspacePathUtility.GetProjectVoiceLoudnessCachePath(_currentProject, chapter.Code));
+                    WorkspacePathUtility.GetProjectDerivedDenoiseFolderPath(_currentProject),
+                    $"{chapter.Code}__{VoiceLanguage}.json"));
+                TryDeleteFile(WorkspacePathUtility.GetProjectVoiceLoudnessCachePath(
+                    _currentProject, chapter.Code, VoiceLanguage));
                 _chapterVoiceLoudness.Clear();
 
                 CompleteGlobalProgress("还原完成", $"{restored} 条已还原");
@@ -1815,7 +1880,9 @@ namespace GalExcleTools
             var chapterCode = _selectedTextToolChapter.Code;
             var cache = new VoiceDenoiseCacheService();
             var files = GetCurrentChapterVoiceFiles();
-            var pending = files.Where(file => !cache.IsDenoised(_currentProject, chapterCode, file)).ToList();
+            var pending = files
+                .Where(file => !cache.IsDenoised(_currentProject, chapterCode, VoiceLanguage, file))
+                .ToList();
             if (pending.Count == 0)
             {
                 return (0, 0);
@@ -1890,7 +1957,7 @@ namespace GalExcleTools
 
             foreach (var file in batch.Succeeded)
             {
-                cache.MarkDenoised(_currentProject, chapterCode, file);
+                cache.MarkDenoised(_currentProject, chapterCode, VoiceLanguage, file);
                 denoisedPaths.Add(file);
                 done++;
             }
@@ -1924,7 +1991,7 @@ namespace GalExcleTools
             }
 
             var chapterCode = _selectedTextToolChapter.Code;
-            var folder = WorkspacePathUtility.GetProjectChapterVoiceFolderPath(_currentProject, chapterCode);
+            var folder = WorkspacePathUtility.GetProjectChapterVoiceFolderPath(_currentProject, chapterCode, VoiceLanguage);
             if (!Directory.Exists(folder))
             {
                 return (0, 0);
@@ -2180,7 +2247,8 @@ namespace GalExcleTools
             int createdOriginals;
             try
             {
-                createdOriginals = _voiceOriginalArchive.EnsureOriginals(_currentProject, chapterCode, targets);
+                createdOriginals = _voiceOriginalArchive.EnsureOriginals(
+                    _currentProject, chapterCode, VoiceLanguage, targets);
             }
             catch (Exception ex)
             {
@@ -2346,7 +2414,7 @@ namespace GalExcleTools
             {
                 root.Children.Add(new TextBlock
                 {
-                    Text = $"原始版仍保存在：{WorkspacePathUtility.GetProjectVoiceOriginalsFolderPath(_currentProject, chapterCode)}"
+                    Text = $"原始版仍保存在：{WorkspacePathUtility.GetProjectVoiceOriginalsFolderPath(_currentProject, chapterCode, VoiceLanguage)}"
                         + "（只保留最初那一份，之后规整不会再复制）",
                     TextWrapping = TextWrapping.Wrap,
                     Foreground = Application.Current.Resources["TextFillColorSecondaryBrush"] as Brush
@@ -2626,7 +2694,7 @@ namespace GalExcleTools
         }
 
         private bool VoiceRowHasFile(string rowId) =>
-            _projectVoiceMapState.Voices.TryGetValue(rowId, out var path) &&
+            _projectVoiceMapState.GetPath(rowId, VoiceLanguage) is { } path &&
             !string.IsNullOrWhiteSpace(path) &&
             File.Exists(path);
 
@@ -2654,8 +2722,7 @@ namespace GalExcleTools
                 return false;
             }
 
-            var isReplacing = _projectVoiceMapState.Voices.TryGetValue(row.Id, out var existingPath) &&
-                !string.IsNullOrWhiteSpace(existingPath);
+            var isReplacing = !string.IsNullOrWhiteSpace(_projectVoiceMapState.GetPath(row.Id, VoiceLanguage));
 
             try
             {
@@ -2672,7 +2739,7 @@ namespace GalExcleTools
                 }
 
                 var importedPath = _projectVoiceAssetService.ImportVoice(
-                    _currentProject, row, rowCount, sourcePath, _projectVoiceMapState, importFfmpegPath);
+                    _currentProject, row, rowCount, sourcePath, _projectVoiceMapState, VoiceLanguage, importFfmpegPath);
                 _projectTextDataService.WriteVoiceMap(_currentProject, _projectVoiceMapState);
                 TouchProjectLastEditedAt(_currentProject);
 
@@ -3048,9 +3115,8 @@ namespace GalExcleTools
         /// </summary>
         private void RevealProjectVoiceFile(ProjectTextRow row)
         {
-            if (!_projectVoiceMapState.Voices.TryGetValue(row.Id, out var voicePath) ||
-                string.IsNullOrWhiteSpace(voicePath) ||
-                !File.Exists(voicePath))
+            var voicePath = _projectVoiceMapState.GetPath(row.Id, VoiceLanguage);
+            if (string.IsNullOrWhiteSpace(voicePath) || !File.Exists(voicePath))
             {
                 ShowFloatingTip(InfoBarSeverity.Warning, "没有可定位的文件", "这一行还没有有效的语音文件。");
                 return;
@@ -3089,9 +3155,8 @@ namespace GalExcleTools
 
         private void EditProjectVoiceAudio(ProjectTextRow row)
         {
-            if (!_projectVoiceMapState.Voices.TryGetValue(row.Id, out var voicePath) ||
-                string.IsNullOrWhiteSpace(voicePath) ||
-                !File.Exists(voicePath))
+            var voicePath = _projectVoiceMapState.GetPath(row.Id, VoiceLanguage);
+            if (string.IsNullOrWhiteSpace(voicePath) || !File.Exists(voicePath))
             {
                 ShowFloatingTip(InfoBarSeverity.Warning, "没有可编辑的语音", "这一行还没有有效的语音文件。");
                 return;
@@ -3162,13 +3227,15 @@ namespace GalExcleTools
                 return;
             }
 
-            if (!_projectVoiceMapState.Voices.TryGetValue(row.Id, out var voicePath) || !File.Exists(voicePath))
+            var voicePath = _projectVoiceMapState.GetPath(row.Id, VoiceLanguage);
+            if (string.IsNullOrWhiteSpace(voicePath) || !File.Exists(voicePath))
             {
                 ShowFloatingTip(InfoBarSeverity.Warning, "没有可还原的语音", "这一行还没有有效的语音文件。");
                 return;
             }
 
-            if (!_voiceOriginalArchive.HasOriginal(_currentProject, _selectedTextToolChapter.Code, voicePath))
+            if (!_voiceOriginalArchive.HasOriginal(
+                _currentProject, _selectedTextToolChapter.Code, VoiceLanguage, voicePath))
             {
                 ShowFloatingTip(
                     InfoBarSeverity.Warning,
@@ -3194,7 +3261,8 @@ namespace GalExcleTools
             StopProjectVoicePreview();
             try
             {
-                if (!_voiceOriginalArchive.TryRestore(_currentProject, _selectedTextToolChapter.Code, voicePath))
+                if (!_voiceOriginalArchive.TryRestore(
+                    _currentProject, _selectedTextToolChapter.Code, VoiceLanguage, voicePath))
                 {
                     ShowFloatingTip(InfoBarSeverity.Warning, "还原失败", "原始版文件已经不在了。");
                     return;

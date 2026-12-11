@@ -15,20 +15,23 @@ namespace GalExcleTools.Services;
 /// </summary>
 internal sealed class VoiceTrackSettings
 {
-    public const int MinTrackCount = 1;
-    public const int MaxTrackCount = 8;
+    /// <summary>一个语种都没有时的兜底名，也是新项目的第一个语种。</summary>
+    public const string DefaultLanguage = "默认";
 
-    /// <summary>这个项目有几条音轨（多国语音用）。默认 1。</summary>
-    public int TrackCount { get; set; } = 1;
-
-    /// <summary>当前正在编辑/试听哪一条音轨，1 起。</summary>
-    public int ActiveTrack { get; set; } = 1;
+    /// <summary>语种上限：再多工具栏那一排和目录都开始难用。</summary>
+    public const int MaxLanguageCount = 8;
 
     /// <summary>
-    /// 「同步播放」：多音轨时，点试听是否把各音轨**同时**播出来。
-    /// 用于"同一句台词要叠多条音轨"的场景。
+    /// 项目里的语种列表（第一个是默认语种）。
+    ///
+    /// 【为什么是自由命名的字符串】每个项目要的语种不一样（中文 / 日本語 / English / 粵語…），
+    /// 预设一份反而要维护；这个名字同时用作 <c>Voice/&lt;章&gt;/&lt;语种&gt;/</c> 的目录名，
+    /// 所以只拦文件名非法字符。
     /// </summary>
-    public bool SyncPlayback { get; set; }
+    public List<string> Languages { get; set; } = [DefaultLanguage];
+
+    /// <summary>当前正在编辑/试听的语种。</summary>
+    public string ActiveLanguage { get; set; } = DefaultLanguage;
 
     /// <summary>
     /// 拖入语音后自动试听一次。
@@ -84,11 +87,165 @@ internal sealed class VoiceTrackSettings
         ChapterSpeakers[chapterCode] = normalized;
     }
 
+    /// <summary>取当前语种；配置里的值不在列表里时退回第一个。</summary>
+    public string GetActiveLanguage()
+    {
+        if (Languages is not null)
+        {
+            foreach (var language in Languages)
+            {
+                if (string.Equals(language, ActiveLanguage, StringComparison.OrdinalIgnoreCase))
+                {
+                    return language;
+                }
+            }
+        }
+
+        return Languages is { Count: > 0 } ? Languages[0] : DefaultLanguage;
+    }
+
+    /// <summary>
+    /// 语种名清洗：去空白、拦文件名非法字符、限长。
+    /// 返回 null 表示这个名字不能用（空、只有空白、或带目录分隔符之类）。
+    /// </summary>
+    public static string? NormalizeLanguageName(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var name = raw.Trim();
+        if (name.Length > 32)
+        {
+            return null;
+        }
+
+        // 语种名会变成目录名（Voice/<章>/<语种>/），目录非法字符必须拦掉。
+        if (name.IndexOfAny(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) >= 0 ||
+            name.Contains("..", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return name;
+    }
+
+    /// <summary>加一个语种（重名或非法名返回 false）。</summary>
+    public bool AddLanguage(string? raw)
+    {
+        var name = NormalizeLanguageName(raw);
+        if (name is null)
+        {
+            return false;
+        }
+
+        Languages ??= new List<string>();
+        if (Languages.Count >= MaxLanguageCount)
+        {
+            return false;
+        }
+
+        if (Languages.Any(language => string.Equals(language, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        Languages.Add(name);
+        return true;
+    }
+
+    /// <summary>
+    /// 删一个语种。至少留一个；删的是当前语种时，当前语种退回列表第一个。
+    /// 返回被删掉的名字（没删成返回 null），调用方据此清理映射与文件。
+    /// </summary>
+    public string? RemoveLanguage(string name)
+    {
+        if (Languages is null || Languages.Count <= 1)
+        {
+            return null;
+        }
+
+        var index = Languages.FindIndex(language =>
+            string.Equals(language, name, StringComparison.OrdinalIgnoreCase));
+        if (index < 0)
+        {
+            return null;
+        }
+
+        var removed = Languages[index];
+        Languages.RemoveAt(index);
+        if (string.Equals(ActiveLanguage, removed, StringComparison.OrdinalIgnoreCase))
+        {
+            ActiveLanguage = Languages[0];
+        }
+
+        return removed;
+    }
+
+    /// <summary>改语种名。返回改名后的名字（没改成返回 null）。</summary>
+    public string? RenameLanguage(string oldName, string? newName)
+    {
+        var normalized = NormalizeLanguageName(newName);
+        if (normalized is null || Languages is null)
+        {
+            return null;
+        }
+
+        var index = Languages.FindIndex(language =>
+            string.Equals(language, oldName, StringComparison.OrdinalIgnoreCase));
+        if (index < 0)
+        {
+            return null;
+        }
+
+        if (Languages.Any(language =>
+                !string.Equals(language, oldName, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(language, normalized, StringComparison.OrdinalIgnoreCase)))
+        {
+            return null;
+        }
+
+        var wasActive = string.Equals(ActiveLanguage, Languages[index], StringComparison.OrdinalIgnoreCase);
+        Languages[index] = normalized;
+        if (wasActive)
+        {
+            ActiveLanguage = normalized;
+        }
+
+        return normalized;
+    }
+
     public VoiceTrackSettings Normalize()
     {
-        TrackCount = Math.Clamp(TrackCount, MinTrackCount, MaxTrackCount);
-        ActiveTrack = Math.Clamp(ActiveTrack, MinTrackCount, TrackCount);
-        var cleaned = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        // 语种列表：去空白 / 拦非法名 / 去重 / 截断到上限，至少留一个。
+        var cleaned = new List<string>();
+        foreach (var raw in Languages ?? new List<string>())
+        {
+            var name = NormalizeLanguageName(raw);
+            if (name is null ||
+                cleaned.Count >= MaxLanguageCount ||
+                cleaned.Any(existing => string.Equals(existing, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            cleaned.Add(name);
+        }
+
+        if (cleaned.Count == 0)
+        {
+            cleaned.Add(DefaultLanguage);
+        }
+
+        Languages = cleaned;
+
+        // 当前语种必须真的在列表里，否则退回第一个。
+        var active = cleaned.FirstOrDefault(language =>
+            string.Equals(language, ActiveLanguage, StringComparison.OrdinalIgnoreCase));
+        ActiveLanguage = active ?? cleaned[0];
+
+        var cleanedSpeakers = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var pair in ChapterSpeakers ?? new Dictionary<string, List<string>>())
         {
             if (string.IsNullOrWhiteSpace(pair.Key))
@@ -104,11 +261,11 @@ internal sealed class VoiceTrackSettings
 
             if (speakers.Count > 0)
             {
-                cleaned[pair.Key.Trim()] = speakers;
+                cleanedSpeakers[pair.Key.Trim()] = speakers;
             }
         }
 
-        ChapterSpeakers = cleaned;
+        ChapterSpeakers = cleanedSpeakers;
         return this;
     }
 }

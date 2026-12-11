@@ -2922,6 +2922,9 @@ internal sealed class UnrealSyncService
         IReadOnlyDictionary<string, StoryDocument>? chapterDocuments)
     {
         var result = new List<UnrealVoiceMapSyncEntry>();
+        // VoiceMaps 是"一张表一套映射"，只能对应一个语种：
+        // 取用户当前正在编辑的那个。切到别的语种再同步一次即可。
+        var voiceLanguage = new VoiceTrackSettingsStore().Read(context.Project).GetActiveLanguage();
         var stableRowIds = BuildStableVoiceRowIds(context, chapterDocuments);
         foreach (var table in storyTables)
         {
@@ -2962,9 +2965,10 @@ internal sealed class UnrealSyncService
                 var rowId = stableRowIds.TryGetValue(exportRowKey, out var stableRowId)
                     ? ProjectTextDataService.BuildStableTextRowId(table.ChapterCode, stableRowId)
                     : string.Empty;
-                if (string.IsNullOrWhiteSpace(rowId) ||
-                    !voiceMapState.Voices.TryGetValue(rowId, out var voicePath) ||
-                    !File.Exists(voicePath))
+                var voicePath = string.IsNullOrWhiteSpace(rowId)
+                    ? null
+                    : voiceMapState.GetPath(rowId, voiceLanguage);
+                if (string.IsNullOrWhiteSpace(voicePath) || !File.Exists(voicePath))
                 {
                     continue;
                 }

@@ -897,7 +897,7 @@
                             Height="36"
                             Padding="0"
                             Click="ProjectTextToolVoiceSettingsButton_Click"
-                            ToolTipService.ToolTip="语音设置：音轨数、同步播放">
+                            ToolTipService.ToolTip="语音设置：语种、处理开关、说话人标识">
                             <SymbolIcon Symbol="Setting" />
                         </Button>
                         <!--
@@ -916,9 +916,9 @@
                         <Button
                             x:Name="ProjectTextToolVoiceTrackButton"
                             Grid.Column="5"
-                            Content="音轨 1"
+                            Content="语种：默认"
                             Click="ProjectTextToolVoiceTrackButton_Click"
-                            ToolTipService.ToolTip="切换正在编辑的音轨（多国语音时用；只有一条音轨时不可点）" />
+                            ToolTipService.ToolTip="切换正在编辑的语种（每种语言一套语音；点开也可以新建语种）" />
                         <!--
                             语音响度规范的两块（2026-11-02 从隔壁工具箱搬来）：
                             · 检查DB规范 —— 只量不改，按游戏语音口径（−12 LUFS ±2、峰值 ≤ −3 dBTP）出报告；

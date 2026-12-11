@@ -504,9 +504,9 @@ internal sealed class VoiceDenoiseCacheService
 {
     private sealed record Entry(string FileName, long Length, long Ticks);
 
-    public bool IsDenoised(ProjectInfo project, string chapterCode, string filePath)
+    public bool IsDenoised(ProjectInfo project, string chapterCode, string language, string filePath)
     {
-        var entry = Load(project, chapterCode).FirstOrDefault(item =>
+        var entry = Load(project, chapterCode, language).FirstOrDefault(item =>
             string.Equals(item.FileName, Path.GetFileName(filePath), StringComparison.OrdinalIgnoreCase));
         if (entry is null)
         {
@@ -517,7 +517,7 @@ internal sealed class VoiceDenoiseCacheService
         return info.Exists && entry.Length == info.Length && entry.Ticks == info.LastWriteTimeUtc.Ticks;
     }
 
-    public void MarkDenoised(ProjectInfo project, string chapterCode, string filePath)
+    public void MarkDenoised(ProjectInfo project, string chapterCode, string language, string filePath)
     {
         var info = new FileInfo(filePath);
         if (!info.Exists)
@@ -525,20 +525,20 @@ internal sealed class VoiceDenoiseCacheService
             return;
         }
 
-        var entries = Load(project, chapterCode)
+        var entries = Load(project, chapterCode, language)
             .Where(item => !string.Equals(item.FileName, info.Name, StringComparison.OrdinalIgnoreCase))
             .Append(new Entry(info.Name, info.Length, info.LastWriteTimeUtc.Ticks))
             .ToList();
 
-        var path = GetPath(project, chapterCode);
+        var path = GetPath(project, chapterCode, language);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(
             entries, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
     }
 
-    private static List<Entry> Load(ProjectInfo project, string chapterCode)
+    private static List<Entry> Load(ProjectInfo project, string chapterCode, string language)
     {
-        var path = ResolveExistingPath(project, chapterCode);
+        var path = ResolveExistingPath(project, chapterCode, language);
         if (path is null)
         {
             return [];
@@ -562,23 +562,22 @@ internal sealed class VoiceDenoiseCacheService
     /// 施工计划第 1 步只把写入搬到新路径，还没迁数据，
     /// 这时候如果只认新路径，用户已有的去噪标记会集体"消失"（设计 §9.4 ②）。
     /// </summary>
-    private static string? ResolveExistingPath(ProjectInfo project, string chapterCode)
+    private static string? ResolveExistingPath(ProjectInfo project, string chapterCode, string language)
     {
-        var newPath = GetPath(project, chapterCode);
-        if (File.Exists(newPath))
-        {
-            return newPath;
-        }
-
-        var legacyPath = GetLegacyPath(project, chapterCode);
-        return File.Exists(legacyPath) ? legacyPath : null;
+        var path = GetPath(project, chapterCode, language);
+        return File.Exists(path) ? path : null;
     }
 
-    /// <summary>新落点：<c>&lt;项目&gt;/Derived/Denoise/{章节}.json</c>（可丢弃的派生数据）。</summary>
-    private static string GetPath(ProjectInfo project, string chapterCode) =>
-        Path.Combine(WorkspacePathUtility.GetProjectDerivedDenoiseFolderPath(project), chapterCode + ".json");
+    /// <summary>
+    /// 落点：<c>&lt;项目&gt;/Derived/Denoise/{章节}__{语种}.json</c>（可丢弃的派生数据）。
+    ///
+    /// 带语种是因为标记按**文件名**认身份：多语种下每个语种目录里都有 <c>Vo-001.wav</c>，
+    /// 共用一份标记会把别的语种的文件当成"已去噪"。
+    /// </summary>
+    private static string GetPath(ProjectInfo project, string chapterCode, string language) =>
+        Path.Combine(
+            WorkspacePathUtility.GetProjectDerivedDenoiseFolderPath(project),
+            $"{chapterCode}__{language}.json");
 
-    /// <summary>老落点：<c>&lt;项目&gt;/Tools/VoiceDenoise/{章节}.json</c>。只在兼容读时出现。</summary>
-    private static string GetLegacyPath(ProjectInfo project, string chapterCode) =>
-        Path.Combine(project.Path, WorkspacePathUtility.ToolsFolderName, "VoiceDenoise", chapterCode + ".json");
+
 }

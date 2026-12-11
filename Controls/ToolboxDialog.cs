@@ -65,10 +65,17 @@ internal static class ToolboxDialog
         string title,
         UIElement content,
         string primaryText,
-        string closeText)
+        string closeText,
+        double contentMaxHeight = 460)
     {
         var result = await ShowCoreAsync(
-            xamlRoot, title, content, primaryText, closeText, isPrimaryDestructive: false);
+            xamlRoot,
+            title,
+            content,
+            primaryText,
+            closeText,
+            isPrimaryDestructive: false,
+            contentMaxHeight: contentMaxHeight);
         return result == ContentDialogResult.Primary;
     }
 
@@ -119,6 +126,7 @@ internal static class ToolboxDialog
         string? primaryText,
         string closeText,
         bool isPrimaryDestructive,
+        double contentMaxHeight = 460,
         Action<ContentDialog>? configureDialog = null)
     {
         if (xamlRoot is null)
@@ -134,7 +142,9 @@ internal static class ToolboxDialog
             {
                 Content = content,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                MaxHeight = 460,
+                // 内容高度上限：短弹窗不该被撑高，长表单（如语音设置的分组版）
+                // 可以传更大的上限，少让用户滚一次。
+                MaxHeight = contentMaxHeight,
                 // 内容淡入 + 轻微上移：ContentDialog 自带的是"整块弹出"，
                 // 内容再补一层会让它看起来像"展开"而不是"砸下来"。
                 Transitions = new TransitionCollection { new EntranceThemeTransition() }
@@ -220,6 +230,101 @@ internal static class ToolboxDialog
         foreach (var child in children)
         {
             panel.Children.Add(child);
+        }
+
+        return panel;
+    }
+
+    // ---------------- 分组设置面板（2026-12-11） ----------------
+    //
+    // 上面那套「标签 / 控件 / 说明」三层竖排适合两三个字段的小弹窗；
+    // 到了语音设置这种五六个字段的表单，它有两个毛病：
+    //   · 没有层级 —— 播放、处理、说话人混在一起，看不出是一类；
+    //   · 纵向太费 —— 每个字段占三行，内容一多就被挤到滚动区外面
+    //     （「清空所有音频处理」就是这么被藏起来的）。
+    //
+    // 所以补一组「分组 + 行式」构建块：组标题（小号、字距、三级文字色）
+    // 把设置分成几块，块内每一项是一行（左标签右控件），说明贴在标签下面。
+    // 参考的是 DSH 设计库里 Productivity Tool 的口径：清晰层级 + 功能性颜色，
+    // 间距走 4/8 的节奏。
+
+    /// <summary>
+    /// 造一个分组：小标题 + 组内若干项（项之间 8px）。
+    /// </summary>
+    public static UIElement BuildSection(string title, params UIElement[] children)
+    {
+        var section = new StackPanel { Spacing = 8 };
+        section.Children.Add(new TextBlock
+        {
+            Text = title,
+            FontSize = 12,
+            // 中文没有大小写，靠一点字距把它和正文区分开。
+            CharacterSpacing = 60,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            Foreground = Application.Current.Resources["TextFillColorTertiaryBrush"] as Brush
+        });
+
+        foreach (var child in children)
+        {
+            section.Children.Add(child);
+        }
+
+        return section;
+    }
+
+    /// <summary>
+    /// 造一行设置项：左边标签（可带一行说明），右边控件，垂直居中。
+    ///
+    /// 行高 44 是折中：低于 40 开关会贴边，高于 48 一屏放不下几项。
+    /// 说明文字放在标签下面而不是控件下面 —— 读的是"这一项是什么"，不是"那个开关下面有字"。
+    /// </summary>
+    public static UIElement BuildRow(string label, UIElement control, string? hint = null)
+    {
+        var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(new TextBlock
+        {
+            Text = label,
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        if (!string.IsNullOrWhiteSpace(hint))
+        {
+            text.Children.Add(new TextBlock
+            {
+                Text = hint,
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = Application.Current.Resources["TextFillColorSecondaryBrush"] as Brush
+            });
+        }
+
+        var grid = new Grid { MinHeight = 44, ColumnSpacing = 12 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.Children.Add(text);
+
+        control.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(control, 1);
+        grid.Children.Add(control);
+
+        return grid;
+    }
+
+    /// <summary>一条 1px 分隔线（分组之间用）。</summary>
+    public static UIElement BuildDivider() => new Border
+    {
+        Height = 1,
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        Background = Application.Current.Resources["CardStrokeColorDefaultBrush"] as Brush
+    };
+
+    /// <summary>造一个纵向分组表单：组与组之间 20px。</summary>
+    public static StackPanel BuildSectionedForm(params UIElement[] sections)
+    {
+        var panel = new StackPanel { Spacing = 20, MinWidth = 360 };
+        foreach (var section in sections)
+        {
+            panel.Children.Add(section);
         }
 
         return panel;

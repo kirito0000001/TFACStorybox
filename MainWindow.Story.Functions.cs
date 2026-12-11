@@ -220,8 +220,8 @@ namespace GalExcleTools
             var rowKey = ProjectTextDataService.BuildStableTextRowId(
                 _currentStoryChapter.Code,
                 _storyRows[_currentStoryRowIndex].StableId);
-            if (!_projectVoiceMapState.Voices.TryGetValue(rowKey, out var voicePath) ||
-                string.IsNullOrWhiteSpace(voicePath))
+            var voicePath = _projectVoiceMapState.GetPath(rowKey, VoiceLanguage);
+            if (string.IsNullOrWhiteSpace(voicePath))
             {
                 return "无";
             }
@@ -248,8 +248,8 @@ namespace GalExcleTools
             var rowKey = ProjectTextDataService.BuildStableTextRowId(
                 _currentStoryChapter.Code,
                 _storyRows[_currentStoryRowIndex].StableId);
-            if (!_projectVoiceMapState.Voices.TryGetValue(rowKey, out var voicePath) ||
-                string.IsNullOrWhiteSpace(voicePath))
+            var voicePath = _projectVoiceMapState.GetPath(rowKey, VoiceLanguage);
+            if (string.IsNullOrWhiteSpace(voicePath))
             {
                 return "这一句还没有语音。点这一行打开语音设置并定位到它。";
             }

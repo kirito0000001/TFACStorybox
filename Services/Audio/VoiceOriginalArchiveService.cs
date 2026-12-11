@@ -26,16 +26,16 @@ namespace GalExcleTools.Services;
 internal sealed class VoiceOriginalArchiveService
 {
     /// <summary>原始版的路径（工作文件名原样沿用，一个工作文件对应一个原始文件）。</summary>
-    public string GetOriginalPath(ProjectInfo project, string chapterCode, string workPath)
+    public string GetOriginalPath(ProjectInfo project, string chapterCode, string language, string workPath)
     {
         return Path.Combine(
-            WorkspacePathUtility.GetProjectVoiceOriginalsFolderPath(project, chapterCode),
+            WorkspacePathUtility.GetProjectVoiceOriginalsFolderPath(project, chapterCode, language),
             Path.GetFileName(workPath));
     }
 
-    public bool HasOriginal(ProjectInfo project, string chapterCode, string workPath)
+    public bool HasOriginal(ProjectInfo project, string chapterCode, string language, string workPath)
     {
-        return File.Exists(GetOriginalPath(project, chapterCode, workPath));
+        return File.Exists(GetOriginalPath(project, chapterCode, language, workPath));
     }
 
     /// <summary>
@@ -49,10 +49,11 @@ internal sealed class VoiceOriginalArchiveService
     public void RefreshOriginal(
         ProjectInfo project,
         string chapterCode,
+        string language,
         string sourcePath,
         string workPath)
     {
-        var targetPath = GetOriginalPath(project, chapterCode, workPath);
+        var targetPath = GetOriginalPath(project, chapterCode, language, workPath);
         if (FileSystemUtility.PathsEqual(sourcePath, targetPath))
         {
             return;
@@ -78,12 +79,12 @@ internal sealed class VoiceOriginalArchiveService
     ///
     /// 失败直接抛：没有回退点的批量覆盖不该开始（和上一版整章备份的纪律一致）。
     /// </summary>
-    public int EnsureOriginals(ProjectInfo project, string chapterCode, IReadOnlyList<string> workPaths)
+    public int EnsureOriginals(ProjectInfo project, string chapterCode, string language, IReadOnlyList<string> workPaths)
     {
         var created = 0;
         foreach (var workPath in workPaths)
         {
-            var targetPath = GetOriginalPath(project, chapterCode, workPath);
+            var targetPath = GetOriginalPath(project, chapterCode, language, workPath);
             if (File.Exists(targetPath) || FileSystemUtility.PathsEqual(workPath, targetPath))
             {
                 continue;
@@ -104,10 +105,10 @@ internal sealed class VoiceOriginalArchiveService
     /// 改名失败只记日志、不打断备注保存：最坏情况是丢一次原始版，
     /// 而下次规整的 <see cref="EnsureOriginals"/> 会拿当前状态补一份（虽然不再是"最初"）。
     /// </summary>
-    public void RenameOriginal(ProjectInfo project, string chapterCode, string oldWorkPath, string newWorkPath)
+    public void RenameOriginal(ProjectInfo project, string chapterCode, string language, string oldWorkPath, string newWorkPath)
     {
-        var oldOriginalPath = GetOriginalPath(project, chapterCode, oldWorkPath);
-        var newOriginalPath = GetOriginalPath(project, chapterCode, newWorkPath);
+        var oldOriginalPath = GetOriginalPath(project, chapterCode, language, oldWorkPath);
+        var newOriginalPath = GetOriginalPath(project, chapterCode, language, newWorkPath);
         if (!File.Exists(oldOriginalPath) ||
             FileSystemUtility.PathsEqual(oldOriginalPath, newOriginalPath))
         {
@@ -126,9 +127,9 @@ internal sealed class VoiceOriginalArchiveService
     }
 
     /// <summary>语音被移除时顺手删掉原始版，避免 Tools/VoiceOriginals 里越积越多孤儿文件。</summary>
-    public void DeleteOriginal(ProjectInfo project, string chapterCode, string workPath)
+    public void DeleteOriginal(ProjectInfo project, string chapterCode, string language, string workPath)
     {
-        var originalPath = GetOriginalPath(project, chapterCode, workPath);
+        var originalPath = GetOriginalPath(project, chapterCode, language, workPath);
         try
         {
             if (File.Exists(originalPath))
@@ -151,9 +152,9 @@ internal sealed class VoiceOriginalArchiveService
     /// 留着只会让 Tools/VoiceOriginals 越堆越乱（2026-11-07 实测 283 个 / 324 MB）。
     /// </summary>
     /// <returns>删掉的数量。</returns>
-    public int PurgeUnreachable(ProjectInfo project, string chapterCode, IReadOnlyCollection<string> liveWorkFileNames)
+    public int PurgeUnreachable(ProjectInfo project, string chapterCode, string language, IReadOnlyCollection<string> liveWorkFileNames)
     {
-        var folder = WorkspacePathUtility.GetProjectVoiceOriginalsFolderPath(project, chapterCode);
+        var folder = WorkspacePathUtility.GetProjectVoiceOriginalsFolderPath(project, chapterCode, language);
         if (!Directory.Exists(folder))
         {
             return 0;
@@ -183,9 +184,9 @@ internal sealed class VoiceOriginalArchiveService
     }
 
     /// <summary>把原始版复制回工作文件。没有原始版返回 false（调用方据此提示，而不是静默成功）。</summary>
-    public bool TryRestore(ProjectInfo project, string chapterCode, string workPath)
+    public bool TryRestore(ProjectInfo project, string chapterCode, string language, string workPath)
     {
-        var originalPath = GetOriginalPath(project, chapterCode, workPath);
+        var originalPath = GetOriginalPath(project, chapterCode, language, workPath);
         if (!File.Exists(originalPath))
         {
             return false;

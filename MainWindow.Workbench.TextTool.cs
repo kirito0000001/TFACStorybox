@@ -24,6 +24,7 @@ using Microsoft.UI.Input;
 using Microsoft.Windows.AppNotifications;
 using Microsoft.Windows.AppNotifications.Builder;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -469,9 +470,11 @@ namespace GalExcleTools
             if (speakers.Count > 0)
             {
                 flyout.Items.Add(new MenuFlyoutSeparator());
+                // 菜单也用原始写法：和语音设置里的显示保持一致。
+                var rawNames = BuildChapterSpeakerRawNames();
                 foreach (var key in speakers)
                 {
-                    AddItem($"{DisplaySpeaker(key)}语音", $"Speaker:{key}");
+                    AddItem($"{DisplaySpeaker(key, rawNames)}语音", $"Speaker:{key}");
                 }
             }
 
@@ -491,6 +494,38 @@ namespace GalExcleTools
                 .ToList();
         }
 
+        /// <summary>
+        /// 本章「归一化说话人键 → 剧情表里的原始写法」，只给显示用。
+        ///
+        /// 角色卡查不到时显示原文，而不是归一化之后的键（`？？` → `??`，像乱码）。
+        /// </summary>
+        private Dictionary<string, string> BuildChapterSpeakerRawNames()
+        {
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (_selectedTextToolChapter is null)
+            {
+                return map;
+            }
+
+            foreach (var row in _projectTextRows)
+            {
+                if (!string.Equals(row.ChapterCode, _selectedTextToolChapter.Code, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var raw = row.Speaker?.Trim();
+                if (string.IsNullOrWhiteSpace(raw))
+                {
+                    continue;
+                }
+
+                map.TryAdd(ToSpeakerKey(raw), raw);
+            }
+
+            return map;
+        }
+
         /// <summary>「语音设置」：音轨数 + 同步播放。走统一弹窗组件（见 Controls/ToolboxDialog.cs）。</summary>
         private async void ProjectTextToolVoiceSettingsButton_Click(object sender, RoutedEventArgs e)
         {
@@ -499,55 +534,147 @@ namespace GalExcleTools
                 return;
             }
 
-            var trackCountBox = new NumberBox
+            // 语种：列表里选一个（保存后生效）+ 一行输入新建。
+            //
+            // 【为什么不再用「音轨数」】音轨只是数字，切了也不会有第二套文件；
+            // 现在每个语种是一个目录（Voice/<章>/<语种>/），换语种就是换一列语音。
+            var languages = new List<string>(_voiceTrackSettings.Languages);
+            var languagePanel = new StackPanel { Spacing = 2 };
+            var languageRadios = new List<(string Language, RadioButton Radio)>();
+            var languageErrorText = new TextBlock
             {
-                Minimum = VoiceTrackSettings.MinTrackCount,
-                Maximum = VoiceTrackSettings.MaxTrackCount,
-                Value = _voiceTrackSettings.TrackCount,
-                SmallChange = 1,
-                LargeChange = 1,
-                SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Visibility = Visibility.Collapsed,
+                Foreground = Application.Current.Resources["SystemFillColorCriticalBrush"] as Brush
             };
 
-            var syncPlaybackSwitch = new ToggleSwitch
+            void RebuildLanguageList()
             {
-                IsOn = _voiceTrackSettings.SyncPlayback,
-                OnContent = "所有音轨同时播放",
-                OffContent = "只播当前音轨"
+                languagePanel.Children.Clear();
+                languageRadios.Clear();
+                var active = _voiceTrackSettings.GetActiveLanguage();
+                foreach (var language in languages)
+                {
+                    var radio = new RadioButton
+                    {
+                        Content = language,
+                        GroupName = "VoiceSettingsLanguage",
+                        Tag = language,
+                        IsChecked = string.Equals(language, active, StringComparison.OrdinalIgnoreCase)
+                    };
+                    languageRadios.Add((language, radio));
+                    languagePanel.Children.Add(radio);
+                }
+
+                // 当前语种被删掉了：第一个顶上，保证总有一个选中。
+                if (languageRadios.Count > 0 && languageRadios.All(pair => pair.Radio.IsChecked != true))
+                {
+                    languageRadios[0].Radio.IsChecked = true;
+                }
+            }
+
+            RebuildLanguageList();
+
+            var newLanguageBox = new TextBox
+            {
+                PlaceholderText = "例如：日本語 / English / 粵語",
+                Width = 220
+            };
+            var addLanguageButton = new Button { Content = "添加" };
+            void AddLanguage()
+            {
+                languageErrorText.Visibility = Visibility.Collapsed;
+                languageErrorText.Text = string.Empty;
+
+                var name = VoiceTrackSettings.NormalizeLanguageName(newLanguageBox.Text);
+                if (name is null)
+                {
+                    languageErrorText.Text = "语种名不能为空，也不能带 \\ / : * ? \" < > | 或 ..";
+                    languageErrorText.Visibility = Visibility.Visible;
+                    return;
+                }
+
+                if (languages.Any(language => string.Equals(language, name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    languageErrorText.Text = $"「{name}」已经在列表里了。";
+                    languageErrorText.Visibility = Visibility.Visible;
+                    return;
+                }
+
+                if (languages.Count >= VoiceTrackSettings.MaxLanguageCount)
+                {
+                    languageErrorText.Text = $"最多 {VoiceTrackSettings.MaxLanguageCount} 个语种。";
+                    languageErrorText.Visibility = Visibility.Visible;
+                    return;
+                }
+
+                languages.Add(name);
+                newLanguageBox.Text = string.Empty;
+                RebuildLanguageList();
+                // 新加的语种默认选中：用户刚输的名字，多半就是要立刻给它配语音。
+                languageRadios.First(pair =>
+                    string.Equals(pair.Language, name, StringComparison.OrdinalIgnoreCase)).Radio.IsChecked = true;
+            }
+
+            addLanguageButton.Click += (_, _) => AddLanguage();
+            newLanguageBox.KeyDown += (_, args) =>
+            {
+                if (args.Key == Windows.System.VirtualKey.Enter)
+                {
+                    AddLanguage();
+                    args.Handled = true;
+                }
             };
 
-            var denoiseSwitch = new ToggleSwitch
+            var newLanguageRow = new StackPanel
             {
-                IsOn = _voiceTrackSettings.UseUvrDenoise,
-                OnContent = "规整时先去噪",
-                OffContent = "跳过去噪"
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                VerticalAlignment = VerticalAlignment.Center
             };
+            newLanguageRow.Children.Add(newLanguageBox);
+            newLanguageRow.Children.Add(addLanguageButton);
 
-            var dropPreviewSwitch = new ToggleSwitch
-            {
-                IsOn = _voiceTrackSettings.PlayAfterDropImport,
-                OnContent = "拖入后自动试听一遍",
-                OffContent = "拖入后不播，直接标成已设置"
-            };
+            var denoiseSwitch = new ToggleSwitch { IsOn = _voiceTrackSettings.UseUvrDenoise };
+            var dropPreviewSwitch = new ToggleSwitch { IsOn = _voiceTrackSettings.PlayAfterDropImport };
 
-            var form = ToolboxDialog.BuildForm(
-                ToolboxDialog.BuildField(
-                    "音轨数",
-                    trackCountBox,
-                    $"多国语音用：每条音轨放一套配音，{VoiceTrackSettings.MinTrackCount}–{VoiceTrackSettings.MaxTrackCount} 条。"),
-                ToolboxDialog.BuildField(
-                    "同步播放",
-                    syncPlaybackSwitch,
-                    "打开后点试听会把各音轨同时播出来（用于需要叠音的台词）。"),
-                ToolboxDialog.BuildField(
-                    "UVR 降噪",
-                    denoiseSwitch,
-                    "用 PyMSS 的 UVR-DeNoise 去掉底噪。一条要 1~2 分钟，赶时间可以关。"),
-                ToolboxDialog.BuildField(
-                    "拖入试听",
-                    dropPreviewSwitch,
-                    "拖文件到某一行后自动播一遍。关掉的话，那条线会直接变绿，不发声。"),
-                BuildSpeakerIndicatorField(out var speakerChecks),
+            var languageSection = ToolboxDialog.BuildSection(
+                "语种",
+                new TextBlock
+                {
+                    Text = "每一行语音按语种分开存，选中的语种就是语音页正在编辑的那一列。",
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap,
+                    Foreground = Application.Current.Resources["TextFillColorSecondaryBrush"] as Brush
+                },
+                new ScrollViewer
+                {
+                    Content = languagePanel,
+                    MaxHeight = 160,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+                },
+                newLanguageRow,
+                languageErrorText);
+
+            // 分组 + 行式布局（2026-12-11）：
+            // 原来五个字段竖排、每项"标签 / 控件 / 说明"三行，没有层级，
+            // 内容一多就把「清空所有音频处理」挤出视野。现在按用途分组，
+            // 每项一行（左标签右控件），说明贴在标签下。
+            var form = ToolboxDialog.BuildSectionedForm(
+                languageSection,
+                ToolboxDialog.BuildSection(
+                    "处理与导入",
+                    ToolboxDialog.BuildRow(
+                        "UVR 降噪",
+                        denoiseSwitch,
+                        "规整时先用 UVR-DeNoise 去底噪；一条要 1~2 分钟，赶时间可以关。"),
+                    ToolboxDialog.BuildRow(
+                        "拖入后试听",
+                        dropPreviewSwitch,
+                        "拖文件到某一行后自动播一遍；关掉则直接标成已设置，不发声。")),
+                BuildSpeakerIndicatorSection(out var speakerChecks),
+                ToolboxDialog.BuildDivider(),
                 BuildVoiceResetField());
 
             var confirmed = await ToolboxDialog.ShowAsync(
@@ -555,18 +682,20 @@ namespace GalExcleTools
                 "语音设置",
                 form,
                 "保存",
-                "取消");
+                "取消",
+                // 分组之后内容比原来高：给到 560，尽量一次看全，剩一点让内容区自己滚。
+                contentMaxHeight: 560);
             if (!confirmed)
             {
                 return;
             }
 
-            var count = double.IsNaN(trackCountBox.Value)
-                ? _voiceTrackSettings.TrackCount
-                : (int)Math.Round(trackCountBox.Value);
+            // 选中的语种：列表里一定有勾上的一项（RebuildLanguageList 兜过底）。
+            var selectedLanguage = languageRadios.FirstOrDefault(pair => pair.Radio.IsChecked == true).Language
+                ?? languages[0];
 
-            _voiceTrackSettings.TrackCount = count;
-            _voiceTrackSettings.SyncPlayback = syncPlaybackSwitch.IsOn;
+            _voiceTrackSettings.Languages = languages;
+            _voiceTrackSettings.ActiveLanguage = selectedLanguage;
             _voiceTrackSettings.PlayAfterDropImport = dropPreviewSwitch.IsOn;
             _voiceTrackSettings.UseUvrDenoise = denoiseSwitch.IsOn;
             // 只写**当前章**：别的章的勾选原样留着。
@@ -593,46 +722,88 @@ namespace GalExcleTools
             ShowFloatingTip(
                 InfoBarSeverity.Success,
                 "语音设置已保存",
-                $"音轨数 {_voiceTrackSettings.TrackCount}，同步播放{(_voiceTrackSettings.SyncPlayback ? "开启" : "关闭")}。");
+                $"当前语种 {VoiceLanguage}，共 {_voiceTrackSettings.Languages.Count} 个。");
         }
 
         /// <summary>
-        /// 「音轨 N」：点开选第几条。
+        /// 「语种：中文」：点开切语种，或者新建一个。
         ///
-        /// ⚠️ 现在只切换**当前编辑的音轨号**并记住选择：语音映射表还是"一行一个文件"，
-        /// 多音轨的文件落位（比如 `Vo-012-〈音轨2〉.wav`）要改 story.voice-map.json 的结构，
-        /// 那是另一步。这里不做半截数据模型，免得映射被写坏。
+        /// 【为什么不用弹窗选】切语种是高频动作（录完中文录日文），
+        /// 进一次设置弹窗再保存太绕；这里点一下直接换 ——
+        /// 语音列、DB 列、检查 / 规整都跟着换到该语种的文件。
         /// </summary>
-        private void ProjectTextToolVoiceTrackButton_Click(object sender, RoutedEventArgs e)
+        private async void ProjectTextToolVoiceTrackButton_Click(object sender, RoutedEventArgs e)
         {
-            if (_currentProject is null || _voiceTrackSettings.TrackCount <= 1)
+            if (_currentProject is null)
             {
                 return;
             }
 
             var flyout = new MenuFlyout();
-            for (var track = 1; track <= _voiceTrackSettings.TrackCount; track++)
+            foreach (var language in _voiceTrackSettings.Languages)
             {
-                var index = track;
+                var target = language;
+                var isActive = string.Equals(target, VoiceLanguage, StringComparison.OrdinalIgnoreCase);
                 var item = new MenuFlyoutItem
                 {
-                    Text = $"音轨 {index}",
-                    IsEnabled = index != _voiceTrackSettings.ActiveTrack
+                    Text = isActive ? $"{target}（当前）" : target,
+                    IsEnabled = !isActive
                 };
-                item.Click += (_, _) =>
-                {
-                    _voiceTrackSettings.ActiveTrack = index;
-                    _voiceTrackSettingsStore.Write(_currentProject, _voiceTrackSettings);
-                    UpdateVoiceTrackButtonState();
-                    ShowFloatingTip(
-                        InfoBarSeverity.Informational,
-                        $"已切到音轨 {index}",
-                        "多音轨的文件映射还没接；这一步先把选择记住。");
-                };
+                item.Click += (_, _) => SwitchVoiceLanguage(target);
                 flyout.Items.Add(item);
             }
 
+            flyout.Items.Add(new MenuFlyoutSeparator());
+            var addItem = new MenuFlyoutItem { Text = "新建语种…" };
+            addItem.Click += async (_, _) =>
+            {
+                var name = await ShowNameInputDialogAsync("新建语种", "语种名称", string.Empty);
+                if (string.IsNullOrWhiteSpace(name))
+                {
+                    return;
+                }
+
+                if (!_voiceTrackSettings.AddLanguage(name))
+                {
+                    ShowFloatingTip(
+                        InfoBarSeverity.Warning,
+                        "没能新建这个语种",
+                        "名字为空或带非法字符、和已有语种重名，或者已经有 8 个语种了。");
+                    return;
+                }
+
+                _voiceTrackSettingsStore.Write(_currentProject, _voiceTrackSettings);
+                SwitchVoiceLanguage(_voiceTrackSettings.Languages[^1]);
+            };
+            flyout.Items.Add(addItem);
+
             flyout.ShowAt(ProjectTextToolVoiceTrackButton);
+        }
+
+        /// <summary>
+        /// 切到某个语种：记住选择、停掉试听、清掉筛选、整表重铺。
+        ///
+        /// 筛选项是"本章的视角"，换语种后上一轮筛出来的结果（比如「缺设置」）
+        /// 已经不代表新语种了，一并复位。
+        /// </summary>
+        private void SwitchVoiceLanguage(string language)
+        {
+            if (_currentProject is null ||
+                string.Equals(VoiceLanguage, language, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            StopProjectVoicePreview();
+            _voiceTrackSettings.ActiveLanguage = language;
+            _voiceTrackSettingsStore.Write(_currentProject, _voiceTrackSettings);
+            _voiceRowFilter = VoiceRowFilter.All;
+            _voiceRowFilterSpeaker = null;
+            RefreshProjectTextToolPage();
+            ShowFloatingTip(
+                InfoBarSeverity.Informational,
+                $"已切到「{language}」语音",
+                "这一列的语音、DB 列和检查 / 规整都只针对该语种。");
         }
 
         private Dictionary<string, CharacterInfo> _speakerDirectory = new(StringComparer.OrdinalIgnoreCase);
@@ -670,16 +841,43 @@ namespace GalExcleTools
         }
 
         /// <summary>列表里显示的名字：能对上角色就显示中文名，其余原样（`?`、`???`、`梦凪`…）。</summary>
-        private string DisplaySpeaker(string key)
+        /// <summary>
+        /// 说话人的显示名：登记过角色卡就用中文名，否则退回剧情表里的**原始写法**。
+        ///
+        /// 【为什么要 rawNames】显示归一化键会把 `？？` 变成 `??`
+        ///（NFKC + 折叠空白），看着像乱码（2026-12-11 截图里那一项就是它）。
+        /// </summary>
+        private string DisplaySpeaker(string key, IReadOnlyDictionary<string, string>? rawNames = null)
         {
-            return _speakerDirectory.TryGetValue(key, out var character) ? character.Name : key;
+            if (_speakerDirectory.TryGetValue(key, out var character))
+            {
+                return character.Name;
+            }
+
+            if (rawNames is not null &&
+                rawNames.TryGetValue(key, out var raw) &&
+                !string.IsNullOrWhiteSpace(raw))
+            {
+                return raw;
+            }
+
+            return key;
         }
 
         /// <summary>
         /// 说话人标识：把本章出现过、且被勾了「有语音」的角色，在台词行左侧画一条角色色竖线。
         /// 列表放在弹窗内滚动 —— 一章几十个角色，平铺会把弹窗撑成一条长龙。
         /// </summary>
-        private UIElement BuildSpeakerIndicatorField(out List<(string Speaker, CheckBox Box)> checks)
+        /// <summary>
+        /// 「说话人标识」分组：本章每个说话人一行勾选，勾上的角色台词行左侧会显示色线。
+        ///
+        /// 【为什么限高 6 行】说话人一多，列表会把整个弹窗撑到需要滚两次 ——
+        /// 外层内容滚一次、列表自己再滚一次。限高之后只有列表内部滚，
+        /// 弹窗高度稳定（2026-12-11）。
+        ///
+        /// 【全选 / 清空】限高之后"逐个点"变成体力活，给角色多的章节留两颗小按钮。
+        /// </summary>
+        private UIElement BuildSpeakerIndicatorSection(out List<(string Speaker, CheckBox Box)> checks)
         {
             checks = [];
 
@@ -687,7 +885,7 @@ namespace GalExcleTools
 
             if (speakers.Count == 0)
             {
-                return ToolboxDialog.BuildField(
+                return ToolboxDialog.BuildSection(
                     "说话人标识",
                     new TextBlock
                     {
@@ -697,29 +895,72 @@ namespace GalExcleTools
                     });
             }
 
-            var panel = new StackPanel { Spacing = 2 };
+            // 查不到角色卡时显示原文（见 DisplaySpeaker 的注释）。
+            var rawNames = BuildChapterSpeakerRawNames();
+
+            var list = new StackPanel { Spacing = 2 };
             foreach (var key in speakers)
             {
                 var box = new CheckBox
                 {
-                    // 显示中文名（角色代号如 Xia 在立绘设置里有 Name），存的仍是归一化键。
-                    Content = DisplaySpeaker(key),
+                    Content = DisplaySpeaker(key, rawNames),
                     Tag = key,
                     IsChecked = IsSpeakerVoiced(key)
                 };
                 checks.Add((key, box));
-                panel.Children.Add(box);
+                list.Children.Add(box);
             }
 
-            return ToolboxDialog.BuildField(
-                "说话人标识（勾选 = 该角色有语音）",
-                new ScrollViewer
+            var selectAllButton = new HyperlinkButton { Content = "全选" };
+            var clearAllButton = new HyperlinkButton { Content = "清空" };
+            selectAllButton.Click += (_, _) =>
+            {
+                foreach (var pair in checks)
                 {
-                    Content = panel,
-                    MaxHeight = 220,
-                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-                },
-                "勾上的角色，其台词行左侧会出现一条角色专属颜色的竖线。");
+                    pair.Box.IsChecked = true;
+                }
+            };
+            clearAllButton.Click += (_, _) =>
+            {
+                foreach (var pair in checks)
+                {
+                    pair.Box.IsChecked = false;
+                }
+            };
+
+            var actions = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            actions.Children.Add(selectAllButton);
+            actions.Children.Add(clearAllButton);
+
+            // 说明与两颗小按钮同一行：说明占满剩余宽度，按钮靠右，省一行高度。
+            var header = new Grid { ColumnSpacing = 8 };
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            header.Children.Add(new TextBlock
+            {
+                Text = "勾上的角色，台词行左侧会显示专属色竖线。",
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = Application.Current.Resources["TextFillColorSecondaryBrush"] as Brush
+            });
+            Grid.SetColumn(actions, 1);
+            header.Children.Add(actions);
+
+            var scroller = new ScrollViewer
+            {
+                Content = list,
+                // 6 行：CheckBox 一行约 32，再多整个弹窗就要靠外层滚了。
+                MaxHeight = 192,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
+            };
+
+            return ToolboxDialog.BuildSection("说话人标识", header, scroller);
         }
 
         /// <summary>
@@ -889,14 +1130,15 @@ namespace GalExcleTools
                 return;
             }
 
-            var count = _voiceTrackSettings.TrackCount;
-            ProjectTextToolVoiceTrackButton.Content = $"音轨 {_voiceTrackSettings.ActiveTrack}";
-            ProjectTextToolVoiceTrackButton.IsEnabled = count > 1;
+            var count = _voiceTrackSettings.Languages.Count;
+            ProjectTextToolVoiceTrackButton.Content = $"语种：{VoiceLanguage}";
+            // 只有一个语种时也要能点开 —— 菜单里有「新建语种…」。
+            ProjectTextToolVoiceTrackButton.IsEnabled = true;
             ToolTipService.SetToolTip(
                 ProjectTextToolVoiceTrackButton,
                 count > 1
-                    ? $"当前音轨 {_voiceTrackSettings.ActiveTrack} / 共 {count} 条，点击切换"
-                    : "只有一条音轨；到「语音设置」里调整音轨数");
+                    ? $"当前语种「{VoiceLanguage}」/ 共 {count} 个，点击切换或新建"
+                    : "目前只有「默认」一个语种；点开可以新建语种");
         }
 
         /// <summary>
@@ -943,9 +1185,8 @@ namespace GalExcleTools
 
             return rows.Where(row =>
             {
-                var hasVoice = _projectVoiceMapState.Voices.TryGetValue(row.Id, out var voicePath) &&
-                    !string.IsNullOrWhiteSpace(voicePath) &&
-                    VoiceFileExistsCached(voicePath);
+                var voicePath = _projectVoiceMapState.GetPath(row.Id, VoiceLanguage);
+                var hasVoice = !string.IsNullOrWhiteSpace(voicePath) && VoiceFileExistsCached(voicePath);
                 var speakerKey = ToSpeakerKey(row.Speaker);
 
                 switch (_voiceRowFilter)
@@ -1369,7 +1610,7 @@ namespace GalExcleTools
                 var row = rows[index];
                 if (isVoice)
                 {
-                    var value = _projectVoiceMapState.Voices.TryGetValue(row.Id, out var voicePath) ? voicePath : string.Empty;
+                    var value = _projectVoiceMapState.GetPath(row.Id, VoiceLanguage) ?? string.Empty;
                     ProjectTextToolTablePanel.Children.Add(CreateProjectTextVoiceTableRow(row, value, chapterRowCount));
                 }
                 else
@@ -1428,7 +1669,7 @@ namespace GalExcleTools
                 var row = rows[index];
                 if (isVoice)
                 {
-                    var value = _projectVoiceMapState.Voices.TryGetValue(row.Id, out var voicePath) ? voicePath : string.Empty;
+                    var value = _projectVoiceMapState.GetPath(row.Id, VoiceLanguage) ?? string.Empty;
                     ProjectTextToolTablePanel.Children.Add(CreateProjectTextVoiceTableRow(row, value, chapterRowCount));
                 }
                 else
@@ -1467,7 +1708,8 @@ namespace GalExcleTools
                 return;
             }
 
-            if (!_projectVoiceMapState.Voices.TryGetValue(row.Id, out var voicePath) || !File.Exists(voicePath))
+            var voicePath = _projectVoiceMapState.GetPath(row.Id, VoiceLanguage);
+            if (string.IsNullOrWhiteSpace(voicePath) || !File.Exists(voicePath))
             {
                 ShowChapterStatus(InfoBarSeverity.Warning, "没有可修改的语音", "请先为这一行选择 wav 语音文件。");
                 return;
@@ -1498,7 +1740,8 @@ namespace GalExcleTools
                 row,
                 rowCount,
                 remarkInput,
-                _projectVoiceMapState);
+                _projectVoiceMapState,
+                VoiceLanguage);
 
             // 改名换掉了文件名，而响度缓存是**按文件名索引**的 —— 不把它一起搬，
             // 这一行的「时长 / DB」立刻变成横线（用户看到的就是"数据丢了"）。
@@ -1544,7 +1787,8 @@ namespace GalExcleTools
                 return;
             }
 
-            if (!_projectVoiceMapState.Voices.TryGetValue(row.Id, out var voicePath))
+            var voicePath = _projectVoiceMapState.GetPath(row.Id, VoiceLanguage);
+            if (string.IsNullOrWhiteSpace(voicePath))
             {
                 ShowChapterStatus(InfoBarSeverity.Warning, "没有可移除的语音", "这一行还没有设置语音文件。");
                 return;
@@ -1564,7 +1808,8 @@ namespace GalExcleTools
                 }
             }
 
-            var removedPath = _projectVoiceAssetService.RemoveVoice(_currentProject, row, _projectVoiceMapState);
+            var removedPath = _projectVoiceAssetService.RemoveVoice(
+                _currentProject, row, _projectVoiceMapState, VoiceLanguage);
             StopProjectVoicePreview();
             _projectTextDataService.WriteVoiceMap(_currentProject, _projectVoiceMapState);
             TouchProjectLastEditedAt(_currentProject);
@@ -1728,8 +1973,7 @@ namespace GalExcleTools
                     return;
                 }
 
-                var isReplacing = _projectVoiceMapState.Voices.TryGetValue(row.Id, out var existingPath) &&
-                    !string.IsNullOrWhiteSpace(existingPath);
+                var isReplacing = !string.IsNullOrWhiteSpace(_projectVoiceMapState.GetPath(row.Id, VoiceLanguage));
 
                 if (await ImportVoiceIntoRowAsync(row, rowCount, selectedPath))
                 {
@@ -2077,7 +2321,8 @@ namespace GalExcleTools
         /// </summary>
         private async Task ToggleProjectVoicePreviewAsync(ProjectTextRow row)
         {
-            if (!_projectVoiceMapState.Voices.TryGetValue(row.Id, out var voicePath) || !File.Exists(voicePath))
+            var voicePath = _projectVoiceMapState.GetPath(row.Id, VoiceLanguage);
+            if (string.IsNullOrWhiteSpace(voicePath) || !File.Exists(voicePath))
             {
                 ShowFloatingTip(InfoBarSeverity.Warning, "语音无法播放", "当前行没有可用的语音文件。");
                 return;

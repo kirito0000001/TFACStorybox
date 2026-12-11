@@ -399,8 +399,7 @@ public sealed partial class MainWindow
         // 直接写回去会把项目里已有的语音映射整份抹掉。
         _projectVoiceMapState = _projectTextDataService.ReadVoiceMap(project);
 
-        var isReplacing = _projectVoiceMapState.Voices.TryGetValue(textRow.Id, out var existingPath) &&
-            !string.IsNullOrWhiteSpace(existingPath);
+        var isReplacing = !string.IsNullOrWhiteSpace(_projectVoiceMapState.GetPath(textRow.Id, VoiceLanguage));
 
         if (await ImportVoiceIntoRowAsync(textRow, rowCount, selectedPath))
         {

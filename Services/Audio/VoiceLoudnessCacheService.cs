@@ -27,9 +27,9 @@ internal sealed class VoiceLoudnessCacheService
     /// 读某一章的缓存。文件不存在、解析失败、版本或口径对不上，一律返回 null
     /// —— 调用方据此「全部重测」，而不是拿着过期结论去染色。
     /// </summary>
-    public VoiceLoudnessCacheDocument? Read(ProjectInfo project, string chapterCode, double targetLufs)
+    public VoiceLoudnessCacheDocument? Read(ProjectInfo project, string chapterCode, string language, double targetLufs)
     {
-        var path = WorkspacePathUtility.GetProjectVoiceLoudnessCachePath(project, chapterCode);
+        var path = WorkspacePathUtility.GetProjectVoiceLoudnessCachePath(project, chapterCode, language);
         if (!File.Exists(path))
         {
             return null;
@@ -58,10 +58,11 @@ internal sealed class VoiceLoudnessCacheService
     public void Write(
         ProjectInfo project,
         string chapterCode,
+        string language,
         double targetLufs,
         IEnumerable<VoiceLoudnessCacheEntry> entries)
     {
-        var path = WorkspacePathUtility.GetProjectVoiceLoudnessCachePath(project, chapterCode);
+        var path = WorkspacePathUtility.GetProjectVoiceLoudnessCachePath(project, chapterCode, language);
         var document = new VoiceLoudnessCacheDocument
         {
             Version = VoiceLoudnessCacheDocument.CurrentVersion,

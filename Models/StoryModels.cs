@@ -206,9 +206,111 @@ internal sealed record ProjectTextRow(
     /// <summary>说话人（CSV 的 TalkChar 列）。空串表示旁白或没填。</summary>
     string Speaker);
 
+/// <summary>
+/// 文本语音映射：一行可以有多个语种，每个语种一条 wav。
+///
+/// 【v2 为什么把值改成字典】以前是「行 Id → 一个路径」，多语种只能在
+/// 音轨号上做样子（切了音轨文件其实没变）。现在一个行 Id 对应
+/// 「语种 → 路径」，切换语种就是换字典里的 key 去查。
+///
+/// 磁盘文件（<c>Tools/story.voice-map.json</c>）：
+/// <code>
+/// { "schemaVersion": 2,
+///   "voices": { "WHK-M1-00#id#abc": { "默认": "Voice/WHK-M1-00/默认/Vo-01-x.wav" } } }
+/// </code>
+/// </summary>
 internal sealed class ProjectVoiceMapState
 {
-    public Dictionary<string, string> Voices { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>映射表格式版本。v2 = 一行可以有多个语种。</summary>
+    public const int CurrentVersion = 2;
+
+    public int SchemaVersion { get; set; } = CurrentVersion;
+
+    /// <summary>行 Id → （语种 → 语音文件路径）。</summary>
+    public Dictionary<string, Dictionary<string, string>> Voices { get; set; } =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>取某行某语种的路径；没配过返回 null。</summary>
+    public string? GetPath(string rowId, string language)
+    {
+        return Voices is not null &&
+            Voices.TryGetValue(rowId, out var byLanguage) &&
+            byLanguage is not null &&
+            byLanguage.TryGetValue(language, out var path) &&
+            !string.IsNullOrWhiteSpace(path)
+            ? path
+            : null;
+    }
+
+    /// <summary>写某行某语种的路径。</summary>
+    public void SetPath(string rowId, string language, string path)
+    {
+        // JSON 里可能是 null（手改坏了 / 旧版本），这里兜一下再写。
+        Voices ??= new(StringComparer.OrdinalIgnoreCase);
+
+        if (!Voices.TryGetValue(rowId, out var byLanguage) || byLanguage is null)
+        {
+            byLanguage = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            Voices[rowId] = byLanguage;
+        }
+
+        byLanguage[language] = path;
+    }
+
+    /// <summary>删某行某语种的路径（语种删空时把这一行也摘掉）。</summary>
+    public bool RemovePath(string rowId, string language)
+    {
+        if (Voices is null ||
+            !Voices.TryGetValue(rowId, out var byLanguage) ||
+            byLanguage is null ||
+            !byLanguage.Remove(language))
+        {
+            return false;
+        }
+
+        if (byLanguage.Count == 0)
+        {
+            Voices.Remove(rowId);
+        }
+
+        return true;
+    }
+
+    /// <summary>所有已配置的条目（行 Id / 语种 / 路径）。</summary>
+    public IEnumerable<(string RowId, string Language, string Path)> EnumeratePaths()
+    {
+        if (Voices is null)
+        {
+            yield break;
+        }
+
+        foreach (var pair in Voices)
+        {
+            if (pair.Value is null)
+            {
+                continue;
+            }
+
+            foreach (var inner in pair.Value)
+            {
+                if (!string.IsNullOrWhiteSpace(inner.Value))
+                {
+                    yield return (pair.Key, inner.Key, inner.Value);
+                }
+            }
+        }
+    }
+
+    /// <summary>所有已配置的文件路径（同步 / 清理 / 重复引用判断用）。</summary>
+    public IEnumerable<string> EnumerateAllPaths() =>
+        EnumeratePaths().Select(entry => entry.Path);
+
+    /// <summary>映射里出现过的语种（用来给设置里的语种列表兜底）。</summary>
+    public List<string> GetMappedLanguages() =>
+        EnumeratePaths()
+            .Select(entry => entry.Language)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 }
 
 internal sealed class ProjectLocalizationState

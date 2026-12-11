@@ -44,6 +44,7 @@ internal sealed class ProjectVoiceAssetService
             int rowCount,
             string sourcePath,
             ProjectVoiceMapState state,
+            string language,
             string? ffmpegPath = null)
         {
             if (!IsValidVoicePath(sourcePath))
@@ -54,13 +55,13 @@ internal sealed class ProjectVoiceAssetService
 
             var remark = GetDefaultRemark(sourcePath);
             var targetPath = WriteVoice(
-                project, row, rowCount, sourcePath, remark, state, copySource: true, ffmpegPath: ffmpegPath);
+                project, row, rowCount, sourcePath, remark, state, language, copySource: true, ffmpegPath: ffmpegPath);
 
             // 导入/更换即**刷新**原始版（覆盖旧的）：这是用户有意换的一份素材，
             // 旧原始版留着只会让人「还原」到一个已经不想要的版本。
             // 只改备注（UpdateRemark）不走这里 —— 那不算换素材。
             // 命名跟工作版（targetPath）走，内容取用户选的原文件（sourcePath）。
-            _originalArchive.RefreshOriginal(project, row.ChapterCode, sourcePath, targetPath);
+            _originalArchive.RefreshOriginal(project, row.ChapterCode, language, sourcePath, targetPath);
             return targetPath;
         }
 
@@ -69,38 +70,41 @@ internal sealed class ProjectVoiceAssetService
         ProjectTextRow row,
         int rowCount,
         string remark,
-        ProjectVoiceMapState state)
+        ProjectVoiceMapState state,
+        string language)
     {
-        if (!state.Voices.TryGetValue(row.Id, out var currentPath) || !File.Exists(currentPath))
+        var currentPath = state.GetPath(row.Id, language);
+        if (string.IsNullOrWhiteSpace(currentPath) || !File.Exists(currentPath))
         {
             throw new FileNotFoundException("当前行还没有可修改的语音文件。");
         }
 
-        var updatedPath = WriteVoice(project, row, rowCount, currentPath, remark, state, copySource: !IsManagedVoicePath(project, currentPath));
+        var updatedPath = WriteVoice(project, row, rowCount, currentPath, remark, state, language, copySource: !IsManagedVoicePath(project, currentPath));
 
         // 改备注会重命名工作文件，原始版必须跟着改 —— 否则「还原」按新名找不到文件。
-        _originalArchive.RenameOriginal(project, row.ChapterCode, currentPath, updatedPath);
+        _originalArchive.RenameOriginal(project, row.ChapterCode, language, currentPath, updatedPath);
         return updatedPath;
     }
 
-    public string? RemoveVoice(ProjectInfo project, ProjectTextRow row, ProjectVoiceMapState state)
+    public string? RemoveVoice(ProjectInfo project, ProjectTextRow row, ProjectVoiceMapState state, string language)
     {
-        if (!state.Voices.Remove(row.Id, out var removedPath))
+        var removedPath = state.GetPath(row.Id, language);
+        if (string.IsNullOrWhiteSpace(removedPath) || !state.RemovePath(row.Id, language))
         {
             return null;
         }
 
         if (IsManagedVoicePath(project, removedPath) &&
-            !state.Voices.Values.Any(path => FileSystemUtility.PathsEqual(path, removedPath)) &&
+            !state.EnumerateAllPaths().Any(path => FileSystemUtility.PathsEqual(path, removedPath)) &&
             File.Exists(removedPath))
         {
             RecycleBinUtility.DeleteFile(removedPath);
         }
 
         // 语音都删了，原始版留着就是孤儿。同一个工作文件被别的行复用时不动它。
-        if (!state.Voices.Values.Any(path => FileSystemUtility.PathsEqual(path, removedPath)))
+        if (!state.EnumerateAllPaths().Any(path => FileSystemUtility.PathsEqual(path, removedPath)))
         {
-            _originalArchive.DeleteOriginal(project, row.ChapterCode, removedPath);
+            _originalArchive.DeleteOriginal(project, row.ChapterCode, language, removedPath);
         }
 
         return removedPath;
@@ -135,10 +139,11 @@ internal sealed class ProjectVoiceAssetService
         string sourcePath,
         string remark,
         ProjectVoiceMapState state,
+        string language,
         bool copySource,
         string? ffmpegPath = null)
     {
-        var folderPath = WorkspacePathUtility.GetProjectChapterVoiceFolderPath(project, row.ChapterCode);
+        var folderPath = WorkspacePathUtility.GetProjectChapterVoiceFolderPath(project, row.ChapterCode, language);
         Directory.CreateDirectory(folderPath);
 
         if (!int.TryParse(row.RowName, out var rowNumber) || rowNumber < 1)
@@ -147,7 +152,7 @@ internal sealed class ProjectVoiceAssetService
         }
 
         var targetPath = BuildTargetPath(folderPath, rowNumber, rowCount, remark);
-        var oldPath = state.Voices.TryGetValue(row.Id, out var existingPath) ? existingPath : null;
+        var oldPath = state.GetPath(row.Id, language);
         if (!FileSystemUtility.PathsEqual(sourcePath, targetPath))
         {
             if (copySource)
@@ -189,7 +194,7 @@ internal sealed class ProjectVoiceAssetService
             }
         }
 
-        state.Voices[row.Id] = targetPath;
+        state.SetPath(row.Id, language, targetPath);
         DeleteOldManagedVoiceIfUnused(project, state, oldPath, targetPath);
         return targetPath;
     }
@@ -214,7 +219,7 @@ internal sealed class ProjectVoiceAssetService
         if (string.IsNullOrWhiteSpace(oldPath) ||
             FileSystemUtility.PathsEqual(oldPath, targetPath) ||
             !IsManagedVoicePath(project, oldPath) ||
-            state.Voices.Values.Any(path => FileSystemUtility.PathsEqual(path, oldPath)) ||
+            state.EnumerateAllPaths().Any(path => FileSystemUtility.PathsEqual(path, oldPath)) ||
             !File.Exists(oldPath))
         {
             return;

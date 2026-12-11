@@ -145,9 +145,19 @@ internal static class WorkspacePathUtility
         return Path.Combine(project.Path, "Voice");
     }
 
-    public static string GetProjectChapterVoiceFolderPath(ProjectInfo project, string chapterCode)
+    /// <summary>
+    /// 某一章某一语种的语音目录：<c>&lt;项目&gt;/Voice/{章节}/{语种}</c>。
+    ///
+    /// 【为什么按语种分目录】多语种之后同一个行号在每种语言里都有一条 wav。
+    /// 平铺在一个目录里，文件名要么撞、要么塞一长串语种后缀；分目录之后
+    /// 「当前语种」就是一个目录，枚举 / 规整 / 同步都只碰这一份。
+    /// </summary>
+    public static string GetProjectChapterVoiceFolderPath(ProjectInfo project, string chapterCode, string language)
     {
-        return Path.Combine(GetProjectVoiceFolderPath(project), TextUtility.SanitizeCharacterFolderName(chapterCode));
+        return Path.Combine(
+            GetProjectVoiceFolderPath(project),
+            TextUtility.SanitizeCharacterFolderName(chapterCode),
+            TextUtility.SanitizeCharacterFolderName(language));
     }
 
     public static string GetCharacterFaceScopeMetaPath(string faceFolderPath)
@@ -350,12 +360,18 @@ internal static class WorkspacePathUtility
             : Path.Combine(project.Path, ToolsFolderName, VoiceLoudnessFolderName);
     }
 
-    /// <summary>某一章的响度缓存文件路径。</summary>
-    public static string GetProjectVoiceLoudnessCachePath(ProjectInfo project, string chapterCode)
+    /// <summary>
+    /// 某一章某一语种的响度缓存文件路径。
+    ///
+    /// 【为什么把语种编进文件名】缓存按文件名索引，多语种下
+    /// <c>Vo-001.wav</c> 在每个语种目录里都存在 —— 共用一份缓存会互相覆盖判定。
+    /// 一个语种一个文件，读写逻辑不用变。
+    /// </summary>
+    public static string GetProjectVoiceLoudnessCachePath(ProjectInfo project, string chapterCode, string language)
     {
         return Path.Combine(
             GetProjectVoiceLoudnessFolderPath(project),
-            TextUtility.SanitizeCharacterFolderName(chapterCode) + ".json");
+            $"{TextUtility.SanitizeCharacterFolderName(chapterCode)}__{TextUtility.SanitizeCharacterFolderName(language)}.json");
     }
 
     /// <summary>
@@ -369,7 +385,7 @@ internal static class WorkspacePathUtility
     /// 老工作区里原始版还在 Tools 下，路径必须照旧能找到 —— 否则
     /// 「还原最初版」会集体失效，而且是静默的（文件不在就当没有原始版）。
     /// </summary>
-    public static string GetProjectVoiceOriginalsFolderPath(ProjectInfo project, string chapterCode)
+    public static string GetProjectVoiceOriginalsFolderPath(ProjectInfo project, string chapterCode, string language)
     {
         // 【2026-11-30 改】语音原始版搬进源文件分区：项目/Assets/源文件/语音。
         // 它不属于任何**素材分类**（语音在 Voice/ 下，不在 Assets 里），
@@ -377,7 +393,12 @@ internal static class WorkspacePathUtility
         var root = Directory.Exists(GetProjectAssetsFolderPath(project))
             ? GetProjectSourceArchiveCategoryFolderPath(project, "语音")
             : Path.Combine(project.Path, ToolsFolderName, VoiceOriginalsFolderName);
-        return Path.Combine(root, TextUtility.SanitizeCharacterFolderName(chapterCode));
+        // 语种多一层：原始版跟工作版走同一个「章节 / 语种」结构，
+        // 否则两种语言的同名 wav 会互相覆盖。
+        return Path.Combine(
+            root,
+            TextUtility.SanitizeCharacterFolderName(chapterCode),
+            TextUtility.SanitizeCharacterFolderName(language));
     }
 
     /// <summary>旧的语音原始版目录（迁移动作要按它找，兼容期之后删）。</summary>

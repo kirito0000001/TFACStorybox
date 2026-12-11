@@ -85,11 +85,14 @@ internal sealed class ProjectTextDataService
     private static ProjectVoiceMapState ResolveVoiceMapPaths(ProjectInfo project, ProjectVoiceMapState storedState)
     {
         var resolvedState = new ProjectVoiceMapState();
-        foreach (var pair in storedState.Voices)
+        foreach (var (rowId, language, path) in storedState.EnumeratePaths())
         {
-            resolvedState.Voices[pair.Key] = string.IsNullOrWhiteSpace(pair.Value) || Path.IsPathRooted(pair.Value)
-                ? pair.Value
-                : Path.GetFullPath(Path.Combine(project.Path, pair.Value));
+            resolvedState.SetPath(
+                rowId,
+                language,
+                string.IsNullOrWhiteSpace(path) || Path.IsPathRooted(path)
+                    ? path
+                    : Path.GetFullPath(Path.Combine(project.Path, path)));
         }
 
         return resolvedState;
@@ -102,18 +105,21 @@ internal sealed class ProjectTextDataService
             .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
         var projectPrefix = projectRoot + Path.DirectorySeparatorChar;
 
-        foreach (var pair in state.Voices)
+        foreach (var (rowId, language, path) in state.EnumeratePaths())
         {
-            if (string.IsNullOrWhiteSpace(pair.Value))
+            if (string.IsNullOrWhiteSpace(path))
             {
-                portableState.Voices[pair.Key] = pair.Value;
                 continue;
             }
 
-            var fullPath = Path.GetFullPath(pair.Value);
-            portableState.Voices[pair.Key] = fullPath.StartsWith(projectPrefix, StringComparison.OrdinalIgnoreCase)
-                ? Path.GetRelativePath(project.Path, fullPath)
-                : pair.Value;
+            var fullPath = Path.GetFullPath(path);
+            // 项目内的文件存相对路径（换机器 / 换工作区还能用），项目外的保持绝对路径。
+            portableState.SetPath(
+                rowId,
+                language,
+                fullPath.StartsWith(projectPrefix, StringComparison.OrdinalIgnoreCase)
+                    ? Path.GetRelativePath(project.Path, fullPath)
+                    : path);
         }
 
         return portableState;
