@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using GalExcleTools.Services;
@@ -42,15 +44,21 @@ public sealed partial class MainWindow
 
     private async Task LoadTextTableAndShowAsync()
     {
+        var totalWatch = Stopwatch.StartNew();
+
         // ⚠️ 先 flush 再读盘：编辑器压着 900ms 防抖的未保存修改，
         // 不先落盘的话表格读到的是旧文本，用户在表格里改完再回编辑器会发现"改了又变回去"。
         await _storySaveCoordinator.FlushAsync();
+        var flushMilliseconds = totalWatch.ElapsedMilliseconds;
+
         if (_currentProject is not { } project)
         {
             return;
         }
 
         var chapters = _projectWorkspaceService.GetChapters(project);
+        var chaptersMilliseconds = totalWatch.ElapsedMilliseconds - flushMilliseconds;
+
         // 备份服务要传进去：批量替换动手前会给每一章做一份备份（撤销靠它）。
         _textTableService ??= new TextTableService(_storyDocumentRepository, _folderBackupService);
 
@@ -60,19 +68,33 @@ public sealed partial class MainWindow
             _speakerDirectory = BuildSpeakerDirectory();
         }
 
+        var speakerMilliseconds =
+            totalWatch.ElapsedMilliseconds - flushMilliseconds - chaptersMilliseconds;
+
+        // 画刷缓存跟着目录一起换：角色改过颜色的话，这次进来要拿到新的。
+        _textTableSpeakerBrushCache.Clear();
+
         TextTableHost.ProjectWorkspaceService = _projectWorkspaceService;
         TextTableHost.HostWindow = this;
+
+        var initializeWatch = Stopwatch.StartNew();
         TextTableHost.Initialize(
             project,
             chapters,
             _textTableService,
             PickTextTableChapterCode(),
             ResolveTextTableSpeakerBrush);
+        var initializeMilliseconds = initializeWatch.ElapsedMilliseconds;
 
         EnsureTextTableHandlers();
         ShowShellPage(TextTableHost);
         SelectShellNavigationItemByModule(ToolboxModuleKey.Text);
         PlayPageEntrance(TextTableHost);
+
+        // 「读数」= 读当前章 JSON + 起铺表（分帧那段的耗时由页面自己写一行）。
+        AppendLog(
+            LogKind.Info,
+            $"[性能] 打开文本分区：{totalWatch.ElapsedMilliseconds} ms（flush {flushMilliseconds} / 章节 {chaptersMilliseconds} / 角色目录 {speakerMilliseconds} / 读数 {initializeMilliseconds}）");
     }
 
     /// <summary>
@@ -91,11 +113,31 @@ public sealed partial class MainWindow
         return ReadProjectViewState().StoryChapterCode;
     }
 
+    /// <summary>
+    /// 说话人画刷缓存。一行一个画刷的话，一千行就是一千个颜色一样的
+    /// <c>SolidColorBrush</c>（用户 2026-12-11 报的加载卡顿，这笔账顺手收掉）。
+    /// 按说话人键缓存，每次进分区清空 —— 角色颜色改过要能反映出来。
+    /// </summary>
+    private readonly Dictionary<string, Brush> _textTableSpeakerBrushCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>说话人染色：表格里给的是原始 <c>TalkChar</c>，先归一化成说话人键再查。</summary>
     private Brush? ResolveTextTableSpeakerBrush(string rawSpeaker)
     {
         var key = ToSpeakerKey(rawSpeaker);
-        return key.Length == 0 ? null : ResolveSpeakerBrush(key);
+        if (key.Length == 0)
+        {
+            return null;
+        }
+
+        if (_textTableSpeakerBrushCache.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        var brush = ResolveSpeakerBrush(key);
+        _textTableSpeakerBrushCache[key] = brush;
+        return brush;
     }
 
     /// <summary>事件只挂一次（这个入口会被反复走到）。</summary>

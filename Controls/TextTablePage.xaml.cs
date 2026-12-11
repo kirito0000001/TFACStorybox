@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -63,6 +64,42 @@ public sealed partial class TextTablePage : UserControl
 
     private DispatcherQueueTimer? _searchTimer;
     private bool _isSearching;
+
+    // ---------------- 分帧铺表 ----------------
+
+    /// <summary>一批造多少行。48 行 ≈ 一帧还来得及画画的上限；再多单帧就长了。</summary>
+    private const int RenderRowsPerBatch = 48;
+
+    /// <summary>
+    /// 铺表批次号。每次重铺 +1，没跑完的旧批次看到号不对就自己停 ——
+    /// 换章 / 连续输入搜索时，两轮铺表最容易叠在一起（叠起来等于把旧数据塞进新表）。
+    /// </summary>
+    private int _renderGeneration;
+
+    /// <summary>这一轮要铺的行与游标。铺表那一刻定下来，批次只认它，不再看随时会变的状态。</summary>
+    private List<TextTableRow>? _renderQueue;
+    private int _renderCursor;
+
+    /// <summary>分帧铺表的总计时（含同步段）。</summary>
+    private readonly Stopwatch _renderWatch = new();
+
+    /// <summary>同步段（清表 + 算行 + 统计）的耗时，和分帧那段分开记。</summary>
+    private long _renderSyncMilliseconds;
+
+    /// <summary>
+    /// 选中行还没造出来时记在这儿：造到它时补上底色并滚过去。
+    /// 分帧铺表之后，`SelectRow` 不能再假设"目标行已经有视觉"。
+    /// </summary>
+    private string? _pendingSelectKey;
+
+    /// <summary>当前选中行对应的那份视觉。只改它和下一次选中的那一行，不再全表刷底色。</summary>
+    private TextTableRowFactory.RowVisual? _selectedVisual;
+
+    /// <summary>
+    /// 搜索结果里要加粗的行键。以前是铺完表再全表扫一遍找视觉；
+    /// 分帧之后"铺完"时用户可能已经在看别处了，改成造行的时候顺手标。
+    /// </summary>
+    private HashSet<string>? _highlightKeys;
 
     // ---------------- 行内编辑状态 ----------------
 
@@ -156,6 +193,8 @@ public sealed partial class TextTablePage : UserControl
         }
         else
         {
+            // 刷新回"当前章"视角：上一轮的搜索高亮不能再留在新造的行上。
+            _highlightKeys = null;
             RenderRows();
         }
     }
@@ -211,6 +250,8 @@ public sealed partial class TextTablePage : UserControl
 
         CancelEdit(commit: true);
         ResetOnlyIssues();
+        // 无论后面走"清空搜索"还是"直接重铺"，上一轮的命中高亮都不该跟到新章。
+        _highlightKeys = null;
         _chapterCode = chapterCode;
         _selectedRow = null;
         _chapterRows = [];
@@ -264,6 +305,9 @@ public sealed partial class TextTablePage : UserControl
     /// <summary>选中某一行并滚到可视区（按行键，跨视角都能用）。</summary>
     private void SelectRow(string key)
     {
+        // 换了选中目标：上一次还没造出来、排在后面的"滚过去"作废。
+        _pendingSelectKey = null;
+
         _selectedRow = _displayRows.FirstOrDefault(candidate =>
             string.Equals(candidate.Key, key, StringComparison.OrdinalIgnoreCase))
             ?? _chapterRows.FirstOrDefault(candidate =>
@@ -272,10 +316,19 @@ public sealed partial class TextTablePage : UserControl
         UpdateSelectionVisual();
         OpenInEditorButton.Visibility = _selectedRow is null ? Visibility.Collapsed : Visibility.Visible;
 
-        if (_selectedRow is not null && _visuals.TryGetValue(_selectedRow.Key, out var visual))
+        if (_selectedRow is null)
+        {
+            return;
+        }
+
+        if (_visuals.TryGetValue(_selectedRow.Key, out var visual))
         {
             RowsList.ScrollIntoView(visual.Root);
+            return;
         }
+
+        // 分帧铺表还没造到这一行：记下来，造到它时补底色 + 滚过去（见 AddRowVisual）。
+        _pendingSelectKey = _selectedRow.Key;
     }
 
     private void LoadChapterRows()
@@ -288,6 +341,7 @@ public sealed partial class TextTablePage : UserControl
             return;
         }
 
+        var watch = Stopwatch.StartNew();
         try
         {
             _chapterRows = _service.LoadRows(chapter, TextTableService.LoadTodoCounts(_project));
@@ -297,13 +351,41 @@ public sealed partial class TextTablePage : UserControl
             _chapterRows = [];
             ToolboxLog.Warn($"[文本] 读取章节失败：{chapter.Code}", error);
         }
+
+        // 读章 JSON 以前完全没量过，卡的时候分不清是"读盘"还是"造行"。
+        ToolboxLog.Info(
+            $"[性能] 文本分区：读章节 {chapter.Code} {_chapterRows.Count} 行 {watch.ElapsedMilliseconds} ms");
     }
 
     // ---------------- 铺表 ----------------
 
+    /// <summary>
+    /// 铺表：先把"表格内容"和状态定下来（同步，几毫秒），行的视觉**分帧**再造。
+    ///
+    /// <para>
+    /// 【为什么分开】以前这里一个 foreach 把整章几百上千行全造出来（每行 13 个控件 +
+    /// 一个 4 项的右键菜单），换章 / 进页面 / 搜全项目都会卡一下 ——
+    /// 用户 2026-12-11 报的「加载卡顿」就是这一段。规范 §8.1 也写着要大列表按批次加入、
+    /// 批次之间让出 UI 线程。现在每帧 48 行，铺的过程中还能滚动、点行、继续搜。
+    /// </para>
+    /// <para>
+    /// 【批次作废】重铺时 <see cref="_renderGeneration"/> +1，没跑完的旧批次发现号不对
+    /// 就自己停 —— 否则换章那一瞬间，上一章还没造完的行会接着塞进新表。
+    /// </para>
+    /// </summary>
     private void RenderRows()
     {
+        var syncWatch = Stopwatch.StartNew();
+
         CancelEdit(commit: true);
+
+        // 旧批次作废（必须在清 Items 之前，见方法注释）。
+        _renderGeneration++;
+        _renderQueue = null;
+        _renderCursor = 0;
+        _selectedVisual = null;
+        _pendingSelectKey = null;
+
         RowsList.Items.Clear();
         _visuals.Clear();
 
@@ -324,24 +406,8 @@ public sealed partial class TextTablePage : UserControl
         }
 
         _displayRows = rows;
-        foreach (var row in rows)
-        {
-            var visual = TextTableRowFactory.CreateRow(row, _speakerBrush);
-            var key = row.Key;
-            _visuals[key] = visual;
-
-            visual.Root.Tag = key;
-            visual.Root.Tapped += Row_Tapped;
-            visual.Root.DoubleTapped += Row_DoubleTapped;
-            visual.TextCell.Tag = key;
-            visual.TextCell.DoubleTapped += TextCell_DoubleTapped;
-            visual.Root.ContextFlyout = BuildRowMenu(row);
-
-            RowsList.Items.Add(visual.Root);
-        }
 
         UpdateStats();
-        UpdateSelectionVisual();
         EmptyText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyText.Text = _onlyIssues
             ? "没有发现问题行。"
@@ -350,6 +416,84 @@ public sealed partial class TextTablePage : UserControl
                 : "没有命中。换个关键字试试。";
 
         OpenInEditorButton.Visibility = _selectedRow is null ? Visibility.Collapsed : Visibility.Visible;
+
+        if (rows.Count == 0)
+        {
+            ToolboxLog.Info($"[性能] 文本分区：铺表 0 行 {syncWatch.ElapsedMilliseconds} ms");
+            return;
+        }
+
+        _renderQueue = rows;
+        _renderCursor = 0;
+        _renderSyncMilliseconds = syncWatch.ElapsedMilliseconds;
+        _renderWatch.Restart();
+        QueueRenderBatch(_renderGeneration);
+    }
+
+    /// <summary>排下一批。Low 优先级：输入、滚动、点击都排在它前面，铺表不会把界面按死。</summary>
+    private void QueueRenderBatch(int generation)
+    {
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => AppendRenderBatch(generation));
+    }
+
+    /// <summary>造一批行。每批最多 <see cref="RenderRowsPerBatch"/> 行，造完再排下一批。</summary>
+    private void AppendRenderBatch(int generation)
+    {
+        if (generation != _renderGeneration || _renderQueue is not { } rows)
+        {
+            return;
+        }
+
+        var end = Math.Min(rows.Count, _renderCursor + RenderRowsPerBatch);
+        for (; _renderCursor < end; _renderCursor++)
+        {
+            AddRowVisual(rows[_renderCursor]);
+        }
+
+        if (_renderCursor < rows.Count)
+        {
+            QueueRenderBatch(generation);
+            return;
+        }
+
+        _renderQueue = null;
+        ToolboxLog.Info(
+            $"[性能] 文本分区：铺表 {rows.Count} 行（同步 {_renderSyncMilliseconds} ms / 分帧共 {_renderWatch.ElapsedMilliseconds} ms）");
+    }
+
+    /// <summary>造一行、挂事件、进列表。选中 / 搜索高亮 / 待滚动都在这一步顺手处理。</summary>
+    private void AddRowVisual(TextTableRow row)
+    {
+        var visual = TextTableRowFactory.CreateRow(row, _speakerBrush);
+        var key = row.Key;
+        _visuals[key] = visual;
+
+        visual.Root.Tag = key;
+        visual.Root.Tapped += Row_Tapped;
+        visual.Root.DoubleTapped += Row_DoubleTapped;
+        visual.TextCell.Tag = key;
+        visual.TextCell.DoubleTapped += TextCell_DoubleTapped;
+        visual.Root.ContextFlyout = BuildRowMenu(row);
+
+        if (_highlightKeys?.Contains(key) == true)
+        {
+            visual.TextBlock.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        }
+
+        if (_selectedRow is not null &&
+            string.Equals(_selectedRow.Key, key, StringComparison.OrdinalIgnoreCase))
+        {
+            visual.Root.Background = TextTableRowFactory.SelectionBrush;
+            _selectedVisual = visual;
+        }
+
+        RowsList.Items.Add(visual.Root);
+
+        if (string.Equals(_pendingSelectKey, key, StringComparison.OrdinalIgnoreCase))
+        {
+            _pendingSelectKey = null;
+            RowsList.ScrollIntoView(visual.Root);
+        }
     }
 
     private MenuFlyout BuildRowMenu(TextTableRow row)
@@ -417,6 +561,8 @@ public sealed partial class TextTablePage : UserControl
             return;
         }
 
+        // 用户自己点了别的行：上一次"还没造出来，造到就滚过去"的意图作废。
+        _pendingSelectKey = null;
         _selectedRow = _displayRows.FirstOrDefault(row => string.Equals(row.Key, key, StringComparison.OrdinalIgnoreCase));
         UpdateSelectionVisual();
         OpenInEditorButton.Visibility = _selectedRow is null ? Visibility.Collapsed : Visibility.Visible;
@@ -449,15 +595,21 @@ public sealed partial class TextTablePage : UserControl
 
     private void UpdateSelectionVisual()
     {
-        foreach (var (key, visual) in _visuals)
+        // 只动"上一次选中的那一行"和"这一次选中的那一行"。
+        // 以前这里是 foreach 整表：每点一行，几百上千行全部重设底色、每行还 new 一个画刷 ——
+        // 单看一行不算什么，点起来就是"点一下卡一下"。
+        if (_selectedVisual is { } previous)
         {
-            var selected = _selectedRow is not null &&
-                string.Equals(_selectedRow.Key, key, StringComparison.OrdinalIgnoreCase);
-
             // 用底色表达选中，不改边框：改 BorderThickness 会让行内文字左右跳 2px。
-            visual.Root.Background = selected
-                ? TextTableRowFactory.SelectionBrush
-                : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            previous.Root.Background = TextTableRowFactory.RowBrush;
+        }
+
+        _selectedVisual = null;
+        if (_selectedRow is not null &&
+            _visuals.TryGetValue(_selectedRow.Key, out var visual))
+        {
+            visual.Root.Background = TextTableRowFactory.SelectionBrush;
+            _selectedVisual = visual;
         }
     }
 
@@ -699,6 +851,7 @@ public sealed partial class TextTablePage : UserControl
         {
             _isSearching = false;
             _allRows = null;
+            _highlightKeys = null;
             RenderRows();
             return;
         }
@@ -714,7 +867,9 @@ public sealed partial class TextTablePage : UserControl
             var chapters = _chapters.ToList();
             var todoCounts = TextTableService.LoadTodoCounts(_project);
             var service = _service;
+            var loadWatch = Stopwatch.StartNew();
             var loaded = await Task.Run(() => service.LoadAllRows(chapters, todoCounts));
+            var loadMilliseconds = loadWatch.ElapsedMilliseconds;
 
             // 读盘期间用户可能又改了关键字：这一批已经过时，丢了重来。
             if (!string.Equals(SearchBox.Text?.Trim(), query, StringComparison.Ordinal))
@@ -723,9 +878,12 @@ public sealed partial class TextTablePage : UserControl
             }
 
             _allRows = loaded;
+            ToolboxLog.Info(
+                $"[性能] 文本分区：搜索「{ShortenQuery(query)}」读全项目 {loadMilliseconds} ms（{loaded.Count} 行）");
         }
 
         var options = BuildSearchOptions();
+        var matchWatch = Stopwatch.StartNew();
         var hits = TextTableService.Search(_allRows, query, options);
 
         // 兜底：正则写坏了当普通文本搜，用户至少能看到"按文本搜的结果"而不是空表。
@@ -734,20 +892,20 @@ public sealed partial class TextTablePage : UserControl
             hits = TextTableService.Search(_allRows, query, options with { UseRegex = false });
         }
 
+        ToolboxLog.Info(
+            $"[性能] 文本分区：匹配「{ShortenQuery(query)}」{matchWatch.ElapsedMilliseconds} ms，命中 {hits.Count} 行");
+
         ResetOnlyIssues();
         _isSearching = true;
+        // 高亮跟着这一批命中走：铺表时按它标粗（以前是铺完整表再全表扫一遍视觉）。
+        _highlightKeys = hits.Select(hit => hit.Row.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         _displayRows = hits.Select(hit => hit.Row).ToList();
         RenderRows();
-
-        // 命中直接加粗标出来（只做第一处，够了）。
-        foreach (var hit in hits)
-        {
-            if (_visuals.TryGetValue(hit.Row.Key, out var visual))
-            {
-                visual.TextBlock.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
-            }
-        }
     }
+
+    /// <summary>日志里只放一小段关键字：搜索框里可能粘了一整段正文。</summary>
+    private static string ShortenQuery(string query) =>
+        query.Length <= 24 ? query : query[..24] + "…";
 
     // ---------------- 检查器 ----------------
 
@@ -1253,6 +1411,13 @@ public sealed partial class TextTablePage : UserControl
     public void CloseTransientState()
     {
         CancelEdit(commit: true);
+
+        // 离开分区：把还没跑完的铺表批次停掉。
+        // 否则几十个 Low 优先级回调会继续替一个看不见的页面造行，下次进来还要再重铺一遍。
+        _renderGeneration++;
+        _renderQueue = null;
+        _renderCursor = 0;
+
         _allRows = null;
     }
 }

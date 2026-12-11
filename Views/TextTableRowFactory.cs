@@ -150,7 +150,7 @@ internal static class TextTableRowFactory
             Height = RowHeight,
             // ⚠️ 透明背景是为了**能被点到**：Grid/Border 没有背景时不参与命中测试，
             // 整行点击、正文格双击都会直接穿透过去（这个坑在别处也踩过）。
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            Background = RowBrush,
             BorderBrush = ResolveBrush("CardStrokeColorDefaultBrush"),
             BorderThickness = new Thickness(0, 0, 0, 1)
         };
@@ -180,7 +180,7 @@ internal static class TextTableRowFactory
         {
             Padding = new Thickness(CellPaddingX, 0, CellPaddingX, 0),
             VerticalAlignment = VerticalAlignment.Stretch,
-            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+            Background = RowBrush,
             BorderBrush = ResolveBrush("CardStrokeColorDefaultBrush"),
             BorderThickness = withRightBorder ? new Thickness(0, 0, 1, 0) : new Thickness(0),
             Child = content
@@ -214,6 +214,13 @@ internal static class TextTableRowFactory
             ? value as Brush
             : null;
     }
+
+    /// <summary>
+    /// 行 / 格的透明底色。**全表共享一个实例**：以前每行 7 个格子各 new 一个透明画刷，
+    /// 一千行就是七千个一模一样的画笔（用户 2026-12-11 报「加载卡顿」，这笔账一并收掉）。
+    /// 约定只读：选中底色是**整体替换** Background，不改这个画刷本身。
+    /// </summary>
+    public static Brush RowBrush { get; } = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
 
     /// <summary>
     /// 选中行的底色。**不跟主题走**：主题里的 ListView 选中色是按"系统列表项"调的，
