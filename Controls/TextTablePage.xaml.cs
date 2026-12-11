@@ -148,7 +148,7 @@ public sealed partial class TextTablePage : UserControl
     /// <summary>用户在页面里换了章节（宿主负责写进分区记忆）。</summary>
     internal event EventHandler<string>? ChapterChanged;
 
-    /// <summary>用户要求「在编辑器中打开这一句」。</summary>
+    /// <summary>用户要求「打开 → 编辑器」：去剧情编辑器并定位到这一句。</summary>
     internal event EventHandler<TextTableRow>? OpenRowRequested;
 
     /// <summary>正文被改过（宿主据此让剧情编辑器重新读，免得它下次保存把改动盖掉）。</summary>
@@ -512,16 +512,19 @@ public sealed partial class TextTablePage : UserControl
 
     private MenuFlyout BuildRowMenu(TextTableRow row)
     {
-        var open = new MenuFlyoutItem { Text = "在编辑器中打开" };
-        open.Click += (_, _) => OpenRowRequested?.Invoke(this, row);
-
-        // 「打开 → 语音」（用户 2026-12-11）：去语音页并定位到这一句。
+        // 「打开」子菜单（用户 2026-12-11）：这一组回答的是"用什么打开这一句"。
         //
-        // 做成子菜单而不是平铺一项：这一组回答的是"用什么打开这一句"，
-        // 编辑器那项是它在剧情侧的老入口；以后要加本地化 / 外部工具，都归到「打开」下。
+        // 编辑器（剧情侧）和语音（语音页）是同一层的两个去处，所以都放在这里 ——
+        // 原来编辑器是平铺的一项、语音藏在子菜单里，同一个问题两种摆法。
+        // 以后要加本地化 / 外部工具，也往这一组里放。
+        var openEditor = new MenuFlyoutItem { Text = "编辑器" };
+        openEditor.Click += (_, _) => OpenRowRequested?.Invoke(this, row);
+
         var openVoice = new MenuFlyoutItem { Text = "语音" };
         openVoice.Click += (_, _) => OpenVoiceRequested?.Invoke(this, row);
+
         var openMenu = new MenuFlyoutSubItem { Text = "打开" };
+        openMenu.Items.Add(openEditor);
         openMenu.Items.Add(openVoice);
 
         // 「设置语音」：就地挂 wav，不跳页面 —— 改稿时最常见的动作是"这一句还没配音"。
@@ -544,7 +547,7 @@ public sealed partial class TextTablePage : UserControl
         copyLocation.Click += (_, _) => CopyToClipboard(
             $"{row.ChapterCode} / {StorySectionDisplay.FormatName(row.Section)} / 第 {row.RowName} 句");
 
-        return new MenuFlyout { Items = { open, openMenu, setVoice, jump, copyText, copyLocation } };
+        return new MenuFlyout { Items = { openMenu, setVoice, jump, copyText, copyLocation } };
     }
 
     private static void CopyToClipboard(string text)

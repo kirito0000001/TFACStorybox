@@ -172,7 +172,7 @@ public sealed partial class MainWindow
         AppendLog(LogKind.User, $"[文本] 切到章节：{chapterCode}");
     }
 
-    /// <summary>「在编辑器中打开这一句」：打开那一章并定位到这一行（认 StableId，不认行号）。</summary>
+    /// <summary>「打开 → 编辑器」：打开那一章并定位到这一行（认 StableId，不认行号）。</summary>
     private async void TextTablePage_OpenRowRequested(object? sender, TextTableRow row)
     {
         if (_currentProject is not { } project)

@@ -260,6 +260,11 @@ if ((Read-Source 'MainWindow.Navigation.cs') -notmatch 'private void SyncNavigat
 if ($page -notmatch 'OpenVoiceRequested' -or $page -notmatch 'SetVoiceRequested') {
     Add-Issue 'The row menu must offer 打开→语音 and 设置语音 (user 2026-12-11).'
 }
+# 编辑器 / 语音同一层放在「打开」子菜单下：同一个问题（用什么打开这一句）不该两种摆法。
+if ($page -notmatch 'openMenu\.Items\.Add\(openEditor\)' -or
+    $page -notmatch 'openMenu\.Items\.Add\(openVoice\)') {
+    Add-Issue 'The 打开 submenu must contain both 编辑器 and 语音.'
+}
 # 设置语音必须复用语音页的导入路径：命名 / 转码 / 原始版归档 / 映射落盘只有一份，
 # 在这儿另写一条迟早会和语音页对不上。
 if ($textHost -notmatch 'ImportVoiceIntoRowAsync') {
