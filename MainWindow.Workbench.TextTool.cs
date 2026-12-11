@@ -95,6 +95,10 @@ namespace GalExcleTools
             // story.document.json（实际项目 7 章 5.5 MB、约 3800 行）。
             // 同步读就是点一下卡几百毫秒到一秒；铺行那边已经分帧了，
             // 首屏剩下的等待主要就是这一段（2026-12-11 语音页加载卡顿）。
+            //
+            // 进页这一刻把角色目录缓存清掉：用户可能刚在素材页改过角色颜色。
+            _speakerDirectoryCache = null;
+            _speakerDirectoryCacheProjectPath = null;
             ShowProjectTextToolLoadingState();
             PlayPageEntrance(ProjectTextToolPage);
 
@@ -340,6 +344,9 @@ namespace GalExcleTools
             StopProjectVoicePreview();
             // 和进页面同一条路：占位 + 后台读，不再在 UI 线程上重读全项目
             //（2026-12-11 语音页加载卡顿）。
+            // 「重新加载」的语义就是全部重来：角色目录缓存也一起作废。
+            _speakerDirectoryCache = null;
+            _speakerDirectoryCacheProjectPath = null;
             ShowProjectTextToolLoadingState();
             if (!await LoadProjectTextRowsForToolAsync())
             {
@@ -716,6 +723,21 @@ namespace GalExcleTools
         }
 
         /// <summary>
+        /// 角色目录的会话缓存。
+        ///
+        /// 【为什么缓存】切章节、改筛选、改名 / 移除语音都会重铺表格，
+        /// 而角色目录（扫角色文件夹、逐角色读 meta）跟这些操作一点关系都没有。
+        /// 每次重铺都重读一遍，切章节就白等几十毫秒（2026-12-11 语音页加载卡顿）。
+        ///
+        /// 【什么时候清】每次**进**语音页清空（<see cref="OpenProjectTextTool"/>）：
+        /// 用户可能刚在素材页改过角色颜色 / 名字，进页那一下要拿到最新的。
+        /// 同一页里的切章节 / 切筛选复用即可。
+        /// </summary>
+        private Dictionary<string, CharacterInfo>? _speakerDirectoryCache;
+
+        private string? _speakerDirectoryCacheProjectPath;
+
+        /// <summary>
         /// 角色目录：把素材库里的角色按**代号**和**中文名**各登记一次（同一角色指向同一份数据）。
         ///
         /// 剧情表里 TalkChar 有的是代号（`Xia`）、有的是中文名（`梦凪`），
@@ -728,6 +750,13 @@ namespace GalExcleTools
             if (_currentProject is null)
             {
                 return directory;
+            }
+
+            // 同一页里反复重铺时直接用上次的结果（切章节 / 切筛选都属于这种情况）。
+            if (_speakerDirectoryCache is { } cached &&
+                string.Equals(_speakerDirectoryCacheProjectPath, _currentProject.Path, StringComparison.OrdinalIgnoreCase))
+            {
+                return cached;
             }
 
             try
@@ -757,8 +786,11 @@ namespace GalExcleTools
             {
                 // 读不到不该让页面开不了 —— 退回按名字算的稳定色、原样显示。
                 AppendLog(LogKind.Warning, "读取角色目录失败，说话人将显示原始代号并使用生成色。", error);
+                return directory;
             }
 
+            _speakerDirectoryCache = directory;
+            _speakerDirectoryCacheProjectPath = _currentProject.Path;
             return directory;
         }
 
