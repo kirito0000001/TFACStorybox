@@ -964,8 +964,24 @@ namespace GalExcleTools
             return selected;
         }
 
+        /// <summary>
+        /// 每次重铺页面递增一次，<see cref="RenderProjectTextRows"/> 用它判断
+        /// "这一批还算不算当前这一版表格"。铺一千行要几十帧，这期间用户完全可能
+        /// 切章节 / 切本地化 / 点重新加载 —— 旧批次必须自己收手。
+        /// </summary>
+        private int _projectTextRowRenderGeneration;
+
+        /// <summary>首帧先铺多少行：铺完这批页面立刻有内容，其余分帧补。</summary>
+        private const int ProjectTextFirstBatchRows = 40;
+
+        /// <summary>之后每帧铺多少行。一帧二十来行，滚轮和点击不会明显掉帧。</summary>
+        private const int ProjectTextNextBatchRows = 20;
+
         private void RefreshProjectTextToolPage()
         {
+            // 每重铺一版就换一个代号：上一版还没铺完的批次看到代号变了会自己收手
+            //（见 RenderProjectTextRows），不会往新表格里追加旧章节的行。
+            var renderGeneration = ++_projectTextRowRenderGeneration;
             ProjectTextToolTablePanel.Children.Clear();
             // 重铺会把定位高亮一起清掉；定时器也在这里收，别让它对着旧行操作。
             ClearVoiceLocateHighlight();
@@ -1051,20 +1067,71 @@ namespace GalExcleTools
                 return;
             }
 
-            for (var index = 0; index < rows.Count; index++)
+            RenderProjectTextRows(rows, chapterRows.Count, renderGeneration, 0);
+        }
+
+        /// <summary>
+        /// 分帧把当前章节的行铺进表格。
+        ///
+        /// 【为什么不再一口气铺完】语音页是 <c>StackPanel</c> + <c>ScrollViewer</c>，
+        /// 没有虚拟化：一章最多能到一千行（WHK-M5-00 实测 1008 行），每行十几个控件，
+        /// 一次性 <c>Children.Add</c> 上千行要卡好几秒 —— 这段时间窗口是白的、
+        /// 滚轮也没反应（用户 2026-12-11 反馈「加载卡顿」）。
+        /// 拆成每帧一批之后，首帧只铺 <see cref="ProjectTextFirstBatchRows"/> 行：
+        /// 页面立刻可见，剩下的在后续帧里补，界面始终能响应。
+        ///
+        /// 收尾动作（规整按钮状态、跨页定位）必须等**最后一批**铺完再做：
+        /// 它们要按"整张表"判断，早做会拿到半张表的结果。
+        /// </summary>
+        private void RenderProjectTextRows(
+            List<ProjectTextRow> rows,
+            int chapterRowCount,
+            int generation,
+            int startIndex)
+        {
+            // 这一批铺到一半用户切了章节 / 切回本地化页：旧批次自己停下，
+            // 否则会往已经被清空的表格里继续追加上一章的行。
+            if (generation != _projectTextRowRenderGeneration)
+            {
+                return;
+            }
+
+            var batchSize = startIndex == 0 ? ProjectTextFirstBatchRows : ProjectTextNextBatchRows;
+            var endIndex = Math.Min(rows.Count, startIndex + batchSize);
+            var isVoice = _projectTextToolMode == ProjectTextToolMode.Voice;
+            // 本地化页每一行都要用同一份语言映射：提到循环外取一次，
+            // 而不是像原来那样在循环里反复 GetCurrentLocalizationLanguageMap()。
+            Dictionary<string, string>? languageMap = isVoice ? null : GetCurrentLocalizationLanguageMap();
+
+            for (var index = startIndex; index < endIndex; index++)
             {
                 var row = rows[index];
-                if (_projectTextToolMode == ProjectTextToolMode.Voice)
+                if (isVoice)
                 {
                     var value = _projectVoiceMapState.Voices.TryGetValue(row.Id, out var voicePath) ? voicePath : string.Empty;
-                    ProjectTextToolTablePanel.Children.Add(CreateProjectTextVoiceTableRow(row, value, chapterRows.Count));
+                    ProjectTextToolTablePanel.Children.Add(CreateProjectTextVoiceTableRow(row, value, chapterRowCount));
                 }
                 else
                 {
-                    var languageMap = GetCurrentLocalizationLanguageMap();
-                    var value = languageMap.TryGetValue(row.Id, out var localizedText) ? localizedText : string.Empty;
+                    var value = languageMap!.TryGetValue(row.Id, out var localizedText) ? localizedText : string.Empty;
                     ProjectTextToolTablePanel.Children.Add(CreateProjectTextLocalizationTableRow(row, value, languageMap));
                 }
+            }
+
+            if (endIndex < rows.Count)
+            {
+                // 让当前帧先完成布局和绘制，再排下一批 —— 每帧只吃一小段 CPU。
+                // Low 优先级：用户在这期间的滚轮 / 点击永远排在铺行前面。
+                if (!DispatcherQueue.TryEnqueue(
+                        DispatcherQueuePriority.Low,
+                        () => RenderProjectTextRows(rows, chapterRowCount, generation, endIndex)))
+                {
+                    // 排不进队列（窗口正在关闭等）：就地同步补完，别留半张表。
+                    // 这条分支里 TryEnqueue 仍可能失败，所以只继续铺，不再递归排帧。
+                    RenderRemainingProjectTextRows(rows, chapterRowCount, generation, endIndex, isVoice, languageMap);
+                }
+
+                return;
             }
 
             // 「规整语音」的可用性只取决于 DB 列里有没有超差项。行铺完之后才判一次：
@@ -1072,6 +1139,45 @@ namespace GalExcleTools
             UpdateVoiceNormalizeButtonsState();
 
             // 从剧情编辑器跳过来时，行是这次才铺的：铺完再定位。
+            if (_pendingVoiceLocateRowId is not null)
+            {
+                TryLocatePendingVoiceRow();
+            }
+        }
+
+        /// <summary>
+        /// <see cref="RenderProjectTextRows"/> 的同步兜底：队列排不进时一口气铺完。
+        /// 只用于窗口关闭边缘这种一次性的极端情况，正常路径永远走分帧。
+        /// </summary>
+        private void RenderRemainingProjectTextRows(
+            List<ProjectTextRow> rows,
+            int chapterRowCount,
+            int generation,
+            int startIndex,
+            bool isVoice,
+            Dictionary<string, string>? languageMap)
+        {
+            for (var index = startIndex; index < rows.Count; index++)
+            {
+                if (generation != _projectTextRowRenderGeneration)
+                {
+                    return;
+                }
+
+                var row = rows[index];
+                if (isVoice)
+                {
+                    var value = _projectVoiceMapState.Voices.TryGetValue(row.Id, out var voicePath) ? voicePath : string.Empty;
+                    ProjectTextToolTablePanel.Children.Add(CreateProjectTextVoiceTableRow(row, value, chapterRowCount));
+                }
+                else
+                {
+                    var value = languageMap!.TryGetValue(row.Id, out var localizedText) ? localizedText : string.Empty;
+                    ProjectTextToolTablePanel.Children.Add(CreateProjectTextLocalizationTableRow(row, value, languageMap));
+                }
+            }
+
+            UpdateVoiceNormalizeButtonsState();
             if (_pendingVoiceLocateRowId is not null)
             {
                 TryLocatePendingVoiceRow();
