@@ -43,7 +43,7 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
-        private void OpenProjectTextTool(
+        private async void OpenProjectTextTool(
             ProjectTextToolMode mode,
             ChapterInfo chapter,
             bool fromStoryEditor = false)
@@ -89,11 +89,49 @@ namespace GalExcleTools
             // 同上：进了文本工具页就不算"停在章节卡页"了。
             _chapterBrowserMode = null;
 
-            // 从章节卡点进来的这一下读一次数据（过渡方案，用户 2026-12-01：
-            // 「你就从语音卡片点进去的时候加载吧，之后章节卡片会更换」）。
-            EnsureProjectTextRowsLoaded();
-            RefreshProjectTextToolPage();
+            // 先把页面立起来（表格里放一句「正在读取」），数据放后台读。
+            //
+            // 【为什么不能同步读】从章节卡点进来时读的是**全项目每一章**的
+            // story.document.json（实际项目 7 章 5.5 MB、约 3800 行）。
+            // 同步读就是点一下卡几百毫秒到一秒；铺行那边已经分帧了，
+            // 首屏剩下的等待主要就是这一段（2026-12-11 语音页加载卡顿）。
+            ShowProjectTextToolLoadingState();
             PlayPageEntrance(ProjectTextToolPage);
+
+            if (!await LoadProjectTextRowsForToolAsync())
+            {
+                return;
+            }
+
+            // 读盘期间用户已经切到别的页面：这次别再动页面。
+            if (ProjectTextToolPage.Visibility != Visibility.Visible)
+            {
+                return;
+            }
+
+            RefreshProjectTextToolPage();
+        }
+
+        /// <summary>
+        /// 数据读回来之前的占位。
+        ///
+        /// 只清表格、摆一句说明，**不动**内存里的数据 —— 读失败时调用方保持这个状态，
+        /// 用户看到的是「正在读取」而不是一张空表（空表会被当成"语音全丢了"）。
+        /// </summary>
+        private void ShowProjectTextToolLoadingState()
+        {
+            // 换代号：上一版还没铺完的批次停手，别往占位下面继续追加旧行。
+            _projectTextRowRenderGeneration++;
+            _projectTextToolLoading = true;
+            _voiceFileExistenceCache.Clear();
+            ProjectTextToolTablePanel.Children.Clear();
+            ClearVoiceLocateHighlight();
+            ResetVoiceLoudnessColumnState();
+            ProjectTextToolTitleText.Text = _projectTextToolMode == ProjectTextToolMode.Voice
+                ? "文本语音"
+                : "文本本地化";
+            ProjectTextToolSubtitleText.Text = "正在读取项目文本…";
+            ProjectTextToolTablePanel.Children.Add(CreateProjectTextEmptyRow("正在读取项目文本…"));
         }
 
         /// <summary>
@@ -106,23 +144,64 @@ namespace GalExcleTools
         /// （2026-12-01 用户报「语音这边信息全丢了」）。
         ///
         /// 详情页那个提速是对的（详情页不显示章节文本）；缺的是**打开文本工具页时读一次**。
+        ///
+        /// 【为什么整段丢后台】IO + JSON 解析都不碰 UI 状态，只有最后替换列表那一下要在
+        /// UI 线程。读盘期间页面显示「正在读取」，窗口仍然能响应（2026-12-11 加载卡顿）。
         /// </summary>
-        private void EnsureProjectTextRowsLoaded()
+        /// <returns>false = 这次没读成（读盘期间切了项目，或者读失败）；调用方不要拿半截数据去铺行。</returns>
+        private async Task<bool> LoadProjectTextRowsForToolAsync()
         {
             if (_currentProject is null)
             {
-                return;
+                return false;
             }
 
-            var chapters = _projectWorkspaceService.GetChapters(_currentProject)
+            var project = _currentProject;
+            var generation = ++_projectTextLoadGeneration;
+            // 章节枚举很快（只是数目录），留在 UI 线程；慢的是逐章读 JSON。
+            var chapters = _projectWorkspaceService.GetChapters(project)
                 .OrderBy(chapter => chapter.Code, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
+            List<ProjectTextRow> rows;
+            ProjectVoiceMapState voiceMap;
+            ProjectLocalizationState localization;
+            try
+            {
+                (rows, voiceMap, localization) = await Task.Run(() =>
+                {
+                    var textRows = _projectTextDataService.LoadTextRows(project, chapters);
+                    return (textRows,
+                        _projectTextDataService.ReadVoiceMap(project),
+                        _projectTextDataService.ReadLocalization(project));
+                });
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                if (generation == _projectTextLoadGeneration)
+                {
+                    AppendLog(LogKind.Error, "读取文本工具页数据失败。", error);
+                    ShowFloatingTip(
+                        InfoBarSeverity.Error,
+                        "读取文本失败",
+                        "错误详情已写入 Log；这一页暂时没有数据，可以点「重新加载」再试。");
+                }
+
+                return false;
+            }
+
+            // 读盘期间用户切了项目 / 又点了一次入口：这次结果直接丢掉，别覆盖新界面。
+            if (generation != _projectTextLoadGeneration || !ReferenceEquals(_currentProject, project))
+            {
+                return false;
+            }
+
             _projectTextRows.Clear();
-            _projectTextRows.AddRange(_projectTextDataService.LoadTextRows(_currentProject, chapters));
-            _projectVoiceMapState = _projectTextDataService.ReadVoiceMap(_currentProject);
-            _projectLocalizationState = _projectTextDataService.ReadLocalization(_currentProject);
+            _projectTextRows.AddRange(rows);
+            _projectVoiceMapState = voiceMap;
+            _projectLocalizationState = localization;
             AppendLog(LogKind.Info, $"文本工具页数据已加载：{chapters.Count} 章 / {_projectTextRows.Count} 行。");
+            return true;
         }
 
         private async void BackToProjectDetailFromTextToolButton_Click(object sender, RoutedEventArgs e)
@@ -203,7 +282,7 @@ namespace GalExcleTools
             RefreshProjectTextToolPage();
         }
 
-        private void ReloadProjectTextToolButton_Click(object sender, RoutedEventArgs e)
+        private async void ReloadProjectTextToolButton_Click(object sender, RoutedEventArgs e)
         {
             if (_currentProject is null)
             {
@@ -212,13 +291,19 @@ namespace GalExcleTools
 
             PlaySelectionSound();
             StopProjectVoicePreview();
-            var chapters = _projectWorkspaceService.GetChapters(_currentProject)
-                .OrderBy(chapter => chapter.Code, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            _projectTextRows.Clear();
-            _projectTextRows.AddRange(_projectTextDataService.LoadTextRows(_currentProject, chapters));
-            _projectVoiceMapState = _projectTextDataService.ReadVoiceMap(_currentProject);
-            _projectLocalizationState = _projectTextDataService.ReadLocalization(_currentProject);
+            // 和进页面同一条路：占位 + 后台读，不再在 UI 线程上重读全项目
+            //（2026-12-11 语音页加载卡顿）。
+            ShowProjectTextToolLoadingState();
+            if (!await LoadProjectTextRowsForToolAsync())
+            {
+                return;
+            }
+
+            if (ProjectTextToolPage.Visibility != Visibility.Visible)
+            {
+                return;
+            }
+
             RefreshProjectTextToolPage();
         }
 
@@ -912,6 +997,15 @@ namespace GalExcleTools
                 return;
             }
 
+            // 数据还在后台读、表格里只有「正在读取」占位：把定位意图留着，
+            // 等 RefreshProjectTextToolPage 铺完行再定位 ——
+            // 这里要是当成"找不到"清掉，从剧情编辑器跳过来就永远定位不到
+            //（2026-12-11 语音页加载改成后台读之后新增的分支）。
+            if (_projectTextToolLoading)
+            {
+                return;
+            }
+
             var grid = ProjectTextToolTablePanel.Children
                 .OfType<Grid>()
                 .FirstOrDefault(child => child.Tag is string id &&
@@ -1021,6 +1115,20 @@ namespace GalExcleTools
         /// </summary>
         private int _projectTextRowRenderGeneration;
 
+        /// <summary>
+        /// 文本工具页后台读取的批次号：切项目 / 重新加载时递增，
+        /// 旧的一次读回来看到号变了就丢掉，不覆盖新界面。
+        /// </summary>
+        private int _projectTextLoadGeneration;
+
+        /// <summary>
+        /// 数据还在后台读（表格里只有「正在读取」占位）。
+        ///
+        /// 跨页定位要先看它：从剧情编辑器跳过来时，数据可能还没回来，
+        /// 这时不能把定位意图当成"这一行不存在"清掉，得留着等铺完行再定位。
+        /// </summary>
+        private bool _projectTextToolLoading;
+
         /// <summary>首帧先铺多少行：铺完这批页面立刻有内容，其余分帧补。</summary>
         private const int ProjectTextFirstBatchRows = 40;
 
@@ -1029,6 +1137,8 @@ namespace GalExcleTools
 
         private void RefreshProjectTextToolPage()
         {
+            // 数据已经到了、页面开始铺行：加载态在这里结束。
+            _projectTextToolLoading = false;
             // 每重铺一版就换一个代号：上一版还没铺完的批次看到代号变了会自己收手
             //（见 RenderProjectTextRows），不会往新表格里追加旧章节的行。
             var renderGeneration = ++_projectTextRowRenderGeneration;
