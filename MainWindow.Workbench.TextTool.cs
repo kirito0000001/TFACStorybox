@@ -149,6 +149,37 @@ namespace GalExcleTools
         /// UI 线程。读盘期间页面显示「正在读取」，窗口仍然能响应（2026-12-11 加载卡顿）。
         /// </summary>
         /// <returns>false = 这次没读成（读盘期间切了项目，或者读失败）；调用方不要拿半截数据去铺行。</returns>
+        /// <summary>
+        /// 文本工具页数据的「指纹」：项目路径 + 每章 <c>story.document.json</c> 的
+        /// 最后写入时间与长度。
+        ///
+        /// 【为什么需要】用户反复进同一个项目的语音页是常态（切章节、回详情再进来）。
+        /// 每次重读 5.5 MB JSON、约 3800 行完全没必要 —— 文档一个都没动过时，
+        /// 内存里的 <c>_projectTextRows</c> 就是最新的。
+        /// 剧情编辑器保存会改文档时间戳，指纹自然对不上，下一次进来自动重读。
+        ///
+        /// 只 stat 文件、不读内容：一批 stat 是微秒级，比读 JSON 便宜三个数量级。
+        /// 顺序必须和 <see cref="LoadProjectTextRowsForToolAsync"/> 里用的章节顺序一致
+        /// （按 Code 排序），否则同一批文件会算出两个指纹。
+        /// </summary>
+        private string BuildProjectTextRowsFingerprint(ProjectInfo project, IReadOnlyList<ChapterInfo> chapters)
+        {
+            var builder = new StringBuilder(project.Path);
+            foreach (var chapter in chapters)
+            {
+                var path = _storyDocumentRepository.GetDocumentPath(chapter);
+                var info = new FileInfo(path);
+                builder.Append('|')
+                    .Append(chapter.Code)
+                    .Append('=')
+                    .Append(info.Exists ? info.LastWriteTimeUtc.Ticks : 0)
+                    .Append(':')
+                    .Append(info.Exists ? info.Length : 0);
+            }
+
+            return builder.ToString();
+        }
+
         private async Task<bool> LoadProjectTextRowsForToolAsync()
         {
             if (_currentProject is null)
@@ -162,6 +193,18 @@ namespace GalExcleTools
             var chapters = _projectWorkspaceService.GetChapters(project)
                 .OrderBy(chapter => chapter.Code, StringComparer.OrdinalIgnoreCase)
                 .ToList();
+
+            // 文档一个都没动过：直接复用上次读进来的行，只重读两个小映射文件
+            //（几十 KB，毫秒级）。这是"反复进出语音页"能秒开的关键。
+            if (_projectTextRowsFingerprint == BuildProjectTextRowsFingerprint(project, chapters))
+            {
+                _projectVoiceMapState = _projectTextDataService.ReadVoiceMap(project);
+                _projectLocalizationState = _projectTextDataService.ReadLocalization(project);
+                AppendLog(
+                    LogKind.Info,
+                    $"文本工具页数据没有变化，直接复用：{chapters.Count} 章 / {_projectTextRows.Count} 行。");
+                return true;
+            }
 
             List<ProjectTextRow> rows;
             ProjectVoiceMapState voiceMap;
@@ -178,6 +221,8 @@ namespace GalExcleTools
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
             {
+                // 指纹作废：下次进来必须重新读，别因为"上次记过"而一直复用坏数据。
+                _projectTextRowsFingerprint = null;
                 if (generation == _projectTextLoadGeneration)
                 {
                     AppendLog(LogKind.Error, "读取文本工具页数据失败。", error);
@@ -200,6 +245,8 @@ namespace GalExcleTools
             _projectTextRows.AddRange(rows);
             _projectVoiceMapState = voiceMap;
             _projectLocalizationState = localization;
+            // 记下这次的指纹：文件没再动过，下次进页就不再重读 JSON。
+            _projectTextRowsFingerprint = BuildProjectTextRowsFingerprint(project, chapters);
             AppendLog(LogKind.Info, $"文本工具页数据已加载：{chapters.Count} 章 / {_projectTextRows.Count} 行。");
             return true;
         }
@@ -960,6 +1007,15 @@ namespace GalExcleTools
             {
                 _projectTextRows.AddRange(refreshed);
             }
+
+            // 这一章的内存数据刚换成磁盘最新版：指纹跟着重算。
+            // 从剧情编辑器跳回语音页时（先 Reload 这一章、再进页），
+            // 指纹能对上就不会再白读一遍全项目。
+            _projectTextRowsFingerprint = BuildProjectTextRowsFingerprint(
+                _currentProject,
+                _projectWorkspaceService.GetChapters(_currentProject)
+                    .OrderBy(item => item.Code, StringComparer.OrdinalIgnoreCase)
+                    .ToList());
         }
 
         /// <summary>
@@ -1128,6 +1184,13 @@ namespace GalExcleTools
         /// 这时不能把定位意图当成"这一行不存在"清掉，得留着等铺完行再定位。
         /// </summary>
         private bool _projectTextToolLoading;
+
+        /// <summary>
+        /// 上一次读进 <c>_projectTextRows</c> 时算的指纹（见
+        /// <see cref="BuildProjectTextRowsFingerprint"/>）。相同就说明磁盘上的
+        /// 章节文档一个都没动过，可以直接复用内存里的行。
+        /// </summary>
+        private string? _projectTextRowsFingerprint;
 
         /// <summary>首帧先铺多少行：铺完这批页面立刻有内容，其余分帧补。</summary>
         private const int ProjectTextFirstBatchRows = 40;
