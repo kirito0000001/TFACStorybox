@@ -630,23 +630,44 @@ namespace GalExcleTools
             return directory;
         }
 
+        /// <summary>
+        /// 说话人颜色的画刷缓存，key = 归一化后的说话人。
+        ///
+        /// 同一角色在一屏里往往有几十上百行（每行左侧那条角色色竖线），
+        /// 原来每行都 new 一只同色的 SolidColorBrush。颜色是磁盘元数据派生的，
+        /// 每次重铺页面时清空 —— 那时角色颜色可能已经改过。
+        /// </summary>
+        private readonly Dictionary<string, Brush> _speakerBrushCache =
+            new(StringComparer.OrdinalIgnoreCase);
+
         private Brush ResolveSpeakerBrush(string speakerKey)
         {
+            if (_speakerBrushCache.TryGetValue(speakerKey, out var cached))
+            {
+                return cached;
+            }
+
+            Brush brush;
             if (_speakerDirectory.TryGetValue(speakerKey, out var character) &&
                 TryParseHexColor(character.ColorHex, out var configured))
             {
-                return new SolidColorBrush(configured);
+                brush = new SolidColorBrush(configured);
             }
-
-            // 没设颜色的角色：用名字算一个**稳定**的颜色。
-            // 不能用 string.GetHashCode()——.NET 里它每个进程都不一样，重启就换色。
-            var hash = 0;
-            foreach (var ch in speakerKey)
+            else
             {
-                hash = unchecked(hash * 31 + ch) & 0x7FFFFFFF;
+                // 没设颜色的角色：用名字算一个**稳定**的颜色。
+                // 不能用 string.GetHashCode()——.NET 里它每个进程都不一样，重启就换色。
+                var hash = 0;
+                foreach (var ch in speakerKey)
+                {
+                    hash = unchecked(hash * 31 + ch) & 0x7FFFFFFF;
+                }
+
+                brush = new SolidColorBrush(FromHsl(hash % 360, 0.55, 0.58));
             }
 
-            return new SolidColorBrush(FromHsl(hash % 360, 0.55, 0.58));
+            _speakerBrushCache[speakerKey] = brush;
+            return brush;
         }
 
         private static bool TryParseHexColor(string hex, out Windows.UI.Color color)
@@ -715,6 +736,35 @@ namespace GalExcleTools
         }
 
         /// <summary>
+        /// 本次重铺里「这个语音路径存在吗」的缓存。
+        ///
+        /// 同一行会被问三次：筛选一次、建行一次、试听按钮一次。
+        /// 一千行的章节就是三千次 <c>File.Exists</c>，而铺行期间文件不会自己长出来、
+        /// 也不会被删掉 —— 一次重铺的生命周期内缓存足够。
+        /// 每次 <see cref="RefreshProjectTextToolPage"/> 开头清空。
+        /// </summary>
+        private readonly Dictionary<string, bool> _voiceFileExistenceCache =
+            new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>带缓存的存在性判断，见 <see cref="_voiceFileExistenceCache"/>。</summary>
+        private bool VoiceFileExistsCached(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return false;
+            }
+
+            if (_voiceFileExistenceCache.TryGetValue(path, out var exists))
+            {
+                return exists;
+            }
+
+            exists = File.Exists(path);
+            _voiceFileExistenceCache[path] = exists;
+            return exists;
+        }
+
+        /// <summary>
         /// 按当前筛选范围过滤语音行。
         ///
         /// 「超差 / 未检查」依赖响度数据，只对**已设置语音**的行有意义 ——
@@ -731,7 +781,7 @@ namespace GalExcleTools
             {
                 var hasVoice = _projectVoiceMapState.Voices.TryGetValue(row.Id, out var voicePath) &&
                     !string.IsNullOrWhiteSpace(voicePath) &&
-                    File.Exists(voicePath);
+                    VoiceFileExistsCached(voicePath);
                 var speakerKey = ToSpeakerKey(row.Speaker);
 
                 switch (_voiceRowFilter)
@@ -982,6 +1032,9 @@ namespace GalExcleTools
             // 每重铺一版就换一个代号：上一版还没铺完的批次看到代号变了会自己收手
             //（见 RenderProjectTextRows），不会往新表格里追加旧章节的行。
             var renderGeneration = ++_projectTextRowRenderGeneration;
+            // 文件存在性缓存只活一次重铺：上一版铺行时的结果不能带到这一版
+            //（用户可能在两次重铺之间换了 / 删了语音）。
+            _voiceFileExistenceCache.Clear();
             ProjectTextToolTablePanel.Children.Clear();
             // 重铺会把定位高亮一起清掉；定时器也在这里收，别让它对着旧行操作。
             ClearVoiceLocateHighlight();
@@ -1027,6 +1080,9 @@ namespace GalExcleTools
                 _speakerDirectory = _projectTextToolMode == ProjectTextToolMode.Voice
                     ? BuildSpeakerDirectory()
                     : new Dictionary<string, CharacterInfo>(StringComparer.OrdinalIgnoreCase);
+
+                // 说话人颜色画刷也跟着重算：重铺时角色颜色可能刚被改过。
+                _speakerBrushCache.Clear();
             }
 
             UpdateVoiceTrackButtonState();
@@ -1380,11 +1436,37 @@ namespace GalExcleTools
             return border;
         }
 
+        /// <summary>
+        /// 语音行里三个只起装饰作用、颜色永远不变的画刷。
+        ///
+        /// 【为什么提到字段里共享】原来每建一行就 new 一只：透明命中背景、
+        /// 播放进度条的白条、批量选择的渐变条。一千行就是三千只 Brush 白扔
+        /// （2026-12-11 语音页加载卡顿）。Brush 本来就允许在多个元素间共享，
+        /// 资源字典里的画刷也是这么用的；这三只的颜色不会被行状态改动。
+        /// </summary>
+        private readonly SolidColorBrush _voiceRowTransparentHitBrush =
+            new(Windows.UI.Color.FromArgb(0, 0, 0, 0));
+
+        private readonly SolidColorBrush _voiceProgressTrackBrush =
+            new(Windows.UI.Color.FromArgb(0x80, 0xFF, 0xFF, 0xFF));
+
+        private readonly LinearGradientBrush _voiceSelectOverlayBrush = new()
+        {
+            StartPoint = new Windows.Foundation.Point(0, 0),
+            EndPoint = new Windows.Foundation.Point(0, 1),
+            GradientStops =
+            {
+                new GradientStop { Color = Windows.UI.Color.FromArgb(0xFF, 0x7C, 0x3A, 0xED), Offset = 0.0 },
+                new GradientStop { Color = Windows.UI.Color.FromArgb(0xFF, 0x63, 0x66, 0xF1), Offset = 0.5 },
+                new GradientStop { Color = Windows.UI.Color.FromArgb(0xFF, 0x3B, 0x82, 0xF6), Offset = 1.0 }
+            }
+        };
+
         private Grid CreateProjectTextVoiceTableRow(ProjectTextRow row, string value, int rowCount)
         {
             var grid = CreateProjectTextGrid(includeVoicePreview: true, includeLoudness: true);
             grid.Children.Add(CreateProjectTextSourceCell(row));
-            var hasVoice = !string.IsNullOrWhiteSpace(value) && File.Exists(value);
+            var hasVoice = VoiceFileExistsCached(value);
             var button = new Button
             {
                 // 520 → 240：语音列砍半之后，520 会把这一列顶回去，DB 列就没地方站了。
@@ -1396,14 +1478,35 @@ namespace GalExcleTools
             // 批量规范命名时要就地改按钮文字，这里登记一份（见 NormalizeVoiceFileNames）。
             _voiceButtons[row.Id] = button;
             var previewButton = CreateProjectVoicePreviewButton(row, hasVoice ? value : string.Empty);
-            button.ContextFlyout = GridViewItemFactory.CreateMenu(
-                GridViewItemFactory.CreateMenuItem("在编辑器中打开", async (_, _) => await OpenProjectTextRowInStoryEditorAsync(row)),
-                GridViewItemFactory.CreateMenuItem("更改备注", async (_, _) => await SetProjectVoiceRemarkAsync(row, rowCount, button, previewButton)),
-                GridViewItemFactory.CreateMenuItem("定位文件", (_, _) => RevealProjectVoiceFile(row)),
-                GridViewItemFactory.CreateMenuItem("编辑音频", (_, _) => EditProjectVoiceAudio(row)),
-                GridViewItemFactory.CreateMenuItem("后期处理", async (_, _) => await ShowVoicePostProcessDialogAsync(row)),
-                GridViewItemFactory.CreateMenuItem("还原最初版", async (_, _) => await RestoreProjectVoiceOriginalAsync(row)),
-                GridViewItemFactory.CreateMenuItem("移除", async (_, _) => await RemoveProjectVoiceAsync(row, button, previewButton)));
+            // 右键菜单**延迟到第一次悬停 / 聚焦时再建**（2026-12-11，语音页加载卡顿）。
+            //
+            // 每行 7 项菜单 + 7 个闭包，一章最多一千行就是七千个对象白建在内存里，
+            // 而绝大多数行用户一次右键都不会点。悬停一定发生在右键之前
+            //（触摸长按同样会先触发 PointerEntered），键盘操作走 GotFocus，
+            // 所以真要弹菜单的时候它已经建好了。
+            //
+            // 不共享同一只 Flyout 实例：同一个 MenuFlyout 挂在多个元素上，
+            // 一边还开着的时候打开另一边会抛未处理异常（microsoft-ui-xaml#9504），
+            // 这种坑不值得为了省几个对象去踩。
+            void EnsureVoiceRowMenu()
+            {
+                if (button.ContextFlyout is not null)
+                {
+                    return;
+                }
+
+                button.ContextFlyout = GridViewItemFactory.CreateMenu(
+                    GridViewItemFactory.CreateMenuItem("在编辑器中打开", async (_, _) => await OpenProjectTextRowInStoryEditorAsync(row)),
+                    GridViewItemFactory.CreateMenuItem("更改备注", async (_, _) => await SetProjectVoiceRemarkAsync(row, rowCount, button, previewButton)),
+                    GridViewItemFactory.CreateMenuItem("定位文件", (_, _) => RevealProjectVoiceFile(row)),
+                    GridViewItemFactory.CreateMenuItem("编辑音频", (_, _) => EditProjectVoiceAudio(row)),
+                    GridViewItemFactory.CreateMenuItem("后期处理", async (_, _) => await ShowVoicePostProcessDialogAsync(row)),
+                    GridViewItemFactory.CreateMenuItem("还原最初版", async (_, _) => await RestoreProjectVoiceOriginalAsync(row)),
+                    GridViewItemFactory.CreateMenuItem("移除", async (_, _) => await RemoveProjectVoiceAsync(row, button, previewButton)));
+            }
+
+            button.PointerEntered += (_, _) => EnsureVoiceRowMenu();
+            button.GotFocus += (_, _) => EnsureVoiceRowMenu();
             button.Click += async (_, _) =>
             {
                 // 批量模式下，点这个按钮是"选中/取消"，不是换文件。
@@ -1437,7 +1540,8 @@ namespace GalExcleTools
             //
             // 必须给透明背景：Grid 默认没有背景就不参与命中测试，
             // 空白处根本收不到 DragOver，只有字和按钮那一小块能接。
-            grid.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0, 0, 0, 0));
+            // 画刷共享（见 _voiceRowTransparentHitBrush）：颜色和命中测试行为都一样。
+            grid.Background = _voiceRowTransparentHitBrush;
             grid.AllowDrop = true;
             grid.Tag = row.Id;
             grid.DragOver += (_, args) =>
@@ -1545,17 +1649,8 @@ namespace GalExcleTools
                 Opacity = 0,
                 RenderTransform = new ScaleTransform { ScaleX = 1, ScaleY = 0 },
                 RenderTransformOrigin = new Windows.Foundation.Point(0.5, 0.5),
-                Background = new LinearGradientBrush
-                {
-                    StartPoint = new Windows.Foundation.Point(0, 0),
-                    EndPoint = new Windows.Foundation.Point(0, 1),
-                    GradientStops =
-                    {
-                        new GradientStop { Color = Windows.UI.Color.FromArgb(0xFF, 0x7C, 0x3A, 0xED), Offset = 0.0 },
-                        new GradientStop { Color = Windows.UI.Color.FromArgb(0xFF, 0x63, 0x66, 0xF1), Offset = 0.5 },
-                        new GradientStop { Color = Windows.UI.Color.FromArgb(0xFF, 0x3B, 0x82, 0xF6), Offset = 1.0 }
-                    }
-                }
+                // 渐变画刷共享（见 _voiceSelectOverlayBrush）：颜色是固定的紫→蓝。
+                Background = _voiceSelectOverlayBrush
             };
             grid.Children.Add(selectOverlay);
             _voiceSelectOverlays[row.Id] = selectOverlay;
@@ -1570,7 +1665,8 @@ namespace GalExcleTools
             {
                 Height = 2,
                 VerticalAlignment = VerticalAlignment.Bottom,
-                Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0x80, 0xFF, 0xFF, 0xFF)),
+                // 白条画刷共享（见 _voiceProgressTrackBrush）。
+                Background = _voiceProgressTrackBrush,
                 IsHitTestVisible = false,
                 Visibility = Visibility.Collapsed,
                 // 白条是"从中间向两边铺开"的：原点放在正中，ScaleX 0→1 就是从中心长出来。
@@ -1751,9 +1847,16 @@ namespace GalExcleTools
             return button;
         }
 
-        private static void UpdateProjectVoicePreviewButton(Button button, string voicePath)
+        /// <summary>
+        /// 刷一次试听按钮的可用性。
+        ///
+        /// 存在性走 <see cref="VoiceFileExistsCached"/>：建行时已经查过同一条路径，
+        /// 这里不该再 stat 一次（一千行就是一千次多余的文件系统调用）。
+        /// 改名 / 移除之后传进来的是新路径或空串，缓存里没有或者直接为 false，结果仍然正确。
+        /// </summary>
+        private void UpdateProjectVoicePreviewButton(Button button, string voicePath)
         {
-            var canPreview = !string.IsNullOrWhiteSpace(voicePath) && File.Exists(voicePath);
+            var canPreview = VoiceFileExistsCached(voicePath);
             button.IsEnabled = canPreview;
             ToolTipService.SetToolTip(button, canPreview ? "播放语音测试" : "当前行没有可播放的语音");
         }
