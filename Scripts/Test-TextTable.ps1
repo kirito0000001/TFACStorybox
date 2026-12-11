@@ -254,6 +254,26 @@ if ((Read-Source 'MainWindow.Navigation.cs') -notmatch 'private void SyncNavigat
     Add-Issue 'SyncNavigationToStoryEditor must exist as the one place that fixes the sidebar after cross-partition jumps.'
 }
 
+# --- 10. 右键菜单的语音入口（用户 2026-12-11） -------------------------------
+
+# 两个入口：「打开 → 语音」定位过去；「设置语音」就地挂 wav、不跳页面。
+if ($page -notmatch 'OpenVoiceRequested' -or $page -notmatch 'SetVoiceRequested') {
+    Add-Issue 'The row menu must offer 打开→语音 and 设置语音 (user 2026-12-11).'
+}
+# 设置语音必须复用语音页的导入路径：命名 / 转码 / 原始版归档 / 映射落盘只有一份，
+# 在这儿另写一条迟早会和语音页对不上。
+if ($textHost -notmatch 'ImportVoiceIntoRowAsync') {
+    Add-Issue 'Setting voice from the text partition must reuse ImportVoiceIntoRowAsync (one naming/copy path).'
+}
+# 打开→语音也是：定位认 StableId、按章节，和剧情编辑器那条路同一口径。
+if ($textHost -notmatch 'TryLocatePendingVoiceRow' -or $textHost -notmatch 'BuildStableTextRowId') {
+    Add-Issue 'Opening the voice page must locate by StableId through the voice page pending-locate path.'
+}
+# 语音页读的是磁盘上的 story.document.json：不先 flush，刚改的句子会定位不到。
+if ($textHost -notmatch 'FlushAsync') {
+    Add-Issue 'Voice page reads story.document.json from disk; flush pending edits before navigating.'
+}
+
 if ($issues.Count -gt 0) {
     foreach ($issue in $issues) {
         Write-Host "  · $issue" -ForegroundColor Red

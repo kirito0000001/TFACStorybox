@@ -155,6 +155,20 @@ public sealed partial class TextTablePage : UserControl
     internal event EventHandler<string>? TextSaved;
 
     /// <summary>
+    /// 右键「打开 → 语音」：去语音页并定位到这一句（用户 2026-12-11）。
+    ///
+    /// 【为什么不在页面里直接跳】跳页面、重读 `story.document.json`、写分区记忆
+    /// 全是宿主的事（见 MainWindow.TextTable.cs）；页面只负责"用户点了哪一行"。
+    /// </summary>
+    internal event EventHandler<TextTableRow>? OpenVoiceRequested;
+
+    /// <summary>
+    /// 右键「设置语音」：只给这一句挂 wav，**不跳页面**（用户 2026-12-11）。
+    /// 复用语音页同一条导入路径，命名 / 转码 / 原始版归档才不会出现两套口径。
+    /// </summary>
+    internal event EventHandler<TextTableRow>? SetVoiceRequested;
+
+    /// <summary>
     /// 进分区时调用：给数据、给服务、给章节，然后铺表。
     /// </summary>
     /// <param name="chapterCode">要显示哪一章；null / 找不到 = 第一章。</param>
@@ -501,6 +515,19 @@ public sealed partial class TextTablePage : UserControl
         var open = new MenuFlyoutItem { Text = "在编辑器中打开" };
         open.Click += (_, _) => OpenRowRequested?.Invoke(this, row);
 
+        // 「打开 → 语音」（用户 2026-12-11）：去语音页并定位到这一句。
+        //
+        // 做成子菜单而不是平铺一项：这一组回答的是"用什么打开这一句"，
+        // 编辑器那项是它在剧情侧的老入口；以后要加本地化 / 外部工具，都归到「打开」下。
+        var openVoice = new MenuFlyoutItem { Text = "语音" };
+        openVoice.Click += (_, _) => OpenVoiceRequested?.Invoke(this, row);
+        var openMenu = new MenuFlyoutSubItem { Text = "打开" };
+        openMenu.Items.Add(openVoice);
+
+        // 「设置语音」：就地挂 wav，不跳页面 —— 改稿时最常见的动作是"这一句还没配音"。
+        var setVoice = new MenuFlyoutItem { Text = "设置语音" };
+        setVoice.Click += (_, _) => SetVoiceRequested?.Invoke(this, row);
+
         // 搜索结果可能来自别的章节：这一项就是"从命中跳到那一章"。
         // 当前章的行没有可跳的（点了等于原地），直接置灰。
         var jump = new MenuFlyoutItem
@@ -517,7 +544,7 @@ public sealed partial class TextTablePage : UserControl
         copyLocation.Click += (_, _) => CopyToClipboard(
             $"{row.ChapterCode} / {StorySectionDisplay.FormatName(row.Section)} / 第 {row.RowName} 句");
 
-        return new MenuFlyout { Items = { open, jump, copyText, copyLocation } };
+        return new MenuFlyout { Items = { open, openMenu, setVoice, jump, copyText, copyLocation } };
     }
 
     private static void CopyToClipboard(string text)
