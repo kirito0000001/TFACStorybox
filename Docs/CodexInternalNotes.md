@@ -210,7 +210,7 @@ That prints the actual `XamlCompiler error WMCxxxx` with file and line.
 - Languages are a project-level list in `Tools/voice.settings.json` (`Languages` + `ActiveLanguage`), free-named, at most 8. The name is also the folder name, so it goes through `VoiceTrackSettings.NormalizeLanguageName` (no path separators, no `..`, max 32 chars).
 - `Tools/story.voice-map.json` is v2: row id -> language -> path, handled by `ProjectVoiceMapState.GetPath/SetPath/RemovePath/EnumeratePaths`. The old flat shape is intentionally not supported; data was migrated by hand on 2026-12-11.
 - Loudness cache and denoise marks are per `chapter__language`; both index entries by file name, so one shared file would cross-contaminate verdicts between languages.
-- Voice originals follow the same `chapter/language` structure under `Assets/源文件/语音`.
+- Voice originals follow the same `chapter/language` structure under `Assets/源文件/规整前原件/语音` (the source-archive category folder, `GetProjectSourceArchiveCategoryFolderPath(project, "语音")`).
 - Unreal sync imports wavs into `Sound/Voice/<chapter>/<language>/` and writes `VoiceMaps` for the **active** language only (one table can hold one mapping).
 - The voice settings dialog uses grouped, row-style layout (`Controls/ToolboxDialog.cs`: `BuildSection`, `BuildRow`, `BuildSectionedForm`); do not go back to the vertical label/control/hint stack or `NumberBox` spinners.
 
