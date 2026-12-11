@@ -192,83 +192,31 @@ internal sealed class ProjectPackageImportService
             Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stagingRoot);
 
+        // 这几项在 Task.Run 里累加、在外面的第四步里用，所以提到 lambda 外声明。
+        var packageRelativePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var added = 0;
+        var updated = 0;
+        var unchanged = 0;
+
         try
         {
-            long totalBytes = entries.Sum(item => item.Entry.Length);
-            long copiedBytes = 0;
-            for (var index = 0; index < entries.Count; index++)
+            // 【为什么整段包进 Task.Run】解压、逐文件 SHA-256 比对、拷贝全是同步 IO。
+            // 直接在这条 async 方法里跑等于在 UI 线程上跑：2.7GB 的包会把界面卡死，
+            // 进度条也刷不出来（2026-12-11 用户报「导入之后直接卡死」）。
+            await Task.Run(() =>
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var (entry, relativePath) = entries[index];
-
-                // 路径安全：条目名可能含 ".."，规范化后必须仍在暂存目录内，否则整包作废。
-                if (!TryResolveInside(stagingRoot, relativePath, out var targetFile))
+                long totalBytes = entries.Sum(item => item.Entry.Length);
+                long copiedBytes = 0;
+                for (var index = 0; index < entries.Count; index++)
                 {
-                    throw new InvalidDataException(
-                        $"包里有非法路径，已停止导入（可能是损坏或被篡改的包）：{entry.FullName}");
-                }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var (entry, relativePath) = entries[index];
 
-                var targetDirectory = Path.GetDirectoryName(targetFile);
-                if (!string.IsNullOrEmpty(targetDirectory))
-                {
-                    Directory.CreateDirectory(targetDirectory);
-                }
-
-                // 【为什么不用 ExtractToFile】它把整个条目一次解压完，中途没有取消点：
-                // 一个几百 MB 的素材要等它写完才停得下来。这里自己分块拷贝，
-                // 每块查一次取消，取消延迟降到「一块」。
-                ExtractEntryInChunks(entry, targetFile, cancellationToken);
-
-                // 解压结果必须与 zip 里记的长度一致：坏包会留下截断文件。
-                if (new FileInfo(targetFile).Length != entry.Length)
-                {
-                    throw new InvalidDataException(
-                        $"解压结果不完整，已停止导入：{entry.FullName}（期望 {entry.Length}，实际 {new FileInfo(targetFile).Length}）");
-                }
-
-                copiedBytes += entry.Length;
-                progress?.Report(new ProjectPackageImportProgress(
-                    $"正在解压 {index + 1}/{entries.Count}",
-                    Math.Min(60, copiedBytes * 60d / Math.Max(1, totalBytes)),
-                    relativePath));
-            }
-
-            // ---------- 第二步：把内容写进目标（**先写，不删任何东西**）----------
-            progress?.Report(new ProjectPackageImportProgress("正在比对并写入…", 62));
-
-            var packageRelativePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var added = 0;
-            var updated = 0;
-            var unchanged = 0;
-            var staged = 0;
-            var stagedFiles = Directory
-                .EnumerateFiles(stagingRoot, "*", SearchOption.AllDirectories)
-                .ToList();
-
-            foreach (var file in stagedFiles)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var relativePath = Path.GetRelativePath(stagingRoot, file);
-                var normalizedRelativePath = relativePath.Replace(Path.DirectorySeparatorChar, '/');
-                packageRelativePaths.Add(normalizedRelativePath);
-
-                // 路径安全：条目名可能含 ".."，规范化后必须仍落在项目目录内。
-                if (!TryResolveInside(projectPath, normalizedRelativePath, out var targetFile))
-                {
-                    throw new InvalidDataException(
-                        $"包里有非法路径，已停止导入（可能是损坏或被篡改的包）：{normalizedRelativePath}");
-                }
-
-                staged++;
-
-                if (File.Exists(targetFile))
-                {
-                    // 同内容 → 什么都不做。这一步既省 IO，也是"有没有改动"的判定来源。
-                    if (FileSystemUtility.HashesEqual(file, targetFile))
+                    // 路径安全：条目名可能含 ".."，规范化后必须仍在暂存目录内，否则整包作废。
+                    if (!TryResolveInside(stagingRoot, relativePath, out var targetFile))
                     {
-                        unchanged++;
-                        Report(staged);
-                        continue;
+                        throw new InvalidDataException(
+                            $"包里有非法路径，已停止导入（可能是损坏或被篡改的包）：{entry.FullName}");
                     }
 
                     var targetDirectory = Path.GetDirectoryName(targetFile);
@@ -277,61 +225,121 @@ internal sealed class ProjectPackageImportService
                         Directory.CreateDirectory(targetDirectory);
                     }
 
-                    File.Copy(file, targetFile, overwrite: true);
-                    updated++;
+                    // 【为什么不用 ExtractToFile】它把整个条目一次解压完，中途没有取消点：
+                    // 一个几百 MB 的素材要等它写完才停得下来。这里自己分块拷贝，
+                    // 每块查一次取消，取消延迟降到「一块」。
+                    ExtractEntryInChunks(entry, targetFile, cancellationToken);
+
+                    // 解压结果必须与 zip 里记的长度一致：坏包会留下截断文件。
+                    if (new FileInfo(targetFile).Length != entry.Length)
+                    {
+                        throw new InvalidDataException(
+                            $"解压结果不完整，已停止导入：{entry.FullName}（期望 {entry.Length}，实际 {new FileInfo(targetFile).Length}）");
+                    }
+
+                    copiedBytes += entry.Length;
+                    progress?.Report(new ProjectPackageImportProgress(
+                        $"正在解压 {index + 1}/{entries.Count}",
+                        Math.Min(60, copiedBytes * 60d / Math.Max(1, totalBytes)),
+                        relativePath));
+                }
+
+                // ---------- 第二步：把内容写进目标（**先写，不删任何东西**）----------
+                progress?.Report(new ProjectPackageImportProgress("正在比对并写入…", 62));
+
+                var staged = 0;
+                var stagedFiles = Directory
+                    .EnumerateFiles(stagingRoot, "*", SearchOption.AllDirectories)
+                    .ToList();
+
+                foreach (var file in stagedFiles)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var relativePath = Path.GetRelativePath(stagingRoot, file);
+                    var normalizedRelativePath = relativePath.Replace(Path.DirectorySeparatorChar, '/');
+                    packageRelativePaths.Add(normalizedRelativePath);
+
+                    // 路径安全：条目名可能含 ".."，规范化后必须仍落在项目目录内。
+                    if (!TryResolveInside(projectPath, normalizedRelativePath, out var targetFile))
+                    {
+                        throw new InvalidDataException(
+                            $"包里有非法路径，已停止导入（可能是损坏或被篡改的包）：{normalizedRelativePath}");
+                    }
+
+                    staged++;
+
+                    if (File.Exists(targetFile))
+                    {
+                        // 同内容 → 什么都不做。这一步既省 IO，也是"有没有改动"的判定来源。
+                        if (FileSystemUtility.HashesEqual(file, targetFile))
+                        {
+                            unchanged++;
+                            Report(staged);
+                            continue;
+                        }
+
+                        var targetDirectory = Path.GetDirectoryName(targetFile);
+                        if (!string.IsNullOrEmpty(targetDirectory))
+                        {
+                            Directory.CreateDirectory(targetDirectory);
+                        }
+
+                        File.Copy(file, targetFile, overwrite: true);
+                        updated++;
+                        Report(staged);
+                        continue;
+                    }
+
+                    var newDirectory = Path.GetDirectoryName(targetFile);
+                    if (!string.IsNullOrEmpty(newDirectory))
+                    {
+                        Directory.CreateDirectory(newDirectory);
+                    }
+
+                    File.Copy(file, targetFile, overwrite: false);
+                    added++;
                     Report(staged);
-                    continue;
                 }
 
-                var newDirectory = Path.GetDirectoryName(targetFile);
-                if (!string.IsNullOrEmpty(newDirectory))
+                void Report(int done)
                 {
-                    Directory.CreateDirectory(newDirectory);
+                    progress?.Report(new ProjectPackageImportProgress(
+                        $"正在比对并写入 {done}/{stagedFiles.Count}",
+                        62 + done * 18d / Math.Max(1, stagedFiles.Count),
+                        null));
                 }
 
-                File.Copy(file, targetFile, overwrite: false);
-                added++;
-                Report(staged);
-            }
-
-            void Report(int done)
-            {
-                progress?.Report(new ProjectPackageImportProgress(
-                    $"正在比对并写入 {done}/{stagedFiles.Count}",
-                    62 + done * 18d / Math.Max(1, stagedFiles.Count),
-                    null));
-            }
-
-            // ---------- 第三步：校验写入结果（**哈希**，不是大小）----------
-            progress?.Report(new ProjectPackageImportProgress("正在校验写入结果（SHA-256）…", 82));
-            var failures = new List<string>();
-            foreach (var relativePath in packageRelativePaths)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var stagedFile = Path.Combine(stagingRoot, relativePath.Replace('/', Path.DirectorySeparatorChar));
-                if (!TryResolveInside(projectPath, relativePath, out var targetFile))
+                // ---------- 第三步：校验写入结果（**哈希**，不是大小）----------
+                progress?.Report(new ProjectPackageImportProgress("正在校验写入结果（SHA-256）…", 82));
+                var failures = new List<string>();
+                foreach (var relativePath in packageRelativePaths)
                 {
-                    continue;
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var stagedFile = Path.Combine(stagingRoot, relativePath.Replace('/', Path.DirectorySeparatorChar));
+                    if (!TryResolveInside(projectPath, relativePath, out var targetFile))
+                    {
+                        continue;
+                    }
+
+                    if (!File.Exists(targetFile))
+                    {
+                        failures.Add($"{relativePath} 缺失");
+                        continue;
+                    }
+
+                    if (!FileSystemUtility.HashesEqual(stagedFile, targetFile))
+                    {
+                        failures.Add($"{relativePath} 内容校验失败");
+                    }
                 }
 
-                if (!File.Exists(targetFile))
+                if (failures.Count > 0)
                 {
-                    failures.Add($"{relativePath} 缺失");
-                    continue;
+                    // **停在这里，不删任何多余文件**：宁可留下旧文件，也不要删了却发现没写完。
+                    throw new IOException(
+                        $"导入校验失败（{failures.Count} 项），已停止且**没有删除任何文件**。第一项：{failures[0]}");
                 }
-
-                if (!FileSystemUtility.HashesEqual(stagedFile, targetFile))
-                {
-                    failures.Add($"{relativePath} 内容校验失败");
-                }
-            }
-
-            if (failures.Count > 0)
-            {
-                // **停在这里，不删任何多余文件**：宁可留下旧文件，也不要删了却发现没写完。
-                throw new IOException(
-                    $"导入校验失败（{failures.Count} 项），已停止且**没有删除任何文件**。第一项：{failures[0]}");
-            }
+            }, cancellationToken);
 
             // ---------- 第四步：确认写完之后，才删掉包里没有的多余文件 ----------
             var deleted = 0;

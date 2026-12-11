@@ -887,7 +887,7 @@ namespace GalExcleTools
                     GetGlobalProgressCancellationToken());
 
                 CompleteGlobalProgress("导入完成", importResult.Summary);
-                await HideGlobalProgressAfterDelayAsync(900);
+                HideGlobalProgress();
 
                 // 数据变了：重读项目、刷新列表与详情。
                 var refreshed = _projectWorkspaceService.ReadProjectInfo(targetProject.Path);
@@ -935,6 +935,25 @@ namespace GalExcleTools
                 }
 
                 AppendLog(LogKind.User, $"导入项目：{Path.GetFileName(sourcePath)} → {refreshed.Name}（{importResult.Summary}）");
+
+                // 【为什么要弹窗】进度面板收尾后一秒就消失，用户回头只看到页面
+                // 变了一下，分不清「导入成功但内容一样」和「根本没生效」
+                //（2026-12-11 用户：「导入完成之后也没有任何的弹窗提示，我都不清楚到底有没有更改」）。
+                // 这里把真实数字摆出来：写了几份、几份没变、删了几份。
+                await _dialogService.ShowAsync(new DialogRequest(
+                    "导入完成",
+                    $"「{refreshed.Name}」\n\n"
+                        + $"新增 {importResult.AddedFiles} 个文件\n"
+                        + $"更新 {importResult.UpdatedFiles} 个文件\n"
+                        + $"内容相同、跳过 {importResult.UnchangedFiles} 个"
+                        + (importResult.WasReplaceMode
+                            ? $"\n删除（包里没有的）{importResult.DeletedFiles} 个"
+                            : string.Empty)
+                        + (importResult.WrittenFiles == 0 && importResult.DeletedFiles == 0
+                            ? "\n\n这个项目和包里的内容完全一致，没有任何改动。"
+                            : string.Empty),
+                    "好",
+                    "关闭"));
             }
             catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
             {
