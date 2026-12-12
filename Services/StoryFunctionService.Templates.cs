@@ -93,6 +93,12 @@ internal static partial class StoryFunctionService
             return FunctionKind.Text;
         }
 
+        // 开关取值：值 = 代号_ON / 代号_OFF。
+        if (function.BranchMode == FunctionBranchMode.Toggle)
+        {
+            return FunctionKind.Toggle;
+        }
+
         if (function.BranchMode == FunctionBranchMode.System)
         {
             return FunctionKind.System;
@@ -116,28 +122,34 @@ internal static partial class StoryFunctionService
     /// </summary>
     public static FunctionEntry SwitchValueStyle(FunctionEntry entry, FunctionBranchMode target)
     {
-        var styleKey = target.ToString();
-        var payloads = entry.StylePayloads
-            .Where(payload => !string.Equals(payload.Style, styleKey, StringComparison.OrdinalIgnoreCase))
-            .ToList();
+        var payloads = entry.StylePayloads.Select(payload => payload with { }).ToList();
 
         // ① 离开「分支列表」时先存一份（只有它真有负载）。
         if (entry.BranchMode == FunctionBranchMode.Fixed && entry.Branches.Count > 0)
         {
+            payloads.RemoveAll(payload => string.Equals(
+                payload.Style,
+                nameof(FunctionBranchMode.Fixed),
+                StringComparison.OrdinalIgnoreCase));
             payloads.Add(new FunctionStylePayload(
                 nameof(FunctionBranchMode.Fixed),
                 entry.Branches.Select(branch => branch with { }).ToList()));
         }
 
-        // ② 进「分支列表」时取回那份；别的样式没有负载。
+        // ② 进「分支列表」时取回那份并**消费掉**（它已经生效了，留着会和当前数据打架）。
+        //
+        // ⚠️ 顺序不能反：先按目标样式过滤负载再读，就会把要取的那份提前删掉 —— 切回来永远是空的。
         var branches = new List<FunctionBranch>();
         if (target == FunctionBranchMode.Fixed)
         {
-            var stored = payloads.FirstOrDefault(payload =>
-                string.Equals(payload.Style, nameof(FunctionBranchMode.Fixed), StringComparison.OrdinalIgnoreCase));
-            if (stored is not null)
+            var storedIndex = payloads.FindIndex(payload => string.Equals(
+                payload.Style,
+                nameof(FunctionBranchMode.Fixed),
+                StringComparison.OrdinalIgnoreCase));
+            if (storedIndex >= 0)
             {
-                branches = stored.Branches.Select(branch => branch with { }).ToList();
+                branches = payloads[storedIndex].Branches.Select(branch => branch with { }).ToList();
+                payloads.RemoveAt(storedIndex);
             }
         }
 
@@ -182,6 +194,7 @@ internal static partial class StoryFunctionService
             FunctionKind.AssetIndex => FunctionBranchMode.AssetIndex,
             FunctionKind.Numeric => FunctionBranchMode.Numeric,
             FunctionKind.Text => FunctionBranchMode.Text,
+            FunctionKind.Toggle => FunctionBranchMode.Toggle,
             FunctionKind.FixedBranch => FunctionBranchMode.Fixed,
             _ => FunctionBranchMode.None
         };

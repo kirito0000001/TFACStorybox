@@ -655,6 +655,7 @@ internal static partial class StoryFunctionService
                     FunctionBranchMode.AssetIndex
                         or FunctionBranchMode.Numeric
                         or FunctionBranchMode.Text
+                        or FunctionBranchMode.Toggle
                         or FunctionBranchMode.Fixed => entry.BranchMode,
                     // 老数据没存模式：按"有没有分支"推。
                     _ => normalizedBranches.Count > 0 ? FunctionBranchMode.Fixed : FunctionBranchMode.None
@@ -686,6 +687,7 @@ internal static partial class StoryFunctionService
                     FunctionBranchMode.AssetIndex
                         or FunctionBranchMode.Numeric
                         or FunctionBranchMode.Text
+                        or FunctionBranchMode.Toggle
                         or FunctionBranchMode.Fixed => existing.BranchMode,
                     _ => mergedBranches.Count > 0 ? FunctionBranchMode.Fixed : FunctionBranchMode.None
                 },

@@ -129,7 +129,16 @@ internal enum FunctionBranchMode
     /// 和 <see cref="Numeric"/> 一样不校验内容，只禁止斜杠和空白 —— 斜杠是
     /// <c>Custom</c> 列里多个函数之间的分隔符，写进去会把一条函数拆成两条。</para>
     /// </summary>
-    Text
+    Text,
+
+    /// <summary>
+    /// 开关取值：值 = <c>代号_ON</c> / <c>代号_OFF</c>（2026-12-12）。
+    ///
+    /// <para>给"开/关"这类二值函数用。和 <see cref="None"/> 的区别：
+    /// <see cref="None"/> 的值就是代号本身（写了 = 开，不写 = 不做），
+    /// 这个则是**明确写出来**开还是关，两个方向都能出现在 <c>Custom</c> 里。</para>
+    /// </summary>
+    Toggle
 }
 
 /// <summary>
@@ -216,7 +225,10 @@ internal enum FunctionKind
     Numeric = 8,
 
     /// <summary>文本取值：值 = 代号_文本，文本在剧情编辑器里直接输入（见 <see cref="FunctionBranchMode.Text"/>）。</summary>
-    Text = 9
+    Text = 9,
+
+    /// <summary>开关取值：值 = 代号_ON / 代号_OFF（见 <see cref="FunctionBranchMode.Toggle"/>）。</summary>
+    Toggle = 10
 }
 
 internal sealed record FunctionEntry(

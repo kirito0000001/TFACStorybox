@@ -125,6 +125,14 @@ internal static partial class StoryFunctionService
             case FunctionKind.Text:
                 return suffix;
 
+            // 开关取值：ON / OFF 说成「开 / 关」。
+            case FunctionKind.Toggle:
+                return string.Equals(suffix, "ON", StringComparison.OrdinalIgnoreCase)
+                    ? "开"
+                    : string.Equals(suffix, "OFF", StringComparison.OrdinalIgnoreCase)
+                        ? "关"
+                        : suffix;
+
             default:
                 return value;
         }
@@ -178,6 +186,18 @@ internal static partial class StoryFunctionService
                     if (Regex.IsMatch(
                             value,
                             $"^{Regex.Escape(function.Indicator.Trim())}_\\d+$",
+                            RegexOptions.IgnoreCase))
+                    {
+                        return true;
+                    }
+
+                    break;
+
+                // 开关取值：只认 代号_ON / 代号_OFF 两种。
+                case FunctionKind.Toggle:
+                    if (Regex.IsMatch(
+                            value,
+                            $"^{Regex.Escape(function.Indicator.Trim())}_(?:ON|OFF)$",
                             RegexOptions.IgnoreCase))
                     {
                         return true;
@@ -415,11 +435,17 @@ internal static partial class StoryFunctionService
     /// <summary>函数卡那一行的摘要：系统函数只写代号，其余写「代号 · 分支数」。</summary>
     public static string BuildFunctionCatalogSummary(FunctionEntry function)
     {
-        // 数值 / 文本取值都没有分支表，写"0 分支"会让人以为配错了（2026-12-12）。
+        // 数值 / 文本 / 开关取值都没有分支表，写"0 分支"会让人以为配错了（2026-12-12）。
         var kind = ResolveKind(function);
-        if (kind is FunctionKind.Numeric or FunctionKind.Text)
+        if (kind is FunctionKind.Numeric or FunctionKind.Text or FunctionKind.Toggle)
         {
-            return $"{function.Indicator} · {(kind == FunctionKind.Numeric ? "数值取值" : "文本取值")}";
+            var styleName = kind switch
+            {
+                FunctionKind.Numeric => "数值取值",
+                FunctionKind.Text => "文本取值",
+                _ => "开关取值"
+            };
+            return $"{function.Indicator} · {styleName}";
         }
 
         return function.BranchMode == FunctionBranchMode.System

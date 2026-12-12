@@ -98,8 +98,10 @@ public sealed partial class MainWindow
             definition = definition with { BranchesEditable = false };
         }
 
-        // 数值 / 文本取值都没有分支表，分支卡整块收起来（2026-12-12）。
-        if (entry.BranchMode is FunctionBranchMode.Numeric or FunctionBranchMode.Text)
+        // 数值 / 文本 / 开关取值都没有分支表，分支卡整块收起来（2026-12-12）。
+        if (entry.BranchMode is FunctionBranchMode.Numeric
+            or FunctionBranchMode.Text
+            or FunctionBranchMode.Toggle)
         {
             definition = definition with { BranchesVisible = false };
         }
@@ -379,6 +381,7 @@ public sealed partial class MainWindow
             FunctionBranchMode.Fixed => "分支列表",
             FunctionBranchMode.Numeric => "数值",
             FunctionBranchMode.Text => "文本",
+            FunctionBranchMode.Toggle => "开关",
             FunctionBranchMode.AssetIndex => "素材下标",
             FunctionBranchMode.System => "系统内置",
             _ => "无"
@@ -404,6 +407,7 @@ public sealed partial class MainWindow
                      (FunctionBranchMode.Fixed, "分支列表", "值 = 代号_分支码，分支在下面的卡片里维护"),
                      (FunctionBranchMode.Numeric, "数值", "值 = 代号_数字，数字在剧情编辑器里现场填"),
                      (FunctionBranchMode.Text, "文本", "值 = 代号_文本，文本在剧情编辑器里现场填"),
+                     (FunctionBranchMode.Toggle, "开关", "值 = 代号_ON / 代号_OFF，剧情编辑器里二选一"),
                      (FunctionBranchMode.None, "无", "值就是代号本身（开关型函数）")
                  })
         {

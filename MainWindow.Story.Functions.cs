@@ -588,6 +588,7 @@ namespace GalExcleTools
                 FunctionBranchMode.AssetIndex => "按素材下标（取值来自素材目录）",
                 FunctionBranchMode.Numeric => "数值取值（代号_数字，数字在剧情编辑器里输入）",
                 FunctionBranchMode.Text => "文本取值（代号_文本，文本在剧情编辑器里输入）",
+                FunctionBranchMode.Toggle => "开关取值（代号_ON / 代号_OFF，剧情编辑器里二选一）",
                 FunctionBranchMode.System => "系统内置（取值自动生成）",
                 _ => "无分支"
             };
@@ -719,6 +720,19 @@ namespace GalExcleTools
             {
                 var textValue = await PromptStoryFunctionTextAsync(function);
                 return textValue is null ? null : $"{indicator}_{textValue}";
+            }
+
+            // 「开关取值」函数：值 = 代号_ON / 代号_OFF，二选一（2026-12-12）。
+            if (StoryFunctionService.ResolveKind(function) == FunctionKind.Toggle)
+            {
+                var toggleChoices = new List<StoryObjectChoice>
+                {
+                    new("ON", $"开（{indicator}_ON）", $"{indicator}_ON"),
+                    new("OFF", $"关（{indicator}_OFF）", $"{indicator}_OFF")
+                };
+                return await _storyDialogService.SelectSimpleChoiceAsync(
+                    function.Name,
+                    toggleChoices) as string;
             }
 
             // 固定分支（以及老数据里"有分支"的自定义函数）：从分支表里选一个。
