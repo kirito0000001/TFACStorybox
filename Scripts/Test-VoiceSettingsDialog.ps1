@@ -179,8 +179,10 @@ Test-SourcePattern 'Services/Audio/VoiceLoudnessCacheService.cs' 'string languag
 
 # --- 7. 同步：VoiceMaps 按当前语种写 ----------------------------------------
 
-Test-SourcePattern 'Services/UnrealSyncService.cs' 'GetActiveLanguage' `
-    'Unreal 同步写 VoiceMaps 时必须明确用哪个语种（当前语种）。'
+Test-SourcePattern 'Services/UnrealSyncService.cs' 'VoiceTrackSettingsStore' `
+    'Unreal 同步写语音映射时必须从项目语种列表取语种（默认→主槽，第二→次槽）。'
+Test-MethodPattern 'Services/UnrealSyncService.cs' 'BuildVoiceMaps' 'languages\[0\]' `
+    '默认语种（Languages 第一个）必须写主槽 VoiceMaps。'
 
 # --- 8. 筛选：语种缺失（2026-12-12） ----------------------------------------
 
@@ -235,7 +237,38 @@ else {
     }
 }
 
-# --- 11. 右键：编辑音频子菜单（2026-12-12） ---------------------------------
+# --- 11. 章节卡页：一键规整全部语音（2026-12-12） ---------------------------
+
+$xamlSource = Read-Source 'MainWindow.xaml'
+if ($xamlSource -ne '') {
+    if ($xamlSource -notmatch 'x:Name="VoiceBatchNormalizeSettingsSection"') {
+        Add-Issue '齿轮面板缺 VoiceBatchNormalizeSettingsSection：语音章节卡页的一键规整入口。'
+    }
+    if ($xamlSource -notmatch 'Click="VoiceBatchNormalizeButton_Click"') {
+        Add-Issue '一键规整按钮必须挂 VoiceBatchNormalizeButton_Click。'
+    }
+}
+
+Test-MethodPattern 'MainWindow.AssetLibrary.Variants.cs' 'UpdateAssetLibrarySettingsSectionsForCurrentLocation' 'isVoiceChapterBrowser' `
+    '一键规整分组必须只在语音章节卡页显示。'
+Test-SourcePattern $voiceTool 'private async Task RunAllChaptersVoiceNormalizeAsync' `
+    '缺 RunAllChaptersVoiceNormalizeAsync：批量入口要单独一条（不绑定当前章）。'
+Test-MethodPattern $voiceTool 'RunAllChaptersVoiceNormalizeAsync' 'MeasureAsync' `
+    '一键规整必须先测 DB（MeasureAsync）。'
+Test-MethodPattern $voiceTool 'RunAllChaptersVoiceNormalizeAsync' 'NormalizeAsync' `
+    '一键规整要复用 VoiceBatchProcessor.NormalizeAsync。'
+Test-MethodPattern $voiceTool 'RunAllChaptersVoiceNormalizeAsync' 'EnsureOriginals' `
+    '规整前必须补原始版（没有回退点不动手）。'
+Test-MethodPattern $voiceTool 'RunAllChaptersVoiceNormalizeAsync' '_voiceLoudnessCacheService.Write' `
+    '测量与规整结果都要写回响度缓存（按章 + 语种）。'
+Test-MethodPattern $voiceTool 'RunAllChaptersVoiceNormalizeAsync' 'item.NeedsFix' `
+    '只规整超差项，达标与未测过的不动。'
+Test-MethodPattern $voiceTool 'RunAllChaptersVoiceNormalizeAsync' 'foreach \(var chapter in chapters\)' `
+    '必须遍历所有章节。'
+Test-MethodPattern $voiceTool 'RunAllChaptersVoiceNormalizeAsync' 'foreach \(var language in languages\)' `
+    '必须遍历所有语种。'
+
+# --- 12. 右键：编辑音频子菜单（2026-12-12） ---------------------------------
 
 Test-MethodPattern $textTool 'CreateProjectTextVoiceTableRow' 'MenuFlyoutSubItem \{ Text = "编辑音频" \}' `
     '「编辑音频」必须做成次级菜单（参考文本分区的「打开」子菜单）。'
@@ -246,7 +279,7 @@ Test-MethodPattern $textTool 'CreateProjectTextVoiceTableRow' 'SoundCraft' `
 Test-MethodPattern $voiceTool 'EditProjectVoiceAudio' 'editorPath' `
     'EditProjectVoiceAudio 必须收编辑器路径（两个子项走同一条启动路径）。'
 
-# --- 12. 危险区与说话人区（上一版定下的版式，别被改回去） -------------------
+# --- 13. 危险区与说话人区（上一版定下的版式，别被改回去） -------------------
 
 Test-MethodPattern $voiceTool 'BuildVoiceResetField' 'SystemFillColorCriticalBrush' `
     '「清空所有音频处理」必须用危险色，不能是普通按钮。'

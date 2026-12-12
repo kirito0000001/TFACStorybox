@@ -187,9 +187,16 @@ public sealed partial class MainWindow
                 : Visibility.Collapsed;
         // 图集（背景图 / 道具图片）的清晰度规整：只在它们的网格层出现。
         UpdateImageSetNormalizeSettingsSection(hasAssetContext);
+        // 语音章节卡页（2026-12-12）：齿轮里放「一键规整全部语音」。
+        var isVoiceChapterBrowser = _chapterBrowserMode == ChapterBrowserMode.Voice;
+        VoiceBatchNormalizeSettingsSection.Visibility =
+            isVoiceChapterBrowser ? Visibility.Visible : Visibility.Collapsed;
+
         AssetLibraryNoContextSettingsText.Visibility =
-            hasAssetContext && (isCategoryLanding || isVariantGrid)
+            isVoiceChapterBrowser
                 ? Visibility.Collapsed
-                : Visibility.Visible;
+                : hasAssetContext && (isCategoryLanding || isVariantGrid)
+                    ? Visibility.Collapsed
+                    : Visibility.Visible;
     }
 }

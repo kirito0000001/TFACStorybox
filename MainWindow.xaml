@@ -1834,6 +1834,28 @@
                                         Click="RestoreAllImageAssetsButton_Click" />
                                 </StackPanel>
 
+                                <!--
+                                    语音章节卡页（2026-12-12）：一键规整所有章节 × 所有语种。
+                                    只在「语音」分区的章节卡页显示；其它位置隐藏。
+                                -->
+                                <StackPanel
+                                    x:Name="VoiceBatchNormalizeSettingsSection"
+                                    Spacing="8"
+                                    Visibility="Collapsed">
+                                    <TextBlock
+                                        Text="语音"
+                                        Style="{StaticResource SectionTitleStyle}" />
+                                    <TextBlock
+                                        Text="对所有章节、所有语种的语音先测 DB，再把超差项按响度规整。规整前会给每条补一份原始版。"
+                                        Style="{StaticResource SubtleTextStyle}"
+                                        TextWrapping="Wrap" />
+                                    <Button
+                                        x:Name="VoiceBatchNormalizeButton"
+                                        Content="一键规整全部语音"
+                                        Click="VoiceBatchNormalizeButton_Click"
+                                        ToolTipService.ToolTip="逐章逐语种测量 DB，然后只规整超差 / 峰值超标的条目。耗时会很长：测量每条约 1~2 秒，规整每条再 2~3 秒。" />
+                                </StackPanel>
+
                                 <TextBlock
                                     x:Name="AssetLibraryNoContextSettingsText"
                                     Text="当前页面没有专属设置。"

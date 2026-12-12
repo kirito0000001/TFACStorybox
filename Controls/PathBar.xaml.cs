@@ -116,6 +116,9 @@ public sealed partial class PathBar : UserControl
     }
 
     /// <summary>路径栏上那行字（面包屑）。</summary>
+    /// <summary>关掉齿轮弹窗（页面里的按钮点完要收起来，别挡着进度条）。</summary>
+    public void HideSettings() => SettingsFlyout?.Hide();
+
     public void SetPath(string path)
     {
         PathText.Text = path ?? string.Empty;

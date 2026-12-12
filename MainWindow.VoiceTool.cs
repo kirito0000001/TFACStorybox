@@ -1423,6 +1423,283 @@ namespace GalExcleTools
         /// 只还原**有原始版**的：没有的那几条（手工拷进来的）不能瞎动，
         /// 报出来让用户自己处理。
         /// </summary>
+        /// <summary>
+        /// 齿轮面板里的「一键规整全部语音」入口（语音章节卡页）。
+        /// </summary>
+        private async void VoiceBatchNormalizeButton_Click(object sender, RoutedEventArgs e)
+        {
+            // 先把齿轮弹窗收起来：批量要跑很久，弹窗挡着进度条没有意义。
+            AssetLibraryPathBar?.HideSettings();
+            await RunAllChaptersVoiceNormalizeAsync();
+        }
+
+        /// <summary>
+        /// 一键规整：**所有章节 × 所有语种**的语音，先逐条测 DB，再把超差项按响度规整。
+        ///
+        /// 【为什么单独写一条，不直接调语音页那两个按钮】
+        /// 语音页的「检查 / 规整」绑定当前章 + 当前语种，还会改页面控件（DB 列、
+        /// 按钮状态）并每章弹一次提示 —— 在章节卡页跑批量时那些控件不在，
+        /// 也不该刷屏。这里只复用底层：<see cref="VoiceBatchProcessor"/> 的测量与规整、
+        /// 响度缓存、原始版归档，口径和单章完全一致（2026-12-12 用户：「直接复用逻辑就行」）。
+        ///
+        /// 不碰文件名规范与孤儿清理：那两项属于单章「规整语音」的职责，
+        /// 批量里做会额外改映射，风险大且用户这次要的是响度。
+        /// </summary>
+        private async Task RunAllChaptersVoiceNormalizeAsync()
+        {
+            if (_currentProject is null)
+            {
+                return;
+            }
+
+            var ffmpegPath = await ResolveFfmpegPathAsync();
+            if (ffmpegPath is null)
+            {
+                return;
+            }
+
+            var chapters = _projectWorkspaceService.GetChapters(_currentProject)
+                .OrderBy(chapter => chapter.Code, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var languages = _voiceTrackSettings.Languages;
+            var preset = VoiceLoudnessPreset.GameDialogue;
+
+            // 先收集「有文件的组」：空目录不该占一段进度。
+            var groups = new List<(ChapterInfo Chapter, string Language, List<string> Files)>();
+            foreach (var chapter in chapters)
+            {
+                foreach (var language in languages)
+                {
+                    var folderPath = WorkspacePathUtility.GetProjectChapterVoiceFolderPath(
+                        _currentProject, chapter.Code, language);
+                    if (!Directory.Exists(folderPath))
+                    {
+                        continue;
+                    }
+
+                    var files = Directory
+                        .EnumerateFiles(folderPath, "*.wav", SearchOption.TopDirectoryOnly)
+                        .OrderBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase)
+                        .ToList();
+                    if (files.Count > 0)
+                    {
+                        groups.Add((chapter, language, files));
+                    }
+                }
+            }
+
+            if (groups.Count == 0)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "没有可规整的语音",
+                    "所有章节、所有语种的语音文件夹里都还没有 wav。");
+                return;
+            }
+
+            var totalFiles = groups.Sum(group => group.Files.Count);
+            ShowGlobalProgress(
+                "一键规整语音",
+                $"{groups.Count} 组 / {totalFiles} 条：先测量，再规整超差项…");
+
+            var token = GetGlobalProgressCancellationToken();
+            var measured = 0;
+            var normalized = 0;
+            var failed = 0;
+            var skipped = 0;
+            var failures = new List<string>();
+
+            try
+            {
+                for (var groupIndex = 0; groupIndex < groups.Count; groupIndex++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var (chapter, language, files) = groups[groupIndex];
+                    var groupBase = (double)groupIndex / groups.Count;
+                    var groupSpan = 1d / groups.Count;
+
+                    // ① 测量（只读，不改文件），结果写进该章该语种的响度缓存。
+                    VoiceComplianceReport report;
+                    try
+                    {
+                        report = await _voiceBatchProcessor.MeasureAsync(
+                            ffmpegPath,
+                            files,
+                            preset,
+                            new Progress<VoiceBatchProgress>(item => UpdateGlobalProgress(
+                                $"测量 {chapter.Code} / {language}（{item.CompletedCount} / {item.TotalCount}）",
+                                (groupBase + item.OverallFraction * groupSpan * 0.5) * 100d,
+                                item.FileName)),
+                            token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception error)
+                    {
+                        failed += files.Count;
+                        failures.Add($"{chapter.Code} / {language}：测量失败（{error.Message}）");
+                        AppendLog(LogKind.Warning, $"一键规整：{chapter.Code} / {language} 测量失败。", error);
+                        continue;
+                    }
+
+                    var entries = new List<VoiceLoudnessCacheEntry>();
+                    foreach (var item in report.Items)
+                    {
+                        if (!item.Measurement.IsUsable)
+                        {
+                            continue;
+                        }
+
+                        var info = new FileInfo(item.SourcePath);
+                        if (!info.Exists)
+                        {
+                            continue;
+                        }
+
+                        entries.Add(VoiceLoudnessCacheEntry.FromMeasurement(
+                            Path.GetFileName(item.SourcePath),
+                            info.Length,
+                            info.LastWriteTimeUtc.Ticks,
+                            item.Measurement));
+                    }
+
+                    if (entries.Count > 0)
+                    {
+                        _voiceLoudnessCacheService.Write(
+                            _currentProject, chapter.Code, language, preset.TargetLufs, entries);
+                        measured += entries.Count;
+                    }
+
+                    // ② 只规整「超差 / 峰值超」的条目：达标与没测出来的不动（和单章按钮同一口径）。
+                    var targets = report.Items
+                        .Where(item => item.Measurement.IsUsable && item.NeedsFix)
+                        .Select(item => item.SourcePath)
+                        .ToList();
+                    skipped += files.Count - targets.Count;
+                    if (targets.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    // ③ 规整前补「原始版」：没有回退点就不动手（和单章按钮同一条纪律）。
+                    try
+                    {
+                        _voiceOriginalArchive.EnsureOriginals(
+                            _currentProject, chapter.Code, language, targets);
+                    }
+                    catch (Exception error)
+                    {
+                        failed += targets.Count;
+                        failures.Add($"{chapter.Code} / {language}：建立原始版失败（{error.Message}）");
+                        AppendLog(LogKind.Warning, $"一键规整：{chapter.Code} / {language} 建立原始版失败。", error);
+                        continue;
+                    }
+
+                    // ④ 规整（两遍 loudnorm + 规格统一，都是 VoiceBatchProcessor 内部的事）。
+                    VoiceNormalizeResult result;
+                    try
+                    {
+                        result = await _voiceBatchProcessor.NormalizeAsync(
+                            ffmpegPath,
+                            targets,
+                            preset,
+                            new Progress<VoiceBatchProgress>(item => UpdateGlobalProgress(
+                                $"规整 {chapter.Code} / {language}（{item.CompletedCount} / {item.TotalCount}）",
+                                (groupBase + groupSpan * 0.5 + item.OverallFraction * groupSpan * 0.5) * 100d,
+                                item.FileName)),
+                            token,
+                            compressFirstFiles: null);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception error)
+                    {
+                        failed += targets.Count;
+                        failures.Add($"{chapter.Code} / {language}：规整失败（{error.Message}）");
+                        AppendLog(LogKind.Warning, $"一键规整：{chapter.Code} / {language} 规整失败。", error);
+                        continue;
+                    }
+
+                    normalized += result.SuccessCount;
+                    failed += result.FailureCount;
+
+                    // ⑤ 规整过的文件内容变了，缓存必须换成「规整后」的数字，
+                    //    否则回到语音页 DB 列还是规整前的值。
+                    var refreshed = new List<VoiceLoudnessCacheEntry>();
+                    foreach (var outcome in result.Outcomes)
+                    {
+                        if (!outcome.Succeeded || outcome.After is not { IsUsable: true } after)
+                        {
+                            continue;
+                        }
+
+                        var info = new FileInfo(outcome.SourcePath);
+                        if (!info.Exists)
+                        {
+                            continue;
+                        }
+
+                        refreshed.Add(VoiceLoudnessCacheEntry.FromMeasurement(
+                            Path.GetFileName(outcome.SourcePath),
+                            info.Length,
+                            info.LastWriteTimeUtc.Ticks,
+                            after));
+                    }
+
+                    if (refreshed.Count > 0)
+                    {
+                        // 缓存是整份覆盖：这次没动的条目要一起带回去，别把它们的数字冲掉。
+                        var merged = entries
+                            .Where(entry => refreshed.All(item =>
+                                !string.Equals(item.FileName, entry.FileName, StringComparison.OrdinalIgnoreCase)))
+                            .Concat(refreshed)
+                            .ToList();
+                        _voiceLoudnessCacheService.Write(
+                            _currentProject, chapter.Code, language, preset.TargetLufs, merged);
+                    }
+
+                    foreach (var outcome in result.Outcomes.Where(item => !item.Succeeded))
+                    {
+                        failures.Add(
+                            $"{chapter.Code} / {language} / {outcome.FileName}："
+                            + (outcome.FailureReason ?? "未知原因"));
+                    }
+                }
+
+                var summary = $"{groups.Count} 组 / {totalFiles} 条：测量 {measured} 条，规整 {normalized} 条"
+                    + $"，失败 {failed} 条，无需处理 {skipped} 条";
+                CompleteGlobalProgress("一键规整完成", summary);
+                AppendLog(LogKind.Info, $"一键规整语音：{summary}");
+                foreach (var line in failures.Take(20))
+                {
+                    AppendLog(LogKind.Warning, $"一键规整失败明细：{line}");
+                }
+
+                ShowFloatingTip(
+                    failed > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success,
+                    failed > 0 ? "一键规整完成（有失败项）" : "一键规整完成",
+                    summary);
+                await HideGlobalProgressAfterDelayAsync();
+            }
+            catch (OperationCanceledException)
+            {
+                CompleteGlobalProgress("已取消", "一键规整已停止；已处理的条目已经写回磁盘。");
+                await HideGlobalProgressAfterDelayAsync();
+            }
+            finally
+            {
+                // 语音页如果开着（或切回来），DB 列按新缓存重算；不重铺表格。
+                _voiceFileExistenceCache.Clear();
+                _chapterVoiceLoudness.Clear();
+                PrefillVoiceLoudnessFromCache();
+                UpdateVoiceDbCells();
+            }
+        }
+
         private async Task ResetAllVoiceProcessingAsync()
         {
             if (_currentProject is null || _selectedTextToolChapter is null)
