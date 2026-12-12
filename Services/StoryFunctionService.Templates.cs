@@ -87,6 +87,12 @@ internal static partial class StoryFunctionService
             return FunctionKind.Numeric;
         }
 
+        // 文本取值：值 = 代号_文本（Flag_QuestStarted 这种）。
+        if (function.BranchMode == FunctionBranchMode.Text)
+        {
+            return FunctionKind.Text;
+        }
+
         if (function.BranchMode == FunctionBranchMode.System)
         {
             return FunctionKind.System;
@@ -95,6 +101,75 @@ internal static partial class StoryFunctionService
         return function.Branches.Count > 0 || function.BranchMode == FunctionBranchMode.Fixed
             ? FunctionKind.FixedBranch
             : FunctionKind.Value;
+    }
+
+    /// <summary>
+    /// 切换这条函数的**取值样式**，并把当前样式的配套数据收进
+    /// <see cref="FunctionEntry.StylePayloads"/>（2026-12-12）。
+    ///
+    /// <para>用户口径：「切回来的时候，数据也要在」。所以这里不做"清空"，只做"搬家"：
+    /// 离开分支列表时把 <see cref="FunctionEntry.Branches"/> 存进负载，
+    /// 切回分支列表时再原样取回来；其它样式的负载一概不动，切多少次都不会互相覆盖。</para>
+    ///
+    /// <para>⚠️ 生效的仍然只有 <see cref="FunctionEntry.BranchMode"/> + <see cref="FunctionEntry.Branches"/>，
+    /// 负载只是保险柜。</para>
+    /// </summary>
+    public static FunctionEntry SwitchValueStyle(FunctionEntry entry, FunctionBranchMode target)
+    {
+        var styleKey = target.ToString();
+        var payloads = entry.StylePayloads
+            .Where(payload => !string.Equals(payload.Style, styleKey, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        // ① 离开「分支列表」时先存一份（只有它真有负载）。
+        if (entry.BranchMode == FunctionBranchMode.Fixed && entry.Branches.Count > 0)
+        {
+            payloads.Add(new FunctionStylePayload(
+                nameof(FunctionBranchMode.Fixed),
+                entry.Branches.Select(branch => branch with { }).ToList()));
+        }
+
+        // ② 进「分支列表」时取回那份；别的样式没有负载。
+        var branches = new List<FunctionBranch>();
+        if (target == FunctionBranchMode.Fixed)
+        {
+            var stored = payloads.FirstOrDefault(payload =>
+                string.Equals(payload.Style, nameof(FunctionBranchMode.Fixed), StringComparison.OrdinalIgnoreCase));
+            if (stored is not null)
+            {
+                branches = stored.Branches.Select(branch => branch with { }).ToList();
+            }
+        }
+
+        return entry with
+        {
+            BranchMode = target,
+            Branches = branches,
+            StylePayloads = payloads,
+            Kind = FunctionKind.Auto
+        };
+    }
+
+    /// <summary>
+    /// 把旧版单份暂存（<see cref="FunctionEntry.StashedBranches"/>）搬进
+    /// <see cref="FunctionEntry.StylePayloads"/>。返回搬完的负载；旧字段由调用方置空。
+    /// </summary>
+    public static List<FunctionStylePayload> MigrateStashedBranches(FunctionEntry entry)
+    {
+        if (entry.StashedBranches is not { Count: > 0 } legacy)
+        {
+            return entry.StylePayloads;
+        }
+
+        if (entry.StylePayloads.Any(payload =>
+                string.Equals(payload.Style, nameof(FunctionBranchMode.Fixed), StringComparison.OrdinalIgnoreCase)))
+        {
+            return entry.StylePayloads;
+        }
+
+        return entry.StylePayloads
+            .Append(new FunctionStylePayload(nameof(FunctionBranchMode.Fixed), legacy.ToList()))
+            .ToList();
     }
 
     /// <summary>种类 → 旧的分支模式（UI / 序列化仍然看 BranchMode，映射只此一份）。</summary>
@@ -106,6 +181,7 @@ internal static partial class StoryFunctionService
                 => FunctionBranchMode.System,
             FunctionKind.AssetIndex => FunctionBranchMode.AssetIndex,
             FunctionKind.Numeric => FunctionBranchMode.Numeric,
+            FunctionKind.Text => FunctionBranchMode.Text,
             FunctionKind.FixedBranch => FunctionBranchMode.Fixed,
             _ => FunctionBranchMode.None
         };

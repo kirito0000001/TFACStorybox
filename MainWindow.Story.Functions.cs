@@ -587,6 +587,7 @@ namespace GalExcleTools
                 FunctionBranchMode.Fixed => "固定分支（取值从分支表里选）",
                 FunctionBranchMode.AssetIndex => "按素材下标（取值来自素材目录）",
                 FunctionBranchMode.Numeric => "数值取值（代号_数字，数字在剧情编辑器里输入）",
+                FunctionBranchMode.Text => "文本取值（代号_文本，文本在剧情编辑器里输入）",
                 FunctionBranchMode.System => "系统内置（取值自动生成）",
                 _ => "无分支"
             };
@@ -711,6 +712,13 @@ namespace GalExcleTools
             {
                 var number = await PromptStoryFunctionNumberAsync(function);
                 return number is null ? null : $"{indicator}_{number.Value}";
+            }
+
+            // 「文本取值」函数：值 = 代号_文本，文本现场输入（Flag_QuestStarted 这种）。
+            if (StoryFunctionService.ResolveKind(function) == FunctionKind.Text)
+            {
+                var textValue = await PromptStoryFunctionTextAsync(function);
+                return textValue is null ? null : $"{indicator}_{textValue}";
             }
 
             // 固定分支（以及老数据里"有分支"的自定义函数）：从分支表里选一个。
@@ -1206,6 +1214,72 @@ namespace GalExcleTools
             }
 
             return number;
+        }
+
+        /// <summary>
+        /// 「文本取值」函数：让用户直接敲一段文本（2026-12-12）。
+        ///
+        /// <para>取值 = <c>代号_文本</c>，文本不校验内容，但**不许带斜杠和空白** ——
+        /// 斜杠是 <c>Custom</c> 列里多个函数的分隔符，写进去读回来会变成两条函数；
+        /// 空白在 CSV/同步链路里也容易被裁掉。</para>
+        /// </summary>
+        private async Task<string?> PromptStoryFunctionTextAsync(FunctionEntry function)
+        {
+            var indicator = function.Indicator.Trim();
+            var existing = string.Empty;
+            if (_storyRows.Count > 0)
+            {
+                foreach (var value in StoryFunctionService.SplitFunctionValues(
+                             _storyRows[_currentStoryRowIndex].Get("Custom")))
+                {
+                    var trimmedValue = value.Trim();
+                    if (trimmedValue.StartsWith($"{indicator}_", StringComparison.OrdinalIgnoreCase))
+                    {
+                        existing = trimmedValue[(indicator.Length + 1)..];
+                        break;
+                    }
+                }
+            }
+
+            var textBox = new TextBox
+            {
+                Text = existing,
+                PlaceholderText = "文本值，例如 Flag_QuestStarted",
+                MinWidth = 320
+            };
+            var form = ToolboxDialog.BuildForm(ToolboxDialog.BuildField("取值文本", textBox));
+            var result = await ToolboxDialog.ShowWithResultAsync(
+                RootGrid.XamlRoot,
+                function.Name,
+                form,
+                "确定",
+                "取消",
+                dialog =>
+                {
+                    dialog.Opened += (_, _) =>
+                    {
+                        textBox.Focus(FocusState.Programmatic);
+                        textBox.SelectAll();
+                    };
+                });
+            if (result != ContentDialogResult.Primary)
+            {
+                return null;
+            }
+
+            var text = textBox.Text.Trim();
+            if (string.IsNullOrWhiteSpace(text) ||
+                text.Contains('/') ||
+                text.Any(char.IsWhiteSpace))
+            {
+                ShowStoryStatus(
+                    InfoBarSeverity.Warning,
+                    "取值不合法",
+                    "文本不能为空，也不能包含斜杠或空格（斜杠是多个函数之间的分隔符）。");
+                return null;
+            }
+
+            return text;
         }
 
         private async Task<int?> ChooseStorySoundEffectIndexAsync(string title)

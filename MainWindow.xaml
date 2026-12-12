@@ -2289,15 +2289,10 @@
                                         <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="取值设置" Style="{StaticResource SectionTitleStyle}" />
                                             <controls:SettingRowButton
-                                                x:Name="FunctionBranchToggleRow"
-                                                Label="有分支"
-                                                Click="FunctionBranchToggleRow_Click"
-                                                ToolTipService.ToolTip="关掉会把现有分支暂存起来（不是删除）；再打开会自动还原。" />
-                                            <controls:SettingRowButton
-                                                x:Name="FunctionNumericToggleRow"
-                                                Label="数值取值"
-                                                Click="FunctionNumericToggleRow_Click"
-                                                ToolTipService.ToolTip="开启后在剧情编辑器里直接输入数字。开的时候现有分支会被暂存，关掉会自动还原。" />
+                                                x:Name="FunctionStyleRow"
+                                                Label="取值方式"
+                                                Click="FunctionStyleRow_Click"
+                                                ToolTipService.ToolTip="分支列表 / 数值 / 文本 / 无。切换时各种方式的数据都会保留，切回来自动还原。" />
                                         </StackPanel>
                                     </Border>
 

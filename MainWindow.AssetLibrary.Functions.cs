@@ -98,8 +98,8 @@ public sealed partial class MainWindow
             definition = definition with { BranchesEditable = false };
         }
 
-        // 数值取值没有分支表，分支卡整块收起来（2026-12-12）。
-        if (entry.BranchMode == FunctionBranchMode.Numeric)
+        // 数值 / 文本取值都没有分支表，分支卡整块收起来（2026-12-12）。
+        if (entry.BranchMode is FunctionBranchMode.Numeric or FunctionBranchMode.Text)
         {
             definition = definition with { BranchesVisible = false };
         }
@@ -111,21 +111,18 @@ public sealed partial class MainWindow
         FunctionInfoBranches.Value = entry.Branches.Count == 0 ? "无分支" : $"{entry.Branches.Count} 个";
         FunctionInfoId.Value = string.IsNullOrWhiteSpace(entry.Id) ? "保存后生成" : entry.Id;
 
-        // 取值设置（2026-12-12）：有没有分支表 / 是否用「数值取值」。
-        // 数值取值 = 值写成 代号_数字，数字在剧情编辑器里直接输入，
-        // 省掉"为每个编号回素材库建一条分支"的来回。
-        var isNumericValue = entry.BranchMode == FunctionBranchMode.Numeric;
-        var hasBranches = entry.BranchMode is not (FunctionBranchMode.None or FunctionBranchMode.Numeric);
-        FunctionBranchToggleRow.Value = hasBranches ? "有" : "无";
-        FunctionNumericToggleRow.Value = isNumericValue ? "是" : "否";
+        // 取值方式（2026-12-12）：分支列表 / 数值 / 文本 / 无。
+        // 切换不会丢数据 —— 每种方式各自的配套数据存在函数元数据的 StylePayloads 里。
+        FunctionStyleRow.Value = DescribeFunctionValueStyle(entry.BranchMode);
         // 系统内置（选项 / 章节跳转 / 小节跳转 / 系统）的取值是程序维护的，不给改。
-        var valueSettingsEditable = !definition.AllLocked &&
+        // 素材下标（特殊音效 / 视频）也不能改样式：它们的取值来自素材目录，换成数值/文本就用不了了。
+        var valueStyleEditable = !definition.AllLocked &&
             StoryFunctionService.ResolveKind(entry) is not (FunctionKind.Choice
                 or FunctionKind.ChapterJump
                 or FunctionKind.SegmentJump
+                or FunctionKind.AssetIndex
                 or FunctionKind.System);
-        FunctionBranchToggleRow.IsReadOnly = !valueSettingsEditable;
-        FunctionNumericToggleRow.IsReadOnly = !valueSettingsEditable;
+        FunctionStyleRow.IsReadOnly = !valueStyleEditable;
 
         FunctionDeleteButton.Value = _isCreatingFunction ? "取消新建" : "不可撤销";
         FunctionDeleteButton.IsReadOnly = !_isCreatingFunction && definition.AllLocked;
@@ -374,78 +371,60 @@ public sealed partial class MainWindow
         });
     }
 
-    /// <summary>
-    /// 「有分支」开关（2026-12-12）：有 ↔ 无。
-    ///
-    /// <para>关掉时清空分支表（归一化是按"有没有分支"反推 BranchMode 的，
-    /// 留着分支会互相打架），但**先收进 <see cref="FunctionEntry.StashedBranches"/>**；
-    /// 再打开时原样还原 —— 用户口径：「切回来的时候数据也要在」。</para>
-    /// </summary>
-    private async void FunctionBranchToggleRow_Click(object sender, RoutedEventArgs e)
+    /// <summary>取值方式的显示名（函数详情右栏那一行）。</summary>
+    private static string DescribeFunctionValueStyle(FunctionBranchMode mode)
     {
-        if (_currentFunctionEntry is not { } entry)
+        return mode switch
         {
-            return;
-        }
-
-        var hasBranches = entry.BranchMode is not (FunctionBranchMode.None or FunctionBranchMode.Numeric);
-        if (hasBranches)
-        {
-            await SaveFunctionEntryAsync(entry with
-            {
-                BranchMode = FunctionBranchMode.None,
-                Branches = new List<FunctionBranch>(),
-                StashedBranches = entry.Branches.Count > 0 ? entry.Branches : entry.StashedBranches,
-                Kind = FunctionKind.Auto
-            });
-            return;
-        }
-
-        // 打开「有分支」：有暂存就还原，没有就先给一个空的 Fixed（用户接着去加分支）。
-        var restored = entry.StashedBranches ?? new List<FunctionBranch>();
-        await SaveFunctionEntryAsync(entry with
-        {
-            BranchMode = FunctionBranchMode.Fixed,
-            Branches = restored,
-            StashedBranches = null,
-            Kind = FunctionKind.Auto
-        });
+            FunctionBranchMode.Fixed => "分支列表",
+            FunctionBranchMode.Numeric => "数值",
+            FunctionBranchMode.Text => "文本",
+            FunctionBranchMode.AssetIndex => "素材下标",
+            FunctionBranchMode.System => "系统内置",
+            _ => "无"
+        };
     }
 
     /// <summary>
-    /// 「数值取值」开关（2026-12-12）：开 = 值写成 <c>代号_数字</c>，数字在剧情编辑器里直接输入。
+    /// 点「取值方式」：列出四种可选样式（2026-12-12）。
     ///
-    /// <para>开的时候清空分支表，但**先收进暂存**；关掉时把暂存的表原样还原
-    ///（有分支就回到固定分支，没有就回到无分支）。</para>
+    /// 切换走 <see cref="StoryFunctionService.SwitchValueStyle"/>：离开分支列表时把分支表
+    /// 存进函数元数据的 <c>StylePayloads</c>，切回来自动取回 —— 切多少次都不丢。
     /// </summary>
-    private async void FunctionNumericToggleRow_Click(object sender, RoutedEventArgs e)
+    private void FunctionStyleRow_Click(object sender, RoutedEventArgs e)
     {
         if (_currentFunctionEntry is not { } entry)
         {
             return;
         }
 
-        var isNumeric = entry.BranchMode == FunctionBranchMode.Numeric;
-        if (!isNumeric)
+        var flyout = new MenuFlyout();
+        foreach (var (mode, label, hint) in new (FunctionBranchMode Mode, string Label, string Hint)[]
+                 {
+                     (FunctionBranchMode.Fixed, "分支列表", "值 = 代号_分支码，分支在下面的卡片里维护"),
+                     (FunctionBranchMode.Numeric, "数值", "值 = 代号_数字，数字在剧情编辑器里现场填"),
+                     (FunctionBranchMode.Text, "文本", "值 = 代号_文本，文本在剧情编辑器里现场填"),
+                     (FunctionBranchMode.None, "无", "值就是代号本身（开关型函数）")
+                 })
         {
-            await SaveFunctionEntryAsync(entry with
+            var item = new MenuFlyoutItem
             {
-                BranchMode = FunctionBranchMode.Numeric,
-                Branches = new List<FunctionBranch>(),
-                StashedBranches = entry.Branches.Count > 0 ? entry.Branches : entry.StashedBranches,
-                Kind = FunctionKind.Auto
-            });
-            return;
+                Text = entry.BranchMode == mode ? $"✓ {label}" : label
+            };
+            ToolTipService.SetToolTip(item, hint);
+            item.Click += async (_, _) =>
+            {
+                if (_currentFunctionEntry is not { } current || current.BranchMode == mode)
+                {
+                    return;
+                }
+
+                await SaveFunctionEntryAsync(StoryFunctionService.SwitchValueStyle(current, mode));
+            };
+            flyout.Items.Add(item);
         }
 
-        var restored = entry.StashedBranches ?? new List<FunctionBranch>();
-        await SaveFunctionEntryAsync(entry with
-        {
-            BranchMode = restored.Count > 0 ? FunctionBranchMode.Fixed : FunctionBranchMode.None,
-            Branches = restored,
-            StashedBranches = null,
-            Kind = FunctionKind.Auto
-        });
+        flyout.ShowAt(FunctionStyleRow);
     }
 
     private async Task<bool> SaveFunctionEntryAsync(FunctionEntry updated)

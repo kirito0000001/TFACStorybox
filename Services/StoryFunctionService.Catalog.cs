@@ -654,11 +654,15 @@ internal static partial class StoryFunctionService
                 {
                     FunctionBranchMode.AssetIndex
                         or FunctionBranchMode.Numeric
+                        or FunctionBranchMode.Text
                         or FunctionBranchMode.Fixed => entry.BranchMode,
                     // 老数据没存模式：按"有没有分支"推。
                     _ => normalizedBranches.Count > 0 ? FunctionBranchMode.Fixed : FunctionBranchMode.None
                 },
                 Branches = normalizedBranches,
+                // 旧版单份暂存搬进按样式分的负载（2026-12-12）。
+                StylePayloads = MigrateStashedBranches(entry),
+                StashedBranches = null,
                 Kind = FunctionKind.Auto
             };
             // 种类按**归一化后的形态**推断一次并写实（分支表在 → 固定分支；否则就是一个值）。
@@ -681,9 +685,12 @@ internal static partial class StoryFunctionService
                 {
                     FunctionBranchMode.AssetIndex
                         or FunctionBranchMode.Numeric
+                        or FunctionBranchMode.Text
                         or FunctionBranchMode.Fixed => existing.BranchMode,
                     _ => mergedBranches.Count > 0 ? FunctionBranchMode.Fixed : FunctionBranchMode.None
                 },
+                StylePayloads = MigrateStashedBranches(existing),
+                StashedBranches = null,
                 Branches = mergedBranches,
                 Kind = FunctionKind.Auto
             };

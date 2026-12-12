@@ -121,6 +121,10 @@ internal static partial class StoryFunctionService
             case FunctionKind.Numeric:
                 return suffix;
 
+            // 文本取值：小心别把斜杠显示进去（它已经把一条函数拆成两条了，见 IsRegisteredFunctionValue）。
+            case FunctionKind.Text:
+                return suffix;
+
             default:
                 return value;
         }
@@ -175,6 +179,19 @@ internal static partial class StoryFunctionService
                             value,
                             $"^{Regex.Escape(function.Indicator.Trim())}_\\d+$",
                             RegexOptions.IgnoreCase))
+                    {
+                        return true;
+                    }
+
+                    break;
+
+                // 文本取值：代号_任意文本。**不含斜杠和空白** ——
+                // 斜杠是 Custom 列里多个函数的分隔符，含斜杠的值读回来会被拆成两条函数。
+                case FunctionKind.Text:
+                    if (value.StartsWith($"{function.Indicator.Trim()}_", StringComparison.OrdinalIgnoreCase) &&
+                        value.Length > function.Indicator.Trim().Length + 1 &&
+                        !value.Contains('/') &&
+                        !value.Any(char.IsWhiteSpace))
                     {
                         return true;
                     }
@@ -398,10 +415,11 @@ internal static partial class StoryFunctionService
     /// <summary>函数卡那一行的摘要：系统函数只写代号，其余写「代号 · 分支数」。</summary>
     public static string BuildFunctionCatalogSummary(FunctionEntry function)
     {
-        // 数值取值没有分支表，写"0 分支"会让人以为配错了（2026-12-12）。
-        if (ResolveKind(function) == FunctionKind.Numeric)
+        // 数值 / 文本取值都没有分支表，写"0 分支"会让人以为配错了（2026-12-12）。
+        var kind = ResolveKind(function);
+        if (kind is FunctionKind.Numeric or FunctionKind.Text)
         {
-            return $"{function.Indicator} · 数值取值";
+            return $"{function.Indicator} · {(kind == FunctionKind.Numeric ? "数值取值" : "文本取值")}";
         }
 
         return function.BranchMode == FunctionBranchMode.System

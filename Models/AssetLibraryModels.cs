@@ -120,7 +120,16 @@ internal enum FunctionBranchMode
     /// <para>和 <see cref="AssetIndex"/> 的区别只在"数字从哪来"：那个来自素材目录的下标，
     /// 这个由人随便填，工具不去校验范围。</para>
     /// </summary>
-    Numeric
+    Numeric,
+
+    /// <summary>
+    /// 文本取值：值 = <c>代号_文本</c>，文本由用户在剧情编辑器里直接输入（2026-12-12）。
+    ///
+    /// <para>给"值是一串英文/编号"的函数用（<c>Flag_QuestStarted</c> 这种）。
+    /// 和 <see cref="Numeric"/> 一样不校验内容，只禁止斜杠和空白 —— 斜杠是
+    /// <c>Custom</c> 列里多个函数之间的分隔符，写进去会把一条函数拆成两条。</para>
+    /// </summary>
+    Text
 }
 
 /// <summary>
@@ -139,6 +148,18 @@ internal static class FunctionBranchRoles
 
 /// <param name="Role">程序语义角色（见 <see cref="FunctionBranchRoles"/>）；普通分支为空串。</param>
 internal sealed record FunctionBranch(string Code, string Remark, string Role = "");
+
+/// <summary>
+/// 某一种**取值样式**的配套数据（2026-12-12）。
+///
+/// <para><see cref="Style"/> 存的是 <see cref="FunctionBranchMode"/> 的名字
+/// （<c>"Fixed"</c> / <c>"Numeric"</c> …），存字符串而不是枚举数字 —— 以后调整枚举顺序
+/// 不至于把已经写出去的函数文件读错。</para>
+///
+/// <para>目前只有「分支列表」有负载（<see cref="Branches"/>），其余样式留空；
+/// 以后要加（比如素材下标记住上次选的目录）就在这里加字段。</para>
+/// </summary>
+internal sealed record FunctionStylePayload(string Style, List<FunctionBranch> Branches);
 
 /// <summary>
 /// 程序语义取值：BGM 的「开始 / 停止」取值、背景转场的代号前缀。
@@ -192,7 +213,10 @@ internal enum FunctionKind
     System = 7,
 
     /// <summary>数值取值：值 = 代号_数字，数字在剧情编辑器里直接输入（见 <see cref="FunctionBranchMode.Numeric"/>）。</summary>
-    Numeric = 8
+    Numeric = 8,
+
+    /// <summary>文本取值：值 = 代号_文本，文本在剧情编辑器里直接输入（见 <see cref="FunctionBranchMode.Text"/>）。</summary>
+    Text = 9
 }
 
 internal sealed record FunctionEntry(
@@ -208,13 +232,20 @@ internal sealed record FunctionEntry(
     public List<FunctionBranch> Branches { get; init; } = [];
 
     /// <summary>
-    /// 切到「数值取值 / 无分支」时**暂存**下来的分支表（2026-12-12）。
+    /// **各种取值样式各自的数据**（2026-12-12）。切换取值方式时互不覆盖，切回来原样还原。
     ///
-    /// <para>用户口径：「切回来的时候，数据也要在」。函数详情里的两个开关会清空
-    /// <see cref="Branches"/>（归一化是按"有没有分支"推导模式的，留着会互相打架），
-    /// 清空之前先把旧表收到这里；切回来时原样还原。</para>
+    /// <para>为什么要有它：一条函数的取值方式可以在「分支列表 / 数值 / 文本 / 无」之间来回切，
+    /// 而每种方式需要的配套数据不一样 —— 目前只有分支列表需要（枚举分支），其余没有负载。
+    /// 以前切到数值就把分支表清空、数据就没了；现在清空之前先存到这里。</para>
     ///
-    /// <para>只做保险，不参与任何取值判定 —— 读的地方只看 <see cref="Branches"/>。</para>
+    /// <para>⚠️ 这只是一份"保险柜"，**不参与任何取值判定** —— 真正生效的仍然是
+    /// <see cref="BranchMode"/> + <see cref="Branches"/>。读的地方不要从这里取。</para>
+    /// </summary>
+    public List<FunctionStylePayload> StylePayloads { get; init; } = [];
+
+    /// <summary>
+    /// 旧的单份暂存（2026-12-12 加、当天被 <see cref="StylePayloads"/> 取代）。
+    /// 只为读回已经写出去的旧数据；归一化时会被搬进 <see cref="StylePayloads"/> 并清空。
     /// </summary>
     public List<FunctionBranch>? StashedBranches { get; init; }
 
