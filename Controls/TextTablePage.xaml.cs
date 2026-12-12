@@ -52,6 +52,12 @@ public sealed partial class TextTablePage : UserControl
     /// <summary>说话人显示名（`Xia` → 夏疏影）。查不到返回 null，页面退回原始写法。</summary>
     private Func<string, string?>? _speakerDisplayName;
 
+    /// <summary>
+    /// 说话人存储值：用户输入的显示名（`夏疏影`）或代号（`Xia`）→ 角色卡代号。
+    /// 对不上角色卡返回 null，按用户输入原样存（`梦凪` / `？` 这类本来就不是角色卡）。
+    /// </summary>
+    private Func<string, string?>? _speakerStorageValue;
+
     // ---------------- 页面状态 ----------------
 
     private string? _chapterCode;
@@ -144,8 +150,23 @@ public sealed partial class TextTablePage : UserControl
 
     // ---------------- 行内编辑状态 ----------------
 
+    /// <summary>双击编辑的是哪一格：正文 / 说话人（两格共用同一个浮层输入框）。</summary>
+    private enum EditTarget
+    {
+        Text,
+        Speaker
+    }
+
     private TextTableRow? _editingRow;
     private TextTableRowFactory.RowVisual? _editingVisual;
+    private EditTarget _editingTarget = EditTarget.Text;
+
+    /// <summary>编辑框盖住的那个格子里被临时藏起来的文字。</summary>
+    private TextBlock? _editingTextBlock;
+
+    /// <summary>打开编辑时那一格显示的文字：提交时和它比，没变就不写盘。</summary>
+    private string _editingOriginalText = string.Empty;
+
     private bool _cancelEdit;
 
     /// <summary>
@@ -224,6 +245,7 @@ public sealed partial class TextTablePage : UserControl
         string? chapterCode,
         Func<string, Brush?>? speakerBrush,
         Func<string, string?>? speakerDisplayName,
+        Func<string, string?>? speakerStorageValue,
         TextVoiceIndicatorSource? voiceIndicator)
     {
         _project = project;
@@ -231,6 +253,7 @@ public sealed partial class TextTablePage : UserControl
         _service = service;
         _speakerBrush = speakerBrush;
         _speakerDisplayName = speakerDisplayName;
+        _speakerStorageValue = speakerStorageValue;
 
         _voiceIndicator = voiceIndicator;
         _voiceLanguage = null;
@@ -650,6 +673,8 @@ public sealed partial class TextTablePage : UserControl
         visual.Root.DoubleTapped += Row_DoubleTapped;
         visual.TextCell.Tag = key;
         visual.TextCell.DoubleTapped += TextCell_DoubleTapped;
+        visual.SpeakerCell.Tag = key;
+        visual.SpeakerCell.DoubleTapped += SpeakerCell_DoubleTapped;
         visual.Root.ContextFlyout = BuildRowMenu(row);
 
         if (_highlightKeys?.Contains(key) == true)
@@ -1051,7 +1076,19 @@ public sealed partial class TextTablePage : UserControl
             _visuals.TryGetValue(key, out var visual))
         {
             e.Handled = true;
-            BeginEdit(row, visual);
+            BeginEdit(row, visual, EditTarget.Text);
+        }
+    }
+
+    private void SpeakerCell_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        // 双击说话人格 = 改这一句的说话人（和双击正文同一套行内编辑，用户 2026-12-12）。
+        if (sender is Border { Tag: string key } &&
+            _displayRows.FirstOrDefault(row => string.Equals(row.Key, key, StringComparison.OrdinalIgnoreCase)) is { } row &&
+            _visuals.TryGetValue(key, out var visual))
+        {
+            e.Handled = true;
+            BeginEdit(row, visual, EditTarget.Speaker);
         }
     }
 
@@ -1085,7 +1122,7 @@ public sealed partial class TextTablePage : UserControl
 
     // ---------------- 行内编辑 ----------------
 
-    private void BeginEdit(TextTableRow row, TextTableRowFactory.RowVisual visual)
+    private void BeginEdit(TextTableRow row, TextTableRowFactory.RowVisual visual, EditTarget target)
     {
         if (_service is null || CurrentChapter is null)
         {
@@ -1094,27 +1131,40 @@ public sealed partial class TextTablePage : UserControl
 
         CancelEdit(commit: true);
 
+        var cell = target == EditTarget.Text ? visual.TextCell : visual.SpeakerCell;
+        var block = target == EditTarget.Text ? visual.TextBlock : visual.SpeakerBlock;
+
+        // 说话人编辑的是**看到的中文名**（提交时再翻回代号）；旁白编辑空串，
+        // 这样直接回车不会把「旁白」两个字当成说话人存进去。
+        var originalText = target == EditTarget.Text
+            ? row.Text
+            : string.IsNullOrWhiteSpace(row.Speaker) ? string.Empty : SpeakerDisplayName(row);
+
         _editingRow = row;
         _editingVisual = visual;
+        _editingTarget = target;
+        _editingTextBlock = block;
+        _editingOriginalText = originalText;
         _cancelEdit = false;
 
         // ⚠️ 必须把行里那层字藏起来：编辑框就盖在同一个格子上，
         // 两行字会透在一起（用户 2026-12-08 截图："字重叠了"）。
         // 编辑框自己的底色在半透明主题下盖不全，藏底层是最干脆的。
-        visual.TextBlock.Visibility = Visibility.Collapsed;
+        block.Visibility = Visibility.Collapsed;
 
         // 浮层坐标：拿正文档格子在 EditLayer 里的位置和大小。
         // ⚠️ TransformToVisual 要放在**已经排版**的元素上；刚铺完行就点的情况
         // 位置是对的（ListView 已经量过），但滚动后再点要重新算 —— 每次点都算，不用缓存。
-        var position = visual.TextCell
+        var position = cell
             .TransformToVisual(EditLayer)
             .TransformPoint(new Windows.Foundation.Point(0, 0));
 
-        CellEditor.Width = Math.Max(120, visual.TextCell.ActualWidth - 4);
-        CellEditor.Height = Math.Max(28, visual.TextCell.ActualHeight - 4);
+        CellEditor.Width = Math.Max(120, cell.ActualWidth - 4);
+        CellEditor.Height = Math.Max(28, cell.ActualHeight - 4);
         Canvas.SetLeft(CellEditor, position.X + 2);
         Canvas.SetTop(CellEditor, position.Y + 2);
-        CellEditor.Text = row.Text;
+        CellEditor.PlaceholderText = target == EditTarget.Speaker ? "留空 = 旁白" : string.Empty;
+        CellEditor.Text = originalText;
         CellEditor.Visibility = Visibility.Visible;
         CellEditor.Focus(FocusState.Programmatic);
         CellEditor.Select(CellEditor.Text.Length, 0);
@@ -1150,23 +1200,30 @@ public sealed partial class TextTablePage : UserControl
     /// <summary>结束行内编辑。<paramref name="commit"/> = false 时丢掉这次输入。</summary>
     private void CancelEdit(bool commit)
     {
-        if (CellEditor.Visibility != Visibility.Visible || _editingRow is null || _editingVisual is null)
+        if (CellEditor.Visibility != Visibility.Visible ||
+            _editingRow is null ||
+            _editingVisual is null ||
+            _editingTextBlock is null)
         {
             // 编辑状态被别处清掉了（比如重铺）：别让那一格的文字永远空着。
-            if (_editingVisual is not null)
+            if (_editingTextBlock is not null)
             {
-                _editingVisual.TextBlock.Visibility = Visibility.Visible;
+                _editingTextBlock.Visibility = Visibility.Visible;
             }
 
             CellEditor.Visibility = Visibility.Collapsed;
             _editingRow = null;
             _editingVisual = null;
+            _editingTextBlock = null;
+            _editingTarget = EditTarget.Text;
             return;
         }
 
         var row = _editingRow;
         var visual = _editingVisual;
+        var target = _editingTarget;
         var newText = CellEditor.Text;
+        var originalText = _editingOriginalText;
         var shouldCommit = commit && !_cancelEdit;
 
         _suppressLostFocusCommit = true;
@@ -1179,15 +1236,23 @@ public sealed partial class TextTablePage : UserControl
             _suppressLostFocusCommit = false;
         }
 
-        // 恢复被藏起来的那层字（提交的话 SaveText 会顺手把新文本写进去）。
-        visual.TextBlock.Visibility = Visibility.Visible;
+        // 恢复被藏起来的那层字（提交的话 SaveText / SaveSpeaker 会顺手把新值写进去）。
+        _editingTextBlock.Visibility = Visibility.Visible;
 
         _editingRow = null;
         _editingVisual = null;
+        _editingTextBlock = null;
+        _editingTarget = EditTarget.Text;
         _cancelEdit = false;
 
-        if (!shouldCommit || string.Equals(newText, row.Text, StringComparison.Ordinal))
+        if (!shouldCommit || string.Equals(newText, originalText, StringComparison.Ordinal))
         {
+            return;
+        }
+
+        if (target == EditTarget.Speaker)
+        {
+            SaveSpeaker(row, visual, newText);
             return;
         }
 
@@ -1247,6 +1312,107 @@ public sealed partial class TextTablePage : UserControl
                 return;
             }
         }
+    }
+
+    private static void ReplaceSpeakerRow(List<TextTableRow> rows, TextTableRow row, string newSpeaker)
+    {
+        for (var index = 0; index < rows.Count; index++)
+        {
+            if (string.Equals(rows[index].Key, row.Key, StringComparison.OrdinalIgnoreCase))
+            {
+                rows[index] = rows[index] with { Speaker = newSpeaker };
+                return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 保存一行的说话人（双击说话人格触发）。
+    ///
+    /// 【存什么】用户输入的是**看到的显示名**（`夏疏影`）或代号（`Xia`）都行：
+    /// 能对上角色卡就存代号（和剧情编辑器同一口径，引擎侧才认得出立绘 / 语音），
+    /// 对不上就原样存（`？`、`店员`、`梦凪` 这类临时名字）。
+    /// 留空 = 旁白。
+    /// </summary>
+    private void SaveSpeaker(TextTableRow row, TextTableRowFactory.RowVisual visual, string newSpeakerInput)
+    {
+        var chapter = _chapters.FirstOrDefault(item =>
+            string.Equals(item.Code, row.ChapterCode, StringComparison.OrdinalIgnoreCase));
+        if (chapter is null || _service is null)
+        {
+            return;
+        }
+
+        var trimmed = newSpeakerInput?.Trim() ?? string.Empty;
+        var storageValue = trimmed.Length == 0
+            ? string.Empty
+            : _speakerStorageValue?.Invoke(trimmed) ?? trimmed;
+
+        if (string.Equals(storageValue, row.Speaker, StringComparison.Ordinal))
+        {
+            // 只是把显示名换成了同一个代号（比如输入「夏疏影」）：不用写盘，恢复显示即可。
+            UpdateSpeakerVisual(visual, row);
+            return;
+        }
+
+        if (!_service.TryUpdateSpeaker(chapter, row.StableRowId, storageValue, out var rowIndex, out var error))
+        {
+            ShowTip($"没保存成功：{error}");
+            return;
+        }
+
+        // 行是 record：改说话人要换新实例，三份列表都跟着换（否则再搜一次会拿到旧名字）。
+        ReplaceSpeakerRow(_chapterRows, row, storageValue);
+        ReplaceSpeakerRow(_displayRows, row, storageValue);
+        if (_allRows is not null)
+        {
+            ReplaceSpeakerRow(_allRows, row, storageValue);
+        }
+
+        var updated = _displayRows.FirstOrDefault(item =>
+            string.Equals(item.Key, row.Key, StringComparison.OrdinalIgnoreCase)) ?? (row with { Speaker = storageValue });
+        UpdateSpeakerVisual(visual, updated);
+
+        if (_selectedRow is not null &&
+            string.Equals(_selectedRow.Key, row.Key, StringComparison.OrdinalIgnoreCase))
+        {
+            _selectedRow = updated;
+        }
+
+        // 章节"最后编辑到哪一行"跟着更新（和改正文一致）。
+        ProjectWorkspaceService?.SaveChapterProgress(chapter, Math.Max(0, rowIndex));
+
+        // 说话人变了：「该配 / 未配」的统计、语音 ✅/❌ 都可能跟着变，一起刷。
+        RefreshVoiceMarkers();
+        TextSaved?.Invoke(this, chapter.Code);
+    }
+
+    /// <summary>
+    /// 说话人改完之后把那一格画正确：显示名 / 旁白、角色颜色、悬停代号。
+    /// </summary>
+    private void UpdateSpeakerVisual(TextTableRowFactory.RowVisual visual, TextTableRow row)
+    {
+        var display = SpeakerDisplayName(row);
+        visual.SpeakerBlock.Text = display;
+        visual.SpeakerBlock.Opacity = string.IsNullOrWhiteSpace(row.Speaker) ? 0.45 : 1;
+
+        if (!string.IsNullOrWhiteSpace(row.Speaker) &&
+            _speakerBrush?.Invoke(row.Speaker) is { } brush)
+        {
+            visual.SpeakerBlock.Foreground = brush;
+        }
+        else
+        {
+            // 改回旁白：把角色色清掉，回到主题默认前景。
+            visual.SpeakerBlock.ClearValue(TextBlock.ForegroundProperty);
+        }
+
+        ToolTipService.SetToolTip(
+            visual.SpeakerCell,
+            !string.IsNullOrWhiteSpace(row.Speaker) &&
+            !string.Equals(display, row.Speaker, StringComparison.Ordinal)
+                ? row.Speaker
+                : null);
     }
 
     private void ShowTip(string message)

@@ -316,6 +316,56 @@ internal sealed class TextTableService
         }
     }
 
+    /// <summary>
+    /// 改一行的说话人（<c>TalkChar</c>）并存盘。
+    ///
+    /// 定位口径和改正文完全一样：认 <see cref="StoryRow.StableId"/>，不认行号 ——
+    /// 行号会随着插删漂移，按行号找会改错人。
+    ///
+    /// 存什么由调用方决定：文本分区那边会把"能对上角色卡的中文名"翻成代号再交进来
+    ///（和剧情编辑器 <c>ResolveStorageValue</c> 的口径一致），对不上的名字原样存。
+    /// </summary>
+    public bool TryUpdateSpeaker(
+        ChapterInfo chapter,
+        string stableRowId,
+        string newSpeaker,
+        out int rowIndex,
+        out string? error)
+    {
+        rowIndex = -1;
+        error = null;
+
+        try
+        {
+            if (!_repository.Exists(chapter))
+            {
+                error = "章节文件不存在。";
+                return false;
+            }
+
+            var document = _repository.Load(chapter);
+            var index = document.Rows.FindIndex(row =>
+                string.Equals(row.StableId, stableRowId, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+            {
+                error = "这一句已经不在章节里了（可能刚被删掉）。";
+                return false;
+            }
+
+            document.Rows[index].Set("TalkChar", newSpeaker?.Trim() ?? string.Empty);
+            _repository.Save(chapter, document);
+            rowIndex = index;
+            return true;
+        }
+        catch (Exception exception) when (
+            exception is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            error = exception.Message;
+            ToolboxLog.Warn($"[文本] 保存说话人失败：{chapter.Code} / {stableRowId}", exception);
+            return false;
+        }
+    }
+
     // ---------------- 检查器 ----------------
 
     /// <summary>超过多少字算"过长"（一行文本框装不下，UI 会溢出）。</summary>

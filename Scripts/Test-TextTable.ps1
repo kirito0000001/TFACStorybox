@@ -238,10 +238,10 @@ if ($page -notmatch 'ScrollIntoView') {
 
 # 编辑时要把底层文字藏起来：编辑框就盖在同一个格子上，两行字会透在一起
 #（用户 2026-12-08 截图："编辑的时候字重叠了"）。
-if ($page -notmatch 'TextBlock\.Visibility = Visibility\.Collapsed') {
+if ($page -notmatch '\.Visibility = Visibility\.Collapsed') {
     Add-Issue 'Inline editing must hide the underlying text; otherwise the cell shows two overlapping lines.'
 }
-if ($page -notmatch 'TextBlock\.Visibility = Visibility\.Visible') {
+if ($page -notmatch '\.Visibility = Visibility\.Visible') {
     Add-Issue 'Inline editing must restore the underlying text when the editor closes.'
 }
 
@@ -344,6 +344,15 @@ if ($page -notmatch 'SpeakerDisplayName' -or $service -notmatch 'speakerDisplayN
 }
 if ($page -notmatch 'MatchIndex >= 0') {
     Add-Issue 'Speaker-only hits must not bold the body text (MatchIndex is -1 for them).'
+}
+
+# 说话人也能双击行内改（和正文同一套浮层；用户 2026-12-12）。
+# 存的是代号 / 原样名字：能对上角色卡的显示名要先翻回代号，引擎侧才认得出。
+if ($page -notmatch 'SpeakerCell_DoubleTapped' -or $page -notmatch 'SaveSpeaker') {
+    Add-Issue 'Double-clicking the speaker cell must edit the speaker inline (same overlay as the body).'
+}
+if ($service -notmatch 'TryUpdateSpeaker' -or $textHost -notmatch 'ResolveTextTableSpeakerStorageValue') {
+    Add-Issue 'Speaker edits must persist TalkChar by StableId and resolve display names back to character codes.'
 }
 
 if ($issues.Count -gt 0) {

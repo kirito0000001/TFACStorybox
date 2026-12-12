@@ -100,6 +100,7 @@ public sealed partial class MainWindow
             PickTextTableChapterCode(),
             ResolveTextTableSpeakerBrush,
             ResolveTextTableSpeakerName,
+            ResolveTextTableSpeakerStorageValue,
             voiceIndicator);
         var initializeMilliseconds = initializeWatch.ElapsedMilliseconds;
 
@@ -218,6 +219,27 @@ public sealed partial class MainWindow
         return _speakerDirectory.TryGetValue(key, out var character) &&
             !string.IsNullOrWhiteSpace(character.Name)
             ? character.Name
+            : null;
+    }
+
+    /// <summary>
+    /// 说话人存储值：用户输入的中文名 / 代号 → 角色卡代号；对不上返回 null（调用方原样存）。
+    ///
+    /// 和剧情编辑器同一口径（<c>StorySpeakerService.ResolveStorageValue</c>）：
+    /// 能对上角色就把代号写进 <c>TalkChar</c>（引擎侧才认得出立绘 / 语音），
+    /// `？`、`店员`、`梦凪` 这类临时名字原样保留。
+    /// </summary>
+    private string? ResolveTextTableSpeakerStorageValue(string input)
+    {
+        var key = ToSpeakerKey(input);
+        if (key.Length == 0)
+        {
+            return null;
+        }
+
+        return _speakerDirectory.TryGetValue(key, out var character) &&
+            !string.IsNullOrWhiteSpace(character.Code)
+            ? character.Code
             : null;
     }
 

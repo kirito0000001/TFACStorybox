@@ -34,8 +34,16 @@ internal static class TextTableRowFactory
     /// <param name="Root">整行。</param>
     /// <param name="TextCell">正文那个格子（行内编辑要拿它的位置和宽度）。</param>
     /// <param name="TextBlock">正文文本（搜索高亮、改完回写都动它）。</param>
-    /// <param name="MarkerCell">标记格（备注 / 问题）。</param>
-    internal sealed record RowVisual(Grid Root, Border TextCell, TextBlock TextBlock, TextBlock MarkerBlock);
+    /// <param name="MarkerCell">标记格（备注 / 问题 / 语音）。</param>
+    /// <param name="SpeakerCell">说话人格子（双击改说话人，用户 2026-12-12）。</param>
+    /// <param name="SpeakerBlock">说话人文本（显示名与颜色）。</param>
+    internal sealed record RowVisual(
+        Grid Root,
+        Border TextCell,
+        TextBlock TextBlock,
+        TextBlock MarkerBlock,
+        Border SpeakerCell,
+        TextBlock SpeakerBlock);
 
     public static Grid CreateHeader()
     {
@@ -161,7 +169,7 @@ internal static class TextTableRowFactory
             textCell,
             string.IsNullOrWhiteSpace(row.Text) ? "（空）" : row.Text);
 
-        return new RowVisual(grid, textCell, text, marker);
+        return new RowVisual(grid, textCell, text, marker, speakerCell, speaker);
     }
 
     /// <summary>
