@@ -245,27 +245,21 @@ if ($page -notmatch '\.Visibility = Visibility\.Visible') {
     Add-Issue 'Inline editing must restore the underlying text when the editor closes.'
 }
 
-# 从文本页跳到剧情编辑器之后，左栏要跟着切到「剧情」——
-# 只换页面不动导航，看起来像"跳转没生效"（用户 2026-12-08 截图）。
-if ($textHost -notmatch 'SyncNavigationToStoryEditor') {
-    Add-Issue 'Jumping to the story editor must also sync the sidebar selection to 剧情.'
+# 左栏选中项是 ShowShellPage 的必填参数（2026-12-12 起）：
+# 切页和拨高亮是同一件事，不再有"换页之后手动补一下"的 SyncNavigationTo* 辅助方法。
+# 从文本页跳到剧情编辑器 / 语音页时，只要目标页的入口用对导航项，左栏就自动跟上
+#（用户 2026-12-08 / 2026-12-12 报的都是"页面换了、左栏没换"）。
+if ((Read-Source 'MainWindow.Navigation.cs') -match 'SyncNavigationTo(StoryEditor|ProjectTextTool)') {
+    Add-Issue 'The ad-hoc SyncNavigationTo* helpers are gone; the nav item must be passed to ShowShellPage instead.'
 }
-if ((Read-Source 'MainWindow.Navigation.cs') -notmatch 'private void SyncNavigationToStoryEditor') {
-    Add-Issue 'SyncNavigationToStoryEditor must exist as the one place that fixes the sidebar after cross-partition jumps.'
+if ((Read-Source 'MainWindow.Story.cs') -notmatch 'ShowShellPage\(StoryEditorPage, StoryNavItem\)') {
+    Add-Issue 'Opening the story editor must pass StoryNavItem to ShowShellPage so the sidebar follows.'
 }
-
-# 跳语音页同理：只换页面不动左栏会停在原来那个分区
-#（2026-12-12 用户报「文本 → 语音没有切换分区」）。
-if ($textHost -notmatch 'SyncNavigationToProjectTextTool') {
-    Add-Issue 'Jumping from the text partition to 语音 must also sync the sidebar selection.'
+if ((Read-Source 'MainWindow.Workbench.TextTool.cs') -notmatch 'ProjectTextToolPage,\s*\r?\n?\s*_projectTextToolMode == ProjectTextToolMode\.Voice \? VoiceNavItem : LocalizationNavItem') {
+    Add-Issue 'The voice/localization page must pass the nav item matching its mode to ShowShellPage.'
 }
-if ((Read-Source 'MainWindow.Navigation.cs') -notmatch 'private void SyncNavigationToProjectTextTool') {
-    Add-Issue 'SyncNavigationToProjectTextTool must exist as the one place that fixes the sidebar for 语音 / 本地化.'
-}
-# 剧情编辑器里点「语音」行也是同一条直接跳转：补了进入侧的同步，
-# 回退那一侧也要补，否则返回编辑器时左栏又停在「语音」。
-if ((Read-Source 'MainWindow.Story.Media.cs') -notmatch 'SyncNavigationToProjectTextTool') {
-    Add-Issue 'The story editor → 语音 jump must sync the sidebar too (same class of bug).'
+if ((Read-Source 'MainWindow.TextTable.cs') -notmatch 'ShowShellPage\(TextTableHost, TextNavItem\)') {
+    Add-Issue 'Opening the text partition must pass TextNavItem to ShowShellPage.'
 }
 
 # --- 10. 右键菜单的语音入口（用户 2026-12-11） -------------------------------

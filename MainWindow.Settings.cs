@@ -420,13 +420,31 @@ namespace GalExcleTools
                 return;
             }
 
-            var navigationRequestId = ++_shellNavigationRequestId;
-            if (!_isChangingShellSelectionInternally)
+            var module = _applicationViewModel.FindModuleByTag(tag);
+
+            // 程序自己拨的左栏（ShowShellPage 切页时同步 / 启动恢复 / 门禁回滚）：
+            // 页面已经由调用方切好了，这里**只更新"当前分区"的记忆**，不再跑一遍分区入口。
+            // 再跑会在跳转途中把目标页重新打开一次 —— 从素材库引用跳剧情时，
+            // 编辑器会被重新加载，滚动位置和刚定位好的那一行都被冲掉（2026-12-12）。
+            if (_isChangingShellSelectionInternally)
             {
-                PlaySelectionSound();
+                if (module is not null)
+                {
+                    _applicationViewModel.SelectedModule = module.Key;
+                    RememberLastModule(module.Key);
+                }
+
+                if (module?.Key != ToolboxModuleKey.AssetLibrary)
+                {
+                    RememberAssetLibrarySession();
+                }
+
+                return;
             }
 
-            var module = _applicationViewModel.FindModuleByTag(tag);
+            var navigationRequestId = ++_shellNavigationRequestId;
+            PlaySelectionSound();
+
             if (module is not null)
             {
                 _applicationViewModel.SelectedModule = module.Key;
@@ -435,7 +453,7 @@ namespace GalExcleTools
             }
 
             // 离开素材库模块前记住库/层/滚动位置；项目、设置、同步都用同一份。
-            if (!_isChangingShellSelectionInternally && module?.Key != ToolboxModuleKey.AssetLibrary)
+            if (module?.Key != ToolboxModuleKey.AssetLibrary)
             {
                 RememberAssetLibrarySession();
             }
