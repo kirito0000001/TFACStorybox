@@ -534,13 +534,18 @@ internal sealed class UnrealSyncService
             // 虚幻侧 2026-12-12 加了 VoiceSubMaps（次级语音列表），结构完全相同；
             // 补全时这里要变成"两个 map 各带一份 Entries"，
             // 脚本那边也要成对写、成对清理、成对校验。详见 BuildVoiceMapSyncEntries 的注释。
+            // 两个槽位成对下发：主语言 → VoiceMaps，次级语言 → VoiceSubMaps。
+            // 只有一个语种时 SubEntries 是空数组 —— 脚本会把次槽里的托管表清掉（留空），
+            // 而不是复制一份主语言。
             VoiceMap = new
             {
                 BlueprintAsset = MusicPlayerBlueprintAssetPath,
-                MapProperty = "VoiceMaps",
+                MapProperty = UnrealSyncPathPolicy.MusicPlayerVoiceMapVariable,
+                SubMapProperty = UnrealSyncPathPolicy.MusicPlayerVoiceSubMapVariable,
                 ManagedTableRoot = UnrealSyncPathPolicy.ExcelTextsRoot + "/",
                 ShouldUpdate = changePlan.VoiceMapsChanged,
-                Entries = changePlan.VoiceMapsChanged ? changePlan.VoiceMaps : []
+                Entries = changePlan.VoiceMapsChanged ? changePlan.VoiceMaps : [],
+                SubEntries = changePlan.VoiceMapsChanged ? changePlan.VoiceSubMaps : []
             },
             // ⚠️ 这里原来还有一份 Filters（角色滤镜配置）。脚本从来没读过它 ——
             // 滤镜是素材库侧预览用的数据，不进 Unreal；带进清单只会让清单看起来
@@ -1550,21 +1555,16 @@ internal sealed class UnrealSyncService
                             return False
                 return True
 
-            # ⚠️ 这一段只写 **VoiceMaps**（默认语音列表）。
-            # 虚幻侧还有 VoiceSubMaps（次级语音列表，TMap<UDataTable*, FTableVoices>，
-            # 结构和 VoiceMaps 一模一样），运行时用 VoiceMainLanguage 切换读哪个。
-            # 补全时要在这里再写一遍 sub map：
-            #   · 属性名取 voice_map_info 的 SubMapProperty；
-            #   · 清理 merged map 时同样按 ManagedTableRoot 判断，别把工程自己的表清掉；
-            #   · verify_voice_map 要对两个 map 分别跑，否则"写成功"只是主语言那份。
+            # 两个槽位成对写：主语言 → VoiceMaps，次级语言 → VoiceSubMaps。
+            # 语种和槽位的对应由 C# 侧定死（语种列表第一个 / 第二个），脚本只按清单写，
+            # 不自己猜语言。只有一个语种时 SubEntries 是空数组 —— 这里会把次槽清空，
+            # 而不是复制一份主语言。
             voice_map_info = manifest.get("VoiceMap", {})
             should_update_voice_maps = voice_map_info.get("ShouldUpdate", False)
             write_progress("UpdateVoiceMaps", "正在更新剧情语音映射", 91)
             if should_update_voice_maps:
                 blueprint_asset_path = voice_map_info.get("BlueprintAsset")
-                map_property = voice_map_info.get("MapProperty", "VoiceMaps")
                 managed_table_root = voice_map_info.get("ManagedTableRoot", target_root + "/ExcelTexts/")
-                voice_map_entries = voice_map_info.get("Entries", []) or []
                 blueprint_asset = unreal.EditorAssetLibrary.load_asset(blueprint_asset_path) if blueprint_asset_path else None
                 generated_class = None
                 if blueprint_asset_path:
@@ -1578,25 +1578,29 @@ internal sealed class UnrealSyncService
                     except Exception:
                         generated_class = None
                 class_default_object = unreal.get_default_object(generated_class) if generated_class else None
-                if not blueprint_asset or not class_default_object:
-                    add_error("GalExcleTools could not load MusicPlayer blueprint defaults: {}".format(blueprint_asset_path))
-                else:
-                    existing_voice_map = get_first_editor_property(class_default_object, [map_property, map_property.lower(), "VoiceMaps", "voice_maps"]) or {}
+
+                def apply_voice_map(map_property, voice_map_entries):
+                    # 写一个 map：保留托管目录之外的工程自有表 → 逐表灌 TableWaves →
+                    # 保存 → 回读校验。**两个 map 各跑一遍**，所以这里的清理和校验
+                    # 都不能依赖"另一个 map 已经写过了"。
+                    existing_voice_map = get_first_editor_property(
+                        class_default_object, [map_property, map_property.lower()]) or {}
                     merged_voice_map = {}
                     try:
                         for existing_table, existing_value in existing_voice_map.items():
                             if not get_object_path(existing_table).startswith(managed_table_root):
                                 merged_voice_map[existing_table] = existing_value
                     except Exception as exc:
-                        add_error("GalExcleTools could not read existing MusicPlayer voice map: {}".format(exc))
+                        add_error("GalExcleTools could not read existing MusicPlayer {}: {}".format(map_property, exc))
+                        return False
 
-                    voice_map_valid = not errors
+                    valid = not errors
                     for entry in voice_map_entries:
                         table_asset_path = entry.get("TableAsset")
                         data_table = unreal.EditorAssetLibrary.load_asset(table_asset_path) if table_asset_path else None
                         if not data_table:
                             add_error("GalExcleTools could not load voice DataTable: {}".format(table_asset_path))
-                            voice_map_valid = False
+                            valid = False
                             continue
                         loaded_waves = []
                         for wave_path in entry.get("Waves", []) or []:
@@ -1606,31 +1610,50 @@ internal sealed class UnrealSyncService
                             wave_asset = unreal.EditorAssetLibrary.load_asset(wave_path)
                             if not wave_asset:
                                 add_error("GalExcleTools could not load voice SoundWave: {}".format(wave_path))
-                                voice_map_valid = False
+                                valid = False
                             loaded_waves.append(wave_asset)
                         table_voices = unreal.TableVoices()
                         if not set_first_editor_property(table_voices, ["TableWaves", "table_waves"], loaded_waves):
                             add_error("GalExcleTools could not set TableVoices.TableWaves for {}".format(table_asset_path))
-                            voice_map_valid = False
+                            valid = False
                         merged_voice_map[data_table] = table_voices
 
-                    if voice_map_valid:
-                        try:
-                            class_default_object.modify()
-                        except Exception:
-                            pass
-                        if set_first_editor_property(class_default_object, [map_property, map_property.lower(), "VoiceMaps", "voice_maps"], merged_voice_map):
-                            if save_loaded_asset_with_retry(blueprint_asset, blueprint_asset_path):
-                                saved_voice_map = get_first_editor_property(class_default_object, [map_property, map_property.lower(), "VoiceMaps", "voice_maps"]) or {}
-                                if verify_voice_map(saved_voice_map, voice_map_entries, managed_table_root):
-                                    voice_maps_updated = True
-                                    unreal.log("GalExcleTools updated MusicPlayer voice maps: tables={} waves={}".format(
-                                        len(voice_map_entries),
-                                        sum(int(entry.get("AssignedCount", 0)) for entry in voice_map_entries)))
-                                else:
-                                    add_error("GalExcleTools MusicPlayer voice-map verification failed after save: {}".format(blueprint_asset_path))
-                        else:
-                            add_error("GalExcleTools could not set MusicPlayer voice-map property '{}' on {}".format(map_property, blueprint_asset_path))
+                    if not valid:
+                        return False
+
+                    try:
+                        class_default_object.modify()
+                    except Exception:
+                        pass
+                    if not set_first_editor_property(
+                            class_default_object, [map_property, map_property.lower()], merged_voice_map):
+                        add_error("GalExcleTools could not set MusicPlayer voice-map property '{}'".format(map_property))
+                        return False
+                    if not save_loaded_asset_with_retry(blueprint_asset, blueprint_asset_path):
+                        return False
+                    saved_voice_map = get_first_editor_property(
+                        class_default_object, [map_property, map_property.lower()]) or {}
+                    if not verify_voice_map(saved_voice_map, voice_map_entries, managed_table_root):
+                        add_error("GalExcleTools MusicPlayer {} verification failed after save: {}".format(
+                            map_property, blueprint_asset_path))
+                        return False
+                    unreal.log("GalExcleTools updated MusicPlayer {}: tables={} waves={}".format(
+                        map_property,
+                        len(voice_map_entries),
+                        sum(int(entry.get("AssignedCount", 0)) for entry in voice_map_entries)))
+                    return True
+
+                if not blueprint_asset or not class_default_object:
+                    add_error("GalExcleTools could not load MusicPlayer blueprint defaults: {}".format(blueprint_asset_path))
+                else:
+                    primary_ok = apply_voice_map(
+                        voice_map_info.get("MapProperty", "VoiceMaps"),
+                        voice_map_info.get("Entries", []) or [])
+                    sub_property = voice_map_info.get("SubMapProperty") or ""
+                    sub_ok = True
+                    if sub_property:
+                        sub_ok = apply_voice_map(sub_property, voice_map_info.get("SubEntries", []) or [])
+                    voice_maps_updated = primary_ok and sub_ok
 
             # ── 变量列表写入 ────────────────────────────────────────────
             # 背景图 / BGM / 环境音改成**直接写变量列表**，不再走 ExcelTexts 的索引表。
@@ -2605,8 +2628,12 @@ internal sealed class UnrealSyncService
              !string.Equals(syncState.StoryBranchesAssetHash, currentStoryBranchAssetHash, StringComparison.OrdinalIgnoreCase) ||
              !File.Exists(storyBranchAssetFilePath));
 
-        var voiceMaps = BuildVoiceMapSyncEntries(context, allStoryTables, voiceMapState, chapterDocuments);
-        var voiceMapsHash = ComputeSha256Hex("music-player-voice-maps-v1|" + JsonSerializer.Serialize(voiceMaps, _jsonOptions));
+        // 两个槽位：主语言（语种列表第一个）→ VoiceMaps，次级（第二个）→ VoiceSubMaps。
+        // 配了三种以上会在 BuildVoiceMaps 里抛异常，同步根本不会开跑。
+        var (voiceMaps, voiceSubMaps) = BuildVoiceMaps(context, allStoryTables, voiceMapState, chapterDocuments);
+        // 哈希升到 v2：结构从"一个列表"变成"主 + 次两份"，老状态必须重写一遍。
+        var voiceMapsHash = ComputeSha256Hex(
+            "music-player-voice-maps-v2|" + JsonSerializer.Serialize(new { Primary = voiceMaps, Secondary = voiceSubMaps }, _jsonOptions));
         var voiceMapsChanged =
             allStoryTables.Count > 0 &&
             (forceFullSync ||
@@ -2750,6 +2777,7 @@ internal sealed class UnrealSyncService
             storyBranchesHash,
             voiceMapsChanged,
             voiceMaps,
+            voiceSubMaps,
             voiceMapsHash,
             lustrationChanged,
             lustrationRows,
@@ -2927,43 +2955,68 @@ internal sealed class UnrealSyncService
     }
 
     /// <summary>
-    /// 生成 MusicPlayer 的语音映射（<c>VoiceMaps</c>）。
+    /// 生成 MusicPlayer 的两份语音映射：主语言 → <c>VoiceMaps</c>，次级语言 → <c>VoiceSubMaps</c>。
     ///
-    /// <para><b>现在只写一个语种</b>：取 <c>voice.settings.json</c> 里的
-    /// <c>ActiveLanguage</c>（语音工具栏上选的那个），拼出"每张表 → 每行一句语音"，
-    /// 写进虚幻的 <c>VoiceMaps</c>。切到别的语种再同步一次，覆盖的仍是同一个属性。</para>
+    /// <para><b>语种和槽位的对应是固定的</b>（用户 2026-12-12 定死）：
+    /// <c>voice.settings.json</c> 的 <c>Languages</c> 第一个是**默认语种** → 主槽，
+    /// 第二个 → 次槽。不是"当前正在编辑的语种" —— 同步结果必须只由项目设置决定，
+    /// 不能因为用户切了一下工具栏就变。</para>
     ///
-    /// <para><b>虚幻侧已经有两个槽位</b>（2026-12-12 用户新增
-    /// <c>AMusicPlayerC::VoiceSubMaps</c>）：
-    /// <c>VoiceMaps</c>（默认语音列表）与 <c>VoiceSubMaps</c>（次级语音列表），
-    /// 两者结构完全相同（<c>TMap&lt;UDataTable*, FTableVoices&gt;</c>，
-    /// 每个值里一个 <c>TableWaves</c> 数组，按行号对齐），
-    /// 运行时由 <c>VoiceMainLanguage</c> 这个 bool 决定读哪个。
-    /// 也就是说**游戏里最多只会有两种语言同时在库**，不是 N 种；
-    /// 工具箱的多语种（<c>Languages</c>，最多 8 个）在这里必须降维成两个槽。</para>
+    /// <para><b>第三种语言直接拦住</b>：虚幻侧只有 <c>VoiceMaps</c> / <c>VoiceSubMaps</c>
+    /// 两个 <c>TMap</c>，运行时靠 <c>VoiceMainLanguage</c> 这个 bool 二选一。
+    /// 配了三种及以上就抛异常 —— 调用方会把它显示成"同步准备失败"，同步不会开跑。
+    /// 与其悄悄丢掉第三种，不如让用户先决定删哪个。</para>
     ///
-    /// <para><b>要补全时动这四处</b>（现在故意只留注释，等确认口径）：
-    /// 1. 这里：按语言分组，产出两组条目；
-    /// 2. 清单 <c>VoiceMap</c> 段：加 <c>SubMapProperty</c> / <c>SubEntries</c>；
-    /// 3. 内嵌脚本：同一段逻辑写两个属性，**清理与校验都要成对做**
-    ///    （<c>ManagedTableRoot</c> 之外的表两边都得原样保留，否则会清掉工程自己的表）；
-    /// 4. 结果协议：<c>VoiceMapsUpdated</c> 要能分别反映两个 map 都写成功。</para>
-    ///
-    /// <para><b>待产品确认</b>：主/次两个槽和语种怎么对应 ——
-    /// 是"按 <c>Languages</c> 顺序取前两个"，还是"主 = 默认语种、次 = 当前激活语种"？
-    /// 两种语义不一样：前者跟着项目设置走，后者跟着用户当前在编辑哪个语种走。</para>
+    /// <para><b>只有一个语种时次槽写空</b>：不是"复制一份主语言"，是明确的空 ——
+    /// 游戏里切到次级语言就该没声音，而不是莫名放回默认语言。</para>
     /// </summary>
-    public List<UnrealVoiceMapSyncEntry> BuildVoiceMapSyncEntries(
+    public (List<UnrealVoiceMapSyncEntry> Primary, List<UnrealVoiceMapSyncEntry> Secondary) BuildVoiceMaps(
         UnrealSyncContext context,
         IReadOnlyList<UnrealStoryTableSyncEntry> storyTables,
         ProjectVoiceMapState voiceMapState,
         IReadOnlyDictionary<string, StoryDocument>? chapterDocuments)
     {
-        var result = new List<UnrealVoiceMapSyncEntry>();
-        // VoiceMaps 是"一张表一套映射"，只能对应一个语种：
-        // 取用户当前正在编辑的那个。切到别的语种再同步一次即可。
-        var voiceLanguage = new VoiceTrackSettingsStore().Read(context.Project).GetActiveLanguage();
+        var settings = new VoiceTrackSettingsStore().Read(context.Project);
+        var languages = (settings.Languages ?? [])
+            .Where(language => !string.IsNullOrWhiteSpace(language))
+            .ToList();
+        if (languages.Count == 0)
+        {
+            languages.Add(VoiceTrackSettings.DefaultLanguage);
+        }
+
+        if (languages.Count > 2)
+        {
+            // 拦住同步，而不是默默丢掉第三种。文案要直接告诉用户怎么解决。
+            throw new UnrealSyncBlockedException(
+                $"虚幻目前只支持两种语音语言（默认语音 + 次级语音），项目里配了 {languages.Count} 种："
+                + $"{string.Join("、", languages)}。\n\n请先在语音工具栏里删到两种再同步。");
+        }
+
         var stableRowIds = BuildStableVoiceRowIds(context, chapterDocuments);
+        var primary = BuildVoiceMapEntriesForLanguage(
+            context, storyTables, voiceMapState, stableRowIds, languages[0]);
+        var secondary = languages.Count > 1
+            ? BuildVoiceMapEntriesForLanguage(context, storyTables, voiceMapState, stableRowIds, languages[1])
+            : [];
+        return (primary, secondary);
+    }
+
+    /// <summary>
+    /// 某一个语种的映射条目：每张剧情表一份，<c>Waves</c> 按行号对齐（没语音的行留 <c>null</c>）。
+    ///
+    /// <para>行号来自 CSV 的 <c>Name</c> 列（数字）；语音路径按"行 ID + 语种"从
+    /// <c>story.voice-map.json</c> 里取 —— 语种目录（<c>Voice/&lt;章&gt;/&lt;语种&gt;/</c>）
+    /// 只是落盘位置，真正的对应关系在映射表里，不要按目录猜。</para>
+    /// </summary>
+    private List<UnrealVoiceMapSyncEntry> BuildVoiceMapEntriesForLanguage(
+        UnrealSyncContext context,
+        IReadOnlyList<UnrealStoryTableSyncEntry> storyTables,
+        ProjectVoiceMapState voiceMapState,
+        IReadOnlyDictionary<string, string> stableRowIds,
+        string voiceLanguage)
+    {
+        var result = new List<UnrealVoiceMapSyncEntry>();
         foreach (var table in storyTables)
         {
             if (!File.Exists(table.CsvPath))

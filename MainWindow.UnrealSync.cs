@@ -454,6 +454,19 @@ namespace GalExcleTools
                     planForRecovery = changePlan;
                 }
             }
+            catch (UnrealSyncBlockedException blocked)
+            {
+                // 产品规则拦住的（例如项目配了三种语言、而虚幻只有两个语音槽位）。
+                // 这不是故障，所以不写 Error 堆栈，改成"说清楚 + 弹窗"。
+                SetUnrealSyncProgress(false, string.Empty);
+                SetUnrealSyncStatus(InfoBarSeverity.Warning, "同步已阻止", blocked.Message);
+                SyncPanel.SummaryText = "同步已阻止，原因见弹窗。";
+                AppendLog(LogKind.Warning, blocked.Message);
+                EndLogStep("同步被阻止");
+                SyncPanel.SyncButtonEnabled = true;
+                await ShowUnrealSyncBlockedDialogAsync(blocked.Message);
+                return;
+            }
             catch (Exception ex)
             {
                 SetUnrealSyncProgress(false, string.Empty);
@@ -861,6 +874,28 @@ namespace GalExcleTools
                 SyncPanel.SyncButtonEnabled = true;
                 RefreshWorkbenchUnrealSyncTip();
             }
+        }
+
+        /// <summary>
+        /// 同步被产品规则拦住时的说明弹窗（例如"项目里配了三种语言，虚幻只有两个槽位"）。
+        ///
+        /// <para>用弹窗而不是只写状态条：这类问题的解决办法在**另一个页面**（语音工具栏），
+        /// 用户必须知道去哪里改；只写一行状态条，关掉窗口就再也找不到了。</para>
+        /// </summary>
+        private async Task ShowUnrealSyncBlockedDialogAsync(string message)
+        {
+            var panel = new StackPanel { Spacing = 12 };
+            panel.Children.Add(new TextBlock
+            {
+                Text = message,
+                TextWrapping = TextWrapping.Wrap
+            });
+
+            await _dialogService.ShowContentAsync(new ContentDialogRequest(
+                "同步已阻止",
+                panel,
+                "知道了",
+                "关闭"));
         }
 
         /// <summary>

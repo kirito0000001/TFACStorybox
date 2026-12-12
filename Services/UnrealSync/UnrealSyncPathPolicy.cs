@@ -176,12 +176,10 @@ internal static class UnrealSyncPathPolicy
     /// <summary>
     /// 次级语言语音映射（结构同 <see cref="MusicPlayerVoiceMapVariable"/>）。
     ///
-    /// <para>⚠️ **暂时没有常量、也没有写入**（2026-12-12）：虚幻侧刚加了
-    /// <c>AMusicPlayerC::VoiceSubMaps</c>，同步这边还没接。补全时在这里补一个常量，
-    /// 然后把清单、脚本、校验三处一起改 —— 只加常量不会让任何东西动起来。
-    /// 具体改动点见 <c>UnrealSyncService.BuildVoiceMapSyncEntries</c> 的注释。</para>
+    /// <para>项目语种列表的第二个 → 这里；只有一个语种时写空（不是复制主语言）。
+    /// 配了三种以上会在建计划时直接拦住同步。</para>
     /// </summary>
-    // public const string MusicPlayerVoiceSubMapVariable = "VoiceSubMaps";   // 补全时启用
+    public const string MusicPlayerVoiceSubMapVariable = "VoiceSubMaps";
 
     public const string StoryWidgetBackgroundListVariable = "BGMaps";
 

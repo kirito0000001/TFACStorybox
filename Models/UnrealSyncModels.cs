@@ -64,7 +64,10 @@ internal sealed record UnrealSyncChangePlan(
     List<UnrealStoryBranchSourceSyncEntry> StoryBranches,
     string StoryBranchesHash,
     bool VoiceMapsChanged,
+    /// <summary>主语言（项目语种列表的第一个）→ <c>VoiceMaps</c>。</summary>
     List<UnrealVoiceMapSyncEntry> VoiceMaps,
+    /// <summary>次级语言（语种列表的第二个）→ <c>VoiceSubMaps</c>；只有一个语种时是空列表。</summary>
+    List<UnrealVoiceMapSyncEntry> VoiceSubMaps,
     string VoiceMapsHash,
     bool LustrationChanged,
     List<UnrealLustrationSyncEntry> LustrationRows,
