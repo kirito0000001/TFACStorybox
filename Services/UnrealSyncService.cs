@@ -530,6 +530,10 @@ internal sealed class UnrealSyncService
                 ShouldUpdate = changePlan.StoryBranchesChanged,
                 Sources = changePlan.StoryBranchesChanged ? changePlan.StoryBranches : []
             },
+            // ⚠️ 这一段现在只描述**一个** map：主语言 → VoiceMaps。
+            // 虚幻侧 2026-12-12 加了 VoiceSubMaps（次级语音列表），结构完全相同；
+            // 补全时这里要变成"两个 map 各带一份 Entries"，
+            // 脚本那边也要成对写、成对清理、成对校验。详见 BuildVoiceMapSyncEntries 的注释。
             VoiceMap = new
             {
                 BlueprintAsset = MusicPlayerBlueprintAssetPath,
@@ -1546,6 +1550,13 @@ internal sealed class UnrealSyncService
                             return False
                 return True
 
+            # ⚠️ 这一段只写 **VoiceMaps**（默认语音列表）。
+            # 虚幻侧还有 VoiceSubMaps（次级语音列表，TMap<UDataTable*, FTableVoices>，
+            # 结构和 VoiceMaps 一模一样），运行时用 VoiceMainLanguage 切换读哪个。
+            # 补全时要在这里再写一遍 sub map：
+            #   · 属性名取 voice_map_info 的 SubMapProperty；
+            #   · 清理 merged map 时同样按 ManagedTableRoot 判断，别把工程自己的表清掉；
+            #   · verify_voice_map 要对两个 map 分别跑，否则"写成功"只是主语言那份。
             voice_map_info = manifest.get("VoiceMap", {})
             should_update_voice_maps = voice_map_info.get("ShouldUpdate", False)
             write_progress("UpdateVoiceMaps", "正在更新剧情语音映射", 91)
@@ -2915,6 +2926,33 @@ internal sealed class UnrealSyncService
             StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// 生成 MusicPlayer 的语音映射（<c>VoiceMaps</c>）。
+    ///
+    /// <para><b>现在只写一个语种</b>：取 <c>voice.settings.json</c> 里的
+    /// <c>ActiveLanguage</c>（语音工具栏上选的那个），拼出"每张表 → 每行一句语音"，
+    /// 写进虚幻的 <c>VoiceMaps</c>。切到别的语种再同步一次，覆盖的仍是同一个属性。</para>
+    ///
+    /// <para><b>虚幻侧已经有两个槽位</b>（2026-12-12 用户新增
+    /// <c>AMusicPlayerC::VoiceSubMaps</c>）：
+    /// <c>VoiceMaps</c>（默认语音列表）与 <c>VoiceSubMaps</c>（次级语音列表），
+    /// 两者结构完全相同（<c>TMap&lt;UDataTable*, FTableVoices&gt;</c>，
+    /// 每个值里一个 <c>TableWaves</c> 数组，按行号对齐），
+    /// 运行时由 <c>VoiceMainLanguage</c> 这个 bool 决定读哪个。
+    /// 也就是说**游戏里最多只会有两种语言同时在库**，不是 N 种；
+    /// 工具箱的多语种（<c>Languages</c>，最多 8 个）在这里必须降维成两个槽。</para>
+    ///
+    /// <para><b>要补全时动这四处</b>（现在故意只留注释，等确认口径）：
+    /// 1. 这里：按语言分组，产出两组条目；
+    /// 2. 清单 <c>VoiceMap</c> 段：加 <c>SubMapProperty</c> / <c>SubEntries</c>；
+    /// 3. 内嵌脚本：同一段逻辑写两个属性，**清理与校验都要成对做**
+    ///    （<c>ManagedTableRoot</c> 之外的表两边都得原样保留，否则会清掉工程自己的表）；
+    /// 4. 结果协议：<c>VoiceMapsUpdated</c> 要能分别反映两个 map 都写成功。</para>
+    ///
+    /// <para><b>待产品确认</b>：主/次两个槽和语种怎么对应 ——
+    /// 是"按 <c>Languages</c> 顺序取前两个"，还是"主 = 默认语种、次 = 当前激活语种"？
+    /// 两种语义不一样：前者跟着项目设置走，后者跟着用户当前在编辑哪个语种走。</para>
+    /// </summary>
     public List<UnrealVoiceMapSyncEntry> BuildVoiceMapSyncEntries(
         UnrealSyncContext context,
         IReadOnlyList<UnrealStoryTableSyncEntry> storyTables,

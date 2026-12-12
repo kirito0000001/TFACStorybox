@@ -170,7 +170,18 @@ internal static class UnrealSyncPathPolicy
     /// </summary>
     public const string MusicPlayerSceneEffectListVariable = "SPSceneMaps";
 
+    /// <summary>主语言语音映射（<c>TMap&lt;UDataTable*, FTableVoices&gt;</c>，默认语音列表）。</summary>
     public const string MusicPlayerVoiceMapVariable = "VoiceMaps";
+
+    /// <summary>
+    /// 次级语言语音映射（结构同 <see cref="MusicPlayerVoiceMapVariable"/>）。
+    ///
+    /// <para>⚠️ **暂时没有常量、也没有写入**（2026-12-12）：虚幻侧刚加了
+    /// <c>AMusicPlayerC::VoiceSubMaps</c>，同步这边还没接。补全时在这里补一个常量，
+    /// 然后把清单、脚本、校验三处一起改 —— 只加常量不会让任何东西动起来。
+    /// 具体改动点见 <c>UnrealSyncService.BuildVoiceMapSyncEntries</c> 的注释。</para>
+    /// </summary>
+    // public const string MusicPlayerVoiceSubMapVariable = "VoiceSubMaps";   // 补全时启用
 
     public const string StoryWidgetBackgroundListVariable = "BGMaps";
 
