@@ -509,6 +509,23 @@ public sealed partial class MainWindow
                 StoryFunctionService.SplitFunctionValues(item.Get("Custom"))
                     .Any(function => string.Equals(function, option.ChoiceFunction, StringComparison.OrdinalIgnoreCase)));
         }
+        else if (row.Section.Options.Count > 0)
+        {
+            // 选项组：定位到**真正写着这组 Choice 函数**的那一句，而不是小节第一句。
+            //
+            // 选项函数一般挂在小节的**最后一句**（前面是这段剧情，选完才分叉），
+            // 跳到小节开头会看到「函数 0 项」，看着像选项丢了（2026-12-12 用户报的）。
+            var groupFunctions = row.Section.Options
+                .Select(item => item.ChoiceFunction)
+                .Where(function => !string.IsNullOrWhiteSpace(function))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (groupFunctions.Count > 0)
+            {
+                rowIndex = document.Rows.FindIndex(item =>
+                    StoryFunctionService.SplitFunctionValues(item.Get("Custom"))
+                        .Any(function => groupFunctions.Contains(function)));
+            }
+        }
 
         if (rowIndex < 0)
         {
