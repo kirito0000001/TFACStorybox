@@ -2781,26 +2781,29 @@ namespace GalExcleTools
             }
             else
             {
-                var selected = await _dialogService.SelectAsync(
-                    new SelectionDialogRequest<(string Language, string Path)>(
+                // T 用 string（路径）而不是值类型元组：SelectAsync<T> 的 "取消" 是返回 null，
+                // 值类型没有 null 可言（CS8518 就是踩在这上面）。
+                var selectedPath = await _dialogService.SelectAsync(
+                    new SelectionDialogRequest<string>(
                         "从其他语种复制",
                         "这一行在下面这些语种里已经有语音，选一个复制到当前语种。",
                         sources
-                            .Select(item => new SelectionDialogItem<(string Language, string Path)>(
+                            .Select(item => new SelectionDialogItem<string>(
                                 $"{item.Language} · {Path.GetFileName(item.Path)}",
-                                item))
+                                item.Path))
                             .ToList(),
                         "复制",
                         "取消",
                         460,
                         360,
-                        item => FileSystemUtility.PathsEqual(item.Path, sources[0].Path)));
-                if (selected is not { } picked)
+                        path => FileSystemUtility.PathsEqual(path, sources[0].Path)));
+                if (string.IsNullOrWhiteSpace(selectedPath))
                 {
                     return;
                 }
 
-                source = picked;
+                source = sources.First(item =>
+                    string.Equals(item.Path, selectedPath, StringComparison.OrdinalIgnoreCase));
             }
 
             // 当前语种已经有语音时，复制等于覆盖 —— 说清楚再动手。

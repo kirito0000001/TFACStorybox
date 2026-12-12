@@ -35,7 +35,15 @@ internal static class GridViewItemFactory
         return item;
     }
 
-    public static MenuFlyout CreateMenu(params MenuFlyoutItem[] items)
+    /// <summary>
+    /// 造一个右键菜单。
+    ///
+    /// 参数是 <see cref="MenuFlyoutItemBase"/> 而不是 <c>MenuFlyoutItem</c>：
+    /// 子菜单（<c>MenuFlyoutSubItem</c>）和普通菜单项是**兄弟**（都继承
+    /// MenuFlyoutItemBase），用窄类型就没法把子菜单放进菜单
+    /// （2026-12-12 编译报 CS1503 就是这么来的）。
+    /// </summary>
+    public static MenuFlyout CreateMenu(params MenuFlyoutItemBase[] items)
     {
         var flyout = new MenuFlyout();
         foreach (var item in items)
