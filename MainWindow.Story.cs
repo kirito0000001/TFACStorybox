@@ -142,7 +142,10 @@ namespace GalExcleTools
             MeasureStoryDocumentSnapshotCost();
 
             StopAssetLibraryBgmBeforeStoryEditor();
-            ShowShellPage(StoryEditorPage);
+            // 从别的分区跳进来（素材库引用 / TODO / 语音）时，左栏也要跟到「剧情」：
+            // 页面切了、高亮还停在旧分区，看起来像跳转没生效
+            //（2026-12-08 用户报过同类的文本→剧情；2026-12-12 是素材库→剧情）。
+            ShowShellPage(StoryEditorPage, StoryNavItem);
             // 进了编辑器就不再是「停在章节卡页」：清掉模式，
             // 免得之后再回到素材页时「返回」被误判（第 6 步引入的分派）。
             _chapterBrowserMode = null;

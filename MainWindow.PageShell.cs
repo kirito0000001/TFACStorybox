@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 
 namespace GalExcleTools;
 
@@ -35,9 +36,14 @@ public sealed partial class MainWindow
     ];
 
     /// <summary>
-    /// 切到某一整页：只亮它，其余全收。所有分区入口（左栏、返回、恢复上次位置）都走这里。
+    /// 切到某一整页：只亮它，其余全收，并把左栏选中项同步到<b>这一页所属的分区</b>。
+    ///
+    /// 【为什么导航项是必填参数】可见性和左栏选中是同一件事的两半 ——
+    /// 从引用 / TODO / 语音跳进剧情编辑器时，页面切过去了、左栏还停在素材库，
+    /// 就是有人只写了一半（2026-12-12 用户报的）。必填参数让"忘了同步"根本编译不过；
+    /// 共享壳（素材详情页）和文本工具页的分区由调用方决定，猜不出来，本来也只能由调用方给。
     /// </summary>
-    private void ShowShellPage(FrameworkElement page)
+    private void ShowShellPage(FrameworkElement page, NavigationViewItem navItem)
     {
         foreach (var host in GetShellPages())
         {
@@ -45,6 +51,8 @@ public sealed partial class MainWindow
                 ? Visibility.Visible
                 : Visibility.Collapsed;
         }
+
+        SelectShellNavigationItem(navItem);
     }
 
     /// <summary>
@@ -61,10 +69,12 @@ public sealed partial class MainWindow
     /// 两次都只收了 BGM / 角色 / 图片查看，把视频和函数漏了 ——
     /// "函数详情开着 → 切到源文件 / 章节卡页"就成了两个页面叠在一起
     /// （2026-12-05 用户报的重叠）。
+    ///
+    /// <paramref name="navItem"/> 是"这个壳现在算哪个分区"：素材库、源文件、剧情/语音/本地化的章节卡页。
     /// </summary>
-    private void EnterAssetDetailShell()
+    private void EnterAssetDetailShell(NavigationViewItem navItem)
     {
-        ShowShellPage(AssetLibraryDetailPage);
+        ShowShellPage(AssetLibraryDetailPage, navItem);
         CollapseAssetDetailLayers();
     }
 }

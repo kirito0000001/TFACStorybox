@@ -82,7 +82,13 @@ public sealed partial class MainWindow
         // 不新造页面，是为了让"除第一分区外都用规范界面"这条口径真正成立。
         // 借壳时素材详情层必须一起收掉（BGM/视频/函数/角色/图片查看/立绘规整），
         // 否则"函数详情开着 → 切到章节卡页"会两层叠在一起（2026-12-05 用户报的重叠）。
-        EnterAssetDetailShell();
+        // 左栏选中项跟着这次借壳的分区走：剧情 / 语音 / 本地化 用的是同一个壳。
+        EnterAssetDetailShell(mode switch
+        {
+            ChapterBrowserMode.Story => StoryNavItem,
+            ChapterBrowserMode.Voice => VoiceNavItem,
+            _ => LocalizationNavItem
+        });
         ShowAssetBrowserLayer();
 
         FillChapterBrowser(mode);

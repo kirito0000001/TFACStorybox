@@ -322,7 +322,7 @@ public sealed partial class MainWindow
 
         // 源文件分区和素材库共用同一个壳；借壳时素材详情层必须一起收掉，
         // 否则"函数详情开着 → 切到源文件分区"会两层叠在一起（2026-12-05 用户报的重叠）。
-        EnterAssetDetailShell();
+        EnterAssetDetailShell(SourceFilesNavItem);
 
         ShowAssetBrowserLayer();
         // 路径栏事件只挂一次；源文件页不走素材分类填充，所以这里自己挂。

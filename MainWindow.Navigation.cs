@@ -102,11 +102,8 @@ namespace GalExcleTools
             // ⚠️ 不清 _currentProject：从列表再点分区1 还能直接回到这个项目。
             SetNavigationHasProject(false);
             // 整页切换只走 ShowShellPage（清单在 MainWindow.PageShell.cs），别再各抄一份。
-            ShowShellPage(WorkbenchPage);
-            if (!ReferenceEquals(ShellNavigation.SelectedItem, WorkbenchNavItem))
-            {
-                SelectShellNavigationItem(WorkbenchNavItem);
-            }
+            // 左栏选中跟页面一起切：从别的分区跳回来时高亮不会停在旧分区上。
+            ShowShellPage(WorkbenchPage, WorkbenchNavItem);
             LoadProjects();
             RefreshWorkbenchUnrealSyncTip();
             PlayPageEntrance(WorkbenchPage);
@@ -160,11 +157,7 @@ namespace GalExcleTools
                 return;
             }
 
-            ShowShellPage(AssetLibraryPage);
-            if (!ReferenceEquals(ShellNavigation.SelectedItem, AssetLibraryNavItem))
-            {
-                SelectShellNavigationItem(AssetLibraryNavItem);
-            }
+            ShowShellPage(AssetLibraryPage, AssetLibraryNavItem);
             LoadAssetLibraries();
             PlayPageEntrance(AssetLibraryPage);
         }
@@ -199,12 +192,9 @@ namespace GalExcleTools
                 categoriesMilliseconds = openWatch.ElapsedMilliseconds - prepareMilliseconds - defaultsMilliseconds;
             }
 
-            // 进共享壳：整页切换 + 素材详情层归零（由层栈回放决定要不要再亮起来）。
-            EnterAssetDetailShell();
-            if (!ReferenceEquals(ShellNavigation.SelectedItem, AssetLibraryNavItem))
-            {
-                SelectShellNavigationItem(AssetLibraryNavItem);
-            }
+            // 进共享壳：整页切换 + 左栏选中（素材库）+ 素材详情层归零
+            //（详情层要不要再亮起来由层栈回放决定）。
+            EnterAssetDetailShell(AssetLibraryNavItem);
             // 旧背景网格的填充已退休（这里只铺分类卡，素材卡点进分类时才填）。
             // 这里原来调三次 RefreshAudioCardsAsync 填旧音频网格 —— 网格已删，且音频规范化
             // 现在由 RefreshAssetLibraryDetailSections 统一负责（同一打开路径上），所以整段去掉。
@@ -229,7 +219,7 @@ namespace GalExcleTools
 
         private void ShowCreateAssetLibraryPage()
         {
-            ShowShellPage(CreateAssetLibraryPage);
+            ShowShellPage(CreateAssetLibraryPage, WorkbenchNavItem);
             PlayPageEntrance(CreateAssetLibraryPage);
         }
 
@@ -238,11 +228,7 @@ namespace GalExcleTools
             LoadUnrealSyncProjectOptions();
             ApplyUnrealSyncSettingsToUi();
             _currentAssetLibrary = null;
-            ShowShellPage(SyncPanel);
-            if (!ReferenceEquals(ShellNavigation.SelectedItem, UnrealSyncNavItem))
-            {
-                SelectShellNavigationItem(UnrealSyncNavItem);
-            }
+            ShowShellPage(SyncPanel, UnrealSyncNavItem);
 
             RefreshUnrealSyncStatus();
             PlayPageEntrance(SyncPanel);
@@ -251,13 +237,23 @@ namespace GalExcleTools
         private void ShowSettingsPage()
         {
             _currentAssetLibrary = null;
-            ShowShellPage(SettingsPage);
+            ShowShellPage(SettingsPage, GlobalSettingsNavItem);
             UpdateFFmpegStatusText();
             PlayPageEntrance(SettingsPage);
         }
 
+        /// <summary>
+        /// 把左栏选中项拨到指定分区。**幂等**：已经是它就什么都不做 ——
+        /// 不然每次 <see cref="ShowShellPage"/> 都会再触发一次 SelectionChanged，
+        /// 白白把目标分区重新打开一遍。
+        /// </summary>
         private void SelectShellNavigationItem(NavigationViewItem item)
         {
+            if (ReferenceEquals(ShellNavigation.SelectedItem, item))
+            {
+                return;
+            }
+
             _isChangingShellSelectionInternally = true;
             try
             {
@@ -267,43 +263,6 @@ namespace GalExcleTools
             {
                 _isChangingShellSelectionInternally = false;
             }
-        }
-
-        /// <summary>
-        /// 页面已经换成剧情编辑器之后，把左栏选中项和分区记忆一起校正到「剧情」。
-        ///
-        /// 【为什么需要这一下】<see cref="ShowStoryEditorPageAsync"/> 只调 <c>ShowShellPage</c>
-        /// 换页面，它不知道左栏选中项。从别的分区（文本 / 语音）跳过来时，
-        /// 正文已经变成剧情编辑器、左栏却还亮着原来那个分区 ——
-        /// 看起来像"跳转没生效"（2026-12-08 用户截图：「跳转没有跳分区」）。
-        /// </summary>
-        private void SyncNavigationToStoryEditor()
-        {
-            _applicationViewModel.SelectedModule = ToolboxModuleKey.StoryEditor;
-            RememberLastModule(ToolboxModuleKey.StoryEditor);
-            SelectShellNavigationItemByModule(ToolboxModuleKey.StoryEditor);
-        }
-
-        /// <summary>
-        /// 页面已经换成「语音 / 本地化」之后，把左栏选中项和分区记忆校正过去。
-        ///
-        /// 【为什么需要这一下】<see cref="OpenProjectTextTool"/> 只调 <c>ShowShellPage</c>
-        /// 换页面，它不知道左栏选中项。从左栏点进来时选中项本来就已经是它，看不出问题；
-        /// 但从别的分区（文本 / 剧情）**直接跳**过来时，正文已经变成语音页、
-        /// 左栏却还亮着原来那个分区 —— 和 <see cref="SyncNavigationToStoryEditor"/>
-        /// 那个坑同源（2026-12-12 用户报：文本 → 语音没切分区）。
-        /// </summary>
-        private void SyncNavigationToProjectTextTool(ProjectTextToolMode mode)
-        {
-            // 语音 / 本地化共用同一个页面，**必须按 mode 拨到各自的分区**：
-            // 写死 Voice 的话，从别处打开本地化会把左栏拨到「语音」，看起来像点错了分区。
-            var key = mode == ProjectTextToolMode.Voice
-                ? ToolboxModuleKey.Voice
-                : ToolboxModuleKey.Localization;
-
-            _applicationViewModel.SelectedModule = key;
-            RememberLastModule(key);
-            SelectShellNavigationItemByModule(key);
         }
 
         private static void PlayPageEntrance(FrameworkElement page)

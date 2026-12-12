@@ -115,11 +115,7 @@ namespace GalExcleTools
             // 记住上次停在哪种模式；首次进入是整包。
             SetPackagePageMode(_packagePageMode);
 
-            ShowShellPage(ProjectPackagePage);
-            if (!ReferenceEquals(ShellNavigation.SelectedItem, WorkbenchNavItem))
-            {
-                SelectShellNavigationItem(WorkbenchNavItem);
-            }
+            ShowShellPage(ProjectPackagePage, WorkbenchNavItem);
 
             RebuildPackageTreeRows();
             RefreshPackageSummary();

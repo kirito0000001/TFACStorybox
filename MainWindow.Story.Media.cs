@@ -145,8 +145,7 @@ namespace GalExcleTools
             _pendingVoiceLocateRowId = null;
             StopStoryEditorAudio();
             OpenProjectTextTool(ProjectTextToolMode.Voice, chapter, fromStoryEditor: true);
-            // 页面换过来了，左栏还在「剧情」上：跟文本分区那条路一样补一下（2026-12-12）。
-            SyncNavigationToProjectTextTool(ProjectTextToolMode.Voice);
+            // 左栏跟到「语音」由 ShowShellPage 一并处理。
             LocateProjectTextVoiceRow(stableId, chapter.Code);
         }
 

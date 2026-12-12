@@ -63,8 +63,8 @@ Require-Pattern `
 
 Require-Pattern `
     $navigationPath `
-    'ShowAssetLibraryPage\(\)[\s\S]*?ShowShellPage\(AssetLibraryPage\)[\s\S]*?LoadAssetLibraries\(\)' `
-    'The asset-library module must continue opening at its root page (page visibility goes through ShowShellPage).'
+    'ShowAssetLibraryPage\(\)[\s\S]*?ShowShellPage\(AssetLibraryPage, AssetLibraryNavItem\)[\s\S]*?LoadAssetLibraries\(\)' `
+    'The asset-library module must continue opening at its root page (page visibility and the left rail go through ShowShellPage).'
 
 if ($issues.Count -gt 0) {
     $issues | ForEach-Object { Write-Host "  · $_" -ForegroundColor Red }

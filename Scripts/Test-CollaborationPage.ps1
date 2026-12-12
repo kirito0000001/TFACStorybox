@@ -111,11 +111,12 @@ if (-not $xaml.Contains('x:Name="CollaborationPage"')) {
 }
 
 # 7) 页面实现：切页、拨左栏、走服务。
-if (-not $page.Contains('ShowShellPage(CollaborationPage)')) {
-    Add-Issue 'ShowCollaborationPage must switch through ShowShellPage.'
+#    2026-12-12 起左栏选中项是 ShowShellPage 的必填参数（切页和拨高亮是同一件事）。
+if (-not $page.Contains('ShowShellPage(CollaborationPage, CollaborationNavItem)')) {
+    Add-Issue 'ShowCollaborationPage must switch through ShowShellPage with the collaboration nav item.'
 }
-if (-not $page.Contains('SelectShellNavigationItem(CollaborationNavItem)')) {
-    Add-Issue 'ShowCollaborationPage must move the left rail selection to the collaboration item.'
+if ($page.Contains('SelectShellNavigationItem(CollaborationNavItem)')) {
+    Add-Issue 'ShowCollaborationPage must not move the left rail by hand — ShowShellPage already does it.'
 }
 foreach ($call in @('GitService.Initialize(', 'GitService.GetStatus(', 'GitService.GetHistory(', 'GitService.Commit(', 'GitService.RestoreFile(')) {
     if (-not $page.Contains($call)) {

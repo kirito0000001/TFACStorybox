@@ -3200,8 +3200,7 @@ namespace GalExcleTools
             {
                 await ShowStoryEditorPageAsync(chapter);
 
-                // 同一个坑：换页不动左栏，这里补一下（语音页跳剧情编辑器）。
-                SyncNavigationToStoryEditor();
+                // 左栏跟到「剧情」由 ShowShellPage 一并处理。
 
                 var index = _storyRows.FindIndex(item =>
                     string.Equals(item.StableId, row.StableRowId, StringComparison.OrdinalIgnoreCase));

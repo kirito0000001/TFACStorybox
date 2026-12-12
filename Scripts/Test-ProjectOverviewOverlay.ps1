@@ -52,17 +52,18 @@ if ($workbenchIndex -lt 0 -or $detailIndex -lt 0) {
 # 【口径在 2026-11-30 反过来了】原来是覆盖层（详情浮在列表上，不许藏列表）；
 # 用户最后定的是整页替换：详情是 WorkbenchPage 的同级页，显示它就得把列表收起来。
 # 【2026-12-05】整页可见性收进了 ShowShellPage：详情页和列表互斥这件事由
-# MainWindow.PageShell.cs 那一份清单保证，这里钉"打开详情必须走 ShowShellPage(ProjectDetailPage)"。
-if ($workbench -notmatch 'ShowShellPage\(ProjectDetailPage\)') {
-    Add-Issue 'ShowProjectDetailPage must switch pages through ShowShellPage(ProjectDetailPage) (the overview is a full page, not an overlay).'
+# MainWindow.PageShell.cs 那一份清单保证，这里钉"打开详情必须走 ShowShellPage(ProjectDetailPage, 导航项)"。
+# 【2026-12-12】导航项成了必填参数：切页和拨左栏是同一件事。
+if ($workbench -notmatch 'ShowShellPage\(ProjectDetailPage, WorkbenchNavItem\)') {
+    Add-Issue 'ShowProjectDetailPage must switch pages through ShowShellPage(ProjectDetailPage, WorkbenchNavItem) (the overview is a full page, not an overlay).'
 }
 
 # 4) 关闭详情要走轻量路径。
 if ($workbench -notmatch 'CloseProjectOverviewOverlay') {
     Add-Issue 'Closing the overlay must go through CloseProjectOverviewOverlay (not a full workbench reload).'
 }
-if ($workbench -notmatch 'ShowShellPage\(WorkbenchPage\)') {
-    Add-Issue 'CloseProjectOverviewOverlay must switch back through ShowShellPage(WorkbenchPage).'
+if ($workbench -notmatch 'ShowShellPage\(WorkbenchPage, WorkbenchNavItem\)') {
+    Add-Issue 'CloseProjectOverviewOverlay must switch back through ShowShellPage(WorkbenchPage, WorkbenchNavItem).'
 }
 
 # 5) 关掉覆盖层要把左栏重新锁上。

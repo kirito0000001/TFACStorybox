@@ -1232,7 +1232,7 @@ namespace GalExcleTools
             // 用户 2026-11-30：详情页从「覆盖层」改成**整页**，和剧情/文本工具/设置一致：
             // 显示详情就把项目列表收起来，返回时反过来。
             // 收哪些页归 ShowShellPage 管（清单只有 MainWindow.PageShell.cs 那一份）。
-            ShowShellPage(ProjectDetailPage);
+            ShowShellPage(ProjectDetailPage, WorkbenchNavItem);
             PlayPageEntrance(ProjectDetailPage);
             // 顶栏删了：焦点落在封面上（它就是返回按钮），键盘操作不至于没落点。
             ProjectDetailCoverSurface.Focus(FocusState.Programmatic);
@@ -1335,7 +1335,7 @@ namespace GalExcleTools
         private void CloseProjectOverviewOverlay()
         {
             // 整页替换回项目列表（详情页和列表互斥，只走 ShowShellPage 这一条路）。
-            ShowShellPage(WorkbenchPage);
+            ShowShellPage(WorkbenchPage, WorkbenchNavItem);
             // 未算完的大小统计作废：关掉页面再回来会重新发起，
             // 旧请求回来不该覆盖新界面上的数字。
             CancelProjectDetailSizeStats();

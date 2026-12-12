@@ -105,8 +105,7 @@ public sealed partial class MainWindow
         var initializeMilliseconds = initializeWatch.ElapsedMilliseconds;
 
         EnsureTextTableHandlers();
-        ShowShellPage(TextTableHost);
-        SelectShellNavigationItemByModule(ToolboxModuleKey.Text);
+        ShowShellPage(TextTableHost, TextNavItem);
         PlayPageEntrance(TextTableHost);
 
         // 「读数」= 读当前章 JSON + 起铺表（分帧那段的耗时由页面自己写一行）。
@@ -320,10 +319,7 @@ public sealed partial class MainWindow
         {
             await ShowStoryEditorPageAsync(chapter);
 
-            // ⚠️ 左栏必须跟着切到「剧情」。
-            // ShowStoryEditorPageAsync 只换页面，不动导航选中项 —— 不补这一下，
-            // 左栏还亮着「文本」而正文已经是剧情编辑器（用户 2026-12-08 截图）。
-            SyncNavigationToStoryEditor();
+            // 左栏跟着切到「剧情」这件事由 ShowShellPage 一起做了（导航项是必填参数）。
 
             var index = _storyRows.FindIndex(item =>
                 string.Equals(item.StableId, row.StableRowId, StringComparison.OrdinalIgnoreCase));
@@ -431,8 +427,7 @@ public sealed partial class MainWindow
 
         OpenProjectTextTool(ProjectTextToolMode.Voice, chapter, fromStoryEditor: false);
 
-        // 页面换过来了，左栏还在「文本」上 —— 和跳编辑器那个坑同源（2026-12-12 用户报）。
-        SyncNavigationToProjectTextTool(ProjectTextToolMode.Voice);
+        // 左栏跟到「语音」由 ShowShellPage 一并处理，这里不再单独补。
 
         // 定位不要无脑调：语音页现在是分帧铺行 / 后台读数据，
         // 这一下如果目标行还没铺出来，LocateProjectTextVoiceRow 会误报

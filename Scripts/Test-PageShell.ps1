@@ -45,6 +45,7 @@ $pageNames = @(
     'AssetLibraryDetailPage',
     'ProjectPackagePage',
     'CollaborationPage',
+    'TextTableHost',
     'CreateAssetLibraryPage',
     'ProjectTextToolPage',
     'SyncPanel',
@@ -64,22 +65,27 @@ if (-not (Test-Path -LiteralPath $pageShellPath)) {
         }
     }
 
-    if ($pageShell -notmatch 'private void ShowShellPage\(FrameworkElement page\)') {
-        Add-Issue 'ShowShellPage(FrameworkElement page) is the only allowed way to switch whole pages.'
+    if ($pageShell -notmatch 'private void ShowShellPage\(FrameworkElement page, NavigationViewItem navItem\)') {
+        Add-Issue 'ShowShellPage(FrameworkElement page, NavigationViewItem navItem) is the only allowed way to switch whole pages.'
     }
 
-    $showBody = Get-MethodBody $pageShell 'private void ShowShellPage(FrameworkElement page)'
+    $showBody = Get-MethodBody $pageShell 'private void ShowShellPage(FrameworkElement page, NavigationViewItem navItem)'
     if ($null -eq $showBody) {
-        Add-Issue 'ShowShellPage(FrameworkElement page) was not found.'
-    } elseif ($showBody -notmatch 'Visibility\.Visible[\s\S]*?Visibility\.Collapsed') {
-        Add-Issue 'ShowShellPage must show the target page and collapse every other one.'
+        Add-Issue 'ShowShellPage(FrameworkElement page, NavigationViewItem navItem) was not found.'
+    } else {
+        if ($showBody -notmatch 'Visibility\.Visible[\s\S]*?Visibility\.Collapsed') {
+            Add-Issue 'ShowShellPage must show the target page and collapse every other one.'
+        }
+        if ($showBody -notmatch 'SelectShellNavigationItem\(navItem\)') {
+            Add-Issue 'ShowShellPage must move the left rail selection too — page and highlight are one switch.'
+        }
     }
 
-    $enterBody = Get-MethodBody $pageShell 'private void EnterAssetDetailShell()'
+    $enterBody = Get-MethodBody $pageShell 'private void EnterAssetDetailShell(NavigationViewItem navItem)'
     if ($null -eq $enterBody) {
-        Add-Issue 'EnterAssetDetailShell() was not found.'
+        Add-Issue 'EnterAssetDetailShell(NavigationViewItem navItem) was not found.'
     } else {
-        if ($enterBody -notmatch 'ShowShellPage\(AssetLibraryDetailPage\)') {
+        if ($enterBody -notmatch 'ShowShellPage\(AssetLibraryDetailPage, navItem\)') {
             Add-Issue 'EnterAssetDetailShell must switch to the shared shell page.'
         }
         if ($enterBody -notmatch 'CollapseAssetDetailLayers\(\)') {
@@ -124,8 +130,23 @@ foreach ($entry in $entries) {
         continue
     }
 
-    if ($body -notmatch 'EnterAssetDetailShell\(\)') {
-        Add-Issue "$($entry.File) must enter the shared shell through EnterAssetDetailShell(), otherwise asset detail layers overlap the next partition."
+    if ($body -notmatch 'EnterAssetDetailShell\(') {
+        Add-Issue "$($entry.File) must enter the shared shell through EnterAssetDetailShell(<navItem>), otherwise asset detail layers overlap the next partition."
+    }
+}
+
+# 每一次整页切换都必须带上"这一页属于哪个分区"——不带就编译不过，这里再兜一层文本检查，
+# 防止有人用老的单参数写法绕过（2026-12-12：从素材库引用跳剧情，页面切了、左栏没切）。
+foreach ($file in Get-ChildItem -LiteralPath $root -Filter 'MainWindow*.cs' -File) {
+    if ($file.Name -eq $pageShellName) {
+        continue
+    }
+
+    $text = Get-Content -Raw -Encoding UTF8 -LiteralPath $file.FullName
+    $match = [regex]::Match($text, 'ShowShellPage\([A-Za-z0-9_]+\)')
+    if ($match.Success) {
+        $line = ($text.Substring(0, $match.Index) -split "`n").Count
+        Add-Issue "$($file.Name):$line calls ShowShellPage without a nav item; the left rail would stay on the old partition."
     }
 }
 

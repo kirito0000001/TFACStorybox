@@ -86,7 +86,10 @@ namespace GalExcleTools
             ToolTipService.SetToolTip(
                 ProjectTextToolBackButton,
                 fromStoryEditor ? "返回剧情编辑器（回到刚才那一句）" : "返回项目");
-            ShowShellPage(ProjectTextToolPage);
+            // 语音 / 本地化共用这一页：左栏按当前 mode 拨到各自的分区。
+            ShowShellPage(
+                ProjectTextToolPage,
+                _projectTextToolMode == ProjectTextToolMode.Voice ? VoiceNavItem : LocalizationNavItem);
             // 同上：进了文本工具页就不算"停在章节卡页"了。
             _chapterBrowserMode = null;
 
@@ -275,9 +278,7 @@ namespace GalExcleTools
                 try
                 {
                     await ShowStoryEditorPageAsync(storyChapter);
-                    // 左栏还亮着「语音」：和文本分区「打开 → 编辑器」那条路一样补一下
-                    //（2026-12-12 补语音跳转的分区同步时一起补，否则回退这一下又不一致）。
-                    SyncNavigationToStoryEditor();
+                    // 左栏跟到「剧情」由 ShowShellPage 一并处理。
                     if (!string.IsNullOrWhiteSpace(stableId))
                     {
                         var index = _storyRows.FindIndex(row =>

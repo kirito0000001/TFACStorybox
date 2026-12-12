@@ -74,11 +74,7 @@ public sealed partial class MainWindow
         _collaborationProject = project;
         CollaborationSubtitleText.Text = $"{project.Name} · 本地版本管理（P0）";
 
-        ShowShellPage(CollaborationPage);
-        if (!ReferenceEquals(ShellNavigation.SelectedItem, CollaborationNavItem))
-        {
-            SelectShellNavigationItem(CollaborationNavItem);
-        }
+        ShowShellPage(CollaborationPage, CollaborationNavItem);
 
         PlayPageEntrance(CollaborationPage);
 
