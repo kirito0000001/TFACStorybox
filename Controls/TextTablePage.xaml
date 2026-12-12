@@ -66,7 +66,8 @@
 
                 <!--
                     搜索框：输入即过滤（防抖在代码里）。
-                    默认**全项目**搜 —— 这是这个分区存在的理由（编辑器那边只能搜当前章）。
+                    范围是**全项目正文 + 说话人**：正文怎么能搜，人名也能搜
+                    （中文名和代号都认，用户 2026-12-12）。
                     命中来自别的章节时，点结果会把章节切过去。
                 -->
                 <Grid Grid.Column="3" ColumnSpacing="6">
@@ -80,7 +81,7 @@
                     <TextBox
                         x:Name="SearchBox"
                         Height="32"
-                        PlaceholderText="搜全项目正文（Ctrl+F）"
+                        PlaceholderText="搜全项目正文 / 说话人（Ctrl+F）"
                         TextChanged="SearchBox_TextChanged"
                         KeyDown="SearchBox_KeyDown" />
                     <ToggleButton

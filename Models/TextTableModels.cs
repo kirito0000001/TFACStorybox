@@ -79,7 +79,11 @@ internal sealed record TextSearchOptions(
     bool WholeCell = false,
     bool UseRegex = false);
 
-/// <summary>一处命中：哪一行、命中在正文里的位置（给高亮用）。</summary>
+/// <summary>
+/// 一处命中：哪一行、命中在正文里的位置（给高亮用）。
+/// <see cref="MatchIndex"/> = -1 表示这一行是因为**说话人**对上的，不在正文里
+/// （页面只把它列出来，不去加粗正文）。
+/// </summary>
 internal sealed record TextSearchHit(
     TextTableRow Row,
     int MatchIndex,

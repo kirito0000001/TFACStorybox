@@ -103,7 +103,8 @@ internal static class TextTableRowFactory
         TextTableRow row,
         Func<string, Brush?>? speakerBrush,
         bool hasVoice = false,
-        bool markMissing = false)
+        bool markMissing = false,
+        string? speakerDisplayName = null)
     {
         var grid = CreateGrid();
 
@@ -115,14 +116,28 @@ internal static class TextTableRowFactory
         number.Opacity = 0.7;
         grid.Children.Add(CreateCell(number, 2, withRightBorder: true));
 
-        var speaker = NewText(string.IsNullOrWhiteSpace(row.Speaker) ? "旁白" : row.Speaker);
-        speaker.Opacity = string.IsNullOrWhiteSpace(row.Speaker) ? 0.45 : 1;
-        if (speakerBrush?.Invoke(row.Speaker) is { } brush && !string.IsNullOrWhiteSpace(row.Speaker))
+        // 说话人：存的是代号（`Xia`）或临时名字（`？`、`店员`）。
+        // 能对上角色卡就显示中文名（用户 2026-12-12：「不是英文代号，要显示中文名称」），
+        // 悬停给原始写法 —— 写剧情时要对着代号填列。
+        var rawSpeaker = row.Speaker;
+        var speakerText = string.IsNullOrWhiteSpace(speakerDisplayName)
+            ? (string.IsNullOrWhiteSpace(rawSpeaker) ? "旁白" : rawSpeaker)
+            : speakerDisplayName;
+        var speaker = NewText(speakerText);
+        speaker.Opacity = string.IsNullOrWhiteSpace(rawSpeaker) ? 0.45 : 1;
+        if (speakerBrush?.Invoke(rawSpeaker) is { } brush && !string.IsNullOrWhiteSpace(rawSpeaker))
         {
             speaker.Foreground = brush;
         }
 
-        grid.Children.Add(CreateCell(speaker, 3, withRightBorder: true));
+        var speakerCell = CreateCell(speaker, 3, withRightBorder: true);
+        if (!string.IsNullOrWhiteSpace(rawSpeaker) &&
+            !string.Equals(speakerText, rawSpeaker, StringComparison.Ordinal))
+        {
+            ToolTipService.SetToolTip(speakerCell, rawSpeaker);
+        }
+
+        grid.Children.Add(speakerCell);
 
         var text = NewText(row.Text);
         text.TextWrapping = TextWrapping.NoWrap;

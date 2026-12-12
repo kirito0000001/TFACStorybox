@@ -49,6 +49,9 @@ public sealed partial class TextTablePage : UserControl
     private TextTableService? _service;
     private Func<string, Brush?>? _speakerBrush;
 
+    /// <summary>说话人显示名（`Xia` → 夏疏影）。查不到返回 null，页面退回原始写法。</summary>
+    private Func<string, string?>? _speakerDisplayName;
+
     // ---------------- 页面状态 ----------------
 
     private string? _chapterCode;
@@ -216,12 +219,14 @@ public sealed partial class TextTablePage : UserControl
         TextTableService service,
         string? chapterCode,
         Func<string, Brush?>? speakerBrush,
+        Func<string, string?>? speakerDisplayName,
         TextVoiceIndicatorSource? voiceIndicator)
     {
         _project = project;
         _chapters = chapters;
         _service = service;
         _speakerBrush = speakerBrush;
+        _speakerDisplayName = speakerDisplayName;
 
         _voiceIndicator = voiceIndicator;
         _voiceLanguage = null;
@@ -531,7 +536,8 @@ public sealed partial class TextTablePage : UserControl
             row,
             _speakerBrush,
             HasVoice(row),
-            ShouldMarkMissing(row));
+            ShouldMarkMissing(row),
+            SpeakerDisplayName(row));
         var key = row.Key;
         _visuals[key] = visual;
 
@@ -1235,12 +1241,13 @@ public sealed partial class TextTablePage : UserControl
 
         var options = BuildSearchOptions();
         var matchWatch = Stopwatch.StartNew();
-        var hits = TextTableService.Search(_allRows, query, options);
+        // 说话人也算命中范围：中文名和代号都认（用户 2026-12-12）。
+        var hits = TextTableService.Search(_allRows, query, options, SpeakerDisplayName);
 
         // 兜底：正则写坏了当普通文本搜，用户至少能看到"按文本搜的结果"而不是空表。
         if (hits.Count == 0 && options.UseRegex)
         {
-            hits = TextTableService.Search(_allRows, query, options with { UseRegex = false });
+            hits = TextTableService.Search(_allRows, query, options with { UseRegex = false }, SpeakerDisplayName);
         }
 
         ToolboxLog.Info(
@@ -1249,9 +1256,30 @@ public sealed partial class TextTablePage : UserControl
         ResetOnlyIssues();
         _isSearching = true;
         // 高亮跟着这一批命中走：铺表时按它标粗（以前是铺完整表再全表扫一遍视觉）。
-        _highlightKeys = hits.Select(hit => hit.Row.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // MatchIndex < 0 = 命中在说话人上，正文不该加粗（不然看到"哪里都没对上"的粗体）。
+        _highlightKeys = hits
+            .Where(hit => hit.MatchIndex >= 0)
+            .Select(hit => hit.Row.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         _displayRows = hits.Select(hit => hit.Row).ToList();
         RenderRows();
+    }
+
+    /// <summary>
+    /// 说话人列显示的文字：能对上角色卡就是中文名（`Xia` → 夏疏影），
+    /// 否则原样显示（`？`、`店员` 这类不是角色）；空 = 旁白。
+    ///
+    /// 搜索用的是同一份文字，所以搜"夏疏影"和搜"Xia"都能命中。
+    /// </summary>
+    private string SpeakerDisplayName(TextTableRow row)
+    {
+        if (string.IsNullOrWhiteSpace(row.Speaker))
+        {
+            return "旁白";
+        }
+
+        var display = _speakerDisplayName?.Invoke(row.Speaker);
+        return string.IsNullOrWhiteSpace(display) ? row.Speaker : display;
     }
 
     /// <summary>日志里只放一小段关键字：搜索框里可能粘了一整段正文。</summary>

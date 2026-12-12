@@ -335,6 +335,17 @@ if ($textHost -notmatch 'VoiceIndicatorLanguage') {
     Add-Issue 'Setting voice from the text partition must target the indicator language (not whatever the voice page last used).'
 }
 
+# 说话人显示中文名 + 搜索认说话人（2026-12-12）。
+if ($factory -notmatch 'speakerDisplayName' -or $factory -notmatch 'ToolTipService\.SetToolTip\(\s*speakerCell') {
+    Add-Issue 'The speaker column must show the display name and keep the raw code on hover.'
+}
+if ($page -notmatch 'SpeakerDisplayName' -or $service -notmatch 'speakerDisplayName') {
+    Add-Issue 'Search must cover the speaker (display name + raw TalkChar), not just the body text.'
+}
+if ($page -notmatch 'MatchIndex >= 0') {
+    Add-Issue 'Speaker-only hits must not bold the body text (MatchIndex is -1 for them).'
+}
+
 if ($issues.Count -gt 0) {
     foreach ($issue in $issues) {
         Write-Host "  · $issue" -ForegroundColor Red

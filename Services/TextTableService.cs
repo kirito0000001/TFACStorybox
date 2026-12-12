@@ -141,13 +141,25 @@ internal sealed class TextTableService
     }
 
     /// <summary>
-    /// 搜索。**只在正文（Tesxt）里搜** —— 说话人/函数/素材号混进来只会让结果变吵，
-    /// 而且那些列各有各的入口。口径和剧情编辑器的 Ctrl+F 保持一致：一句最多一条。
+    /// 搜索。命中范围：**正文 + 说话人**。
+    ///
+    /// <para>
+    /// 【为什么带上说话人】用户 2026-12-12：「搜索框也可以搜名字」——
+    /// 想找"夏疏影都说了什么"时，只搜正文是搜不到这个人的。
+    /// 说话人列显示中文名、表里存的是代号（`Xia`），所以两种写法都要认。
+    /// </para>
+    /// <para>
+    /// 【命中位置】正文命中给正文里的下标（高亮用）；说话人命中给 <c>-1</c>，
+    /// 表示"这一行是因为说话人对上的"——页面据此只列出来，不去加粗正文。
+    /// 一句最多一条：正文命中了就不再拿说话人重复占一条。
+    /// </para>
     /// </summary>
+    /// <param name="speakerDisplayName">行 → 说话人显示名（中文名 / 旁白）；null = 只认原始值。</param>
     public static List<TextSearchHit> Search(
         IReadOnlyList<TextTableRow> rows,
         string query,
-        TextSearchOptions options)
+        TextSearchOptions options,
+        Func<TextTableRow, string?>? speakerDisplayName = null)
     {
         var hits = new List<TextSearchHit>();
         var keyword = query ?? string.Empty;
@@ -175,59 +187,77 @@ internal sealed class TextTableService
 
         var comparison = options.MatchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
 
-        foreach (var row in rows)
+        // 正文和说话人共用这一份口径：正则 / 整句 / 包含，三选一。
+        bool TryMatch(string? candidate, out int matchIndex, out int matchLength)
         {
-            var text = row.Text;
-            if (text.Length == 0)
+            matchIndex = -1;
+            matchLength = 0;
+            if (string.IsNullOrEmpty(candidate))
             {
-                continue;
+                return false;
             }
-
-            int matchIndex;
-            int matchLength;
 
             if (regex is not null)
             {
                 Match match;
                 try
                 {
-                    match = regex.Match(text);
+                    match = regex.Match(candidate);
                 }
                 catch (RegexMatchTimeoutException)
                 {
-                    continue;
+                    return false;
                 }
 
                 if (!match.Success)
                 {
-                    continue;
+                    return false;
                 }
 
                 matchIndex = match.Index;
                 matchLength = Math.Max(1, match.Length);
+                return true;
             }
-            else if (options.WholeCell)
+
+            if (options.WholeCell)
             {
-                if (!string.Equals(text, keyword, comparison))
+                if (!string.Equals(candidate, keyword, comparison))
                 {
-                    continue;
+                    return false;
                 }
 
                 matchIndex = 0;
-                matchLength = text.Length;
+                matchLength = candidate.Length;
+                return true;
+            }
+
+            matchIndex = candidate.IndexOf(keyword, comparison);
+            if (matchIndex < 0)
+            {
+                return false;
+            }
+
+            matchLength = keyword.Length;
+            return true;
+        }
+
+        foreach (var row in rows)
+        {
+            if (TryMatch(row.Text, out var matchIndex, out var matchLength))
+            {
+                hits.Add(new TextSearchHit(row, matchIndex, matchLength));
+            }
+            else if (TryMatch(row.Speaker, out _, out _) ||
+                TryMatch(speakerDisplayName?.Invoke(row), out _, out _))
+            {
+                // 说话人命中：不在正文里，下标给 -1（页面不高亮正文）。
+                hits.Add(new TextSearchHit(row, -1, 0));
             }
             else
             {
-                matchIndex = text.IndexOf(keyword, comparison);
-                if (matchIndex < 0)
-                {
-                    continue;
-                }
-
-                matchLength = keyword.Length;
+                continue;
             }
 
-            hits.Add(new TextSearchHit(row, matchIndex, matchLength));
             if (hits.Count >= MaxSearchHits)
             {
                 break;

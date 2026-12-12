@@ -99,6 +99,7 @@ public sealed partial class MainWindow
             _textTableService,
             PickTextTableChapterCode(),
             ResolveTextTableSpeakerBrush,
+            ResolveTextTableSpeakerName,
             voiceIndicator);
         var initializeMilliseconds = initializeWatch.ElapsedMilliseconds;
 
@@ -198,6 +199,26 @@ public sealed partial class MainWindow
         }
 
         return keys.Contains(speakerKey);
+    }
+
+    /// <summary>
+    /// 说话人显示名：`Xia` → 夏疏影。
+    ///
+    /// 目录键已经按 NFKC 归一过（见 <see cref="BuildSpeakerDirectory"/>），这里同样先归一化再查；
+    /// 查不到返回 null，页面退回原始写法 —— `？`、`店员` 这类临时名字本来就没有角色卡。
+    /// </summary>
+    private string? ResolveTextTableSpeakerName(string rawSpeaker)
+    {
+        var key = ToSpeakerKey(rawSpeaker);
+        if (key.Length == 0)
+        {
+            return null;
+        }
+
+        return _speakerDirectory.TryGetValue(key, out var character) &&
+            !string.IsNullOrWhiteSpace(character.Name)
+            ? character.Name
+            : null;
     }
 
     /// <summary>
