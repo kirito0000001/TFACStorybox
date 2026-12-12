@@ -355,6 +355,12 @@ if ($service -notmatch 'TryUpdateSpeaker' -or $textHost -notmatch 'ResolveTextTa
     Add-Issue 'Speaker edits must persist TalkChar by StableId and resolve display names back to character codes.'
 }
 
+# 空查询不能在"已经是章节视图"时再重铺：它会在「定位到这句」设好待滚行之后
+# 把表重铺回顶部、清掉待滚行（2026-12-12 定位不滚的根因）。
+if ($page -notmatch 'var wasSearching = _isSearching') {
+    Add-Issue 'Empty search must not re-render when the chapter view is already showing (it clobbers locate scroll).'
+}
+
 if ($issues.Count -gt 0) {
     foreach ($issue in $issues) {
         Write-Host "  · $issue" -ForegroundColor Red

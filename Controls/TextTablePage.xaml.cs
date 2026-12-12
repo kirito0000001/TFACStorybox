@@ -389,6 +389,12 @@ public sealed partial class TextTablePage : UserControl
     {
         CancelEdit(commit: true);
 
+        // 入口气味：日志里能看到"点了定位"以及当时在哪个视图，
+        // 下次不滚时能直接区分「没进定位」和「进了但没滚成」。
+        ToolboxLog.Info(
+            $"[文本] 定位请求：{row.Key}（当前章 {_chapterCode}，搜索「{ShortenQuery(SearchBox.Text?.Trim() ?? string.Empty)}」，" +
+            $"只看问题 {_onlyIssues}）");
+
         if (!_chapters.Any(chapter =>
                 string.Equals(chapter.Code, row.ChapterCode, StringComparison.OrdinalIgnoreCase)))
         {
@@ -437,6 +443,7 @@ public sealed partial class TextTablePage : UserControl
 
         if (_selectedRow is null)
         {
+            ToolboxLog.Warn($"[文本] 定位：目标行不在当前表里（{key}）");
             return;
         }
 
@@ -1477,10 +1484,21 @@ public sealed partial class TextTablePage : UserControl
         var query = SearchBox.Text?.Trim() ?? string.Empty;
         if (query.Length == 0)
         {
+            // ⚠️ 已经是章节视图时**不要重铺**（用户 2026-12-12 定位不滚的根因）。
+            //
+            // SetSearchText("") 会改 SearchBox.Text，有些情况下 TextChanged 会晚一拍才到，
+            // 把 150ms 的防抖计时器又启动一次；那一拍跑回来时查询已经是空串，
+            // 于是这里再 RenderRows() 一遍 —— 刚好在「定位到这句」设好待滚行之后，
+            // 把待滚行清掉、表格重铺回顶部。表现就是"只选中、没滚过去"。
+            var wasSearching = _isSearching;
             _isSearching = false;
             _allRows = null;
             _highlightKeys = null;
-            RenderRows();
+            if (wasSearching)
+            {
+                RenderRows();
+            }
+
             return;
         }
 
