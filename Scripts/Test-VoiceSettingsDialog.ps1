@@ -189,10 +189,14 @@ Test-SourcePattern $textTool 'LanguageMissing' `
 Test-MethodPattern $textTool 'RebuildVoiceFilterFlyout' `
     'AddItem\("未设置语音", "Missing"\);\s*AddItem\("语种缺失", "LanguageMissing"\);' `
     '「语种缺失」必须紧跟在「未设置语音」下面（用户指定的位置）。'
-Test-MethodPattern $textTool 'ApplyVoiceRowFilter' 'EnumeratePaths' `
-    '「语种缺失」必须遍历映射判断别的语种有没有配。'
 Test-MethodPattern $textTool 'ApplyVoiceRowFilter' `
-    'LanguageMissing:\s*\r?\n\s*return !hasVoice' `
+    'VoiceCoverageService\.CollectRowsVoicedInOtherLanguages' `
+    '「语种缺失」必须复用 VoiceCoverageService 收出行集合（和文本分区查账同一份），别在页面里另写一遍。'
+Test-MethodPattern $textTool 'ApplyVoiceRowFilter' 'VoiceCoverageService\.IsLanguageMissing' `
+    '「语种缺失」的判据必须走共用服务（当前语种没有、别的语种有），不许内联复制。'
+Test-SourcePattern 'Services/VoiceCoverageService.cs' 'IsLanguageMissing' `
+    '语音查账 / 语种缺失的判据服务必须在（Services/VoiceCoverageService.cs）。'
+Test-MethodPattern 'Services/VoiceCoverageService.cs' 'IsLanguageMissing' '!HasVoice' `
     '「语种缺失」的判据必须是「当前语种没有」而不是「任意语种没有」。'
 Test-MethodPattern $textTool 'ProjectTextToolVoiceFilterItem_Click' '语种已经配过的行' `
     '选中「语种缺失」后要提示判的是哪个语种（否则用户不知道在补哪一套）。'

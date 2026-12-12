@@ -1223,28 +1223,24 @@ namespace GalExcleTools
                 return rows;
             }
 
-            // 「语种缺失」要按行问"别的语种有没有配"：先把**别的语种**里真有文件的
-            // 行 Id 收成一个集合，避免每一行都去翻一遍整张映射（一千行 × 几百条）。
+            // 「语种缺失」要按行问"别的语种有没有配"：判据抽在 VoiceCoverageService
+            //（文本分区的语音查账用同一份）；先把"别的语种里真有文件"的行 Id 收成集合，
+            // 避免每行都去翻一遍整张映射（一千行 × 几百条）。
             HashSet<string>? rowsVoicedInOtherLanguages = null;
             if (_voiceRowFilter == VoiceRowFilter.LanguageMissing)
             {
-                rowsVoicedInOtherLanguages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var (rowId, language, path) in _projectVoiceMapState.EnumeratePaths())
-                {
-                    if (string.Equals(language, VoiceLanguage, StringComparison.OrdinalIgnoreCase) ||
-                        !VoiceFileExistsCached(path))
-                    {
-                        continue;
-                    }
-
-                    rowsVoicedInOtherLanguages.Add(rowId);
-                }
+                rowsVoicedInOtherLanguages = VoiceCoverageService.CollectRowsVoicedInOtherLanguages(
+                    _projectVoiceMapState,
+                    VoiceLanguage,
+                    VoiceFileExistsCached);
             }
 
             return rows.Where(row =>
             {
                 var voicePath = _projectVoiceMapState.GetPath(row.Id, VoiceLanguage);
-                var hasVoice = !string.IsNullOrWhiteSpace(voicePath) && VoiceFileExistsCached(voicePath);
+                // 判据（映射里有这一行 + 文件真在）和文本分区的语音标识共用这一份。
+                var hasVoice = VoiceCoverageService.HasVoice(
+                    _projectVoiceMapState, VoiceLanguage, row.Id, VoiceFileExistsCached);
                 var speakerKey = ToSpeakerKey(row.Speaker);
 
                 switch (_voiceRowFilter)
@@ -1263,7 +1259,12 @@ namespace GalExcleTools
                     // 「语种缺失」：当前语种没有，但别的语种有 —— 补对仗用。
                     // 只看当前语种缺不缺，别的语种有没有是**前提**，不是范围。
                     case VoiceRowFilter.LanguageMissing:
-                        return !hasVoice && rowsVoicedInOtherLanguages!.Contains(row.Id);
+                        return VoiceCoverageService.IsLanguageMissing(
+                            _projectVoiceMapState,
+                            VoiceLanguage,
+                            row.Id,
+                            rowsVoicedInOtherLanguages!,
+                            VoiceFileExistsCached);
 
                     // 「缺少设置」：说话人那边勾了"该角色有语音"，但这行还没配文件。
                     // 这是唯一能"按预期找出漏配"的筛选 —— 光看"未设置"会把旁白也带上。
