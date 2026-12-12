@@ -81,7 +81,9 @@ public sealed partial class AudioNormalizePage : UserControl
 
     public Action<InfoBarSeverity, string, string>? ShowTip { get; set; }
 
-    public Action<LogKind, string, Exception?>? Log { get; set; }
+    // LogKind 是 internal 枚举；属性跟着收回 internal，否则公开属性会暴露
+    // 可访问性更低的类型（CS0053）。XAML 模板不用这个属性，收回不影响绑定。
+    internal Action<LogKind, string, Exception?>? Log { get; set; }
 
     // ------------------------------------------------------------------
     // 口径
