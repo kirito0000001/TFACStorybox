@@ -115,13 +115,23 @@ internal enum AudioNormalizeVerdict
     Unmeasurable
 }
 
+/// <summary>
+/// 一条音频的检查结果。
+///
+/// <see cref="Compliance"/> 直接来自 <see cref="VoiceLoudnessCompliance.Evaluate"/> ——
+/// 和语音页 DB 列**同一份判定与数字**，显示层再调 <see cref="VoiceLoudnessDisplay"/>
+/// 染色，两边看到的是同一套结论（2026-12-12 用户要求显示也复用）。
+/// </summary>
 internal sealed record AudioNormalizeItem(
     string Path,
-    VoiceLoudnessMeasurement? Measurement,
+    VoiceComplianceItem Compliance,
     AudioNormalizeVerdict Verdict,
     string? FailureReason = null)
 {
     public string FileName => System.IO.Path.GetFileName(Path);
+
+    public VoiceLoudnessMeasurement? Measurement =>
+        Compliance.Measurement.IsUsable ? Compliance.Measurement : null;
 
     public bool NeedsFix => Verdict is AudioNormalizeVerdict.Off or AudioNormalizeVerdict.PeakOver;
 }
@@ -150,10 +160,7 @@ internal sealed class AudioNormalizeService
             .ConfigureAwait(false);
 
         return report.Items
-            .Select(item => new AudioNormalizeItem(
-                item.SourcePath,
-                item.Measurement,
-                Judge(profile, item.Measurement)))
+            .Select(item => new AudioNormalizeItem(item.SourcePath, item, Judge(profile, item)))
             .ToList();
     }
 
@@ -181,13 +188,19 @@ internal sealed class AudioNormalizeService
                 .ConfigureAwait(false);
 
         return result.Outcomes
-            .Select(outcome => new AudioNormalizeItem(
-                outcome.SourcePath,
-                outcome.After,
-                outcome.Succeeded
-                    ? Judge(profile, outcome.After)
-                    : AudioNormalizeVerdict.Unmeasurable,
-                outcome.Succeeded ? null : outcome.FailureReason ?? "规整失败"))
+            .Select(outcome =>
+            {
+                var compliance = VoiceLoudnessCompliance
+                    .Evaluate(profile.Preset, [(outcome.SourcePath, outcome.After)])
+                    .Items[0];
+                return new AudioNormalizeItem(
+                    outcome.SourcePath,
+                    compliance,
+                    outcome.Succeeded
+                        ? Judge(profile, compliance)
+                        : AudioNormalizeVerdict.Unmeasurable,
+                    outcome.Succeeded ? null : outcome.FailureReason ?? "规整失败");
+            })
             .ToList();
     }
 
@@ -307,40 +320,43 @@ internal sealed class AudioNormalizeService
         return backups;
     }
 
-    /// <summary>按一档口径判一条。音效只看峰值，其它看 LUFS ± 容差 + 峰值天花板。</summary>
-    public static AudioNormalizeVerdict Judge(AudioNormalizeProfile profile, VoiceLoudnessMeasurement? measurement)
+    /// <summary>
+    /// 按一档口径判一条。
+    ///
+    /// 非音效口径**直接用 <see cref="VoiceLoudnessCompliance.Evaluate"/> 的结论**（LUFS ± 容差、
+    /// 峰值量化带），和语音页完全同一把尺子；音效口径不看 LUFS，只看峰值。
+    /// </summary>
+    public static AudioNormalizeVerdict Judge(AudioNormalizeProfile profile, VoiceComplianceItem item)
     {
-        if (measurement is not { IsUsable: true })
+        if (!item.Measurement.IsUsable)
         {
             return AudioNormalizeVerdict.Unmeasurable;
         }
 
         if (profile.PeakOnly)
         {
-            // 短音效按峰值：超天花板算超差，贴着（≤ 0.5 dB）算贴边。
-            if (measurement.TruePeakDb > profile.Preset.PeakCeilingDbtp + 0.5d)
+            // 短音效只看峰值（规范：剧情内 −4.5 dBTP / 系统 −8 dBTP）；
+            // 余量只剩 0.5 dB 时算贴边，提醒一下。
+            if (item.PeakVerdict == VoicePeakVerdict.Over)
             {
                 return AudioNormalizeVerdict.PeakOver;
             }
 
-            return measurement.TruePeakDb > profile.Preset.PeakCeilingDbtp
+            return item.PeakHeadroomDb <= 0.5d
                 ? AudioNormalizeVerdict.Near
                 : AudioNormalizeVerdict.Pass;
         }
 
-        if (measurement.TruePeakDb > profile.Preset.PeakCeilingDbtp)
+        if (item.PeakVerdict == VoicePeakVerdict.Over)
         {
             return AudioNormalizeVerdict.PeakOver;
         }
 
-        var delta = Math.Abs(measurement.IntegratedLufs - profile.Preset.TargetLufs);
-        if (delta > profile.Preset.ToleranceLu)
+        return item.LoudnessVerdict switch
         {
-            return AudioNormalizeVerdict.Off;
-        }
-
-        return delta > profile.Preset.ToleranceLu / 2d
-            ? AudioNormalizeVerdict.Near
-            : AudioNormalizeVerdict.Pass;
+            VoiceLoudnessVerdict.Off => AudioNormalizeVerdict.Off,
+            VoiceLoudnessVerdict.Near => AudioNormalizeVerdict.Near,
+            _ => AudioNormalizeVerdict.Pass
+        };
     }
 }

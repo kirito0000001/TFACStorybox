@@ -254,7 +254,6 @@
                             <ColumnDefinition Width="80" />
                             <ColumnDefinition Width="80" />
                             <ColumnDefinition Width="70" />
-                            <ColumnDefinition Width="100" />
                         </Grid.ColumnDefinitions>
                         <TextBlock FontWeight="SemiBold" Text="文件" />
                         <TextBlock
@@ -277,10 +276,6 @@
                             FontWeight="SemiBold"
                             Text="LRA"
                             TextAlignment="Right" />
-                        <TextBlock
-                            Grid.Column="5"
-                            FontWeight="SemiBold"
-                            Text="判定" />
                     </Grid>
 
                     <ListView
@@ -303,7 +298,6 @@
                                         <ColumnDefinition Width="80" />
                                         <ColumnDefinition Width="80" />
                                         <ColumnDefinition Width="70" />
-                                        <ColumnDefinition Width="100" />
                                     </Grid.ColumnDefinitions>
                                     <TextBlock
                                         Text="{Binding FileName}"
@@ -315,20 +309,19 @@
                                         TextAlignment="Right" />
                                     <TextBlock
                                         Grid.Column="2"
+                                        Foreground="{Binding LufsBrush}"
                                         Text="{Binding LufsText}"
                                         TextAlignment="Right" />
                                     <TextBlock
                                         Grid.Column="3"
+                                        Foreground="{Binding PeakBrush}"
                                         Text="{Binding PeakText}"
                                         TextAlignment="Right" />
                                     <TextBlock
                                         Grid.Column="4"
+                                        Foreground="{Binding LraBrush}"
                                         Text="{Binding LraText}"
                                         TextAlignment="Right" />
-                                    <TextBlock
-                                        Grid.Column="5"
-                                        Foreground="{Binding VerdictBrush}"
-                                        Text="{Binding VerdictText}" />
                                 </Grid>
                             </DataTemplate>
                         </ListView.ItemTemplate>

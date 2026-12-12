@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -28,13 +29,16 @@ public sealed class AudioNormalizeRow
 
     public string LufsText { get; init; } = "—";
 
+    // DB 三列的染色与语音页同一个口径（VoiceLoudnessDisplay），两边显示必须一样。
+    public Brush? LufsBrush { get; init; }
+
     public string PeakText { get; init; } = "—";
+
+    public Brush? PeakBrush { get; init; }
 
     public string LraText { get; init; } = "—";
 
-    public string VerdictText { get; init; } = string.Empty;
-
-    public Brush? VerdictBrush { get; init; }
+    public Brush? LraBrush { get; init; }
 }
 
 /// <summary>工具清单的一行（左栏）。</summary>
@@ -408,7 +412,7 @@ public sealed partial class AudioNormalizePage : UserControl
                 item.FileName));
 
             var items = await _service.MeasureAsync(ffmpegPath, files, profile, progress, token);
-            RenderResults(items);
+            RenderResults(items, profile);
 
             var summary = Summarize(items, profile);
             CompleteProgress?.Invoke("检查完成", summary);
@@ -496,7 +500,7 @@ public sealed partial class AudioNormalizePage : UserControl
 
             var refreshed = await _service.NormalizeAsync(ffmpegPath, files, profile, progress, token);
             var merged = MergeItems(_lastItems, refreshed);
-            RenderResults(merged);
+            RenderResults(merged, profile);
 
             var failed = refreshed.Count(item => item.FailureReason is not null);
             var summary = $"规整 {refreshed.Count} 条：成功 {refreshed.Count - failed} 条，失败 {failed} 条";
@@ -539,56 +543,38 @@ public sealed partial class AudioNormalizePage : UserControl
     // 结果
     // ------------------------------------------------------------------
 
-    private void RenderResults(IReadOnlyList<AudioNormalizeItem> items)
+    private void RenderResults(IReadOnlyList<AudioNormalizeItem> items, AudioNormalizeProfile profile)
     {
         _lastItems = items.ToList();
-        ResultList.ItemsSource = items.Select(BuildRow).ToList();
+        ResultList.ItemsSource = items.Select(item => BuildRow(item, profile)).ToList();
     }
 
-    private static AudioNormalizeRow BuildRow(AudioNormalizeItem item)
+    private static AudioNormalizeRow BuildRow(AudioNormalizeItem item, AudioNormalizeProfile profile)
     {
-        var measurement = item.Measurement is { IsUsable: true } usable ? usable : null;
-        var (text, brush) = DescribeVerdict(item.Verdict);
+        var measurement = item.Measurement;
+        var compliance = item.Compliance;
 
         return new AudioNormalizeRow
         {
             FullPath = item.Path,
             FileName = item.FileName,
-            DurationText = FormatDuration(measurement?.Duration),
-            LufsText = measurement is null ? "—" : measurement.IntegratedLufs.ToString("0.0"),
-            PeakText = measurement is null ? "—" : measurement.TruePeakDb.ToString("0.0"),
-            LraText = measurement is null || measurement.Duration is null
+            DurationText = VoiceLoudnessDisplay.FormatDuration(measurement?.Duration),
+            LufsText = measurement is null
                 ? "—"
-                : measurement.LoudnessRangeLu.ToString("0.0"),
-            VerdictText = item.FailureReason is { } reason ? $"{text}（{reason}）" : text,
-            VerdictBrush = brush
+                : measurement.IntegratedLufs.ToString("0.0", CultureInfo.InvariantCulture),
+            // 音效口径不看 LUFS，那一格不染色（规范：短音效按峰值）。
+            LufsBrush = measurement is null || profile.PeakOnly
+                ? null
+                : VoiceLoudnessDisplay.LoudnessBrush(compliance, profile.Preset),
+            PeakText = measurement is null
+                ? "—"
+                : measurement.TruePeakDb.ToString("0.0", CultureInfo.InvariantCulture),
+            PeakBrush = measurement is null ? null : VoiceLoudnessDisplay.PeakBrush(compliance),
+            LraText = measurement?.Duration is null
+                ? "—"
+                : measurement.LoudnessRangeLu.ToString("0.0", CultureInfo.InvariantCulture),
+            LraBrush = measurement is null ? null : VoiceLoudnessDisplay.RangeBrush(compliance)
         };
-    }
-
-    private static (string Text, Brush? Brush) DescribeVerdict(AudioNormalizeVerdict verdict)
-    {
-        static Brush? Resource(string key) => Application.Current.Resources[key] as Brush;
-
-        return verdict switch
-        {
-            AudioNormalizeVerdict.Pass => ("达标", Resource("SystemFillColorSuccessBrush")),
-            AudioNormalizeVerdict.Near => ("贴边", Resource("SystemFillColorCautionBrush")),
-            AudioNormalizeVerdict.Off => ("响度超差", Resource("SystemFillColorCriticalBrush")),
-            AudioNormalizeVerdict.PeakOver => ("峰值超", Resource("SystemFillColorCriticalBrush")),
-            _ => ("测不出", Resource("TextFillColorTertiaryBrush"))
-        };
-    }
-
-    private static string FormatDuration(TimeSpan? duration)
-    {
-        if (duration is not { } value)
-        {
-            return "—";
-        }
-
-        return value.TotalHours >= 1
-            ? value.ToString(@"h\:mm\:ss")
-            : value.ToString(@"m\:ss");
     }
 
     private static string Summarize(IReadOnlyList<AudioNormalizeItem> items, AudioNormalizeProfile profile)

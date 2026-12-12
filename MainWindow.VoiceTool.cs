@@ -395,17 +395,9 @@ namespace GalExcleTools
         /// 时长的显示口径：60 秒以内报「3.2s」（语音几乎都在这一档），更长的退回「1:23」。
         /// 没读到就一条横线，不拿 0 秒冒充。
         /// </summary>
-        private static string FormatVoiceDuration(TimeSpan? duration)
-        {
-            if (duration is not { } value || value <= TimeSpan.Zero)
-            {
-                return "—";
-            }
-
-            return value.TotalSeconds < 60d
-                ? value.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture) + "s"
-                : $"{(int)value.TotalMinutes}:{value.Seconds:00}";
-        }
+        private static string FormatVoiceDuration(TimeSpan? duration) =>
+            // 显示口径与工具箱音频规整共用一份（见 VoiceLoudnessDisplay），别两边各写一套。
+            VoiceLoudnessDisplay.FormatDuration(duration);
 
         private static void SetVoiceDbText(
             VoiceDbCell cell,
@@ -438,58 +430,19 @@ namespace GalExcleTools
                     : $"时长 {duration} / 积分响度 {loudness} LUFS / 真峰值 {peak} dBTP / 响度范围 {range} LU");
         }
 
-        private static Brush? BrushForDbLoudness(VoiceComplianceItem item)
-        {
-            var preset = VoiceLoudnessPreset.GameDialogue;
-
-            if (item.LoudnessVerdict != VoiceLoudnessVerdict.Off)
-            {
-                // **只有这一列给绿**：一列绿 = "这些是量过且合格的"。
-                // 另外两个数字不给绿，否则三列全绿，红色就淹没在绿色里了
-                // （2026-11-04 用户明确：三个数值只有一个染绿）。
-                return Application.Current.Resources["SystemFillColorSuccessBrush"] as Brush;
-            }
-
-            // 超出容差之后才分方向：比目标响 = 红（容易在混音里盖住别人），
-            // 比目标轻 = 黄（听不见，但通常只是要抬一点）。
-            return item.Measurement.IntegratedLufs > preset.TargetLufs
-                ? Application.Current.Resources["SystemFillColorCriticalBrush"] as Brush
-                : Application.Current.Resources["SystemFillColorCautionBrush"] as Brush;
-        }
+        private static Brush? BrushForDbLoudness(VoiceComplianceItem item) =>
+            // 染色规则与工具箱音频规整共用（见 VoiceLoudnessDisplay）。
+            VoiceLoudnessDisplay.LoudnessBrush(item, VoiceLoudnessPreset.GameDialogue);
 
         /// <summary>
         /// 真峰值：超标=红；贴着上限（还在容差带里）＝黄；其余不染色。
         /// 峰值最容易在混音里削波，所以超标用红不用黄。
         /// </summary>
-        private static Brush? BrushForDbPeak(VoiceComplianceItem item)
-        {
-            if (item.PeakVerdict == VoicePeakVerdict.Over)
-            {
-                return Application.Current.Resources["SystemFillColorCriticalBrush"] as Brush;
-            }
+        private static Brush? BrushForDbPeak(VoiceComplianceItem item) =>
+            VoiceLoudnessDisplay.PeakBrush(item);
 
-            // 还没超，但余量只剩量化带那么点 —— 提醒一下，别等下次重导出才炸。
-            return item.PeakHeadroomDb <= VoicePeakTolerance.QuantizationDb
-                ? Application.Current.Resources["SystemFillColorCautionBrush"] as Brush
-                : null;
-        }
-
-        /// <summary>响度范围（LRA）：超过上限=红，接近上限=黄，其余不染色。</summary>
-        private const double MaxLoudnessRangeLu = 10d;
-
-        private const double WarnLoudnessRangeLu = 8d;
-
-        private static Brush? BrushForDbRange(VoiceComplianceItem item)
-        {
-            if (item.Measurement.LoudnessRangeLu > MaxLoudnessRangeLu)
-            {
-                return Application.Current.Resources["SystemFillColorCriticalBrush"] as Brush;
-            }
-
-            return item.Measurement.LoudnessRangeLu > WarnLoudnessRangeLu
-                ? Application.Current.Resources["SystemFillColorCautionBrush"] as Brush
-                : null;
-        }
+        private static Brush? BrushForDbRange(VoiceComplianceItem item) =>
+            VoiceLoudnessDisplay.RangeBrush(item);
 
         private void UpdateVoiceDbCells()
         {
