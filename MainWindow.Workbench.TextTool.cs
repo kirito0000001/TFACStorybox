@@ -2006,9 +2006,23 @@ namespace GalExcleTools
                     return;
                 }
 
+                // 「从其他语种复制」：有些语音多语种通用（语气词 / 拟声 / 非语言短音），
+                // 直接拷一份到当前语种，不必每个语种各录一遍。
+                // 别的语种也没有这一行时置灰，免得点了只能看到一句"没有"。
+                var copySources = GetVoiceSourcesInOtherLanguages(row.Id);
+                var copyFromOtherLanguageItem = GridViewItemFactory.CreateMenuItem(
+                    "从其他语种复制",
+                    async (_, _) => await CopyVoiceFromOtherLanguageAsync(row, rowCount));
+                copyFromOtherLanguageItem.IsEnabled = copySources.Count > 0;
+                if (copySources.Count == 0)
+                {
+                    ToolTipService.SetToolTip(copyFromOtherLanguageItem, "别的语种也没有这一行的语音");
+                }
+
                 button.ContextFlyout = GridViewItemFactory.CreateMenu(
                     GridViewItemFactory.CreateMenuItem("在编辑器中打开", async (_, _) => await OpenProjectTextRowInStoryEditorAsync(row)),
                     GridViewItemFactory.CreateMenuItem("更改备注", async (_, _) => await SetProjectVoiceRemarkAsync(row, rowCount, button, previewButton)),
+                    copyFromOtherLanguageItem,
                     GridViewItemFactory.CreateMenuItem("定位文件", (_, _) => RevealProjectVoiceFile(row)),
                     GridViewItemFactory.CreateMenuItem("编辑音频", (_, _) => EditProjectVoiceAudio(row)),
                     GridViewItemFactory.CreateMenuItem("后期处理", async (_, _) => await ShowVoicePostProcessDialogAsync(row)),

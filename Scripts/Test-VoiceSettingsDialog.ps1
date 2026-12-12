@@ -203,7 +203,22 @@ Test-MethodPattern $textTool 'ProjectTextToolVoiceFilterItem_Click' '语种已�
 Test-MethodPattern $textTool 'DescribeVoiceRowFilter' '语种缺失' `
     'DescribeVoiceRowFilter 要认识新筛选项。'
 
-# --- 9. 危险区与说话人区（上一版定下的版式，别被改回去） --------------------
+# --- 9. 右键：从其他语种复制（2026-12-12） ----------------------------------
+
+Test-MethodPattern $textTool 'CreateProjectTextVoiceTableRow' '从其他语种复制' `
+    '语音行右键菜单必须有「从其他语种复制」。'
+Test-MethodPattern $textTool 'CreateProjectTextVoiceTableRow' 'copyFromOtherLanguageItem.IsEnabled' `
+    '别的语种也没有来源时，这一项要置灰（不能点了只弹一句"没有"）。'
+Test-SourcePattern $voiceTool 'private async Task CopyVoiceFromOtherLanguageAsync' `
+    '缺 CopyVoiceFromOtherLanguageAsync：复制动作要和导入走同一条路。'
+Test-MethodPattern $voiceTool 'CopyVoiceFromOtherLanguageAsync' 'ImportVoiceIntoRowAsync' `
+    '复制必须复用 ImportVoiceIntoRowAsync（转码 / 命名 / 映射 / 按钮刷新才一致）。'
+Test-MethodPattern $voiceTool 'GetVoiceSourcesInOtherLanguages' 'VoiceLanguage' `
+    '来源列表必须排除当前语种。'
+Test-MethodPattern $voiceTool 'GetVoiceSourcesInOtherLanguages' 'File.Exists' `
+    '来源必须是文件真实存在的（映射里挂着但文件没了不算来源）。'
+
+# --- 10. 危险区与说话人区（上一版定下的版式，别被改回去） -------------------
 
 Test-MethodPattern $voiceTool 'BuildVoiceResetField' 'SystemFillColorCriticalBrush' `
     '「清空所有音频处理」必须用危险色，不能是普通按钮。'

@@ -2725,6 +2725,111 @@ namespace GalExcleTools
         /// 两边各写一遍的后果很具体：格式转换、原始版归档、映射落盘、按钮刷新，
         /// 迟早有一处只在其中一条路上被改过，然后"拖进来和点进来行为不一样"。
         /// </summary>
+        /// <summary>
+        /// 这一行在**别的语种**里已经配好的语音（文件真实存在的那些）。
+        ///
+        /// 「从其他语种复制」拿它当来源列表，也用来判断菜单项能不能点。
+        /// </summary>
+        private List<(string Language, string Path)> GetVoiceSourcesInOtherLanguages(string rowId)
+        {
+            var sources = new List<(string Language, string Path)>();
+            foreach (var (id, language, path) in _projectVoiceMapState.EnumeratePaths())
+            {
+                if (!string.Equals(id, rowId, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(language, VoiceLanguage, StringComparison.OrdinalIgnoreCase) ||
+                    !File.Exists(path))
+                {
+                    continue;
+                }
+
+                sources.Add((language, path));
+            }
+
+            return sources;
+        }
+
+        /// <summary>
+        /// 从别的语种复制这一行的语音到当前语种。
+        ///
+        /// 【为什么会有这个】有些语音是**多语种通用**的（语气词、拟声、非语言的短音），
+        /// 每个语种各录一遍没有意义 —— 直接复制一份，文件名按当前语种重新生成。
+        /// 复制走和导入同一条路（<see cref="ImportVoiceIntoRowAsync"/>），
+        /// 转码 / 命名 / 映射 / 原件 / 按钮与 DB 刷新全都一致（2026-12-12 用户）。
+        /// </summary>
+        private async Task CopyVoiceFromOtherLanguageAsync(ProjectTextRow row, int rowCount)
+        {
+            if (_currentProject is null)
+            {
+                return;
+            }
+
+            var sources = GetVoiceSourcesInOtherLanguages(row.Id);
+            if (sources.Count == 0)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "别的语种也没有这条语音",
+                    "这一行在当前语种和其它语种里都还没配语音。");
+                return;
+            }
+
+            (string Language, string Path) source;
+            if (sources.Count == 1)
+            {
+                // 只有一个来源就别弹窗：多一次选择只是多一次点击。
+                source = sources[0];
+            }
+            else
+            {
+                var selected = await _dialogService.SelectAsync(
+                    new SelectionDialogRequest<(string Language, string Path)>(
+                        "从其他语种复制",
+                        "这一行在下面这些语种里已经有语音，选一个复制到当前语种。",
+                        sources
+                            .Select(item => new SelectionDialogItem<(string Language, string Path)>(
+                                $"{item.Language} · {Path.GetFileName(item.Path)}",
+                                item))
+                            .ToList(),
+                        "复制",
+                        "取消",
+                        460,
+                        360,
+                        item => FileSystemUtility.PathsEqual(item.Path, sources[0].Path)));
+                if (selected is not { } picked)
+                {
+                    return;
+                }
+
+                source = picked;
+            }
+
+            // 当前语种已经有语音时，复制等于覆盖 —— 说清楚再动手。
+            var existing = _projectVoiceMapState.GetPath(row.Id, VoiceLanguage);
+            if (!string.IsNullOrWhiteSpace(existing) && File.Exists(existing))
+            {
+                var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
+                    "覆盖当前语种的语音？",
+                    $"这一行在「{VoiceLanguage}」已经有语音（{Path.GetFileName(existing)}）。\n"
+                    + $"继续会把「{source.Language}」的那份复制过来覆盖它。",
+                    "覆盖",
+                    "取消"));
+                if (!confirmed)
+                {
+                    return;
+                }
+            }
+
+            if (!await ImportVoiceIntoRowAsync(row, rowCount, source.Path))
+            {
+                return;
+            }
+
+            ShowFloatingTip(
+                InfoBarSeverity.Success,
+                "已从其他语种复制",
+                $"{source.Language} → {VoiceLanguage}：{Path.GetFileName(source.Path)}");
+        }
+
         private async Task<bool> ImportVoiceIntoRowAsync(ProjectTextRow row, int rowCount, string sourcePath)
         {
             if (_currentProject is null)
