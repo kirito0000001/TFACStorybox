@@ -163,6 +163,21 @@ if ($grouping -match 'similarity|perceptual|Levenshtein') {
     Add-Issue 'Variant grouping must not use image similarity heuristics.'
 }
 
+# 7) 导入命名：源文件名里的下划线要当差分分隔符（换成 '-'）。
+# 画师习惯用 艾影漫画_1 / _2 命名一组图；下划线原来是直接删掉的，
+# 于是导入后变成 艾影漫画1..6 六张互不相干的散卡（2026-12-12 用户报）。
+# 分组规则只认 '-' / 括号，所以清洗时就必须把它转成分隔符。
+$text = Read-Source 'Services\TextUtility.cs'
+$sanitizeBody = Get-MethodBody $text 'public static string SanitizeRemark(string remark)'
+if ($null -eq $sanitizeBody) {
+    Add-Issue 'SanitizeRemark was not found.'
+} elseif ($sanitizeBody -notmatch "Replace\('_', '-'\)") {
+    Add-Issue 'SanitizeRemark must turn underscores into the variant separator (-), otherwise imported sequences become loose cards.'
+}
+if ((Read-Source 'Services\ImageSetService.cs') -notmatch 'TextUtility\.SanitizeRemark') {
+    Add-Issue 'Image import must route the source file name through SanitizeRemark.'
+}
+
 if ($issues.Count -gt 0) {
     $issues | ForEach-Object { Write-Host "  · $_" -ForegroundColor Red }
     Write-Error "$($issues.Count) asset variant/tag checks failed."

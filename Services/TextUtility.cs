@@ -57,10 +57,24 @@ internal static class TextUtility
         return $"{prefix}{sanitized}";
     }
 
+    /// <summary>
+    /// 素材备注的字符清洗。备注会被拼进文件名（<c>BG89_备注.png</c>），所以这里管两件事：
+    ///
+    /// <list type="number">
+    ///   <item>
+    ///   <b>下划线当差分分隔符</b>：<c>_</c> 是文件名里"代号 / 备注"的分隔符，备注里不能留 ——
+    ///   但直接删掉会把 <c>艾影漫画_1</c> 变成 <c>艾影漫画1</c>，六张图各自成组、全变成散卡。
+    ///   所以统一把它换成 <c>-</c>（差分折叠的规范分隔符），导入后是 <c>艾影漫画-1</c>，
+    ///   和 <c>街道-白天</c> 走同一套折叠规则（2026-12-12 用户报「导入变成散件」）。
+    ///   </item>
+    ///   <item>其它文件名非法字符直接删掉。</item>
+    /// </list>
+    /// </summary>
     public static string SanitizeRemark(string remark)
     {
         var invalidChars = Path.GetInvalidFileNameChars().Concat(['_']).ToHashSet();
-        return new string(remark.Trim().Where(ch => !invalidChars.Contains(ch)).ToArray());
+        var normalized = (remark ?? string.Empty).Replace('_', '-');
+        return new string(normalized.Trim().Where(ch => !invalidChars.Contains(ch)).ToArray());
     }
 
     public static string SanitizeCharacterFolderName(string code)
