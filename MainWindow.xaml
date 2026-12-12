@@ -969,6 +969,14 @@
                     x:Name="TextTableHost"
                     Visibility="Collapsed" />
 
+                <!--
+                    「工具箱」页（2026-12-12）：目前只有音频规整一个工具。
+                    控件在 Controls/AudioNormalizePage，接线在 MainWindow.AudioTool.cs。
+                -->
+                <controls:AudioNormalizePage
+                    x:Name="AudioNormalizePage"
+                    Visibility="Collapsed" />
+
                 <Grid
                     x:Name="StoryEditorPage"
                     Visibility="Collapsed"

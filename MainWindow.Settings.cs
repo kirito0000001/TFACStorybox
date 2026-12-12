@@ -623,11 +623,23 @@ namespace GalExcleTools
                 return;
             }
 
-            // 「工具箱」本轮是占位：先给一句说明，不做假的可用按钮。
+            // 「工具箱」：目前是音频规整（2026-12-12）。和别的分区同一个骨架：
+            // 先过门禁，再切「工作台会话」，最后进页面。
             if (module?.Key == ToolboxModuleKey.Toolbox)
             {
-                AppendLog(LogKind.Info, "工具箱还没有内容：立绘规整、图集暂时仍从素材页进入。");
-                RestoreShellSelectionToCurrent();
+                if (!CanEnterModule(ToolboxModuleKey.Toolbox))
+                {
+                    RestoreShellSelectionToCurrent();
+                    return;
+                }
+
+                await PrepareWorkbenchSessionForModuleChangeAsync();
+                if (navigationRequestId != _shellNavigationRequestId)
+                {
+                    return;
+                }
+
+                ShowAudioToolPage();
                 return;
             }
 

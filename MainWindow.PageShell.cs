@@ -27,6 +27,8 @@ public sealed partial class MainWindow
         StoryEditorPage,
         // 「文本」分区（用户 2026-12-08）：表格形态的章节文本工作台。
         TextTableHost,
+        // 「工具箱」（2026-12-12）：目前是音频规整页。
+        AudioNormalizePage,
         AssetLibraryPage,
         AssetLibraryDetailPage,
         CreateAssetLibraryPage,

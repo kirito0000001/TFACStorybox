@@ -183,6 +183,54 @@ internal static class AudioFfmpegArguments
     }
 
     /// <summary>
+    /// 按**真峰值**归一的落盘链（音效用）：测到的峰值 → 平移一次增益 → 前瞻限幅器兜底。
+    ///
+    /// 【为什么不用 loudnorm】短音效（0.1~1 秒）的积分响度会被门控算不准，
+    /// 项目规范里音效也是按峰值定标的（剧情内 −4.5 dBTP、系统 −8 dBTP）。
+    /// 所以这里只动峰值：一次增益 + 限幅器，音色几乎不动。
+    ///
+    /// <paramref name="measurement"/> 为空时只挂限幅器（不增益）—— 没有测量值就不猜增益。
+    /// </summary>
+    public static IReadOnlyList<string> BuildPeakWritePass(
+        string inputPath,
+        string outputPath,
+        double targetPeakDbtp,
+        VoiceLoudnessMeasurement? measurement,
+        int sampleRate)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(inputPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
+
+        // alimiter 的 limit 是线性幅度（0.0625~1），不是 dB：
+        //   −4.5 dBTP → 0.596，−8 dBTP → 0.398。
+        var limit = Math.Clamp(Math.Pow(10d, targetPeakDbtp / 20d), 0.0625d, 1d);
+        var filter = measurement is { IsUsable: true } usable
+            ? string.Concat(
+                "volume=", FormatNumber(targetPeakDbtp - usable.TruePeakDb), "dB,",
+                "alimiter=limit=", FormatNumber(limit), ":attack=12:release=50:level=false")
+            : string.Concat(
+                "alimiter=limit=", FormatNumber(limit), ":attack=12:release=50:level=false");
+
+        var arguments = new List<string>(CommonLeadingArguments)
+        {
+            "-y",
+            "-i", inputPath,
+            "-af", filter
+        };
+
+        if (sampleRate > 0)
+        {
+            arguments.Add("-ar");
+            arguments.Add(sampleRate.ToString(CultureInfo.InvariantCulture));
+        }
+
+        arguments.Add("-c:a");
+        arguments.Add("pcm_s16le");
+        arguments.Add(outputPath);
+        return arguments;
+    }
+
+    /// <summary>
     /// 数字一律用不变文化格式化。
     /// <b>这是必须的</b>：中文区域设置下 <c>double.ToString()</c> 会吐 <c>-12,5</c>，
     /// 而 ffmpeg 只认小数点 —— 整批滤镜参数会全部解析失败。

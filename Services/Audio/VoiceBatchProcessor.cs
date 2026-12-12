@@ -212,6 +212,99 @@ internal sealed class VoiceBatchProcessor
     /// 规整一个文件：量 → 写到同目录临时件 → 替换原件 → 复量。
     /// 中途任何一步失败都只删临时件，原文件保持原样。
     /// </summary>
+    /// <summary>
+    /// 按**真峰值**规整一批文件（音效用）：就地覆盖，先写临时件再替换。
+    ///
+    /// 测量只为拿到真峰值 —— 音效的积分响度按门控算不准，判定与规整都不看 LUFS
+    ///（项目规范：剧情内 −4.5 dBTP、系统 −8 dBTP）。
+    /// </summary>
+    public async Task<VoiceNormalizeResult> NormalizePeakAsync(
+        string ffmpegPath,
+        IReadOnlyList<string> files,
+        double targetPeakDbtp,
+        VoiceLoudnessPreset probePreset,
+        IProgress<VoiceBatchProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(ffmpegPath);
+        ArgumentNullException.ThrowIfNull(files);
+        ArgumentNullException.ThrowIfNull(probePreset);
+
+        if (files.Count == 0)
+        {
+            return new VoiceNormalizeResult(probePreset, []);
+        }
+
+        var outcomes = new VoiceNormalizeOutcome[files.Count];
+        await RunWorkersAsync(
+            files,
+            "按峰值规整",
+            file => NormalizePeakOneAsync(ffmpegPath, file, targetPeakDbtp, probePreset, cancellationToken),
+            (index, value) => outcomes[index] = value!,
+            progress,
+            cancellationToken).ConfigureAwait(false);
+
+        return new VoiceNormalizeResult(probePreset, outcomes);
+    }
+
+    private static async Task<VoiceNormalizeOutcome> NormalizePeakOneAsync(
+        string ffmpegPath,
+        string filePath,
+        double targetPeakDbtp,
+        VoiceLoudnessPreset probePreset,
+        CancellationToken cancellationToken)
+    {
+        var temporaryPath = filePath + TemporarySuffix;
+
+        try
+        {
+            var probe = await RunFfmpegAsync(
+                ffmpegPath,
+                AudioFfmpegArguments.BuildLoudnessProbe(filePath, probePreset),
+                cancellationToken).ConfigureAwait(false);
+            var before = AudioLoudnormJson.Parse(probe.Output);
+            if (before is not { IsUsable: true })
+            {
+                return Failure(filePath, null, "没有量出峰值，已跳过（原文件未改动）", TailLines(probe.Output, 3));
+            }
+
+            var write = await RunFfmpegAsync(
+                ffmpegPath,
+                AudioFfmpegArguments.BuildPeakWritePass(
+                    filePath, temporaryPath, targetPeakDbtp, before, VoiceAudioFormat.SampleRate),
+                cancellationToken).ConfigureAwait(false);
+
+            if (write.ExitCode != 0)
+            {
+                AtomicFileWriter.TryDelete(temporaryPath);
+                return Failure(filePath, before, "按峰值规整失败", TailLines(write.Output, 3));
+            }
+
+            if (!File.Exists(temporaryPath) || new FileInfo(temporaryPath).Length <= 44)
+            {
+                AtomicFileWriter.TryDelete(temporaryPath);
+                return Failure(filePath, before, "按峰值规整失败", "ffmpeg 退出码是 0，但没有产出有效的音频文件。");
+            }
+
+            File.Move(temporaryPath, filePath, overwrite: true);
+
+            var after = await MeasureOneAsync(ffmpegPath, filePath, probePreset, cancellationToken)
+                .ConfigureAwait(false);
+            return new VoiceNormalizeOutcome(filePath, true, before, after, null);
+        }
+        catch (OperationCanceledException)
+        {
+            AtomicFileWriter.TryDelete(temporaryPath);
+            throw;
+        }
+        catch (Exception error)
+        {
+            AtomicFileWriter.TryDelete(temporaryPath);
+            ToolboxLog.Warn($"按峰值规整失败（{Path.GetFileName(filePath)}）：{error.Message}", error);
+            return new VoiceNormalizeOutcome(filePath, false, null, null, error.Message);
+        }
+    }
+
     private static async Task<VoiceNormalizeOutcome> NormalizeOneAsync(
         string ffmpegPath,
         string filePath,

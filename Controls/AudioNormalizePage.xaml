@@ -1,0 +1,273 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="GalExcleTools.Controls.AudioNormalizePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!--
+        工具箱 → 音频规整（2026-12-12）
+
+        定位：不依赖项目 / 章节 / 语音映射，按项目音频规范（Docs/GAL音频规范-素材电平与混音.md）
+        测量并规整任意音频文件。口径分语音 / BGM（有/无滑块）/ 音效（剧情/系统）/ 自定义 ——
+        音效按真峰值定标，不看 LUFS。
+    -->
+    <Grid RowSpacing="12" IsTabStop="True">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!--  标题  -->
+        <StackPanel Grid.Row="0" Spacing="2">
+            <TextBlock Style="{StaticResource PageTitleStyle}" Text="音频规整" />
+            <TextBlock
+                Style="{StaticResource SubtleTextStyle}"
+                Text="按项目音频规范测量（LUFS / 真峰值 / LRA）并规整任意音频；不依赖项目、章节或语音映射。"
+                TextWrapping="Wrap" />
+        </StackPanel>
+
+        <!--  来源  -->
+        <Border Grid.Row="1" Padding="12" Style="{StaticResource PanelBorderStyle}">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Border
+                    x:Name="DropZone"
+                    Padding="16"
+                    AllowDrop="True"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    DragLeave="DropZone_DragLeave"
+                    DragOver="DropZone_DragOver"
+                    Drop="DropZone_Drop">
+                    <StackPanel Spacing="4">
+                        <TextBlock
+                            x:Name="DropTitleText"
+                            FontWeight="SemiBold"
+                            Text="把音频文件或文件夹拖到这里" />
+                        <TextBlock
+                            x:Name="SourceSummaryText"
+                            Style="{StaticResource SubtleTextStyle}"
+                            Text="支持 wav / mp3 / flac / ogg / opus / m4a / aac / wma / aiff；文件夹会递归收集。"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <StackPanel
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    Spacing="8">
+                    <Button
+                        x:Name="PickFilesButton"
+                        Width="128"
+                        Click="PickFilesButton_Click"
+                        Content="选文件…" />
+                    <Button
+                        x:Name="PickFolderButton"
+                        Width="128"
+                        Click="PickFolderButton_Click"
+                        Content="选文件夹…" />
+                    <Button
+                        x:Name="ClearButton"
+                        Width="128"
+                        Click="ClearButton_Click"
+                        Content="清空" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!--  口径  -->
+        <Border Grid.Row="2" Padding="12" Style="{StaticResource PanelBorderStyle}">
+            <StackPanel Spacing="8">
+                <TextBlock Style="{StaticResource SectionTitleStyle}" Text="口径" />
+                <StackPanel x:Name="ProfilePanel" Spacing="2" />
+                <StackPanel
+                    x:Name="CustomPanel"
+                    Spacing="8"
+                    Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <NumberBox
+                            x:Name="CustomLufsBox"
+                            Width="140"
+                            Header="目标 LUFS"
+                            Maximum="0"
+                            Minimum="-40"
+                            SpinButtonPlacementMode="Inline"
+                            Value="-18" />
+                        <NumberBox
+                            x:Name="CustomToleranceBox"
+                            Width="120"
+                            Header="容差 ±LU"
+                            Maximum="10"
+                            Minimum="0"
+                            SpinButtonPlacementMode="Inline"
+                            Value="2" />
+                        <NumberBox
+                            x:Name="CustomPeakBox"
+                            Width="140"
+                            Header="峰值 ≤ dBTP"
+                            Maximum="0"
+                            Minimum="-24"
+                            SpinButtonPlacementMode="Inline"
+                            Value="-1" />
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!--  选项与操作  -->
+        <Border Grid.Row="3" Padding="12" Style="{StaticResource PanelBorderStyle}">
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Spacing="6">
+                    <CheckBox
+                        x:Name="UnifyFormatsCheckBox"
+                        Content="统一成 wav / 48 kHz / 16 bit（非 wav 会另存一份 .wav，原文件保留）"
+                        IsChecked="True" />
+                    <CheckBox
+                        x:Name="BackupCheckBox"
+                        Content="规整前备份到源目录 _AudioNormalizeBackups（默认开）"
+                        IsChecked="True" />
+                    <CheckBox
+                        x:Name="OnlyNeedsFixCheckBox"
+                        Content="只规整超差 / 峰值超标的条目（默认开）"
+                        IsChecked="True" />
+                </StackPanel>
+
+                <StackPanel
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    Orientation="Horizontal"
+                    Spacing="8">
+                    <Button
+                        x:Name="CheckButton"
+                        Height="36"
+                        Click="CheckButton_Click"
+                        Content="检查" />
+                    <Button
+                        x:Name="NormalizeButton"
+                        Height="36"
+                        Click="NormalizeButton_Click"
+                        Content="规整" />
+                    <Button
+                        x:Name="ForceNormalizeButton"
+                        Height="36"
+                        Click="ForceNormalizeButton_Click"
+                        Content="全部重规整" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!--  结果表  -->
+        <Border Grid.Row="4" Style="{StaticResource PanelBorderStyle}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid
+                    Padding="12,8"
+                    ColumnSpacing="8"
+                    Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="80" />
+                        <ColumnDefinition Width="80" />
+                        <ColumnDefinition Width="80" />
+                        <ColumnDefinition Width="70" />
+                        <ColumnDefinition Width="100" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock FontWeight="SemiBold" Text="文件" />
+                    <TextBlock
+                        Grid.Column="1"
+                        FontWeight="SemiBold"
+                        Text="时长"
+                        TextAlignment="Right" />
+                    <TextBlock
+                        Grid.Column="2"
+                        FontWeight="SemiBold"
+                        Text="LUFS"
+                        TextAlignment="Right" />
+                    <TextBlock
+                        Grid.Column="3"
+                        FontWeight="SemiBold"
+                        Text="dBTP"
+                        TextAlignment="Right" />
+                    <TextBlock
+                        Grid.Column="4"
+                        FontWeight="SemiBold"
+                        Text="LRA"
+                        TextAlignment="Right" />
+                    <TextBlock
+                        Grid.Column="5"
+                        FontWeight="SemiBold"
+                        Text="判定" />
+                </Grid>
+
+                <ListView
+                    x:Name="ResultList"
+                    Grid.Row="1"
+                    SelectionMode="None">
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Padding" Value="12,4" />
+                            <Setter Property="MinHeight" Value="32" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="80" />
+                                    <ColumnDefinition Width="80" />
+                                    <ColumnDefinition Width="80" />
+                                    <ColumnDefinition Width="70" />
+                                    <ColumnDefinition Width="100" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    Text="{Binding FileName}"
+                                    TextTrimming="CharacterEllipsis"
+                                    ToolTipService.ToolTip="{Binding FullPath}" />
+                                <TextBlock
+                                    Grid.Column="1"
+                                    Text="{Binding DurationText}"
+                                    TextAlignment="Right" />
+                                <TextBlock
+                                    Grid.Column="2"
+                                    Text="{Binding LufsText}"
+                                    TextAlignment="Right" />
+                                <TextBlock
+                                    Grid.Column="3"
+                                    Text="{Binding PeakText}"
+                                    TextAlignment="Right" />
+                                <TextBlock
+                                    Grid.Column="4"
+                                    Text="{Binding LraText}"
+                                    TextAlignment="Right" />
+                                <TextBlock
+                                    Grid.Column="5"
+                                    Foreground="{Binding VerdictBrush}"
+                                    Text="{Binding VerdictText}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>
