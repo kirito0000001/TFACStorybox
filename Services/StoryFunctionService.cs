@@ -117,6 +117,10 @@ internal static partial class StoryFunctionService
                     ? assetIndex.ToString(CultureInfo.InvariantCulture)
                     : suffix;
 
+            // 数值取值：本句取值就是那个数字（「解锁图鉴」的 1 / 2 / 3）。
+            case FunctionKind.Numeric:
+                return suffix;
+
             default:
                 return value;
         }
@@ -155,6 +159,18 @@ internal static partial class StoryFunctionService
 
                     break;
                 case FunctionKind.AssetIndex:
+                    if (Regex.IsMatch(
+                            value,
+                            $"^{Regex.Escape(function.Indicator.Trim())}_\\d+$",
+                            RegexOptions.IgnoreCase))
+                    {
+                        return true;
+                    }
+
+                    break;
+
+                // 数值取值：代号_数字 就是合法值，数字不做范围校验（范围由游戏侧约定）。
+                case FunctionKind.Numeric:
                     if (Regex.IsMatch(
                             value,
                             $"^{Regex.Escape(function.Indicator.Trim())}_\\d+$",
@@ -382,6 +398,12 @@ internal static partial class StoryFunctionService
     /// <summary>函数卡那一行的摘要：系统函数只写代号，其余写「代号 · 分支数」。</summary>
     public static string BuildFunctionCatalogSummary(FunctionEntry function)
     {
+        // 数值取值没有分支表，写"0 分支"会让人以为配错了（2026-12-12）。
+        if (ResolveKind(function) == FunctionKind.Numeric)
+        {
+            return $"{function.Indicator} · 数值取值";
+        }
+
         return function.BranchMode == FunctionBranchMode.System
             ? function.Indicator
             : function.Branches.Count == 0

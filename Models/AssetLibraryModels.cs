@@ -108,7 +108,19 @@ internal enum FunctionBranchMode
     None,
     Fixed,
     AssetIndex,
-    System
+    System,
+
+    /// <summary>
+    /// 数值取值：值 = <c>代号_数字</c>，数字由用户在剧情编辑器里**直接输入**（2026-12-12）。
+    ///
+    /// <para>存在的理由：像「解锁图鉴」这种函数的合法值本身就是一串编号（1、2、3…），
+    /// 在素材库里给每个编号建一条分支纯属白做 —— 用的时候还得跑回来加一条、再回剧情填。
+    /// 标成数值之后，剧情编辑器选这条函数时会直接让你敲数字。</para>
+    ///
+    /// <para>和 <see cref="AssetIndex"/> 的区别只在"数字从哪来"：那个来自素材目录的下标，
+    /// 这个由人随便填，工具不去校验范围。</para>
+    /// </summary>
+    Numeric
 }
 
 /// <summary>
@@ -177,7 +189,10 @@ internal enum FunctionKind
     SegmentJump = 6,
 
     /// <summary>系统内置：取值由程序维护（目前用作兜底，表示"不要当普通分支处理"）。</summary>
-    System = 7
+    System = 7,
+
+    /// <summary>数值取值：值 = 代号_数字，数字在剧情编辑器里直接输入（见 <see cref="FunctionBranchMode.Numeric"/>）。</summary>
+    Numeric = 8
 }
 
 internal sealed record FunctionEntry(

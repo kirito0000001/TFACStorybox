@@ -80,6 +80,13 @@ internal static partial class StoryFunctionService
             return FunctionKind.AssetIndex;
         }
 
+        // 数值取值（2026-12-12）：值 = 代号_数字，数字由人填。
+        // 必须排在"有分支 → FixedBranch"之前 —— 它本来就不该有分支表。
+        if (function.BranchMode == FunctionBranchMode.Numeric)
+        {
+            return FunctionKind.Numeric;
+        }
+
         if (function.BranchMode == FunctionBranchMode.System)
         {
             return FunctionKind.System;
@@ -98,6 +105,7 @@ internal static partial class StoryFunctionService
             FunctionKind.Choice or FunctionKind.ChapterJump or FunctionKind.SegmentJump or FunctionKind.System
                 => FunctionBranchMode.System,
             FunctionKind.AssetIndex => FunctionBranchMode.AssetIndex,
+            FunctionKind.Numeric => FunctionBranchMode.Numeric,
             FunctionKind.FixedBranch => FunctionBranchMode.Fixed,
             _ => FunctionBranchMode.None
         };

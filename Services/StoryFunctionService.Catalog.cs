@@ -647,9 +647,17 @@ internal static partial class StoryFunctionService
             var normalized = entry with
             {
                 Indicator = mainCode,
-                BranchMode = entry.BranchMode == FunctionBranchMode.AssetIndex
-                    ? FunctionBranchMode.AssetIndex
-                    : normalizedBranches.Count > 0 ? FunctionBranchMode.Fixed : FunctionBranchMode.None,
+                // Fixed 也原样保留（2026-12-12）：用户在函数详情里显式打开「有分支」、
+                // 还没加第一条时，归一化不能把它推回「无分支」—— 那样开关看着像坏了，
+                // 重新打开又变回"无"。没有分支时选它会提示"函数没有可用分支"，比悄悄改掉清楚。
+                BranchMode = entry.BranchMode switch
+                {
+                    FunctionBranchMode.AssetIndex
+                        or FunctionBranchMode.Numeric
+                        or FunctionBranchMode.Fixed => entry.BranchMode,
+                    // 老数据没存模式：按"有没有分支"推。
+                    _ => normalizedBranches.Count > 0 ? FunctionBranchMode.Fixed : FunctionBranchMode.None
+                },
                 Branches = normalizedBranches,
                 Kind = FunctionKind.Auto
             };
@@ -669,9 +677,13 @@ internal static partial class StoryFunctionService
                 .ToList();
             var merged = existing with
             {
-                BranchMode = existing.BranchMode == FunctionBranchMode.AssetIndex
-                    ? FunctionBranchMode.AssetIndex
-                    : mergedBranches.Count > 0 ? FunctionBranchMode.Fixed : FunctionBranchMode.None,
+                BranchMode = existing.BranchMode switch
+                {
+                    FunctionBranchMode.AssetIndex
+                        or FunctionBranchMode.Numeric
+                        or FunctionBranchMode.Fixed => existing.BranchMode,
+                    _ => mergedBranches.Count > 0 ? FunctionBranchMode.Fixed : FunctionBranchMode.None
+                },
                 Branches = mergedBranches,
                 Kind = FunctionKind.Auto
             };

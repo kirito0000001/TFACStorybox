@@ -2287,6 +2287,22 @@
 
                                     <Border Style="{StaticResource PanelBorderStyle}">
                                         <StackPanel Padding="12" Spacing="8">
+                                            <TextBlock Text="取值设置" Style="{StaticResource SectionTitleStyle}" />
+                                            <controls:SettingRowButton
+                                                x:Name="FunctionBranchToggleRow"
+                                                Label="有分支"
+                                                Click="FunctionBranchToggleRow_Click"
+                                                ToolTipService.ToolTip="关掉表示这条函数没有分支表；关掉会清空现有分支。" />
+                                            <controls:SettingRowButton
+                                                x:Name="FunctionNumericToggleRow"
+                                                Label="数值取值"
+                                                Click="FunctionNumericToggleRow_Click"
+                                                ToolTipService.ToolTip="开启后，在剧情编辑器里选这条函数会直接让你输入数字，不用为每个数字建一条分支。" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Border Style="{StaticResource PanelBorderStyle}">
+                                        <StackPanel Padding="12" Spacing="8">
                                             <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
                                             <controls:SettingRowButton
                                                 x:Name="FunctionDeleteButton"

@@ -97,6 +97,12 @@ public sealed partial class MainWindow
         {
             definition = definition with { BranchesEditable = false };
         }
+
+        // 数值取值没有分支表，分支卡整块收起来（2026-12-12）。
+        if (entry.BranchMode == FunctionBranchMode.Numeric)
+        {
+            definition = definition with { BranchesVisible = false };
+        }
         FunctionDetailTitleText.Text = string.IsNullOrWhiteSpace(entry.Name)
             ? string.IsNullOrWhiteSpace(entry.Indicator) ? "新建函数" : entry.Indicator
             : entry.Name;
@@ -104,6 +110,23 @@ public sealed partial class MainWindow
         FunctionInfoOrder.Value = $"第 {entry.Order} 位";
         FunctionInfoBranches.Value = entry.Branches.Count == 0 ? "无分支" : $"{entry.Branches.Count} 个";
         FunctionInfoId.Value = string.IsNullOrWhiteSpace(entry.Id) ? "保存后生成" : entry.Id;
+
+        // 取值设置（2026-12-12）：有没有分支表 / 是否用「数值取值」。
+        // 数值取值 = 值写成 代号_数字，数字在剧情编辑器里直接输入，
+        // 省掉"为每个编号回素材库建一条分支"的来回。
+        var isNumericValue = entry.BranchMode == FunctionBranchMode.Numeric;
+        var hasBranches = entry.BranchMode is not (FunctionBranchMode.None or FunctionBranchMode.Numeric);
+        FunctionBranchToggleRow.Value = hasBranches ? "有" : "无";
+        FunctionNumericToggleRow.Value = isNumericValue ? "是" : "否";
+        // 系统内置（选项 / 章节跳转 / 小节跳转 / 系统）的取值是程序维护的，不给改。
+        var valueSettingsEditable = !definition.AllLocked &&
+            StoryFunctionService.ResolveKind(entry) is not (FunctionKind.Choice
+                or FunctionKind.ChapterJump
+                or FunctionKind.SegmentJump
+                or FunctionKind.System);
+        FunctionBranchToggleRow.IsReadOnly = !valueSettingsEditable;
+        FunctionNumericToggleRow.IsReadOnly = !valueSettingsEditable;
+
         FunctionDeleteButton.Value = _isCreatingFunction ? "取消新建" : "不可撤销";
         FunctionDeleteButton.IsReadOnly = !_isCreatingFunction && definition.AllLocked;
 
@@ -348,6 +371,50 @@ public sealed partial class MainWindow
             Branches = entry.Branches
                 .Where(item => !string.Equals(item.Code, branch.Code, StringComparison.OrdinalIgnoreCase))
                 .ToList()
+        });
+    }
+
+    /// <summary>
+    /// 「有分支」开关（2026-12-12）：有 ↔ 无。
+    ///
+    /// <para>关掉时**同时清空分支表**。归一化是按"有没有分支"反推 BranchMode 的
+    ///（见 StoryFunctionService.Catalog），只改模式却留着分支，下次读回来又会变回"有分支"。</para>
+    /// </summary>
+    private async void FunctionBranchToggleRow_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentFunctionEntry is not { } entry)
+        {
+            return;
+        }
+
+        var hasBranches = entry.BranchMode is not (FunctionBranchMode.None or FunctionBranchMode.Numeric);
+        await SaveFunctionEntryAsync(entry with
+        {
+            BranchMode = hasBranches ? FunctionBranchMode.None : FunctionBranchMode.Fixed,
+            Branches = hasBranches ? new List<FunctionBranch>() : entry.Branches,
+            Kind = FunctionKind.Auto
+        });
+    }
+
+    /// <summary>
+    /// 「数值取值」开关（2026-12-12）：开 = 值写成 <c>代号_数字</c>，数字在剧情编辑器里直接输入。
+    ///
+    /// <para>开的时候清空分支表（数值取值本来就没有枚举可列）；
+    /// 关的时候不还原分支 —— 要分支就再点一次「有分支」。</para>
+    /// </summary>
+    private async void FunctionNumericToggleRow_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentFunctionEntry is not { } entry)
+        {
+            return;
+        }
+
+        var isNumeric = entry.BranchMode == FunctionBranchMode.Numeric;
+        await SaveFunctionEntryAsync(entry with
+        {
+            BranchMode = isNumeric ? FunctionBranchMode.None : FunctionBranchMode.Numeric,
+            Branches = isNumeric ? entry.Branches : new List<FunctionBranch>(),
+            Kind = FunctionKind.Auto
         });
     }
 

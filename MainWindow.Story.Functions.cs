@@ -10,6 +10,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using GalExcleTools.Controls;
 using GalExcleTools.Services;
 using GalExcleTools.ViewModels;
 using GalExcleTools.Views;
@@ -585,6 +586,7 @@ namespace GalExcleTools
             {
                 FunctionBranchMode.Fixed => "固定分支（取值从分支表里选）",
                 FunctionBranchMode.AssetIndex => "按素材下标（取值来自素材目录）",
+                FunctionBranchMode.Numeric => "数值取值（代号_数字，数字在剧情编辑器里输入）",
                 FunctionBranchMode.System => "系统内置（取值自动生成）",
                 _ => "无分支"
             };
@@ -701,6 +703,14 @@ namespace GalExcleTools
                         function.Name,
                         pairedChoices) as string;
                 }
+            }
+
+            // 「数值取值」函数（2026-12-12）：值 = 代号_数字，数字让用户直接敲。
+            // 排在"有分支"之前 —— 这类函数没有分支表，落下去只会变成一个裸代号。
+            if (StoryFunctionService.ResolveKind(function) == FunctionKind.Numeric)
+            {
+                var number = await PromptStoryFunctionNumberAsync(function);
+                return number is null ? null : $"{indicator}_{number.Value}";
             }
 
             // 固定分支（以及老数据里"有分支"的自定义函数）：从分支表里选一个。
@@ -1133,6 +1143,69 @@ namespace GalExcleTools
                 .ToList();
             values.Add(newValue);
             return string.Join("/", values);
+        }
+
+        /// <summary>
+        /// 「数值取值」函数：让用户直接敲一个数字（2026-12-12）。
+        ///
+        /// <para>这类函数在素材库里被标成"数值取值"，取值就是 <c>代号_数字</c>，
+        /// 数字本身没有枚举可列（「解锁图鉴」的 1 / 2 / 3 是游戏侧约定），
+        /// 所以不弹选项列表，直接给输入框。</para>
+        ///
+        /// <para>会预填本句已经用过的数字 —— "更换取值"时只想改一位，不用从头敲。</para>
+        /// </summary>
+        private async Task<int?> PromptStoryFunctionNumberAsync(FunctionEntry function)
+        {
+            var indicator = function.Indicator.Trim();
+            var existing = string.Empty;
+            if (_storyRows.Count > 0)
+            {
+                foreach (var value in StoryFunctionService.SplitFunctionValues(
+                             _storyRows[_currentStoryRowIndex].Get("Custom")))
+                {
+                    var trimmedValue = value.Trim();
+                    if (trimmedValue.StartsWith($"{indicator}_", StringComparison.OrdinalIgnoreCase) &&
+                        int.TryParse(trimmedValue[(indicator.Length + 1)..], out var parsedValue))
+                    {
+                        existing = parsedValue.ToString(CultureInfo.InvariantCulture);
+                        break;
+                    }
+                }
+            }
+
+            var numberBox = new TextBox
+            {
+                Text = existing,
+                PlaceholderText = "数字，例如 1",
+                MinWidth = 320
+            };
+            var form = ToolboxDialog.BuildForm(ToolboxDialog.BuildField("取值数字", numberBox));
+            var result = await ToolboxDialog.ShowWithResultAsync(
+                RootGrid.XamlRoot,
+                function.Name,
+                form,
+                "确定",
+                "取消",
+                dialog =>
+                {
+                    dialog.Opened += (_, _) =>
+                    {
+                        numberBox.Focus(FocusState.Programmatic);
+                        numberBox.SelectAll();
+                    };
+                });
+            if (result != ContentDialogResult.Primary)
+            {
+                return null;
+            }
+
+            if (!int.TryParse(numberBox.Text.Trim(), out var number) || number < 0)
+            {
+                ShowStoryStatus(InfoBarSeverity.Warning, "取值不合法", "请填一个不小于 0 的整数。");
+                return null;
+            }
+
+            return number;
         }
 
         private async Task<int?> ChooseStorySoundEffectIndexAsync(string title)
