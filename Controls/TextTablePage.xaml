@@ -177,6 +177,30 @@
                             </MenuFlyout>
                         </Button.Flyout>
                     </Button>
+                    <!--
+                        语音标识（用户 2026-12-12）：默认关闭，标记列不显示 ✅。
+                        点开选一个语种后，标记列开始标 ✅（这一句在该语种下已配语音）。
+                        同一个菜单里还有两项标注：
+                        · 标注未配：只标"该配的"——本章勾了『有语音』的角色台词
+                          （旁白、没勾的角色不标，否则整屏红叉）；
+                        · 标注语种缺失：别的语种配过、当前语种没配。
+                        ⚠️ 标注只改标记列，**不筛表格**（用户：「我需要全看」）。
+                        菜单项是动态的（语种列表来自项目设置），在代码里建、每次选择后重建。
+                    -->
+                    <Button
+                        x:Name="VoiceIndicatorButton"
+                        Height="32"
+                        Padding="12,0"
+                        ToolTipService.ToolTip="按语种查看哪一句已经有语音；也能标注未配 / 语种缺失的行（表格不筛）">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon FontSize="13" Glyph="&#xE73E;" />
+                            <TextBlock
+                                x:Name="VoiceIndicatorText"
+                                MaxWidth="170"
+                                Text="语音标识"
+                                TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
 
                 <Button

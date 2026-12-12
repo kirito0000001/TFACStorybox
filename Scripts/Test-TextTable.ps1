@@ -293,6 +293,48 @@ if ($textHost -notmatch 'FlushAsync') {
     Add-Issue 'Voice page reads story.document.json from disk; flush pending edits before navigating.'
 }
 
+# --- 11. 语音标识与查账（2026-12-12） ---------------------------------------
+
+# 语音标识默认关闭：默认不显示 ✅，选了语种才显示（用户要求）。
+if ($pageXaml -notmatch 'x:Name="VoiceIndicatorButton"' -or $pageXaml -notmatch 'x:Name="VoiceIndicatorText"') {
+    Add-Issue 'The toolbar must expose the 语音标识 control (default off).'
+}
+if ($page -notmatch '_voiceLanguage = null') {
+    Add-Issue 'The voice indicator must default to off (no ✅ until a language is picked).'
+}
+# 标记列：有语音给 ✅，打开标注后没配的给 ❌（标注只画画，不筛行）。
+if ($factory -notmatch 'marker \+ "✅"' -or $factory -notmatch 'marker \+ "❌"' -or
+    $factory -notmatch 'BuildMarkerText\(TextTableRow row, bool hasVoice, bool markMissing\)') {
+    Add-Issue 'The marker column must show ✅ for voiced rows and ❌ when marking missing ones.'
+}
+# 「标注」不是「只看」：用户明确要求表格全量（2026-12-12 第二轮纠正）。
+if ($page -notmatch '标注未配' -or $page -notmatch '标注语种缺失') {
+    Add-Issue 'The two annotation entries must be named 标注未配 / 标注语种缺失 (marking, not filtering).'
+}
+if ($page -match 'VoiceAuditScope' -or $page -match '查账：只看') {
+    Add-Issue 'Do not bring back the filtering-style 查账/只看 entries; annotation must not change the row set.'
+}
+# 判据复用语音页那一份，不各写一遍。
+if ($page -notmatch 'VoiceMarkScope\.Missing' -or $page -notmatch 'VoiceMarkScope\.LanguageMissing') {
+    Add-Issue 'Annotation must offer both 未配 and 语种缺失 scopes.'
+}
+# 「标注未配」只标"该配的"：旁白和没勾『有语音』的角色不算
+# （2026-12-12 用户：「你把旁白也算进未配了」）。
+if ($page -notmatch 'IsVoiceExpected' -or $page -notmatch 'IsSpeakerVoiced') {
+    Add-Issue '标注未配 must only mark expected speakers (voice settings checkboxes); narration is never "missing".'
+}
+if ($textHost -notmatch 'GetSpeakers') {
+    Add-Issue 'The expected-speaker set must come from voice.settings.json ChapterSpeakers.'
+}
+if ($page -notmatch 'VoiceCoverageService\.CollectRowsVoicedInOtherLanguages' -or
+    $page -notmatch 'VoiceCoverageService\.HasVoice') {
+    Add-Issue 'Voice presence / language-missing must reuse VoiceCoverageService (same rule as the voice page).'
+}
+# 「设置语音」要写进标识正在看的那个语种，而不是语音页碰巧停在的语种。
+if ($textHost -notmatch 'VoiceIndicatorLanguage') {
+    Add-Issue 'Setting voice from the text partition must target the indicator language (not whatever the voice page last used).'
+}
+
 if ($issues.Count -gt 0) {
     foreach ($issue in $issues) {
         Write-Host "  · $issue" -ForegroundColor Red

@@ -101,6 +101,40 @@ public sealed partial class TextTablePage : UserControl
     /// </summary>
     private HashSet<string>? _highlightKeys;
 
+    // ---------------- 语音标识 / 标注（用户 2026-12-12） ----------------
+
+    /// <summary>
+    /// 标注范围：表格**不筛行**，只在标记列给"没配"的行打 ❌。
+    ///
+    /// 判据和语音页的「语种缺失」是同一份（<see cref="VoiceCoverageService"/>）；
+    /// 区别只在展示方式 —— 用户 2026-12-12 纠正过：这里要"标注"，不是"只看"。
+    /// </summary>
+    private enum VoiceMarkScope
+    {
+        None,
+
+        /// <summary>当前语种没配（不管别的语种有没有）—— 标 ❌。</summary>
+        Missing,
+
+        /// <summary>当前语种没配、但别的语种配过 —— 只标这一部分 ❌，补对仗用。</summary>
+        LanguageMissing
+    }
+
+    /// <summary>语音视图（语种列表 + 映射 + 文件存在性）。null = 没有可用的语音数据。</summary>
+    private TextVoiceIndicatorSource? _voiceIndicator;
+
+    /// <summary>标识看的是哪个语种。null = 标识关闭（默认不显示 ✅ / ❌）。</summary>
+    private string? _voiceLanguage;
+
+    /// <summary>标注范围：None = 只显示 ✅；Missing / LanguageMissing = 同时给没配的行打 ❌。</summary>
+    private VoiceMarkScope _voiceMark = VoiceMarkScope.None;
+
+    /// <summary>
+    /// 「在别的语种里配过」的行 Id 集合。按需构建，换语种 / 设置完语音就置空。
+    /// 标注"语种缺失"和统计共用一份，避免每行去翻整张映射。
+    /// </summary>
+    private HashSet<string>? _rowsVoicedInOtherLanguages;
+
     // ---------------- 行内编辑状态 ----------------
 
     private TextTableRow? _editingRow;
@@ -172,17 +206,29 @@ public sealed partial class TextTablePage : UserControl
     /// 进分区时调用：给数据、给服务、给章节，然后铺表。
     /// </summary>
     /// <param name="chapterCode">要显示哪一章；null / 找不到 = 第一章。</param>
+    /// <param name="voiceIndicator">
+    /// 语音标识 / 标注的视图（语种 + 映射 + 存在性）。null = 这个项目没有语音数据，
+    /// 菜单里只剩一句说明。标识默认关闭 —— 用户 2026-12-12：「默认不显示」。
+    /// </param>
     internal void Initialize(
         ProjectInfo project,
         IReadOnlyList<ChapterInfo> chapters,
         TextTableService service,
         string? chapterCode,
-        Func<string, Brush?>? speakerBrush)
+        Func<string, Brush?>? speakerBrush,
+        TextVoiceIndicatorSource? voiceIndicator)
     {
         _project = project;
         _chapters = chapters;
         _service = service;
         _speakerBrush = speakerBrush;
+
+        _voiceIndicator = voiceIndicator;
+        _voiceLanguage = null;
+        _voiceMark = VoiceMarkScope.None;
+        _rowsVoicedInOtherLanguages = null;
+        UpdateVoiceIndicatorButton();
+        BuildVoiceIndicatorMenu();
 
         _chapterCode = ResolveChapterCode(chapterCode);
         _allRows = null;
@@ -405,6 +451,9 @@ public sealed partial class TextTablePage : UserControl
 
         // 三种视角，优先级：只看问题 > 搜索结果 > 当前章。
         // 「只看问题」要压过搜索：检查是按全项目跑的，叠在搜索上面只会让人以为检查漏了。
+        //
+        // ⚠️ 语音标注不在这里筛行：用户 2026-12-12 纠正过，"标注未配"是给行打 ❌，
+        // 表格仍然是全量的 —— 筛掉之后就没法对着上下文看"这句为什么没配"了。
         List<TextTableRow> rows;
         if (_onlyIssues)
         {
@@ -478,7 +527,11 @@ public sealed partial class TextTablePage : UserControl
     /// <summary>造一行、挂事件、进列表。选中 / 搜索高亮 / 待滚动都在这一步顺手处理。</summary>
     private void AddRowVisual(TextTableRow row)
     {
-        var visual = TextTableRowFactory.CreateRow(row, _speakerBrush);
+        var visual = TextTableRowFactory.CreateRow(
+            row,
+            _speakerBrush,
+            HasVoice(row),
+            ShouldMarkMissing(row));
         var key = row.Key;
         _visuals[key] = visual;
 
@@ -564,7 +617,7 @@ public sealed partial class TextTablePage : UserControl
 
         if (_onlyIssues)
         {
-            PageStatsText.Text = $"只看问题 · {_displayRows.Count} 行";
+            PageStatsText.Text = $"只看问题 · {_displayRows.Count} 行{BuildVoiceStatSuffix()}";
             return;
         }
 
@@ -574,12 +627,280 @@ public sealed partial class TextTablePage : UserControl
                 .Select(row => row.ChapterCode)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Count();
-            PageStatsText.Text = $"命中 {_displayRows.Count} 句 · {hitChapters} 章";
+            PageStatsText.Text = $"命中 {_displayRows.Count} 句 · {hitChapters} 章{BuildVoiceStatSuffix()}";
             return;
         }
 
         var textCount = _chapterRows.Count(row => !string.IsNullOrWhiteSpace(row.Text));
-        PageStatsText.Text = $"{chapterName} · {_chapterRows.Count} 行 / {textCount} 行有文本";
+        PageStatsText.Text = $"{chapterName} · {_chapterRows.Count} 行 / {textCount} 行有文本{BuildVoiceStatSuffix()}";
+    }
+
+    /// <summary>
+    /// 语音标识打开时给统计补一句「该配 / 已配 / 未配」。
+    ///
+    /// ⚠️ 只算**该配的**行（本章勾了『有语音』的角色），旁白不算 ——
+    /// 否则一章 366 行会写出「未配 337」，全是旁白，数字本身就吓人
+    ///（用户 2026-12-12 截图）。一章没勾任何角色时就不显示这一段。
+    /// </summary>
+    private string BuildVoiceStatSuffix()
+    {
+        if (_voiceIndicator is null || _voiceLanguage is not { } voiceLanguage)
+        {
+            return string.Empty;
+        }
+
+        var expected = 0;
+        var voiced = 0;
+        foreach (var row in _displayRows)
+        {
+            // 空正文的行不参与（语音页也不收它们）。
+            if (string.IsNullOrWhiteSpace(row.Text) || !IsVoiceExpected(row))
+            {
+                continue;
+            }
+
+            expected++;
+            if (HasVoice(row))
+            {
+                voiced++;
+            }
+        }
+
+        if (expected == 0)
+        {
+            return string.Empty;
+        }
+
+        return $" · 语音[{voiceLanguage}] 该配 {expected} · 已配 {voiced} / 未配 {expected - voiced}";
+    }
+
+    // ---------------- 语音标识 / 查账 ----------------
+
+    /// <summary>这一行在语音映射里的键（和语音页 / TODO 备注同一套口径）。</summary>
+    private static string RowIdFor(TextTableRow row) =>
+        string.IsNullOrWhiteSpace(row.StableRowId)
+            ? string.Empty
+            : ProjectTextDataService.BuildStableTextRowId(row.ChapterCode, row.StableRowId);
+
+    /// <summary>
+    /// 标识语种下这一句有没有语音。
+    ///
+    /// 判据走 <see cref="VoiceCoverageService"/>：映射里有这一行 **且** 文件还在
+    ///（和语音页的「已设置语音」同一口径）。标识关掉时一律 false ——
+    /// 关掉是"不显示 ✅"，不是"没有语音"。
+    /// </summary>
+    private bool HasVoice(TextTableRow row)
+    {
+        if (_voiceIndicator is not { } voiceIndicator ||
+            _voiceLanguage is not { } voiceLanguage ||
+            string.IsNullOrWhiteSpace(row.Text))
+        {
+            return false;
+        }
+
+        var rowId = RowIdFor(row);
+        return rowId.Length > 0 &&
+            VoiceCoverageService.HasVoice(voiceIndicator.Map, voiceLanguage, rowId, voiceIndicator.FileExists);
+    }
+
+    /// <summary>
+    /// 重建「语音标识」菜单：关闭 / 各语种 / 两项标注。
+    ///
+    /// MenuFlyout 没有单选组的原生支持，用 ToggleMenuFlyoutItem 的勾选状态
+    /// 表达"现在看的是哪个语种、哪一项标注"；每次选择后重建一次。
+    /// </summary>
+    private void BuildVoiceIndicatorMenu()
+    {
+        var flyout = new MenuFlyout();
+
+        var off = new MenuFlyoutItem
+        {
+            Text = "关闭标识",
+            IsEnabled = _voiceLanguage is not null
+        };
+        off.Click += (_, _) => SetVoiceIndicator(null);
+        flyout.Items.Add(off);
+        flyout.Items.Add(new MenuFlyoutSeparator());
+
+        if (_voiceIndicator is null || _voiceIndicator.Languages.Count == 0)
+        {
+            flyout.Items.Add(new MenuFlyoutItem
+            {
+                Text = "这个项目还没有配语种",
+                IsEnabled = false
+            });
+            VoiceIndicatorButton.Flyout = flyout;
+            return;
+        }
+
+        foreach (var language in _voiceIndicator.Languages)
+        {
+            var captured = language;
+            var item = new ToggleMenuFlyoutItem
+            {
+                Text = $"显示「{language}」",
+                IsChecked = string.Equals(language, _voiceLanguage, StringComparison.OrdinalIgnoreCase)
+            };
+            item.Click += (_, _) =>
+            {
+                // 勾上 = 看这个语种；再点一次取消 = 关掉标识。
+                SetVoiceIndicator(item.IsChecked ? captured : null);
+            };
+            flyout.Items.Add(item);
+        }
+
+        flyout.Items.Add(new MenuFlyoutSeparator());
+        // 「标注」= 只改标记列，**不筛行**（用户 2026-12-12：我要全看）。
+        // ⚠️ 只看"该配的"：旁白和没勾『有语音』的角色不标 ——
+        // 全标就是整屏红叉（语音页的「缺少设置」就是这个道理）。
+        flyout.Items.Add(BuildVoiceMarkItem(
+            "标注未配",
+            VoiceMarkScope.Missing,
+            "只标本章勾了『有语音』的角色台词；旁白和没勾的角色不算。表格不筛。"));
+        flyout.Items.Add(BuildVoiceMarkItem(
+            "标注语种缺失",
+            VoiceMarkScope.LanguageMissing,
+            "给「别的语种配过、当前语种没配」的行打 ❌；表格不筛，所有行都在。补对仗用。"));
+
+        VoiceIndicatorButton.Flyout = flyout;
+    }
+
+    private ToggleMenuFlyoutItem BuildVoiceMarkItem(string text, VoiceMarkScope scope, string tip)
+    {
+        var item = new ToggleMenuFlyoutItem
+        {
+            Text = text,
+            IsChecked = _voiceMark == scope,
+            IsEnabled = _voiceLanguage is not null
+        };
+        ToolTipService.SetToolTip(
+            item,
+            _voiceLanguage is null ? "先在上面选一个语种。" : $"{tip}（当前语种：{_voiceLanguage}）");
+        item.Click += (_, _) => SetVoiceMark(item.IsChecked ? scope : VoiceMarkScope.None);
+        return item;
+    }
+
+    /// <summary>切换标识语种（null = 关闭）。</summary>
+    private void SetVoiceIndicator(string? language)
+    {
+        _voiceLanguage = language;
+        if (language is null)
+        {
+            _voiceMark = VoiceMarkScope.None;
+        }
+
+        // 换语种 = 「别的语种配过」的集合整个失效。
+        _rowsVoicedInOtherLanguages = null;
+        UpdateVoiceIndicatorButton();
+        BuildVoiceIndicatorMenu();
+
+        // 标注只改标记列：表格行、滚动位置、选中都不动（用户 2026-12-12：我要全看）。
+        RefreshVoiceMarkers();
+    }
+
+    /// <summary>切换标注范围（只改标记列，不筛行）。</summary>
+    private void SetVoiceMark(VoiceMarkScope scope)
+    {
+        _voiceMark = _voiceLanguage is null ? VoiceMarkScope.None : scope;
+        BuildVoiceIndicatorMenu();
+        RefreshVoiceMarkers();
+    }
+
+    private void UpdateVoiceIndicatorButton()
+    {
+        VoiceIndicatorText.Text = _voiceLanguage is null ? "语音标识" : $"语音标识：{_voiceLanguage}";
+    }
+
+    /// <summary>
+    /// 这一句"应该配音"吗：说话人在本章勾了『有语音』。
+    ///
+    /// 旁白（空的 TalkChar）和没勾的角色一律 false —— 语音页「缺少设置」就是这个口径，
+    /// 文本分区直接复用，不然"未配"会把旁白全算进来。
+    /// </summary>
+    private bool IsVoiceExpected(TextTableRow row)
+    {
+        if (_voiceIndicator?.IsSpeakerVoiced is not { } isSpeakerVoiced)
+        {
+            return false;
+        }
+
+        var speakerKey = StorySpeakerService.NormalizeKey(row.Speaker);
+        return speakerKey.Length > 0 && isSpeakerVoiced(row.ChapterCode, speakerKey);
+    }
+
+    /// <summary>
+    /// 只重刷「标记」列（开标识 / 换语种 / 切标注时用）。
+    ///
+    /// 【为什么不重铺整表】标注从来不筛行，表格内容没变；标记只是格子里的字，
+    /// 已经在场的视觉直接改 Text 就够 —— 滚动位置、选中、编辑状态都不动。
+    /// </summary>
+    private void RefreshVoiceMarkers()
+    {
+        foreach (var row in _displayRows)
+        {
+            if (_visuals.TryGetValue(row.Key, out var visual))
+            {
+                visual.MarkerBlock.Text = TextTableRowFactory.BuildMarkerText(
+                    row,
+                    HasVoice(row),
+                    ShouldMarkMissing(row));
+            }
+        }
+
+        UpdateStats();
+    }
+
+    /// <summary>
+    /// 这一行要不要打 ❌。
+    ///
+    /// 空正文的行一律不标（语音页也不收它们）；「标注语种缺失」只在
+    /// "别的语种配过、当前语种没有"时标 —— 判据和语音页共用一份。
+    /// </summary>
+    private bool ShouldMarkMissing(TextTableRow row)
+    {
+        if (_voiceLanguage is not { } voiceLanguage ||
+            _voiceIndicator is not { } voiceIndicator ||
+            _voiceMark == VoiceMarkScope.None ||
+            string.IsNullOrWhiteSpace(row.Text) ||
+            HasVoice(row))
+        {
+            return false;
+        }
+
+        if (_voiceMark == VoiceMarkScope.Missing)
+        {
+            // ⚠️ 只标"该配的"：旁白和没勾『有语音』的角色不标。
+            // 全标的话一章 366 行里 278 行旁白都是红叉（用户 2026-12-12 报）。
+            return IsVoiceExpected(row);
+        }
+
+        var rowId = RowIdFor(row);
+        if (rowId.Length == 0)
+        {
+            return false;
+        }
+
+        // 「别的语种配过」的集合按需构建一次，换语种 / 设置完语音才失效。
+        _rowsVoicedInOtherLanguages ??=
+            VoiceCoverageService.CollectRowsVoicedInOtherLanguages(
+                voiceIndicator.Map,
+                voiceLanguage,
+                voiceIndicator.FileExists);
+
+        return _rowsVoicedInOtherLanguages.Contains(rowId);
+    }
+
+    /// <summary>当前语音标识看的是哪个语种；null = 标识关闭。宿主用它决定「设置语音」写进哪一套。</summary>
+    internal string? VoiceIndicatorLanguage => _voiceLanguage;
+
+    /// <summary>
+    /// 宿主在「设置语音」之后调：映射 / 文件变了，✅ / ❌ 和统计跟着更新。
+    /// 只刷标记列 —— 标注从来不筛行，表格内容不受影响。
+    /// </summary>
+    internal void RefreshVoiceState()
+    {
+        _rowsVoicedInOtherLanguages = null;
+        RefreshVoiceMarkers();
     }
 
     // ---------------- 选中 ----------------

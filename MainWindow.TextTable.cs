@@ -76,6 +76,19 @@ public sealed partial class MainWindow
         // 画刷缓存跟着目录一起换：角色改过颜色的话，这次进来要拿到新的。
         _textTableSpeakerBrushCache.Clear();
 
+        // 语音标识 / 查账要按语种判"这一句配了没有"：
+        // 映射和语种设置每次进来读一遍（映射几十 KB、设置几行），
+        // 换来的是"语音页刚改过语种 / 刚配完音，这边马上对得上"。
+        _projectVoiceMapState = _projectTextDataService.ReadVoiceMap(project);
+        _voiceTrackSettings = _voiceTrackSettingsStore.Read(project);
+        _textTableVoiceExistsCache.Clear();
+        _textTableVoicedSpeakerCache.Clear();
+        var voiceIndicator = new TextVoiceIndicatorSource(
+            _voiceTrackSettings.Languages.ToList(),
+            _projectVoiceMapState,
+            VoiceFileExistsForTextTable,
+            IsTextTableSpeakerVoiced);
+
         TextTableHost.ProjectWorkspaceService = _projectWorkspaceService;
         TextTableHost.HostWindow = this;
 
@@ -85,7 +98,8 @@ public sealed partial class MainWindow
             chapters,
             _textTableService,
             PickTextTableChapterCode(),
-            ResolveTextTableSpeakerBrush);
+            ResolveTextTableSpeakerBrush,
+            voiceIndicator);
         var initializeMilliseconds = initializeWatch.ElapsedMilliseconds;
 
         EnsureTextTableHandlers();
@@ -113,6 +127,77 @@ public sealed partial class MainWindow
         }
 
         return ReadProjectViewState().StoryChapterCode;
+    }
+
+    /// <summary>
+    /// 语音文件存在性缓存（路径 → 还在不在）。
+    ///
+    /// 【为什么要缓存】语音标识打开后，分帧铺表会给同一行问好几次
+    ///（标记、统计、查账判据各一次），每次都 <c>File.Exists</c> 就是逐行打盘。
+    /// 每次进分区清空；右键「设置语音」写完之后也清一次（文件刚落地）。
+    /// </summary>
+    private readonly Dictionary<string, bool> _textTableVoiceExistsCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private bool VoiceFileExistsForTextTable(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        if (_textTableVoiceExistsCache.TryGetValue(path, out var exists))
+        {
+            return exists;
+        }
+
+        try
+        {
+            exists = File.Exists(path);
+        }
+        catch (IOException)
+        {
+            exists = false;
+        }
+
+        _textTableVoiceExistsCache[path] = exists;
+        return exists;
+    }
+
+    /// <summary>
+    /// 某一章里"该有语音"的说话人键集合（语音设置里勾了『有语音』的角色）。
+    ///
+    /// 【为什么要缓存在宿主】页面每一行都会问一次「这一句该配吗」；
+    /// 每次去翻设置 + 归一化会把逐行开销放大。进分区清空 ——
+    /// 用户在语音页改了勾选，回到文本分区就是新的。
+    /// </summary>
+    private readonly Dictionary<string, HashSet<string>> _textTableVoicedSpeakerCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private bool IsTextTableSpeakerVoiced(string chapterCode, string speakerKey)
+    {
+        if (string.IsNullOrWhiteSpace(chapterCode) || string.IsNullOrWhiteSpace(speakerKey))
+        {
+            return false;
+        }
+
+        if (!_textTableVoicedSpeakerCache.TryGetValue(chapterCode, out var keys))
+        {
+            keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // 设置里存的可能是原始写法（`？`、`Xia`），和语音页一样先归一化再比。
+            foreach (var raw in _voiceTrackSettings.GetSpeakers(chapterCode))
+            {
+                var normalized = ToSpeakerKey(raw);
+                if (normalized.Length > 0)
+                {
+                    keys.Add(normalized);
+                }
+            }
+
+            _textTableVoicedSpeakerCache[chapterCode] = keys;
+        }
+
+        return keys.Contains(speakerKey);
     }
 
     /// <summary>
@@ -398,18 +483,36 @@ public sealed partial class MainWindow
             return;
         }
 
-        // 映射以磁盘为准重读一次：从没进过语音页时内存里那份可能是空的，
-        // 直接写回去会把项目里已有的语音映射整份抹掉。
-        _projectVoiceMapState = _projectTextDataService.ReadVoiceMap(project);
+        // 标识开着就配那个语种：用户在"按日语查账"，右键设置语音不该写进中文那套。
+        // 语种是项目级偏好（语音页读同一份），写盘后语音页下次进来就是它。
+        if (TextTableHost.VoiceIndicatorLanguage is { } indicatorLanguage &&
+            !string.IsNullOrWhiteSpace(indicatorLanguage) &&
+            !string.Equals(
+                indicatorLanguage,
+                _voiceTrackSettings.GetActiveLanguage(),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            _voiceTrackSettings.ActiveLanguage = indicatorLanguage;
+            _voiceTrackSettingsStore.Write(project, _voiceTrackSettings);
+            AppendLog(LogKind.Info, $"[文本] 语音设置目标语种切到「{indicatorLanguage}」");
+        }
 
-        var isReplacing = !string.IsNullOrWhiteSpace(_projectVoiceMapState.GetPath(textRow.Id, VoiceLanguage));
+        // 映射不在这里重读：进分区时已经读过一次，而且**页面拿的是同一个实例**
+        //（语音标识就是靠它判 ✅ 的）。这里再读会换一个新对象，页面那份立刻变成旧的，
+        // 设置完语音 ✅ 也不会亮。
+        var language = _voiceTrackSettings.GetActiveLanguage();
+        var isReplacing = !string.IsNullOrWhiteSpace(_projectVoiceMapState.GetPath(textRow.Id, language));
 
         if (await ImportVoiceIntoRowAsync(textRow, rowCount, selectedPath))
         {
+            // 刚落地一个文件：存在性缓存作废，✅ 和统计跟着刷新。
+            _textTableVoiceExistsCache.Clear();
+            TextTableHost.RefreshVoiceState();
+
             ShowFloatingTip(
                 InfoBarSeverity.Success,
                 isReplacing ? "语音已更换" : "语音已设置",
-                $"{chapter.Code} 第 {row.RowName} 句 · {Path.GetFileName(selectedPath)}");
+                $"{chapter.Code} 第 {row.RowName} 句 · {language} · {Path.GetFileName(selectedPath)}");
         }
     }
 

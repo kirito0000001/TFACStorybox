@@ -20,8 +20,13 @@ internal static class TextTableRowFactory
     /// <summary>行高。固定高度是虚拟化能工作的前提（变高会让滚动条乱跳）。</summary>
     public const double RowHeight = 34;
 
-    /// <summary>列宽：章节 / 小节 / 句 / 说话人 / 标记 固定，正文那列吃满剩余。</summary>
-    public static readonly double[] FixedColumnWidths = [92, 88, 56, 104, 56];
+    /// <summary>
+    /// 列宽：章节 / 小节 / 句 / 说话人 / 标记 固定，正文那列吃满剩余。
+    ///
+    /// 标记列从 56 放宽到 72：语音标识打开后，这一格要能并排放下
+    /// 「⚠/📝」和「✅」两个字符（用户 2026-12-12）。
+    /// </summary>
+    public static readonly double[] FixedColumnWidths = [92, 88, 56, 104, 72];
 
     private const double CellPaddingX = 8;
 
@@ -86,7 +91,19 @@ internal static class TextTableRowFactory
     /// </summary>
     /// <param name="row">数据。</param>
     /// <param name="speakerBrush">说话人染色（可以给 null = 不染色）。</param>
-    public static RowVisual CreateRow(TextTableRow row, Func<string, Brush?>? speakerBrush)
+    /// <param name="hasVoice">
+    /// 当前语音标识语种下这一句有没有语音。标识关掉时传 false ——
+    /// 关掉就是"不显示 ✅"，不是"没有语音"，这里只负责画。
+    /// </param>
+    /// <param name="markMissing">
+    /// 打开「标注未配 / 标注语种缺失」后，这一行要不要打 ❌。
+    /// 标注只画在标记列，不改变表格行数。
+    /// </param>
+    public static RowVisual CreateRow(
+        TextTableRow row,
+        Func<string, Brush?>? speakerBrush,
+        bool hasVoice = false,
+        bool markMissing = false)
     {
         var grid = CreateGrid();
 
@@ -113,7 +130,7 @@ internal static class TextTableRowFactory
         var textCell = CreateCell(text, 4, withRightBorder: false, isTextColumn: true);
         grid.Children.Add(textCell);
 
-        var marker = NewText(BuildMarkerText(row));
+        var marker = NewText(BuildMarkerText(row, hasVoice, markMissing));
         marker.FontSize = 12;
         marker.HorizontalAlignment = HorizontalAlignment.Center;
         if (row.HasIssues)
@@ -132,15 +149,23 @@ internal static class TextTableRowFactory
         return new RowVisual(grid, textCell, text, marker);
     }
 
-    /// <summary>标记列的文字：备注数 + 问题。两者都没有就是空的（不占视觉）。</summary>
-    public static string BuildMarkerText(TextTableRow row)
+    /// <summary>
+    /// 标记列的文字：问题 / 备注 / 语音状态。
+    ///
+    /// 一格里最多摆两个字符：问题压过备注（更要紧），语音状态追加在最后 ——
+    /// ✅ = 当前语种已配；❌ = 打开「标注未配 / 标注语种缺失」后没配的行。
+    /// 三者都没有就留空（不占视觉）。
+    /// </summary>
+    public static string BuildMarkerText(TextTableRow row, bool hasVoice, bool markMissing)
     {
-        if (row.HasIssues)
+        var marker = row.HasIssues ? "⚠" : row.TodoCount > 0 ? "📝" : string.Empty;
+
+        if (hasVoice)
         {
-            return "⚠";
+            return marker + "✅";
         }
 
-        return row.TodoCount > 0 ? "📝" : string.Empty;
+        return markMissing ? marker + "❌" : marker;
     }
 
     private static Grid CreateGrid()

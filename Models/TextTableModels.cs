@@ -108,3 +108,26 @@ internal sealed record TextReplaceBackup(ChapterInfo Chapter, FolderBackupEntry 
 /// <param name="Replaced">真正改了几行。</param>
 /// <param name="Backups">每章一份备份，按章排重。</param>
 internal sealed record TextReplaceResult(int Replaced, IReadOnlyList<TextReplaceBackup> Backups);
+
+/// <summary>
+/// 文本分区「语音标识 / 标注」的语音视图：语种列表 + 映射 + 文件存在性 + 该不该有语音。
+///
+/// <para>
+/// 【为什么把 Map 和 FileExists 一起交给页面】判据要和语音页共用
+/// <see cref="Services.VoiceCoverageService"/>（哪一行当前语种没配、别的语种配过），
+/// 页面就得能看到映射；而"文件在不在"由宿主带缓存地给 —— 分帧铺表时
+/// 同一行会被问好几次，不能每次打盘。
+/// </para>
+/// </summary>
+/// <param name="Languages">项目里已配置的语种（来自 <c>Tools/voice.settings.json</c>，已归一化）。</param>
+/// <param name="Map">语音映射（行 Id → 语种 → 文件路径）。</param>
+/// <param name="FileExists">路径 → 文件是否还在（宿主的缓存版）。</param>
+/// <param name="IsSpeakerVoiced">
+/// 这一章里这个说话人是不是"该有语音"（语音设置里勾了『有语音』的角色）。
+/// 旁白、没勾的角色一律 false —— 「标注未配」只标该配的，不然整屏红叉。
+/// </param>
+internal sealed record TextVoiceIndicatorSource(
+    IReadOnlyList<string> Languages,
+    ProjectVoiceMapState Map,
+    Func<string, bool> FileExists,
+    Func<string, string, bool> IsSpeakerVoiced);
