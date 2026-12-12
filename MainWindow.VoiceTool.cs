@@ -3263,12 +3263,18 @@ namespace GalExcleTools
         /// </summary>
         /// <summary>
         /// 外部音频编辑器。**路径写死**：换位置就改常量（将来要成设置项也很容易）。
-        /// 语音仍用 SoundCraft；素材库音频详情用 Audition，两者共用启动方法。
+        /// 语音右键的「编辑音频」有两个子项，各对应一个；素材库音频详情也用这两个。
         /// </summary>
         private const string SoundCraftAudioEditorPath = @"E:\ARTcraft\SoundCraft\soundcraft.exe";
         private const string AuditionAudioEditorPath = @"E:\AU\Adobe Audition 2026\Adobe Audition.exe";
 
-        private void EditProjectVoiceAudio(ProjectTextRow row)
+        /// <summary>
+        /// 用指定的外部编辑器打开这一行的语音。
+        ///
+        /// 编辑器由调用方给（右键「编辑音频 → Adobe Audition / SoundCraft」）：
+        /// 语音默认用 SoundCraft，需要精细处理（频谱修复、批量效果）时用 AU。
+        /// </summary>
+        private void EditProjectVoiceAudio(ProjectTextRow row, string editorPath)
         {
             var voicePath = _projectVoiceMapState.GetPath(row.Id, VoiceLanguage);
             if (string.IsNullOrWhiteSpace(voicePath) || !File.Exists(voicePath))
@@ -3277,7 +3283,7 @@ namespace GalExcleTools
                 return;
             }
 
-            OpenInExternalAudioEditor(voicePath, SoundCraftAudioEditorPath);
+            OpenInExternalAudioEditor(voicePath, editorPath);
         }
 
         /// <summary>

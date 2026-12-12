@@ -2019,12 +2019,22 @@ namespace GalExcleTools
                     ToolTipService.SetToolTip(copyFromOtherLanguageItem, "别的语种也没有这一行的语音");
                 }
 
+                // 「编辑音频」做成次级菜单（2026-12-12，参考文本分区的「打开」子菜单）：
+                // 两个外部编辑器各一项 —— 语音默认用 SoundCraft，需要精细处理时用 AU。
+                var editAudioMenu = new MenuFlyoutSubItem { Text = "编辑音频" };
+                var editWithAudition = new MenuFlyoutItem { Text = "Adobe Audition" };
+                editWithAudition.Click += (_, _) => EditProjectVoiceAudio(row, AuditionAudioEditorPath);
+                var editWithSoundCraft = new MenuFlyoutItem { Text = "SoundCraft" };
+                editWithSoundCraft.Click += (_, _) => EditProjectVoiceAudio(row, SoundCraftAudioEditorPath);
+                editAudioMenu.Items.Add(editWithAudition);
+                editAudioMenu.Items.Add(editWithSoundCraft);
+
                 button.ContextFlyout = GridViewItemFactory.CreateMenu(
                     GridViewItemFactory.CreateMenuItem("在编辑器中打开", async (_, _) => await OpenProjectTextRowInStoryEditorAsync(row)),
                     GridViewItemFactory.CreateMenuItem("更改备注", async (_, _) => await SetProjectVoiceRemarkAsync(row, rowCount, button, previewButton)),
                     copyFromOtherLanguageItem,
                     GridViewItemFactory.CreateMenuItem("定位文件", (_, _) => RevealProjectVoiceFile(row)),
-                    GridViewItemFactory.CreateMenuItem("编辑音频", (_, _) => EditProjectVoiceAudio(row)),
+                    editAudioMenu,
                     GridViewItemFactory.CreateMenuItem("后期处理", async (_, _) => await ShowVoicePostProcessDialogAsync(row)),
                     GridViewItemFactory.CreateMenuItem("还原最初版", async (_, _) => await RestoreProjectVoiceOriginalAsync(row)),
                     GridViewItemFactory.CreateMenuItem("移除", async (_, _) => await RemoveProjectVoiceAsync(row, button, previewButton)));

@@ -218,7 +218,18 @@ Test-MethodPattern $voiceTool 'GetVoiceSourcesInOtherLanguages' 'VoiceLanguage' 
 Test-MethodPattern $voiceTool 'GetVoiceSourcesInOtherLanguages' 'File.Exists' `
     '来源必须是文件真实存在的（映射里挂着但文件没了不算来源）。'
 
-# --- 10. 危险区与说话人区（上一版定下的版式，别被改回去） -------------------
+# --- 10. 右键：编辑音频子菜单（2026-12-12） ---------------------------------
+
+Test-MethodPattern $textTool 'CreateProjectTextVoiceTableRow' 'MenuFlyoutSubItem \{ Text = "编辑音频" \}' `
+    '「编辑音频」必须做成次级菜单（参考文本分区的「打开」子菜单）。'
+Test-MethodPattern $textTool 'CreateProjectTextVoiceTableRow' 'Adobe Audition' `
+    '编辑音频子菜单里要有 Adobe Audition。'
+Test-MethodPattern $textTool 'CreateProjectTextVoiceTableRow' 'SoundCraft' `
+    '编辑音频子菜单里要有 SoundCraft。'
+Test-MethodPattern $voiceTool 'EditProjectVoiceAudio' 'editorPath' `
+    'EditProjectVoiceAudio 必须收编辑器路径（两个子项走同一条启动路径）。'
+
+# --- 11. 危险区与说话人区（上一版定下的版式，别被改回去） -------------------
 
 Test-MethodPattern $voiceTool 'BuildVoiceResetField' 'SystemFillColorCriticalBrush' `
     '「清空所有音频处理」必须用危险色，不能是普通按钮。'
