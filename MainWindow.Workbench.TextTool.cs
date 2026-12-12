@@ -818,10 +818,15 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 切到某个语种：记住选择、停掉试听、清掉筛选、整表重铺。
+        /// 切到某个语种：记住选择、停掉试听，然后**就地**刷新和语种有关的三列。
         ///
-        /// 筛选项是"本章的视角"，换语种后上一轮筛出来的结果（比如「缺设置」）
-        /// 已经不代表新语种了，一并复位。
+        /// 【为什么不重铺表格】用户要来回对照听（中文一句、日文一句），
+        /// 重铺会把滚动位置打回顶部、行也重新造一遍 —— 对照的锚点就没了
+        /// （2026-12-12 用户：「切换语种的时候不要刷新布局，我是要来回对照听的」）。
+        /// 所以这里只改：语音按钮文字 / DB 列数字 / 试听按钮可用性，行与滚动一律不动。
+        ///
+        /// 筛选也刻意不重算：重算会换掉行集合（比如「语种缺失」在新语种下变空），
+        /// 同样会跳。提示里会说明筛选范围还是上一个语种的，点一次筛选可按新语种重算。
         /// </summary>
         private void SwitchVoiceLanguage(string language)
         {
@@ -832,15 +837,42 @@ namespace GalExcleTools
             }
 
             StopProjectVoicePreview();
+            // 上一条播完留下的绿线属于上一个语种，切过来就收掉，别让它看着像"这条听过"。
+            if (_voiceCompletedRowId is { } completedRowId)
+            {
+                HideVoiceProgressBar(completedRowId);
+            }
+
             _voiceTrackSettings.ActiveLanguage = language;
             _voiceTrackSettingsStore.Write(_currentProject, _voiceTrackSettings);
-            _voiceRowFilter = VoiceRowFilter.All;
-            _voiceRowFilterSpeaker = null;
-            RefreshProjectTextToolPage();
+
+            // 存在性缓存按路径记，换语种就是换一批路径 —— 清掉，别拿旧结果顶。
+            _voiceFileExistenceCache.Clear();
+            // DB 数字换成新语种的缓存（Prefill 只读、不测量，和进页时同一套口径）。
+            _chapterVoiceLoudness.Clear();
+            PrefillVoiceLoudnessFromCache();
+
+            // 就地刷新每一行：按钮文字、DB 列、试听按钮。
+            foreach (var rowId in _voiceButtons.Keys.ToList())
+            {
+                var voicePath = _projectVoiceMapState.GetPath(rowId, VoiceLanguage) ?? string.Empty;
+                UpdateProjectVoiceButton(_voiceButtons[rowId], voicePath);
+                RebindVoiceDbCell(rowId, voicePath);
+                if (_voicePreviewButtons.TryGetValue(rowId, out var previewButton))
+                {
+                    UpdateProjectVoicePreviewButton(previewButton, voicePath);
+                }
+            }
+
+            UpdateVoiceTrackButtonState();
+            UpdateVoiceNormalizeButtonsState();
+
             ShowFloatingTip(
                 InfoBarSeverity.Informational,
                 $"已切到「{language}」语音",
-                "这一列的语音、DB 列和检查 / 规整都只针对该语种。");
+                _voiceRowFilter == VoiceRowFilter.All
+                    ? "这一列的语音、DB 列和检查 / 规整都只针对该语种；表格和滚动位置不动。"
+                    : "筛选范围还是上一个语种算出来的；点一次筛选可按当前语种重算。");
         }
 
         private Dictionary<string, CharacterInfo> _speakerDirectory = new(StringComparer.OrdinalIgnoreCase);
