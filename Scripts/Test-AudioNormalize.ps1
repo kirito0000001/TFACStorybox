@@ -88,8 +88,10 @@ Test-MethodPattern 'MainWindow.Settings.cs' 'ShellNavigation_SelectionChanged' '
 
 Test-SourcePattern $pageXaml 'x:Name="DropZone"' `
     '页面必须有拖放区（音频文件/文件夹拖进来）。'
-Test-SourcePattern $pageXaml 'x:Name="ProfilePanel"' `
-    '页面必须有口径选择（代码按目录生成单选）。'
+Test-SourcePattern $pageXaml 'x:Name="ProfileColumnLeft"' `
+    '页面必须有口径选择（代码按目录生成单选，两列排）。'
+Test-SourcePattern $pageXaml 'x:Name="ToolList"' `
+    '工具箱必须有左侧工具清单（参考隔壁工具集的版式）。'
 Test-SourcePattern $pageXaml 'x:Name="ResultList"' `
     '页面必须有结果表（文件名 / 时长 / LUFS / dBTP / LRA / 判定）。'
 Test-SourcePattern $pageXaml 'Click="CheckButton_Click"' `

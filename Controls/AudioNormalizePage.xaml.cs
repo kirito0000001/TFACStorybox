@@ -37,6 +37,16 @@ public sealed class AudioNormalizeRow
     public Brush? VerdictBrush { get; init; }
 }
 
+/// <summary>工具清单的一行（左栏）。</summary>
+public sealed class ToolListItem
+{
+    public string Glyph { get; init; } = string.Empty;
+
+    public string Title { get; init; } = string.Empty;
+
+    public string Summary { get; init; } = string.Empty;
+}
+
 /// <summary>
 /// 工具箱 →「音频规整」页（2026-12-12）。
 ///
@@ -61,6 +71,34 @@ public sealed partial class AudioNormalizePage : UserControl
     {
         InitializeComponent();
         BuildProfilePanel();
+        BuildToolList();
+    }
+
+    /// <summary>
+    /// 左栏工具清单。现在只有一个工具，但结构先摆好（参考隔壁工具箱的「工具集」）——
+    /// 以后加工具只往这里加一项、在 <see cref="ToolList_SelectionChanged"/> 里切换面板。
+    /// </summary>
+    private void BuildToolList()
+    {
+        // \uE8D6：Segoe MDL2 的音频/音乐图标。
+        ToolList.ItemsSource = new List<ToolListItem>
+        {
+            new()
+            {
+                Glyph = "\uE8D6",
+                Title = "音频规整",
+                Summary = "按项目规范测量并规整任意音频"
+            }
+        };
+        ToolList.SelectedIndex = 0;
+    }
+
+    private void ToolList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        // 单工具：选中项存在就显示右侧内容。加第二个工具时在这里按选中项切换。
+        ToolContent.Visibility = ToolList.SelectedItem is null
+            ? Visibility.Collapsed
+            : Visibility.Visible;
     }
 
     /// <summary>宿主窗口（文件选择器要用它的 HWND）。</summary>
@@ -91,10 +129,15 @@ public sealed partial class AudioNormalizePage : UserControl
 
     private void BuildProfilePanel()
     {
-        ProfilePanel.Children.Clear();
+        ProfileColumnLeft.Children.Clear();
+        ProfileColumnRight.Children.Clear();
 
-        foreach (var profile in AudioNormalizeProfiles.All)
+        // 两列排（3 + 3）：六个单选竖排要吃掉小半屏，结果表就没地方站了
+        //（用户 2026-12-12：结果只能在底下一点点滚动着看）。
+        var profiles = AudioNormalizeProfiles.All;
+        for (var index = 0; index < profiles.Count; index++)
         {
+            var profile = profiles[index];
             var radio = new RadioButton
             {
                 Content = $"{profile.Name} · {profile.Summary}",
@@ -102,7 +145,7 @@ public sealed partial class AudioNormalizePage : UserControl
                 GroupName = "AudioNormalizeProfile"
             };
             radio.Checked += ProfileRadio_Checked;
-            ProfilePanel.Children.Add(radio);
+            (index < 3 ? ProfileColumnLeft : ProfileColumnRight).Children.Add(radio);
         }
 
         _customRadio = new RadioButton
@@ -111,9 +154,9 @@ public sealed partial class AudioNormalizePage : UserControl
             GroupName = "AudioNormalizeProfile"
         };
         _customRadio.Checked += ProfileRadio_Checked;
-        ProfilePanel.Children.Add(_customRadio);
+        ProfileColumnRight.Children.Add(_customRadio);
 
-        if (ProfilePanel.Children[0] is RadioButton first)
+        if (ProfileColumnLeft.Children[0] is RadioButton first)
         {
             first.IsChecked = true;
         }
