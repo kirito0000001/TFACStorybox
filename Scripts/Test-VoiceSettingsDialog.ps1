@@ -182,7 +182,24 @@ Test-SourcePattern 'Services/Audio/VoiceLoudnessCacheService.cs' 'string languag
 Test-SourcePattern 'Services/UnrealSyncService.cs' 'GetActiveLanguage' `
     'Unreal 同步写 VoiceMaps 时必须明确用哪个语种（当前语种）。'
 
-# --- 8. 危险区与说话人区（上一版定下的版式，别被改回去） --------------------
+# --- 8. 筛选：语种缺失（2026-12-12） ----------------------------------------
+
+Test-SourcePattern $textTool 'LanguageMissing' `
+    '筛选枚举缺 LanguageMissing：补次级语种时要能筛出「当前语种没有、别的语种有」的行。'
+Test-MethodPattern $textTool 'RebuildVoiceFilterFlyout' `
+    'AddItem\("未设置语音", "Missing"\);\s*AddItem\("语种缺失", "LanguageMissing"\);' `
+    '「语种缺失」必须紧跟在「未设置语音」下面（用户指定的位置）。'
+Test-MethodPattern $textTool 'ApplyVoiceRowFilter' 'EnumeratePaths' `
+    '「语种缺失」必须遍历映射判断别的语种有没有配。'
+Test-MethodPattern $textTool 'ApplyVoiceRowFilter' `
+    'LanguageMissing:\s*\r?\n\s*return !hasVoice' `
+    '「语种缺失」的判据必须是「当前语种没有」而不是「任意语种没有」。'
+Test-MethodPattern $textTool 'ProjectTextToolVoiceFilterItem_Click' '语种已经配过的行' `
+    '选中「语种缺失」后要提示判的是哪个语种（否则用户不知道在补哪一套）。'
+Test-MethodPattern $textTool 'DescribeVoiceRowFilter' '语种缺失' `
+    'DescribeVoiceRowFilter 要认识新筛选项。'
+
+# --- 9. 危险区与说话人区（上一版定下的版式，别被改回去） --------------------
 
 Test-MethodPattern $voiceTool 'BuildVoiceResetField' 'SystemFillColorCriticalBrush' `
     '「清空所有音频处理」必须用危险色，不能是普通按钮。'

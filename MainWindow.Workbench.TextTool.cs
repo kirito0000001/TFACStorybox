@@ -377,6 +377,13 @@ namespace GalExcleTools
             AnyVoicedSpeaker,
             Configured,
             Missing,
+            /// <summary>
+            /// 「语种缺失」：当前语种没配，但**别的语种**配过这一行。
+            ///
+            /// 用途是补对仗：先录中文再录日文时，切到日文点这个筛选，
+            /// 剩下的就全是"中文有、日文还没有"的行（2026-12-12 用户）。
+            /// </summary>
+            LanguageMissing,
             Unchecked,
             /// <summary>量过且超标（响度出容差 或 峰值超）—— 包含被峰值卡住的那种。</summary>
             OffSpec,
@@ -438,9 +445,15 @@ namespace GalExcleTools
             ShowFloatingTip(
                 InfoBarSeverity.Informational,
                 $"筛选：{DescribeVoiceRowFilter()}",
-                _voiceRowFilter == VoiceRowFilter.All
-                    ? "显示本章全部行。"
-                    : "表格里只剩这一范围的行；切换章节 / 返回会恢复全部。");
+                _voiceRowFilter switch
+                {
+                    VoiceRowFilter.All => "显示本章全部行。",
+                    // 这一项的意思是"别的语种有、当前语种没有"，提示里要说清
+                    // 是按哪个语种判的，不然用户不知道在补哪一套。
+                    VoiceRowFilter.LanguageMissing =>
+                        $"「{VoiceLanguage}」没配、但别的语种已经配过的行。补齐这些就能对仗。",
+                    _ => "表格里只剩这一范围的行；切换章节 / 返回会恢复全部。"
+                });
             RefreshProjectTextToolPage();
         }
 
@@ -462,6 +475,15 @@ namespace GalExcleTools
             void AddItem(string text, string tag)
             {
                 var item = new MenuFlyoutItem { Text = text, Tag = tag };
+                if (tag == "LanguageMissing")
+                {
+                    // 这一项的名字看不出方向，补一句悬停提示：
+                    // 判的是**当前语种**缺不缺，别的语种有只是前提。
+                    ToolTipService.SetToolTip(
+                        item,
+                        $"「{VoiceLanguage}」还没配、但别的语种已经配过的行。补次级语种时用它对齐。");
+                }
+
                 item.Click += ProjectTextToolVoiceFilterItem_Click;
                 flyout.Items.Add(item);
             }
@@ -470,6 +492,7 @@ namespace GalExcleTools
             AddItem("说话人语音", "AnyVoicedSpeaker");
             AddItem("已设置语音", "Configured");
             AddItem("未设置语音", "Missing");
+            AddItem("语种缺失", "LanguageMissing");
 
             flyout.Items.Add(new MenuFlyoutSeparator());
             AddItem("未检查", "Unchecked");
@@ -1200,6 +1223,24 @@ namespace GalExcleTools
                 return rows;
             }
 
+            // 「语种缺失」要按行问"别的语种有没有配"：先把**别的语种**里真有文件的
+            // 行 Id 收成一个集合，避免每一行都去翻一遍整张映射（一千行 × 几百条）。
+            HashSet<string>? rowsVoicedInOtherLanguages = null;
+            if (_voiceRowFilter == VoiceRowFilter.LanguageMissing)
+            {
+                rowsVoicedInOtherLanguages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var (rowId, language, path) in _projectVoiceMapState.EnumeratePaths())
+                {
+                    if (string.Equals(language, VoiceLanguage, StringComparison.OrdinalIgnoreCase) ||
+                        !VoiceFileExistsCached(path))
+                    {
+                        continue;
+                    }
+
+                    rowsVoicedInOtherLanguages.Add(rowId);
+                }
+            }
+
             return rows.Where(row =>
             {
                 var voicePath = _projectVoiceMapState.GetPath(row.Id, VoiceLanguage);
@@ -1218,6 +1259,11 @@ namespace GalExcleTools
 
                     case VoiceRowFilter.Missing:
                         return !hasVoice;
+
+                    // 「语种缺失」：当前语种没有，但别的语种有 —— 补对仗用。
+                    // 只看当前语种缺不缺，别的语种有没有是**前提**，不是范围。
+                    case VoiceRowFilter.LanguageMissing:
+                        return !hasVoice && rowsVoicedInOtherLanguages!.Contains(row.Id);
 
                     // 「缺少设置」：说话人那边勾了"该角色有语音"，但这行还没配文件。
                     // 这是唯一能"按预期找出漏配"的筛选 —— 光看"未设置"会把旁白也带上。
@@ -1264,6 +1310,7 @@ namespace GalExcleTools
                 VoiceRowFilter.AnyVoicedSpeaker => "说话人语音",
                 VoiceRowFilter.Configured => "已设置语音",
                 VoiceRowFilter.Missing => "未设置语音",
+                VoiceRowFilter.LanguageMissing => "语种缺失",
                 VoiceRowFilter.Unchecked => "未检查",
                 VoiceRowFilter.OffSpec => "不合规语音",
                 VoiceRowFilter.MissingVoiced => "缺少设置",
