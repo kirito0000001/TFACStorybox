@@ -254,6 +254,20 @@ if ((Read-Source 'MainWindow.Navigation.cs') -notmatch 'private void SyncNavigat
     Add-Issue 'SyncNavigationToStoryEditor must exist as the one place that fixes the sidebar after cross-partition jumps.'
 }
 
+# 跳语音页同理：只换页面不动左栏会停在原来那个分区
+#（2026-12-12 用户报「文本 → 语音没有切换分区」）。
+if ($textHost -notmatch 'SyncNavigationToProjectTextTool') {
+    Add-Issue 'Jumping from the text partition to 语音 must also sync the sidebar selection.'
+}
+if ((Read-Source 'MainWindow.Navigation.cs') -notmatch 'private void SyncNavigationToProjectTextTool') {
+    Add-Issue 'SyncNavigationToProjectTextTool must exist as the one place that fixes the sidebar for 语音 / 本地化.'
+}
+# 剧情编辑器里点「语音」行也是同一条直接跳转：补了进入侧的同步，
+# 回退那一侧也要补，否则返回编辑器时左栏又停在「语音」。
+if ((Read-Source 'MainWindow.Story.Media.cs') -notmatch 'SyncNavigationToProjectTextTool') {
+    Add-Issue 'The story editor → 语音 jump must sync the sidebar too (same class of bug).'
+}
+
 # --- 10. 右键菜单的语音入口（用户 2026-12-11） -------------------------------
 
 # 两个入口：「打开 → 语音」定位过去；「设置语音」就地挂 wav、不跳页面。

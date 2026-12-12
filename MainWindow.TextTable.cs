@@ -303,6 +303,9 @@ public sealed partial class MainWindow
 
         OpenProjectTextTool(ProjectTextToolMode.Voice, chapter, fromStoryEditor: false);
 
+        // 页面换过来了，左栏还在「文本」上 —— 和跳编辑器那个坑同源（2026-12-12 用户报）。
+        SyncNavigationToProjectTextTool(ProjectTextToolMode.Voice);
+
         // 定位不要无脑调：语音页现在是分帧铺行 / 后台读数据，
         // 这一下如果目标行还没铺出来，LocateProjectTextVoiceRow 会误报
         // 「没定位到这一行」并把定位意图清掉。所以分三种情况：

@@ -284,6 +284,28 @@ namespace GalExcleTools
             SelectShellNavigationItemByModule(ToolboxModuleKey.StoryEditor);
         }
 
+        /// <summary>
+        /// 页面已经换成「语音 / 本地化」之后，把左栏选中项和分区记忆校正过去。
+        ///
+        /// 【为什么需要这一下】<see cref="OpenProjectTextTool"/> 只调 <c>ShowShellPage</c>
+        /// 换页面，它不知道左栏选中项。从左栏点进来时选中项本来就已经是它，看不出问题；
+        /// 但从别的分区（文本 / 剧情）**直接跳**过来时，正文已经变成语音页、
+        /// 左栏却还亮着原来那个分区 —— 和 <see cref="SyncNavigationToStoryEditor"/>
+        /// 那个坑同源（2026-12-12 用户报：文本 → 语音没切分区）。
+        /// </summary>
+        private void SyncNavigationToProjectTextTool(ProjectTextToolMode mode)
+        {
+            // 语音 / 本地化共用同一个页面，**必须按 mode 拨到各自的分区**：
+            // 写死 Voice 的话，从别处打开本地化会把左栏拨到「语音」，看起来像点错了分区。
+            var key = mode == ProjectTextToolMode.Voice
+                ? ToolboxModuleKey.Voice
+                : ToolboxModuleKey.Localization;
+
+            _applicationViewModel.SelectedModule = key;
+            RememberLastModule(key);
+            SelectShellNavigationItemByModule(key);
+        }
+
         private static void PlayPageEntrance(FrameworkElement page)
         {
             if (page.Visibility != Visibility.Visible)

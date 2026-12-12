@@ -275,6 +275,9 @@ namespace GalExcleTools
                 try
                 {
                     await ShowStoryEditorPageAsync(storyChapter);
+                    // 左栏还亮着「语音」：和文本分区「打开 → 编辑器」那条路一样补一下
+                    //（2026-12-12 补语音跳转的分区同步时一起补，否则回退这一下又不一致）。
+                    SyncNavigationToStoryEditor();
                     if (!string.IsNullOrWhiteSpace(stableId))
                     {
                         var index = _storyRows.FindIndex(row =>
