@@ -207,6 +207,17 @@ internal sealed record FunctionEntry(
 
     public List<FunctionBranch> Branches { get; init; } = [];
 
+    /// <summary>
+    /// 切到「数值取值 / 无分支」时**暂存**下来的分支表（2026-12-12）。
+    ///
+    /// <para>用户口径：「切回来的时候，数据也要在」。函数详情里的两个开关会清空
+    /// <see cref="Branches"/>（归一化是按"有没有分支"推导模式的，留着会互相打架），
+    /// 清空之前先把旧表收到这里；切回来时原样还原。</para>
+    ///
+    /// <para>只做保险，不参与任何取值判定 —— 读的地方只看 <see cref="Branches"/>。</para>
+    /// </summary>
+    public List<FunctionBranch>? StashedBranches { get; init; }
+
     /// <summary>语义种类；<see cref="FunctionKind.Auto"/> = 老数据，读入时推断后再写实。</summary>
     public FunctionKind Kind { get; init; }
 

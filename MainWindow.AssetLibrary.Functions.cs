@@ -377,8 +377,9 @@ public sealed partial class MainWindow
     /// <summary>
     /// 「有分支」开关（2026-12-12）：有 ↔ 无。
     ///
-    /// <para>关掉时**同时清空分支表**。归一化是按"有没有分支"反推 BranchMode 的
-    ///（见 StoryFunctionService.Catalog），只改模式却留着分支，下次读回来又会变回"有分支"。</para>
+    /// <para>关掉时清空分支表（归一化是按"有没有分支"反推 BranchMode 的，
+    /// 留着分支会互相打架），但**先收进 <see cref="FunctionEntry.StashedBranches"/>**；
+    /// 再打开时原样还原 —— 用户口径：「切回来的时候数据也要在」。</para>
     /// </summary>
     private async void FunctionBranchToggleRow_Click(object sender, RoutedEventArgs e)
     {
@@ -388,10 +389,25 @@ public sealed partial class MainWindow
         }
 
         var hasBranches = entry.BranchMode is not (FunctionBranchMode.None or FunctionBranchMode.Numeric);
+        if (hasBranches)
+        {
+            await SaveFunctionEntryAsync(entry with
+            {
+                BranchMode = FunctionBranchMode.None,
+                Branches = new List<FunctionBranch>(),
+                StashedBranches = entry.Branches.Count > 0 ? entry.Branches : entry.StashedBranches,
+                Kind = FunctionKind.Auto
+            });
+            return;
+        }
+
+        // 打开「有分支」：有暂存就还原，没有就先给一个空的 Fixed（用户接着去加分支）。
+        var restored = entry.StashedBranches ?? new List<FunctionBranch>();
         await SaveFunctionEntryAsync(entry with
         {
-            BranchMode = hasBranches ? FunctionBranchMode.None : FunctionBranchMode.Fixed,
-            Branches = hasBranches ? new List<FunctionBranch>() : entry.Branches,
+            BranchMode = FunctionBranchMode.Fixed,
+            Branches = restored,
+            StashedBranches = null,
             Kind = FunctionKind.Auto
         });
     }
@@ -399,8 +415,8 @@ public sealed partial class MainWindow
     /// <summary>
     /// 「数值取值」开关（2026-12-12）：开 = 值写成 <c>代号_数字</c>，数字在剧情编辑器里直接输入。
     ///
-    /// <para>开的时候清空分支表（数值取值本来就没有枚举可列）；
-    /// 关的时候不还原分支 —— 要分支就再点一次「有分支」。</para>
+    /// <para>开的时候清空分支表，但**先收进暂存**；关掉时把暂存的表原样还原
+    ///（有分支就回到固定分支，没有就回到无分支）。</para>
     /// </summary>
     private async void FunctionNumericToggleRow_Click(object sender, RoutedEventArgs e)
     {
@@ -410,10 +426,24 @@ public sealed partial class MainWindow
         }
 
         var isNumeric = entry.BranchMode == FunctionBranchMode.Numeric;
+        if (!isNumeric)
+        {
+            await SaveFunctionEntryAsync(entry with
+            {
+                BranchMode = FunctionBranchMode.Numeric,
+                Branches = new List<FunctionBranch>(),
+                StashedBranches = entry.Branches.Count > 0 ? entry.Branches : entry.StashedBranches,
+                Kind = FunctionKind.Auto
+            });
+            return;
+        }
+
+        var restored = entry.StashedBranches ?? new List<FunctionBranch>();
         await SaveFunctionEntryAsync(entry with
         {
-            BranchMode = isNumeric ? FunctionBranchMode.None : FunctionBranchMode.Numeric,
-            Branches = isNumeric ? entry.Branches : new List<FunctionBranch>(),
+            BranchMode = restored.Count > 0 ? FunctionBranchMode.Fixed : FunctionBranchMode.None,
+            Branches = restored,
+            StashedBranches = null,
             Kind = FunctionKind.Auto
         });
     }

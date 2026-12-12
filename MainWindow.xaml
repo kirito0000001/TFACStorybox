@@ -2292,12 +2292,12 @@
                                                 x:Name="FunctionBranchToggleRow"
                                                 Label="有分支"
                                                 Click="FunctionBranchToggleRow_Click"
-                                                ToolTipService.ToolTip="关掉表示这条函数没有分支表；关掉会清空现有分支。" />
+                                                ToolTipService.ToolTip="关掉会把现有分支暂存起来（不是删除）；再打开会自动还原。" />
                                             <controls:SettingRowButton
                                                 x:Name="FunctionNumericToggleRow"
                                                 Label="数值取值"
                                                 Click="FunctionNumericToggleRow_Click"
-                                                ToolTipService.ToolTip="开启后，在剧情编辑器里选这条函数会直接让你输入数字，不用为每个数字建一条分支。" />
+                                                ToolTipService.ToolTip="开启后在剧情编辑器里直接输入数字。开的时候现有分支会被暂存，关掉会自动还原。" />
                                         </StackPanel>
                                     </Border>
 
