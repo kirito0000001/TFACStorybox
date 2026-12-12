@@ -57,4 +57,18 @@ if (Test-Path -LiteralPath $assemblyPath) {
     }
 }
 
+# --- 共通线的推断口径（2026-12-12）---
+#
+# 共通线 = 本节之后**第一个不属于本组分支的小节**。
+# 以前分两种情况，有显式分支时取"最后一个分支目标之后" —— 那要求分支紧跟在后面。
+# 第五章 M5-21-Choice8 的分支在 25/26，中间隔着 22-24，旧规则把共通线推到 27，
+# 结果 22 永远走不到（UE 里就成了 WHK-M5-27）。
+$serviceSource = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'Services/StoryBranchFlowService.cs')
+if ($serviceSource -match 'explicitTargets\[\^1\]') {
+    throw '共通线又回去取"最后一个分支之后"了：分支不紧跟在后面时会跳过头。'
+}
+if ($serviceSource -notmatch '!explicitTargets\.Contains') {
+    throw '共通线必须跳过本组的分支小节（!explicitTargets.Contains）。'
+}
+
 Write-Host 'Story branch-flow checks passed.'

@@ -54,9 +54,20 @@ internal static class StoryBranchFlowService
                 .Distinct()
                 .OrderBy(section => section)
                 .ToList();
-            var convergenceSection = explicitTargets.Count == 0
-                ? targets.FirstOrDefault(target => target.Section > sourceSection.Value)?.Section
-                : targets.FirstOrDefault(target => target.Section > explicitTargets[^1])?.Section;
+            // 共通线（选项没填去向）= 本节之后**第一个不属于本组分支的小节**
+            //（2026-12-12 用户口径：「共通线也就是不属于分支小节范围内的」）。
+            //
+            // 第二章第一个选项是最经典的形状：第 1 节末尾三选一，A/B/C 分别进 2/3/4，
+            // 2/3/4 是三条短支线，走完一起回到第 5 节 —— 共通线 = 跳过 2/3/4 后的第一节。
+            //
+            // 以前这里先分"有没有显式分支"，再取"最后一个分支目标之后的第一节"：
+            // 第五章 M5-21-Choice8 的分支落在 26/27（和本节 22 之间隔着 23-25），
+            // 那条规则会把共通线推到 28（UE 里成了 WHK-M5-27），中间的 23 永远走不到。
+            var convergenceSection = targets
+                .Where(target => target.Section > sourceSection.Value &&
+                                 !explicitTargets.Contains(target.Section))
+                .Select(target => (int?)target.Section)
+                .FirstOrDefault();
             foreach (var branchSection in explicitTargets)
             {
                 branchTargetToCommon[branchSection] = convergenceSection;
