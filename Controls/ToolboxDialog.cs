@@ -278,7 +278,7 @@ internal static class ToolboxDialog
     /// 行高 44 是折中：低于 40 开关会贴边，高于 48 一屏放不下几项。
     /// 说明文字放在标签下面而不是控件下面 —— 读的是"这一项是什么"，不是"那个开关下面有字"。
     /// </summary>
-    public static UIElement BuildRow(string label, UIElement control, string? hint = null)
+    public static UIElement BuildRow(string label, FrameworkElement control, string? hint = null)
     {
         var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         text.Children.Add(new TextBlock

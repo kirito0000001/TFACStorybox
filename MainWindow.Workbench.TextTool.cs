@@ -879,7 +879,10 @@ namespace GalExcleTools
         /// </summary>
         private UIElement BuildSpeakerIndicatorSection(out List<(string Speaker, CheckBox Box)> checks)
         {
-            checks = [];
+            // out 参数不能在 lambda 里捕获（CS1628）：先落到局部变量，
+            // 列表还是同一个实例，全选 / 清空的 lambda 用 pairs。
+            var pairs = new List<(string Speaker, CheckBox Box)>();
+            checks = pairs;
 
             var speakers = GetChapterSpeakerKeys();
 
@@ -907,7 +910,7 @@ namespace GalExcleTools
                     Tag = key,
                     IsChecked = IsSpeakerVoiced(key)
                 };
-                checks.Add((key, box));
+                pairs.Add((key, box));
                 list.Children.Add(box);
             }
 
@@ -915,14 +918,14 @@ namespace GalExcleTools
             var clearAllButton = new HyperlinkButton { Content = "清空" };
             selectAllButton.Click += (_, _) =>
             {
-                foreach (var pair in checks)
+                foreach (var pair in pairs)
                 {
                     pair.Box.IsChecked = true;
                 }
             };
             clearAllButton.Click += (_, _) =>
             {
-                foreach (var pair in checks)
+                foreach (var pair in pairs)
                 {
                     pair.Box.IsChecked = false;
                 }

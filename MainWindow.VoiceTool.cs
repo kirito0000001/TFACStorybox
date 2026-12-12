@@ -1464,7 +1464,7 @@ namespace GalExcleTools
                         (double)index / Math.Max(1, files.Count) * 100d,
                         Path.GetFileName(file));
 
-                    if (!archive.HasOriginal(_currentProject, chapter.Code, file))
+                    if (!archive.HasOriginal(_currentProject, chapter.Code, VoiceLanguage, file))
                     {
                         missing++;
                         continue;
@@ -1472,7 +1472,10 @@ namespace GalExcleTools
 
                     try
                     {
-                        File.Copy(archive.GetOriginalPath(_currentProject, chapter.Code, file), file, overwrite: true);
+                        File.Copy(
+                            archive.GetOriginalPath(_currentProject, chapter.Code, VoiceLanguage, file),
+                            file,
+                            overwrite: true);
                         restored++;
                     }
                     catch (Exception error)
@@ -1484,7 +1487,11 @@ namespace GalExcleTools
 
                 // 还原完 = 工作文件就是最初版，还原点已经没有意义，直接清掉。
                 // 顺手把"够不着"的孤儿也删了（改名/删除留下的残骸，永远不可能被还原）。
-                var purged = archive.PurgeUnreachable(_currentProject, chapter.Code, files.Select(file => Path.GetFileName(file) ?? string.Empty).ToList());
+                var purged = archive.PurgeUnreachable(
+                    _currentProject,
+                    chapter.Code,
+                    VoiceLanguage,
+                    files.Select(file => Path.GetFileName(file) ?? string.Empty).ToList());
                 if (purged > 0)
                 {
                     AppendLog(LogKind.Info, $"已清理 {purged} 个无主的原始版文件（{chapter.Code}）。");
@@ -2144,8 +2151,11 @@ namespace GalExcleTools
             // 规整前顺手清掉"够不着"的原始版：它们按工作文件名找不到对应语音，
             // 永远不可能被还原，只会在 Tools/VoiceOriginals 里越堆越多。
             var code = _selectedTextToolChapter.Code;
-            var purgedOriginals = new VoiceOriginalArchiveService()
-                .PurgeUnreachable(_currentProject, code, allFiles.Select(file => Path.GetFileName(file) ?? string.Empty).ToList());
+            var purgedOriginals = new VoiceOriginalArchiveService().PurgeUnreachable(
+                _currentProject,
+                code,
+                VoiceLanguage,
+                allFiles.Select(file => Path.GetFileName(file) ?? string.Empty).ToList());
             if (purgedOriginals > 0)
             {
                 AppendLog(LogKind.Info, $"清理了 {purgedOriginals} 个无主的语音原始版（{code}）。");

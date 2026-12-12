@@ -77,7 +77,7 @@ $paths = 'Services/WorkspacePathUtility.cs'
 
 Test-SourcePattern $dialog 'public static UIElement BuildSection\(string title' `
     'ToolboxDialog 缺 BuildSection：分组标题是设置弹窗的基础。'
-Test-SourcePattern $dialog 'public static UIElement BuildRow\(string label, UIElement control' `
+Test-SourcePattern $dialog 'public static UIElement BuildRow\(string label, FrameworkElement control' `
     'ToolboxDialog 缺 BuildRow：行式设置项（左标签右控件）必须有统一构建块。'
 Test-SourcePattern $dialog 'public static StackPanel BuildSectionedForm' `
     'ToolboxDialog 缺 BuildSectionedForm：组与组之间要统一 20px。'
