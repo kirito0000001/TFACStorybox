@@ -28,7 +28,11 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
+                    <!--
+                        搜索列给最小宽度（用户 2026-12-12：搜索框被挤没了）：
+                        统计 + 章节长文字会把 * 列压到 0，光靠 Auto 不够稳。
+                    -->
+                    <ColumnDefinition Width="*" MinWidth="240" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
@@ -44,8 +48,10 @@
                 <TextBlock
                     x:Name="PageStatsText"
                     Grid.Column="1"
+                    MaxWidth="420"
                     VerticalAlignment="Center"
-                    Style="{StaticResource SubtleTextStyle}" />
+                    Style="{StaticResource SubtleTextStyle}"
+                    TextTrimming="CharacterEllipsis" />
 
                 <!--  章节：和剧情编辑器同步的那一章，点开可切换  -->
                 <Button
@@ -57,7 +63,11 @@
                     ToolTipService.ToolTip="切换章节（和剧情编辑器用的是同一份记忆）">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <FontIcon FontSize="12" Glyph="&#xE8FD;" />
-                        <TextBlock x:Name="ChapterButtonText" Text="选择章节" />
+                        <TextBlock
+                            x:Name="ChapterButtonText"
+                            MaxWidth="320"
+                            Text="选择章节"
+                            TextTrimming="CharacterEllipsis" />
                     </StackPanel>
                     <Button.Flyout>
                         <MenuFlyout x:Name="ChapterMenu" Placement="BottomEdgeAlignedLeft" />

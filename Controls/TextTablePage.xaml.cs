@@ -301,9 +301,20 @@ public sealed partial class TextTablePage : UserControl
     private void UpdateChapterButtonText()
     {
         var chapter = CurrentChapter;
-        ChapterButtonText.Text = chapter is null
-            ? "没有章节"
-            : $"{chapter.Code}　{chapter.Name}";
+        if (chapter is null)
+        {
+            ChapterButtonText.Text = "没有章节";
+            return;
+        }
+
+        // 右侧这个按钮只放中文名（用户 2026-12-12）；没有名字才退回英文代号。
+        // 代号放在 tooltip 里 —— 写代码 / 对照 CSV 时还要用。
+        ChapterButtonText.Text = string.IsNullOrWhiteSpace(chapter.Name) ? chapter.Code : chapter.Name;
+        ToolTipService.SetToolTip(
+            ChapterButton,
+            string.IsNullOrWhiteSpace(chapter.Name)
+                ? $"切换章节（{chapter.Code}，和剧情编辑器共用记忆）"
+                : $"切换章节：{chapter.Name}（{chapter.Code}）\n和剧情编辑器共用同一份记忆");
     }
 
     private void SwitchChapter(string chapterCode)
@@ -631,7 +642,9 @@ public sealed partial class TextTablePage : UserControl
     private void UpdateStats()
     {
         var chapter = CurrentChapter;
-        var chapterName = chapter is null ? "—" : $"{chapter.Code}　{chapter.Name}";
+        // 左侧统计只放英文代号（用户 2026-12-12）：右边按钮放中文名，各占一头。
+        // 两处都写"代号 + 中文名"会把工具带撑满，M5 那种长章节名直接把搜索框挤没了。
+        var chapterCode = chapter?.Code ?? "—";
 
         if (_onlyIssues)
         {
@@ -650,7 +663,7 @@ public sealed partial class TextTablePage : UserControl
         }
 
         var textCount = _chapterRows.Count(row => !string.IsNullOrWhiteSpace(row.Text));
-        PageStatsText.Text = $"{chapterName} · {_chapterRows.Count} 行 / {textCount} 行有文本{BuildVoiceStatSuffix()}";
+        PageStatsText.Text = $"{chapterCode} · {_chapterRows.Count} 行 / {textCount} 行有文本{BuildVoiceStatSuffix()}";
     }
 
     /// <summary>
