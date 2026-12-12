@@ -21,7 +21,7 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!--  工具带：标题 + 统计 + 章节 + 搜索 + 导出  -->
+        <!--  工具带：标题 + 统计 + 章节 + 搜索 + 设置 / 语音标识 + 刷新  -->
         <Border Style="{StaticResource PanelBorderStyle}" Padding="10,8">
             <Grid ColumnSpacing="10">
                 <Grid.ColumnDefinitions>
@@ -128,13 +128,6 @@
 
                 <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6">
                     <Button
-                        x:Name="ReplaceButton"
-                        Height="32"
-                        Padding="12,0"
-                        Content="替换…"
-                        Click="ReplaceButton_Click"
-                        ToolTipService.ToolTip="批量替换正文：先出逐条预览，确认后才改，改前自动备份" />
-                    <Button
                         x:Name="UndoReplaceButton"
                         Height="32"
                         Padding="12,0"
@@ -142,28 +135,48 @@
                         Visibility="Collapsed"
                         Click="UndoReplaceButton_Click"
                         ToolTipService.ToolTip="用替换前的备份把涉及的章节还原（整章回滚）" />
+                    <!--
+                        批量动作收进「设置」菜单（用户 2026-12-12）：
+                        原来替换 / 检查 / 只看问题 / 导出 CSV 四个按钮横排，
+                        工具带被占满、搜索框只能挤着。它们都是"偶尔用一次"的动作，
+                        收进菜单后常驻的只剩章节、搜索、语音标识和刷新。
+                    -->
                     <Button
-                        x:Name="CheckButton"
+                        x:Name="SettingsButton"
                         Height="32"
                         Padding="12,0"
-                        Content="检查"
-                        Click="CheckButton_Click"
-                        ToolTipService.ToolTip="扫一遍全项目：空文本 / 过长 / 首尾空格 / 全半角标点混用 / 花括号不配对 / 重复句" />
-                    <ToggleButton
-                        x:Name="OnlyIssuesToggle"
-                        Height="32"
-                        Padding="12,0"
-                        IsEnabled="False"
-                        Content="只看问题"
-                        Click="OnlyIssuesToggle_Click"
-                        ToolTipService.ToolTip="只显示检查出问题的行" />
-                    <Button
-                        x:Name="ExportButton"
-                        Height="32"
-                        Padding="12,0"
-                        Content="导出 CSV"
-                        Click="ExportButton_Click"
-                        ToolTipService.ToolTip="把当前表格（含筛选结果）导出成 CSV" />
+                        ToolTipService.ToolTip="批量替换 / 检查 / 只看问题 / 导出 CSV">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon FontSize="13" Glyph="&#xE713;" />
+                            <TextBlock Text="设置" />
+                        </StackPanel>
+                        <Button.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem
+                                    x:Name="ReplaceButton"
+                                    Click="ReplaceButton_Click"
+                                    Text="替换…"
+                                    ToolTipService.ToolTip="批量替换正文：先出逐条预览，确认后才改，改前自动备份" />
+                                <MenuFlyoutItem
+                                    x:Name="CheckButton"
+                                    Click="CheckButton_Click"
+                                    Text="检查"
+                                    ToolTipService.ToolTip="扫一遍全项目：空文本 / 过长 / 首尾空格 / 全半角标点混用 / 花括号不配对 / 重复句" />
+                                <ToggleMenuFlyoutItem
+                                    x:Name="OnlyIssuesToggle"
+                                    Click="OnlyIssuesToggle_Click"
+                                    IsEnabled="False"
+                                    Text="只看问题"
+                                    ToolTipService.ToolTip="只显示检查出问题的行" />
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem
+                                    x:Name="ExportButton"
+                                    Click="ExportButton_Click"
+                                    Text="导出 CSV"
+                                    ToolTipService.ToolTip="把当前表格（含筛选结果）导出成 CSV" />
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
                 </StackPanel>
 
                 <Button
