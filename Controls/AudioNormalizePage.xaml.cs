@@ -296,7 +296,8 @@ public sealed partial class AudioNormalizePage : UserControl
         {
             RecurseSubdirectories = true,
             IgnoreInaccessible = true,
-            AttributesToSkip = FileAttributes.System
+            // Windows.Storage 里也有一个 FileAttributes，这里显式点名 System.IO 的那个。
+            AttributesToSkip = System.IO.FileAttributes.System
         };
 
         return Directory

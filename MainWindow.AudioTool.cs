@@ -21,7 +21,9 @@ public sealed partial class MainWindow
         AudioNormalizePage.UpdateProgress = (stage, fraction, detail) =>
             UpdateGlobalProgress(stage, fraction, detail);
         AudioNormalizePage.CompleteProgress = (title, detail) => CompleteGlobalProgress(title, detail);
-        AudioNormalizePage.HideProgressAsync = HideGlobalProgressAfterDelayAsync;
+        // 这个方法带可选参数（延迟毫秒），直接当方法组赋给 Func<Task> 编译器不认（CS0123），
+        // 用 lambda 包一层。
+        AudioNormalizePage.HideProgressAsync = () => HideGlobalProgressAfterDelayAsync();
         AudioNormalizePage.ProgressToken = GetGlobalProgressCancellationToken;
         AudioNormalizePage.ShowTip = (severity, title, message) =>
             ShowFloatingTip(severity, title, message);
