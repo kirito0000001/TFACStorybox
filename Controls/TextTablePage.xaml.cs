@@ -90,8 +90,12 @@ public sealed partial class TextTablePage : UserControl
     private long _renderSyncMilliseconds;
 
     /// <summary>
-    /// 选中行还没造出来时记在这儿：造到它时补上底色并滚过去。
-    /// 分帧铺表之后，`SelectRow` 不能再假设"目标行已经有视觉"。
+    /// 这一轮铺表结束后要滚到的行（「定位到这句」/ 选中行）。重铺会把它清掉。
+    /// </summary>
+    private string? _pendingScrollKey;
+
+    /// <summary>
+    /// 选中行还没造出来时记在这儿：造到它时补上底色。
     /// </summary>
     private string? _pendingSelectKey;
 
@@ -398,6 +402,7 @@ public sealed partial class TextTablePage : UserControl
     {
         // 换了选中目标：上一次还没造出来、排在后面的"滚过去"作废。
         _pendingSelectKey = null;
+        _pendingScrollKey = null;
 
         _selectedRow = _displayRows.FirstOrDefault(candidate =>
             string.Equals(candidate.Key, key, StringComparison.OrdinalIgnoreCase))
@@ -412,53 +417,82 @@ public sealed partial class TextTablePage : UserControl
             return;
         }
 
-        if (_visuals.ContainsKey(_selectedRow.Key))
+        // 铺表没在跑（行已经造好）：直接排一次滚动。
+        // 铺表进行中则等 AppendRenderBatch 收尾统一滚 —— 半张表的 ScrollableHeight
+        // 会把目标偏移夹到当前底部，滚过去照样不对。
+        _pendingScrollKey = _selectedRow.Key;
+        if (_renderQueue is null)
         {
-            ScrollRowIntoView(_selectedRow.Key);
+            ScrollPendingRowIntoView();
             return;
         }
 
-        // 分帧铺表还没造到这一行：记下来，造到它时补底色 + 滚过去（见 AddRowVisual）。
+        if (_visuals.ContainsKey(_selectedRow.Key))
+        {
+            return;
+        }
+
+        // 分帧铺表还没造到这一行：记下来，造到它时补底色（见 AddRowVisual）。
         _pendingSelectKey = _selectedRow.Key;
     }
 
     /// <summary>
-    /// 把某一行滚到眼前。
+    /// 把 <see cref="_pendingScrollKey"/> 那一行滚到视口中间。
     ///
     /// <para>
-    /// 【为什么要延后一帧】分帧铺表时目标行刚被 <c>Items.Add</c> 塞进去、还没参与排版，
-    /// 当场 <c>ScrollIntoView</c> 会被 ListView 忽略 —— 表现就是「只选中了、没滚过去」
-    /// （用户 2026-12-12：「定位没有触发」）。排到 Low 优先级，等这一批加完再滚。
+    /// 【为什么不用 ScrollIntoView】实测对它空转：分帧一条条 Add 进来的 UIElement 项，
+    /// <c>ListView.ScrollIntoView</c> 返回但滚动位置不动（2026-12-12 日志：
+    /// 点「定位到这句」后只有一次"铺表 1008 行"，没有任何位置变化）。
+    /// 行高固定 34，直接按「第几行 × 行高 − 半个视口」算偏移，交给 ScrollViewer
+    /// 是确定的，也不依赖 ListView 有没有把这一项真造出来。
     /// </para>
     /// <para>
-    /// 【为什么滚两下】ListView 是虚拟化的：先 <c>ScrollIntoView</c> 让面板把这一项
-    /// 真造出来，下一拍再 <c>StartBringIntoView</c> 把它放到视口中间。
-    /// 目标还没造出来时这里直接返回，由 <see cref="AddRowVisual"/> 造到它时再调一次。
+    /// 【为什么要等铺表收尾】没铺完时 <c>ScrollableHeight</c> 是半张表的，
+    /// ChangeView 会把目标偏移夹到当前底部，滚过去仍不对。
     /// </para>
     /// </summary>
-    private void ScrollRowIntoView(string key)
+    private void ScrollPendingRowIntoView()
     {
+        if (_pendingScrollKey is not { } key)
+        {
+            return;
+        }
+
         DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
         {
-            if (!_visuals.TryGetValue(key, out var visual))
+            // 这一拍里已经换了目标 / 重新铺了表：这一下作废。
+            if (!string.Equals(_pendingScrollKey, key, StringComparison.Ordinal))
             {
                 return;
             }
 
-            RowsList.UpdateLayout();
-            RowsList.ScrollIntoView(visual.Root, ScrollIntoViewAlignment.Leading);
-
-            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            if (FindDescendantByType<ScrollViewer>(RowsList) is not { } scrollViewer)
             {
-                if (_visuals.TryGetValue(key, out var latest))
-                {
-                    latest.Root.StartBringIntoView(new BringIntoViewOptions
-                    {
-                        VerticalAlignmentRatio = 0.5,
-                        AnimationDesired = false
-                    });
-                }
-            });
+                ToolboxLog.Warn("[文本] 定位：找不到表格的 ScrollViewer");
+                return;
+            }
+
+            RowsList.UpdateLayout();
+
+            var index = _displayRows.FindIndex(row =>
+                string.Equals(row.Key, key, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+            {
+                ToolboxLog.Warn($"[文本] 定位：目标行不在当前表里（{key}）");
+                _pendingScrollKey = null;
+                return;
+            }
+
+            var rowHeight = TextTableRowFactory.RowHeight;
+            var centered = index * rowHeight - Math.Max(0, (scrollViewer.ViewportHeight - rowHeight) / 2);
+            var target = Math.Clamp(centered, 0, Math.Max(0, scrollViewer.ScrollableHeight));
+            var before = scrollViewer.VerticalOffset;
+            var applied = scrollViewer.ChangeView(null, target, null, disableAnimation: true);
+
+            ToolboxLog.Info(
+                $"[文本] 定位：{key} → 第 {index + 1} 行，滚动 {before:F0} → {target:F0} " +
+                $"（可滚 {scrollViewer.ScrollableHeight:F0} / 视口 {scrollViewer.ViewportHeight:F0}，applied={applied}）");
+            _pendingScrollKey = null;
         });
     }
 
@@ -516,6 +550,7 @@ public sealed partial class TextTablePage : UserControl
         _renderCursor = 0;
         _selectedVisual = null;
         _pendingSelectKey = null;
+        _pendingScrollKey = null;
 
         RowsList.Items.Clear();
         _visuals.Clear();
@@ -593,6 +628,9 @@ public sealed partial class TextTablePage : UserControl
         _renderQueue = null;
         ToolboxLog.Info(
             $"[性能] 文本分区：铺表 {rows.Count} 行（同步 {_renderSyncMilliseconds} ms / 分帧共 {_renderWatch.ElapsedMilliseconds} ms）");
+
+        // 这一轮铺完，整表的可滚高度才准：这时候才是"定位到这句"能真滚过去的时机。
+        ScrollPendingRowIntoView();
     }
 
     /// <summary>造一行、挂事件、进列表。选中 / 搜索高亮 / 待滚动都在这一步顺手处理。</summary>
@@ -631,8 +669,9 @@ public sealed partial class TextTablePage : UserControl
         if (string.Equals(_pendingSelectKey, key, StringComparison.OrdinalIgnoreCase))
         {
             _pendingSelectKey = null;
-            // 延后一帧再滚：刚 Add 进来的元素还没排版，当场 ScrollIntoView 会被忽略。
-            ScrollRowIntoView(key);
+            // 造到目标行了：它前面的行都在，可滚高度已经盖得住目标偏移，现在就能滚。
+            // 铺表收尾还会再调一次（见 AppendRenderBatch），兜住"这一拍没滚成"的情况。
+            ScrollPendingRowIntoView();
         }
     }
 
