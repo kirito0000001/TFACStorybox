@@ -239,7 +239,88 @@ namespace GalExcleTools
             _currentAssetLibrary = null;
             ShowShellPage(SettingsPage, GlobalSettingsNavItem);
             UpdateFFmpegStatusText();
+            RefreshStoryVoiceLanguageOptions();
             PlayPageEntrance(SettingsPage);
+        }
+
+        /// <summary>下拉被程序填充时置位，避免 SelectionChanged 把"填入"当成"用户选了"。</summary>
+        private bool _isUpdatingStoryVoiceLanguage;
+
+        /// <summary>
+        /// 整体设置 →「剧情编辑器 · 播放语种」（2026-12-12）。
+        ///
+        /// <para>语种列表是**项目级**的（<c>Tools/voice.settings.json</c>），所以没打开项目时
+        /// 这一行置灰并提示"先打开一个项目"，而不是给一份空列表让人以为坏了。</para>
+        /// </summary>
+        private void RefreshStoryVoiceLanguageOptions()
+        {
+            if (StoryVoiceLanguageComboBox is null)
+            {
+                return;
+            }
+
+            _isUpdatingStoryVoiceLanguage = true;
+            try
+            {
+                StoryVoiceLanguageComboBox.Items.Clear();
+                if (_currentProject is null)
+                {
+                    StoryVoiceLanguageComboBox.IsEnabled = false;
+                    StoryVoiceLanguageComboBox.PlaceholderText = "先打开一个项目";
+                    return;
+                }
+
+                // 设置可能在语音页刚改过（新建 / 删除语种），这里现读一次。
+                _voiceTrackSettings = _voiceTrackSettingsStore.Read(_currentProject);
+                StoryVoiceLanguageComboBox.IsEnabled = true;
+                StoryVoiceLanguageComboBox.PlaceholderText = "选择语种";
+                var current = _voiceTrackSettings.GetStoryPlaybackLanguage();
+                foreach (var language in _voiceTrackSettings.Languages)
+                {
+                    StoryVoiceLanguageComboBox.Items.Add(new ComboBoxItem
+                    {
+                        Content = language,
+                        Tag = language,
+                        IsSelected = string.Equals(language, current, StringComparison.OrdinalIgnoreCase)
+                    });
+                }
+            }
+            finally
+            {
+                _isUpdatingStoryVoiceLanguage = false;
+            }
+        }
+
+        private void StoryVoiceLanguageComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_isUpdatingStoryVoiceLanguage || _currentProject is null)
+            {
+                return;
+            }
+
+            if (StoryVoiceLanguageComboBox.SelectedItem is not ComboBoxItem { Tag: string language })
+            {
+                return;
+            }
+
+            if (string.Equals(
+                    _voiceTrackSettings.GetStoryPlaybackLanguage(),
+                    language,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            _voiceTrackSettings.StoryPlaybackLanguage = language;
+            _voiceTrackSettingsStore.Write(_currentProject, _voiceTrackSettings);
+
+            // 剧情编辑器开着就立刻按新语种重播当前句，并把右栏「语音」那行刷新掉 ——
+            // 否则要切一句才生效，看着像没改成功。
+            if (StoryEditorPage.Visibility == Visibility.Visible && _currentStoryDocumentPath is not null)
+            {
+                UpdateStoryToolbarCurrentInfo();
+                _ = PlayCurrentStoryVoiceFromUiAsync();
+            }
         }
 
         /// <summary>

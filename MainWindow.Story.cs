@@ -115,6 +115,10 @@ namespace GalExcleTools
             if (_currentProject is not null)
             {
                 _projectVoiceMapState = _projectTextDataService.ReadVoiceMap(_currentProject);
+                // 语种设置也读一次（2026-12-12）：剧情编辑器按「整体设置 → 播放语种」取语音，
+                // 而这份文件可能在语音页刚改过。不读的话新会话直接进编辑器会退回默认语种，
+                // 表现就是"没有语音"。
+                _voiceTrackSettings = _voiceTrackSettingsStore.Read(_currentProject);
             }
 
             // 换了章节 → 前缀状态表整张作废（行数多半不同，但同章重新载入时行数可能一样，

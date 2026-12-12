@@ -54,7 +54,7 @@ namespace GalExcleTools
             var rowKey = ProjectTextDataService.BuildStableTextRowId(
                 _currentStoryChapter.Code,
                 row.StableId);
-            var voicePath = _projectVoiceMapState.GetPath(rowKey, VoiceLanguage);
+            var voicePath = _projectVoiceMapState.GetPath(rowKey, StoryVoiceLanguage);
             if (string.IsNullOrWhiteSpace(voicePath) || !File.Exists(voicePath))
             {
                 return;

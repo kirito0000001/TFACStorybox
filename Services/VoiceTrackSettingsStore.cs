@@ -34,6 +34,15 @@ internal sealed class VoiceTrackSettings
     public string ActiveLanguage { get; set; } = DefaultLanguage;
 
     /// <summary>
+    /// **剧情编辑器播放**用哪个语种（2026-12-12）。
+    ///
+    /// <para>和 <see cref="ActiveLanguage"/> 分开存：那个是"语音页正在编辑哪一列"，
+    /// 切来切去是常态；剧情编辑器的试听不该被它带着走。留空 = 用默认语种
+    ///（<see cref="Languages"/> 的第一个）。</para>
+    /// </summary>
+    public string StoryPlaybackLanguage { get; set; } = string.Empty;
+
+    /// <summary>
     /// 拖入语音后自动试听一次。
     ///
     /// 默认开：拖进来的素材十有八九是要立刻确认"这条对不对"，
@@ -95,6 +104,23 @@ internal sealed class VoiceTrackSettings
             foreach (var language in Languages)
             {
                 if (string.Equals(language, ActiveLanguage, StringComparison.OrdinalIgnoreCase))
+                {
+                    return language;
+                }
+            }
+        }
+
+        return Languages is { Count: > 0 } ? Languages[0] : DefaultLanguage;
+    }
+
+    /// <summary>剧情编辑器播放语种；没设过 / 已不在列表里时退回第一个（默认语种）。</summary>
+    public string GetStoryPlaybackLanguage()
+    {
+        if (Languages is not null)
+        {
+            foreach (var language in Languages)
+            {
+                if (string.Equals(language, StoryPlaybackLanguage, StringComparison.OrdinalIgnoreCase))
                 {
                     return language;
                 }
@@ -244,6 +270,11 @@ internal sealed class VoiceTrackSettings
         var active = cleaned.FirstOrDefault(language =>
             string.Equals(language, ActiveLanguage, StringComparison.OrdinalIgnoreCase));
         ActiveLanguage = active ?? cleaned[0];
+
+        // 剧情编辑器的播放语种同样必须真的在列表里；没设过就落到默认语种（第一个）。
+        var storyPlayback = cleaned.FirstOrDefault(language =>
+            string.Equals(language, StoryPlaybackLanguage, StringComparison.OrdinalIgnoreCase));
+        StoryPlaybackLanguage = storyPlayback ?? cleaned[0];
 
         var cleanedSpeakers = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var pair in ChapterSpeakers ?? new Dictionary<string, List<string>>())

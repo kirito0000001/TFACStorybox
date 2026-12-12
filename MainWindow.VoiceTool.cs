@@ -47,6 +47,15 @@ namespace GalExcleTools
         private string VoiceLanguage => _voiceTrackSettings.GetActiveLanguage();
 
         /// <summary>
+        /// 剧情编辑器**播放**用的语种（2026-12-12）。
+        ///
+        /// <para>和 <see cref="VoiceLanguage"/> 分开：那个是语音页正在编辑的列，
+        /// 切来切去是常态；剧情编辑器的试听要按"整体设置里选的那个"来，
+        /// 否则在语音页换一下语种，编辑器里的语音就跟着换了。</para>
+        /// </summary>
+        private string StoryVoiceLanguage => _voiceTrackSettings.GetStoryPlaybackLanguage();
+
+        /// <summary>
         /// 当前章节每条语音的判定结果，key = 文件名。
         ///
         /// 为什么按「文件名」而不是「行」：同一章里两行引用同一个 wav 是允许的，

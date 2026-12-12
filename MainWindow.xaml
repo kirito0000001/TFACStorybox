@@ -3006,6 +3006,22 @@
                         </StackPanel>
                     </Border>
 
+                    <Border HorizontalAlignment="Stretch" Style="{StaticResource PanelBorderStyle}">
+                        <StackPanel Padding="16" Spacing="12">
+                            <TextBlock Text="剧情编辑器" Style="{StaticResource SectionTitleStyle}" />
+                            <TextBlock
+                                Text="剧情编辑器里试听哪一套语音。选中的语种没配语音的句子就不播放，不会自动换语种。"
+                                Style="{StaticResource SubtleTextStyle}"
+                                TextWrapping="Wrap" />
+                            <ComboBox
+                                x:Name="StoryVoiceLanguageComboBox"
+                                Header="播放语种"
+                                MinWidth="240"
+                                HorizontalAlignment="Left"
+                                SelectionChanged="StoryVoiceLanguageComboBox_SelectionChanged" />
+                        </StackPanel>
+                    </Border>
+
                     <!--
                         语音响度规范依赖 ffmpeg（随包 Tools\Audio\ffmpeg，150 MB，不进仓库）。
                         设置里填了路径就**只认填的那个**，不偷偷回落到随包版本 ——
