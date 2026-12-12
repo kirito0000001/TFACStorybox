@@ -337,18 +337,33 @@ public sealed partial class TextTablePage : UserControl
     }
 
     /// <summary>
-    /// 跳到这一行所在的章节，并把它选中、滚到眼前。
+    /// 右键「定位到这句」：打开这一句所在的章、退出搜索 / 只看问题，然后滚到它并选中。
     ///
-    /// 【它解决什么】搜索是跨章的，命中可能来自 M5；原来的表格只能"显示"跨章命中，
-    /// 没法"走过去"——用户想接着看这一章的前后文时只能自己记住章节号再手动切。
-    /// 现在右键「跳到这一章」就是这一下（用户 2026-12-08：命中列表可跳转并自动切章）。
+    /// <para>
+    /// 【为什么不再叫「跳到这一章」、也不再对当前章置灰】原来那一项只在命中来自**别的章**
+    /// 时可用，本意是"从命中跳到那一章"。可是想在同一章的命中列表里点一条、
+    /// 回到章节视图看它前后文时，这一项是灰的 —— 用户 2026-12-12：
+    /// 「想看看这附近的句子做不到」。现在不管命中在不在当前章，
+    /// 点一下都是"打开这一章 + 定位到这一句"。
+    /// </para>
     /// </summary>
-    private void JumpToRowInItsChapter(TextTableRow row)
+    private void LocateRowInItsChapter(TextTableRow row)
     {
+        CancelEdit(commit: true);
+
+        if (!_chapters.Any(chapter =>
+                string.Equals(chapter.Code, row.ChapterCode, StringComparison.OrdinalIgnoreCase)))
+        {
+            ShowTip("章节已经不在了");
+            return;
+        }
+
+        // 两种"收窄视角"都要先退掉：定位之后要看的是这一章里的前后文，
+        // 搜索列表 / 只看问题都会把目标行藏起来（或在后文里看不见附近的行）。
+        ResetOnlyIssues();
+
         if (!string.Equals(row.ChapterCode, _chapterCode, StringComparison.OrdinalIgnoreCase))
         {
-            CancelEdit(commit: true);
-            ResetOnlyIssues();
             _chapterCode = row.ChapterCode;
             _selectedRow = null;
             _chapterRows = [];
@@ -357,7 +372,7 @@ public sealed partial class TextTablePage : UserControl
             ChapterChanged?.Invoke(this, row.ChapterCode);
         }
 
-        // 清掉搜索：跳过去之后要看到的是"这一章"，不是"全项目的命中"。
+        // 清掉搜索：SetSearchText 会同步重铺成"当前章"视角。
         if (!string.IsNullOrWhiteSpace(SearchBox.Text))
         {
             SetSearchText(string.Empty);
@@ -590,14 +605,11 @@ public sealed partial class TextTablePage : UserControl
         var setVoice = new MenuFlyoutItem { Text = "设置语音" };
         setVoice.Click += (_, _) => SetVoiceRequested?.Invoke(this, row);
 
-        // 搜索结果可能来自别的章节：这一项就是"从命中跳到那一章"。
-        // 当前章的行没有可跳的（点了等于原地），直接置灰。
-        var jump = new MenuFlyoutItem
-        {
-            Text = "跳到这一章",
-            IsEnabled = !string.Equals(row.ChapterCode, _chapterCode, StringComparison.OrdinalIgnoreCase)
-        };
-        jump.Click += (_, _) => JumpToRowInItsChapter(row);
+        // 「定位到这句」（用户 2026-12-12）：打开这一章、滚到这一句并选中。
+        // 不再对当前章置灰 —— 在命中的搜索结果里点同章的一条，
+        // 也要能回到章节视图看看它前后文。
+        var locate = new MenuFlyoutItem { Text = "定位到这句" };
+        locate.Click += (_, _) => LocateRowInItsChapter(row);
 
         var copyText = new MenuFlyoutItem { Text = "复制正文" };
         copyText.Click += (_, _) => CopyToClipboard(row.Text);
@@ -606,7 +618,7 @@ public sealed partial class TextTablePage : UserControl
         copyLocation.Click += (_, _) => CopyToClipboard(
             $"{row.ChapterCode} / {StorySectionDisplay.FormatName(row.Section)} / 第 {row.RowName} 句");
 
-        return new MenuFlyout { Items = { openMenu, setVoice, jump, copyText, copyLocation } };
+        return new MenuFlyout { Items = { openMenu, setVoice, locate, copyText, copyLocation } };
     }
 
     private static void CopyToClipboard(string text)

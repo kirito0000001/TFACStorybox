@@ -225,10 +225,10 @@ if ($page -notmatch 'CheckAll\(_allRows') {
     Add-Issue 'The checker must run over all rows, not just the current chapter.'
 }
 
-# 命中列表必须能"走过去"：跨章命中要能跳到那一章并选中它
-#（用户 2026-12-08：命中列表可跳转并自动切章）。
-if ($page -notmatch 'JumpToRowInItsChapter') {
-    Add-Issue 'Search hits from other chapters must be reachable inside the table (jump to that chapter).'
+# 命中列表必须能"走过去"，而且不只跨章：同章命中也得能回到章节视图看前后文
+#（2026-12-12 用户：「想看看这附近的句子做不到」）。
+if ($page -notmatch 'LocateRowInItsChapter' -or $page -notmatch '定位到这句') {
+    Add-Issue 'Search hits must be locatable in the chapter table (定位到这句, works for the current chapter too).'
 }
 if ($page -notmatch 'ScrollIntoView') {
     Add-Issue 'Jumping to a row must scroll it into view; otherwise the jump looks like nothing happened.'
