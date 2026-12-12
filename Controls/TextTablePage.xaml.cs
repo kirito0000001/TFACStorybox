@@ -412,14 +412,54 @@ public sealed partial class TextTablePage : UserControl
             return;
         }
 
-        if (_visuals.TryGetValue(_selectedRow.Key, out var visual))
+        if (_visuals.ContainsKey(_selectedRow.Key))
         {
-            RowsList.ScrollIntoView(visual.Root);
+            ScrollRowIntoView(_selectedRow.Key);
             return;
         }
 
         // 分帧铺表还没造到这一行：记下来，造到它时补底色 + 滚过去（见 AddRowVisual）。
         _pendingSelectKey = _selectedRow.Key;
+    }
+
+    /// <summary>
+    /// 把某一行滚到眼前。
+    ///
+    /// <para>
+    /// 【为什么要延后一帧】分帧铺表时目标行刚被 <c>Items.Add</c> 塞进去、还没参与排版，
+    /// 当场 <c>ScrollIntoView</c> 会被 ListView 忽略 —— 表现就是「只选中了、没滚过去」
+    /// （用户 2026-12-12：「定位没有触发」）。排到 Low 优先级，等这一批加完再滚。
+    /// </para>
+    /// <para>
+    /// 【为什么滚两下】ListView 是虚拟化的：先 <c>ScrollIntoView</c> 让面板把这一项
+    /// 真造出来，下一拍再 <c>StartBringIntoView</c> 把它放到视口中间。
+    /// 目标还没造出来时这里直接返回，由 <see cref="AddRowVisual"/> 造到它时再调一次。
+    /// </para>
+    /// </summary>
+    private void ScrollRowIntoView(string key)
+    {
+        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            if (!_visuals.TryGetValue(key, out var visual))
+            {
+                return;
+            }
+
+            RowsList.UpdateLayout();
+            RowsList.ScrollIntoView(visual.Root, ScrollIntoViewAlignment.Leading);
+
+            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                if (_visuals.TryGetValue(key, out var latest))
+                {
+                    latest.Root.StartBringIntoView(new BringIntoViewOptions
+                    {
+                        VerticalAlignmentRatio = 0.5,
+                        AnimationDesired = false
+                    });
+                }
+            });
+        });
     }
 
     private void LoadChapterRows()
@@ -591,7 +631,8 @@ public sealed partial class TextTablePage : UserControl
         if (string.Equals(_pendingSelectKey, key, StringComparison.OrdinalIgnoreCase))
         {
             _pendingSelectKey = null;
-            RowsList.ScrollIntoView(visual.Root);
+            // 延后一帧再滚：刚 Add 进来的元素还没排版，当场 ScrollIntoView 会被忽略。
+            ScrollRowIntoView(key);
         }
     }
 
