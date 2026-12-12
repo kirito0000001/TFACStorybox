@@ -885,9 +885,8 @@
                             ToolTipService.ToolTip="返回项目">
                             <SymbolIcon Symbol="Back" />
                         </Button>
-                        <StackPanel Grid.Column="1" Spacing="4">
+                        <StackPanel Grid.Column="1">
                             <TextBlock x:Name="ProjectTextToolTitleText" Style="{StaticResource PageTitleStyle}" />
-                            <TextBlock x:Name="ProjectTextToolSubtitleText" Style="{StaticResource SubtleTextStyle}" />
                         </StackPanel>
                         <Button x:Name="ProjectTextToolSwitchLanguageButton" Grid.Column="2" Content="切换语言" Click="SwitchProjectTextToolLanguageButton_Click" />
                         <Button

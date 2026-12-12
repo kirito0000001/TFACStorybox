@@ -100,6 +100,11 @@ namespace GalExcleTools
             // 进页这一刻把角色目录缓存清掉：用户可能刚在素材页改过角色颜色。
             _speakerDirectoryCache = null;
             _speakerDirectoryCacheProjectPath = null;
+
+            // 标题下那行常驻小字去掉之后，"当前筛选"在页面上没有提示了。
+            // 进页一律回到全部行，免得用户看到少了半张表却不知道为什么。
+            _voiceRowFilter = VoiceRowFilter.All;
+            _voiceRowFilterSpeaker = null;
             ShowProjectTextToolLoadingState();
             PlayPageEntrance(ProjectTextToolPage);
 
@@ -135,7 +140,6 @@ namespace GalExcleTools
             ProjectTextToolTitleText.Text = _projectTextToolMode == ProjectTextToolMode.Voice
                 ? "文本语音"
                 : "文本本地化";
-            ProjectTextToolSubtitleText.Text = "正在读取项目文本…";
             ProjectTextToolTablePanel.Children.Add(CreateProjectTextEmptyRow("正在读取项目文本…"));
         }
 
@@ -427,6 +431,13 @@ namespace GalExcleTools
             StopProjectVoicePreview();
             _voiceRowFilter = filter;
             _voiceRowFilterSpeaker = speakerKey;
+            // 副标题去掉之后，筛选结果没有常驻说明 —— 点完给一条轻提示。
+            ShowFloatingTip(
+                InfoBarSeverity.Informational,
+                $"筛选：{DescribeVoiceRowFilter()}",
+                _voiceRowFilter == VoiceRowFilter.All
+                    ? "显示本章全部行。"
+                    : "表格里只剩这一范围的行；切换章节 / 返回会恢复全部。");
             RefreshProjectTextToolPage();
         }
 
@@ -1238,9 +1249,14 @@ namespace GalExcleTools
             }).ToList();
         }
 
-        private string BuildVoiceRowsSubtitle(int shownCount, int totalCount)
-        {
-            var filterText = _voiceRowFilter switch
+        /// <summary>
+        /// 当前筛选范围的中文名（筛选后弹一条轻提示用）。
+        ///
+        /// 标题下面那行常驻小字已经去掉（2026-12-12 用户：「去掉底下那些小字」），
+        /// 筛选状态改成"点了才说一句"，不再常年挂在标题下面。
+        /// </summary>
+        private string DescribeVoiceRowFilter() =>
+            _voiceRowFilter switch
             {
                 VoiceRowFilter.AnyVoicedSpeaker => "说话人语音",
                 VoiceRowFilter.Configured => "已设置语音",
@@ -1251,12 +1267,6 @@ namespace GalExcleTools
                 VoiceRowFilter.Speaker => $"{DisplaySpeaker(_voiceRowFilterSpeaker ?? string.Empty)}的台词",
                 _ => "全部行"
             };
-
-            var baseText = $"当前章节：{_selectedTextToolChapter?.Code}，{filterText}，显示 {shownCount} / 共 {totalCount} 行。";
-            return _voiceRowFilter == VoiceRowFilter.All
-                ? baseText + "右侧点击选择语音文件；导入时统一转成 wav / 48 kHz / 16 bit。"
-                : baseText;
-        }
 
         /// <summary>
         /// 只重载当前章节的文本行：从剧情编辑器跳过来时，刚改的文本 / 新插入的行
@@ -1540,7 +1550,6 @@ namespace GalExcleTools
             if (_selectedTextToolChapter is null)
             {
                 ProjectTextToolTitleText.Text = _projectTextToolMode == ProjectTextToolMode.Voice ? "文本语音" : "文本本地化";
-                ProjectTextToolSubtitleText.Text = "当前项目还没有章节。";
                 ProjectTextToolTablePanel.Children.Add(CreateProjectTextEmptyRow("暂无可显示文本。"));
                 return;
             }
@@ -1559,9 +1568,7 @@ namespace GalExcleTools
             ProjectTextToolTitleText.Text = _projectTextToolMode == ProjectTextToolMode.Voice
                 ? $"文本语音 {_selectedTextToolChapter.Name}"
                 : $"文本本地化 {_selectedTextToolChapter.Name}";
-            ProjectTextToolSubtitleText.Text = _projectTextToolMode == ProjectTextToolMode.Voice
-                ? BuildVoiceRowsSubtitle(rows.Count, chapterRows.Count)
-                : $"当前语言：{_selectedLocalizationLanguage}，章节：{_selectedTextToolChapter.Code}，文本 {rows.Count} 行。";
+
             ProjectTextToolTablePanel.Children.Add(CreateProjectTextTableHeader(
                 _projectTextToolMode == ProjectTextToolMode.Voice ? "语音文件" : _selectedLocalizationLanguage,
                 _projectTextToolMode == ProjectTextToolMode.Voice,
