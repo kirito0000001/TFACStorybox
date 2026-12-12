@@ -562,8 +562,11 @@ public sealed partial class MainWindow
     {
         var position = LocateChapterChoiceManagerPosition(row);
         ChapterChoiceManagerLocateInEditorButton.Label = "编辑器中定位";
+        // 小节编号**只能**走 StorySectionDisplay（0 基显示）—— 和左上角下拉、
+        // Choice 代号（M5-21-Choice8 里的 21）是同一口径。这里以前用 FindIndex+1 的
+        // 内部序号，于是同一个第 22 节，按钮说"第 22 小节"、下拉说"第 21 小节"（2026-12-12 用户报的）。
         ChapterChoiceManagerLocateInEditorButton.Value = position is { } value
-            ? $"第 {value.SectionOrder} 小节 · 第 {value.LineNumber} 句"
+            ? $"{StorySectionDisplay.FormatName(row.Section.Section)} · 第 {value.LineNumber} 句"
             : "找不到位置";
         ChapterChoiceManagerLocateInEditorButton.IsReadOnly = position is null;
     }

@@ -106,8 +106,10 @@ internal static partial class StoryFunctionService
                 if (value.StartsWith("IntoSegment_", StringComparison.OrdinalIgnoreCase) &&
                     int.TryParse(value["IntoSegment_".Length..], out var segment))
                 {
-                    // IntoSegment_00 = 第 1 小节（存的是从 0 开始的编号）。
-                    return $"第 {segment + 1} 小节";
+                    // IntoSegment_00 存的是 **0 基**编号，对应的内部小节号是 segment + 1。
+                    // 显示统一走 StorySectionDisplay —— 否则跳转函数写"第 1 小节"、
+                    // 下拉框写"第 0 小节"，同一个目标两种叫法（2026-12-12）。
+                    return StorySectionDisplay.FormatName(segment + 1);
                 }
 
                 return value;
