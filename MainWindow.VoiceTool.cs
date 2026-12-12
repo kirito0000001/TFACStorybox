@@ -695,15 +695,35 @@ namespace GalExcleTools
         ///
         /// 冲突（目标已存在）和失败一律跳过并记一条警告 —— 宁可不改，也不覆盖别人。
         /// </summary>
-        private int NormalizeVoiceFileNames()
+        private int NormalizeVoiceFileNames(string? chapterCodeOverride = null, string? languageOverride = null)
         {
-            if (_currentProject is null || _selectedTextToolChapter is null)
+            if (_currentProject is null)
             {
                 return 0;
             }
 
+            var chapterCode = chapterCodeOverride ?? _selectedTextToolChapter?.Code;
+            if (string.IsNullOrWhiteSpace(chapterCode))
+            {
+                return 0;
+            }
+
+            var language = languageOverride ?? VoiceLanguage;
+            var folderPath = WorkspacePathUtility.GetProjectChapterVoiceFolderPath(_currentProject, chapterCode, language);
+            if (!Directory.Exists(folderPath))
+            {
+                return 0;
+            }
+
+            // 批量路径不能走 GetCurrentChapterVoiceFiles()（那是"当前章 + 当前语种"），
+            // 这里按传进来的章 / 语种自己列。
+            var files = Directory
+                .EnumerateFiles(folderPath, "*.wav", SearchOption.TopDirectoryOnly)
+                .OrderBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
             var renamed = 0;
-            foreach (var file in GetCurrentChapterVoiceFiles())
+            foreach (var file in files)
             {
                 var oldName = Path.GetFileName(file);
                 var stem = Path.GetFileNameWithoutExtension(oldName);
@@ -736,9 +756,12 @@ namespace GalExcleTools
                     continue;
                 }
 
-                // 三处都得跟着换：映射（重启后靠它）、缓存键、页面按钮。
+                // 四处都得跟着换：映射（重启后靠它）、缓存键、原始版、页面按钮。
                 UpdateVoiceMapPath(file, targetPath);
                 CarryVoiceLoudnessToRenamedFile(file, targetPath);
+                // 原始版是按工作文件名存的 —— 改名不跟着搬，以后「还原最初版」
+                // 会按新名字去找一个不存在的文件（静默失效）。失败只记日志。
+                _voiceOriginalArchive.RenameOriginal(_currentProject, chapterCode, language, file, targetPath);
                 AppendLog(LogKind.Info, $"语音改名：{oldName} → {Path.GetFileName(targetPath)}");
                 renamed++;
             }
@@ -751,10 +774,10 @@ namespace GalExcleTools
             _projectTextDataService.WriteVoiceMap(_currentProject, _projectVoiceMapState);
 
             // 按钮文字就地换（刷新整页会把滚动位置打回顶部）。
-            foreach (var (rowId, language, voicePath) in _projectVoiceMapState.EnumeratePaths())
+            foreach (var (rowId, mappedLanguage, voicePath) in _projectVoiceMapState.EnumeratePaths())
             {
                 // 按钮上显示的是**当前语种**的文件名，别的语种改了名不该动它。
-                if (!string.Equals(language, VoiceLanguage, StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(mappedLanguage, language, StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -1505,6 +1528,8 @@ namespace GalExcleTools
             var token = GetGlobalProgressCancellationToken();
             var measured = 0;
             var normalized = 0;
+            var convertedTotal = 0;
+            var renamedTotal = 0;
             var failed = 0;
             var skipped = 0;
             var failures = new List<string>();
@@ -1518,17 +1543,46 @@ namespace GalExcleTools
                     var groupBase = (double)groupIndex / groups.Count;
                     var groupSpan = 1d / groups.Count;
 
-                    // ① 测量（只读，不改文件），结果写进该章该语种的响度缓存。
+                    // ① 统一规格 + 文件名规范（用户 2026-12-12：这两项也要做）。
+                    //    顺序和单章「规整语音」一致：先转格式（波形变了，旧测量作废），
+                    //    再改名（改名换掉缓存键与映射，必须在测量之前）。
+                    var (formatConverted, formatFailed) = await UnifyVoiceFormatsAsync(
+                        chapter.Code,
+                        language,
+                        (index, total, fileName) => UpdateGlobalProgress(
+                            $"统一格式 {chapter.Code} / {language}（{index} / {total}）",
+                            (groupBase + groupSpan * 0.15 * index / Math.Max(1, total)) * 100d,
+                            fileName));
+                    convertedTotal += formatConverted;
+                    failed += formatFailed;
+
+                    renamedTotal += NormalizeVoiceFileNames(chapter.Code, language);
+
+                    // 转码 / 改名之后路径变了：重新列一遍再测量。
+                    var groupFolder = WorkspacePathUtility.GetProjectChapterVoiceFolderPath(
+                        _currentProject, chapter.Code, language);
+                    var filesToMeasure = Directory.Exists(groupFolder)
+                        ? Directory
+                            .EnumerateFiles(groupFolder, "*.wav", SearchOption.TopDirectoryOnly)
+                            .OrderBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase)
+                            .ToList()
+                        : [];
+                    if (filesToMeasure.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    // ② 测量（只读，不改文件），结果写进该章该语种的响度缓存。
                     VoiceComplianceReport report;
                     try
                     {
                         report = await _voiceBatchProcessor.MeasureAsync(
                             ffmpegPath,
-                            files,
+                            filesToMeasure,
                             preset,
                             new Progress<VoiceBatchProgress>(item => UpdateGlobalProgress(
                                 $"测量 {chapter.Code} / {language}（{item.CompletedCount} / {item.TotalCount}）",
-                                (groupBase + item.OverallFraction * groupSpan * 0.5) * 100d,
+                                (groupBase + groupSpan * (0.15 + item.OverallFraction * 0.4)) * 100d,
                                 item.FileName)),
                             token);
                     }
@@ -1538,7 +1592,7 @@ namespace GalExcleTools
                     }
                     catch (Exception error)
                     {
-                        failed += files.Count;
+                        failed += filesToMeasure.Count;
                         failures.Add($"{chapter.Code} / {language}：测量失败（{error.Message}）");
                         AppendLog(LogKind.Warning, $"一键规整：{chapter.Code} / {language} 测量失败。", error);
                         continue;
@@ -1577,7 +1631,7 @@ namespace GalExcleTools
                         .Where(item => item.Measurement.IsUsable && item.NeedsFix)
                         .Select(item => item.SourcePath)
                         .ToList();
-                    skipped += files.Count - targets.Count;
+                    skipped += filesToMeasure.Count - targets.Count;
                     if (targets.Count == 0)
                     {
                         continue;
@@ -1607,7 +1661,7 @@ namespace GalExcleTools
                             preset,
                             new Progress<VoiceBatchProgress>(item => UpdateGlobalProgress(
                                 $"规整 {chapter.Code} / {language}（{item.CompletedCount} / {item.TotalCount}）",
-                                (groupBase + groupSpan * 0.5 + item.OverallFraction * groupSpan * 0.5) * 100d,
+                                (groupBase + groupSpan * (0.55 + item.OverallFraction * 0.45)) * 100d,
                                 item.FileName)),
                             token,
                             compressFirstFiles: null);
@@ -1670,7 +1724,8 @@ namespace GalExcleTools
                     }
                 }
 
-                var summary = $"{groups.Count} 组 / {totalFiles} 条：测量 {measured} 条，规整 {normalized} 条"
+                var summary = $"{groups.Count} 组 / {totalFiles} 条：统一格式 {convertedTotal} 条，"
+                    + $"改名 {renamedTotal} 条，测量 {measured} 条，规整 {normalized} 条"
                     + $"，失败 {failed} 条，无需处理 {skipped} 条";
                 CompleteGlobalProgress("一键规整完成", summary);
                 AppendLog(LogKind.Info, $"一键规整语音：{summary}");
@@ -2267,15 +2322,32 @@ namespace GalExcleTools
             return (done, failed);
         }
 
-        private async Task<(int Converted, int Failed)> UnifyVoiceFormatsAsync()
+        /// <summary>
+        /// 把某一章某一语种里「不是统一规格」的音频转成 wav / 48k / 16bit。
+        ///
+        /// 默认作用于语音页当前章 + 当前语种（单章「规整语音」用）；
+        /// 批量规整传 <paramref name="chapterCodeOverride"/> / <paramref name="languageOverride"/>
+        /// 并用自己的进度回调 —— 不能走 <c>ReportVoiceStep</c>，那是单章那套百分比
+        /// （2026-12-12，一键规整要覆盖所有章节 × 所有语种）。
+        /// </summary>
+        private async Task<(int Converted, int Failed)> UnifyVoiceFormatsAsync(
+            string? chapterCodeOverride = null,
+            string? languageOverride = null,
+            Action<int, int, string>? reportProgress = null)
         {
-            if (_currentProject is null || _selectedTextToolChapter is null)
+            if (_currentProject is null)
             {
                 return (0, 0);
             }
 
-            var chapterCode = _selectedTextToolChapter.Code;
-            var folder = WorkspacePathUtility.GetProjectChapterVoiceFolderPath(_currentProject, chapterCode, VoiceLanguage);
+            var chapterCode = chapterCodeOverride ?? _selectedTextToolChapter?.Code;
+            if (string.IsNullOrWhiteSpace(chapterCode))
+            {
+                return (0, 0);
+            }
+
+            var language = languageOverride ?? VoiceLanguage;
+            var folder = WorkspacePathUtility.GetProjectChapterVoiceFolderPath(_currentProject, chapterCode, language);
             if (!Directory.Exists(folder))
             {
                 return (0, 0);
@@ -2302,7 +2374,8 @@ namespace GalExcleTools
 
             var backupFolder = Path.Combine(
                 WorkspacePathUtility.GetProjectVoiceSnapshotFolderPath(_currentProject, "VoiceFormat"),
-                $"{chapterCode}-{DateTime.Now:yyyyMMdd-HHmmss}");
+                // 目录名带语种：批量规整同章多语种时，同一秒的时间戳会撞在一起。
+                $"{chapterCode}-{language}-{DateTime.Now:yyyyMMdd-HHmmss}");
 
             _voiceStepBasePercent = 82;
             _voiceStepSpanPercent = 6;
@@ -2313,10 +2386,17 @@ namespace GalExcleTools
             foreach (var file in candidates)
             {
                 convertedIndex++;
-                ReportVoiceStep(
-                    "正在统一格式",
-                    (double)(convertedIndex - 1) / Math.Max(1, candidates.Count),
-                    $"{convertedIndex} / {candidates.Count} · {(double)(convertedIndex - 1) / Math.Max(1, candidates.Count) * 100:0}% · {Path.GetFileName(file)}");
+                if (reportProgress is not null)
+                {
+                    reportProgress(convertedIndex, candidates.Count, Path.GetFileName(file));
+                }
+                else
+                {
+                    ReportVoiceStep(
+                        "正在统一格式",
+                        (double)(convertedIndex - 1) / Math.Max(1, candidates.Count),
+                        $"{convertedIndex} / {candidates.Count} · {(double)(convertedIndex - 1) / Math.Max(1, candidates.Count) * 100:0}% · {Path.GetFileName(file)}");
+                }
 
                 var name = Path.GetFileName(file);
                 var tempPath = file + ".converting.wav";
@@ -2342,10 +2422,11 @@ namespace GalExcleTools
                 }
             }
 
-            if (converted > 0)
+            if (converted > 0 && reportProgress is null)
             {
                 // 缓存按「大小 + 修改时间」判新鲜度，本来也会失效；
                 // 这里显式重写一次，免得磁盘上留着一份"内容已经变了"的数字。
+                // 批量路径（reportProgress 非空）由调用方在测量后整份重写。
                 WriteVoiceLoudnessCache(GetCurrentChapterVoiceFiles(), VoiceLoudnessPreset.GameDialogue);
             }
 

@@ -267,6 +267,12 @@ Test-MethodPattern $voiceTool 'RunAllChaptersVoiceNormalizeAsync' 'foreach \(var
     '必须遍历所有章节。'
 Test-MethodPattern $voiceTool 'RunAllChaptersVoiceNormalizeAsync' 'foreach \(var language in languages\)' `
     '必须遍历所有语种。'
+Test-MethodPattern $voiceTool 'RunAllChaptersVoiceNormalizeAsync' 'UnifyVoiceFormatsAsync' `
+    '一键规整必须先统一格式（2026-12-12 用户：格式统一也要做）。'
+Test-MethodPattern $voiceTool 'RunAllChaptersVoiceNormalizeAsync' 'NormalizeVoiceFileNames' `
+    '一键规整要规范文件名（2026-12-12 用户：有很多命名不规范）。'
+Test-MethodPattern $voiceTool 'NormalizeVoiceFileNames' 'RenameOriginal' `
+    '改名后原始版必须跟着改名，否则「还原最初版」会静默失效。'
 
 # --- 12. 右键：编辑音频子菜单（2026-12-12） ---------------------------------
 
