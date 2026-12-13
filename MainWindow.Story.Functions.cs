@@ -1406,17 +1406,18 @@ namespace GalExcleTools
 
             var displayName = StoryAssetFieldService.GetDisplayName(fieldName);
 
-            // 换 BGM 时要不要**连前一句一起改**（2026-12-08 用户口径）。
+            // 换 BGM 时要不要**连前一句一起改**（条件 2026-12-13 修正）。
             //
-            // 触发条件：这一句会开始播（有 BGM_Start），或者 BGM 现在就是播放中。
-            // 为什么：BGM 号是**逐句存**的，而真正开始播是 BGM_Start 那一下。
-            // 只改当前这一句的话，前一句还挂着旧号 —— 从上一句翻过来时先响的是旧曲子，
-            // 要等这一句的 Start 才换，听起来就是"切了 BGM 却先播上一首"。
-            // 从后往前读也一样：前一句本来就该是"已经准备好要播的那首"。
-            var includePreviousBgmRow = fieldName == "BGM" &&
-                _currentStoryRowIndex > 0 &&
-                (IsCurrentStoryFunction(StoryBgmStartValue) ||
-                 !_storyPersistentState.IsBgmSuppressed(_storyRows, _currentStoryRowIndex));
+            // 只在**暂停中**（前面写过 BGM_Stop、还没遇到 BGM_Start）才连前一句：
+            // 这种"从停着的 BGM 切过去"的情况，前一句还挂着旧曲子号，
+            // 虚幻那边会同时存在两条 BGM，所以把上一句也切成新曲子。
+            //
+            // ⚠️ **播放中正常换曲子不能动前一句**。上一句很可能是另一首 BGM 的起点，
+            // 提前一个索引改会把人家改掉 —— 2026-12-13 用户报的就是这个：
+            // 单纯改了本句的 BGM，结果上一句的 BGM 也被换成了新曲子。
+            var bgmWasSuppressed = fieldName == "BGM" &&
+                _storyPersistentState.IsBgmSuppressed(_storyRows, _currentStoryRowIndex);
+            var includePreviousBgmRow = bgmWasSuppressed && _currentStoryRowIndex > 0;
             var previousBgmRowIndex = includePreviousBgmRow ? _currentStoryRowIndex - 1 : -1;
 
             var replacementPlan = StoryAssetFieldService.BuildForwardContiguousPlan(
@@ -1451,11 +1452,6 @@ namespace GalExcleTools
             {
                 return;
             }
-
-            // 这一句原本是不是「BGM 暂停中」？是的话换完曲子要顺手补 BGM_Start（见下面）。
-            // 必须在应用改动之前问，因为前缀状态是按"当前文档"算的。
-            var bgmWasSuppressed = fieldName == "BGM" &&
-                _storyPersistentState.IsBgmSuppressed(_storyRows, _currentStoryRowIndex);
 
             var previousBgmChanged = false;
             var changedCount = CommitStoryReplacement(
