@@ -57,19 +57,10 @@ internal sealed class StoryChoiceManagerService
 
     public IReadOnlyList<string> Validate(StoryChoiceManagerSession session)
     {
-        var issues = session.Flow.Issues.ToList();
-        foreach (var pair in session.Draft.ChoiceNotes.Choices)
-        {
-            for (var index = 0; index < pair.Value.Count; index++)
-            {
-                if (string.IsNullOrWhiteSpace(pair.Value[index]))
-                {
-                    issues.Add($"{pair.Key} 的选项 {StoryBranchService.GetOptionKey(index)} 内容为空。");
-                }
-            }
-        }
-
-        return issues;
+        // 选项文字**允许为空**（2026-12-13 用户：故意留空是正常的）。
+        // 这里以前把空选项当问题，而 Save 见到 issue 就抛异常 —— 等于留空就存不了。
+        // 空文字在树里显示成「（没写文字）」，不影响结构。
+        return session.Flow.Issues.ToList();
     }
 
     public void Save(StoryChoiceManagerSession session)
@@ -89,7 +80,12 @@ internal sealed class StoryChoiceManagerService
     {
         if (section.Options.Count > 0)
         {
-            return $"选项组{GetChoiceNumber(section.Options[0].ChoiceFunction)}";
+            // 一节里可以有多组（2026-12-13）：都列出来，别只报第一组。
+            var numbers = section.Options
+                .Select(option => GetChoiceNumber(option.ChoiceFunction))
+                .Distinct()
+                .ToList();
+            return string.Join("/", numbers.Select(number => $"选项组{number}"));
         }
 
         var explicitBranch = flow.Sections
@@ -152,7 +148,7 @@ internal sealed class StoryChoiceManagerService
     public static string GetOptionFunctionName(string choiceFunction, int optionIndex)
         => $"{choiceFunction}_Result{optionIndex + 1}";
 
-    private static int GetChoiceNumber(string choiceFunction)
+    public static int GetChoiceNumber(string choiceFunction)
     {
         var match = Regex.Match(choiceFunction, @"-Choice(?<index>\d+)$", RegexOptions.IgnoreCase);
         return match.Success && int.TryParse(match.Groups["index"].Value, out var index)

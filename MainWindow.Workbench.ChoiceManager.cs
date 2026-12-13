@@ -126,14 +126,22 @@ public sealed partial class MainWindow
                 AccentVisibility = hasAccent ? Visibility.Visible : Visibility.Collapsed
             });
 
+            // 一节里有多组选项时，行首标出组号 —— 否则两组都从 A 开始，分不清是谁的选项。
+            var multipleGroups = flow.Options
+                .Select(item => item.ChoiceFunction)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Count() > 1;
             foreach (var option in options)
             {
+                var optionText = string.IsNullOrWhiteSpace(option.Text) ? "（没写文字）" : option.Text;
                 _chapterChoiceManagerRows.Add(new ChapterChoiceManagerRow
                 {
                     Section = flow,
                     Option = option,
                     Key = option.OptionKey,
-                    Title = string.IsNullOrWhiteSpace(option.Text) ? "（没写文字）" : option.Text,
+                    Title = multipleGroups
+                        ? $"[选项组{StoryChoiceManagerService.GetChoiceNumber(option.ChoiceFunction)}] {optionText}"
+                        : optionText,
                     Subtitle = $"→ {StoryChoiceManagerService.GetOptionTargetDisplayName(_chapterChoiceManagerSession.Flow, option)}",
                     AccentBrush = ChapterChoiceManagerPalette.Brush(
                         accentByOption.TryGetValue($"{option.ChoiceFunction}#{option.OptionIndex}", out var accentIndex)

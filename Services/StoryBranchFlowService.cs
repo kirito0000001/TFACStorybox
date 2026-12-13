@@ -106,7 +106,16 @@ internal static class StoryBranchFlowService
                     explicitTarget is null && optionCommonSection is not null));
             }
 
-            optionsBySection[sourceSection.Value] = options;
+            // ⚠️ 一个小节里可以放**多组**选项（2026-12-13：M7 的 Choice2/Choice3 同在第 3 节）。
+            // 以前这里是 `optionsBySection[section] = options`，后处理的那组会把前一组覆盖掉 ——
+            // 前一组整组从结构树里消失，看起来像"选项没了"。
+            if (!optionsBySection.TryGetValue(sourceSection.Value, out var sectionOptions))
+            {
+                sectionOptions = [];
+                optionsBySection[sourceSection.Value] = sectionOptions;
+            }
+
+            sectionOptions.AddRange(options);
         }
 
         var customSections = document.CustomBranchSectionFirstRowIds
