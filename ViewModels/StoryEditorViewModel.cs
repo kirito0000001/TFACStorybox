@@ -48,6 +48,7 @@ internal sealed class StoryEditorViewModel : ObservableObject
     private string _currentAssetWarningText = string.Empty;
     private bool _hasCurrentAssetWarning;
     private string _currentFunctionCountText = "0 项";
+    private string _currentPersistingFunctionCountText = "0 项";
     private string _currentChoiceCountText = "0 项";
     private bool _hasCurrentChoiceItems;
     private bool _hasCurrentTransitionFunction;
@@ -463,6 +464,13 @@ internal sealed class StoryEditorViewModel : ObservableObject
         set => SetProperty(ref _hasCurrentPersistingFunctions, value);
     }
 
+    /// <summary>「持续中函数」标题右侧的小字（N 项），和「函数 / 选项」同一个写法。</summary>
+    public string CurrentPersistingFunctionCountText
+    {
+        get => _currentPersistingFunctionCountText;
+        set => SetProperty(ref _currentPersistingFunctionCountText, value);
+    }
+
     public void SetCurrentPersistingFunctionItems(IReadOnlyList<StoryPersistingFunctionItem> values)
     {
         CurrentPersistingFunctionItems.Clear();
@@ -471,6 +479,7 @@ internal sealed class StoryEditorViewModel : ObservableObject
             CurrentPersistingFunctionItems.Add(value);
         }
 
+        CurrentPersistingFunctionCountText = $"{values.Count} 项";
         OnPropertyChanged(nameof(CurrentPersistingFunctionItems));
         HasCurrentPersistingFunctions = values.Count > 0;
     }
