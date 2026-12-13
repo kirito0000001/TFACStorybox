@@ -607,11 +607,19 @@ public sealed partial class MainWindow
         }
         foreach (var section in _chapterChoiceManagerSession.Flow.Sections)
         {
+            // 开头必须是**小节号**（2026-12-13 用户）：原来只写「选项组N / 章节结尾」，
+            // 想跳到"第 5 小节"根本认不出来是哪个。现在：第 N 小节 · 用途 · 首句。
+            var sectionNumber = StorySectionDisplay.FormatName(section.Section);
+            var sectionRole = StoryChoiceManagerService.GetSectionDisplayName(
+                _chapterChoiceManagerSession.Flow,
+                section);
+            var label = string.IsNullOrWhiteSpace(sectionRole)
+                ? $"{sectionNumber} · {ShortenText(section.FirstSentencePreview, 20)}"
+                : $"{sectionNumber} · {sectionRole} · {ShortenText(section.FirstSentencePreview, 20)}";
             ChapterChoiceManagerTargetComboBox.Items.Add(new StoryChoiceManagerTargetItem(
                 section.FirstRowId,
                 section.Section,
-                $"{StoryChoiceManagerService.GetSectionDisplayName(_chapterChoiceManagerSession.Flow, section)}"
-                + $" · {ShortenText(section.FirstSentencePreview, 20)}"));
+                label));
         }
     }
 
