@@ -249,7 +249,23 @@ public sealed partial class MainWindow
         var column = StoryCharacterSlotService.GetLayerColumn(0, spec.FieldPrefix);
         var index = row is null ? 0 : ParseInt(row.Get(column));
 
-        // 滤镜没有"名字"，只有备注（VFX03_上半身黑遮罩 这类）；其余三层用文件名去备注。
+        // 滤镜**不是角色自己的素材**：它是一张全库共用的滤镜表（VFX00、VFX04_Night…），
+        // TalkVfx 存的是那张表的下标。走 GetLayerPaths(character, Vfx) 会去角色目录下找，
+        // 那里没有 VFX 文件夹，于是永远判越界、右栏显示「—」——
+        // 而立绘标签用的是 ResolveStoryCharacterFilterName（滤镜表），所以那边是对的
+        //（2026-12-13 用户报的「说话人的滤镜没正确显示」）。
+        if (layerKind == CharacterLayerKind.Vfx)
+        {
+            var filterName = ResolveStoryCharacterFilterName(index);
+            return filterName is null
+                ? new StorySpeakerInspectorItem(
+                    label,
+                    "—",
+                    index <= 0 ? "这一句没有设置滤镜。" : $"滤镜索引 {index} 在滤镜表里没有对应项。")
+                : new StorySpeakerInspectorItem(label, filterName, filterName);
+        }
+
+        // 其余三层用文件名去备注。
         var paths = CharacterLayerAssetService.GetLayerPaths(character, layerKind);
         if (index < 0 || index >= paths.Count)
         {
