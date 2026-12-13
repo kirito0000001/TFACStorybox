@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -55,7 +56,11 @@ internal sealed class StoryDialogService
                 actionRow,
                 new ToolTip
                 {
-                    Content = "给这一句加一次停止函数（不写素材号）；之后换曲子会自动补开始函数。"
+                    // 动作行是「暂停BGM / 播放BGM」二选一（2026-12-13），提示跟着变 ——
+                    // 写死"停止"会让恢复播放那一行读起来像反的。
+                    Content = actionRow.Name.Contains("播放", StringComparison.Ordinal)
+                        ? "恢复播放：给这一句补一次开始函数（不写素材号），曲子沿用本节正在用的那首。"
+                        : "暂停：给这一句补一次停止函数（不写素材号）；之后换曲子会自动补开始函数。"
                 }));
         }
 

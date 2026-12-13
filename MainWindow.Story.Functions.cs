@@ -1391,11 +1391,19 @@ namespace GalExcleTools
                 return;
             }
 
-            // 「停止BGM」是动作行（号是负的）：补一次停止函数就走，不写 BGM 号、也不走"连续更换"——
-            // 停止只对当前这一句有意义，把后面二十句也加上停止函数不是用户要的。
+            // 动作行（号是负的）：补一次开始 / 暂停函数就走，不写 BGM 号、也不走"连续更换"——
+            // 起停只对当前这一句有意义，把后面二十句也加上不是用户要的。
             if (selectedChoice.IsAction)
             {
-                StopStoryBgmWithFunction();
+                if (_storyPersistentState.IsBgmSuppressed(_storyRows, _currentStoryRowIndex))
+                {
+                    StartStoryBgmWithFunction();
+                }
+                else
+                {
+                    StopStoryBgmWithFunction();
+                }
+
                 return;
             }
 
@@ -1548,12 +1556,22 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 「更换BGM」列表里置顶的那一行动作行。号是 <see cref="StoryAssetChoice.ActionIndex"/>（负），
-        /// 弹窗里不带号显示成「停止BGM」。
+        /// 「更换BGM」列表里置顶的那一行动作行（2026-12-13 改为按状态显示）。
+        ///
+        /// <para>号是 <see cref="StoryAssetChoice.ActionIndex"/>（负），弹窗里不带编号：</para>
+        /// <list type="bullet">
+        /// <item>BGM 正在响 → 「暂停BGM」</item>
+        /// <item>BGM 已经停着 → 「播放BGM」（恢复上一首，不换曲子）</item>
+        /// </list>
+        ///
+        /// <para>只占一行，不额外加列 —— 用户的要求是"第一个变成判断式"。</para>
         /// </summary>
-        private static StoryAssetChoice BuildStopBgmActionRow()
+        private StoryAssetChoice BuildBgmActionRow()
         {
-            return new StoryAssetChoice(StoryAssetChoice.ActionIndex, "停止BGM");
+            var label = _storyPersistentState.IsBgmSuppressed(_storyRows, _currentStoryRowIndex)
+                ? "播放BGM"
+                : "暂停BGM";
+            return new StoryAssetChoice(StoryAssetChoice.ActionIndex, label);
         }
 
         /// <summary>
@@ -1602,6 +1620,48 @@ namespace GalExcleTools
                 $"第 {_currentStoryRowIndex + 1} 句已加上 {stopValue}；要恢复就用「更换BGM」选一首曲子（会自动补开始函数）。");
 
             // 媒体刷新不 await：起停两路加起来上百毫秒，命令挂住会连点第二下都丢掉。
+            _ = RefreshStoryMediaAfterAssetChangeAsync("BGM");
+        }
+
+        /// <summary>
+        /// 在「更换BGM」里选了「播放BGM」：往**当前这一句**补一次开始函数，恢复上一首。
+        ///
+        /// <para>和 <see cref="StopStoryBgmWithFunction"/> 对称：不改 BGM 号，只加函数。
+        /// 号留着才能"从暂停里恢复同一首"。</para>
+        /// </summary>
+        private void StartStoryBgmWithFunction()
+        {
+            RefreshStoryFunctionSemantics();
+            var startValue = _storyPersistentState.Semantics.BgmStartValue;
+            if (string.IsNullOrWhiteSpace(startValue))
+            {
+                ShowStoryStatus(
+                    InfoBarSeverity.Warning,
+                    "找不到开始函数",
+                    "素材库里没有 BGM 函数卡，没法自动补开始函数。");
+                return;
+            }
+
+            CaptureStoryRowUndoState("开始BGM");
+            if (!TryAppendStoryFunctionValue(_currentStoryRowIndex, startValue))
+            {
+                _storyEditorViewModel.UndoService.CancelPending();
+                ShowStoryStatus(
+                    InfoBarSeverity.Informational,
+                    "本来就是播放状态",
+                    $"这一句已经有 {startValue}，不用再加一次。");
+                return;
+            }
+
+            // 函数改了 → 前缀状态要重算，否则右栏还显示"暂停中"。
+            _storyBgmPlaybackSuppressed = false;
+            RebuildStoryPersistentFunctionState(_currentStoryRowIndex);
+            UpdateStoryToolbarCurrentInfo();
+            ShowStoryStatus(
+                InfoBarSeverity.Success,
+                "BGM 已恢复",
+                $"第 {_currentStoryRowIndex + 1} 句已加上 {startValue}，从这一句起继续播放本节的 BGM。");
+
             _ = RefreshStoryMediaAfterAssetChangeAsync("BGM");
         }
 
