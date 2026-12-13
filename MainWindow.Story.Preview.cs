@@ -139,6 +139,7 @@ namespace GalExcleTools
                 // 一条条去加 UpdateStorySpeakerInspector 必漏 —— 2026-12-04 用户报的
                 // 「改了参数右栏不刷新」就是这么来的。
                 UpdateStorySpeakerInspector();
+                UpdateStoryPersistingFunctionsInspector();
                 _storyEditorViewModel.AssetStatusText = _currentStoryAssetLibrary is null
                     ? "当前项目未关联素材库。"
                     : $"素材库：{_currentStoryAssetLibrary.Name} | 立绘：{(ShowFullCharacterArtCheckBox?.IsChecked == true ? "完整" : "上半身")}";

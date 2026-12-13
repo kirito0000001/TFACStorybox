@@ -205,6 +205,7 @@ namespace GalExcleTools
             // 挂在这儿的好处是**不用去十几个编辑入口各加一行** ——
             // 那种做法漏一处就是一个新的"不刷新"。
             UpdateStorySpeakerInspector();
+            UpdateStoryPersistingFunctionsInspector();
         }
 
         /// <summary>

@@ -278,6 +278,107 @@ public sealed partial class MainWindow
     /// 换掉原来的 AutoSuggestBox 是因为它在"程序性聚焦"时会把下拉弹出来 ——
     /// 连点「下一句」时候选列表自己蹦出来，还会卡一下（见旧代码里的长注释）。
     /// </summary>
+    // ── 持续中函数（2026-12-13）────────────────────────────────────────────
+    //
+    // 「开了就一直生效、直到被关掉」的东西：特效（VFXON→VFXOFF）、道具图（ItemShow→ItemOFF）。
+    // 两种都是**前缀状态**，所以从 StoryPersistentStateService 查"到这一句为止还挂着哪些"，
+    // 而不是只看本句的 Custom —— 第 5 句开的特效，第 50 句仍然算持续中。
+
+    private void UpdateStoryPersistingFunctionsInspector()
+    {
+        if (_storyEditorViewModel is null)
+        {
+            return;
+        }
+
+        if (_currentStoryDocumentPath is null || _storyRows.Count == 0)
+        {
+            _storyEditorViewModel.SetCurrentPersistingFunctionItems([]);
+            return;
+        }
+
+        var items = new List<StoryPersistingFunctionItem>();
+
+        // 道具图：现在显示的是第几张。
+        var visibleItem = _storyPersistentState.GetVisibleItemIndex(_storyRows, _currentStoryRowIndex);
+        if (visibleItem >= 0)
+        {
+            var itemName = GetStoryItemChoices()
+                .FirstOrDefault(choice => choice.Index == visibleItem)?.Name
+                ?? $"道具 #{visibleItem}";
+            items.Add(new StoryPersistingFunctionItem(
+                "道具图",
+                itemName,
+                "显示中",
+                "点一下在本句加上「关闭道具图显示」——从这一句起不再显示。",
+                _storyPersistentState.Semantics.ItemOffValue));
+        }
+
+        // 特效：现在还有哪几个开着。
+        var vfxFunctions = GetStoryFunctions();
+        var vfxOn = vfxFunctions.FirstOrDefault(StoryFunctionService.IsVfxOnFunctionTemplate);
+        var vfxOff = vfxFunctions.FirstOrDefault(StoryFunctionService.IsVfxOffFunctionTemplate);
+        foreach (var code in _storyPersistentState.GetActiveVfxCodes(_storyRows, _currentStoryRowIndex))
+        {
+            var remark = vfxOn?.Branches
+                .FirstOrDefault(branch => string.Equals(branch.Code, code, StringComparison.OrdinalIgnoreCase))
+                ?.Remark;
+            items.Add(new StoryPersistingFunctionItem(
+                "特效",
+                string.IsNullOrWhiteSpace(remark) ? code : $"{remark}（{code}）",
+                "持续中",
+                "点一下在本句加上对应的关闭函数，从这一句起关掉。",
+                vfxOff is null ? string.Empty : $"{vfxOff.Indicator.Trim()}_{code}"));
+        }
+
+        _storyEditorViewModel.SetCurrentPersistingFunctionItems(
+            items.Where(item => !string.IsNullOrWhiteSpace(item.CloseValue)).ToList());
+    }
+
+    /// <summary>
+    /// 点「持续中函数」里的一行 = 在本句挂上它的关闭函数。
+    ///
+    /// <para>道具图走 <see cref="ApplyStoryItemToggleExclusion"/>（和手动选「关闭道具图显示」同一条路，
+    /// 会把同一句里的「显示道具」摘掉）；特效是普通追加，已经有就不重复加。</para>
+    /// </summary>
+    private void StoryPersistingFunctionRow_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: StoryPersistingFunctionItem item } ||
+            string.IsNullOrWhiteSpace(item.CloseValue) ||
+            !CanEditStoryData() ||
+            _currentStoryDocumentPath is null ||
+            _storyRows.Count == 0)
+        {
+            return;
+        }
+
+        var row = _storyRows[_currentStoryRowIndex];
+        var current = row.Get("Custom").Trim();
+        var isItem = string.Equals(item.Kind, "道具图", StringComparison.Ordinal);
+        if (!isItem && StoryFunctionService.ContainsExactFunction(current, item.CloseValue))
+        {
+            ShowStoryStatus(InfoBarSeverity.Informational, "已经关闭", $"本句已经写着 {item.CloseValue}。");
+            return;
+        }
+
+        var updated = isItem
+            ? ApplyStoryItemToggleExclusion(current, item.CloseValue, GetStoryFunctions())
+            : string.IsNullOrWhiteSpace(current) ? item.CloseValue : $"{current}/{item.CloseValue}";
+        if (string.Equals(updated, current, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        CaptureStoryUndoState($"关闭{item.Kind}");
+        row.Set("Custom", updated);
+        QueueCurrentStoryDocumentSave();
+        RefreshCurrentStoryFunctionStateAfterEdit();
+        ShowStoryStatus(
+            InfoBarSeverity.Success,
+            $"{item.Kind}已关闭",
+            $"{item.Label}：本句加上了 {item.CloseValue}。");
+    }
+
     private async void StorySpeakerButton_Click(object sender, RoutedEventArgs e)
     {
         if (_isStoryDebugModeEnabled)

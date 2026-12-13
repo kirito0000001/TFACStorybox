@@ -31,6 +31,7 @@ internal sealed class StoryPersistentStateService
     private bool[]? _bgmSuppressedByRow;
     private int[]? _transitionModeByRow;
     private int[]? _itemIndexByRow;
+    private string[][]? _activeVfxByRow;
     private StoryFunctionSemantics _semantics = StoryFunctionSemantics.Default;
 
     /// <summary>
@@ -59,6 +60,7 @@ internal sealed class StoryPersistentStateService
         _bgmSuppressedByRow = null;
         _transitionModeByRow = null;
         _itemIndexByRow = null;
+        _activeVfxByRow = null;
     }
 
     /// <summary>BGM 到这一句时是不是处于“被关掉”的状态（<c>BGM_Stop</c> 之后、<c>BGM_Start</c> 之前）。</summary>
@@ -88,6 +90,18 @@ internal sealed class StoryPersistentStateService
         return _itemIndexByRow![ClampIndex(rows, rowIndex)];
     }
 
+    /// <summary>
+    /// 到这一句为止**还挂着的特效**（VFXON_x 之后、VFXOFF_x 之前一直算）。
+    ///
+    /// <para>和 BGM 暂停、道具图一样是前缀状态：第 5 句开的特效，第 50 句仍然挂着，
+    /// 直到某一句写了对应的 VFXOFF_x。</para>
+    /// </summary>
+    public IReadOnlyList<string> GetActiveVfxCodes(IReadOnlyList<StoryRow> rows, int rowIndex)
+    {
+        EnsureCache(rows);
+        return _activeVfxByRow![ClampIndex(rows, rowIndex)];
+    }
+
     private static int ClampIndex(IReadOnlyList<StoryRow> rows, int rowIndex)
     {
         return rows.Count == 0 ? 0 : Math.Clamp(rowIndex, 0, rows.Count - 1);
@@ -98,6 +112,7 @@ internal sealed class StoryPersistentStateService
         if (_bgmSuppressedByRow is not null &&
             _transitionModeByRow is not null &&
             _itemIndexByRow is not null &&
+            _activeVfxByRow is not null &&
             _bgmSuppressedByRow.Length == rows.Count)
         {
             return;
@@ -106,9 +121,11 @@ internal sealed class StoryPersistentStateService
         var suppression = new bool[rows.Count];
         var transitionMode = new int[rows.Count];
         var itemIndex = new int[rows.Count];
+        var activeVfxByRow = new string[rows.Count][];
         var suppressed = false;
         var mode = 0;
         var visibleItem = -1;
+        var activeVfx = new List<string>();
         for (var i = 0; i < rows.Count; i++)
         {
             // 一次遍历同时算三个状态 —— 原来那两遍扫描本来也是同一份数据。
@@ -129,6 +146,24 @@ internal sealed class StoryPersistentStateService
                     mode = parsedMode;
                 }
 
+                // 特效：开了就一直挂着，关掉才移除。按出现顺序处理（先开后关 = 最终关着）。
+                var vfxCode = GetSuffixedCode(item, Semantics.VfxOnIndicator);
+                if (vfxCode is not null)
+                {
+                    if (!activeVfx.Contains(vfxCode, StringComparer.OrdinalIgnoreCase))
+                    {
+                        activeVfx.Add(vfxCode);
+                    }
+                }
+                else
+                {
+                    var closedVfx = GetSuffixedCode(item, Semantics.VfxOffIndicator);
+                    if (closedVfx is not null)
+                    {
+                        activeVfx.RemoveAll(code => string.Equals(code, closedVfx, StringComparison.OrdinalIgnoreCase));
+                    }
+                }
+
                 // 道具图：显示某一张 / 关掉。**按出现顺序**处理，后写的覆盖先写的 ——
                 // 互斥由编辑侧保证，但老数据里可能两条都在，这时以最后那条为准（和引擎一致）。
                 if (StoryFunctionService.TryParseItemShowIndex(item, out var parsedItem, Semantics.ItemShowIndicator))
@@ -147,10 +182,22 @@ internal sealed class StoryPersistentStateService
             suppression[i] = suppressed;
             transitionMode[i] = mode;
             itemIndex[i] = visibleItem;
+            activeVfxByRow[i] = activeVfx.ToArray();
         }
 
         _bgmSuppressedByRow = suppression;
         _transitionModeByRow = transitionMode;
         _itemIndexByRow = itemIndex;
+        _activeVfxByRow = activeVfxByRow;
+    }
+
+    /// <summary>取 <c>前缀_代号</c> 的代号部分；前缀不匹配返回 null。</summary>
+    private static string? GetSuffixedCode(string functionValue, string indicator)
+    {
+        var value = functionValue.Trim();
+        var prefix = $"{indicator.Trim()}_";
+        return value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && value.Length > prefix.Length
+            ? value[prefix.Length..]
+            : null;
     }
 }

@@ -135,6 +135,22 @@ internal sealed record StoryChoiceTargetOption(
     string DisplayName,
     string FirstSentencePreview);
 
+/// <summary>
+/// 「持续中函数」的一行（2026-12-13）：开了就一直生效、直到被显式关掉的东西。
+///
+/// <para>目前两种：<b>特效</b>（VFXON_x 之后一直挂着，VFXOFF_x 才结束）和
+/// <b>道具图</b>（ItemShow_n 之后一直显示，ItemOFF 才收起来）。</para>
+///
+/// <para><see cref="CloseValue"/> 是点这一行要写进 Custom 的函数值 ——
+/// 点一下就等于"把关闭函数挂到本句上"。</para>
+/// </summary>
+internal sealed record StoryPersistingFunctionItem(
+    string Kind,
+    string Label,
+    string Detail,
+    string Tip,
+    string CloseValue);
+
 internal sealed record StoryChoiceEditorOption(
     string Text,
     string TargetSectionFirstRowId);

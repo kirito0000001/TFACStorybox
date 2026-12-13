@@ -215,6 +215,9 @@ internal static partial class StoryFunctionService
         // 道具图开关：主代号决定取值前缀，两个都是"预览要照着显示/隐藏"的东西。
         var itemShow = StoryFunctionSemantics.Default.ItemShowIndicator;
         var itemOff = StoryFunctionSemantics.Default.ItemOffValue;
+        // 特效开关：VFXON_x / VFXOFF_x —— 「持续中函数」要按这两个前缀判断谁还挂着。
+        var vfxOn = StoryFunctionSemantics.Default.VfxOnIndicator;
+        var vfxOff = StoryFunctionSemantics.Default.VfxOffIndicator;
         foreach (var function in functions)
         {
             if (IsItemShowFunctionTemplate(function))
@@ -224,6 +227,14 @@ internal static partial class StoryFunctionService
             else if (IsItemOffFunctionTemplate(function))
             {
                 itemOff = function.Indicator.Trim();
+            }
+            else if (IsVfxOnFunctionTemplate(function))
+            {
+                vfxOn = function.Indicator.Trim();
+            }
+            else if (IsVfxOffFunctionTemplate(function))
+            {
+                vfxOff = function.Indicator.Trim();
             }
             else if (IsBgmFunctionTemplate(function))
             {
@@ -257,7 +268,7 @@ internal static partial class StoryFunctionService
             }
         }
 
-        return new StoryFunctionSemantics(start, stop, transition, video, itemShow, itemOff);
+        return new StoryFunctionSemantics(start, stop, transition, video, itemShow, itemOff, vfxOn, vfxOff);
     }
 
     public static FunctionEntry CreateChoiceFunctionTemplate()

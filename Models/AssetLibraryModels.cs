@@ -180,10 +180,12 @@ internal sealed record StoryFunctionSemantics(
     string TransitionIndicator,
     string VideoIndicator,
     string ItemShowIndicator,
-    string ItemOffValue)
+    string ItemOffValue,
+    string VfxOnIndicator,
+    string VfxOffIndicator)
 {
     public static StoryFunctionSemantics Default { get; } =
-        new("BGM_Start", "BGM_Stop", "BGLerpMode", "MedPlay", "ItemShow", "ItemOFF");
+        new("BGM_Start", "BGM_Stop", "BGLerpMode", "MedPlay", "ItemShow", "ItemOFF", "VFXON", "VFXOFF");
 }
 
 /// <summary>

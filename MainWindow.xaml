@@ -1137,6 +1137,37 @@
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
+                                            <!--
+                                                持续中函数（2026-12-13）：开了就一直生效、直到被关掉的东西。
+                                                目前两种：特效（VFXON→VFXOFF）、道具图（ItemShow→ItemOFF）。
+                                                没有持续中的就整块不显示。
+                                            -->
+                                            <StackPanel
+                                                Spacing="8"
+                                                Visibility="{Binding HasCurrentPersistingFunctions, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                <Grid ColumnSpacing="8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="持续中函数" Style="{StaticResource StoryInspectorSectionTitleStyle}" />
+                                                    <TextBlock Grid.Column="1" Text="点击关闭" Style="{StaticResource StoryInspectorLabelStyle}" />
+                                                </Grid>
+                                                <ItemsControl ItemsSource="{Binding CurrentPersistingFunctionItems}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <controls:SettingRowButton
+                                                                Margin="0,0,0,6"
+                                                                Label="{Binding Kind}"
+                                                                Value="{Binding Label}"
+                                                                Tag="{Binding}"
+                                                                Click="StoryPersistingFunctionRow_Click"
+                                                                ToolTipService.ToolTip="{Binding Tip}" />
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+
                                             <TextBlock Text="函数" Style="{StaticResource StoryInspectorSectionTitleStyle}" />
                                             <TextBlock Grid.Column="1" Text="{Binding CurrentFunctionCountText, Mode=OneWay}" Style="{StaticResource StoryInspectorLabelStyle}" />
                                         </Grid>

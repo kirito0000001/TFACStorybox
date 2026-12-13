@@ -28,6 +28,7 @@ internal sealed class StoryEditorViewModel : ObservableObject
     // 「本句 → 说话人」分区（2026-12-04）。
     // 和 _speakerText 分开：那个是编辑态，这个分区展示的是"这一位现在怎么配的"。
     private string _currentSpeakerCountText = string.Empty;
+    private bool _hasCurrentPersistingFunctions;
     // 「语音」行的悬停提示（文件名 / 为什么缺）。
     private string _currentVoiceStatusTip = "打开语音设置并定位到这一句";
     private string _storyText = string.Empty;
@@ -447,6 +448,31 @@ internal sealed class StoryEditorViewModel : ObservableObject
     {
         get => _currentVoiceStatusTip;
         set => SetProperty(ref _currentVoiceStatusTip, value);
+    }
+
+    /// <summary>
+    /// 「本句 → 持续中函数」分区（2026-12-13）：现在仍然生效、等着被关掉的东西
+    /// （开了还没关的特效、正在显示的道具图）。
+    /// </summary>
+    public ObservableCollection<StoryPersistingFunctionItem> CurrentPersistingFunctionItems { get; } = [];
+
+    /// <summary>有没有持续中的函数：没有的话整块分区不显示。</summary>
+    public bool HasCurrentPersistingFunctions
+    {
+        get => _hasCurrentPersistingFunctions;
+        set => SetProperty(ref _hasCurrentPersistingFunctions, value);
+    }
+
+    public void SetCurrentPersistingFunctionItems(IReadOnlyList<StoryPersistingFunctionItem> values)
+    {
+        CurrentPersistingFunctionItems.Clear();
+        foreach (var value in values)
+        {
+            CurrentPersistingFunctionItems.Add(value);
+        }
+
+        OnPropertyChanged(nameof(CurrentPersistingFunctionItems));
+        HasCurrentPersistingFunctions = values.Count > 0;
     }
 
     public void SetCurrentSpeakerItems(IReadOnlyList<StorySpeakerInspectorItem> values)
