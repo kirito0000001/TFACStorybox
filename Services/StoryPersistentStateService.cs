@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace GalExcleTools.Services;
 
@@ -150,7 +151,7 @@ internal sealed class StoryPersistentStateService
                 var vfxCode = GetSuffixedCode(item, Semantics.VfxOnIndicator);
                 if (vfxCode is not null)
                 {
-                    if (!activeVfx.Contains(vfxCode, StringComparer.OrdinalIgnoreCase))
+                    if (!activeVfx.Any(code => string.Equals(code, vfxCode, StringComparison.OrdinalIgnoreCase)))
                     {
                         activeVfx.Add(vfxCode);
                     }
