@@ -3559,20 +3559,9 @@ namespace GalExcleTools
                 return;
             }
 
-            try
+            if (!ShellRevealService.TryRevealFile(voicePath, out var revealError))
             {
-                // `/select,` 让资源管理器直接选中它 —— 不带这个参数只会打开文件夹，
-                // 用户还得在几十个 wav 里自己翻。
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = "explorer.exe",
-                    Arguments = $"/select,\"{voicePath}\"",
-                    UseShellExecute = true
-                });
-            }
-            catch (Exception error)
-            {
-                ShowFloatingTip(InfoBarSeverity.Error, "打开资源管理器失败", voicePath, error, "定位语音文件失败");
+                ShowFloatingTip(InfoBarSeverity.Error, "打开资源管理器失败", voicePath, revealError, "定位语音文件失败");
             }
         }
 

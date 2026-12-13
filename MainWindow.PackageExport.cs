@@ -1501,23 +1501,15 @@ namespace GalExcleTools
                 fullPath = parent ?? projectRoot;
             }
 
-            try
+            // 文件 → 在父目录里选中；目录 → 直接打开。定位用 shell32 的标准接口
+            //（explorer.exe /select 对参数敏感，某些状态会被忽略成"只开文件夹"）。
+            Exception? revealError = null;
+            var revealed = File.Exists(fullPath)
+                ? ShellRevealService.TryRevealFile(fullPath, out revealError)
+                : ShellRevealService.TryOpenFolder(fullPath, out revealError);
+            if (!revealed)
             {
-                if (File.Exists(fullPath))
-                {
-                    Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{fullPath}\"")
-                    {
-                        UseShellExecute = true
-                    });
-                }
-                else if (Directory.Exists(fullPath))
-                {
-                    Process.Start(new ProcessStartInfo { FileName = fullPath, UseShellExecute = true });
-                }
-            }
-            catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception)
-            {
-                ShowFloatingTip(InfoBarSeverity.Warning, "打开位置失败", error.Message, error, "打开素材位置失败");
+                ShowFloatingTip(InfoBarSeverity.Warning, "打开位置失败", fullPath, revealError, "打开素材位置失败");
             }
         }
 

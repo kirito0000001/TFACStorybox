@@ -1920,30 +1920,122 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 路径栏指向目录时打开目录；指向文件时在资源管理器里选中这个文件。
+    /// 路径栏「在资源管理器里打开」。
+    ///
+    /// 【优先选中当前正在看的那个文件】用户 2026-12-13：「能顺便选中素材吗，
+    /// 现在只是单纯打开文件夹，还得找素材」。
+    /// 详情页都有"正在看的具体文件"（图片 / 立绘单层 / BGM / 视频 / 函数卡 JSON），
+    /// 直接把那一条选中；只有停在分类页、角色目录这种"没有单个文件"的层级，
+    /// 才退回打开路径栏指向的目录。
+    ///
+    /// 判定要带上"这一层现在是不是真的开着"（<c>*Page.Visibility</c>）：
+    /// <see cref="_playingMusicPath"/> 这类字段在离开详情后可能还留着，
+    /// 只看字段会出现"在分类页点文件夹，结果选中了半小时前那首 BGM"。
     /// </summary>
     private void AssetBrowser_OpenFolderRequested(object? sender, EventArgs e)
     {
+        if (ResolveExplorerRevealPath() is { } revealPath)
+        {
+            OpenInExplorer(revealPath, selectFile: true);
+            return;
+        }
+
         var path = _currentAssetLibraryPath;
-        var isFile = File.Exists(path);
-        if (path.Length == 0 || (!isFile && !Directory.Exists(path)))
+        if (path.Length == 0)
         {
             ShowFloatingTip(InfoBarSeverity.Warning, "路径不存在", path);
             return;
         }
 
-        try
+        if (File.Exists(path))
         {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = "explorer.exe",
-                Arguments = isFile ? $"/select,\"{path}\"" : $"\"{path}\"",
-                UseShellExecute = true
-            });
+            OpenInExplorer(path, selectFile: true);
+            return;
         }
-        catch (Exception error)
+
+        if (Directory.Exists(path))
         {
-            ShowFloatingTip(InfoBarSeverity.Error, "打开资源管理器失败", path, error);
+            OpenInExplorer(path, selectFile: false);
+            return;
+        }
+
+        ShowFloatingTip(InfoBarSeverity.Warning, "路径不存在", path);
+    }
+
+    /// <summary>
+    /// 当前界面「具体打开的那个文件」；没有就返回 null（分类页 / 角色目录 / 还没落盘的新函数）。
+    /// </summary>
+    private string? ResolveExplorerRevealPath()
+    {
+        if (BackgroundImageViewerPage.Visibility == Visibility.Visible)
+        {
+            if (_viewingBackgroundImagePath is { } imagePath && File.Exists(imagePath))
+            {
+                return imagePath;
+            }
+
+            // 立绘单层/合成也共用这个查看器：单层时 _viewingCharacterLayer 指向那一张图。
+            if (_viewingCharacterLayer is { } layer && File.Exists(layer.Path))
+            {
+                return layer.Path;
+            }
+        }
+
+        if (BgmDetailPage.Visibility == Visibility.Visible &&
+            _playingMusicPath is { } musicPath &&
+            File.Exists(musicPath))
+        {
+            return musicPath;
+        }
+
+        if (VideoDetailPage.Visibility == Visibility.Visible &&
+            _playingVideoPath is { } videoPath &&
+            File.Exists(videoPath))
+        {
+            return videoPath;
+        }
+
+        // 函数卡：界面上看的是卡片，磁盘上是 <函数代号>__<Id前8>.json。
+        if (FunctionDetailPage.Visibility == Visibility.Visible &&
+            _currentAssetLibrary is not null &&
+            _currentFunctionEntry is { } function &&
+            !string.IsNullOrWhiteSpace(function.Id))
+        {
+            var functionPath = StoryFunctionService.GetFunctionFilePath(_currentAssetLibrary, function);
+            if (File.Exists(functionPath))
+            {
+                return functionPath;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 资源管理器打开：<paramref name="selectFile"/> 时在父目录里**选中**这个文件。
+    /// 定位走 <see cref="ShellRevealService"/>（SHOpenFolderAndSelectItems），
+    /// 不用 explorer.exe /select —— 后者会被 Explorer 在某些场合忽略成"只打开文件夹"。
+    /// </summary>
+    private void OpenInExplorer(string path, bool selectFile)
+    {
+        if (selectFile)
+        {
+            if (!ShellRevealService.TryRevealFile(path, out var revealError))
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    "定位失败",
+                    path,
+                    revealError,
+                    $"在资源管理器中定位失败：{path}");
+            }
+
+            return;
+        }
+
+        if (!ShellRevealService.TryOpenFolder(path, out var openError))
+        {
+            ShowFloatingTip(InfoBarSeverity.Error, "打开资源管理器失败", path, openError);
         }
     }
 

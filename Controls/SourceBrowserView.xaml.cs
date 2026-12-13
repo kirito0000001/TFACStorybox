@@ -711,30 +711,16 @@ public sealed partial class SourceBrowserView : UserControl
             return;
         }
 
-        try
-        {
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\""));
-        }
-        catch (Exception)
-        {
-            // 打不开资源管理器不值得弹框。
-        }
+        // 打不开资源管理器不值得弹框。
+        ShellRevealService.TryOpenFolder(path, out _);
     }
 
     /// <summary>在资源管理器里选中这一项（文件也行、目录也行）。</summary>
     private void RevealInExplorer(string path)
     {
-        try
-        {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = "explorer.exe",
-                // /select, 后面不能多空格，否则资源管理器会当成路径的一部分。
-                Arguments = $"/select,\"{path}\"",
-                UseShellExecute = true
-            });
-        }
-        catch (Exception)
+        // 走 SHOpenFolderAndSelectItems（shell32），不用 explorer.exe /select ——
+        // 后者对参数格式敏感（多一个空格就当路径），Explorer 的一些状态下会被忽略成"只开文件夹"。
+        if (!ShellRevealService.TryRevealFile(path, out _))
         {
             // 打不开资源管理器不值得弹框。
         }

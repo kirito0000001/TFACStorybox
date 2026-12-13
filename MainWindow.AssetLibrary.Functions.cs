@@ -65,7 +65,15 @@ public sealed partial class MainWindow
         _isCreatingFunction = isNew;
 
         AssetBrowserHost?.SetCardsVisible(false);
-        SetAssetLibraryPath(GetFunctionFolderPath(_currentAssetLibrary));
+        // 路径栏指向这张卡的 JSON（新函数还没落盘时退回函数目录）：
+        // 「在资源管理器里打开」就能直接选中这个文件，不用在一堆 JSON 里找那张卡。
+        var functionFilePath = !isNew && !string.IsNullOrWhiteSpace(entry.Id)
+            ? StoryFunctionService.GetFunctionFilePath(_currentAssetLibrary, entry)
+            : string.Empty;
+        SetAssetLibraryPath(
+            functionFilePath.Length > 0 && File.Exists(functionFilePath)
+                ? functionFilePath
+                : GetFunctionFolderPath(_currentAssetLibrary));
         SetAssetLibraryBackEnabled(true);
         PushAssetLayerEntry(
             new AssetLibraryLayerEntry(
@@ -573,6 +581,10 @@ public sealed partial class MainWindow
             _currentFunctionId = normalized.Id;
             UpdateFunctionLayerEntry(normalized.Id);
         }
+
+        // 新建/改名之后文件名会变（<代号>__<Id前8>.json）：路径栏跟着更新，
+        // 否则「在资源管理器里打开」还停在上一个名字上。
+        SetAssetLibraryPath(StoryFunctionService.GetFunctionFilePath(_currentAssetLibrary, normalized));
 
         TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
         if (AssetBrowserHost is not null)

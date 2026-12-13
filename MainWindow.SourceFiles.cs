@@ -1217,17 +1217,9 @@ public sealed partial class MainWindow
 
     private void RevealInExplorer(string path)
     {
-        try
-        {
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
-            {
-                FileName = "explorer.exe",
-                // /select, 后面不能多空格，否则资源管理器会当成路径的一部分。
-                Arguments = $"/select,\"{path}\"",
-                UseShellExecute = true
-            });
-        }
-        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)
+        // 统一走 SHOpenFolderAndSelectItems：explorer.exe /select 对参数格式敏感，
+        // 会被某些状态忽略成"只打开文件夹"（这里以前就踩过空格那条）。
+        if (!ShellRevealService.TryRevealFile(path, out var error))
         {
             ShowFloatingTip(InfoBarSeverity.Error, "打不开资源管理器", "详情已写入 Log。", error, "显示源文件失败");
         }
