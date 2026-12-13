@@ -1098,7 +1098,15 @@
                                                 Text="{Binding CurrentAssetWarningText, Mode=OneWay}"
                                                 Visibility="{Binding HasCurrentAssetWarning, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                         </StackPanel>
-                                        <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,2" />
+                                        <!--
+                                            没人（旁白）时整个「说话人」分区收起（2026-12-13 用户要求），
+                                            分隔线一起包进来 —— 否则没人时会多出一条空线。
+                                            版式照「选项 / 持续中函数」：整块绑可见性。
+                                        -->
+                                        <StackPanel
+                                            Spacing="14"
+                                            Visibility="{Binding HasCurrentSpeaker, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                            <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,2" />
                                         <!--
                                             「说话人」分区（2026-12-04 用户要求）。
                                             和下面「函数 / 选项」同一套版式：标题 + 右侧计数，
@@ -1130,6 +1138,7 @@
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
+                                        </StackPanel>
                                         </StackPanel>
                                         <!--
                                             持续中函数（2026-12-13）：开了就一直生效、直到被关掉的东西。

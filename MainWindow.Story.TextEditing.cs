@@ -187,6 +187,8 @@ public sealed partial class MainWindow
             resolveCharacter,
             DescribeStoryCharacterBrokenLink);
 
+        // 旁白（TalkChar 为空）时整块分区收起 —— 四行全是「—」，没必要占版面。
+        _storyEditorViewModel.HasCurrentSpeaker = !string.IsNullOrWhiteSpace(storedValue);
         _storyEditorViewModel.CurrentSpeakerCountText = display.Badge;
         _storyEditorViewModel.SetCurrentSpeakerItems(
             BuildStorySpeakerInspectorItems(row, storedValue, resolveCharacter, display));

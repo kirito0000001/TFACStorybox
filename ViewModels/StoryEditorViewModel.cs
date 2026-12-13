@@ -29,6 +29,7 @@ internal sealed class StoryEditorViewModel : ObservableObject
     // 和 _speakerText 分开：那个是编辑态，这个分区展示的是"这一位现在怎么配的"。
     private string _currentSpeakerCountText = string.Empty;
     private bool _hasCurrentPersistingFunctions;
+    private bool _hasCurrentSpeaker = true;
     // 「语音」行的悬停提示（文件名 / 为什么缺）。
     private string _currentVoiceStatusTip = "打开语音设置并定位到这一句";
     private string _storyText = string.Empty;
@@ -431,6 +432,17 @@ internal sealed class StoryEditorViewModel : ObservableObject
     /// 这里只负责装。分区的意思是"这一位现在怎么配的"，不是"一个名字"。</para>
     /// </summary>
     public ObservableCollection<StorySpeakerInspectorItem> CurrentSpeakerItems { get; } = [];
+
+    /// <summary>
+    /// 这一句有没有说话人（2026-12-13）：旁白时整个「说话人」分区收起。
+    ///
+    /// <para>旁白没有角色，下面四行全是「—」，白占一大块版面。</para>
+    /// </summary>
+    public bool HasCurrentSpeaker
+    {
+        get => _hasCurrentSpeaker;
+        set => SetProperty(ref _hasCurrentSpeaker, value);
+    }
 
     /// <summary>「本句 → 说话人」分区标题右侧的小字（旁白 / 自定义 / 角色 / 别名）。</summary>
     public string CurrentSpeakerCountText
