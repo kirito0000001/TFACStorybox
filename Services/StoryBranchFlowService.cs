@@ -54,27 +54,34 @@ internal static class StoryBranchFlowService
                 .Distinct()
                 .OrderBy(section => section)
                 .ToList();
-            // 共通线（选项没填去向）= 本节之后**第一个不属于本组分支的小节**
-            //（2026-12-12 用户口径：「共通线也就是不属于分支小节范围内的」）。
+            // 这里有**两个**不同的"共通"，别再合成一个（2026-12-13）：
             //
-            // 第二章第一个选项是最经典的形状：第 1 节末尾三选一，A/B/C 分别进 2/3/4，
-            // 2/3/4 是三条短支线，走完一起回到第 5 节 —— 共通线 = 跳过 2/3/4 后的第一节。
-            //
-            // 以前这里先分"有没有显式分支"，再取"最后一个分支目标之后的第一节"：
-            // 第五章 M5-21-Choice8 的分支落在 26/27（和本节 22 之间隔着 23-25），
-            // 那条规则会把共通线推到 28（UE 里成了 WHK-M5-27），中间的 23 永远走不到。
-            var convergenceSection = targets
+            // ① 选项留空（进入共通线）→ 本节之后第一个**不属于本组分支**的小节。
+            //    第二章 Choice1 就是经典形状：本节 1，分支 2/3/4，共通 = 5。
+            // ② 支线**走完**之后的归处 → 分支块结束后的那一节。
+            //    第五章 Choice8 能看出两者不是一回事：本节 22，分支落在 25/26，
+            //    选项的共通线是 22（跳过分支），但支线走完该去 27 ——
+            //    合成一个值时，25/26 被指回 22，第 27 节就成了没有任何入边的孤岛
+            //   （同步报「WHK-M5-27 不可达」）。
+            var optionCommonSection = targets
                 .Where(target => target.Section > sourceSection.Value &&
                                  !explicitTargets.Contains(target.Section))
                 .Select(target => (int?)target.Section)
                 .FirstOrDefault();
+            var branchConvergenceSection = explicitTargets.Count == 0
+                ? optionCommonSection
+                : targets
+                    .Where(target => target.Section > explicitTargets[^1])
+                    .Select(target => (int?)target.Section)
+                    .FirstOrDefault();
+
             foreach (var branchSection in explicitTargets)
             {
-                branchTargetToCommon[branchSection] = convergenceSection;
+                branchTargetToCommon[branchSection] = branchConvergenceSection;
             }
-            if (convergenceSection is not null)
+            if (optionCommonSection is not null)
             {
-                commonSections.Add(convergenceSection.Value);
+                commonSections.Add(optionCommonSection.Value);
             }
 
             var options = new List<StoryBranchFlowOption>();
@@ -95,8 +102,8 @@ internal static class StoryBranchFlowService
                     StoryBranchService.GetOptionKey(optionIndex),
                     pair.Value[optionIndex],
                     explicitTarget,
-                    explicitTarget ?? convergenceSection,
-                    explicitTarget is null && convergenceSection is not null));
+                    explicitTarget ?? optionCommonSection,
+                    explicitTarget is null && optionCommonSection is not null));
             }
 
             optionsBySection[sourceSection.Value] = options;

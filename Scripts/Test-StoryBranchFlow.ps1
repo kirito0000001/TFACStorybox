@@ -57,18 +57,30 @@ if (Test-Path -LiteralPath $assemblyPath) {
     }
 }
 
-# --- 共通线的推断口径（2026-12-12）---
+# --- 共通线的推断口径（2026-12-13 定稿）---
 #
-# 共通线 = 本节之后**第一个不属于本组分支的小节**。
-# 以前分两种情况，有显式分支时取"最后一个分支目标之后" —— 那要求分支紧跟在后面。
-# 第五章 M5-21-Choice8 的分支在 25/26，中间隔着 22-24，旧规则把共通线推到 27，
-# 结果 22 永远走不到（UE 里就成了 WHK-M5-27）。
+# 这里必须分成**两个**值，别再合成一个：
+#   ① 选项留空（进入共通线）→ 本节之后第一个不属于本组分支的小节
+#   ② 支线走完的汇合点      → 分支块结束后的那一节
+#
+# 第五章 M5-21-Choice8 是两者分离的实例：本节 22（内部），分支落在 26/27，
+# 选项共通线是 23，而支线走完该去 28。合成一个值时支线被指回 23，
+# 第 28 节就成了没有任何入边的孤岛（同步报「WHK-M5-27 不可达」）。
 $serviceSource = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'Services/StoryBranchFlowService.cs')
-if ($serviceSource -match 'explicitTargets\[\^1\]') {
-    throw '共通线又回去取"最后一个分支之后"了：分支不紧跟在后面时会跳过头。'
-}
 if ($serviceSource -notmatch '!explicitTargets\.Contains') {
-    throw '共通线必须跳过本组的分支小节（!explicitTargets.Contains）。'
+    throw '选项共通线必须跳过本组的分支小节（!explicitTargets.Contains）。'
+}
+if ($serviceSource -notmatch 'var optionCommonSection') {
+    throw '选项共通线要单独一个变量（optionCommonSection）。'
+}
+if ($serviceSource -notmatch 'var branchConvergenceSection') {
+    throw '支线汇合点要单独一个变量（branchConvergenceSection），不能和选项共通线共用。'
+}
+if ($serviceSource -notmatch 'branchTargetToCommon\[branchSection\] = branchConvergenceSection') {
+    throw '支线汇合点必须来自 branchConvergenceSection（分支块之后），不是选项共通线。'
+}
+if ($serviceSource -match 'branchTargetToCommon\[branchSection\] = optionCommonSection') {
+    throw '不能把选项共通线当成支线汇合点：分支落在本节之后时会指回去，末尾小节就没有入边了。'
 }
 
 Write-Host 'Story branch-flow checks passed.'
