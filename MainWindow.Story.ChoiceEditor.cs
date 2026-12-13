@@ -18,6 +18,9 @@ public sealed partial class MainWindow
 {
     private readonly ObservableCollection<StoryChoiceEditorOptionViewModel> _storyChoiceEditorOptions = [];
     private IReadOnlyList<StoryChoiceTargetOption> _storyChoiceEditorTargets = [];
+
+    /// <summary>下拉里第一项「进入共通线」的项引用 —— 共通线目标会随选项改动重算，要就地改它。</summary>
+    private ComboBoxItem? _storyChoiceCommonTargetItem;
     private string _storyChoiceEditorChoiceIndicator = string.Empty;
     private TaskCompletionSource<StoryChoiceEditorResult?>? _storyChoiceEditorCompletion;
     private bool _isUpdatingStoryChoiceEditor;
@@ -65,11 +68,15 @@ public sealed partial class MainWindow
         {
             StoryChoiceEditorTargetComboBox.Items.Clear();
             StoryChoiceEditorTargetComboBox.Header = $"前往小节（{_storyChoiceEditorTargets.Count} 个已创建）";
-            StoryChoiceEditorTargetComboBox.Items.Add(new ComboBoxItem
+            // 「进入共通线」也把落点的那一节和首句显示出来（2026-12-13 用户要求）：
+            // 只写四个字的话，改选项时没法确认"不选分支"到底接的是哪一段。
+            // 具体内容由 RefreshStoryChoiceCommonTargetPreview 按当前选项集合算。
+            _storyChoiceCommonTargetItem = new ComboBoxItem
             {
                 Content = "进入共通线",
                 Tag = string.Empty
-            });
+            };
+            StoryChoiceEditorTargetComboBox.Items.Add(_storyChoiceCommonTargetItem);
             foreach (var target in _storyChoiceEditorTargets)
             {
                 StoryChoiceEditorTargetComboBox.Items.Add(new ComboBoxItem
@@ -83,6 +90,7 @@ public sealed partial class MainWindow
         {
             _isUpdatingStoryChoiceEditor = false;
         }
+        RefreshStoryChoiceCommonTargetPreview();
         RefreshStoryChoiceTargetBindingIndicators();
     }
 
@@ -160,6 +168,8 @@ public sealed partial class MainWindow
 
         option.TargetSectionFirstRowId = item.Tag as string ?? string.Empty;
         option.TargetDisplayName = ResolveStoryChoiceTargetDisplay(option.TargetSectionFirstRowId);
+        // 选中的分支会从"共通线"里被排除，目标变了预览就要跟着变。
+        RefreshStoryChoiceCommonTargetPreview();
         RefreshStoryChoiceTargetBindingIndicators();
         RefreshStoryChoiceEditorSummary();
     }
@@ -174,6 +184,7 @@ public sealed partial class MainWindow
             "进入共通线");
         _storyChoiceEditorOptions.Add(option);
         StoryChoiceEditorListView.SelectedItem = option;
+        RefreshStoryChoiceCommonTargetPreview();
         RefreshStoryChoiceTargetBindingIndicators();
         RefreshStoryChoiceEditorSummary();
         StoryChoiceEditorTextBox.Focus(FocusState.Programmatic);
@@ -195,6 +206,7 @@ public sealed partial class MainWindow
         }
         RenumberStoryChoiceEditorOptions();
         StoryChoiceEditorListView.SelectedIndex = Math.Clamp(removedIndex, 0, _storyChoiceEditorOptions.Count - 1);
+        RefreshStoryChoiceCommonTargetPreview();
         RefreshStoryChoiceTargetBindingIndicators();
         RefreshStoryChoiceEditorSummary();
     }
@@ -276,6 +288,90 @@ public sealed partial class MainWindow
         var targetCount = _storyChoiceEditorOptions.Count(option =>
             !string.IsNullOrWhiteSpace(option.TargetSectionFirstRowId));
         StoryChoiceEditorSummaryText.Text = $"{_storyChoiceEditorOptions.Count} 个选项 · {targetCount} 个分支目标";
+    }
+
+    /// <summary>
+    /// 这组选项的「共通线」落在哪一节（2026-12-13）。
+    ///
+    /// <para>规则和 <c>StoryBranchFlowService</c> 一致：本节之后第一个**不属于本组显式分支**的小节。</para>
+    ///
+    /// <para>⚠️ 必须用**编辑器里的当前选项集合**算，不能用已保存的路由 —— 用户正改着、还没点确定，
+    /// 按旧路由算会和眼前的下拉对不上。</para>
+    /// </summary>
+    private StoryChoiceTargetOption? ResolveStoryChoiceCommonTarget()
+    {
+        var sourceSection = GetCurrentStorySection();
+        var explicitSections = new HashSet<int>();
+        foreach (var option in _storyChoiceEditorOptions)
+        {
+            if (string.IsNullOrWhiteSpace(option.TargetSectionFirstRowId))
+            {
+                continue;
+            }
+
+            var target = _storyChoiceEditorTargets.FirstOrDefault(item => string.Equals(
+                item.TargetSectionFirstRowId,
+                option.TargetSectionFirstRowId,
+                StringComparison.OrdinalIgnoreCase));
+            if (target is not null)
+            {
+                explicitSections.Add(target.Section);
+            }
+        }
+
+        return _storyChoiceEditorTargets
+            .Where(target => target.Section > sourceSection && !explicitSections.Contains(target.Section))
+            .OrderBy(target => target.Section)
+            .FirstOrDefault();
+    }
+
+    /// <summary>
+    /// 把下拉第一项「进入共通线」更新成「进入共通线（第 N 小节）」+ 该节首句。
+    ///
+    /// <para>只写四个字的话，改选项时没法确认"不选分支"到底接的是哪一段；</para>
+    /// </summary>
+    private void RefreshStoryChoiceCommonTargetPreview()
+    {
+        if (_storyChoiceCommonTargetItem is null)
+        {
+            return;
+        }
+
+        var common = ResolveStoryChoiceCommonTarget();
+        if (common is null)
+        {
+            _storyChoiceCommonTargetItem.Content = "进入共通线";
+            return;
+        }
+
+        var preview = string.IsNullOrWhiteSpace(common.FirstSentencePreview)
+            ? "小节暂无文本"
+            : common.FirstSentencePreview;
+        var panel = new StackPanel
+        {
+            Spacing = 2,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = $"进入共通线（{common.DisplayName}）",
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+                },
+                new TextBlock
+                {
+                    Text = preview,
+                    FontSize = 12,
+                    Opacity = 0.65,
+                    MaxWidth = 440,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    TextWrapping = TextWrapping.NoWrap
+                }
+            }
+        };
+        ToolTipService.SetToolTip(
+            panel,
+            $"不选分支时接着走：{common.DisplayName}{Environment.NewLine}{preview}");
+        _storyChoiceCommonTargetItem.Content = panel;
     }
 
     private string ResolveStoryChoiceTargetDisplay(string targetId)
