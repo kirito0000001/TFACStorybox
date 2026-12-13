@@ -156,7 +156,21 @@ internal static class FunctionBranchRoles
 }
 
 /// <param name="Role">程序语义角色（见 <see cref="FunctionBranchRoles"/>）；普通分支为空串。</param>
-internal sealed record FunctionBranch(string Code, string Remark, string Role = "");
+internal sealed record FunctionBranch(string Code, string Remark, string Role = "")
+{
+    /// <summary>
+    /// 这条分支**有没有对应的关闭**（默认有）。
+    ///
+    /// <para>用户 2026-12-13：「特效的 WaterOnce 是一次性特效，没有 VFXOFF 的对应触发，
+    /// 所以函数的列表分支要加一个开关，用来判断是否有对应的关闭」。</para>
+    ///
+    /// <para>影响两处：<c>VFXOFF</c> 的分支表只同步 <c>HasClose</c> 的那些；
+    /// 「持续中函数」不列一次性的特效（它们没有"等着被关掉"这一说）。
+    /// 存成属性而不是构造参数：老函数文件里没有这个字段时按 <c>true</c> 读，
+    /// 不需要迁移，也不影响 <c>new FunctionBranch(code, remark)</c> 这种写法。</para>
+    /// </summary>
+    public bool HasClose { get; init; } = true;
+}
 
 /// <summary>
 /// 某一种**取值样式**的配套数据（2026-12-12）。

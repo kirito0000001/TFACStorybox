@@ -322,9 +322,17 @@ public sealed partial class MainWindow
         var vfxOff = vfxFunctions.FirstOrDefault(StoryFunctionService.IsVfxOffFunctionTemplate);
         foreach (var code in _storyPersistentState.GetActiveVfxCodes(_storyRows, _currentStoryRowIndex))
         {
-            var remark = vfxOn?.Branches
-                .FirstOrDefault(branch => string.Equals(branch.Code, code, StringComparison.OrdinalIgnoreCase))
-                ?.Remark;
+            var branch = vfxOn?.Branches
+                .FirstOrDefault(item => string.Equals(item.Code, code, StringComparison.OrdinalIgnoreCase));
+            // 一次性特效（分支上勾掉了「有对应的关闭」）不算持续中：
+            // WaterOnce 开了就播完，没有 VFXOFF 可写，列出来只会让人以为还挂着、等着去关
+            //（用户 2026-12-13 指出的就是这个）。
+            if (branch is { HasClose: false })
+            {
+                continue;
+            }
+
+            var remark = branch?.Remark;
             items.Add(new StoryPersistingFunctionItem(
                 "特效",
                 string.IsNullOrWhiteSpace(remark) ? code : $"{remark}（{code}）",

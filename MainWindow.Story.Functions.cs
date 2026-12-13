@@ -699,9 +699,19 @@ namespace GalExcleTools
                     .FirstOrDefault(StoryFunctionService.IsVfxOnFunctionTemplate);
                 if (pairedVfx is { Branches.Count: > 0 })
                 {
+                    // 只列"有对应的关闭"的分支：一次性特效（WaterOnce）在 VFXON 那边勾掉之后，
+                    // 这里也不该再给一个关不掉的 VFXOFF_x（2026-12-13）。
+                    var closableBranches = pairedVfx.Branches
+                        .Where(branch => branch.HasClose)
+                        .ToList();
+                    if (closableBranches.Count == 0)
+                    {
+                        return null;
+                    }
+
                     var pairedChoices = StoryFunctionService.CreateFunctionBranchChoices(
                         function,
-                        pairedVfx.Branches);
+                        closableBranches);
                     return await _storyDialogService.SelectSimpleChoiceAsync(
                         function.Name,
                         pairedChoices) as string;

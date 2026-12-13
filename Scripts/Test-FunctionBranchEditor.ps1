@@ -41,4 +41,35 @@ if ($dialog -match 'FunctionEditorDialogContent|CreateFunctionEditorContent|选�
     throw 'The legacy function dialog editor (and choice-note editing) must stay removed.'
 }
 
+# 2026-12-13：「有没有对应的关闭」。用户举例 WaterOnce 是一次性特效、没有 VFXOFF 的对应触发，
+# 所以分支上要有一个开关，并且真的影响三处：分支编辑弹窗、VFXOFF 分支表同步、持续中函数列表。
+$models = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'Models\AssetLibraryModels.cs')
+$templates = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'Services\StoryFunctionService.Templates.cs')
+$catalog = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'Services\StoryFunctionService.Catalog.cs')
+$textEditing = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'MainWindow.Story.TextEditing.cs')
+$storyFunctions = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'MainWindow.Story.Functions.cs')
+if ($models -notmatch 'public bool HasClose \{ get; init; \} = true;') {
+    throw 'FunctionBranch must carry HasClose (default true), otherwise one-shot branches cannot be marked.'
+}
+if ($detail -notmatch 'bool showHasClose' -or
+    $detail -notmatch 'Content = "有对应的关闭"') {
+    throw 'The branch editor must offer a "有对应的关闭" toggle.'
+}
+if ($detail -notmatch 'var askHasClose = StoryFunctionService\.IsVfxOnFunctionTemplate\(entry\);') {
+    throw 'Only the paired VFX-ON card should ask for HasClose; BGM/other branch lists have no counterpart.'
+}
+if ($templates -notmatch 'SyncVfxOffBranches[\s\S]{0,700}?Where\(branch => branch\.HasClose\)') {
+    throw 'VFXOFF branch sync must skip branches without a counterpart.'
+}
+if ($textEditing -notmatch 'if \(branch is \{ HasClose: false \}\)') {
+    throw 'The persistent-function inspector must not list one-shot effects as still active.'
+}
+if ($storyFunctions -notmatch 'Where\(branch => branch\.HasClose\)') {
+    throw 'The VFXOFF value picker must only offer branches that can actually be closed.'
+}
+if ($catalog -notmatch 'HasClose = branch\.HasClose' -or
+    $catalog -notmatch 'HasClose = copies\.All\(branch => branch\.HasClose\)') {
+    throw 'Catalog normalization and branch merging must preserve HasClose.'
+}
+
 Write-Host 'Function branch-editor checks passed.'

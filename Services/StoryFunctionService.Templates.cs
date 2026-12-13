@@ -426,9 +426,13 @@ internal static partial class StoryFunctionService
             return false;
         }
 
-        var source = functions[onIndex].Branches;
+        var source = functions[onIndex].Branches
+            // 「有没有对应的关闭」= false 的分支不同步过去（2026-12-13）：
+            // WaterOnce 这种一次性特效播完就没了，给 VFXOFF 里留一个同名的关闭只会让人以为能关。
+            .Where(branch => branch.HasClose)
+            .ToList();
         var target = functions[offIndex];
-        if (source.Count == 0 || source.SequenceEqual(target.Branches))
+        if (source.SequenceEqual(target.Branches))
         {
             return false;
         }

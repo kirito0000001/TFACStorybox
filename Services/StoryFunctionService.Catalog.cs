@@ -510,7 +510,12 @@ internal static partial class StoryFunctionService
         return new FunctionBranch(
             chosen.Code,
             string.IsNullOrWhiteSpace(chosen.Remark) ? withRemark?.Remark ?? string.Empty : chosen.Remark,
-            string.IsNullOrWhiteSpace(chosen.Role) ? withRole?.Role ?? string.Empty : chosen.Role);
+            string.IsNullOrWhiteSpace(chosen.Role) ? withRole?.Role ?? string.Empty : chosen.Role)
+        {
+            // 「有没有对应的关闭」跟着分支走：同名副本里只要有一份说"没有"，
+            // 就按一次性处理 —— 少一条假的关闭候选，比多一条误报安全。
+            HasClose = copies.All(branch => branch.HasClose)
+        };
     }
 
     private static List<FunctionEntry> NormalizeFunctionCatalogEntries(IEnumerable<FunctionEntry> entries)
@@ -599,7 +604,11 @@ internal static partial class StoryFunctionService
             var mainCode = entry.Indicator.Trim();
             var branches = (entry.Branches ?? [])
                 .Where(branch => !string.IsNullOrWhiteSpace(branch.Code))
-                .Select(branch => new FunctionBranch(branch.Code.Trim(), branch.Remark?.Trim() ?? string.Empty, branch.Role?.Trim() ?? string.Empty))
+                .Select(branch => new FunctionBranch(branch.Code.Trim(), branch.Remark?.Trim() ?? string.Empty, branch.Role?.Trim() ?? string.Empty)
+                {
+                    // 归一化只裁空白：HasClose 是用户设的，别在这一步丢掉。
+                    HasClose = branch.HasClose
+                })
                 .ToList();
             if (IsBgmFunctionTemplate(entry))
             {

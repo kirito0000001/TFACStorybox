@@ -208,6 +208,9 @@ public sealed partial class MainWindow
         }
 
         // 第一行永远是「创建分支」，分支都在它下面（用户 2026-11-25 指定的顺序）。
+        // 「有没有对应的关闭」只问**成对的特效开关**（VFXON ↔ VFXOFF）：
+        // 别的分支（BGM 开始/停止、章节号……）谈不上"关掉对方"，给了开关反而误导。
+        var askHasClose = StoryFunctionService.IsVfxOnFunctionTemplate(entry);
         if (definition.BranchesEditable)
         {
             var addRow = new SettingRowButton
@@ -217,7 +220,7 @@ public sealed partial class MainWindow
             };
             addRow.Click += async (_, _) =>
             {
-                var added = await EditFunctionBranchAsync(new FunctionBranch(string.Empty, string.Empty));
+                var added = await EditFunctionBranchAsync(new FunctionBranch(string.Empty, string.Empty), askHasClose);
                 if (added is null)
                 {
                     return;
@@ -229,9 +232,7 @@ public sealed partial class MainWindow
                     return;
                 }
 
-                var branches = entry.Branches
-                    .Append(new FunctionBranch(added.Code, added.Remark, added.Role))
-                    .ToList();
+                var branches = entry.Branches.Append(added).ToList();
                 await SaveFunctionEntryAsync(entry with { Branches = branches });
             };
             FunctionBranchHost.Children.Add(addRow);
@@ -239,18 +240,20 @@ public sealed partial class MainWindow
 
         foreach (var branch in entry.Branches)
         {
+            var remarkText = string.IsNullOrWhiteSpace(branch.Remark) ? "（无备注）" : branch.Remark;
             var row = new SettingRowButton
             {
                 Label = branch.Code,
-                Value = string.IsNullOrWhiteSpace(branch.Remark) ? "（无备注）" : branch.Remark,
+                // 一次性分支在卡片上就标出来：进「持续中函数」的时候一眼能看出为什么它不在。
+                Value = branch.HasClose ? remarkText : $"{remarkText} · 一次性",
                 IsReadOnly = !definition.BranchesEditable
             };
             if (definition.BranchesEditable)
             {
-                row.Click += async (_, _) => await EditFunctionBranchFromMenuAsync(entry, branch);
+                row.Click += async (_, _) => await EditFunctionBranchFromMenuAsync(entry, branch, askHasClose);
                 var branchIndex = entry.Branches.IndexOf(branch);
                 row.ContextFlyout = GridViewItemFactory.CreateMenu(
-                    GridViewItemFactory.CreateMenuItem("编辑分支", async (_, _) => await EditFunctionBranchFromMenuAsync(entry, branch)),
+                    GridViewItemFactory.CreateMenuItem("编辑分支", async (_, _) => await EditFunctionBranchFromMenuAsync(entry, branch, askHasClose)),
                     GridViewItemFactory.CreateMenuItem("上移", async (_, _) => await MoveFunctionBranchAsync(entry, branchIndex, -1)),
                     GridViewItemFactory.CreateMenuItem("下移", async (_, _) => await MoveFunctionBranchAsync(entry, branchIndex, 1)),
                     GridViewItemFactory.CreateMenuItem("删除分支", async (_, _) => await DeleteFunctionBranchAsync(entry, branch)));
@@ -306,7 +309,7 @@ public sealed partial class MainWindow
             : null;
     }
 
-    private async Task<FunctionBranch?> EditFunctionBranchAsync(FunctionBranch branch)
+    private async Task<FunctionBranch?> EditFunctionBranchAsync(FunctionBranch branch, bool showHasClose = false)
     {
         // ⚠️ 这两个输入框**不要再设 Header**：BuildField 已经画了字段名，
         // 再给 TextBox 一个 Header 就成了「实际代号」写两遍（用户 2026-11-25 指出的重复）。
@@ -323,9 +326,26 @@ public sealed partial class MainWindow
             PlaceholderText = "例如：阳光特效",
             MinWidth = 420
         };
-        var form = ToolboxDialog.BuildForm(
-            ToolboxDialog.BuildField("实际代号", codeBox),
-            ToolboxDialog.BuildField("备注", remarkBox));
+
+        // 「有没有对应的关闭」（2026-12-13）：只对**成对的特效开关**有意义（VFXON ↔ VFXOFF）。
+        // 像 WaterOnce 这种一次性特效，开了就播完，没有 VFXOFF_WaterOnce 可写 ——
+        // 勾掉之后：VFXOFF 的分支表不同步它，「持续中函数」也不再列出它。
+        var hasCloseBox = new CheckBox
+        {
+            Content = "有对应的关闭",
+            IsChecked = branch.HasClose
+        };
+        var form = showHasClose
+            ? ToolboxDialog.BuildForm(
+                ToolboxDialog.BuildField("实际代号", codeBox),
+                ToolboxDialog.BuildField("备注", remarkBox),
+                ToolboxDialog.BuildField(
+                    "关闭",
+                    hasCloseBox,
+                    "一次性特效（播完就结束、没有对应的关闭函数）把这个勾去掉。"))
+            : ToolboxDialog.BuildForm(
+                ToolboxDialog.BuildField("实际代号", codeBox),
+                ToolboxDialog.BuildField("备注", remarkBox));
         if (!await ToolboxDialog.ShowAsync(RootGrid.XamlRoot, "编辑分支", form, "确定", "取消"))
         {
             return null;
@@ -339,20 +359,26 @@ public sealed partial class MainWindow
         }
 
         // 角色（程序语义，比如 BGM 的开始/停止）跟着分支走，改名不影响它。
-        return new FunctionBranch(code, remarkBox.Text.Trim(), branch.Role);
+        // HasClose 同样跟着走：这个对话框没问的字段不能被重置成默认值。
+        return new FunctionBranch(code, remarkBox.Text.Trim(), branch.Role)
+        {
+            HasClose = showHasClose ? hasCloseBox.IsChecked == true : branch.HasClose
+        };
     }
 
-    private async Task EditFunctionBranchFromMenuAsync(FunctionEntry entry, FunctionBranch branch)
+    private async Task EditFunctionBranchFromMenuAsync(FunctionEntry entry, FunctionBranch branch, bool askHasClose = false)
     {
-        var edited = await EditFunctionBranchAsync(branch);
+        var edited = await EditFunctionBranchAsync(branch, askHasClose);
         if (edited is null)
         {
             return;
         }
 
+        // 用编辑结果整条替换：代号/备注/角色/HasClose 一次带走，
+        // 不要再按字段挑着拼 —— 漏一个字段就是静默丢设置。
         var branches = entry.Branches
             .Select(item => string.Equals(item.Code, branch.Code, StringComparison.OrdinalIgnoreCase)
-                ? new FunctionBranch(edited.Code, edited.Remark, edited.Role)
+                ? edited
                 : item)
             .ToList();
         if (branches.Count(item => string.Equals(item.Code, edited.Code, StringComparison.OrdinalIgnoreCase)) > 1)
