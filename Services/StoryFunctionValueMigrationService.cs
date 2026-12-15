@@ -39,17 +39,38 @@ internal static class StoryFunctionValueMigrationService
         return Plan(chapters, repository, value => RenameValue(value, oldIndicator, newIndicator));
     }
 
-    /// <summary>分支改名：只换"完全等于"旧取值的那一项（<c>代号_旧分支</c>）。</summary>
+    /// <summary>
+    /// 分支改名：只换"完全等于"旧取值的那一项（<c>代号_旧分支</c>）。
+    ///
+    /// <para><paramref name="includeReverseSuffix"/>：运镜的「反向播放」值是 <c>代号_分支码B</c>，
+    /// B 不是分支、改分支代号时它也一起搬（<c>CM_M1c1B → CM_M1c2B</c>），
+    /// 否则旧值会变成"未登记"（2026-12-15）。</para>
+    /// </summary>
     public static StoryFunctionRenamePlan PlanExactValueRename(
         IEnumerable<ChapterInfo> chapters,
         StoryDocumentRepository repository,
         string oldValue,
-        string newValue)
+        string newValue,
+        bool includeReverseSuffix = false)
     {
+        var oldTrimmed = oldValue.Trim();
+        var newTrimmed = newValue.Trim();
         return Plan(chapters, repository, value =>
-            string.Equals(value.Trim(), oldValue.Trim(), StringComparison.OrdinalIgnoreCase)
-                ? newValue
-                : value);
+        {
+            var trimmed = value.Trim();
+            if (string.Equals(trimmed, oldTrimmed, StringComparison.OrdinalIgnoreCase))
+            {
+                return newValue;
+            }
+
+            if (includeReverseSuffix &&
+                string.Equals(trimmed, $"{oldTrimmed}B", StringComparison.OrdinalIgnoreCase))
+            {
+                return $"{newTrimmed}B";
+            }
+
+            return value;
+        });
     }
 
     public static void Apply(StoryFunctionRenamePlan plan, StoryDocumentRepository repository)

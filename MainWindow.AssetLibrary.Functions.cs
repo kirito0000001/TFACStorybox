@@ -18,6 +18,12 @@ public sealed partial class MainWindow
     private FunctionEntry? _currentFunctionEntry;
     private bool _isCreatingFunction;
 
+    /// <summary>分支搜索框过滤的是"最近一次渲染的那张卡"；输入时用它重画分支行。</summary>
+    private FunctionEntry? _renderedFunctionEntry;
+
+    /// <summary>上次创建运镜分支选的章节（会话内记忆，下次默认选它）。null = 通用。</summary>
+    private string? _lastCameraBranchChapterCode;
+
     private sealed record FunctionMoveItem(string Id, string Name)
     {
         public override string ToString() => Name;
@@ -90,6 +96,12 @@ public sealed partial class MainWindow
             PlayLayerSlide(FunctionDetailPage, forward: true);
         }
 
+        // 换了一张卡：上一张的分支搜索不能带过来，否则新卡的分支可能被筛没。
+        if (FunctionBranchSearchBox is not null)
+        {
+            FunctionBranchSearchBox.Text = string.Empty;
+        }
+
         RenderFunctionDetail(entry);
         await Task.CompletedTask;
         AppendLog(LogKind.User, isNew ? "新建函数：打开详情页。" : $"打开函数详情：{entry.Name}");
@@ -97,23 +109,8 @@ public sealed partial class MainWindow
 
     private void RenderFunctionDetail(FunctionEntry entry)
     {
-        var definition = FunctionDefinitionRegistry.For(FunctionTypeIds.Resolve(entry));
-        // 「关闭指定特效」的分支表**只读**（2026-12-06 用户口径：它的清单和「开启指定特效」同步）。
-        // 两张卡描述同一批特效，各改各的必然对不上；归一化每次都会把 VFXOFF 对齐到 VFXON
-        //（StoryFunctionService.SyncVfxOffBranches），所以这里干脆不给编辑入口，
-        // 免得用户改完保存、下次读回来又变回去。
-        if (StoryFunctionService.IsVfxOffFunctionTemplate(entry))
-        {
-            definition = definition with { BranchesEditable = false };
-        }
-
-        // 数值 / 文本 / 开关取值都没有分支表，分支卡整块收起来（2026-12-12）。
-        if (entry.BranchMode is FunctionBranchMode.Numeric
-            or FunctionBranchMode.Text
-            or FunctionBranchMode.Toggle)
-        {
-            definition = definition with { BranchesVisible = false };
-        }
+        _renderedFunctionEntry = entry;
+        var definition = ResolveFunctionDefinition(entry);
         FunctionDetailTitleText.Text = string.IsNullOrWhiteSpace(entry.Name)
             ? string.IsNullOrWhiteSpace(entry.Indicator) ? "新建函数" : entry.Indicator
             : entry.Name;
@@ -201,11 +198,48 @@ public sealed partial class MainWindow
         FunctionBranchCard.Visibility = definition.BranchesVisible
             ? Visibility.Visible
             : Visibility.Collapsed;
-        FunctionBranchHost.Children.Clear();
         if (!definition.BranchesVisible)
         {
+            FunctionBranchHost.Children.Clear();
             return;
         }
+
+        RenderFunctionBranchRows(entry, definition);
+    }
+
+    /// <summary>
+    /// 函数详情用的定义：注册表那份 + 两条运行期规则。
+    /// 抽出来是因为搜索框每次输入都要重画分支行，得重新算一遍同样的定义。
+    /// </summary>
+    private static FunctionDefinition ResolveFunctionDefinition(FunctionEntry entry)
+    {
+        var definition = FunctionDefinitionRegistry.For(FunctionTypeIds.Resolve(entry));
+        if (StoryFunctionService.IsVfxOffFunctionTemplate(entry))
+        {
+            // 「关闭指定特效」的分支表只读（2026-12-06）：它由 VFXON 同步过来。
+            definition = definition with { BranchesEditable = false };
+        }
+
+        // 数值 / 文本 / 开关取值都没有分支表，分支卡整块收起来（2026-12-12）。
+        if (entry.BranchMode is FunctionBranchMode.Numeric
+            or FunctionBranchMode.Text
+            or FunctionBranchMode.Toggle)
+        {
+            definition = definition with { BranchesVisible = false };
+        }
+
+        return definition;
+    }
+
+    /// <summary>
+    /// 分支卡里的行（「创建分支」+ 各分支）。搜索框每输入一次只重建这一块。
+    ///
+    /// <para>搜索只过滤显示，不动 <c>entry.Branches</c> —— 行上的右键菜单仍按完整分支表定位，
+    /// 删/改/副本都不会误伤被筛掉的行。</para>
+    /// </summary>
+    private void RenderFunctionBranchRows(FunctionEntry entry, FunctionDefinition definition)
+    {
+        FunctionBranchHost.Children.Clear();
 
         // 第一行永远是「创建分支」，分支都在它下面（用户 2026-11-25 指定的顺序）。
         // 「有没有对应的关闭」只问**成对的特效开关**（VFXON ↔ VFXOFF）：
@@ -220,7 +254,11 @@ public sealed partial class MainWindow
             };
             addRow.Click += async (_, _) =>
             {
-                var added = await EditFunctionBranchAsync(new FunctionBranch(string.Empty, string.Empty), askHasClose);
+                // 运镜走"选章节 + 自动序号"的专用弹窗（2026-12-15）：
+                // 手打 M1c7 迟早重名或跳号。
+                var added = StoryFunctionService.IsCameraFunctionTemplate(entry)
+                    ? await CreateCameraFunctionBranchAsync(entry)
+                    : await EditFunctionBranchAsync(new FunctionBranch(string.Empty, string.Empty), askHasClose);
                 if (added is null)
                 {
                     return;
@@ -238,8 +276,18 @@ public sealed partial class MainWindow
             FunctionBranchHost.Children.Add(addRow);
         }
 
+        var filter = FunctionBranchSearchBox?.Text?.Trim() ?? string.Empty;
+        var visibleCount = 0;
         foreach (var branch in entry.Branches)
         {
+            if (filter.Length > 0 &&
+                !branch.Code.Contains(filter, StringComparison.OrdinalIgnoreCase) &&
+                !branch.Remark.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            visibleCount++;
             var remarkText = string.IsNullOrWhiteSpace(branch.Remark) ? "（无备注）" : branch.Remark;
             var row = new SettingRowButton
             {
@@ -262,6 +310,32 @@ public sealed partial class MainWindow
 
             FunctionBranchHost.Children.Add(row);
         }
+
+        if (filter.Length > 0 && visibleCount == 0)
+        {
+            FunctionBranchHost.Children.Add(new TextBlock
+            {
+                Text = $"没有匹配「{filter}」的分支。",
+                Opacity = 0.7,
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+    }
+
+    private void FunctionBranchSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_renderedFunctionEntry is not { } entry)
+        {
+            return;
+        }
+
+        var definition = ResolveFunctionDefinition(entry);
+        if (!definition.BranchesVisible)
+        {
+            return;
+        }
+
+        RenderFunctionBranchRows(entry, definition);
     }
 
     /// <summary>分支上移 / 下移一格。落地走同一套保存，保证 <c>functions.json</c> 的顺序与界面一致。</summary>
@@ -476,6 +550,124 @@ public sealed partial class MainWindow
         return $"{code}副本";
     }
 
+    /// <summary>
+    /// 「创建分支」的运镜专用弹窗（2026-12-15）：**选章节 + 自动序号**，通用运镜自己填代号。
+    ///
+    /// <para>代号前缀 = 章节短码（<c>WHK-M1-00 → M1</c>），序号取该章已有最大 + 1、不复用空号
+    /// （老剧情里可能还写着被删掉的那个号）。不选章节 = 通用运镜（KeyTime / NoCM 这类跨章控制），
+    /// 代号手填。</para>
+    /// </summary>
+    private async Task<FunctionBranch?> CreateCameraFunctionBranchAsync(FunctionEntry entry)
+    {
+        var chapters = _currentProject is null
+            ? new List<ChapterInfo>()
+            : _projectWorkspaceService.GetChapters(_currentProject)
+                .OrderBy(chapter => chapter.Code, NaturalSortComparer.Instance)
+                .ToList();
+        var projectCode = _currentProject?.Code;
+
+        var chapterBox = new ComboBox { MinWidth = 420 };
+        chapterBox.Items.Add("无章节（通用运镜）");
+        foreach (var chapter in chapters)
+        {
+            var shortCode = StoryFunctionService.GetChapterShortCode(chapter, projectCode);
+            chapterBox.Items.Add($"{chapter.Name}（{shortCode}）");
+        }
+
+        var codeBox = new TextBox
+        {
+            MinWidth = 420,
+            PlaceholderText = "通用运镜自己起名，例如：NoCM"
+        };
+        var remarkBox = new TextBox
+        {
+            MinWidth = 420,
+            PlaceholderText = "例如：开场追逐"
+        };
+
+        // 有章节时代号是自动编号、只读；通用可手填。切换时只清掉"上一次自动填进去的"，
+        // 不碰用户自己敲的内容。
+        var autoFilled = false;
+        void ApplyChapterSelection()
+        {
+            var index = chapterBox.SelectedIndex;
+            if (index <= 0 || index - 1 >= chapters.Count)
+            {
+                codeBox.IsReadOnly = false;
+                if (autoFilled)
+                {
+                    codeBox.Text = string.Empty;
+                    autoFilled = false;
+                }
+
+                return;
+            }
+
+            var chapter = chapters[index - 1];
+            var shortCode = StoryFunctionService.GetChapterShortCode(chapter, projectCode);
+            codeBox.Text = StoryFunctionService.BuildCameraBranchCode(entry.Branches, shortCode);
+            codeBox.IsReadOnly = true;
+            autoFilled = true;
+        }
+
+        // 默认选上次建运镜时用的章节。
+        var selectedIndex = 0;
+        for (var index = 0; index < chapters.Count; index++)
+        {
+            if (string.Equals(chapters[index].Code, _lastCameraBranchChapterCode, StringComparison.OrdinalIgnoreCase))
+            {
+                selectedIndex = index + 1;
+                break;
+            }
+        }
+
+        chapterBox.SelectionChanged += (_, _) => ApplyChapterSelection();
+        chapterBox.SelectedIndex = selectedIndex;
+        ApplyChapterSelection();
+
+        var form = ToolboxDialog.BuildForm(
+            ToolboxDialog.BuildField("章节", chapterBox, "运镜按章节分类：代号前缀就是章节短码。"),
+            ToolboxDialog.BuildField("实际代号", codeBox, "有章节时自动编号；通用运镜自己填。"),
+            ToolboxDialog.BuildField("备注", remarkBox));
+        if (!await ToolboxDialog.ShowAsync(RootGrid.XamlRoot, "创建运镜分支", form, "确定", "取消"))
+        {
+            return null;
+        }
+
+        var code = codeBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            ShowFloatingTip(InfoBarSeverity.Warning, "分支代号不能为空", "章节分支会自动编号，通用分支需要自己填。");
+            return null;
+        }
+
+        if (code.Contains('/') || code.Any(char.IsWhiteSpace))
+        {
+            ShowFloatingTip(InfoBarSeverity.Warning, "分支代号不合法", "代号里不要有斜杠或空格。");
+            return null;
+        }
+
+        if (code[^1] is 'B' or 'b')
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "运镜分支不能以 B 结尾",
+                "B 是「反向播放」的标记（M1c1B），分支代号不能用它收尾。");
+            return null;
+        }
+
+        if (entry.Branches.Any(branch => string.Equals(branch.Code, code, StringComparison.OrdinalIgnoreCase)))
+        {
+            ShowFloatingTip(InfoBarSeverity.Warning, "分支代号重复", code);
+            return null;
+        }
+
+        _lastCameraBranchChapterCode = chapterBox.SelectedIndex > 0 && chapterBox.SelectedIndex - 1 < chapters.Count
+            ? chapters[chapterBox.SelectedIndex - 1].Code
+            : null;
+        return new FunctionBranch(code, remarkBox.Text.Trim());
+    }
+
     private async Task DeleteFunctionBranchAsync(FunctionEntry entry, FunctionBranch branch)
     {
         var confirmed = await ShowDeleteConfirmDialogAsync(
@@ -610,6 +802,18 @@ public sealed partial class MainWindow
             return false;
         }
 
+        // 运镜的 B 收尾是「反向播放」的标记（CM_M1c1B），分支本身不能叫这个名字，
+        // 否则值会有两种读法（2026-12-15）。
+        if (StoryFunctionService.IsCameraFunctionTemplate(updated) &&
+            branchCodes.Any(code => code.Length > 0 && code[^1] is 'B' or 'b'))
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "运镜分支不能以 B 结尾",
+                "B 是「反向播放」的标记（M1c1B），分支代号不能用它收尾。");
+            return false;
+        }
+
         var functions = StoryFunctionService.ReadFunctions(_currentAssetLibrary, _jsonOptions);
         if (functions.Any(function =>
                 !string.Equals(function.Id, updated.Id, StringComparison.OrdinalIgnoreCase) &&
@@ -644,7 +848,12 @@ public sealed partial class MainWindow
             }
             else
             {
-                renamePlan = BuildFunctionRenamePlan(previousIndicator, indicator, branchRename);
+                renamePlan = BuildFunctionRenamePlan(
+                    previousIndicator,
+                    indicator,
+                    branchRename,
+                    // 运镜的分支改名要把反向值（_M1c1B）一起搬。
+                    includeReverseSuffix: StoryFunctionService.IsCameraFunctionTemplate(updated));
                 if (renamePlan is { Changed: true })
                 {
                     var summary = branchRename is { } rename
@@ -678,7 +887,12 @@ public sealed partial class MainWindow
             Description = updated.Description?.Trim() ?? string.Empty,
             Type = type,
             Kind = kind,
-            BranchMode = StoryFunctionService.ToBranchMode(kind)
+            BranchMode = StoryFunctionService.ToBranchMode(kind),
+            // 分支顺序由代号决定（归一化读回来也会这么排）；这里先排好，
+            // 保存后详情页的显示顺序和重新打开时一致，不会"存一次跳一下"。
+            Branches = updated.Branches
+                .OrderBy(branch => branch.Code, NaturalSortComparer.Instance)
+                .ToList()
         };
 
         StoryFunctionService.WriteFunction(_currentAssetLibrary, normalized, _jsonOptions);
@@ -717,7 +931,8 @@ public sealed partial class MainWindow
     private StoryFunctionRenamePlan? BuildFunctionRenamePlan(
         string oldIndicator,
         string newIndicator,
-        (string OldCode, string NewCode)? branchRename)
+        (string OldCode, string NewCode)? branchRename,
+        bool includeReverseSuffix = false)
     {
         if (_currentProject is null)
         {
@@ -730,7 +945,8 @@ public sealed partial class MainWindow
                 chapters,
                 _storyDocumentRepository,
                 $"{oldIndicator}_{rename.OldCode}",
-                $"{newIndicator}_{rename.NewCode}")
+                $"{newIndicator}_{rename.NewCode}",
+                includeReverseSuffix)
             : StoryFunctionValueMigrationService.PlanIndicatorRename(
                 chapters,
                 _storyDocumentRepository,

@@ -645,7 +645,9 @@ internal static partial class StoryFunctionService
             var normalizedBranches = branches
                 .GroupBy(branch => branch.Code, StringComparer.OrdinalIgnoreCase)
                 .Select(MergeBranchCopies)
-                .OrderBy(branch => branch.Code, StringComparer.OrdinalIgnoreCase)
+                // 自然排序：M1c2 排在 M1c10 前面、M2 排在 M10 前面（2026-12-15）。
+                // 分支顺序只能由代号决定（归一化每次都会重排），所以排序规则本身得认数字。
+                .OrderBy(branch => branch.Code, NaturalSortComparer.Instance)
                 .ToList();
             if (IsBackgroundTransitionFunctionTemplate(entry))
             {

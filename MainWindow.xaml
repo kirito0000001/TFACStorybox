@@ -2335,6 +2335,11 @@
                                                 Text="可自行添加分支，添加后需要制作对应功能"
                                                 Style="{StaticResource SubtleTextStyle}"
                                                 TextWrapping="Wrap" />
+                                            <!-- 分支多了（运镜一章十几条）靠搜索找；只过滤显示，不动数据。 -->
+                                            <TextBox
+                                                x:Name="FunctionBranchSearchBox"
+                                                PlaceholderText="搜索分支（代号 / 备注）"
+                                                TextChanged="FunctionBranchSearchBox_TextChanged" />
                                             <StackPanel
                                                 x:Name="FunctionBranchHost"
                                                 Spacing="8" />

@@ -91,4 +91,60 @@ if ($detail -notmatch 'private static string BuildDuplicateBranchCode\(') {
     throw 'Duplicate branch codes must be generated uniquely (BuildDuplicateBranchCode).'
 }
 
+# 2026-12-15：运镜（CM）按章节分类 + 反向播放。
+#   代号 = 章节短码 + c + 序号（M1c1），通用运镜没有前缀；
+#   分支顺序靠自然排序（M1c2 在 M1c10 前），不要求补零；
+#   剧情编辑器只列当前章节 + 通用，勾「反向」值加 B（M1c1B），B 不是分支。
+$service = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'Services\StoryFunctionService.cs')
+$xaml = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'MainWindow.xaml')
+$storyFunctions = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'MainWindow.Story.Functions.cs')
+$migration = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'Services\StoryFunctionValueMigrationService.cs')
+$comparer = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'Services\NaturalSortComparer.cs')
+if ($templates -notmatch 'public static bool IsCameraFunctionTemplate\(') {
+    throw 'Camera functions (indicator CM) must be detected in one place.'
+}
+if ($templates -notmatch 'public static string GetChapterShortCode\(' -or
+    $templates -notmatch 'public static string BuildCameraBranchCode\(') {
+    throw 'Camera branch codes must come from the chapter short code + next sequence.'
+}
+if ($templates -notmatch 'TryParseCameraReverseValue') {
+    throw 'Reverse camera values (CM_M1c1B) must be parsed in one helper.'
+}
+if ($service -notmatch '（反向）') {
+    throw 'The inspector must translate CM_M1c1B into 备注（反向）.'
+}
+if ($service -notmatch 'TryParseCameraReverseValue\(function, value, out _\)') {
+    throw 'Reverse camera values must count as registered — otherwise story collection adds them as branches.'
+}
+if ($comparer -notmatch 'NaturalSortComparer' -or
+    $catalog -notmatch 'NaturalSortComparer\.Instance' -or
+    $service -notmatch 'NaturalSortComparer\.Instance') {
+    throw 'Branch order must use natural sorting (M1c2 before M1c10) instead of zero padding.'
+}
+if ($detail -notmatch 'CreateCameraFunctionBranchAsync\(') {
+    throw 'Camera cards must create branches through the chapter-aware dialog.'
+}
+if ($detail -notmatch 'IsCameraFunctionTemplate\(entry\)' ) {
+    throw 'Branch creation must dispatch to the camera dialog for CM cards.'
+}
+if ($detail -notmatch 'B 是「反向播放」的标记') {
+    throw 'Camera branch codes must not end with B (reserved for reverse playback).'
+}
+if ($xaml -notmatch 'x:Name="FunctionBranchSearchBox"' -or
+    $detail -notmatch 'FunctionBranchSearchBox_TextChanged') {
+    throw 'The branch card needs a search box (filter code/remark) — no grouping UI.'
+}
+if ($storyFunctions -notmatch 'ChooseCameraFunctionValueAsync' -or
+    $storyFunctions -notmatch '反向播放（代号后面加 B）' -or
+    $storyFunctions -notmatch 'OwnerShortCode') {
+    throw 'The story picker must list current-chapter + generic camera moves and offer the reverse toggle.'
+}
+if ($storyFunctions -notmatch 'OrderByDescending\(code => code\.Length\)') {
+    throw 'Chapter prefix matching must prefer the longest short code (M10 before M1).'
+}
+if ($migration -notmatch 'includeReverseSuffix' -or
+    $migration -notmatch 'oldTrimmed\}B') {
+    throw 'Renaming a camera branch must migrate the reversed values too (CM_M1c1B → CM_M1c2B).'
+}
+
 Write-Host 'Function branch-editor checks passed.'

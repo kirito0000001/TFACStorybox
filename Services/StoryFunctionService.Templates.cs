@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace GalExcleTools.Services;
@@ -407,6 +408,102 @@ internal static partial class StoryFunctionService
     {
         return string.Equals(function.Id, "default-vfx-off", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(function.Indicator.Trim(), "VFXOFF", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // ---------------- 运镜（CM）----------------
+    //
+    // 用户 2026-12-15 的口径：运镜基本没有复用，按**章节**分类最顺手 ——
+    // 分支代号 = 章节短码 + c + 序号（M1c1 = 第一章第 1 个运镜），
+    // 没有章节前缀的是「通用运镜」（KeyTime / NoCM 这种跨章控制）。
+    // 剧情编辑器里只列**当前章节 + 通用**；勾「反向播放」时值后面加 B（M1c1B），
+    // B 不是分支，是那个分支的反向标记 —— 这样反向不用再复制一份分支。
+
+    /// <summary>「运镜」函数卡：指标是 CM（和 VFXON / ItemShow 一样按指标认）。</summary>
+    public static bool IsCameraFunctionTemplate(FunctionEntry function)
+    {
+        return string.Equals(function.Indicator.Trim(), "CM", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 运镜「反向播放」的取值：<c>CM_M1c1B</c>。
+    ///
+    /// <para>末尾的 B 不是分支，是那个分支的反向标记；只有**去掉 B 之后能对上已登记分支**才算，
+    /// 免得把碰巧以 B 结尾的自定义值误判成反向。</para>
+    /// </summary>
+    public static bool TryParseCameraReverseValue(FunctionEntry function, string functionValue, out string branchCode)
+    {
+        branchCode = string.Empty;
+        if (!IsCameraFunctionTemplate(function))
+        {
+            return false;
+        }
+
+        var value = functionValue.Trim();
+        var indicator = function.Indicator.Trim();
+        var prefix = $"{indicator}_";
+        if (indicator.Length == 0 || !value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var suffix = value[prefix.Length..];
+        if (suffix.Length < 2 || suffix[^1] is not ('B' or 'b'))
+        {
+            return false;
+        }
+
+        var baseCode = suffix[..^1];
+        if (!function.Branches.Any(branch =>
+                string.Equals(branch.Code, baseCode, StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        branchCode = baseCode;
+        return true;
+    }
+
+    /// <summary>
+    /// 章节短码：<c>WHK-M1-00 → M1</c>（去掉项目代号和末尾小节号）。
+    /// 运镜分支的代号前缀用它，别让用户手打 —— 手打迟早和章节对不上。
+    /// </summary>
+    public static string GetChapterShortCode(ChapterInfo chapter, string? projectCode)
+    {
+        var baseCode = RemoveProjectCodePrefix(
+            StoryCsvService.RemoveChapterSectionSuffix(chapter.Code),
+            projectCode);
+        // 项目代号没配置时 RemoveProjectCodePrefix 会原样返回（WHK-M1）：取最后一段，
+        // 免得生成 WHK-M1c1 这种带项目名的代号。
+        var separator = baseCode.LastIndexOf('-');
+        return separator >= 0 && separator < baseCode.Length - 1 ? baseCode[(separator + 1)..] : baseCode;
+    }
+
+    /// <summary>
+    /// 运镜分支的初始代号：<c>{章节短码}c{序号}</c>，序号 = 该章已有最大 + 1。
+    /// **不复用空号**：删掉 M1c3 之后再建应该是 M1c4 —— 老剧情里可能还写着 M1c3。
+    /// </summary>
+    public static string BuildCameraBranchCode(IReadOnlyList<FunctionBranch> branches, string chapterShortCode)
+    {
+        var prefix = $"{chapterShortCode.Trim()}c";
+        var max = 0;
+        foreach (var branch in branches)
+        {
+            var code = branch.Code.Trim();
+            if (!code.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var digits = code[prefix.Length..];
+            if (digits.Length > 0 &&
+                int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var number) &&
+                number > max)
+            {
+                max = number;
+            }
+        }
+
+        return $"{prefix}{max + 1}";
     }
 
     /// <summary>

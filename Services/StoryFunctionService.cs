@@ -95,7 +95,23 @@ internal static partial class StoryFunctionService
             case FunctionKind.FixedBranch:
                 var branch = function.Branches.FirstOrDefault(item =>
                     string.Equals(item.Code, suffix, StringComparison.OrdinalIgnoreCase));
-                return branch is not null && !string.IsNullOrWhiteSpace(branch.Remark) ? branch.Remark : suffix;
+                if (branch is not null)
+                {
+                    return string.IsNullOrWhiteSpace(branch.Remark) ? suffix : branch.Remark;
+                }
+
+                // 运镜反向值（CM_M1c1B）：B 不是分支，翻译成「备注（反向）」。
+                if (TryParseCameraReverseValue(function, value, out var reversedCode))
+                {
+                    var reversed = function.Branches.FirstOrDefault(item =>
+                        string.Equals(item.Code, reversedCode, StringComparison.OrdinalIgnoreCase));
+                    var reversedLabel = reversed is null || string.IsNullOrWhiteSpace(reversed.Remark)
+                        ? reversedCode
+                        : reversed.Remark;
+                    return $"{reversedLabel}（反向）";
+                }
+
+                return suffix;
 
             case FunctionKind.ChapterJump:
                 return value.StartsWith("IntoChapter_", StringComparison.OrdinalIgnoreCase)
@@ -242,6 +258,13 @@ internal static partial class StoryFunctionService
             {
                 return true;
             }
+
+            // 运镜反向值（CM_M1c1B）：末尾的 B 是"反向"标记、不是分支。
+            // 不在这里认出来，打开项目时会被「从剧情收集」当成新分支塞进函数卡。
+            if (TryParseCameraReverseValue(function, value, out _))
+            {
+                return true;
+            }
         }
 
         return false;
@@ -299,7 +322,7 @@ internal static partial class StoryFunctionService
             {
                 BranchMode = pair.Value.Count == 0 ? FunctionBranchMode.None : FunctionBranchMode.Fixed,
                 Kind = pair.Value.Count == 0 ? FunctionKind.Value : FunctionKind.FixedBranch,
-                Branches = pair.Value.OrderBy(code => code, StringComparer.OrdinalIgnoreCase)
+                Branches = pair.Value.OrderBy(code => code, NaturalSortComparer.Instance)
                     .Select(code => new FunctionBranch(code, string.Empty))
                     .ToList()
             })
@@ -325,7 +348,7 @@ internal static partial class StoryFunctionService
             var branches = existing.Branches.Concat(collected.Branches)
                 .GroupBy(branch => branch.Code, StringComparer.OrdinalIgnoreCase)
                 .Select(MergeBranchCopies)
-                .OrderBy(branch => branch.Code, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(branch => branch.Code, NaturalSortComparer.Instance)
                 .ToList();
             result[index] = existing with
             {

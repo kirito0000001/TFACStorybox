@@ -746,6 +746,13 @@ namespace GalExcleTools
                     toggleChoices) as string;
             }
 
+            // 「运镜」（2026-12-15）：只列**当前章节 + 通用**的分支，
+            // 另给一个「反向播放」开关（勾上值后面加 B，M1c1B）。反向不复制分支。
+            if (StoryFunctionService.IsCameraFunctionTemplate(function))
+            {
+                return await ChooseCameraFunctionValueAsync(function);
+            }
+
             // 固定分支（以及老数据里"有分支"的自定义函数）：从分支表里选一个。
             if (function.Branches.Count > 0)
             {
@@ -761,6 +768,120 @@ namespace GalExcleTools
             }
 
             return indicator;
+        }
+
+        /// <summary>
+        /// 运镜取值（2026-12-15）：只列**当前章节**的分支 + 通用分支（没有章节前缀的那些）。
+        ///
+        /// <para>章节判定按代号前缀（章节短码 <c>WHK-M1-00 → M1</c>），和素材库里创建分支时
+        /// 用的同一条规则 —— 前缀不带章节的就是跨章控制（KeyTime / NoCM），永远列出来。</para>
+        ///
+        /// <para>「反向播放」是**值上的标记**（<c>CM_M1c1B</c>），不是分支：
+        /// 勾上就在代号后面加 B，游戏侧据此反向播放。</para>
+        /// </summary>
+        private async Task<string?> ChooseCameraFunctionValueAsync(FunctionEntry function)
+        {
+            if (_currentProject is null)
+            {
+                return null;
+            }
+
+            var indicator = function.Indicator.Trim();
+            var projectCode = _currentProject.Code;
+            var chapters = _projectWorkspaceService.GetChapters(_currentProject)
+                .OrderBy(chapter => chapter.Code, NaturalSortComparer.Instance)
+                .ToList();
+            var shortCodes = chapters
+                .Select(chapter => StoryFunctionService.GetChapterShortCode(chapter, projectCode))
+                .Where(code => !string.IsNullOrWhiteSpace(code))
+                // 长的排前面：同时存在 M1 / M10 时，"M10c1" 必须先匹配到 M10，不能算成 M1。
+                .OrderByDescending(code => code.Length)
+                .ToList();
+            var currentShortCode = _currentStoryChapter is null
+                ? string.Empty
+                : StoryFunctionService.GetChapterShortCode(_currentStoryChapter, projectCode);
+
+            var candidates = function.Branches
+                .Select(branch => new
+                {
+                    Branch = branch,
+                    OwnerShortCode = shortCodes.FirstOrDefault(shortCode =>
+                        branch.Code.Trim().StartsWith(shortCode, StringComparison.OrdinalIgnoreCase))
+                })
+                .Where(item =>
+                    item.OwnerShortCode is null ||
+                    (currentShortCode.Length > 0 &&
+                        string.Equals(item.OwnerShortCode, currentShortCode, StringComparison.OrdinalIgnoreCase)))
+                // 当前章节的排前面，通用的排最后 —— 常用的跨章控制不用每次都往下翻。
+                .OrderBy(item => item.OwnerShortCode is null ? 1 : 0)
+                .ThenBy(item => item.Branch.Code, NaturalSortComparer.Instance)
+                .ToList();
+
+            if (candidates.Count == 0)
+            {
+                ShowStoryStatus(
+                    InfoBarSeverity.Warning,
+                    "没有可用的运镜",
+                    "当前章节还没有运镜分支，也没有通用运镜。先去素材库给「运镜」建分支。");
+                return null;
+            }
+
+            // 一列单选（不用 ListView）：这层弹窗外面已经套了 ScrollViewer，
+            // ListView 再套一个自己的滚动区，滚轮会打架。
+            var optionsPanel = new StackPanel { Spacing = 4 };
+            RadioButton? firstOption = null;
+            foreach (var item in candidates)
+            {
+                var label = string.IsNullOrWhiteSpace(item.Branch.Remark)
+                    ? item.Branch.Code
+                    : $"{item.Branch.Remark} / {item.Branch.Code}";
+                if (item.OwnerShortCode is null)
+                {
+                    label = $"通用 · {label}";
+                }
+
+                var option = new RadioButton
+                {
+                    Content = label,
+                    Tag = item.Branch,
+                    GroupName = "story-camera-branch"
+                };
+                optionsPanel.Children.Add(option);
+                firstOption ??= option;
+            }
+
+            if (firstOption is not null)
+            {
+                firstOption.IsChecked = true;
+            }
+
+            var reverseBox = new CheckBox
+            {
+                Content = "反向播放（代号后面加 B）"
+            };
+            var form = ToolboxDialog.BuildForm(
+                ToolboxDialog.BuildField(
+                    _currentStoryChapter is null ? "运镜" : $"运镜（{_currentStoryChapter.Name}）",
+                    optionsPanel),
+                ToolboxDialog.BuildField(
+                    "反向",
+                    reverseBox,
+                    "勾上后写成 CM_M1c1B —— 游戏侧对应反向播放。"));
+            if (!await ToolboxDialog.ShowAsync(RootGrid.XamlRoot, function.Name, form, "确定", "取消"))
+            {
+                return null;
+            }
+
+            var selected = optionsPanel.Children
+                .OfType<RadioButton>()
+                .FirstOrDefault(option => option.IsChecked == true);
+            if (selected?.Tag is not FunctionBranch selectedBranch)
+            {
+                return null;
+            }
+
+            var suffix = reverseBox.IsChecked == true ? "B" : string.Empty;
+            return $"{indicator}_{selectedBranch.Code}{suffix}";
         }
 
         private async Task<string?> ChooseChapterJumpFunctionValueAsync()
