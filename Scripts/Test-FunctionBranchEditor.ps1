@@ -72,4 +72,23 @@ if ($catalog -notmatch 'HasClose = branch\.HasClose' -or
     throw 'Catalog normalization and branch merging must preserve HasClose.'
 }
 
+# 2026-12-15：分支右键「创建副本」。
+# 副本走同一个编辑弹窗（预填、代号自动避重），插在原分支后面；Role 不复制 ——
+# 那是程序语义（BGM 的 start/stop），复制出来只会有一个能生效。
+if ($detail -notmatch 'CreateMenuItem\("创建副本"') {
+    throw 'The branch context menu must offer 创建副本.'
+}
+if ($detail -notmatch 'private async Task DuplicateFunctionBranchAsync\(') {
+    throw 'DuplicateFunctionBranchAsync is missing.'
+}
+if ($detail -notmatch 'branches\.Insert\(sourceIndex \+ 1, edited\)') {
+    throw 'A duplicated branch must be inserted right after its source.'
+}
+if ($detail -notmatch 'Role: string\.Empty\)') {
+    throw 'A duplicated branch must not copy the program role.'
+}
+if ($detail -notmatch 'private static string BuildDuplicateBranchCode\(') {
+    throw 'Duplicate branch codes must be generated uniquely (BuildDuplicateBranchCode).'
+}
+
 Write-Host 'Function branch-editor checks passed.'

@@ -254,6 +254,7 @@ public sealed partial class MainWindow
                 var branchIndex = entry.Branches.IndexOf(branch);
                 row.ContextFlyout = GridViewItemFactory.CreateMenu(
                     GridViewItemFactory.CreateMenuItem("编辑分支", async (_, _) => await EditFunctionBranchFromMenuAsync(entry, branch, askHasClose)),
+                    GridViewItemFactory.CreateMenuItem("创建副本", async (_, _) => await DuplicateFunctionBranchAsync(entry, branch, askHasClose)),
                     GridViewItemFactory.CreateMenuItem("上移", async (_, _) => await MoveFunctionBranchAsync(entry, branchIndex, -1)),
                     GridViewItemFactory.CreateMenuItem("下移", async (_, _) => await MoveFunctionBranchAsync(entry, branchIndex, 1)),
                     GridViewItemFactory.CreateMenuItem("删除分支", async (_, _) => await DeleteFunctionBranchAsync(entry, branch)));
@@ -309,7 +310,10 @@ public sealed partial class MainWindow
             : null;
     }
 
-    private async Task<FunctionBranch?> EditFunctionBranchAsync(FunctionBranch branch, bool showHasClose = false)
+    private async Task<FunctionBranch?> EditFunctionBranchAsync(
+        FunctionBranch branch,
+        bool showHasClose = false,
+        string title = "编辑分支")
     {
         // ⚠️ 这两个输入框**不要再设 Header**：BuildField 已经画了字段名，
         // 再给 TextBox 一个 Header 就成了「实际代号」写两遍（用户 2026-11-25 指出的重复）。
@@ -346,7 +350,7 @@ public sealed partial class MainWindow
             : ToolboxDialog.BuildForm(
                 ToolboxDialog.BuildField("实际代号", codeBox),
                 ToolboxDialog.BuildField("备注", remarkBox));
-        if (!await ToolboxDialog.ShowAsync(RootGrid.XamlRoot, "编辑分支", form, "确定", "取消"))
+        if (!await ToolboxDialog.ShowAsync(RootGrid.XamlRoot, title, form, "确定", "取消"))
         {
             return null;
         }
@@ -388,6 +392,88 @@ public sealed partial class MainWindow
         }
 
         await SaveFunctionEntryAsync(entry with { Branches = branches });
+    }
+
+    /// <summary>
+    /// 分支的「创建副本」（2026-12-15 用户要求）：预填一条一模一样的分支、代号自动避重，给你改名。
+    ///
+    /// <para>为什么不直接插一条就完事：分支代号是写进剧情 Custom 的取值，重名会被
+    /// <see cref="SaveFunctionEntryAsync"/> 挡下来；插一条叫 <c>KeyTime2</c> 又不知道你要叫什么。
+    /// 所以复用分支编辑弹窗，只是一进来就填好副本的值 —— 确认之后才落盘。</para>
+    ///
+    /// <para><b>Role 不复制</b>：那是程序语义（BGM 的开始 / 停止），复制出两个 "start"
+    /// 只会让语义解析挑到其中一个，另一个永远是死分支。</para>
+    /// </summary>
+    private async Task DuplicateFunctionBranchAsync(FunctionEntry entry, FunctionBranch branch, bool askHasClose)
+    {
+        var sourceIndex = entry.Branches.IndexOf(branch);
+        if (sourceIndex < 0)
+        {
+            return;
+        }
+
+        var draft = new FunctionBranch(
+            BuildDuplicateBranchCode(entry.Branches, branch.Code),
+            branch.Remark,
+            Role: string.Empty)
+        {
+            HasClose = branch.HasClose
+        };
+        var edited = await EditFunctionBranchAsync(draft, askHasClose, "创建副本");
+        if (edited is null)
+        {
+            return;
+        }
+
+        if (entry.Branches.Any(item => string.Equals(item.Code, edited.Code, StringComparison.OrdinalIgnoreCase)))
+        {
+            ShowFloatingTip(InfoBarSeverity.Warning, "分支代号重复", edited.Code);
+            return;
+        }
+
+        var branches = entry.Branches.ToList();
+        branches.Insert(sourceIndex + 1, edited);
+        if (!await SaveFunctionEntryAsync(entry with { Branches = branches }))
+        {
+            return;
+        }
+
+        ShowFloatingTip(
+            InfoBarSeverity.Success,
+            "已创建副本",
+            $"{branch.Code} → {edited.Code}（紧接着原分支）");
+    }
+
+    /// <summary>
+    /// 副本的初始代号：源代号以数字结尾就从那个数字往上数（<c>L1Close1 → L1Close2</c>），
+    /// 否则从 2 开始（<c>KeyTime → KeyTime2</c>）；撞名继续往上加。
+    /// </summary>
+    private static string BuildDuplicateBranchCode(IReadOnlyList<FunctionBranch> branches, string sourceCode)
+    {
+        var code = sourceCode.Trim();
+        var digitsStart = code.Length;
+        while (digitsStart > 0 && char.IsDigit(code[digitsStart - 1]))
+        {
+            digitsStart--;
+        }
+
+        var hasNumberSuffix = digitsStart > 0 && digitsStart < code.Length;
+        var baseCode = hasNumberSuffix ? code[..digitsStart] : code;
+        var start = hasNumberSuffix && int.TryParse(code[digitsStart..], out var number)
+            ? number + 1
+            : 2;
+
+        for (var index = start; index < start + 1000; index++)
+        {
+            var candidate = $"{baseCode}{index}";
+            if (!branches.Any(item => string.Equals(item.Code, candidate, StringComparison.OrdinalIgnoreCase)))
+            {
+                return candidate;
+            }
+        }
+
+        // 一千个候选都被占了：退回"原代号 + 副本"，让用户在弹窗里自己改。
+        return $"{code}副本";
     }
 
     private async Task DeleteFunctionBranchAsync(FunctionEntry entry, FunctionBranch branch)
