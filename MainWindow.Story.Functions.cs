@@ -815,6 +815,18 @@ namespace GalExcleTools
                 // 当前章节的排前面，通用的排最后 —— 常用的跨章控制不用每次都往下翻。
                 .OrderBy(item => item.OwnerShortCode is null ? 1 : 0)
                 .ThenBy(item => item.Branch.Code, NaturalSortComparer.Instance)
+                .Select(item =>
+                {
+                    var label = string.IsNullOrWhiteSpace(item.Branch.Remark)
+                        ? item.Branch.Code
+                        : $"{item.Branch.Remark} / {item.Branch.Code}";
+                    if (item.OwnerShortCode is null)
+                    {
+                        label = $"通用 · {label}";
+                    }
+
+                    return new StoryObjectChoice(item.Branch.Code, label, item.Branch.Code);
+                })
                 .ToList();
 
             if (candidates.Count == 0)
@@ -826,62 +838,18 @@ namespace GalExcleTools
                 return null;
             }
 
-            // 一列单选（不用 ListView）：这层弹窗外面已经套了 ScrollViewer，
-            // ListView 再套一个自己的滚动区，滚轮会打架。
-            var optionsPanel = new StackPanel { Spacing = 4 };
-            RadioButton? firstOption = null;
-            foreach (var item in candidates)
-            {
-                var label = string.IsNullOrWhiteSpace(item.Branch.Remark)
-                    ? item.Branch.Code
-                    : $"{item.Branch.Remark} / {item.Branch.Code}";
-                if (item.OwnerShortCode is null)
-                {
-                    label = $"通用 · {label}";
-                }
-
-                var option = new RadioButton
-                {
-                    Content = label,
-                    Tag = item.Branch,
-                    GroupName = "story-camera-branch"
-                };
-                optionsPanel.Children.Add(option);
-                firstOption ??= option;
-            }
-
-            if (firstOption is not null)
-            {
-                firstOption.IsChecked = true;
-            }
-
-            var reverseBox = new CheckBox
-            {
-                Content = "反向播放（代号后面加 B）"
-            };
-            var form = ToolboxDialog.BuildForm(
-                ToolboxDialog.BuildField(
-                    _currentStoryChapter is null ? "运镜" : $"运镜（{_currentStoryChapter.Name}）",
-                    optionsPanel),
-                ToolboxDialog.BuildField(
-                    "反向",
-                    reverseBox,
-                    "勾上后写成 CM_M1c1B —— 游戏侧对应反向播放。"));
-            if (!await ToolboxDialog.ShowAsync(RootGrid.XamlRoot, function.Name, form, "确定", "取消"))
+            // 和普通分支取值**同一个选择弹窗**（ListView 那一套，2026-12-15 用户要求「样式和之前一样」）；
+            // 「反向播放」勾选项由弹窗放在列表上方 —— 运镜多了也翻不到下面，不能放表单尾部。
+            var picked = await _storyDialogService.SelectSimpleChoiceWithOptionAsync(
+                function.Name,
+                candidates,
+                "反向播放（代号后面加 B）");
+            if (picked is not { } result || result.Value is not string code)
             {
                 return null;
             }
 
-            var selected = optionsPanel.Children
-                .OfType<RadioButton>()
-                .FirstOrDefault(option => option.IsChecked == true);
-            if (selected?.Tag is not FunctionBranch selectedBranch)
-            {
-                return null;
-            }
-
-            var suffix = reverseBox.IsChecked == true ? "B" : string.Empty;
-            return $"{indicator}_{selectedBranch.Code}{suffix}";
+            return $"{indicator}_{code}{(result.OptionChecked ? "B" : string.Empty)}";
         }
 
         private async Task<string?> ChooseChapterJumpFunctionValueAsync()

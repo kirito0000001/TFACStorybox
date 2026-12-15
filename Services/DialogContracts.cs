@@ -82,3 +82,9 @@ public sealed record SelectionDialogRequest<T>(
     Func<T, string>? DescriptionSelector = null,
     // 素材弹窗：在说明下面加一个搜索框（其余选择框不受影响）。
     bool EnableSearch = false);
+
+/// <summary>
+/// 「选择弹窗 + 一个附加勾选项」的结果（2026-12-15 运镜反向播放用）。
+/// 勾选项显示在列表**上方** —— 列表很长时也不会被滚出视野。
+/// </summary>
+public sealed record SelectionDialogOptionResult<T>(T Value, bool OptionChecked);

@@ -139,6 +139,20 @@ if ($storyFunctions -notmatch 'ChooseCameraFunctionValueAsync' -or
     $storyFunctions -notmatch 'OwnerShortCode') {
     throw 'The story picker must list current-chapter + generic camera moves and offer the reverse toggle.'
 }
+if ($storyFunctions -notmatch 'SelectSimpleChoiceWithOptionAsync' -or
+    $storyFunctions -match 'RadioButton') {
+    throw 'The camera picker must reuse the standard choice dialog (not radio buttons).'
+}
+# 「反向」勾选项必须在列表上方（用户 2026-12-15：运镜多了就翻不到了）。
+$dialogService = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'Services\WinUiDialogService.cs')
+$optionIndex = $dialogService.IndexOf('panel.Children.Add(optionBox)', [StringComparison]::Ordinal)
+$listIndex = $dialogService.IndexOf('panel.Children.Add(listView)', [StringComparison]::Ordinal)
+if ($optionIndex -lt 0 -or $listIndex -lt 0 -or $optionIndex -gt $listIndex) {
+    throw 'The option checkbox must be placed above the choice list.'
+}
+if ($dialogService -notmatch 'public async Task<SelectionDialogOptionResult<T>\?> SelectWithOptionAsync<T>') {
+    throw 'WinUiDialogService must expose SelectWithOptionAsync (choice list + option checkbox).'
+}
 if ($storyFunctions -notmatch 'OrderByDescending\(code => code\.Length\)') {
     throw 'Chapter prefix matching must prefer the longest short code (M10 before M1).'
 }

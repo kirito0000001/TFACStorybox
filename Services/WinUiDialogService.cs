@@ -136,6 +136,34 @@ internal sealed class WinUiDialogService : IDialogService
             }
         }
 
+        var outcome = await SelectListAsync(request, optionLabel: null, optionChecked: false, cancellationToken);
+        return outcome is { } result ? result.Value : default;
+    }
+
+    /// <summary>
+    /// 纯文字选择 + 一个**附加勾选项**（2026-12-15：运镜「反向播放」）。
+    ///
+    /// <para>勾选项放在列表**上方**：列表很长时，放在表单底部会被滚出视野
+    ///（用户 2026-12-15：「反向的框放在首位吧，不然运镜多了就翻不到了」）。</para>
+    /// </summary>
+    public async Task<SelectionDialogOptionResult<T>?> SelectWithOptionAsync<T>(
+        SelectionDialogRequest<T> request,
+        string optionLabel,
+        bool optionChecked = false,
+        CancellationToken cancellationToken = default)
+    {
+        var outcome = await SelectListAsync(request, optionLabel, optionChecked, cancellationToken);
+        return outcome is { } result && result.Value is not null
+            ? new SelectionDialogOptionResult<T>(result.Value!, result.OptionChecked)
+            : null;
+    }
+
+    private async Task<(T? Value, bool OptionChecked)?> SelectListAsync<T>(
+        SelectionDialogRequest<T> request,
+        string? optionLabel,
+        bool optionChecked,
+        CancellationToken cancellationToken)
+    {
         var listView = new ListView
         {
             SelectionMode = ListViewSelectionMode.Single,
@@ -314,6 +342,19 @@ internal sealed class WinUiDialogService : IDialogService
             // 一句长文案就能把整个弹窗撑到系统最大宽度（用户 2026-11-25 报的"更换BGM 弹窗变肥"）。
             MaxWidth = request.Width
         });
+        // 附加勾选项放最上面（列表上方）：列表一长就滚不到表单底部（2026-12-15 运镜反向）。
+        CheckBox? optionBox = null;
+        if (!string.IsNullOrWhiteSpace(optionLabel))
+        {
+            optionBox = new CheckBox
+            {
+                Content = optionLabel,
+                IsChecked = optionChecked,
+                MinWidth = request.Width
+            };
+            panel.Children.Add(optionBox);
+        }
+
         if (searchBox is not null)
         {
             panel.Children.Add(searchBox);
@@ -392,10 +433,13 @@ internal sealed class WinUiDialogService : IDialogService
         var result = await ShowDialogWithLogAsync(dialog, cancellationToken, request.Title);
         // 弹窗关了就停掉试听并释放播放器（别让声音跟着关窗继续放）。
         audioPreview?.Dispose();
-        return result == ContentDialogResult.Primary &&
-            listView.SelectedItem is ListViewItem { Tag: T selectedValue }
-                ? selectedValue
-                : default;
+        if (result != ContentDialogResult.Primary ||
+            listView.SelectedItem is not ListViewItem { Tag: T selectedValue })
+        {
+            return null;
+        }
+
+        return (selectedValue, optionBox?.IsChecked == true);
     }
 
     /// <summary>

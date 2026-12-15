@@ -24,6 +24,24 @@ internal sealed class StoryDialogService
         return selected?.Value;
     }
 
+    /// <summary>
+    /// 和 <see cref="SelectSimpleChoiceAsync"/> 同一个弹窗样式，另带一个**勾选项**（显示在列表上方）。
+    /// 2026-12-15 运镜「反向播放」用：列表可能很长，勾选项放首位才不会被滚出视野。
+    /// 取消返回 null。
+    /// </summary>
+    public async Task<(object? Value, bool OptionChecked)?> SelectSimpleChoiceWithOptionAsync(
+        string title,
+        IReadOnlyList<StoryObjectChoice> choices,
+        string optionLabel,
+        bool optionChecked = false)
+    {
+        var result = await _dialogService.SelectWithOptionAsync(
+            StoryDialogContentFactory.CreateStorySimpleChoiceRequest(title, choices),
+            optionLabel,
+            optionChecked);
+        return result is null ? null : (result.Value.Value, result.OptionChecked);
+    }
+
     public async Task<object?> SelectPreviewChoiceAsync(string title, IReadOnlyList<StoryObjectChoice> choices)
     {
         var selected = await _dialogService.SelectAsync(
