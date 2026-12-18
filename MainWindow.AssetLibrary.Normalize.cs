@@ -139,8 +139,9 @@ public sealed partial class MainWindow
         BackgroundImageViewerNormalizeButton.Visibility = hasEditEntry
             ? Visibility.Visible
             : Visibility.Collapsed;
-        // 「用画世界 / PS / SAI 打开」只属于立绘图层：图集素材没有"继续画这张图层"的语境。
-        var openWithVisibility = editableLayer ? Visibility.Visible : Visibility.Collapsed;
+        // 「用画世界 / PS / SAI 打开」立绘图层和背景图 / 道具图都有（2026-12-18 用户要求：
+        // 图集素材也是图，也要能继续画）。源文件区 / 项目图标不算 hasEditEntry，自然不露。
+        var openWithVisibility = hasEditEntry ? Visibility.Visible : Visibility.Collapsed;
         BackgroundImageViewerOpenWithHuashijieButton.Visibility = openWithVisibility;
         BackgroundImageViewerOpenWithPhotoshopButton.Visibility = openWithVisibility;
         BackgroundImageViewerOpenWithSaiButton.Visibility = openWithVisibility;
@@ -204,23 +205,26 @@ public sealed partial class MainWindow
         await OpenViewedLayerWithPaintingAppAsync(PaintingApp.Sai);
 
     /// <summary>
-    /// 把当前正在看的这张图层交给指定画图软件。
+    /// 把当前正在看的这张图交给指定画图软件。
     ///
-    /// 路径取 <see cref="_viewingCharacterLayer"/>，而不是复用按钮上缓存的字符串 ——
-    /// 前后翻图/改完图层名之后按钮还在，字段才是那一刻的真相。
+    /// 路径从当前查看状态现取，而不是复用按钮上缓存的字符串 ——
+    /// 立绘图层是 <see cref="_viewingCharacterLayer"/>，背景图 / 道具图是
+    /// <see cref="_viewingBackgroundImagePath"/>（2026-12-18 图集素材也能用这三个按钮）；
+    /// 前后翻图/改完图层名之后字段才是那一刻的真相。
     /// </summary>
     private async Task OpenViewedLayerWithPaintingAppAsync(PaintingApp app)
     {
-        if (_viewingCharacterLayer is not { } layer || !File.Exists(layer.Path))
+        var path = _viewingCharacterLayer?.Path ?? _viewingBackgroundImagePath;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
-            ShowFloatingTip(InfoBarSeverity.Warning, "无法打开", "当前没有可打开的图层文件。");
+            ShowFloatingTip(InfoBarSeverity.Warning, "无法打开", "当前没有可打开的文件。");
             return;
         }
 
-        var result = await PaintingAppLauncher.OpenAsync(this, app, layer.Path);
+        var result = await PaintingAppLauncher.OpenAsync(this, app, path);
         if (result == PaintingAppOpenResult.Opened)
         {
-            AppendLog(LogKind.User, $"用 {PaintingAppLauncher.DisplayName(app)} 打开图层：{Path.GetFileName(layer.Path)}");
+            AppendLog(LogKind.User, $"用 {PaintingAppLauncher.DisplayName(app)} 打开：{Path.GetFileName(path)}");
             return;
         }
 

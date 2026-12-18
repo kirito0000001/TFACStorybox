@@ -104,6 +104,13 @@ if ($normalize -notmatch 'BackgroundImageViewerNormalizeButton_Click[\s\S]*?Show
 if ($normalize -notmatch 'GetImageAssetCategoryName\(imagePath\)[\s\S]{0,400}?BackgroundImageViewerEditCard\.Visibility') {
     Add-Issue 'The 编辑 card must open for background/prop images too (otherwise the row is never visible).'
 }
+# 2026-12-18：「用画世界 / PS / SAI 打开」三行对图集也开放，打开的文件取当前查看的图。
+if ($normalize -notmatch 'var openWithVisibility = hasEditEntry \? Visibility\.Visible : Visibility\.Collapsed;') {
+    Add-Issue 'The open-with rows must show for image assets too (same hasEditEntry as 规整图片).'
+}
+if ($normalize -notmatch '_viewingCharacterLayer\?\.Path \?\? _viewingBackgroundImagePath') {
+    Add-Issue 'Open-with must resolve the file from the viewed image as well as the character layer.'
+}
 if ($viewers -notmatch 'UpdateImageViewerRestoreButton\(\)') {
     Add-Issue 'Opening the viewer must refresh the restore row for image assets.'
 }
