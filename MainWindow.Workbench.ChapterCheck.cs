@@ -149,13 +149,16 @@ public sealed partial class MainWindow
         {
             var issues = _chapterCheckBgmIssues;
             var fixableCount = issues.Count(issue => issue.CanFix);
-            ChapterCheckSummary.Text = rowCount == 0
-                ? "当前章节没有内容。"
+            ChapterCheckSummaryTitle.Text = rowCount == 0
+                ? "当前章节没有内容"
                 : issues.Count == 0
-                    ? $"共 {rowCount} 句，BGM 检查通过。"
-                    : fixableCount == 0
-                        ? $"共 {rowCount} 句，发现 {issues.Count} 处问题，都需要手动处理（点条目跳到该句）。"
-                        : $"共 {rowCount} 句，发现 {issues.Count} 处问题，其中 {fixableCount} 处可一键合规（点条目跳到该句）。";
+                    ? "BGM 检查通过"
+                    : $"发现 {issues.Count} 处 BGM 问题";
+            ChapterCheckSummaryDetail.Text = rowCount == 0 || issues.Count == 0
+                ? $"共 {rowCount} 句。"
+                : fixableCount == 0
+                    ? $"共 {rowCount} 句 · 都需要手动处理 · 点条目跳到该句"
+                    : $"共 {rowCount} 句 · {fixableCount} 处可一键合规 · 点条目跳到该句";
             ChapterCheckFixButton.IsEnabled = fixableCount > 0;
             ChapterCheckFixButton.Content = fixableCount > 0 ? $"一键合规（{fixableCount}）" : "一键合规";
             ToolTipService.SetToolTip(
@@ -167,20 +170,24 @@ public sealed partial class MainWindow
                     $"第 {issue.RowIndex + 1} 句",
                     issue.Kind,
                     issue.Detail,
-                    issue.CanFix ? "可一键合规" : "需手动"))
+                    issue.CanFix ? "可一键合规" : "需手动",
+                    issue.CanFix ? 1d : 0.5d))
                 .ToList();
             return;
         }
 
         var punctuationIssues = _chapterCheckPunctuationIssues;
         var punctuationFixable = punctuationIssues.Count(issue => issue.CanFix);
-        ChapterCheckSummary.Text = rowCount == 0
-            ? "当前章节没有内容。"
+        ChapterCheckSummaryTitle.Text = rowCount == 0
+            ? "当前章节没有内容"
             : punctuationIssues.Count == 0
-                ? $"共 {rowCount} 句，标点检查通过。"
-                : punctuationFixable == 0
-                    ? $"共 {rowCount} 句，发现 {punctuationIssues.Count} 句标点问题，都需要手动处理（点条目跳到该句）。"
-                    : $"共 {rowCount} 句，发现 {punctuationIssues.Count} 句标点问题，其中 {punctuationFixable} 句可自动修正（点条目跳到该句）。";
+                ? "标点检查通过"
+                : $"发现 {punctuationIssues.Count} 句标点问题";
+        ChapterCheckSummaryDetail.Text = rowCount == 0 || punctuationIssues.Count == 0
+            ? $"共 {rowCount} 句。"
+            : punctuationFixable == 0
+                ? $"共 {rowCount} 句 · 都需要手动处理 · 点条目跳到该句"
+                : $"共 {rowCount} 句 · {punctuationFixable} 句可自动修正 · 点条目跳到该句";
         ChapterCheckFixButton.IsEnabled = punctuationFixable > 0;
         ChapterCheckFixButton.Content = punctuationFixable > 0 ? $"一键合规（{punctuationFixable}）" : "一键合规";
         ToolTipService.SetToolTip(
@@ -192,7 +199,8 @@ public sealed partial class MainWindow
                 $"第 {issue.RowIndex + 1} 句",
                 string.Join("、", issue.Kinds),
                 $"原文：{ShortenChapterCheckText(issue.Original, 44)}",
-                issue.CanFix ? "可自动修" : "需手动"))
+                issue.CanFix ? "可自动修" : "需手动",
+                issue.CanFix ? 1d : 0.5d))
             .ToList();
     }
 

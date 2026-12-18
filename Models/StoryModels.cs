@@ -144,7 +144,8 @@ internal sealed record ChapterCheckIssueRow(
     string RowLabel,
     string Title,
     string Detail,
-    string Badge);
+    string Badge,
+    double BadgeOpacity);
 
 /// <summary>
 /// 「持续中函数」的一行（2026-12-13）：开了就一直生效、直到被显式关掉的东西。
