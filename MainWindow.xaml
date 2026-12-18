@@ -3899,6 +3899,115 @@
             </Border>
         </Grid>
 
+        <!--
+            检查本章（2026-12-18）：章节卡右键进来，里面是各个合规检查的小工具。
+            形态照 ChapterChoiceManagerHost：满屏半透明底 + 居中卡片 + Esc / 右键 / 关闭按钮关。
+            左栏 = 工具清单（标点符号 / BGM，以后加新检查往这加）；右栏 = 当前工具的结果。
+            点一条问题 = 关浮层、进该章剧情编辑器并定位到那一句。
+        -->
+        <Grid
+            x:Name="ChapterCheckHost"
+            Grid.RowSpan="2"
+            Background="#99000000"
+            Canvas.ZIndex="545"
+            IsTabStop="True"
+            KeyDown="ChapterCheckHost_KeyDown"
+            RightTapped="ChapterCheckHost_RightTapped"
+            Tapped="ChapterCheckHost_Tapped"
+            Visibility="Collapsed">
+            <Border
+                x:Name="ChapterCheckCard"
+                Width="1040"
+                Height="700"
+                MaxWidth="{Binding ActualWidth, ElementName=RootGrid}"
+                MaxHeight="{Binding ActualHeight, ElementName=RootGrid}"
+                Margin="36"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Center"
+                Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Tapped="ChapterCheckCard_Tapped">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="88" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid Padding="28,20" ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="4">
+                            <TextBlock x:Name="ChapterCheckTitle" FontSize="26" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="ChapterCheckCode" Style="{StaticResource SubtleTextStyle}" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Width="40" Height="40" Padding="0" Click="ChapterCheckCloseButton_Click" ToolTipService.ToolTip="关闭">
+                            <SymbolIcon Symbol="Cancel" />
+                        </Button>
+                    </Grid>
+                    <Grid Grid.Row="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="230" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Padding="20,18" Spacing="10">
+                            <TextBlock Text="检查项" Style="{StaticResource SectionTitleStyle}" />
+                            <ListView
+                                x:Name="ChapterCheckToolList"
+                                SelectionMode="Single"
+                                SelectionChanged="ChapterCheckToolList_SelectionChanged">
+                                <ListView.ItemContainerStyle>
+                                    <Style TargetType="ListViewItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="MinHeight" Value="44" />
+                                    </Style>
+                                </ListView.ItemContainerStyle>
+                                <ListView.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Name}" FontSize="15" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="1" Text="{Binding CountText}" Style="{StaticResource SubtleTextStyle}" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                        </StackPanel>
+                        <Grid Grid.Column="1" Padding="24,18" RowSpacing="10" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1,0,0,0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <TextBlock x:Name="ChapterCheckSummary" TextWrapping="Wrap" />
+                            <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="10">
+                                <Button x:Name="ChapterCheckRescanButton" Content="重新检查" Click="ChapterCheckRescanButton_Click" />
+                                <Button x:Name="ChapterCheckFixButton" Content="一键合规" Style="{StaticResource AccentButtonStyle}" Click="ChapterCheckFixButton_Click" />
+                            </StackPanel>
+                            <ListView
+                                x:Name="ChapterCheckIssueList"
+                                Grid.Row="2"
+                                IsItemClickEnabled="True"
+                                ItemClick="ChapterCheckIssueList_ItemClick"
+                                SelectionMode="None"
+                                ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding DisplayText}" FontSize="13" TextWrapping="Wrap" />
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                        </Grid>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+
         <Grid
             x:Name="StoryChoiceEditorHost"
             Grid.RowSpan="2"

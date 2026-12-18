@@ -135,6 +135,9 @@ internal sealed record StoryChoiceTargetOption(
     string DisplayName,
     string FirstSentencePreview);
 
+/// <summary>「检查本章」左栏工具清单的一项（2026-12-18）：标点符号 / BGM …。</summary>
+internal sealed record ChapterCheckToolItem(string Key, string Name, string CountText);
+
 /// <summary>
 /// 「持续中函数」的一行（2026-12-13）：开了就一直生效、直到被显式关掉的东西。
 ///

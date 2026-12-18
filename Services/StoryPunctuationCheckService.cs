@@ -24,7 +24,7 @@ internal sealed record StoryPunctuationIssue(
     public bool CanFix => !string.Equals(Fixed, Original, StringComparison.Ordinal);
 
     public string DisplayText =>
-        $"第 {RowIndex + 1} 行 · {string.Join("、", Kinds)}"
+        $"第 {RowIndex + 1} 句 · {string.Join("、", Kinds)}"
         + (CanFix ? string.Empty : "（需手动）")
         + $" · {Shorten(Original)}";
 
@@ -77,6 +77,7 @@ internal static class StoryPunctuationCheckService
             fixedText = FixQuotes(fixedText, kinds);
             fixedText = FixDashes(fixedText, kinds);
             fixedText = FixEllipsis(fixedText, kinds);
+            fixedText = FixChineseHalfWidth(fixedText, kinds);
 
             // 注意：不改文本的「不配对」也要收进来（Fixed == Original，CanFix=false），
             // 不能再用「fixedText != original」把它们过滤掉。
@@ -261,4 +262,147 @@ internal static class StoryPunctuationCheckService
         AddKind(kinds, "省略号用了半角");
         return replaced;
     }
+
+    /// <summary>
+    /// 中文里的英文标点 → 中文全角（2026-12-18）。
+    ///
+    /// <para>现在数据里大量台词用半角 <c>?</c>、<c>!</c>（中文游戏不该这样）。
+    /// 只换**中文语境**里的：紧挨着中文、全角标点或成对引号；两边是英文/数字的不动
+    /// （<c>12:30</c>、<c>1,000</c>、<c>good!</c>、<c>3.14</c> 之类不会被误伤）。
+    /// 整行没有中文就直接跳过。</para>
+    /// </summary>
+    private static string FixChineseHalfWidth(string text, List<string> kinds)
+    {
+        if (!ContainsChinese(text))
+        {
+            return text;
+        }
+
+        var builder = new StringBuilder(text.Length);
+        for (var index = 0; index < text.Length; index++)
+        {
+            var ch = text[index];
+            var replacement = ch switch
+            {
+                '?' => '？',
+                '!' => '！',
+                ',' => '，',
+                ':' => '：',
+                ';' => '；',
+                '~' => '～',
+                '(' => '（',
+                ')' => '）',
+                _ => ch
+            };
+
+            if (replacement == ch)
+            {
+                if (ch == '.' && IsChineseSentencePeriod(text, index))
+                {
+                    builder.Append('。');
+                    AddKind(kinds, "半角句点");
+                }
+                else
+                {
+                    builder.Append(ch);
+                }
+
+                continue;
+            }
+
+            if (IsChineseNeighbor(text, index))
+            {
+                builder.Append(replacement);
+                AddKind(kinds, HalfWidthKind(ch));
+            }
+            else
+            {
+                builder.Append(ch);
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private static string HalfWidthKind(char ch) => ch switch
+    {
+        '?' => "半角问号",
+        '!' => "半角感叹号",
+        ',' => "半角逗号",
+        ':' => "半角冒号",
+        ';' => "半角分号",
+        '~' => "半角波浪号",
+        '(' or ')' => "半角括号",
+        _ => "半角标点"
+    };
+
+    /// <summary>单个句点：前面是中文，后面是中文/空白/行尾 → 句号。数字小数点、英文缩写不动。</summary>
+    private static bool IsChineseSentencePeriod(string text, int index)
+    {
+        if (index <= 0)
+        {
+            return false;
+        }
+
+        if ((index > 0 && text[index - 1] == '.') ||
+            (index + 1 < text.Length && text[index + 1] == '.'))
+        {
+            return false;
+        }
+
+        if (!IsChineseContext(text[index - 1]))
+        {
+            return false;
+        }
+
+        if (index + 1 >= text.Length)
+        {
+            return true;
+        }
+
+        var right = text[index + 1];
+        return IsChineseContext(right) || char.IsWhiteSpace(right);
+    }
+
+    /// <summary>紧挨着的字符（跳过同字符连写，如 <c>好～～</c> 里第二个波浪号）里有没有中文语境。</summary>
+    private static bool IsChineseNeighbor(string text, int index)
+    {
+        var ch = text[index];
+        var left = index - 1;
+        while (left >= 0 && text[left] == ch)
+        {
+            left--;
+        }
+
+        var right = index + 1;
+        while (right < text.Length && text[right] == ch)
+        {
+            right++;
+        }
+
+        return (left >= 0 && IsChineseContext(text[left]))
+            || (right < text.Length && IsChineseContext(text[right]));
+    }
+
+    private static bool ContainsChinese(string text)
+    {
+        foreach (var ch in text)
+        {
+            if (IsChineseChar(ch))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsChineseContext(char ch)
+        => IsChineseChar(ch)
+           || (ch >= '\u3000' && ch <= '\u303f')
+           || (ch >= '\uff01' && ch <= '\uff60')
+           || ch is '“' or '”' or '‘' or '’' or '…' or '—';
+
+    private static bool IsChineseChar(char ch)
+        => (ch >= '\u4e00' && ch <= '\u9fff') || (ch >= '\u3400' && ch <= '\u4dbf');
 }
