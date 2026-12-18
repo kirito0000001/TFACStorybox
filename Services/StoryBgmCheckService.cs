@@ -80,7 +80,7 @@ internal static class StoryBgmCheckService
                     issues.Add(new StoryBgmCheckIssue(
                         index,
                         "BGM_Start 当句才改索引",
-                        $"这一句才把 BGM 改成 {DescribeBgm(bgm, bgmChoices)}，上一句还是 {DescribeBgm(previousBgm, bgmChoices)}。",
+                        $"上一句 {DescribeBgm(previousBgm, bgmChoices)} → 本句 {DescribeBgm(bgm, bgmChoices)}",
                         CanFix: true));
                 }
                 else if (suppressedBefore && !isResume && !hasStop)
@@ -88,7 +88,7 @@ internal static class StoryBgmCheckService
                     issues.Add(new StoryBgmCheckIssue(
                         index,
                         "暂停中改了索引",
-                        $"暂停中这一句从 {DescribeBgm(previousBgm, bgmChoices)} 变成 {DescribeBgm(bgm, bgmChoices)}，上一句没有一起改。",
+                        $"上一句 {DescribeBgm(previousBgm, bgmChoices)} → 本句 {DescribeBgm(bgm, bgmChoices)}",
                         CanFix: true));
                 }
             }
@@ -98,7 +98,7 @@ internal static class StoryBgmCheckService
                 issues.Add(new StoryBgmCheckIssue(
                     index,
                     "BGM_Start 前面没有处于暂停",
-                    "这一句有开始函数，但前面没有生效中的 BGM_Stop（没有暂停可恢复）。",
+                    "前面没有生效中的 BGM_Stop（没有暂停可恢复）",
                     CanFix: false));
             }
 

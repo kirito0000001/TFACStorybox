@@ -138,6 +138,14 @@ internal sealed record StoryChoiceTargetOption(
 /// <summary>「检查本章」左栏工具清单的一项（2026-12-18）：标点符号 / BGM …。</summary>
 internal sealed record ChapterCheckToolItem(string Key, string Name, string CountText);
 
+/// <summary>「检查本章」右栏问题列表的一行（2026-12-18）：左句号 / 中两行 / 右徽标。</summary>
+internal sealed record ChapterCheckIssueRow(
+    int RowIndex,
+    string RowLabel,
+    string Title,
+    string Detail,
+    string Badge);
+
 /// <summary>
 /// 「持续中函数」的一行（2026-12-13）：开了就一直生效、直到被显式关掉的东西。
 ///

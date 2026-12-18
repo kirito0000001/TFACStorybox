@@ -3996,9 +3996,49 @@
                                 ItemClick="ChapterCheckIssueList_ItemClick"
                                 SelectionMode="None"
                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListView.ItemContainerStyle>
+                                    <Style TargetType="ListViewItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="MinHeight" Value="56" />
+                                        <Setter Property="Padding" Value="8,9" />
+                                    </Style>
+                                </ListView.ItemContainerStyle>
+                                <!--
+                                    每条一行看三块（2026-12-18 用户说挤成一段眼睛花）：
+                                    左 = 第 N 句；中 = 问题名 + 一行具体说明（上一句 → 本句 / 原文）；
+                                    右 = 可自动 / 需手动 徽标。
+                                -->
                                 <ListView.ItemTemplate>
                                     <DataTemplate>
-                                        <TextBlock Text="{Binding DisplayText}" FontSize="13" TextWrapping="Wrap" />
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="86" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock
+                                                Text="{Binding RowLabel}"
+                                                FontSize="14"
+                                                FontWeight="SemiBold"
+                                                VerticalAlignment="Center" />
+                                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Title}" FontSize="14" TextWrapping="Wrap" />
+                                                <TextBlock
+                                                    Text="{Binding Detail}"
+                                                    FontSize="12"
+                                                    Opacity="0.62"
+                                                    TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <Border
+                                                Grid.Column="2"
+                                                Padding="8,2"
+                                                VerticalAlignment="Center"
+                                                CornerRadius="10"
+                                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                                BorderThickness="1">
+                                                <TextBlock Text="{Binding Badge}" FontSize="11" />
+                                            </Border>
+                                        </Grid>
                                     </DataTemplate>
                                 </ListView.ItemTemplate>
                             </ListView>
