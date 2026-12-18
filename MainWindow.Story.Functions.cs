@@ -1503,18 +1503,24 @@ namespace GalExcleTools
 
             var displayName = StoryAssetFieldService.GetDisplayName(fieldName);
 
-            // 换 BGM 时要不要**连前一句一起改**（条件 2026-12-13 修正）。
+            // 换 BGM 时要不要**连前一句一起改**（条件 2026-12-18 修正到"这一句开始时"的状态）。
             //
-            // 只在**暂停中**（前面写过 BGM_Stop、还没遇到 BGM_Start）才连前一句：
-            // 这种"从停着的 BGM 切过去"的情况，前一句还挂着旧曲子号，
-            // 虚幻那边会同时存在两条 BGM，所以把上一句也切成新曲子。
+            // 只在**这一句开始时处于暂停中**才连前一句：
+            //   - 暂停中途的普通句：开始前 = 暂停中 → 连上一句改（"从停着的 BGM 切过去"）
+            //   - BGM_Start 那一句：开始前 = 暂停中 → 也要连上一句改（"292 句有 BGM_Start，
+            //     改 BGM 要从 291 句开始改"——否则 Start 当句才改索引，会先响旧曲）
+            //   - BGM_Stop 那一句：开始前 = 还在播放 → 不连上一句（上一句是正常在播的，
+            //     提前改会把人家听到的曲子改掉）
+            //   - 播放中的普通句：不连（上一句可能是另一首 BGM 的起点）
             //
-            // ⚠️ **播放中正常换曲子不能动前一句**。上一句很可能是另一首 BGM 的起点，
-            // 提前一个索引改会把人家改掉 —— 2026-12-13 用户报的就是这个：
-            // 单纯改了本句的 BGM，结果上一句的 BGM 也被换成了新曲子。
+            // ⚠️ 2026-12-13 第一次修的时候用的是"这一句结束时"的状态，于是 Start 行反而不改前一句、
+            // Stop 行反而改前一句 —— 两端各错一句。BGM 检查里的"暂停中"口径也是"开始时"。
+            var bgmPausedBefore = fieldName == "BGM" &&
+                _currentStoryRowIndex > 0 &&
+                _storyPersistentState.IsBgmSuppressed(_storyRows, _currentStoryRowIndex - 1);
             var bgmWasSuppressed = fieldName == "BGM" &&
                 _storyPersistentState.IsBgmSuppressed(_storyRows, _currentStoryRowIndex);
-            var includePreviousBgmRow = bgmWasSuppressed && _currentStoryRowIndex > 0;
+            var includePreviousBgmRow = bgmPausedBefore;
             var previousBgmRowIndex = includePreviousBgmRow ? _currentStoryRowIndex - 1 : -1;
 
             var replacementPlan = StoryAssetFieldService.BuildForwardContiguousPlan(
