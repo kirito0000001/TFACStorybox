@@ -782,8 +782,31 @@ internal sealed class UnrealSyncService
                     "Verification": verification
                 })
 
+            class SyncBlocked(Exception):
+                # 同步被**环境条件**拦住（例如编辑器正在 PIE）。
+                # 不是代码故障：不记 "unexpected sync failure"，但结果必须写失败 ——
+                # 不写的话 C# 那边会一直等到超时才报"没有结果文件"，比直接说原因糟得多。
+                pass
+
+            def editor_is_playing():
+                # 编辑器在跑 PIE 吗？
+                # 播放中引擎拒绝改/保存资产（UE 日志里刷的是
+                # "The Editor is currently in a play mode."），同步必然白跑一遍：
+                # 导入任务提交了、资产没落盘、73 张表 load/create 全失败、复扫 23 项全红。
+                # 先用 PIE 世界列表判；那个接口取不到时退到编辑器的 game world。
+                try:
+                    return bool(unreal.EditorLevelLibrary.get_pie_worlds(False))
+                except Exception:
+                    pass
+                try:
+                    subsystem = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem)
+                    return subsystem is not None and subsystem.get_game_world() is not None
+                except Exception:
+                    return False
+
             def sync_excepthook(exception_type, exception_value, exception_traceback):
-                add_error("GalExcleTools unexpected sync failure: {}".format(exception_value))
+                if exception_type is not SyncBlocked:
+                    add_error("GalExcleTools unexpected sync failure: {}".format(exception_value))
                 try:
                     write_result(False)
                     write_progress("Failed", "Unreal 同步执行失败", 100)
@@ -792,6 +815,16 @@ internal sealed class UnrealSyncService
 
             sys.excepthook = sync_excepthook
             write_progress("ReadManifest", "Unreal 已读取同步清单", 60)
+
+            # ⚠️ 编辑器正在 PIE → 直接停，不要往下执行任何一步（2026-12-18 实战）。
+            # 那天用户边跑游戏边点同步：23 个导入全"成功"但复扫 23 项全失败、
+            # 保存目录失败、73 张表全失败、99 条错误 —— 根子就一条：
+            # 播放中引擎根本不让改资产。与其刷 99 条含混报错，不如这里说清楚然后停。
+            if editor_is_playing():
+                add_error(
+                    "编辑器正在运行（PIE）：播放中引擎不允许修改/保存资产。"
+                    "请先停止运行再同步。本次同步没有执行任何导入、建表或删除。")
+                raise SyncBlocked()
 
             # ── 素材改名 ────────────────────────────────────────────────
             # **必须排在导入之前**。导入目标就是改名目标（同一个源文件的新名字）：
