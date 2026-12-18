@@ -135,3 +135,10 @@ internal sealed record TextVoiceIndicatorSource(
     ProjectVoiceMapState Map,
     Func<string, bool> FileExists,
     Func<string, string, bool> IsSpeakerVoiced);
+
+/// <summary>
+/// 右键「设置语音」的一次请求：给哪一行、写进哪个语种。
+/// <paramref name="Language"/> 为 null = 菜单没有语种分支（项目只有一种语言 / 没有语种数据），
+/// 由宿主沿用原规则（标识语种 → 当前语种）。
+/// </summary>
+internal sealed record TextVoiceSetRequest(TextTableRow Row, string? Language);

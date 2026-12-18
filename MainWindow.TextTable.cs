@@ -363,11 +363,11 @@ public sealed partial class MainWindow
     }
 
     /// <summary>右键「设置语音」：就地挂 wav，不跳页面（用户 2026-12-11）。</summary>
-    private async void TextTablePage_SetVoiceRequested(object? sender, TextTableRow row)
+    private async void TextTablePage_SetVoiceRequested(object? sender, TextVoiceSetRequest request)
     {
         try
         {
-            await SetVoiceForTextTableRowAsync(row);
+            await SetVoiceForTextTableRowAsync(request.Row, request.Language);
         }
         catch (Exception error) when (error is IOException or InvalidOperationException)
         {
@@ -465,7 +465,12 @@ public sealed partial class MainWindow
     /// <c>{章节}#id#{StableId}</c>，文件名补零位数又按「这一章有多少条有正文的行」算 ——
     /// 两样都得从语音页那份行模型里取，文本分区的 <see cref="TextTableRow"/> 不带这些。
     /// </summary>
-    private async Task SetVoiceForTextTableRowAsync(TextTableRow row)
+    /// <param name="row">要挂语音的那一句。</param>
+    /// <param name="requestedLanguage">
+    /// 多语种时用户在「设置语音」子菜单里选定的语种；null = 菜单没分支（只有一个语种 /
+    /// 没有语种数据），沿用原规则：标识开着就用标识语种，否则用当前语种。
+    /// </param>
+    private async Task SetVoiceForTextTableRowAsync(TextTableRow row, string? requestedLanguage)
     {
         if (_currentProject is not { } project)
         {
@@ -521,18 +526,35 @@ public sealed partial class MainWindow
             return;
         }
 
-        // 标识开着就配那个语种：用户在"按日语查账"，右键设置语音不该写进中文那套。
-        // 语种是项目级偏好（语音页读同一份），写盘后语音页下次进来就是它。
-        if (TextTableHost.VoiceIndicatorLanguage is { } indicatorLanguage &&
-            !string.IsNullOrWhiteSpace(indicatorLanguage) &&
-            !string.Equals(
-                indicatorLanguage,
-                _voiceTrackSettings.GetActiveLanguage(),
-                StringComparison.OrdinalIgnoreCase))
+        // 多语种：右键菜单的子菜单已经明确选了语种 —— 以它为准，清楚写进哪一套。
+        // 单语种：菜单没有分支（requestedLanguage = null），沿用原规则：
+        // 标识开着就配标识那个语种，否则用当前语种。
+        var targetLanguage = string.IsNullOrWhiteSpace(requestedLanguage)
+            ? TextTableHost.VoiceIndicatorLanguage
+            : requestedLanguage;
+
+        if (!string.IsNullOrWhiteSpace(targetLanguage))
         {
-            _voiceTrackSettings.ActiveLanguage = indicatorLanguage;
-            _voiceTrackSettingsStore.Write(project, _voiceTrackSettings);
-            AppendLog(LogKind.Info, $"[文本] 语音设置目标语种切到「{indicatorLanguage}」");
+            if (!_voiceTrackSettings.Languages.Any(item =>
+                    string.Equals(item, targetLanguage, StringComparison.OrdinalIgnoreCase)))
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "语种已经不在了",
+                    $"「{targetLanguage}」不在项目的语种列表里，请刷新文本分区后再试。");
+                return;
+            }
+
+            // 语种是项目级偏好（语音页读同一份），写盘后语音页下次进来就是它。
+            if (!string.Equals(
+                    targetLanguage,
+                    _voiceTrackSettings.GetActiveLanguage(),
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                _voiceTrackSettings.ActiveLanguage = targetLanguage;
+                _voiceTrackSettingsStore.Write(project, _voiceTrackSettings);
+                AppendLog(LogKind.Info, $"[文本] 语音设置目标语种切到「{targetLanguage}」");
+            }
         }
 
         // 映射不在这里重读：进分区时已经读过一次，而且**页面拿的是同一个实例**
@@ -545,6 +567,13 @@ public sealed partial class MainWindow
         {
             // 刚落地一个文件：存在性缓存作废，✅ 和统计跟着刷新。
             _textTableVoiceExistsCache.Clear();
+
+            // 标识开着的话切到刚设置的语种：选择的语种和眼前看到的 ✅ 保持一致。
+            if (!string.IsNullOrWhiteSpace(targetLanguage))
+            {
+                TextTableHost.ShowVoiceIndicatorLanguage(language);
+            }
+
             TextTableHost.RefreshVoiceState();
 
             ShowFloatingTip(

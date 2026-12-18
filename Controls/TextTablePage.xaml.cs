@@ -227,8 +227,11 @@ public sealed partial class TextTablePage : UserControl
     /// <summary>
     /// 右键「设置语音」：只给这一句挂 wav，**不跳页面**（用户 2026-12-11）。
     /// 复用语音页同一条导入路径，命名 / 转码 / 原始版归档才不会出现两套口径。
+    ///
+    /// 多语种时 <see cref="TextVoiceSetRequest.Language"/> 是用户在子菜单里明确选的那个语种；
+    /// 只有一个语种时是 null（菜单不分支，宿主沿用当前语种）。
     /// </summary>
-    internal event EventHandler<TextTableRow>? SetVoiceRequested;
+    internal event EventHandler<TextVoiceSetRequest>? SetVoiceRequested;
 
     /// <summary>
     /// 进分区时调用：给数据、给服务、给章节，然后铺表。
@@ -725,8 +728,8 @@ public sealed partial class TextTablePage : UserControl
         openMenu.Items.Add(openVoice);
 
         // 「设置语音」：就地挂 wav，不跳页面 —— 改稿时最常见的动作是"这一句还没配音"。
-        var setVoice = new MenuFlyoutItem { Text = "设置语音" };
-        setVoice.Click += (_, _) => SetVoiceRequested?.Invoke(this, row);
+        // 多语种时变成子菜单，先选语种（用户 2026-12-18：不选就不知道设置到哪里了）。
+        var setVoice = BuildSetVoiceMenuItem(row);
 
         // 「定位到这句」（用户 2026-12-12）：打开这一章、滚到这一句并选中。
         // 不再对当前章置灰 —— 在命中的搜索结果里点同章的一条，
@@ -742,6 +745,36 @@ public sealed partial class TextTablePage : UserControl
             $"{row.ChapterCode} / {StorySectionDisplay.FormatName(row.Section)} / 第 {row.RowName} 句");
 
         return new MenuFlyout { Items = { openMenu, setVoice, locate, copyText, copyLocation } };
+    }
+
+    /// <summary>
+    /// 「设置语音」菜单项。
+    ///
+    /// 项目只有一个语种：平铺一项「设置语音」，和以前一样，不搞分支；
+    /// 有两种以上：变成「设置语音」子菜单，每个语种一项 —— 点哪个就把这一句的 wav
+    /// 写进哪一套（用户 2026-12-18）。子项只写语种名，不带"当前"之类的状态：
+    /// 菜单是建行时就造好的（AddRowVisual），状态字容易变成过期信息。
+    /// </summary>
+    private MenuFlyoutItemBase BuildSetVoiceMenuItem(TextTableRow row)
+    {
+        if (_voiceIndicator is { } voiceIndicator && voiceIndicator.Languages.Count > 1)
+        {
+            var subMenu = new MenuFlyoutSubItem { Text = "设置语音" };
+            foreach (var language in voiceIndicator.Languages)
+            {
+                var chosenLanguage = language;
+                var item = new MenuFlyoutItem { Text = chosenLanguage };
+                item.Click += (_, _) =>
+                    SetVoiceRequested?.Invoke(this, new TextVoiceSetRequest(row, chosenLanguage));
+                subMenu.Items.Add(item);
+            }
+
+            return subMenu;
+        }
+
+        var single = new MenuFlyoutItem { Text = "设置语音" };
+        single.Click += (_, _) => SetVoiceRequested?.Invoke(this, new TextVoiceSetRequest(row, null));
+        return single;
     }
 
     private static void CopyToClipboard(string text)
@@ -1044,6 +1077,22 @@ public sealed partial class TextTablePage : UserControl
     {
         _rowsVoicedInOtherLanguages = null;
         RefreshVoiceMarkers();
+    }
+
+    /// <summary>
+    /// 宿主在「按子菜单选定的语种设置完语音」之后调：标识开着就切到那个语种，
+    /// 刚设置的这一行立刻能看到 ✅；标识关着不动 —— 它默认关闭，不擅自打开。
+    /// </summary>
+    internal void ShowVoiceIndicatorLanguage(string language)
+    {
+        if (_voiceLanguage is null ||
+            string.IsNullOrWhiteSpace(language) ||
+            string.Equals(_voiceLanguage, language, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        SetVoiceIndicator(language);
     }
 
     // ---------------- 选中 ----------------

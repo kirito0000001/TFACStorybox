@@ -355,6 +355,22 @@ if ($page -notmatch 'var wasSearching = _isSearching') {
     Add-Issue 'Empty search must not re-render when the chapter view is already showing (it clobbers locate scroll).'
 }
 
+# 多语种：「设置语音」必须是语种子菜单（每种一项），单语种保持平铺一项
+#（用户 2026-12-18：不选就不知道设置到哪里了）。
+if ($page -notmatch 'BuildSetVoiceMenuItem' -or
+    $page -notmatch 'voiceIndicator\.Languages\.Count > 1' -or
+    $page -notmatch 'MenuFlyoutSubItem \{ Text = "设置语音" \}') {
+    Add-Issue '设置语音 must become a language submenu when the project has more than one language.'
+}
+if ($page -notmatch 'new TextVoiceSetRequest\(row, chosenLanguage\)' -or
+    $page -notmatch 'new TextVoiceSetRequest\(row, null\)') {
+    Add-Issue 'Submenu item must carry the chosen language; the flat single-language item passes null.'
+}
+if ($textHost -notmatch 'requestedLanguage' -or
+    $textHost -notmatch 'TextTableHost\.ShowVoiceIndicatorLanguage') {
+    Add-Issue 'The text host must write into the language chosen in the submenu (and show it in the indicator).'
+}
+
 if ($issues.Count -gt 0) {
     foreach ($issue in $issues) {
         Write-Host "  · $issue" -ForegroundColor Red
