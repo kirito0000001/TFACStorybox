@@ -617,7 +617,7 @@ public sealed partial class MainWindow
         return box;
     }
 
-    private static UIElement BuildCompletionTargetField(string label, NumberBox box, string? toolTip)
+    private static FrameworkElement BuildCompletionTargetField(string label, NumberBox box, string? toolTip)
     {
         var panel = new StackPanel { Spacing = 2 };
         panel.Children.Add(new TextBlock
@@ -635,7 +635,7 @@ public sealed partial class MainWindow
         return panel;
     }
 
-    private static void AddGridChild(Grid grid, UIElement element, int row, int column)
+    private static void AddGridChild(Grid grid, FrameworkElement element, int row, int column)
     {
         Grid.SetRow(element, row);
         Grid.SetColumn(element, column);
