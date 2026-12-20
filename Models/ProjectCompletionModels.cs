@@ -46,9 +46,6 @@ internal sealed record ProjectCompletionSettings
     /// <summary>持续更新型的阶段进度（0–100；null = 只显示阶段名或「持续更新中」）。</summary>
     public int? StagePercent { get; init; }
 
-    /// <summary>备注（可空）。</summary>
-    public string? Note { get; init; }
-
     public bool IsOngoing => string.Equals(Kind, ProjectCompletionKinds.Ongoing, StringComparison.OrdinalIgnoreCase);
 
     public bool IsManual => string.Equals(Source, ProjectCompletionSources.Manual, StringComparison.OrdinalIgnoreCase);
@@ -62,8 +59,7 @@ internal sealed record ProjectCompletionSettings
             Source = IsManual ? ProjectCompletionSources.Manual : ProjectCompletionSources.Auto,
             ManualPercent = ClampPercent(ManualPercent),
             StageName = string.IsNullOrWhiteSpace(StageName) ? null : StageName.Trim(),
-            StagePercent = ClampPercent(StagePercent),
-            Note = string.IsNullOrWhiteSpace(Note) ? null : Note.Trim()
+            StagePercent = ClampPercent(StagePercent)
         };
     }
 

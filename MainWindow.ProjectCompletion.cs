@@ -280,20 +280,17 @@ public sealed partial class MainWindow
 
             var updatedCompletion = new ProjectCompletionSettings
             {
-                Kind = parts.OngoingRadio.IsChecked == true
+                Kind = parts.KindSwitch.IsOn
                     ? ProjectCompletionKinds.Ongoing
                     : ProjectCompletionKinds.Finite,
-                Source = parts.AutoRadio.IsChecked == true
-                    ? ProjectCompletionSources.Auto
-                    : ProjectCompletionSources.Manual,
+                Source = parts.SourceSwitch.IsOn
+                    ? ProjectCompletionSources.Manual
+                    : ProjectCompletionSources.Auto,
                 ManualPercent = ReadNumberBoxPercent(parts.ManualBox),
                 StageName = string.IsNullOrWhiteSpace(parts.StageNameBox.Text)
                     ? null
                     : parts.StageNameBox.Text.Trim(),
-                StagePercent = ReadNumberBoxPercent(parts.StagePercentBox),
-                Note = string.IsNullOrWhiteSpace(parts.NoteBox.Text)
-                    ? null
-                    : parts.NoteBox.Text.Trim()
+                StagePercent = ReadNumberBoxPercent(parts.StagePercentBox)
             };
 
             try
@@ -335,39 +332,18 @@ public sealed partial class MainWindow
         ProjectCompletionSettings completion,
         ProjectCompletionEvaluation? evaluation)
     {
-        var finiteRadio = new RadioButton
+        var kindSwitch = new ToggleSwitch
         {
-            Content = "完结型",
-            GroupName = "ProjectCompletionKind",
-            IsChecked = !completion.IsOngoing
+            OffContent = "完结型",
+            OnContent = "持续更新型",
+            IsOn = completion.IsOngoing
         };
-        var ongoingRadio = new RadioButton
+        var sourceSwitch = new ToggleSwitch
         {
-            Content = "持续更新型",
-            GroupName = "ProjectCompletionKind",
-            IsChecked = completion.IsOngoing
+            OffContent = "自动估算",
+            OnContent = "手动填写",
+            IsOn = completion.IsManual
         };
-        var kindRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18 };
-        kindRow.Children.Add(finiteRadio);
-        kindRow.Children.Add(ongoingRadio);
-        var kindHint = CreateSecondaryText(
-            "完结型：有一个终点，做到 100% 即完结。\n持续更新型：长期更新，完成度只记录当前阶段 / 版本的进度。");
-
-        var autoRadio = new RadioButton
-        {
-            Content = "自动估算",
-            GroupName = "ProjectCompletionSource",
-            IsChecked = !completion.IsManual
-        };
-        var manualRadio = new RadioButton
-        {
-            Content = "手动填写",
-            GroupName = "ProjectCompletionSource",
-            IsChecked = completion.IsManual
-        };
-        var sourceRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18 };
-        sourceRow.Children.Add(autoRadio);
-        sourceRow.Children.Add(manualRadio);
 
         var manualBox = new NumberBox
         {
@@ -380,13 +356,13 @@ public sealed partial class MainWindow
             PlaceholderText = "0–100"
         };
         var manualPanel = new StackPanel { Spacing = 8 };
-        manualPanel.Children.Add(ToolboxDialog.BuildRow(
-            "完成度（%）",
-            manualBox,
-            "0–100，直接显示在项目概览上。"));
+        manualPanel.Children.Add(ToolboxDialog.BuildRow("完成度（%）", manualBox));
 
         var autoPanel = BuildAutoEstimatePanel(evaluation, referenceOnly: false);
-        var finiteSection = ToolboxDialog.BuildSection("完成度来源", sourceRow, autoPanel, manualPanel);
+        var finitePanel = new StackPanel { Spacing = 8 };
+        finitePanel.Children.Add(ToolboxDialog.BuildRow("完成度来源", sourceSwitch));
+        finitePanel.Children.Add(autoPanel);
+        finitePanel.Children.Add(manualPanel);
 
         var stageNameBox = new TextBox
         {
@@ -405,56 +381,37 @@ public sealed partial class MainWindow
             PlaceholderText = "可留空"
         };
         var ongoingSection = ToolboxDialog.BuildSection(
-            "当前阶段（持续更新型）",
-            ToolboxDialog.BuildRow("阶段名 / 版本", stageNameBox, "留空时完成度行显示「持续更新中」。"),
-            ToolboxDialog.BuildRow("阶段进度（%）", stagePercentBox, "可留空。填了会显示在完成度行上。"),
+            "当前阶段",
+            ToolboxDialog.BuildRow("阶段名 / 版本", stageNameBox),
+            ToolboxDialog.BuildRow("阶段进度（%）", stagePercentBox),
             BuildAutoEstimatePanel(evaluation, referenceOnly: true));
 
-        var noteBox = new TextBox
-        {
-            Text = completion.Note ?? string.Empty,
-            PlaceholderText = "可选",
-            TextWrapping = TextWrapping.Wrap,
-            AcceptsReturn = true,
-            MinHeight = 56,
-            Width = 260
-        };
-        var noteSection = ToolboxDialog.BuildSection(
-            "备注",
-            ToolboxDialog.BuildRow("备注（可选）", noteBox, "只存在项目里，方便自己记一下完成度怎么定的。"));
-
         var content = ToolboxDialog.BuildSectionedForm(
-            ToolboxDialog.BuildSection("项目形态", kindRow, kindHint),
-            finiteSection,
-            ongoingSection,
-            noteSection,
-            CreateSecondaryText("保存后项目概览会立即刷新；当前状态随项目形态与完成度自动得出。"));
+            ToolboxDialog.BuildRow("项目形态", kindSwitch),
+            finitePanel,
+            ongoingSection);
 
         void UpdateState()
         {
-            var isOngoing = ongoingRadio.IsChecked == true;
-            var isAuto = autoRadio.IsChecked == true;
-            finiteSection.Visibility = isOngoing ? Visibility.Collapsed : Visibility.Visible;
+            var isOngoing = kindSwitch.IsOn;
+            var isManual = sourceSwitch.IsOn;
+            finitePanel.Visibility = isOngoing ? Visibility.Collapsed : Visibility.Visible;
             ongoingSection.Visibility = isOngoing ? Visibility.Visible : Visibility.Collapsed;
-            autoPanel.Visibility = isAuto ? Visibility.Visible : Visibility.Collapsed;
-            manualPanel.Visibility = isAuto ? Visibility.Collapsed : Visibility.Visible;
+            autoPanel.Visibility = isManual ? Visibility.Collapsed : Visibility.Visible;
+            manualPanel.Visibility = isManual ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        finiteRadio.Checked += (_, _) => UpdateState();
-        ongoingRadio.Checked += (_, _) => UpdateState();
-        autoRadio.Checked += (_, _) => UpdateState();
-        manualRadio.Checked += (_, _) => UpdateState();
+        kindSwitch.Toggled += (_, _) => UpdateState();
+        sourceSwitch.Toggled += (_, _) => UpdateState();
         UpdateState();
 
         return new ProjectCompletionDialogParts(
             content,
-            ongoingRadio,
-            autoRadio,
-            manualRadio,
+            kindSwitch,
+            sourceSwitch,
             manualBox,
             stageNameBox,
-            stagePercentBox,
-            noteBox);
+            stagePercentBox);
     }
 
     private static UIElement BuildAutoEstimatePanel(ProjectCompletionEvaluation? evaluation, bool referenceOnly)
@@ -490,8 +447,6 @@ public sealed partial class MainWindow
             }
         }
 
-        panel.Children.Add(CreateSecondaryText(
-            "没有数据的分项不计入，权重按其余分项重新归一。自动值只看已有内容（剧情正文 / 素材引用 / 配音 / 本地化），不代表整体规划进度。"));
         return panel;
     }
 
@@ -552,11 +507,9 @@ public sealed partial class MainWindow
 
     private sealed record ProjectCompletionDialogParts(
         UIElement Content,
-        RadioButton OngoingRadio,
-        RadioButton AutoRadio,
-        RadioButton ManualRadio,
+        ToggleSwitch KindSwitch,
+        ToggleSwitch SourceSwitch,
         NumberBox ManualBox,
         TextBox StageNameBox,
-        NumberBox StagePercentBox,
-        TextBox NoteBox);
+        NumberBox StagePercentBox);
 }
