@@ -355,14 +355,18 @@ public sealed partial class MainWindow
             Width = 120,
             PlaceholderText = "0–100"
         };
-        var manualPanel = new StackPanel { Spacing = 8 };
+        var manualPanel = new StackPanel { Spacing = 4 };
         manualPanel.Children.Add(ToolboxDialog.BuildRow("完成度（%）", manualBox));
 
         var autoPanel = BuildAutoEstimatePanel(evaluation, referenceOnly: false);
-        var finitePanel = new StackPanel { Spacing = 8 };
-        finitePanel.Children.Add(ToolboxDialog.BuildRow("完成度来源", sourceSwitch));
-        finitePanel.Children.Add(autoPanel);
-        finitePanel.Children.Add(manualPanel);
+        var finiteArea = new StackPanel { Spacing = 12 };
+        finiteArea.Children.Add(autoPanel);
+        finiteArea.Children.Add(manualPanel);
+
+        var sourceRow = ToolboxDialog.BuildRow("完成度来源", sourceSwitch);
+        var optionsPanel = new StackPanel { Spacing = 2 };
+        optionsPanel.Children.Add(ToolboxDialog.BuildRow("项目形态", kindSwitch));
+        optionsPanel.Children.Add(sourceRow);
 
         var stageNameBox = new TextBox
         {
@@ -386,16 +390,17 @@ public sealed partial class MainWindow
             ToolboxDialog.BuildRow("阶段进度（%）", stagePercentBox),
             BuildAutoEstimatePanel(evaluation, referenceOnly: true));
 
-        var content = ToolboxDialog.BuildSectionedForm(
-            ToolboxDialog.BuildRow("项目形态", kindSwitch),
-            finitePanel,
+        var content = ToolboxDialog.BuildForm(
+            optionsPanel,
+            finiteArea,
             ongoingSection);
 
         void UpdateState()
         {
             var isOngoing = kindSwitch.IsOn;
             var isManual = sourceSwitch.IsOn;
-            finitePanel.Visibility = isOngoing ? Visibility.Collapsed : Visibility.Visible;
+            sourceRow.Visibility = isOngoing ? Visibility.Collapsed : Visibility.Visible;
+            finiteArea.Visibility = isOngoing ? Visibility.Collapsed : Visibility.Visible;
             ongoingSection.Visibility = isOngoing ? Visibility.Visible : Visibility.Collapsed;
             autoPanel.Visibility = isManual ? Visibility.Collapsed : Visibility.Visible;
             manualPanel.Visibility = isManual ? Visibility.Visible : Visibility.Collapsed;
@@ -435,16 +440,21 @@ public sealed partial class MainWindow
         panel.Children.Add(new TextBlock
         {
             Text = totalText,
+            FontSize = 15,
             FontWeight = FontWeights.SemiBold,
+            Foreground = GetThemeBrush("TextFillColorPrimaryBrush"),
             TextWrapping = TextWrapping.Wrap
         });
 
         if (evaluation is not null)
         {
+            var list = new StackPanel { Spacing = 6 };
             foreach (var component in evaluation.Components)
             {
-                panel.Children.Add(BuildCompletionComponentRow(component));
+                list.Children.Add(BuildCompletionComponentRow(component));
             }
+
+            panel.Children.Add(list);
         }
 
         return panel;
@@ -452,18 +462,35 @@ public sealed partial class MainWindow
 
     private static UIElement BuildCompletionComponentRow(ProjectCompletionComponent component)
     {
-        var labelStack = new StackPanel { Spacing = 2 };
-        labelStack.Children.Add(new TextBlock
+        var labelRow = new StackPanel
         {
-            Text = $"{component.Label}（权重 {component.Weight}%）",
-            TextWrapping = TextWrapping.Wrap
+            Orientation = Orientation.Horizontal,
+            Spacing = 8
+        };
+        labelRow.Children.Add(new TextBlock
+        {
+            Text = component.Label,
+            Foreground = GetThemeBrush("TextFillColorPrimaryBrush")
         });
+        labelRow.Children.Add(new TextBlock
+        {
+            Text = $"权重 {component.Weight}%",
+            FontSize = 12,
+            Foreground = GetThemeBrush("TextFillColorTertiaryBrush"),
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, 0, 2)
+        });
+
+        var labelStack = new StackPanel { Spacing = 2 };
+        labelStack.Children.Add(labelRow);
         labelStack.Children.Add(CreateSecondaryText(component.Detail));
 
         var percentText = new TextBlock
         {
             Text = component.HasData ? FormatPercent(component.Percent!.Value) : "—",
+            FontSize = 15,
             FontWeight = FontWeights.SemiBold,
+            Foreground = GetThemeBrush("TextFillColorPrimaryBrush"),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
             MinWidth = 52,
@@ -486,8 +513,13 @@ public sealed partial class MainWindow
             Text = text,
             FontSize = 12,
             TextWrapping = TextWrapping.Wrap,
-            Foreground = Application.Current.Resources["TextFillColorSecondaryBrush"] as Brush
+            Foreground = GetThemeBrush("TextFillColorSecondaryBrush")
         };
+    }
+
+    private static Brush? GetThemeBrush(string key)
+    {
+        return Application.Current.Resources[key] as Brush;
     }
 
     private static double ToNumberBoxValue(int? percent)
