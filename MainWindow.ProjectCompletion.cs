@@ -16,14 +16,12 @@ namespace GalExcleTools;
 /// <summary>
 /// 项目概览的「完成度 / 当前状态」：显示规则、自动估算的后台刷新，以及点开后的设置弹窗。
 ///
-/// <para>【显示】完结型 + 自动：显示后台算出的百分比（或「暂无数据」/「计算中…」）；
-/// 完结型 + 手动：显示手填值；持续更新型：显示「阶段名 · 进度%」或「持续更新中」。
-/// 当前状态跟随形态和完成度：完结型 100% 显示「已完结」，其余「制作中」；
-/// 持续更新型固定「持续更新中」。</para>
+/// <para>【显示】完结型：自动显示百分比，手动显示手填值。持续更新型：阶段选中的章节
+/// 显示「章节代号 · 百分比」，自动按该章的目标算，手动取该章的手动值；
+/// 当前状态是人工四选一（规划 / 制作 / 完善 / 封包）。</para>
 ///
-/// <para>【设置】点两个行里任意一行都打开同一个弹窗（见
-/// <see cref="BuildProjectCompletionDialogContent"/>）。自动估算只读磁盘，整体丢后台；
-/// 本次运行内按项目路径缓存，切项目 / 关详情后旧请求作废。</para>
+/// <para>【设置】弹窗分「剧情目标 / 素材目标」两组数字，按当前选中的章节或项目保存；
+/// 弹窗里改数字、切章节时自动明细会实时重算（后台执行）。自动估算只读磁盘。</para>
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -84,38 +82,75 @@ public sealed partial class MainWindow
         _projectCompletionRequest++;
     }
 
+    private ChapterInfo? FindStageChapter(ProjectInfo project, string? chapterCode)
+    {
+        if (string.IsNullOrWhiteSpace(chapterCode))
+        {
+            return null;
+        }
+
+        return _projectWorkspaceService.GetChapters(project)
+            .FirstOrDefault(chapter =>
+                string.Equals(chapter.Code, chapterCode, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>按项目当前设置（以及缓存里的自动估算结果）刷新概览的两行和悬停提示。</summary>
     private void ApplyProjectDetailCompletionRows(ProjectInfo project)
     {
         var completion = (project.Completion ?? new ProjectCompletionSettings()).Normalize();
         var evaluation = _projectCompletionCache.TryGetValue(project.Path, out var cached) ? cached : null;
         var failed = string.Equals(_projectCompletionErrorPath, project.Path, StringComparison.OrdinalIgnoreCase);
-
         var completionText = string.Empty;
+        int? effectiveManualPercent = null;
+        ChapterInfo? stageChapter = null;
 
         if (completion.IsOngoing)
         {
-            completionText = BuildOngoingCompletionText(completion);
-        }
-        else if (completion.IsManual)
-        {
-            completionText = completion.ManualPercent is int manualPercent
-                ? $"{manualPercent}%（手动）"
-                : "未设置";
-        }
-        else
-        {
-            if (evaluation is not null)
+            stageChapter = FindStageChapter(project, completion.StageChapterCode);
+            if (stageChapter is null)
             {
-                completionText = evaluation.RoundedAutoPercent is int autoPercent
-                    ? $"{autoPercent}%（自动）"
-                    : "暂无数据";
+                completionText = "未选择阶段";
             }
             else
             {
-                // 没缓存 = 要么还在后台算，要么上一次失败了。
-                completionText = failed ? "计算失败" : "计算中…";
+                effectiveManualPercent = completion.StageManualPercents.TryGetValue(stageChapter.Code, out var stageManual)
+                    ? stageManual
+                    : null;
+                if (completion.IsManual)
+                {
+                    completionText = effectiveManualPercent is int manualPercent
+                        ? $"{stageChapter.Code} · {manualPercent}%（手动）"
+                        : $"{stageChapter.Code} · 未设置";
+                }
+                else if (evaluation is not null)
+                {
+                    completionText = evaluation.RoundedAutoPercent is int autoPercent
+                        ? $"{stageChapter.Code} · {autoPercent}%（自动）"
+                        : $"{stageChapter.Code} · 暂无数据";
+                }
+                else
+                {
+                    completionText = $"{stageChapter.Code} · {(failed ? "计算失败" : "计算中…")}";
+                }
             }
+        }
+        else if (completion.IsManual)
+        {
+            effectiveManualPercent = completion.ManualPercent;
+            completionText = effectiveManualPercent is int manualPercent
+                ? $"{manualPercent}%（手动）"
+                : "未设置";
+        }
+        else if (evaluation is not null)
+        {
+            completionText = evaluation.RoundedAutoPercent is int autoPercent
+                ? $"{autoPercent}%（自动）"
+                : "暂无数据";
+        }
+        else
+        {
+            // 没缓存 = 要么还在后台算，要么上一次失败了。
+            completionText = failed ? "计算失败" : "计算中…";
         }
 
         ProjectDetailCompletionRow.Value = completionText;
@@ -123,46 +158,29 @@ public sealed partial class MainWindow
 
         ToolTipService.SetToolTip(
             ProjectDetailCompletionRow,
-            BuildCompletionRowTooltip(completion, evaluation, failed));
+            BuildCompletionRowTooltip(completion, evaluation, failed, effectiveManualPercent, stageChapter));
         ToolTipService.SetToolTip(
             ProjectDetailStatusRow,
             "项目当前状态（规划 / 制作 / 完善 / 封包）。点击修改。");
     }
 
-    private static string BuildOngoingCompletionText(ProjectCompletionSettings completion)
-    {
-        var stageName = completion.StageName;
-        if (!string.IsNullOrWhiteSpace(stageName) && completion.StagePercent is int stagePercent)
-        {
-            return $"{stageName} · {stagePercent}%";
-        }
-
-        if (!string.IsNullOrWhiteSpace(stageName))
-        {
-            return stageName;
-        }
-
-        return completion.StagePercent is int onlyPercent ? $"{onlyPercent}%" : "持续更新中";
-    }
-
     private static string BuildCompletionRowTooltip(
         ProjectCompletionSettings completion,
         ProjectCompletionEvaluation? evaluation,
-        bool failed)
+        bool failed,
+        int? manualPercent,
+        ChapterInfo? stageChapter)
     {
-        if (completion.IsOngoing)
-        {
-            var text = BuildOngoingCompletionText(completion);
-            return text == "持续更新中"
-                ? "持续更新型，还没有填当前阶段。点击设置。"
-                : $"持续更新型 · 当前阶段：{text}。点击修改。";
-        }
-
         if (completion.IsManual)
         {
-            return completion.ManualPercent is int manualPercent
-                ? $"手动完成度 {manualPercent}%。点击修改。"
+            return manualPercent is int manual
+                ? $"手动完成度 {manual}%。点击修改。"
                 : "手动完成度尚未设置。点击设置。";
+        }
+
+        if (completion.IsOngoing && stageChapter is null)
+        {
+            return "还没有选择阶段。点击设置。";
         }
 
         if (failed)
@@ -177,7 +195,8 @@ public sealed partial class MainWindow
 
         var parts = evaluation.Components.Select(component =>
             $"{component.Label} {(component.HasData ? FormatPercent(component.Percent!.Value) : "无数据")}");
-        return $"自动估算（按已有内容）：{string.Join(" · ", parts)}。点击设置。";
+        var prefix = completion.IsOngoing && stageChapter is not null ? $"{stageChapter.Name}：" : string.Empty;
+        return $"{prefix}自动估算：{string.Join(" · ", parts)}。点击设置。";
     }
 
     private static string FormatPercent(double value)
@@ -249,53 +268,137 @@ public sealed partial class MainWindow
                 return;
             }
 
-            var parts = BuildProjectCompletionDialogContent(completion, evaluation);
+            var chapters = _projectWorkspaceService.GetChapters(project)
+                .OrderBy(chapter => chapter.Code, NaturalSortComparer.Instance)
+                .ToList();
+            var assetLibrary = ResolveProjectAssetLibrary(project);
+            var state = BuildProjectCompletionDialogState(completion, evaluation, chapters);
+            ApplyProjectCompletionDialogVisibility(state);
+
+            var previewRequest = 0;
+            async Task RefreshPreviewAsync()
+            {
+                if (state.SourceSwitch.IsOn)
+                {
+                    return;
+                }
+
+                var request = ++previewRequest;
+                var previewSettings = state.CollectSettings(completion);
+                state.AutoHost.Children.Clear();
+                state.AutoHost.Children.Add(CreateSecondaryText("计算中…"));
+                ProjectCompletionEvaluation? preview = null;
+                try
+                {
+                    preview = await Task.Run(() =>
+                        _projectCompletionService.Evaluate(project, assetLibrary, previewSettings));
+                }
+                catch (Exception error)
+                {
+                    AppendLog(LogKind.Warning, "统计项目完成度失败。", error);
+                }
+
+                if (request != previewRequest)
+                {
+                    return;
+                }
+
+                state.AutoHost.Children.Clear();
+                state.AutoHost.Children.Add(BuildAutoEstimatePanel(preview));
+            }
+
+            state.KindSwitch.Toggled += (_, _) =>
+            {
+                if (state.IsSyncing)
+                {
+                    return;
+                }
+
+                state.SaveBoxesToState();
+                state.EnsureStageSelection();
+                state.LoadBoxesForCurrentControls();
+                ApplyProjectCompletionDialogVisibility(state);
+                _ = RefreshPreviewAsync();
+            };
+            state.StageBox.SelectionChanged += (_, _) =>
+            {
+                if (state.IsSyncing)
+                {
+                    return;
+                }
+
+                state.SaveBoxesToState();
+                state.LoadBoxesForCurrentControls();
+                _ = RefreshPreviewAsync();
+            };
+            state.SourceSwitch.Toggled += (_, _) =>
+            {
+                if (state.IsSyncing)
+                {
+                    return;
+                }
+
+                ApplyProjectCompletionDialogVisibility(state);
+                if (!state.SourceSwitch.IsOn)
+                {
+                    _ = RefreshPreviewAsync();
+                }
+            };
+            foreach (var box in state.TargetBoxes)
+            {
+                box.ValueChanged += (_, _) =>
+                {
+                    if (state.IsSyncing || state.SourceSwitch.IsOn)
+                    {
+                        return;
+                    }
+
+                    _ = RefreshPreviewAsync();
+                };
+            }
+
+            if (!state.SourceSwitch.IsOn)
+            {
+                // 初始页面的估算可能对应旧设置（比如原来没选阶段）；按弹窗当前控件先对一遍。
+                _ = RefreshPreviewAsync();
+            }
+
             var confirmed = await ToolboxDialog.ShowAsync(
                 RootGrid.XamlRoot,
                 "项目完成度",
-                parts.Content,
+                state.Content,
                 "保存",
                 "取消",
-                contentMaxHeight: 640);
+                contentMaxHeight: 700);
             if (!confirmed || _currentProject is null ||
                 !string.Equals(_currentProject.Path, project.Path, StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }
 
-            var updatedCompletion = new ProjectCompletionSettings
-            {
-                Kind = parts.KindSwitch.IsOn
-                    ? ProjectCompletionKinds.Ongoing
-                    : ProjectCompletionKinds.Finite,
-                Source = parts.SourceSwitch.IsOn
-                    ? ProjectCompletionSources.Manual
-                    : ProjectCompletionSources.Auto,
-                ManualPercent = ReadNumberBoxPercent(parts.ManualBox),
-                CurrentState = (parts.StateBox.SelectedItem as ComboBoxItem)?.Tag as string
-                    ?? completion.CurrentState,
-                StageName = string.IsNullOrWhiteSpace(parts.StageNameBox.Text)
-                    ? null
-                    : parts.StageNameBox.Text.Trim(),
-                StagePercent = ReadNumberBoxPercent(parts.StagePercentBox)
-            };
-
+            var updatedCompletion = state.CollectSettings(completion);
             try
             {
                 var saved = _projectWorkspaceService.UpdateProjectCompletion(_currentProject, updatedCompletion);
+                _projectCompletionRequest++;
                 _currentProject = saved;
                 ProjectDetailLastEditedRow.Value = saved.LastEditedAt.ToString("yyyy-MM-dd HH:mm");
-                ApplyProjectDetailCompletionRows(saved);
-                var summary = $"{ProjectDetailCompletionRow.Value} · {ProjectDetailStatusRow.Value}";
-                RequestDelayedRefresh();
-                if (!saved.Completion.IsOngoing &&
-                    !saved.Completion.IsManual &&
-                    !_projectCompletionCache.ContainsKey(saved.Path))
+                _projectCompletionCache.Remove(saved.Path);
+                try
                 {
-                    // 之前自动估算失败、现在改成自动：没有缓存就重新发起一次。
-                    StartProjectDetailCompletionStats(saved);
+                    var fresh = await Task.Run(() => _projectCompletionService.Evaluate(saved, assetLibrary));
+                    _projectCompletionCache[saved.Path] = fresh;
+                    _projectCompletionErrorPath = null;
+                }
+                catch (Exception error)
+                {
+                    _projectCompletionErrorPath = saved.Path;
+                    AppendLog(LogKind.Warning, "统计项目完成度失败。", error);
                 }
 
+                ApplyProjectDetailCompletionRows(saved);
+                RequestDelayedRefresh();
+                var summary = $"{ProjectDetailCompletionRow.Value} · {ProjectDetailStatusRow.Value}";
                 ShowFloatingTip(InfoBarSeverity.Success, "项目完成度已更新", summary);
                 AppendLog(LogKind.User, $"更新项目完成度：{saved.Name}（{summary}）");
             }
@@ -315,9 +418,10 @@ public sealed partial class MainWindow
         }
     }
 
-    private static ProjectCompletionDialogParts BuildProjectCompletionDialogContent(
+    private static ProjectCompletionDialogState BuildProjectCompletionDialogState(
         ProjectCompletionSettings completion,
-        ProjectCompletionEvaluation? evaluation)
+        ProjectCompletionEvaluation? evaluation,
+        IReadOnlyList<ChapterInfo> chapters)
     {
         var kindSwitch = new ToggleSwitch
         {
@@ -331,6 +435,7 @@ public sealed partial class MainWindow
             OnContent = "手动填写",
             IsOn = completion.IsManual
         };
+
         var stateBox = new ComboBox
         {
             MinWidth = 140,
@@ -357,86 +462,190 @@ public sealed partial class MainWindow
             }
         }
 
-        var manualBox = new NumberBox
+        var stageBox = new ComboBox
         {
-            Minimum = 0,
-            Maximum = 100,
-            SmallChange = 1,
-            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Hidden,
-            Value = ToNumberBoxValue(completion.ManualPercent),
-            Width = 120,
-            PlaceholderText = "0–100"
+            PlaceholderText = "选择章节",
+            MinWidth = 280
         };
-        var manualPanel = new StackPanel { Spacing = 4 };
-        manualPanel.Children.Add(ToolboxDialog.BuildRow("完成度（%）", manualBox));
+        ComboBoxItem? selectedStageItem = null;
+        foreach (var chapter in chapters)
+        {
+            var item = new ComboBoxItem
+            {
+                Content = chapter.Name,
+                Tag = chapter.Code
+            };
+            ToolTipService.SetToolTip(item, chapter.Code);
+            stageBox.Items.Add(item);
+            if (!string.IsNullOrWhiteSpace(completion.StageChapterCode) &&
+                string.Equals(chapter.Code, completion.StageChapterCode, StringComparison.OrdinalIgnoreCase))
+            {
+                selectedStageItem = item;
+            }
+        }
 
-        var autoPanel = BuildAutoEstimatePanel(evaluation, referenceOnly: false);
-        var finiteArea = new StackPanel { Spacing = 12 };
-        finiteArea.Children.Add(autoPanel);
-        finiteArea.Children.Add(manualPanel);
+        stageBox.SelectedItem = selectedStageItem;
+        if (completion.IsOngoing && stageBox.SelectedItem is null && chapters.Count > 0)
+        {
+            stageBox.SelectedIndex = 0;
+        }
 
-        var sourceRow = ToolboxDialog.BuildRow("完成度来源", sourceSwitch);
+        var stageRow = ToolboxDialog.BuildRow("当前阶段", stageBox);
         var optionsPanel = new StackPanel { Spacing = 2 };
         optionsPanel.Children.Add(ToolboxDialog.BuildRow("项目形态", kindSwitch));
+        optionsPanel.Children.Add(stageRow);
         optionsPanel.Children.Add(ToolboxDialog.BuildRow("当前状态", stateBox));
-        optionsPanel.Children.Add(sourceRow);
+        optionsPanel.Children.Add(ToolboxDialog.BuildRow("完成度来源", sourceSwitch));
 
-        var stageNameBox = new TextBox
-        {
-            Text = completion.StageName ?? string.Empty,
-            PlaceholderText = "例如：EP2 / 第一章 / v0.4",
-            Width = 240
-        };
-        var stagePercentBox = new NumberBox
-        {
-            Minimum = 0,
-            Maximum = 100,
-            SmallChange = 1,
-            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Hidden,
-            Value = ToNumberBoxValue(completion.StagePercent),
-            Width = 120,
-            PlaceholderText = "可留空"
-        };
-        var ongoingSection = ToolboxDialog.BuildSection(
-            "当前阶段",
-            ToolboxDialog.BuildRow("阶段名 / 版本", stageNameBox),
-            ToolboxDialog.BuildRow("阶段进度（%）", stagePercentBox),
-            BuildAutoEstimatePanel(evaluation, referenceOnly: true));
+        var wordBox = CreateCompletionTargetBox(null);
+        var voiceBox = CreateCompletionTargetBox(null, percent: true);
+        var localizationBox = CreateCompletionTargetBox(null);
+        var backgroundBox = CreateCompletionTargetBox(null);
+        var characterBox = CreateCompletionTargetBox(null);
+        var musicBox = CreateCompletionTargetBox(null);
+        var soundEffectBox = CreateCompletionTargetBox(null);
+
+        var storyGrid = new Grid { ColumnSpacing = 12, RowSpacing = 8 };
+        storyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        storyGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        storyGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        storyGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        AddGridChild(storyGrid, BuildCompletionTargetField(
+            "预估字数",
+            wordBox,
+            "正文实际字数按此目标算达成率（不计空白）。留空或 0 = 无。"), 0, 0);
+        AddGridChild(storyGrid, BuildCompletionTargetField(
+            "配音目标（%）",
+            voiceBox,
+            "预计需要配音的正文行占全部正文行的百分比。留空或 0 = 无配音目标。"), 0, 1);
+        AddGridChild(storyGrid, BuildCompletionTargetField(
+            "本地化目标（条）",
+            localizationBox,
+            "目标译文条数（一行 × 一个语种算一条）。留空或 0 = 无。"), 1, 0);
+
+        var assetGrid = new Grid { ColumnSpacing = 12, RowSpacing = 8 };
+        assetGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        assetGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        assetGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        assetGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        AddGridChild(assetGrid, BuildCompletionTargetField(
+            "背景图",
+            backgroundBox,
+            "目标背景图数量。留空或 0 = 无。"), 0, 0);
+        AddGridChild(assetGrid, BuildCompletionTargetField(
+            "角色",
+            characterBox,
+            "目标角色数量（别名不重复计）。留空或 0 = 无。"), 0, 1);
+        AddGridChild(assetGrid, BuildCompletionTargetField(
+            "音乐",
+            musicBox,
+            "目标音乐数量（BGM）。留空或 0 = 无。"), 1, 0);
+        AddGridChild(assetGrid, BuildCompletionTargetField(
+            "音效",
+            soundEffectBox,
+            "目标音效数量（环境音 + 特殊音效合计）。留空或 0 = 无。"), 1, 1);
+
+        var manualBox = CreateCompletionTargetBox(null, percent: true);
+        var manualPanel = ToolboxDialog.BuildRow("完成度（%）", manualBox);
+
+        var autoHost = new StackPanel();
+        autoHost.Children.Add(BuildAutoEstimatePanel(evaluation));
 
         var content = ToolboxDialog.BuildForm(
             optionsPanel,
-            finiteArea,
-            ongoingSection);
+            ToolboxDialog.BuildSection("剧情目标", storyGrid),
+            ToolboxDialog.BuildSection("素材目标", assetGrid),
+            autoHost,
+            manualPanel);
 
-        void UpdateState()
+        var dialogState = new ProjectCompletionDialogState
         {
-            var isOngoing = kindSwitch.IsOn;
-            var isManual = sourceSwitch.IsOn;
-            sourceRow.Visibility = isOngoing ? Visibility.Collapsed : Visibility.Visible;
-            finiteArea.Visibility = isOngoing ? Visibility.Collapsed : Visibility.Visible;
-            ongoingSection.Visibility = isOngoing ? Visibility.Visible : Visibility.Collapsed;
-            autoPanel.Visibility = isManual ? Visibility.Collapsed : Visibility.Visible;
-            manualPanel.Visibility = isManual ? Visibility.Visible : Visibility.Collapsed;
-        }
-
-        kindSwitch.Toggled += (_, _) => UpdateState();
-        sourceSwitch.Toggled += (_, _) => UpdateState();
-        UpdateState();
-
-        return new ProjectCompletionDialogParts(
-            content,
-            kindSwitch,
-            sourceSwitch,
-            stateBox,
-            manualBox,
-            stageNameBox,
-            stagePercentBox);
+            Content = content,
+            KindSwitch = kindSwitch,
+            StateBox = stateBox,
+            SourceSwitch = sourceSwitch,
+            StageBox = stageBox,
+            StageRow = stageRow,
+            WordBox = wordBox,
+            VoiceBox = voiceBox,
+            LocalizationBox = localizationBox,
+            BackgroundBox = backgroundBox,
+            CharacterBox = characterBox,
+            MusicBox = musicBox,
+            SoundEffectBox = soundEffectBox,
+            ManualBox = manualBox,
+            ManualPanel = manualPanel,
+            AutoHost = autoHost,
+            Chapters = chapters,
+            StageTargets = new Dictionary<string, ProjectCompletionTargets>(
+                completion.StageTargets,
+                StringComparer.OrdinalIgnoreCase),
+            StageManualPercents = new Dictionary<string, int>(
+                completion.StageManualPercents,
+                StringComparer.OrdinalIgnoreCase),
+            ProjectTargets = completion.Targets,
+            ProjectManualPercent = completion.ManualPercent
+        };
+        dialogState.LoadBoxesForCurrentControls();
+        return dialogState;
     }
 
-    private static UIElement BuildAutoEstimatePanel(ProjectCompletionEvaluation? evaluation, bool referenceOnly)
+    private static void ApplyProjectCompletionDialogVisibility(ProjectCompletionDialogState state)
+    {
+        state.StageRow.Visibility = state.KindSwitch.IsOn ? Visibility.Visible : Visibility.Collapsed;
+        var manual = state.SourceSwitch.IsOn;
+        state.AutoHost.Visibility = manual ? Visibility.Collapsed : Visibility.Visible;
+        state.ManualPanel.Visibility = manual ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private static NumberBox CreateCompletionTargetBox(int? value, bool percent = false)
+    {
+        var box = new NumberBox
+        {
+            Minimum = 0,
+            SmallChange = 1,
+            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Hidden,
+            PlaceholderText = "无",
+            Value = ToNumberBoxValue(value),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        if (percent)
+        {
+            box.Maximum = 100;
+        }
+
+        return box;
+    }
+
+    private static UIElement BuildCompletionTargetField(string label, NumberBox box, string? toolTip)
+    {
+        var panel = new StackPanel { Spacing = 2 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = label,
+            FontSize = 12,
+            Foreground = GetThemeBrush("TextFillColorSecondaryBrush")
+        });
+        if (!string.IsNullOrWhiteSpace(toolTip))
+        {
+            ToolTipService.SetToolTip(box, toolTip);
+        }
+
+        panel.Children.Add(box);
+        return panel;
+    }
+
+    private static void AddGridChild(Grid grid, UIElement element, int row, int column)
+    {
+        Grid.SetRow(element, row);
+        Grid.SetColumn(element, column);
+        grid.Children.Add(element);
+    }
+
+    private static UIElement BuildAutoEstimatePanel(ProjectCompletionEvaluation? evaluation)
     {
         var panel = new StackPanel { Spacing = 8 };
-        var heading = referenceOnly ? "自动估算（仅参考）" : "自动估算";
+        var heading = "自动估算";
         string totalText;
         if (evaluation is null)
         {
@@ -536,9 +745,9 @@ public sealed partial class MainWindow
         return Application.Current.Resources[key] as Brush;
     }
 
-    private static double ToNumberBoxValue(int? percent)
+    private static double ToNumberBoxValue(int? value)
     {
-        return percent.HasValue ? percent.Value : double.NaN;
+        return value.HasValue ? value.Value : double.NaN;
     }
 
     private static int? ReadNumberBoxPercent(NumberBox box)
@@ -551,12 +760,213 @@ public sealed partial class MainWindow
         return Math.Clamp((int)Math.Round(box.Value, MidpointRounding.AwayFromZero), 0, 100);
     }
 
-    private sealed record ProjectCompletionDialogParts(
-        UIElement Content,
-        ToggleSwitch KindSwitch,
-        ToggleSwitch SourceSwitch,
-        ComboBox StateBox,
-        NumberBox ManualBox,
-        TextBox StageNameBox,
-        NumberBox StagePercentBox);
+    private static int? ReadNumberBoxCount(NumberBox box)
+    {
+        if (double.IsNaN(box.Value))
+        {
+            return null;
+        }
+
+        var rounded = Math.Round(box.Value, MidpointRounding.AwayFromZero);
+        if (rounded <= 0)
+        {
+            return null;
+        }
+
+        return rounded >= int.MaxValue ? int.MaxValue : (int)rounded;
+    }
+
+    private sealed class ProjectCompletionDialogState
+    {
+        public UIElement Content { get; init; } = null!;
+
+        public ToggleSwitch KindSwitch { get; init; } = null!;
+
+        public ComboBox StateBox { get; init; } = null!;
+
+        public ToggleSwitch SourceSwitch { get; init; } = null!;
+
+        public ComboBox StageBox { get; init; } = null!;
+
+        public UIElement StageRow { get; init; } = null!;
+
+        public NumberBox WordBox { get; init; } = null!;
+
+        public NumberBox VoiceBox { get; init; } = null!;
+
+        public NumberBox LocalizationBox { get; init; } = null!;
+
+        public NumberBox BackgroundBox { get; init; } = null!;
+
+        public NumberBox CharacterBox { get; init; } = null!;
+
+        public NumberBox MusicBox { get; init; } = null!;
+
+        public NumberBox SoundEffectBox { get; init; } = null!;
+
+        public NumberBox ManualBox { get; init; } = null!;
+
+        public UIElement ManualPanel { get; init; } = null!;
+
+        public StackPanel AutoHost { get; init; } = null!;
+
+        public IReadOnlyList<ChapterInfo> Chapters { get; init; } = [];
+
+        public Dictionary<string, ProjectCompletionTargets> StageTargets { get; init; } =
+            new(StringComparer.OrdinalIgnoreCase);
+
+        public Dictionary<string, int> StageManualPercents { get; init; } =
+            new(StringComparer.OrdinalIgnoreCase);
+
+        public ProjectCompletionTargets ProjectTargets { get; set; } = new();
+
+        public int? ProjectManualPercent { get; set; }
+
+        public bool ScopeOngoing { get; set; }
+
+        public string? ScopeStageCode { get; set; }
+
+        public bool IsSyncing { get; set; }
+
+        public IReadOnlyList<NumberBox> TargetBoxes =>
+        [
+            WordBox,
+            VoiceBox,
+            LocalizationBox,
+            BackgroundBox,
+            CharacterBox,
+            MusicBox,
+            SoundEffectBox
+        ];
+
+        public void EnsureStageSelection()
+        {
+            if (KindSwitch.IsOn && StageBox.SelectedItem is null && Chapters.Count > 0)
+            {
+                var wasSyncing = IsSyncing;
+                IsSyncing = true;
+                try
+                {
+                    StageBox.SelectedIndex = 0;
+                }
+                finally
+                {
+                    IsSyncing = wasSyncing;
+                }
+            }
+        }
+
+        /// <summary>把当前输入框的值写回它所属的那一组（项目目标，或当前选中章节的目标）。</summary>
+        public void SaveBoxesToState()
+        {
+            var targets = ReadTargetsFromBoxes();
+            var manual = MainWindow.ReadNumberBoxPercent(ManualBox);
+            if (ScopeOngoing)
+            {
+                if (string.IsNullOrWhiteSpace(ScopeStageCode))
+                {
+                    return;
+                }
+
+                if (targets.HasAnyTarget)
+                {
+                    StageTargets[ScopeStageCode] = targets;
+                }
+                else
+                {
+                    StageTargets.Remove(ScopeStageCode);
+                }
+
+                if (manual.HasValue)
+                {
+                    StageManualPercents[ScopeStageCode] = manual.Value;
+                }
+                else
+                {
+                    StageManualPercents.Remove(ScopeStageCode);
+                }
+
+                return;
+            }
+
+            ProjectTargets = targets;
+            ProjectManualPercent = manual;
+        }
+
+        /// <summary>按当前开关与阶段选择，把对应的一组值放进输入框（切换作用域时调用）。</summary>
+        public void LoadBoxesForCurrentControls()
+        {
+            var ongoing = KindSwitch.IsOn;
+            var stageCode = ongoing ? (StageBox.SelectedItem as ComboBoxItem)?.Tag as string : null;
+            var targets = ongoing
+                ? (stageCode is not null && StageTargets.TryGetValue(stageCode, out var stageTargets)
+                    ? stageTargets
+                    : new ProjectCompletionTargets())
+                : ProjectTargets;
+            var manual = ongoing
+                ? (stageCode is not null && StageManualPercents.TryGetValue(stageCode, out var stageManual)
+                    ? stageManual
+                    : (int?)null)
+                : ProjectManualPercent;
+
+            ScopeOngoing = ongoing;
+            ScopeStageCode = stageCode;
+            var wasSyncing = IsSyncing;
+            IsSyncing = true;
+            try
+            {
+                WriteTargetsToBoxes(targets);
+                ManualBox.Value = MainWindow.ToNumberBoxValue(manual);
+            }
+            finally
+            {
+                IsSyncing = wasSyncing;
+            }
+        }
+
+        public ProjectCompletionSettings CollectSettings(ProjectCompletionSettings original)
+        {
+            SaveBoxesToState();
+            return new ProjectCompletionSettings
+            {
+                Kind = KindSwitch.IsOn ? ProjectCompletionKinds.Ongoing : ProjectCompletionKinds.Finite,
+                Source = SourceSwitch.IsOn ? ProjectCompletionSources.Manual : ProjectCompletionSources.Auto,
+                ManualPercent = ProjectManualPercent,
+                CurrentState = (StateBox.SelectedItem as ComboBoxItem)?.Tag as string ?? original.CurrentState,
+                StageChapterCode = (StageBox.SelectedItem as ComboBoxItem)?.Tag as string,
+                Targets = ProjectTargets,
+                StageTargets = new Dictionary<string, ProjectCompletionTargets>(
+                    StageTargets,
+                    StringComparer.OrdinalIgnoreCase),
+                StageManualPercents = new Dictionary<string, int>(
+                    StageManualPercents,
+                    StringComparer.OrdinalIgnoreCase)
+            }.Normalize();
+        }
+
+        private ProjectCompletionTargets ReadTargetsFromBoxes()
+        {
+            return new ProjectCompletionTargets
+            {
+                WordCount = MainWindow.ReadNumberBoxCount(WordBox),
+                VoicePercent = MainWindow.ReadNumberBoxPercent(VoiceBox),
+                LocalizationCount = MainWindow.ReadNumberBoxCount(LocalizationBox),
+                BackgroundCount = MainWindow.ReadNumberBoxCount(BackgroundBox),
+                CharacterCount = MainWindow.ReadNumberBoxCount(CharacterBox),
+                MusicCount = MainWindow.ReadNumberBoxCount(MusicBox),
+                SoundEffectCount = MainWindow.ReadNumberBoxCount(SoundEffectBox)
+            }.Normalize();
+        }
+
+        private void WriteTargetsToBoxes(ProjectCompletionTargets targets)
+        {
+            WordBox.Value = MainWindow.ToNumberBoxValue(targets.WordCount);
+            VoiceBox.Value = MainWindow.ToNumberBoxValue(targets.VoicePercent);
+            LocalizationBox.Value = MainWindow.ToNumberBoxValue(targets.LocalizationCount);
+            BackgroundBox.Value = MainWindow.ToNumberBoxValue(targets.BackgroundCount);
+            CharacterBox.Value = MainWindow.ToNumberBoxValue(targets.CharacterCount);
+            MusicBox.Value = MainWindow.ToNumberBoxValue(targets.MusicCount);
+            SoundEffectBox.Value = MainWindow.ToNumberBoxValue(targets.SoundEffectCount);
+        }
+    }
 }
