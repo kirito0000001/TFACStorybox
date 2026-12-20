@@ -267,20 +267,21 @@ public sealed class UpdateViewModel : ObservableObject
             return;
         }
 
-        var channel = _settings.UpdateChannel == UpdateChannel.Beta ? UpdateChannel.Beta : UpdateChannel.Stable;
+        // 已不再区分正式/测试版：请求固定走同一个入口，结果只按版本号比较。
+        var channel = UpdateChannel.Stable;
         var runtime = UpdateRuntime.Current;
         var timeoutSeconds = UpdateRequestBudget.ClampTimeoutSeconds(_settings.UpdateConnectionTimeoutSecondsValue);
         var host = isManual ? _host : null;
 
         Phase = UpdatePhase.Checking;
         StatusText = "正在检查更新…";
-        DetailText = $"通道 {channel}，当前版本 {CurrentVersionText}，包类型 {runtime}。"
+        DetailText = $"当前版本 {CurrentVersionText}，包类型 {runtime}。"
             + (string.IsNullOrWhiteSpace(verdict.Note) ? string.Empty : $" {verdict.Note}");
 
         // ★ 顺序不能反：`ShowGlobalProgress` 会**新建**取消令牌源，所以必须先开进度框、再取令牌。
         //   先取的话拿到的是「上一次已经结束的操作」留下的令牌（没有就是 None），
         //   进度条上的 ✕ 点了等于没点 —— 检查和下载都会cancel不掉（2026-10-06 修）。
-        host?.ShowGlobalProgress("检查更新", $"正在查询 {SourceName(Service.Source)}（{channel} 通道）…");
+        host?.ShowGlobalProgress("检查更新", $"正在查询 {SourceName(Service.Source)}…");
 
         using var linkedSource = CancellationTokenSource.CreateLinkedTokenSource(
             commandToken,
@@ -355,7 +356,7 @@ public sealed class UpdateViewModel : ObservableObject
         var info = new UpdatePromptInfo(
             CurrentVersionText,
             plan.Version,
-            _settings.UpdateChannelText,
+            "最新版本",
             plan.FileName,
             plan.SizeBytes,
             _lastResult?.ReleaseNotes);

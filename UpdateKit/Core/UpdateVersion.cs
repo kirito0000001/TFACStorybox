@@ -235,7 +235,9 @@ internal static class ApplicationVersionReader
 {
     public static string ReadCurrentVersionText()
     {
-        var assembly = typeof(ApplicationVersionReader).Assembly;
+        // AX 把组件编进 AxTools.Core，入口程序集才是带版本号的 AxTools.exe；
+        // 组件被宿主直接编译进来时两者相同，不会改变其它工具的行为。
+        var assembly = Assembly.GetEntryAssembly() ?? typeof(ApplicationVersionReader).Assembly;
         foreach (var candidate in EnumerateCandidates(assembly))
         {
             if (UpdateVersion.TryParse(candidate, out _))

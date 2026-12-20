@@ -9,14 +9,14 @@ namespace AxTools.UpdateKit;
 /// <summary>
 /// 从 Release 列表里挑出这一次要用的那一条（设计 §7.1）。
 ///
-/// 纯逻辑：没有网络、没有文件、没有时间依赖——喂一个列表就能断言。这样「正式版只认
-/// <c>prerelease == false</c>」「测试版平手时正式版优先」这些规则不必真的连 Gitee 才能验证。
+/// 纯逻辑：没有网络、没有文件、没有时间依赖——喂一个列表就能断言。
+/// 已不再区分正式版/测试版：按版本号取最高的一条，`prerelease` 标记不再参与筛选或排序。
+/// 参数 <paramref name="channel"/> 只为兼容旧调用保留，不改变结果。
 /// </summary>
 internal static class UpdateChannelSelector
 {
     /// <summary>
-    /// 正式版通道只取 <c>prerelease == false</c> 的；测试版通道取全部（含正式版）。
-    /// 排序：版本降序 → 平手时正式版优先 → 再平手比 <c>created_at</c> 降序。
+    /// 排序：版本降序 → 平手比 <c>created_at</c> 降序。
     /// </summary>
     public static GiteeReleaseDto? SelectRelease(IEnumerable<GiteeReleaseDto>? releases, UpdateChannel channel)
     {
@@ -25,11 +25,10 @@ internal static class UpdateChannelSelector
             return null;
         }
 
-        var candidates = channel == UpdateChannel.Stable
-            ? releases.Where(release => release is not null && !release.Prerelease)
-            : releases.Where(release => release is not null);
-
-        return candidates.OrderBy(release => release, GiteeReleaseComparer.Instance).FirstOrDefault();
+        _ = channel;
+        return releases.Where(release => release is not null)
+            .OrderBy(release => release, GiteeReleaseComparer.Instance)
+            .FirstOrDefault();
     }
 }
 
@@ -49,13 +48,6 @@ internal sealed class GiteeReleaseComparer : IComparer<GiteeReleaseDto>
         if (versionOrder != 0)
         {
             return versionOrder;
-        }
-
-        // 版本相同 → 正式版优先（false 排在 true 前面）。
-        var stableOrder = (x?.Prerelease ?? false).CompareTo(y?.Prerelease ?? false);
-        if (stableOrder != 0)
-        {
-            return stableOrder;
         }
 
         return CompareCreatedAt(x?.CreatedAt, y?.CreatedAt);

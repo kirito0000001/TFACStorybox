@@ -10,8 +10,8 @@ using System.Text.Json.Serialization;
 namespace AxTools.UpdateKit;
 
 /// <summary>
-/// 更新通道（设计 §7.1）。两条线共用同一套检查流程，差别只在「挑哪一条 Release」：
-/// 正式版只认 <c>prerelease == false</c>，测试版认全部（平手时正式版优先）。
+/// 旧的更新通道枚举，仅为兼容仍实现 <see cref="IUpdateSettings"/> 的宿主而保留。
+/// 现在不再区分正式版/测试版：更新检查按版本号取最高的 Release，忽略 prerelease 标记。
 /// </summary>
 public enum UpdateChannel
 {
@@ -184,9 +184,7 @@ internal sealed class GiteeReleaseDto
     public JsonElement PrereleaseValue { get; set; }
 
     /// <summary>
-    /// 是不是预发布版。★ 过滤**绝不能**写成 <c>!prerelease</c>：
-    /// 字符串 <c>"false"</c> 在 C# 里是真值，一旦按真值算，正式版会被当预发布版全过滤掉，
-    /// stable 通道从此永远挑不到包。
+    /// 旧的预发布标记（兼容读取，不再参与版本筛选或排序）。
     /// </summary>
     [JsonIgnore]
     public bool Prerelease => UpdateJsonReading.ReadBooleanLoose(PrereleaseValue);

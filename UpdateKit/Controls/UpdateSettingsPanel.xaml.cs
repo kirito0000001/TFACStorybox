@@ -42,26 +42,13 @@ public sealed partial class UpdateSettingsPanel : UserControl
         set => SetValue(UpdateProperty, value);
     }
 
-    /// <summary>宿主的设置层（通道 / 自动检查 / 连接超时都从它读写）。</summary>
+    /// <summary>宿主的设置层（更新源 / 自动检查 / 连接超时都从它读写）。</summary>
     public IUpdateSettings? Settings
     {
         get => (IUpdateSettings?)GetValue(SettingsProperty);
         set => SetValue(SettingsProperty, value);
     }
 
-    /// <summary>
-    /// 通道选择交回设置层：ComboBox 只负责显示，真正的值写进宿主的设置里，
-    /// 于是「更新通道」和别的设置一样会落盘、也就能撤回。
-    /// </summary>
-    private void UpdateChannelComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (sender is not ComboBox combo || combo.SelectedIndex < 0)
-        {
-            return;
-        }
-
-        Settings?.SetUpdateChannelIndex(combo.SelectedIndex);
-    }
     /// <summary>切更新源：值写回宿主设置层，界面只负责显示。</summary>
     private void UpdateSourceComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {

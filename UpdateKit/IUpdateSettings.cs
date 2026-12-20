@@ -31,13 +31,13 @@ public interface IUpdateSettings
     /// <summary>按界面下标切换更新源。</summary>
     void SetUpdateSourceIndex(int index);
 
-    /// <summary>更新通道（正式版 / 测试版）。</summary>
+    /// <summary>旧接口留下的字段，仅为兼容宿主编译；更新流程已不再使用（不区分正式/测试版）。</summary>
     UpdateChannel UpdateChannel { get; set; }
 
-    /// <summary>通道在界面上的下标：0 = 正式版，1 = 测试版。</summary>
+    /// <summary>旧接口字段：保留供旧宿主实现。</summary>
     int UpdateChannelIndex { get; }
 
-    /// <summary>通道的中文文案（写进确认对话框与日志）。</summary>
+    /// <summary>旧接口字段：保留供旧宿主实现。</summary>
     string UpdateChannelText { get; }
 
     /// <summary>启动后是否自动检查一次更新。</summary>
@@ -52,7 +52,7 @@ public interface IUpdateSettings
     /// <summary>上次检查时间；从未检查过是 null。</summary>
     DateTimeOffset? UpdateLastCheckAt { get; }
 
-    /// <summary>按界面下标切换通道（ComboBox 只负责显示，真正的值仍由设置层落盘）。</summary>
+    /// <summary>旧接口方法：保留供旧宿主实现。</summary>
     void SetUpdateChannelIndex(int index);
 
     /// <summary>记下这次检查的时间。手点检查的请求预算缓存靠它。</summary>

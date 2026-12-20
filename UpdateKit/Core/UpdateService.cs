@@ -69,7 +69,7 @@ internal sealed class UpdateService
     public async Task<UpdateCheckResult> CheckForUpdateAsync(UpdateCheckRequest request, CancellationToken cancellationToken)
     {
         UpdateKitLog.Info(
-            $"开始检查更新：通道 {request.Channel}，当前版本 {request.CurrentVersion}，runtime {request.Runtime}，仓库 {Repository}。");
+            $"开始检查更新：当前版本 {request.CurrentVersion}，runtime {request.Runtime}，仓库 {Repository}。");
 
         if (!UpdateVersion.TryParse(request.CurrentVersion, out _))
         {
@@ -184,7 +184,7 @@ internal sealed class UpdateService
             {
                 RateLimitRemaining = remaining,
                 ReleaseNotesUrl = Repository.ReleasePageUrl,
-                Detail = $"列表 {releases.Count} 条，通道 {request.Channel} 内没有可用 Release。"
+                Detail = $"列表 {releases.Count} 条，没有可用 Release。"
             };
         }
 
@@ -403,13 +403,9 @@ internal sealed class UpdateService
         var comparison = UpdateVersion.CompareSemantic(version, request.CurrentVersion);
         if (comparison <= 0)
         {
-            var currentIsPreRelease = UpdateVersion.TryParse(request.CurrentVersion, out var currentKey) && currentKey.IsPreRelease;
-            var localIsNewer = request.Channel == UpdateChannel.Stable && currentIsPreRelease;
-            var message = localIsNewer
-                ? $"当前测试版 V{request.CurrentVersion} 比正式版 V{version} 更新；如果要用正式版，请自行去 Gitee 下载。"
-                : $"当前已是最新版本：{request.CurrentVersion}";
-
-            return new UpdateCheckResult(localIsNewer ? UpdateCheckStatus.LocalIsNewer : UpdateCheckStatus.Latest, message)
+            return new UpdateCheckResult(
+                UpdateCheckStatus.Latest,
+                $"当前已是最新版本：{request.CurrentVersion}")
             {
                 LatestVersion = version,
                 ReleaseTag = release.TagName,
