@@ -1194,17 +1194,16 @@ namespace GalExcleTools
             _projectViewStateService.Invalidate();
             Directory.CreateDirectory(GetChaptersFolderPath(project));
 
-            // ---- 信息栏（全部走现成字段，不做任何扫描）----
+            // ---- 信息栏（先填现成字段；自动完成度与大小统计都丢后台）----
             // 用户 2026-11-30 定的顺序：英文代号 → 中文代号 → 上次修改时间 →
-            // 完成度(占位) → 当前状态(占位) → 项目介绍 / 制作人员 / 平台 →
+            // 完成度 / 当前状态（自动估算后台刷新）→ 项目介绍 / 制作人员 / 平台 →
             // 净素材大小 / 总大小（异步）。
             ProjectDetailCodeRow.Value = project.Code;
             ProjectDetailNameRow.Value = project.Name;
             ProjectDetailLastEditedRow.Value = project.LastEditedAt.ToString("yyyy-MM-dd HH:mm");
-            // 完成度与当前状态先占位：口径还没定（制作中 / demo / 完结 / 已上线），
-            // 定之前不假装有数据。
-            ProjectDetailCompletionRow.Value = "—";
-            ProjectDetailStatusRow.Value = "制作中（占位）";
+            // 完成度 / 当前状态：先按已存设置填（有缓存就用缓存），自动估算由后台补上。
+            // 口径与弹窗在 MainWindow.ProjectCompletion.cs。
+            StartProjectDetailCompletionStats(project);
             // 三段长文本走多文本模式；没填就显示「（未设置）」由控件兜底。
             ProjectDetailIntroRow.Value = project.Intro ?? string.Empty;
             ProjectDetailCreditsRow.Value = project.Credits ?? string.Empty;
@@ -1339,6 +1338,7 @@ namespace GalExcleTools
             // 未算完的大小统计作废：关掉页面再回来会重新发起，
             // 旧请求回来不该覆盖新界面上的数字。
             CancelProjectDetailSizeStats();
+            CancelProjectDetailCompletionStats();
             SetNavigationHasProject(false);
 
             // 【全项目的规矩：动画只属于「到达方」】
