@@ -316,9 +316,9 @@
                                         <controls:SettingRowButton
                                             x:Name="ProjectDetailStatusRow"
                                             Label="当前状态"
-                                            Value="制作中"
+                                            Value="制作"
                                             Click="ProjectDetailStatusRow_Click"
-                                            ToolTipService.ToolTip="由项目形态和完成度自动得出；点击设置完成度" />
+                                            ToolTipService.ToolTip="点击修改项目当前状态" />
                                         <!--
                                             成段文字用 Multiline：标签在上、内容在下、自动换行。
                                             默认模式的「值右对齐单行省略」会把整段话截成一行。

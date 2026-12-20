@@ -92,20 +92,16 @@ public sealed partial class MainWindow
         var failed = string.Equals(_projectCompletionErrorPath, project.Path, StringComparison.OrdinalIgnoreCase);
 
         var completionText = string.Empty;
-        var statusText = "制作中";
-        var isFinished = false;
 
         if (completion.IsOngoing)
         {
             completionText = BuildOngoingCompletionText(completion);
-            statusText = "持续更新中";
         }
         else if (completion.IsManual)
         {
             completionText = completion.ManualPercent is int manualPercent
                 ? $"{manualPercent}%（手动）"
                 : "未设置";
-            isFinished = completion.ManualPercent is >= 100;
         }
         else
         {
@@ -114,7 +110,6 @@ public sealed partial class MainWindow
                 completionText = evaluation.RoundedAutoPercent is int autoPercent
                     ? $"{autoPercent}%（自动）"
                     : "暂无数据";
-                isFinished = evaluation.RoundedAutoPercent is >= 100;
             }
             else
             {
@@ -123,25 +118,15 @@ public sealed partial class MainWindow
             }
         }
 
-        if (isFinished)
-        {
-            statusText = "已完结";
-        }
-
         ProjectDetailCompletionRow.Value = completionText;
-        ProjectDetailStatusRow.Value = statusText;
-        ProjectDetailStatusRow.ValueForeground = isFinished
-            ? Application.Current.Resources["SystemFillColorSuccessBrush"] as Brush
-            : null;
+        ProjectDetailStatusRow.Value = ProjectCurrentStates.DisplayName(completion.CurrentState);
 
         ToolTipService.SetToolTip(
             ProjectDetailCompletionRow,
             BuildCompletionRowTooltip(completion, evaluation, failed));
         ToolTipService.SetToolTip(
             ProjectDetailStatusRow,
-            completion.IsOngoing
-                ? "持续更新型固定显示。点击设置完成度。"
-                : "由完成度自动得出：100% 已完结，其余制作中。点击设置完成度。");
+            "项目当前状态（规划 / 制作 / 完善 / 封包）。点击修改。");
     }
 
     private static string BuildOngoingCompletionText(ProjectCompletionSettings completion)
@@ -287,6 +272,8 @@ public sealed partial class MainWindow
                     ? ProjectCompletionSources.Manual
                     : ProjectCompletionSources.Auto,
                 ManualPercent = ReadNumberBoxPercent(parts.ManualBox),
+                CurrentState = (parts.StateBox.SelectedItem as ComboBoxItem)?.Tag as string
+                    ?? completion.CurrentState,
                 StageName = string.IsNullOrWhiteSpace(parts.StageNameBox.Text)
                     ? null
                     : parts.StageNameBox.Text.Trim(),
@@ -344,6 +331,31 @@ public sealed partial class MainWindow
             OnContent = "手动填写",
             IsOn = completion.IsManual
         };
+        var stateBox = new ComboBox
+        {
+            MinWidth = 140,
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        var currentState = ProjectCurrentStates.Normalize(completion.CurrentState);
+        foreach (var state in new[]
+                 {
+                     ProjectCurrentStates.Planning,
+                     ProjectCurrentStates.Production,
+                     ProjectCurrentStates.Polish,
+                     ProjectCurrentStates.Packaging
+                 })
+        {
+            var item = new ComboBoxItem
+            {
+                Content = ProjectCurrentStates.DisplayName(state),
+                Tag = state
+            };
+            stateBox.Items.Add(item);
+            if (string.Equals(state, currentState, StringComparison.Ordinal))
+            {
+                stateBox.SelectedItem = item;
+            }
+        }
 
         var manualBox = new NumberBox
         {
@@ -366,6 +378,7 @@ public sealed partial class MainWindow
         var sourceRow = ToolboxDialog.BuildRow("完成度来源", sourceSwitch);
         var optionsPanel = new StackPanel { Spacing = 2 };
         optionsPanel.Children.Add(ToolboxDialog.BuildRow("项目形态", kindSwitch));
+        optionsPanel.Children.Add(ToolboxDialog.BuildRow("当前状态", stateBox));
         optionsPanel.Children.Add(sourceRow);
 
         var stageNameBox = new TextBox
@@ -414,6 +427,7 @@ public sealed partial class MainWindow
             content,
             kindSwitch,
             sourceSwitch,
+            stateBox,
             manualBox,
             stageNameBox,
             stagePercentBox);
@@ -541,6 +555,7 @@ public sealed partial class MainWindow
         UIElement Content,
         ToggleSwitch KindSwitch,
         ToggleSwitch SourceSwitch,
+        ComboBox StateBox,
         NumberBox ManualBox,
         TextBox StageNameBox,
         NumberBox StagePercentBox);

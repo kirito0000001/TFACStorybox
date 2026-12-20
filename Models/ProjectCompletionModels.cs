@@ -19,6 +19,40 @@ internal static class ProjectCompletionSources
     public const string Manual = "manual";
 }
 
+/// <summary>项目当前状态（人工四选一）：规划 / 制作 / 完善 / 封包。</summary>
+internal static class ProjectCurrentStates
+{
+    public const string Planning = "planning";
+
+    public const string Production = "production";
+
+    public const string Polish = "polish";
+
+    public const string Packaging = "packaging";
+
+    public static string Normalize(string? value)
+    {
+        return value?.Trim().ToLowerInvariant() switch
+        {
+            Planning or "规划" => Planning,
+            Polish or "完善" => Polish,
+            Packaging or "封包" => Packaging,
+            _ => Production
+        };
+    }
+
+    public static string DisplayName(string? value)
+    {
+        return Normalize(value) switch
+        {
+            Planning => "规划",
+            Polish => "完善",
+            Packaging => "封包",
+            _ => "制作"
+        };
+    }
+}
+
 /// <summary>
 /// 项目完成度设置（存 <c>Tools/project.meta.json</c> 的 <c>Completion</c> 对象）。
 ///
@@ -40,6 +74,9 @@ internal sealed record ProjectCompletionSettings
     /// <summary>完结型手动完成度（0–100；null = 还没填）。</summary>
     public int? ManualPercent { get; init; }
 
+    /// <summary>项目当前状态：规划 / 制作 / 完善 / 封包，见 <see cref="ProjectCurrentStates"/>。</summary>
+    public string CurrentState { get; init; } = ProjectCurrentStates.Production;
+
     /// <summary>持续更新型的当前阶段名（EP2 / 第一章 / v0.4…）。</summary>
     public string? StageName { get; init; }
 
@@ -58,6 +95,7 @@ internal sealed record ProjectCompletionSettings
             Kind = IsOngoing ? ProjectCompletionKinds.Ongoing : ProjectCompletionKinds.Finite,
             Source = IsManual ? ProjectCompletionSources.Manual : ProjectCompletionSources.Auto,
             ManualPercent = ClampPercent(ManualPercent),
+            CurrentState = ProjectCurrentStates.Normalize(CurrentState),
             StageName = string.IsNullOrWhiteSpace(StageName) ? null : StageName.Trim(),
             StagePercent = ClampPercent(StagePercent)
         };
