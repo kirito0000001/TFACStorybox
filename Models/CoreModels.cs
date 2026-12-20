@@ -29,6 +29,9 @@ internal sealed record ProjectInfo(
 
     /// <summary>平台（长文本，例如「Windows / Android」）。</summary>
     public string? Platform { get; init; }
+
+    /// <summary>项目完成度设置（读取时已归一化；缺省是完结型 + 自动）。</summary>
+    public ProjectCompletionSettings Completion { get; init; } = new();
 }
 
 internal sealed record ChapterInfo(

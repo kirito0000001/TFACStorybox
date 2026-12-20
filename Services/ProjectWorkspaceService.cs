@@ -83,7 +83,8 @@ internal sealed class ProjectWorkspaceService
             IconPath = ResolveProjectImagePath(projectPath, meta.IconFileName),
             Intro = meta.Intro,
             Credits = meta.Credits,
-            Platform = meta.Platform
+            Platform = meta.Platform,
+            Completion = (meta.Completion ?? new ProjectCompletionSettings()).Normalize()
         };
     }
 
@@ -122,6 +123,18 @@ internal sealed class ProjectWorkspaceService
             meta.Intro = string.IsNullOrWhiteSpace(intro) ? null : intro.Trim();
             meta.Credits = string.IsNullOrWhiteSpace(credits) ? null : credits.Trim();
             meta.Platform = string.IsNullOrWhiteSpace(platform) ? null : platform.Trim();
+            meta.LastEditedAt = DateTime.Now;
+        });
+
+        return ReadProjectInfo(project.Path);
+    }
+
+    /// <summary>保存项目完成度设置（形态 / 来源 / 手动值 / 阶段 / 备注）。返回重读后的项目。</summary>
+    public ProjectInfo UpdateProjectCompletion(ProjectInfo project, ProjectCompletionSettings settings)
+    {
+        WriteProjectMeta(project.Path, meta =>
+        {
+            meta.Completion = settings.Normalize();
             meta.LastEditedAt = DateTime.Now;
         });
 

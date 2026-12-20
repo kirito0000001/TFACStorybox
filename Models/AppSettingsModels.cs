@@ -199,6 +199,9 @@ internal sealed class ProjectMeta
 
     /// <summary>平台（长文本）。</summary>
     public string? Platform { get; set; }
+
+    /// <summary>项目完成度设置（可选；旧项目缺省按完结型 + 自动处理）。</summary>
+    public ProjectCompletionSettings? Completion { get; set; }
 }
 
 internal sealed class ChapterMeta
