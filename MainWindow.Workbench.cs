@@ -630,54 +630,6 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 项目详情「重命名」：名称和英文代号一起改（项目卡右键那条已删，只留在这里）。
-        /// 文件夹跟着名称改；改代号会同步已有章节的代号前缀（走 SaveProjectSettingsAsync）。
-        /// </summary>
-        private async void ProjectDetailRenameRow_Click(object sender, RoutedEventArgs e)
-        {
-            if (_currentProject is null)
-            {
-                return;
-            }
-
-            PlaySelectionSound();
-            var project = _currentProject;
-
-            var nameBox = new TextBox { Header = "项目名称", Text = project.Name };
-            var codeBox = new TextBox { Header = "项目英文代号", Text = project.Code };
-            var panel = new StackPanel { Spacing = 10, MinWidth = 420 };
-            panel.Children.Add(new TextBlock
-            {
-                Text = "文件夹会跟着项目名称改；改英文代号会同步已有章节的代号前缀。",
-                Opacity = 0.72,
-                FontSize = 12,
-                TextWrapping = TextWrapping.Wrap
-            });
-            panel.Children.Add(nameBox);
-            panel.Children.Add(codeBox);
-
-            var confirmed = await Controls.ToolboxDialog.ShowAsync(
-                RootGrid.XamlRoot,
-                "重命名项目",
-                panel,
-                "保存",
-                "取消");
-            if (!confirmed)
-            {
-                return;
-            }
-
-            var newName = nameBox.Text.Trim();
-            var newCode = codeBox.Text.Trim();
-            if (!ValidateCardName(newName, "项目名称") || !ValidateCardName(newCode, "项目英文代号"))
-            {
-                return;
-            }
-
-            await SaveProjectSettingsAsync(project, newName, newCode);
-        }
-
-        /// <summary>
         /// 导入项目（识别 → 勾选 → 替换/合并）。
         ///
         /// 【2026-12-09】可选入参给「新建/导入项目」那条路用：

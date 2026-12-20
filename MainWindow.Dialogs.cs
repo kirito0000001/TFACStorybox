@@ -385,42 +385,6 @@ namespace GalExcleTools
                 .ToList();
         }
 
-        private void UpdateChapterProjectCodePrefix(string projectPath, string oldProjectCode, string newProjectCode)
-        {
-            var projectBeforeRename = _projectWorkspaceService.ReadProjectInfo(projectPath);
-            var oldExports = _projectWorkspaceService.GetChapters(projectBeforeRename)
-                .ToDictionary(
-                    chapter => chapter.Code,
-                    chapter => _storyCsvService.GetLocalSectionCsvPaths(chapter)
-                        .Select(file => Path.GetFileName(file.Path))
-                        .ToList(),
-                    StringComparer.OrdinalIgnoreCase);
-            var renamedCount = _projectWorkspaceService.UpdateChapterProjectCodePrefix(projectPath, oldProjectCode, newProjectCode);
-            var updatedProject = _projectWorkspaceService.ReadProjectInfo(projectPath);
-            foreach (var chapter in _projectWorkspaceService.GetChapters(updatedProject))
-            {
-                _storyDocumentRepository.UpdateChapterCode(chapter);
-                var oldCode = oldExports.Keys.FirstOrDefault(code =>
-                    string.Equals(
-                        code.Replace(oldProjectCode, newProjectCode, StringComparison.OrdinalIgnoreCase),
-                        chapter.Code,
-                        StringComparison.OrdinalIgnoreCase));
-                if (oldCode is null)
-                {
-                    continue;
-                }
-
-                foreach (var oldExportName in oldExports[oldCode])
-                {
-                    RecycleBinUtility.DeleteFile(Path.Combine(chapter.Path, oldExportName));
-                }
-            }
-            if (renamedCount > 0)
-            {
-                AppendLog(LogKind.User, $"同步章节项目代号前缀：{oldProjectCode} -> {newProjectCode}，共 {renamedCount} 个章节。");
-            }
-        }
-
         private static string SanitizeChapterCodeSegment(string code)
         {
             var invalidChars = Path.GetInvalidFileNameChars().ToHashSet();
@@ -449,57 +413,6 @@ namespace GalExcleTools
             LoadProjects();
             RequestDelayedRefresh();
             ShowFloatingTip(InfoBarSeverity.Success, "项目已删除", project.Name, logMessage: $"删除项目：{project.Name}");
-        }
-
-        private async Task SaveProjectSettingsAsync(ProjectInfo project, string name, string code)
-        {
-            if (!ValidateCardName(name, "项目名称") || !ValidateCardName(code, "项目英文代号"))
-            {
-                return;
-            }
-
-            var oldCode = project.Code;
-            var chapterPrefixChanged = !string.Equals(oldCode, code, StringComparison.Ordinal);
-
-            ProjectInfo updatedProject;
-            try
-            {
-                updatedProject = _projectWorkspaceService.UpdateProjectInfo(_projectRootPath, project, name, code);
-            }
-            catch (IOException ex)
-            {
-                ShowFloatingTip(
-                    InfoBarSeverity.Warning,
-                    "项目设置未保存",
-                    ex.Message,
-                    logMessage: $"无法保存项目设置：{ex.Message}");
-                return;
-            }
-
-            if (chapterPrefixChanged)
-            {
-                UpdateChapterProjectCodePrefix(updatedProject.Path, oldCode, code);
-            }
-
-            _currentProject = updatedProject;
-            // 详情页改成右栏信息栏后，改名要顺手把这几个显示位一起刷新，
-            // 否则改完名字右栏还显示旧值。
-            ProjectDetailCodeRow.Value = updatedProject.Code;
-            ProjectDetailNameRow.Value = updatedProject.Name;
-            LoadChapters(updatedProject);
-            if (chapterPrefixChanged)
-            {
-                ShowChapterStatus(InfoBarSeverity.Success, "章节代号已同步", $"已将章节前缀从 {oldCode} 更新为 {code}。");
-            }
-
-            LoadProjects();
-            RequestDelayedRefresh();
-            await Task.CompletedTask;
-            ShowFloatingTip(
-                InfoBarSeverity.Success,
-                "项目设置已保存",
-                $"{updatedProject.Name}（{updatedProject.Code}）",
-                logMessage: $"保存项目设置：{updatedProject.Name}（{updatedProject.Code}）");
         }
 
         private async Task RenameAssetLibraryAsync(AssetLibraryInfo assetLibrary)

@@ -82,6 +82,7 @@ namespace GalExcleTools
         private readonly ProjectVoiceAssetService _projectVoiceAssetService = new();
         private readonly ChapterRepairService _chapterRepairService;
         private readonly ProjectCompletionService _projectCompletionService;
+        private readonly ProjectIdentityMigrationService _projectIdentityMigrationService;
         private readonly StoryAssetIndexSyncService _storyAssetIndexSyncService;
         private readonly IDialogService _dialogService;
         private readonly IUiSoundService _uiSoundService;
@@ -642,6 +643,11 @@ namespace GalExcleTools
                 _storyDocumentRepository,
                 _projectTextDataService,
                 _jsonOptions);
+            _projectIdentityMigrationService = new ProjectIdentityMigrationService(
+                _projectWorkspaceService,
+                _storyDocumentRepository,
+                _projectTextDataService,
+                _projectViewStateService);
             _storyAssetIndexSyncService = new StoryAssetIndexSyncService(
                 GetProjects,
                 ResolveProjectAssetLibrary,
@@ -1063,5 +1069,4 @@ namespace GalExcleTools
 
     }
 }
-
 
