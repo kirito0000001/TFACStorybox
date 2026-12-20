@@ -641,7 +641,6 @@ namespace GalExcleTools
                 _projectWorkspaceService,
                 _storyDocumentRepository,
                 _projectTextDataService,
-                _chapterRepairService,
                 _jsonOptions);
             _storyAssetIndexSyncService = new StoryAssetIndexSyncService(
                 GetProjects,
@@ -1064,6 +1063,5 @@ namespace GalExcleTools
 
     }
 }
-
 
 
