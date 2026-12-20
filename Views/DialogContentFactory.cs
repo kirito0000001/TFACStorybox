@@ -153,7 +153,6 @@ internal static class DialogContentFactory
         var summary = new StackPanel { Spacing = 4 };
         summary.Children.Add(new TextBlock { Text = $"当前版本：{currentVersion}" });
         summary.Children.Add(new TextBlock { Text = $"新版本：{newVersion}" });
-        summary.Children.Add(new TextBlock { Text = $"更新通道：{channelText}" });
         summary.Children.Add(new TextBlock { Text = $"更新包：{packageName}" });
         summary.Children.Add(new TextBlock
         {
