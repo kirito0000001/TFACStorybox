@@ -666,7 +666,8 @@ internal sealed class ProjectWorkspaceService
         return Path.Combine(projectRootPath, TextUtility.BuildPrefixedFolderName(assetLibraryName, AssetLibraryFolderPrefix));
     }
 
-    private static string ReplaceChapterProjectCode(string chapterCode, string oldProjectCode, string newProjectCode)
+    /// <summary>把章节代号里的项目代号前缀换成新代号（不在旧前缀里的也按第一个分隔符前的段替换）。</summary>
+    public static string ReplaceChapterProjectCode(string chapterCode, string oldProjectCode, string newProjectCode)
     {
         var oldPrefix = $"{oldProjectCode}-";
         if (chapterCode.StartsWith(oldPrefix, StringComparison.OrdinalIgnoreCase))

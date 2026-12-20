@@ -80,6 +80,38 @@ internal sealed class ChapterClaimService
         return new ChapterClaimResult(true, null);
     }
 
+    /// <summary>项目英文代号改动后，把认领记录里的章节代号一起换成新代号（不新建文件）。</summary>
+    public void RemapChapterCodes(string projectPath, IReadOnlyDictionary<string, string> chapterCodeMap)
+    {
+        if (chapterCodeMap.Count == 0)
+        {
+            return;
+        }
+
+        var file = ReadFile(projectPath);
+        if (file is null)
+        {
+            return;
+        }
+
+        var changed = false;
+        foreach (var claim in file.Claims)
+        {
+            if (!string.IsNullOrWhiteSpace(claim.ChapterCode) &&
+                chapterCodeMap.TryGetValue(claim.ChapterCode, out var newCode) &&
+                !string.Equals(claim.ChapterCode, newCode, StringComparison.Ordinal))
+            {
+                claim.ChapterCode = newCode;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            WriteFile(projectPath, file);
+        }
+    }
+
     /// <summary>释放认领：只有本人能放，别人的认领不动。</summary>
     public bool Release(string projectPath, string chapterCode, string member)
     {
