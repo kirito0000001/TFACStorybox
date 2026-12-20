@@ -551,10 +551,13 @@ public sealed partial class MainWindow
         var autoHost = new StackPanel();
         autoHost.Children.Add(BuildAutoEstimatePanel(evaluation));
 
+        var targetPanel = new StackPanel { Spacing = 14 };
+        targetPanel.Children.Add(ToolboxDialog.BuildSection("剧情目标", storyGrid));
+        targetPanel.Children.Add(ToolboxDialog.BuildSection("素材目标", assetGrid));
+
         var content = ToolboxDialog.BuildForm(
             optionsPanel,
-            ToolboxDialog.BuildSection("剧情目标", storyGrid),
-            ToolboxDialog.BuildSection("素材目标", assetGrid),
+            targetPanel,
             autoHost,
             manualPanel);
 
@@ -576,6 +579,7 @@ public sealed partial class MainWindow
             ManualBox = manualBox,
             ManualPanel = manualPanel,
             AutoHost = autoHost,
+            TargetPanel = targetPanel,
             Chapters = chapters,
             StageTargets = new Dictionary<string, ProjectCompletionTargets>(
                 completion.StageTargets,
@@ -594,6 +598,7 @@ public sealed partial class MainWindow
     {
         state.StageRow.Visibility = state.KindSwitch.IsOn ? Visibility.Visible : Visibility.Collapsed;
         var manual = state.SourceSwitch.IsOn;
+        state.TargetPanel.Visibility = manual ? Visibility.Collapsed : Visibility.Visible;
         state.AutoHost.Visibility = manual ? Visibility.Collapsed : Visibility.Visible;
         state.ManualPanel.Visibility = manual ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -809,6 +814,8 @@ public sealed partial class MainWindow
         public UIElement ManualPanel { get; init; } = null!;
 
         public StackPanel AutoHost { get; init; } = null!;
+
+        public UIElement TargetPanel { get; init; } = null!;
 
         public IReadOnlyList<ChapterInfo> Chapters { get; init; } = [];
 
