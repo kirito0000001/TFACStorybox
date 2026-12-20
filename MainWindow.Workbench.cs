@@ -1156,8 +1156,9 @@ namespace GalExcleTools
             // 完成度 / 当前状态：先按已存设置填（有缓存就用缓存），自动估算由后台补上。
             // 口径与弹窗在 MainWindow.ProjectCompletion.cs。
             StartProjectDetailCompletionStats(project);
-            // 三段长文本走多文本模式；没填就显示「（未设置）」由控件兜底。
-            ProjectDetailIntroRow.Value = project.Intro ?? string.Empty;
+            // 项目介绍：一句话简介或已填分类数；点行弹编辑框，自动保存到 project.intro.json。
+            UpdateProjectDetailIntroRow(project);
+            // 后两段长文本走多文本模式；没填就显示「（未设置）」由控件兜底。
             ProjectDetailCreditsRow.Value = project.Credits ?? string.Empty;
             ProjectDetailPlatformRow.Value = project.Platform ?? string.Empty;
 
