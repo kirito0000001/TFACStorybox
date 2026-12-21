@@ -13,10 +13,6 @@ internal sealed class CharacterLayerAssetService
     private static readonly Regex FaceNamePattern = BuildNamePattern(CharacterLayerKind.Face);
     private static readonly Regex AdornNamePattern = BuildNamePattern(CharacterLayerKind.Adorn);
     private static readonly Regex VfxNamePattern = BuildNamePattern(CharacterLayerKind.Vfx);
-    private static readonly Regex ClothIndexPattern = BuildIndexPattern(CharacterLayerKind.Cloth);
-    private static readonly Regex FaceIndexPattern = BuildIndexPattern(CharacterLayerKind.Face);
-    private static readonly Regex AdornIndexPattern = BuildIndexPattern(CharacterLayerKind.Adorn);
-    private static readonly Regex VfxIndexPattern = BuildIndexPattern(CharacterLayerKind.Vfx);
     private static readonly Regex ClothKindPattern = new(@"^(?:.+_)?DN\d+", RegexOptions.IgnoreCase);
     private static readonly Regex FaceKindPattern = new(@"^FC\d+", RegexOptions.IgnoreCase);
     private static readonly Regex AdornKindPattern = new(@"^AD\d+", RegexOptions.IgnoreCase);
@@ -882,38 +878,6 @@ internal sealed class CharacterLayerAssetService
         return ScopeTextPattern.IsMatch(scope.Trim());
     }
 
-    public static bool IsScopeMatchingCostume(string scope, int costumeIndex)
-    {
-        var normalized = NormalizeScope(scope);
-        if (normalized == "ALL")
-        {
-            return true;
-        }
-
-        var match = ScopePattern.Match(normalized);
-        if (!match.Success)
-        {
-            return true;
-        }
-
-        var start = int.Parse(match.Groups["start"].Value);
-        var end = string.IsNullOrWhiteSpace(match.Groups["end"].Value)
-            ? start
-            : int.Parse(match.Groups["end"].Value);
-        return costumeIndex >= Math.Min(start, end) && costumeIndex <= Math.Max(start, end);
-    }
-
-    public static int? GetIndex(string? layerPath, CharacterLayerKind expectedKind)
-    {
-        if (string.IsNullOrWhiteSpace(layerPath))
-        {
-            return null;
-        }
-
-        var match = GetIndexPattern(expectedKind).Match(Path.GetFileNameWithoutExtension(layerPath));
-        return match.Success ? int.Parse(match.Groups["index"].Value) : null;
-    }
-
     public static CharacterLayerKind? GetKindFromPath(string layerPath)
     {
         var name = Path.GetFileNameWithoutExtension(layerPath);
@@ -961,15 +925,6 @@ internal sealed class CharacterLayerAssetService
         return new Regex($"^{prefixPattern}(?:_(?<tail>.+))?$", RegexOptions.IgnoreCase);
     }
 
-    private static Regex BuildIndexPattern(CharacterLayerKind layerKind)
-    {
-        var prefix = Regex.Escape(GetPrefix(layerKind));
-        var pattern = layerKind == CharacterLayerKind.Cloth
-            ? $"^(?:.+_)?{prefix}(?<index>\\d+)"
-            : $"^{prefix}(?<index>\\d+)";
-        return new Regex(pattern, RegexOptions.IgnoreCase);
-    }
-
     private static Regex GetNamePattern(CharacterLayerKind layerKind)
     {
         return layerKind switch
@@ -978,18 +933,6 @@ internal sealed class CharacterLayerAssetService
             CharacterLayerKind.Face => FaceNamePattern,
             CharacterLayerKind.Adorn => AdornNamePattern,
             CharacterLayerKind.Vfx => VfxNamePattern,
-            _ => throw new ArgumentOutOfRangeException(nameof(layerKind))
-        };
-    }
-
-    private static Regex GetIndexPattern(CharacterLayerKind layerKind)
-    {
-        return layerKind switch
-        {
-            CharacterLayerKind.Cloth => ClothIndexPattern,
-            CharacterLayerKind.Face => FaceIndexPattern,
-            CharacterLayerKind.Adorn => AdornIndexPattern,
-            CharacterLayerKind.Vfx => VfxIndexPattern,
             _ => throw new ArgumentOutOfRangeException(nameof(layerKind))
         };
     }
