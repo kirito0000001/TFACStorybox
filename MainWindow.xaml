@@ -2991,9 +2991,9 @@
                                     VerticalAlignment="Center"
                                     Style="{StaticResource SubtleTextStyle}" />
 
-                                <!-- 图合集成员缩略图：只在当前背景图属于差分组时显示，嵌在底栏中间。 -->
+                                <!-- 图合集成员缩略图：背景图/立绘图层属于差分组时显示，嵌在底栏中间。 -->
                                 <ScrollViewer
-                                    x:Name="BackgroundImageViewerFilmstripScrollViewer"
+                                    x:Name="ImageViewerFilmstripScrollViewer"
                                     Grid.Column="3"
                                     Height="42"
                                     HorizontalScrollBarVisibility="Auto"
@@ -3003,7 +3003,7 @@
                                     VerticalAlignment="Center"
                                     Visibility="Collapsed">
                                     <StackPanel
-                                        x:Name="BackgroundImageViewerFilmstripPanel"
+                                        x:Name="ImageViewerFilmstripPanel"
                                         Orientation="Horizontal"
                                         Spacing="6" />
                                 </ScrollViewer>

@@ -97,7 +97,7 @@ public sealed partial class MainWindow
         }
 
         UpdateBackgroundImageViewerNavigation();
-        UpdateBackgroundImageViewerFilmstrip(imagePath);
+        UpdateImageViewerFilmstrip(imagePath);
         BackgroundImageViewerInfoPanel.Visibility = Visibility.Visible;
         _ = RefreshBackgroundImageViewerInfoAsync();
         BackgroundImageViewerPage.Focus(FocusState.Programmatic);
@@ -238,33 +238,73 @@ public sealed partial class MainWindow
         return true;
     }
 
-    private IReadOnlyList<string> _backgroundFilmstripPaths = [];
-    private readonly Dictionary<string, Button> _backgroundFilmstripButtons = new(StringComparer.OrdinalIgnoreCase);
+    private IReadOnlyList<string> _viewerFilmstripPaths = [];
+    private readonly Dictionary<string, Button> _viewerFilmstripButtons = new(StringComparer.OrdinalIgnoreCase);
+    private string? _viewerFilmstripMode;
 
-    /// <summary>背景图属于差分组时，底部胶片条列出整组成员；单张或非背景图时隐藏。</summary>
-    private void UpdateBackgroundImageViewerFilmstrip(string imagePath, bool refreshThumbnails = false)
+    /// <summary>
+    /// 当前查看对象属于差分组合时，底部胶片条列出整组成员。
+    /// 背景图和立绘的服装/表情/装饰/滤镜共用这一条；单张、展开差分或组合预览时隐藏。
+    /// </summary>
+    private void UpdateImageViewerFilmstrip(string imagePath, bool refreshThumbnails = false)
     {
-        if (BackgroundImageViewerFilmstripScrollViewer is null)
+        if (ImageViewerFilmstripScrollViewer is null)
         {
             return;
         }
 
-        var group = FindBackgroundCollectionGroup(imagePath);
-        if (group is null)
+        IReadOnlyList<string> groupPaths;
+        string modeKey;
+        Action<string> openPath;
+        Func<string, string> getTooltip;
+        bool useSquareThumbnail;
+        if (_viewingCharacterLayer is { } layer && _currentCharacter is not null)
         {
-            HideBackgroundImageViewerFilmstrip();
+            var group = FindCharacterLayerVariantGroup(layer.Kind, imagePath);
+            if (group is null)
+            {
+                HideImageViewerFilmstrip();
+                return;
+            }
+
+            groupPaths = group.Paths;
+            modeKey = $"character:{layer.Kind}";
+            openPath = path => ShowCharacterLayerViewerPage(path, layer.Kind);
+            getTooltip = path => CharacterLayerAssetService.GetDisplayFileName(path, layer.Kind);
+            useSquareThumbnail = true;
+        }
+        else if (_viewingBackgroundImagePath is { } backgroundPath)
+        {
+            var group = FindBackgroundCollectionGroup(backgroundPath);
+            if (group is null)
+            {
+                HideImageViewerFilmstrip();
+                return;
+            }
+
+            groupPaths = group.Paths;
+            modeKey = "background";
+            openPath = ShowBackgroundImageViewerPage;
+            getTooltip = path => Path.GetFileNameWithoutExtension(path);
+            useSquareThumbnail = false;
+        }
+        else
+        {
+            HideImageViewerFilmstrip();
             return;
         }
 
         var sameGroup = !refreshThumbnails &&
-            _backgroundFilmstripPaths.Count == group.Paths.Count &&
-            _backgroundFilmstripPaths.SequenceEqual(group.Paths, StringComparer.OrdinalIgnoreCase) &&
-            BackgroundImageViewerFilmstripPanel.Children.Count == group.Paths.Count;
+            string.Equals(_viewerFilmstripMode, modeKey, StringComparison.Ordinal) &&
+            _viewerFilmstripPaths.Count == groupPaths.Count &&
+            _viewerFilmstripPaths.SequenceEqual(groupPaths, StringComparer.OrdinalIgnoreCase) &&
+            ImageViewerFilmstripPanel.Children.Count == groupPaths.Count;
         if (!sameGroup)
         {
-            BackgroundImageViewerFilmstripPanel.Children.Clear();
-            _backgroundFilmstripButtons.Clear();
-            _backgroundFilmstripPaths = group.Paths.ToList();
+            ImageViewerFilmstripPanel.Children.Clear();
+            _viewerFilmstripButtons.Clear();
+            _viewerFilmstripPaths = groupPaths.ToList();
+            _viewerFilmstripMode = modeKey;
             Style? cardStyle = null;
             if (Application.Current?.Resources is { } resources &&
                 resources.TryGetValue("CardButtonStyle", out var styleObject) &&
@@ -274,18 +314,18 @@ public sealed partial class MainWindow
             }
 
             Button? currentButton = null;
-            foreach (var path in group.Paths)
+            foreach (var path in groupPaths)
             {
                 var preview = new Image
                 {
-                    Width = 60,
-                    Height = 34,
+                    Width = useSquareThumbnail ? 40 : 60,
+                    Height = useSquareThumbnail ? 38 : 34,
                     Stretch = Stretch.UniformToFill
                 };
                 _ = ThumbnailFactory.LoadThumbnailFromFileAsync(preview, path, 140);
                 var button = new Button
                 {
-                    Width = 68,
+                    Width = useSquareThumbnail ? 48 : 68,
                     Height = 42,
                     Padding = new Thickness(2),
                     Content = preview,
@@ -301,16 +341,21 @@ public sealed partial class MainWindow
 
                 button.Click += (_, _) =>
                 {
+                    if (_viewingCharacterLayer is { } currentLayer && PathsEqual(currentLayer.Path, path))
+                    {
+                        return;
+                    }
+
                     if (_viewingBackgroundImagePath is { } current && PathsEqual(current, path))
                     {
                         return;
                     }
 
-                    ShowBackgroundImageViewerPage(path);
+                    openPath(path);
                 };
-                ToolTipService.SetToolTip(button, Path.GetFileNameWithoutExtension(path));
-                BackgroundImageViewerFilmstripPanel.Children.Add(button);
-                _backgroundFilmstripButtons[path] = button;
+                ToolTipService.SetToolTip(button, getTooltip(path));
+                ImageViewerFilmstripPanel.Children.Add(button);
+                _viewerFilmstripButtons[path] = button;
                 if (PathsEqual(path, imagePath))
                 {
                     currentButton = button;
@@ -323,18 +368,18 @@ public sealed partial class MainWindow
             }
         }
 
-        BackgroundImageViewerFilmstripScrollViewer.Visibility = Visibility.Visible;
-        UpdateBackgroundImageViewerFilmstripSelection(imagePath);
+        ImageViewerFilmstripScrollViewer.Visibility = Visibility.Visible;
+        UpdateImageViewerFilmstripSelection(imagePath);
     }
 
-    private void UpdateBackgroundImageViewerFilmstripSelection(string imagePath)
+    private void UpdateImageViewerFilmstripSelection(string imagePath)
     {
         Brush? accentBrush = Application.Current?.Resources is { } resources &&
             resources.TryGetValue("AccentFillColorDefaultBrush", out var accentObject) &&
             accentObject is Brush accent
             ? accent
             : null;
-        foreach (var (path, button) in _backgroundFilmstripButtons)
+        foreach (var (path, button) in _viewerFilmstripButtons)
         {
             var isCurrent = PathsEqual(path, imagePath);
             button.BorderThickness = new Thickness(isCurrent ? 2 : 1);
@@ -352,17 +397,18 @@ public sealed partial class MainWindow
         }
     }
 
-    private void HideBackgroundImageViewerFilmstrip()
+    private void HideImageViewerFilmstrip()
     {
-        if (BackgroundImageViewerFilmstripScrollViewer is null)
+        if (ImageViewerFilmstripScrollViewer is null)
         {
             return;
         }
 
-        BackgroundImageViewerFilmstripScrollViewer.Visibility = Visibility.Collapsed;
-        BackgroundImageViewerFilmstripPanel.Children.Clear();
-        _backgroundFilmstripButtons.Clear();
-        _backgroundFilmstripPaths = [];
+        ImageViewerFilmstripScrollViewer.Visibility = Visibility.Collapsed;
+        ImageViewerFilmstripPanel.Children.Clear();
+        _viewerFilmstripButtons.Clear();
+        _viewerFilmstripPaths = [];
+        _viewerFilmstripMode = null;
     }
 
     private AssetVariantGroup? FindBackgroundCollectionGroup(string imagePath)

@@ -53,7 +53,6 @@ namespace GalExcleTools
             _viewingBackgroundImagePath = null;
             _viewingCharacterLayer = new CharacterLayerViewerState(layerKind, layerPath);
             _isViewingCharacterComposite = false;
-            HideBackgroundImageViewerFilmstrip();
             BackgroundImageViewerTagCard.Visibility = Visibility.Collapsed;
             ResetBackgroundReferencesUi(IsCharacterLayerAssetEditable(layerKind));
             SetSelectedCharacterLayerPath(layerKind, layerPath);
@@ -83,6 +82,7 @@ namespace GalExcleTools
                 ImagePath: layerPath),
                 replaceSameKind: true);
             UpdateBackgroundImageViewerNavigation();
+            UpdateImageViewerFilmstrip(layerPath);
             BackgroundImageViewerInfoPanel.Visibility = Visibility.Visible;
             BackgroundImageViewerReferencesCard.Visibility = Visibility.Collapsed;
             BackgroundImageViewerPreviewCard.Visibility = IsCharacterLayerAssetEditable(layerKind)
@@ -110,7 +110,7 @@ namespace GalExcleTools
             _viewingBackgroundImagePath = null;
             _viewingCharacterLayer = null;
             _isViewingCharacterComposite = true;
-            HideBackgroundImageViewerFilmstrip();
+            HideImageViewerFilmstrip();
             BackgroundImageViewerTagCard.Visibility = Visibility.Collapsed;
             BackgroundImageViewerPreviewCard.Visibility = Visibility.Collapsed;
             ResetBackgroundReferencesUi(false);
@@ -341,6 +341,8 @@ namespace GalExcleTools
             SetSelectedCharacterLayerPath(layerKind, updatedPath);
             SetAssetLibraryPath(updatedPath);
             UpdateCharacterLayerViewerTitle(layerKind, updatedPath);
+            UpdateBackgroundImageViewerNavigation();
+            UpdateImageViewerFilmstrip(updatedPath, refreshThumbnails: true);
             await ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, updatedPath);
             _ = RefreshBackgroundImageViewerInfoAsync();
         }
@@ -394,6 +396,23 @@ namespace GalExcleTools
             await CycleCharacterDetailLayerAsync(layerKind, direction);
             await LoadCharacterCompositeViewerImagesAsync();
             BackgroundImageViewerPage.Focus(FocusState.Programmatic);
+        }
+
+        /// <summary>
+        /// 立绘图层查看器当前所在的差分组；展开差分或单张时返回 null。
+        /// </summary>
+        private AssetVariantGroup? FindCharacterLayerVariantGroup(CharacterLayerKind layerKind, string layerPath)
+        {
+            if (_currentCharacter is null || IsVariantsExpanded(PortraitLayerVariantCategoryKey))
+            {
+                return null;
+            }
+
+            var layerPaths = CharacterLayerAssetService.GetLayerPaths(_currentCharacter, layerKind);
+            var groups = AssetVariantGroupingService.BuildGroups(
+                layerPaths,
+                path => CharacterLayerAssetService.ParseFileName(path, layerKind, string.Empty).Remark);
+            return FindVariantGroup(groups, layerPath);
         }
 
         /// <summary>

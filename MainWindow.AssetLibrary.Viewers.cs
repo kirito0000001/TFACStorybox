@@ -473,7 +473,7 @@ namespace GalExcleTools
             // 改备注可能把这张图拆出组/并进别的组：底栏的组名与 1/N 必须立刻重算，
             // 否则会继续显示改名前的组，上一张/下一张也会按旧范围走。
             UpdateBackgroundImageViewerNavigation();
-            UpdateBackgroundImageViewerFilmstrip(updatedPath, refreshThumbnails: true);
+            UpdateImageViewerFilmstrip(updatedPath, refreshThumbnails: true);
             ResetBackgroundReferencesUi(IsViewingBackgroundImageFromBackgroundCategory());
             _ = RefreshBackgroundImageViewerInfoAsync();
         }
@@ -483,7 +483,11 @@ namespace GalExcleTools
             var currentLayer = _viewingCharacterLayer;
             if (currentLayer is not null)
             {
-                await ReplaceCharacterLayerAsync(currentLayer.Kind, currentLayer.Path);
+                if (await ReplaceCharacterLayerAsync(currentLayer.Kind, currentLayer.Path))
+                {
+                    UpdateImageViewerFilmstrip(currentLayer.Path, refreshThumbnails: true);
+                }
+
                 _ = RefreshBackgroundImageViewerInfoAsync();
                 return;
             }
@@ -497,7 +501,7 @@ namespace GalExcleTools
             await ReplaceImageSetAssetAsync(replacedPath);
             if (File.Exists(replacedPath))
             {
-                UpdateBackgroundImageViewerFilmstrip(replacedPath, refreshThumbnails: true);
+                UpdateImageViewerFilmstrip(replacedPath, refreshThumbnails: true);
             }
 
             _ = RefreshBackgroundImageViewerInfoAsync();
