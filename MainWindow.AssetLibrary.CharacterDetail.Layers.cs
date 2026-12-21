@@ -404,9 +404,7 @@ namespace GalExcleTools
             // 范围适配只在表情/装饰上有意义（服装没有"适用哪些服装"这回事）。
             // 右键菜单可直接执行，不必先进入查看器再点右栏。
             //
-            // ⚠️ 标签就写「范围适配」四个字，不带当前配了几套 ——
-            // 之前试过 `范围适配（1 套服装）`，菜单按最宽那一项撑开，整列全变宽了。
-            // 想知道现状点开看即可，菜单不该为了一个按钮变形。
+            // 标签固定为「范围适配」，不显示当前配了几套，避免菜单宽度随内容变化。
             if (layerKind is CharacterLayerKind.Face or CharacterLayerKind.Adorn)
             {
                 menuItems.Add(GridViewItemFactory.CreateMenuItem(

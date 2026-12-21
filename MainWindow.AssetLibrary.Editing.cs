@@ -506,15 +506,13 @@ namespace GalExcleTools
             var restoreVerticalOffset = CharacterDetailScrollViewer.VerticalOffset;
             var parsed = CharacterLayerAssetService.ParseFileName(layerPath, layerKind, string.Empty);
 
-            // 重命名弹窗统一走两段式（英文 / 中文）——和背景图、道具、音效、视频、滤镜同一套。
-            // 以前这里退到 PromptRemarkAsync 的单字段输入，但它其实永远走不到
-            // （能进来的调用方都已经把 remarkOverride 填好了）；留着只会让人以为还有第二条命名路径。
-            var remark = remarkOverride;
-            if (remark is null)
+            // 重命名弹窗统一走两段式（英文 / 中文），调用方已经填好 remarkOverride。
+            if (remarkOverride is null)
             {
                 return null;
             }
 
+            var remark = remarkOverride;
             var folderPath = CharacterLayerAssetService.GetCharacterFolderPath(character, layerKind);
             var updatedEntries = _characterLayerAssetService.CreateRemarkEntries(
                 folderPath,

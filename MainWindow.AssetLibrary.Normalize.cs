@@ -13,11 +13,8 @@ using Microsoft.UI.Xaml.Controls;
 namespace GalExcleTools;
 
 /// <summary>
-/// 规整应用的范围。三种口径对应底部三个按钮。
-///
-/// 【为什么用枚举不用 bool】原来只有一个 applyAll，只能表达"这一张 / 全部"；
-/// 加了"当前合集"之后三种情况用两个布尔位既要判又容易写反，
-/// 直接列出三个值，读代码和读界面一一对应。
+/// 规整应用的范围，对应界面上的当前图片 / 当前合集 / 当前套装 / 整个角色。
+/// 直接列出各范围，避免多个布尔位组合出难读的状态。
 /// </summary>
 internal enum PortraitNormalizeScope
 {

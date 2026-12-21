@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -318,7 +318,7 @@ internal sealed class CharacterLayerAssetService
     }
 
     /// <summary>
-    /// 清理旧版本直接写在图层目录里的临时文件（PS 规整输出、改名中转）。
+    /// 清理图层目录里的内部临时文件（规整输出、改名中转、导入临时文件）。
     /// 只处理带内部前缀的文件；正在被占用的文件删不掉就留到下次。
     /// </summary>
     public static void CleanupTemporaryFiles(string folderPath)
