@@ -160,16 +160,6 @@ internal static class WorkspacePathUtility
             TextUtility.SanitizeCharacterFolderName(language));
     }
 
-    public static string GetCharacterFaceScopeMetaPath(string faceFolderPath)
-    {
-        return Path.Combine(faceFolderPath, "face-scope.meta.json");
-    }
-
-    public static string GetCharacterAdornScopeMetaPath(string adornFolderPath)
-    {
-        return Path.Combine(adornFolderPath, "adorn-scope.meta.json");
-    }
-
     /// <summary>
     /// 角色的「资产映射表」（服装 ↔ 表情/装饰的适配关系）。
     ///

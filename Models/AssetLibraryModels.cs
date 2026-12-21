@@ -348,11 +348,6 @@ internal sealed record CharacterLayerViewerState(CharacterLayerKind Kind, string
 
 internal sealed record StoryCharacterLayerSpec(CharacterLayerKind Kind, string FieldPrefix, string DisplayName);
 
-internal sealed class CharacterLayerScopeMeta
-{
-    public Dictionary<string, CharacterLayerScopeEntry> Entries { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-}
-
 internal sealed class CharacterPortraitPreviewMeta
 {
     public Dictionary<string, CharacterPortraitPreviewEntry> Entries { get; set; } = new(StringComparer.OrdinalIgnoreCase);
@@ -361,13 +356,6 @@ internal sealed class CharacterPortraitPreviewMeta
 internal sealed class CharacterPortraitPreviewEntry
 {
     public string? PreviewFileName { get; set; }
-}
-
-internal sealed class CharacterLayerScopeEntry
-{
-    public bool UseAllCostumes { get; set; } = true;
-
-    public List<string> CostumeHashes { get; set; } = [];
 }
 
 /// <summary>

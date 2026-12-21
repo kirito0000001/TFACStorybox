@@ -101,10 +101,10 @@ internal sealed class CharacterLayerAssetService
         var entries = sourcePaths
             .Select(path => ParseFileName(path, layerKind, defaultScope))
             .ToList();
-        RenameEntriesAndScopeMeta(entries, layerKind, characterCode);
+        RenameEntriesAndPreviewMeta(entries, layerKind, characterCode);
     }
 
-    public void RenameEntriesAndScopeMeta(
+    public void RenameEntriesAndPreviewMeta(
         IReadOnlyList<CharacterLayerEntry> entries,
         CharacterLayerKind layerKind,
         string? characterCode = null)
@@ -215,134 +215,6 @@ internal sealed class CharacterLayerAssetService
             })
             .Where(item => !string.Equals(item.OldFileName, item.NewFileName, StringComparison.OrdinalIgnoreCase))
             .ToDictionary(item => item.OldFileName, item => item.NewFileName, StringComparer.OrdinalIgnoreCase);
-    }
-
-    public CharacterLayerScopeMeta ReadScopeMeta(string folderPath, CharacterLayerKind layerKind)
-    {
-        var metaPath = GetScopeMetaPath(folderPath, layerKind);
-        if (string.IsNullOrWhiteSpace(metaPath) || !File.Exists(metaPath))
-        {
-            return new CharacterLayerScopeMeta();
-        }
-
-        try
-        {
-            return JsonSerializer.Deserialize<CharacterLayerScopeMeta>(File.ReadAllText(metaPath)) ?? new CharacterLayerScopeMeta();
-        }
-        catch
-        {
-            return new CharacterLayerScopeMeta();
-        }
-    }
-
-    public void WriteScopeMeta(string folderPath, CharacterLayerKind layerKind, CharacterLayerScopeMeta meta)
-    {
-        var metaPath = GetScopeMetaPath(folderPath, layerKind);
-        if (string.IsNullOrWhiteSpace(metaPath))
-        {
-            return;
-        }
-
-        Directory.CreateDirectory(folderPath);
-        File.WriteAllText(metaPath, JsonSerializer.Serialize(meta, _jsonOptions));
-    }
-
-    public void SaveScopeEntry(
-        string folderPath,
-        CharacterLayerKind layerKind,
-        string fileName,
-        CharacterLayerScopeEntry entry)
-    {
-        var meta = ReadScopeMeta(folderPath, layerKind);
-        meta.Entries[fileName] = entry;
-        WriteScopeMeta(folderPath, layerKind, meta);
-    }
-
-    public void RemoveScopeEntry(string folderPath, CharacterLayerKind layerKind, string fileName)
-    {
-        var meta = ReadScopeMeta(folderPath, layerKind);
-        if (meta.Entries.Remove(fileName))
-        {
-            WriteScopeMeta(folderPath, layerKind, meta);
-        }
-    }
-
-    /// <summary>
-    /// 服装替换/删除后把表情与装饰的可用范围里的旧哈希迁到新哈希。
-    ///
-    /// 范围是按**服装内容哈希**记的（这样重命名、重排都不会失效），所以替换服装文件
-    /// 必须同步改哈希；不迁的话，所有「只适用于这套衣服」的表情和装饰会集体失效。
-    /// <paramref name="newHash"/> 为空表示这一套服装被删了，只移除旧哈希。
-    /// 返回本次改动的条目数。
-    /// </summary>
-    public int MigrateCostumeHash(CharacterInfo character, string oldHash, string? newHash)
-    {
-        if (string.IsNullOrWhiteSpace(oldHash))
-        {
-            return 0;
-        }
-
-        var changedCount = 0;
-        foreach (var layerKind in new[] { CharacterLayerKind.Face, CharacterLayerKind.Adorn })
-        {
-            var folderPath = GetCharacterFolderPath(character, layerKind);
-            var meta = ReadScopeMeta(folderPath, layerKind);
-            var changed = false;
-            foreach (var entry in meta.Entries.Values)
-            {
-                var removed = entry.CostumeHashes.RemoveAll(
-                    hash => string.Equals(hash, oldHash, StringComparison.OrdinalIgnoreCase));
-                if (removed == 0)
-                {
-                    continue;
-                }
-
-                if (!string.IsNullOrWhiteSpace(newHash) &&
-                    !entry.CostumeHashes.Contains(newHash, StringComparer.OrdinalIgnoreCase))
-                {
-                    entry.CostumeHashes.Add(newHash);
-                }
-
-                changed = true;
-                changedCount++;
-            }
-
-            if (changed)
-            {
-                WriteScopeMeta(folderPath, layerKind, meta);
-            }
-        }
-
-        return changedCount;
-    }
-
-    public void RemapScopeMeta(
-        string folderPath,
-        CharacterLayerKind layerKind,
-        IReadOnlyDictionary<string, string> renameMap)
-    {
-        if (renameMap.Count == 0)
-        {
-            return;
-        }
-
-        var meta = ReadScopeMeta(folderPath, layerKind);
-        if (meta.Entries.Count == 0)
-        {
-            return;
-        }
-
-        var updatedEntries = new Dictionary<string, CharacterLayerScopeEntry>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (fileName, entry) in meta.Entries)
-        {
-            var targetFileName = renameMap.TryGetValue(fileName, out var renamedFileName)
-                ? renamedFileName
-                : fileName;
-            updatedEntries[targetFileName] = entry;
-        }
-
-        meta.Entries = updatedEntries;
-        WriteScopeMeta(folderPath, layerKind, meta);
     }
 
     public CharacterPortraitPreviewMeta ReadPortraitPreviewMeta(CharacterInfo character)
@@ -1288,21 +1160,6 @@ internal sealed class CharacterLayerAssetService
     public static bool UsesScope(CharacterLayerKind layerKind)
     {
         return layerKind is CharacterLayerKind.Adorn or CharacterLayerKind.Vfx;
-    }
-
-    public static bool UsesScopeMeta(CharacterLayerKind layerKind)
-    {
-        return layerKind is CharacterLayerKind.Face or CharacterLayerKind.Adorn;
-    }
-
-    public static string? GetScopeMetaPath(string folderPath, CharacterLayerKind layerKind)
-    {
-        return layerKind switch
-        {
-            CharacterLayerKind.Face => WorkspacePathUtility.GetCharacterFaceScopeMetaPath(folderPath),
-            CharacterLayerKind.Adorn => WorkspacePathUtility.GetCharacterAdornScopeMetaPath(folderPath),
-            _ => null
-        };
     }
 
     public static string GetFolderName(CharacterLayerKind layerKind)

@@ -488,7 +488,7 @@ namespace GalExcleTools
         /// 三份并存意味着修一次要改三遍，漏一处就是行为不一致。
         ///
         /// 服装走 <see cref="CharacterLayerAssetService.RenameEntries"/>，
-        /// 表情/装饰走 <c>RenameEntriesAndScopeMeta</c>；范围数据只写 asset-map.json，
+        /// 表情/装饰走 <c>RenameEntriesAndPreviewMeta</c>；范围数据只写 asset-map.json，
         /// 文件名只保留编号和备注。
         ///
         /// 【滚动位置必须保住】改完备注要回到原来那一条，不能跳回顶部。
@@ -538,7 +538,7 @@ namespace GalExcleTools
                 }
                 else
                 {
-                    _characterLayerAssetService.RenameEntriesAndScopeMeta(updatedEntries, layerKind);
+                    _characterLayerAssetService.RenameEntriesAndPreviewMeta(updatedEntries, layerKind);
                 }
             }
             finally

@@ -383,7 +383,7 @@ public sealed partial class MainWindow
         SetCharacterLayerNormalizing(layerKind, true);
         try
         {
-            await Task.Run(() => _characterLayerAssetService.RenameEntriesAndScopeMeta(
+            await Task.Run(() => _characterLayerAssetService.RenameEntriesAndPreviewMeta(
                 entries,
                 layerKind,
                 layerKind == CharacterLayerKind.Cloth ? character.Code : null));
@@ -532,7 +532,7 @@ public sealed partial class MainWindow
             _characterLayerAssetService.RemovePortraitPreview(character, Path.GetFileName(layerPath));
             DeleteCharacterLayerOriginal(layerKind, layerPath);
             _characterWorkspaceService.ClearPortraitCheckpoints(character, [layerPath]);
-            await Task.Run(() => _characterLayerAssetService.RenameEntriesAndScopeMeta(
+            await Task.Run(() => _characterLayerAssetService.RenameEntriesAndPreviewMeta(
                 entries,
                 layerKind,
                 layerKind == CharacterLayerKind.Cloth ? character.Code : null));

@@ -732,7 +732,7 @@ namespace GalExcleTools
                         defaultScope,
                         out var count);
                     importedCount = count;
-                    _characterLayerAssetService.RenameEntriesAndScopeMeta(entries, layerKind, characterCode);
+                    _characterLayerAssetService.RenameEntriesAndPreviewMeta(entries, layerKind, characterCode);
                 });
             }
             finally
