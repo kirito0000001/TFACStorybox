@@ -19,9 +19,14 @@ namespace GalExcleTools.Controls;
 /// 【为什么不用 XAML】和 TipToast 同一个理由：单文件、零依赖，拷到别的项目改个
 /// namespace 就能用；也方便以后抽成共享源文件。
 /// </summary>
-internal static class ToolboxDialog
+internal static partial class ToolboxDialog
 {
-    /// <summary>确认框。返回 true 表示点了主按钮。</summary>
+    /// <summary>
+    /// 样式：确认框（取消 + 主按钮）。<para>
+    /// 适用场景：删除、覆盖、清空等需要用户明确二选一的操作；主按钮是「确定」，
+    /// 关闭按钮是「取消」，不用于只是告知结果的提示（那种用单按钮的 <see cref="ShowAsync(XamlRoot?, string, string, string)"/>）。
+    /// 返回 true 表示点了主按钮。</para>
+    /// </summary>
     public static async Task<bool> ConfirmAsync(
         XamlRoot? xamlRoot,
         string title,
@@ -39,7 +44,11 @@ internal static class ToolboxDialog
         return result == ContentDialogResult.Primary;
     }
 
-    /// <summary>只有一个关闭按钮的提示框。</summary>
+    /// <summary>
+    /// 样式：纯文字提示框（只有一个关闭按钮）。<para>
+    /// 适用场景：告知结果、错误原因或注意事项，不需要用户做选择；
+    /// 需要用户确认决定时改用 <see cref="ConfirmAsync"/>。</para>
+    /// </summary>
     public static async Task ShowAsync(
         XamlRoot? xamlRoot,
         string title,
@@ -49,7 +58,11 @@ internal static class ToolboxDialog
         await ShowCoreAsync(xamlRoot, title, BuildMessageContent(message), null, closeText, isPrimaryDestructive: false);
     }
 
-    /// <summary>带自定义内容的提示框（只有一个关闭按钮）。</summary>
+    /// <summary>
+    /// 样式：自定义内容 + 只读提示框（只有一个关闭按钮）。<para>
+    /// 适用场景：展示一个任意的 WinUI 内容块（列表、说明面板等）但不需要保存/确认；
+    /// 带「关闭/取消」即可，如弹出的只读信息或恢复码展示。</para>
+    /// </summary>
     public static async Task ShowAsync(
         XamlRoot? xamlRoot,
         string title,
@@ -59,7 +72,11 @@ internal static class ToolboxDialog
         await ShowCoreAsync(xamlRoot, title, content, null, closeText, isPrimaryDestructive: false);
     }
 
-    /// <summary>带自定义内容 + 确认按钮。返回 true 表示点了主按钮。</summary>
+    /// <summary>
+    /// 样式：自定义内容 + 确认/取消双按钮。
+    /// 适用场景：表单、勾选树等复杂编辑内容，用户点主按钮才提交（如完成度设置、导入勾选）。
+    /// <paramref name="contentMaxHeight"/> 默认 460，内容更长可调大；超过会让用户滚动。
+    /// 返回 true 表示点了主按钮。</summary>
     public static async Task<bool> ShowAsync(
         XamlRoot? xamlRoot,
         string title,
@@ -80,7 +97,9 @@ internal static class ToolboxDialog
     }
 
     /// <summary>
-    /// 带自定义内容 + 确认按钮，并把建好的 <see cref="ContentDialog"/> 交给调用方。
+    /// 样式：自定义内容 + 确认/取消双按钮，并把建好的 <see cref="ContentDialog"/> 交给调用方。
+    /// 适用场景：确认按钮的可用状态、文案或打开后的焦点要随输入实时变化（如项目代号两步确认、
+    /// 点列表项即应用的候选框）。普通表单优先用前一个带 <c>contentMaxHeight</c> 的重载。
     ///
     /// 【为什么需要】有些内容自己就要"点一下即完成"——比如说话人候选：
     /// 点角色应该直接应用并关掉弹窗，而不是先填进输入框、再点一次、再点「应用」。
@@ -196,7 +215,10 @@ internal static class ToolboxDialog
     }
 
     /// <summary>
-    /// 造一行"标签 + 说明"的表单项，弹窗内容用它可以保持同一套间距。
+    /// 样式：单字段表单块（标签在上、控件居中、说明在下）。<para>
+    /// 适用场景：1–3 个字段的小弹窗或单独一项（如「一句话简介」「预计游玩时长」）；
+    /// 字段多到要分节时改用 <see cref="BuildForm"/> + <see cref="BuildSection"/>；
+    /// 页面级设置项（左标签右控件）不要用它，改用 <see cref="BuildSectionedForm"/> 里的 <see cref="BuildRow"/>。</para>
     /// </summary>
     public static UIElement BuildField(string label, UIElement control, string? hint = null)
     {
@@ -223,7 +245,11 @@ internal static class ToolboxDialog
         return panel;
     }
 
-    /// <summary>造一个纵向表单容器，Spacing 统一。</summary>
+    /// <summary>
+    /// 样式：多个单字段表单块的纵向容器（间距 14、最小宽 360）。
+    /// 适用场景：一个弹窗里并排 2–4 个同层级字段（如商业模式 + 售价）；
+    /// 有分组层级时把字段装进 <see cref="BuildSection"/>，或用 <see cref="BuildSectionedForm"/>。
+    /// </summary>
     public static StackPanel BuildForm(params UIElement[] children)
     {
         var panel = new StackPanel { Spacing = 14, MinWidth = 360 };
@@ -249,7 +275,9 @@ internal static class ToolboxDialog
     // 间距走 4/8 的节奏。
 
     /// <summary>
-    /// 造一个分组：小标题 + 组内若干项（项之间 8px）。
+    /// 样式：分组块（小标题 + 组内若干项，间距 8）。
+    /// 适用场景：弹窗里需要分组的列表/勾选区（如平台分组、类型/题材/风格勾选、链接列表自定义区）；
+    /// 单字段不需要分组，用 <see cref="BuildField"/> 即可。
     /// </summary>
     public static UIElement BuildSection(string title, params UIElement[] children)
     {
@@ -273,7 +301,9 @@ internal static class ToolboxDialog
     }
 
     /// <summary>
-    /// 造一行设置项：左边标签（可带一行说明），右边控件，垂直居中。
+    /// 样式：左标签右控件的设置行（48px 左右，说明贴标签下方）。
+    /// 适用场景：设置页/长表单里一行一个开关或下拉；不要拿它拼弹窗里的多字段表单，
+    /// 弹窗内字段用 <see cref="BuildField"/>；也不要在一个行里塞多行长文本。
     ///
     /// 行高 44 是折中：低于 40 开关会贴边，高于 48 一屏放不下几项。
     /// 说明文字放在标签下面而不是控件下面 —— 读的是"这一项是什么"，不是"那个开关下面有字"。
@@ -310,7 +340,7 @@ internal static class ToolboxDialog
         return grid;
     }
 
-    /// <summary>一条 1px 分隔线（分组之间用）。</summary>
+    /// <summary>样式：1px 分隔线。适用场景：同一张卡里分隔两个不同语义的区域；不同卡片之间不需要。</summary>
     public static UIElement BuildDivider() => new Border
     {
         Height = 1,
@@ -318,7 +348,11 @@ internal static class ToolboxDialog
         Background = Application.Current.Resources["CardStrokeColorDefaultBrush"] as Brush
     };
 
-    /// <summary>造一个纵向分组表单：组与组之间 20px。</summary>
+    /// <summary>
+    /// 样式：分组纵向表单（组间距 20、组内 8）。
+    /// 适用场景：设置页这种「多组设置 + 组内多行」的表单（如语音设置）；
+    /// 2–3 个单字段的简单弹窗用 <see cref="BuildForm"/>，别套多层分组。
+    /// </summary>
     public static StackPanel BuildSectionedForm(params UIElement[] sections)
     {
         var panel = new StackPanel { Spacing = 20, MinWidth = 360 };
@@ -328,5 +362,75 @@ internal static class ToolboxDialog
         }
 
         return panel;
+    }
+
+    /// <summary>
+    /// 样式：自动保存弹窗的行内错误状态条（12px 红字、默认隐藏、自动换行）。
+    /// 适用场景：没有「保存」按钮、改一下就写盘的弹窗（项目介绍、制作人员、平台、发行信息等），
+    /// 保存失败时显示「自动保存失败，详情见日志。」；由 <see cref="SetAutoSaveStatus"/> 统一切换。
+    /// 不用于手动点「保存」的弹窗（如完成度），那种失败走顶部轻提示。
+    /// </summary>
+    public static TextBlock BuildAutoSaveStatusText()
+    {
+        return new TextBlock
+        {
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Application.Current.Resources["SystemFillColorCriticalBrush"] as Brush,
+            Visibility = Visibility.Collapsed
+        };
+    }
+
+    /// <summary>
+    /// 更新自动保存状态条：成功清空并隐藏；失败显示默认失败文案（可传入具体文案）。
+    /// 与 <see cref="BuildAutoSaveStatusText"/> 配套使用。
+    /// </summary>
+    public static void SetAutoSaveStatus(
+        TextBlock statusText,
+        bool saved,
+        string failureText = "自动保存失败，详情见日志。")
+    {
+        if (saved)
+        {
+            statusText.Text = string.Empty;
+            statusText.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            statusText.Text = failureText;
+            statusText.Visibility = Visibility.Visible;
+        }
+    }
+
+    /// <summary>
+    /// 样式：弹窗内的持久警告块（12px、警示色、自动换行）。
+    /// 适用场景：打开弹窗时发现数据异常但还能继续查看/编辑，需要持续告知用户
+    /// （例如 JSON 损坏已备份、当前按空内容显示）；与一次性轻提示不同，它留在内容区直到用户关闭/修复。
+    /// </summary>
+    public static TextBlock BuildWarningText(string? text = null)
+    {
+        var warning = new TextBlock
+        {
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Application.Current.Resources["SystemFillColorCautionBrush"] as Brush,
+            Visibility = Visibility.Collapsed
+        };
+        SetWarningText(warning, text);
+        return warning;
+    }
+
+    /// <summary>更新 <see cref="BuildWarningText"/> 产出的警告块；空/空白文本时隐藏。</summary>
+    public static void SetWarningText(TextBlock warningText, string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            warningText.Text = string.Empty;
+            warningText.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        warningText.Text = text.Trim();
+        warningText.Visibility = Visibility.Visible;
     }
 }

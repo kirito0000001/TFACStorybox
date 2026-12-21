@@ -51,9 +51,11 @@ public sealed partial class MainWindow
         var project = _currentProject;
         var document = _projectReleaseService.Load(project);
         var content = new StackPanel { Spacing = 12, MinWidth = 440 };
-        var saveStatusText = CreateProjectReleaseSaveStatus();
+        content.Children.Add(ToolboxDialog.BuildWarningText(_projectReleaseService.LastLoadWarning));
+        var saveStatusText = ToolboxDialog.BuildAutoSaveStatusText();
         var changed = false;
         var lastSaveOk = true;
+        AutosaveDebouncer? debounce = null;
 
         var durationBox = new ComboBox
         {
@@ -115,6 +117,7 @@ public sealed partial class MainWindow
 
         bool Save()
         {
+            debounce?.CancelPending();
             if (IsCustomSelected())
             {
                 document.Playtime = string.IsNullOrWhiteSpace(customBox.Text) ? null : customBox.Text.Trim();
@@ -133,6 +136,7 @@ public sealed partial class MainWindow
             return lastSaveOk;
         }
 
+        debounce = new AutosaveDebouncer(DispatcherQueue, () => { Save(); });
         durationBox.SelectionChanged += (_, _) =>
         {
             UpdateCustomFieldVisibility();
@@ -145,7 +149,7 @@ public sealed partial class MainWindow
                 return;
             }
 
-            Save();
+            debounce.Schedule();
         };
 
         content.Children.Add(ToolboxDialog.BuildField(
@@ -163,6 +167,8 @@ public sealed partial class MainWindow
         finally
         {
             _isProjectReleaseDialogOpen = false;
+            debounce.Flush();
+            debounce.Dispose();
         }
 
         FinishProjectReleaseDialog(project, "预计游玩时长保存失败", changed, lastSaveOk, Save);
@@ -179,7 +185,8 @@ public sealed partial class MainWindow
         var project = _currentProject;
         var document = _projectReleaseService.Load(project);
         var content = new StackPanel { Spacing = 12, MinWidth = 440 };
-        var saveStatusText = CreateProjectReleaseSaveStatus();
+        content.Children.Add(ToolboxDialog.BuildWarningText(_projectReleaseService.LastLoadWarning));
+        var saveStatusText = ToolboxDialog.BuildAutoSaveStatusText();
         var changed = false;
         var lastSaveOk = true;
         var isSyncing = false;
@@ -281,7 +288,8 @@ public sealed partial class MainWindow
         var project = _currentProject;
         var document = _projectReleaseService.Load(project);
         var content = new StackPanel { Spacing = 12, MinWidth = 440 };
-        var saveStatusText = CreateProjectReleaseSaveStatus();
+        content.Children.Add(ToolboxDialog.BuildWarningText(_projectReleaseService.LastLoadWarning));
+        var saveStatusText = ToolboxDialog.BuildAutoSaveStatusText();
         var changed = false;
         var lastSaveOk = true;
 
@@ -312,9 +320,11 @@ public sealed partial class MainWindow
             PlaceholderText = "例如：¥ 38 / $4.99 / 免费",
             TextWrapping = TextWrapping.Wrap
         };
+        AutosaveDebouncer? debounce = null;
 
         bool Save()
         {
+            debounce?.CancelPending();
             document.BusinessModel = (modelBox.SelectedItem as ComboBoxItem)?.Tag as string;
             document.Price = string.IsNullOrWhiteSpace(priceBox.Text) ? null : priceBox.Text.Trim();
             lastSaveOk = SaveProjectReleaseDocument(project, document, saveStatusText);
@@ -326,13 +336,14 @@ public sealed partial class MainWindow
             return lastSaveOk;
         }
 
+        debounce = new AutosaveDebouncer(DispatcherQueue, () => { Save(); });
         modelBox.SelectionChanged += (_, _) =>
         {
             Save();
         };
         priceBox.TextChanged += (_, _) =>
         {
-            Save();
+            debounce.Schedule();
         };
 
         content.Children.Add(ToolboxDialog.BuildField(
@@ -353,6 +364,8 @@ public sealed partial class MainWindow
         finally
         {
             _isProjectReleaseDialogOpen = false;
+            debounce.Flush();
+            debounce.Dispose();
         }
 
         FinishProjectReleaseDialog(project, "售价 / 商业模式保存失败", changed, lastSaveOk, Save);
@@ -369,6 +382,7 @@ public sealed partial class MainWindow
         var project = _currentProject;
         var document = _projectReleaseService.Load(project);
         var content = new StackPanel { Spacing = 12, MinWidth = 500 };
+        content.Children.Add(ToolboxDialog.BuildWarningText(_projectReleaseService.LastLoadWarning));
         var linksPanel = new StackPanel { Spacing = 8 };
         var emptyHint = CreateSecondaryText("还没有相关链接。");
         var addButton = new Button
@@ -376,9 +390,10 @@ public sealed partial class MainWindow
             Content = "＋ 添加链接",
             HorizontalAlignment = HorizontalAlignment.Left
         };
-        var saveStatusText = CreateProjectReleaseSaveStatus();
+        var saveStatusText = ToolboxDialog.BuildAutoSaveStatusText();
         var changed = false;
         var lastSaveOk = true;
+        AutosaveDebouncer? debounce = null;
 
         void UpdateEmptyHint()
         {
@@ -387,6 +402,7 @@ public sealed partial class MainWindow
 
         bool Save()
         {
+            debounce?.CancelPending();
             lastSaveOk = SaveProjectReleaseDocument(project, document, saveStatusText);
             if (lastSaveOk)
             {
@@ -422,12 +438,12 @@ public sealed partial class MainWindow
             titleBox.TextChanged += (_, _) =>
             {
                 link.Title = titleBox.Text;
-                Save();
+                debounce.Schedule();
             };
             urlBox.TextChanged += (_, _) =>
             {
                 link.Url = urlBox.Text;
-                Save();
+                debounce.Schedule();
             };
             removeButton.Click += (_, _) =>
             {
@@ -441,6 +457,7 @@ public sealed partial class MainWindow
             return titleBox;
         }
 
+        debounce = new AutosaveDebouncer(DispatcherQueue, () => { Save(); });
         foreach (var link in document.Links)
         {
             AddLinkRow(link);
@@ -470,6 +487,8 @@ public sealed partial class MainWindow
         finally
         {
             _isProjectReleaseDialogOpen = false;
+            debounce.Flush();
+            debounce.Dispose();
         }
 
         FinishProjectReleaseDialog(project, "相关链接保存失败", changed, lastSaveOk, Save);
@@ -486,9 +505,11 @@ public sealed partial class MainWindow
         var project = _currentProject;
         var document = _projectReleaseService.Load(project);
         var content = new StackPanel { Spacing = 12, MinWidth = 460 };
-        var saveStatusText = CreateProjectReleaseSaveStatus();
+        content.Children.Add(ToolboxDialog.BuildWarningText(_projectReleaseService.LastLoadWarning));
+        var saveStatusText = ToolboxDialog.BuildAutoSaveStatusText();
         var changed = false;
         var lastSaveOk = true;
+        AutosaveDebouncer? debounce = null;
 
         var minimumBox = new TextBox
         {
@@ -511,6 +532,7 @@ public sealed partial class MainWindow
 
         bool Save()
         {
+            debounce?.CancelPending();
             document.MinimumRequirements = string.IsNullOrWhiteSpace(minimumBox.Text)
                 ? null
                 : minimumBox.Text.Trim();
@@ -526,13 +548,14 @@ public sealed partial class MainWindow
             return lastSaveOk;
         }
 
+        debounce = new AutosaveDebouncer(DispatcherQueue, () => { Save(); });
         minimumBox.TextChanged += (_, _) =>
         {
-            Save();
+            debounce.Schedule();
         };
         recommendedBox.TextChanged += (_, _) =>
         {
-            Save();
+            debounce.Schedule();
         };
 
         content.Children.Add(CreateSecondaryText("按行自由填写；修改即自动保存。"));
@@ -548,6 +571,8 @@ public sealed partial class MainWindow
         finally
         {
             _isProjectReleaseDialogOpen = false;
+            debounce.Flush();
+            debounce.Dispose();
         }
 
         FinishProjectReleaseDialog(project, "系统需求保存失败", changed, lastSaveOk, Save);

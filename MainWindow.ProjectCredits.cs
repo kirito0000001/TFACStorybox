@@ -58,6 +58,11 @@ public sealed partial class MainWindow
                 : string.Empty;
 
         var tooltipLines = new List<string>();
+        if (!string.IsNullOrWhiteSpace(_projectCreditsService.LastLoadWarning))
+        {
+            tooltipLines.Add(_projectCreditsService.LastLoadWarning!);
+        }
+
         if (!string.IsNullOrWhiteSpace(mainCreators))
         {
             tooltipLines.Add($"主创：{mainCreators}");
@@ -130,15 +135,10 @@ public sealed partial class MainWindow
         };
 
         var emptyHint = CreateSecondaryText("还没有分类，点「＋ 分类」添加推荐或自定义分类。");
-        var saveStatusText = new TextBlock
-        {
-            FontSize = 12,
-            TextWrapping = TextWrapping.Wrap,
-            Foreground = GetThemeBrush("SystemFillColorCriticalBrush"),
-            Visibility = Visibility.Collapsed
-        };
+        var saveStatusText = ToolboxDialog.BuildAutoSaveStatusText();
 
         var content = new StackPanel { Spacing = 12, MinWidth = 440 };
+        content.Children.Add(ToolboxDialog.BuildWarningText(_projectCreditsService.LastLoadWarning));
         content.Children.Add(ToolboxDialog.BuildField("主创", mainCreatorsBox));
         content.Children.Add(ToolboxDialog.BuildSection("分类", categoryRow, titleBox, namesBox, emptyHint));
         content.Children.Add(saveStatusText);
@@ -148,6 +148,7 @@ public sealed partial class MainWindow
         var changed = false;
         var lastSaveOk = true;
         ProjectCreditsSection? selectedSection = null;
+        AutosaveDebouncer? debounce = null;
 
         static string FormatSectionTitle(string? title)
         {
@@ -156,18 +157,10 @@ public sealed partial class MainWindow
 
         void Save()
         {
+            debounce?.CancelPending();
             lastSaveOk = _projectCreditsService.Save(project, document);
-            if (lastSaveOk)
-            {
-                changed = true;
-                saveStatusText.Text = string.Empty;
-                saveStatusText.Visibility = Visibility.Collapsed;
-            }
-            else
-            {
-                saveStatusText.Text = "自动保存失败，详情见日志。";
-                saveStatusText.Visibility = Visibility.Visible;
-            }
+            ToolboxDialog.SetAutoSaveStatus(saveStatusText, lastSaveOk);
+            changed |= lastSaveOk;
         }
 
         void UpdateEditorState()
@@ -293,6 +286,7 @@ public sealed partial class MainWindow
 
         LoadSelectedSectionControls();
 
+        debounce = new AutosaveDebouncer(DispatcherQueue, Save);
         mainCreatorsBox.TextChanged += (_, _) =>
         {
             if (isSyncing)
@@ -301,7 +295,7 @@ public sealed partial class MainWindow
             }
 
             document.MainCreators = mainCreatorsBox.Text;
-            Save();
+            debounce.Schedule();
         };
         titleBox.TextChanged += (_, _) =>
         {
@@ -316,7 +310,7 @@ public sealed partial class MainWindow
                 item.Content = FormatSectionTitle(selectedSection.Title);
             }
 
-            Save();
+            debounce.Schedule();
         };
         namesBox.TextChanged += (_, _) =>
         {
@@ -326,7 +320,7 @@ public sealed partial class MainWindow
             }
 
             selectedSection.Names = namesBox.Text;
-            Save();
+            debounce.Schedule();
         };
         categoryBox.SelectionChanged += (_, _) =>
         {
@@ -403,6 +397,8 @@ public sealed partial class MainWindow
         finally
         {
             _isProjectCreditsDialogOpen = false;
+            debounce.Flush();
+            debounce.Dispose();
         }
 
         if (_currentProject is null ||

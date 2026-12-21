@@ -20,6 +20,7 @@ public sealed partial class MainWindow
 {
     private readonly ProjectReleaseService _projectReleaseService = new();
     private bool _isProjectReleaseDialogOpen;
+    private readonly HashSet<string> _shownProjectDataWarnings = new(StringComparer.OrdinalIgnoreCase);
 
     private void UpdateProjectDetailReleaseRows(ProjectInfo project)
     {
@@ -108,6 +109,56 @@ public sealed partial class MainWindow
             requirementsText,
             "点击编辑系统需求",
             requirementsDetail);
+
+        var loadWarning = _projectReleaseService.LastLoadWarning;
+        if (!string.IsNullOrWhiteSpace(loadWarning))
+        {
+            foreach (var row in new[]
+                     {
+                         ProjectDetailTagsRow, ProjectDetailPlaytimeRow, ProjectDetailLanguagesRow,
+                         ProjectDetailReleaseDateRow, ProjectDetailRatingRow, ProjectDetailPriceRow,
+                         ProjectDetailLinksRow, ProjectDetailRequirementsRow
+                     })
+            {
+                var existing = ToolTipService.GetToolTip(row) as string;
+                ToolTipService.SetToolTip(
+                    row,
+                    string.IsNullOrWhiteSpace(existing) ? loadWarning : $"{loadWarning}\n{existing}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// 打开项目详情时汇总 meta / 介绍 / 人员 / 发行信息的读取异常提示；
+    /// 同一条警告在当前进程内只弹一次，避免每次重进详情重复打扰（弹窗内仍会再次显示警告）。
+    /// </summary>
+    private void ShowProjectDataLoadWarnings(ProjectInfo project)
+    {
+        var warnings = new List<string>();
+        void Add(string? warning)
+        {
+            if (!string.IsNullOrWhiteSpace(warning) && !warnings.Contains(warning))
+            {
+                warnings.Add(warning);
+            }
+        }
+
+        Add(project.MetaLoadWarning);
+        Add(_projectIntroService.LastLoadWarning);
+        Add(_projectCreditsService.LastLoadWarning);
+        Add(_projectReleaseService.LastLoadWarning);
+        if (warnings.Count == 0)
+        {
+            return;
+        }
+
+        var key = project.Path + "|" + string.Join("\n", warnings);
+        if (!_shownProjectDataWarnings.Add(key))
+        {
+            return;
+        }
+
+        ShowFloatingTip(InfoBarSeverity.Warning, "项目数据读取异常", string.Join("\n", warnings));
     }
 
     private static void SetProjectReleaseRow(
@@ -131,34 +182,13 @@ public sealed partial class MainWindow
         ToolTipService.SetToolTip(row, string.Join("\n", lines));
     }
 
-    private static TextBlock CreateProjectReleaseSaveStatus()
-    {
-        return new TextBlock
-        {
-            FontSize = 12,
-            TextWrapping = TextWrapping.Wrap,
-            Foreground = GetThemeBrush("SystemFillColorCriticalBrush"),
-            Visibility = Visibility.Collapsed
-        };
-    }
-
     private bool SaveProjectReleaseDocument(
         ProjectInfo project,
         ProjectReleaseDocument document,
         TextBlock saveStatusText)
     {
         var saved = _projectReleaseService.Save(project, document);
-        if (saved)
-        {
-            saveStatusText.Text = string.Empty;
-            saveStatusText.Visibility = Visibility.Collapsed;
-        }
-        else
-        {
-            saveStatusText.Text = "自动保存失败，详情见日志。";
-            saveStatusText.Visibility = Visibility.Visible;
-        }
-
+        ToolboxDialog.SetAutoSaveStatus(saveStatusText, saved);
         return saved;
     }
 
@@ -225,15 +255,17 @@ public sealed partial class MainWindow
         var project = _currentProject;
         var document = _projectReleaseService.Load(project);
         var content = new StackPanel { Spacing = 12, MinWidth = 440 };
-        var saveStatusText = CreateProjectReleaseSaveStatus();
+        content.Children.Add(ToolboxDialog.BuildWarningText(_projectReleaseService.LastLoadWarning));
+        var saveStatusText = ToolboxDialog.BuildAutoSaveStatusText();
         var changed = false;
         var lastSaveOk = true;
 
-        var editor = new ProjectChecklistEditor(
+        var editor = new ToolboxDialog.ChecklistEditor(
             ProjectReleaseCatalog.TagGroups,
             document.Tags,
             content,
-            "添加自定义标签");
+            "添加自定义标签",
+            ProjectReleaseCatalog.NormalizeCustomName);
 
         bool Save()
         {
@@ -277,15 +309,17 @@ public sealed partial class MainWindow
         var project = _currentProject;
         var document = _projectReleaseService.Load(project);
         var content = new StackPanel { Spacing = 12, MinWidth = 440 };
-        var saveStatusText = CreateProjectReleaseSaveStatus();
+        content.Children.Add(ToolboxDialog.BuildWarningText(_projectReleaseService.LastLoadWarning));
+        var saveStatusText = ToolboxDialog.BuildAutoSaveStatusText();
         var changed = false;
         var lastSaveOk = true;
 
-        var editor = new ProjectChecklistEditor(
+        var editor = new ToolboxDialog.ChecklistEditor(
             ProjectReleaseCatalog.LanguageGroups,
             document.Languages,
             content,
-            "添加自定义语言");
+            "添加自定义语言",
+            ProjectReleaseCatalog.NormalizeCustomName);
 
         bool Save()
         {
@@ -329,7 +363,8 @@ public sealed partial class MainWindow
         var project = _currentProject;
         var document = _projectReleaseService.Load(project);
         var content = new StackPanel { Spacing = 12, MinWidth = 440 };
-        var saveStatusText = CreateProjectReleaseSaveStatus();
+        content.Children.Add(ToolboxDialog.BuildWarningText(_projectReleaseService.LastLoadWarning));
+        var saveStatusText = ToolboxDialog.BuildAutoSaveStatusText();
         var changed = false;
         var lastSaveOk = true;
 
@@ -358,11 +393,12 @@ public sealed partial class MainWindow
             ratingBox,
             "按商店或平台要求选择；修改即自动保存。"));
 
-        var editor = new ProjectChecklistEditor(
+        var editor = new ToolboxDialog.ChecklistEditor(
             ProjectReleaseCatalog.ContentTagGroups,
             document.ContentTags,
             content,
-            "添加自定义内容提示");
+            "添加自定义内容提示",
+            ProjectReleaseCatalog.NormalizeCustomName);
 
         bool Save()
         {
@@ -398,285 +434,5 @@ public sealed partial class MainWindow
         }
 
         FinishProjectReleaseDialog(project, "分级 / 内容提示保存失败", changed, lastSaveOk, Save);
-    }
-
-    /// <summary>
-    /// 弹窗里的通用「勾选列表 + 自定义」：
-    /// 固定项按分组排成两列，最下面一组可输入自定义项、勾选和移除。
-    /// 勾选变化通过 <see cref="Changed"/> 通知外层保存。
-    /// </summary>
-    private sealed class ProjectChecklistEditor
-    {
-        private readonly (string Group, string[] Items)[] _groups;
-        private readonly HashSet<string> _selected;
-        private readonly List<string> _custom = [];
-        private readonly Dictionary<string, CheckBox> _knownChecks = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, CheckBox> _customChecks = new(StringComparer.OrdinalIgnoreCase);
-        private readonly StackPanel _customPanel = new() { Spacing = 6 };
-        private readonly TextBlock _customEmptyText;
-        private readonly TextBox _customInput;
-        private bool _isSyncing;
-
-        public event Action? Changed;
-
-        public ProjectChecklistEditor(
-            (string Group, string[] Items)[] groups,
-            IEnumerable<string> initialSelected,
-            StackPanel host,
-            string customInputPlaceholder)
-        {
-            _groups = groups;
-            _selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var value in initialSelected)
-            {
-                if (string.IsNullOrWhiteSpace(value))
-                {
-                    continue;
-                }
-
-                var trimmed = value.Trim();
-                var known = FindKnown(trimmed);
-                if (known is not null)
-                {
-                    _selected.Add(known);
-                    continue;
-                }
-
-                var normalized = ProjectReleaseCatalog.NormalizeCustomName(trimmed);
-                if (normalized.Length == 0)
-                {
-                    continue;
-                }
-
-                var existingCustom = _custom.FirstOrDefault(item =>
-                    string.Equals(item, normalized, StringComparison.OrdinalIgnoreCase));
-                if (existingCustom is not null)
-                {
-                    _selected.Add(existingCustom);
-                }
-                else
-                {
-                    _custom.Add(normalized);
-                    _selected.Add(normalized);
-                }
-            }
-
-            foreach (var group in _groups)
-            {
-                var grid = new Grid { ColumnSpacing = 8, RowSpacing = 2 };
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                var rowCount = (group.Items.Length + 1) / 2;
-                for (var rowIndex = 0; rowIndex < rowCount; rowIndex++)
-                {
-                    grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                }
-
-                for (var index = 0; index < group.Items.Length; index++)
-                {
-                    var item = group.Items[index];
-                    var checkBox = new CheckBox
-                    {
-                        Content = item,
-                        IsChecked = _selected.Contains(item),
-                        Tag = item
-                    };
-                    _knownChecks[item] = checkBox;
-                    checkBox.Checked += (_, _) =>
-                    {
-                        if (_isSyncing)
-                        {
-                            return;
-                        }
-
-                        _selected.Add(item);
-                        Changed?.Invoke();
-                    };
-                    checkBox.Unchecked += (_, _) =>
-                    {
-                        if (_isSyncing)
-                        {
-                            return;
-                        }
-
-                        _selected.Remove(item);
-                        Changed?.Invoke();
-                    };
-                    Grid.SetRow(checkBox, index / 2);
-                    Grid.SetColumn(checkBox, index % 2);
-                    grid.Children.Add(checkBox);
-                }
-
-                host.Children.Add(ToolboxDialog.BuildSection(group.Group, grid));
-            }
-
-            _customEmptyText = MainWindow.CreateSecondaryText("还没有自定义项。");
-            _customPanel.Children.Add(_customEmptyText);
-            _customInput = new TextBox
-            {
-                PlaceholderText = customInputPlaceholder,
-                TextWrapping = TextWrapping.Wrap
-            };
-            var addButton = new Button { Content = "添加", MinWidth = 64 };
-            var customInputRow = new Grid { ColumnSpacing = 8 };
-            customInputRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            customInputRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            customInputRow.Children.Add(_customInput);
-            Grid.SetColumn(addButton, 1);
-            customInputRow.Children.Add(addButton);
-
-            foreach (var customItem in _custom.ToList())
-            {
-                AddCustomRow(customItem);
-            }
-
-            UpdateCustomEmptyHint();
-            host.Children.Add(ToolboxDialog.BuildSection("自定义", _customPanel, customInputRow));
-
-            _customInput.KeyDown += (_, args) =>
-            {
-                if (args.Key == Windows.System.VirtualKey.Enter)
-                {
-                    AddCustomFromInput();
-                    args.Handled = true;
-                }
-            };
-            addButton.Click += (_, _) => AddCustomFromInput();
-        }
-
-        public List<string> GetSelectedValues()
-        {
-            return ProjectReleaseCatalog.FormatSelected(_groups, _selected, _custom);
-        }
-
-        private string? FindKnown(string name)
-        {
-            foreach (var group in _groups)
-            {
-                foreach (var item in group.Items)
-                {
-                    if (string.Equals(item, name, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return item;
-                    }
-                }
-            }
-
-            return null;
-        }
-
-        private void AddCustomRow(string name)
-        {
-            var checkBox = new CheckBox
-            {
-                Content = name,
-                IsChecked = _selected.Contains(name),
-                Tag = name
-            };
-            var removeButton = new Button { Content = "移除" };
-            var row = new Grid { ColumnSpacing = 8 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.Children.Add(checkBox);
-            Grid.SetColumn(removeButton, 1);
-            row.Children.Add(removeButton);
-
-            _customChecks[name] = checkBox;
-            checkBox.Checked += (_, _) =>
-            {
-                if (_isSyncing)
-                {
-                    return;
-                }
-
-                _selected.Add(name);
-                Changed?.Invoke();
-            };
-            checkBox.Unchecked += (_, _) =>
-            {
-                if (_isSyncing)
-                {
-                    return;
-                }
-
-                _selected.Remove(name);
-                Changed?.Invoke();
-            };
-            removeButton.Click += (_, _) =>
-            {
-                _selected.Remove(name);
-                _custom.RemoveAll(existing =>
-                    string.Equals(existing, name, StringComparison.OrdinalIgnoreCase));
-                _customChecks.Remove(name);
-                _customPanel.Children.Remove(row);
-                UpdateCustomEmptyHint();
-                Changed?.Invoke();
-            };
-
-            _customPanel.Children.Add(row);
-        }
-
-        private void AddCustomFromInput()
-        {
-            var name = ProjectReleaseCatalog.NormalizeCustomName(_customInput.Text);
-            if (name.Length == 0)
-            {
-                return;
-            }
-
-            var known = FindKnown(name);
-            if (known is not null)
-            {
-                if (_knownChecks.TryGetValue(known, out var knownCheck))
-                {
-                    SetChecked(knownCheck);
-                }
-
-                _selected.Add(known);
-                _customInput.Text = string.Empty;
-                Changed?.Invoke();
-                return;
-            }
-
-            var existingCustom = _custom.FirstOrDefault(existing =>
-                string.Equals(existing, name, StringComparison.OrdinalIgnoreCase));
-            if (existingCustom is not null)
-            {
-                if (_customChecks.TryGetValue(existingCustom, out var customCheck))
-                {
-                    SetChecked(customCheck);
-                }
-
-                _selected.Add(existingCustom);
-                _customInput.Text = string.Empty;
-                Changed?.Invoke();
-                return;
-            }
-
-            _custom.Add(name);
-            _selected.Add(name);
-            AddCustomRow(name);
-            UpdateCustomEmptyHint();
-            _customInput.Text = string.Empty;
-            Changed?.Invoke();
-        }
-
-        private void SetChecked(CheckBox checkBox)
-        {
-            _isSyncing = true;
-            try
-            {
-                checkBox.IsChecked = true;
-            }
-            finally
-            {
-                _isSyncing = false;
-            }
-        }
-
-        private void UpdateCustomEmptyHint()
-        {
-            _customEmptyText.Visibility = _custom.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        }
     }
 }

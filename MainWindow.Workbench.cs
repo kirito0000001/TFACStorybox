@@ -99,12 +99,59 @@ namespace GalExcleTools
             var cardWidth = ComputeProjectCardWidth();
             _projectCardWidthForLayout = cardWidth;
 
-            foreach (var project in GetProjects())
+            var projects = GetProjects();
+            var query = ProjectSearchBox?.Text?.Trim();
+            if (!string.IsNullOrEmpty(query))
+            {
+                projects = projects
+                    .Where(project =>
+                        project.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                        project.Code.Contains(query, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+            }
+
+            var sortMode = (ProjectSortBox?.SelectedItem as ComboBoxItem)?.Tag as string ?? "activity";
+            if (string.Equals(sortMode, "name", StringComparison.OrdinalIgnoreCase))
+            {
+                projects = projects
+                    .OrderBy(project => project.Name, StringComparer.CurrentCultureIgnoreCase)
+                    .ThenBy(project => project.Code, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }
+            else if (string.Equals(sortMode, "edited", StringComparison.OrdinalIgnoreCase))
+            {
+                projects = projects
+                    .OrderByDescending(project => project.LastEditedAt)
+                    .ThenBy(project => project.Name, StringComparer.CurrentCultureIgnoreCase)
+                    .ToList();
+            }
+
+            foreach (var project in projects)
             {
                 ProjectsGridView.Items.Add(CreateProjectCard(project, cardWidth));
             }
 
             ProjectsGridView.Items.Add(CreateProjectAddCard(cardWidth));
+        }
+
+        private void ProjectSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (ProjectsGridView is null)
+            {
+                return;
+            }
+
+            LoadProjects();
+        }
+
+        private void ProjectSortBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (ProjectsGridView is null)
+            {
+                return;
+            }
+
+            LoadProjects();
         }
 
         /// <summary>
@@ -197,14 +244,17 @@ namespace GalExcleTools
                 content);
 
             // 卡面只有项目名，所以悬停提示补上代号与上次打开时间（信息不至于无处可查）。
+            var openedText = project.LastOpenedAt is { } opened
+                ? $"上次打开 {opened:yyyy-MM-dd HH:mm}"
+                : "尚未打开";
             ToolTipService.SetToolTip(
                 card,
-                $"{project.Name}{Environment.NewLine}{project.Code} · 上次打开 {project.LastEditedAt:yyyy-MM-dd HH:mm}");
+                $"{project.Name}{Environment.NewLine}{project.Code} · 上次修改 {project.LastEditedAt:yyyy-MM-dd HH:mm}{Environment.NewLine}{openedText}");
 
             card.Click += (_, _) =>
             {
                 PlaySelectionSound();
-                TouchProjectLastEditedAt(project);
+                _projectWorkspaceService.TouchProjectLastOpenedAt(project);
                 ShowProjectDetailPage(_projectWorkspaceService.ReadProjectInfo(project.Path));
                 RequestDelayedRefresh();
                 AppendLog(LogKind.User, $"打开项目：{project.Name}");
@@ -1165,6 +1215,7 @@ namespace GalExcleTools
             // 发行信息：类型 / 标签、时长、语言、上线日期、分级、售价、链接、系统需求；
             // 读 Tools/project.release.json，逐行点开编辑，自动保存。
             UpdateProjectDetailReleaseRows(project);
+            ShowProjectDataLoadWarnings(project);
 
             // ---- 封面 ----
             if (string.IsNullOrWhiteSpace(project.ThumbnailPath))

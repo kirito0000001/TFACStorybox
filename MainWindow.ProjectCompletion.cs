@@ -397,6 +397,7 @@ public sealed partial class MainWindow
                 }
 
                 ApplyProjectDetailCompletionRows(saved);
+                LoadProjects();
                 RequestDelayedRefresh();
                 var summary = $"{ProjectDetailCompletionRow.Value} · {ProjectDetailStatusRow.Value}";
                 ShowFloatingTip(InfoBarSeverity.Success, "项目完成度已更新", summary);

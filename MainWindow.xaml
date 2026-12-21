@@ -202,13 +202,28 @@
                     </ScrollViewer>
 
                     <Border x:Name="WorkspaceStatusBorder" Grid.Row="3" Style="{StaticResource PanelBorderStyle}">
-                        <Grid Padding="14,10" ColumnSpacing="16">
+                        <Grid Padding="14,10" ColumnSpacing="12">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock x:Name="WorkspaceStatusText" VerticalAlignment="Center" Style="{StaticResource SubtleTextStyle}" Text="{Binding Settings.WorkspaceStatusText, Mode=OneWay}" />
-                            <Button Grid.Column="1" Content="刷新项目" Click="RefreshProjectsButton_Click" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBox
+                                    x:Name="ProjectSearchBox"
+                                    Width="190"
+                                    PlaceholderText="搜索项目名称 / 英文代号"
+                                    TextChanged="ProjectSearchBox_TextChanged" />
+                                <ComboBox
+                                    x:Name="ProjectSortBox"
+                                    MinWidth="132"
+                                    SelectionChanged="ProjectSortBox_SelectionChanged">
+                                    <ComboBoxItem Content="最近活动" Tag="activity" IsSelected="True" />
+                                    <ComboBoxItem Content="上次修改" Tag="edited" />
+                                    <ComboBoxItem Content="项目名称" Tag="name" />
+                                </ComboBox>
+                                <Button Content="刷新项目" Click="RefreshProjectsButton_Click" />
+                            </StackPanel>
                         </Grid>
                     </Border>
                     <!--
@@ -415,7 +430,7 @@
                                             Label="更换项目头图"
                                             Value="选择新图片…"
                                             Click="ProjectDetailChangeCoverRow_Click"
-                                            ToolTipService.ToolTip="详情页左边那张大版图；拷进项目 Tools 目录，换图直接覆盖。" />
+                                            ToolTipService.ToolTip="详情页左边那张大版图；拷进项目 Assets/项目图标，换图直接覆盖。" />
                                         <controls:SettingRowButton
                                             x:Name="ProjectDetailChangeIconRow"
                                             Label="更换项目 ICON"
