@@ -342,7 +342,7 @@ Services/     文件工作区、CSV、素材、同步、弹窗、音效等服务
 Tests/        不依赖 WinUI 的纯逻辑自测工程
 ViewModels/   可绑定状态、命令和基础命令类
 Views/        可复用 UI 工厂、卡片、弹窗内容
-Scripts/      打包脚本和验证脚本
+Scripts/      打包与热更新脚本
 ```
 
 ## 许可
