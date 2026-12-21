@@ -207,6 +207,7 @@ namespace GalExcleTools
             var library = _currentAssetLibrary!;
             var folderPath = GetImageSetFolderOf(imagePath);
             var isBackground = GetImageSetCategoryKey(imagePath) == "backgrounds";
+            var displayName = isBackground ? "背景图" : "道具图片";
             var beforeOrderedPaths = ImageSetService.GetFilePaths(folderPath);
             var deletedIndex = FindPathIndex(beforeOrderedPaths, imagePath);
             if (deletedIndex < 0)
@@ -239,7 +240,7 @@ namespace GalExcleTools
             }
 
             var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
-                "删除背景图",
+                $"删除{displayName}",
                 $"确定删除 {Path.GetFileName(imagePath)} 吗？{referenceImpact}",
                 references.Count > 0 ? "删除并处理引用" : "删除",
                 "取消",
@@ -322,9 +323,9 @@ namespace GalExcleTools
                 : string.Empty;
             ShowFloatingTip(
                 InfoBarSeverity.Success,
-                "背景图已删除",
+                $"{displayName}已删除",
                 $"{Path.GetFileName(imagePath)}{referenceNote}",
-                logMessage: $"已删除背景图：{Path.GetFileName(imagePath)}");
+                logMessage: $"已删除{displayName}：{Path.GetFileName(imagePath)}");
             return true;
         }
 
@@ -344,6 +345,8 @@ namespace GalExcleTools
                 return false;
             }
 
+            var isBackground = GetImageSetCategoryKey(imagePath) == "backgrounds";
+            var displayName = isBackground ? "背景图" : "道具图片";
             try
             {
                 var sourcePath = await PickReplacementFileAsync(ImageSetService.Extensions, PickerLocationId.PicturesLibrary);
@@ -356,9 +359,9 @@ namespace GalExcleTools
                 {
                     ShowFloatingTip(
                         InfoBarSeverity.Warning,
-                        "背景图未替换",
+                        $"{displayName}未替换",
                         $"不支持文件 {Path.GetFileName(sourcePath)}。",
-                        logMessage: $"替换背景图失败：不支持的文件类型 {Path.GetFileName(sourcePath)}");
+                        logMessage: $"替换{displayName}失败：不支持的文件类型 {Path.GetFileName(sourcePath)}");
                     return false;
                 }
 
@@ -368,7 +371,7 @@ namespace GalExcleTools
                 {
                     ShowFloatingTip(
                         InfoBarSeverity.Error,
-                        "背景图未替换",
+                        $"{displayName}未替换",
                         "创建初始文件备份失败，当前文件没有改动。");
                     return false;
                 }
@@ -391,18 +394,18 @@ namespace GalExcleTools
                     await ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, imagePath);
                 }
 
-                var logMessage = $"已替换背景图素材：{Path.GetFileName(imagePath)} <- {Path.GetFileName(sourcePath)}";
-                ShowFloatingTip(InfoBarSeverity.Success, "背景图已替换", Path.GetFileName(imagePath), logMessage: logMessage);
+                var logMessage = $"已替换{displayName}素材：{Path.GetFileName(imagePath)} <- {Path.GetFileName(sourcePath)}";
+                ShowFloatingTip(InfoBarSeverity.Success, $"{displayName}已替换", Path.GetFileName(imagePath), logMessage: logMessage);
                 return true;
             }
             catch (Exception ex)
             {
                 ShowFloatingTip(
                     InfoBarSeverity.Error,
-                    "背景图替换失败",
+                    $"{displayName}替换失败",
                     "错误详情已复制到剪贴板，并写入 Log。",
                     ex,
-                    $"替换背景图失败：{Path.GetFileName(imagePath)}");
+                    $"替换{displayName}失败：{Path.GetFileName(imagePath)}");
                 return false;
             }
         }
