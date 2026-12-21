@@ -71,7 +71,6 @@ namespace GalExcleTools
                 layerKind,
                 () => _viewingCharacterLayer is { } currentLayer &&
                     PathsEqual(currentLayer.Path, layerPath));
-            _ = UpdateCharacterLayerPreviewAsync();
 
             ShowBackgroundImageViewerLayer();
             SetAssetLibraryPath(layerPath);
