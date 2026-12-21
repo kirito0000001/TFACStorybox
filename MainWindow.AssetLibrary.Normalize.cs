@@ -539,6 +539,12 @@ public sealed partial class MainWindow
             return false;
         }
 
+        var library = _currentAssetLibrary;
+        if (library is null)
+        {
+            return false;
+        }
+
         var usePhotoshop = await ChoosePortraitNormalizeBackendAsync();
         if (usePhotoshop is null)
         {
@@ -593,7 +599,7 @@ public sealed partial class MainWindow
                     completed * 100d / targets.Count,
                     $"{completed + 1} / {targets.Count}");
 
-                if (!BackupCharacterLayerOriginal(target.Kind, target.Path))
+                if (!BackupCharacterLayerOriginal(target.Kind, target.Path, library, character))
                 {
                     throw new IOException($"备份初始文件失败：{Path.GetFileName(target.Path)}");
                 }
@@ -639,12 +645,7 @@ public sealed partial class MainWindow
                 ReferencePreset = transform.ReferencePreset
             });
 
-            if (_currentAssetLibrary is not null &&
-                _currentCharacter is not null &&
-                PathsEqual(_currentCharacter.Path, character.Path))
-            {
-                TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
-            }
+            TouchAssetLibraryLastEditedAt(library);
 
             if (_currentCharacter is not null && PathsEqual(_currentCharacter.Path, character.Path))
             {

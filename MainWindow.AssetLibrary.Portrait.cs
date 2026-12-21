@@ -30,9 +30,18 @@ public sealed partial class MainWindow
             return null;
         }
 
+        return GetCharacterLayerOriginalPath(layerKind, layerPath, _currentAssetLibrary, _currentCharacter);
+    }
+
+    private static string? GetCharacterLayerOriginalPath(
+        CharacterLayerKind layerKind,
+        string layerPath,
+        AssetLibraryInfo library,
+        CharacterInfo character)
+    {
         return WorkspacePathUtility.GetCharacterLayerOriginalPath(
-            _currentAssetLibrary,
-            _currentCharacter,
+            library,
+            character,
             layerKind,
             layerPath);
     }
@@ -46,7 +55,21 @@ public sealed partial class MainWindow
     /// <summary>替换前保存第一版；已有第一版就不覆盖（和 BGM 的“最初版”口径一致）。</summary>
     private bool BackupCharacterLayerOriginal(CharacterLayerKind layerKind, string layerPath)
     {
-        var originalPath = GetCharacterLayerOriginalPath(layerKind, layerPath);
+        if (_currentAssetLibrary is null || _currentCharacter is null)
+        {
+            return false;
+        }
+
+        return BackupCharacterLayerOriginal(layerKind, layerPath, _currentAssetLibrary, _currentCharacter);
+    }
+
+    private bool BackupCharacterLayerOriginal(
+        CharacterLayerKind layerKind,
+        string layerPath,
+        AssetLibraryInfo library,
+        CharacterInfo character)
+    {
+        var originalPath = GetCharacterLayerOriginalPath(layerKind, layerPath, library, character);
         if (originalPath is null)
         {
             return false;
