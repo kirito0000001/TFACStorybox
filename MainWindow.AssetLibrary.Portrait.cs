@@ -936,21 +936,23 @@ public sealed partial class MainWindow
             return;
         }
 
-        switch (layerKind)
+        if (layerKind == CharacterLayerKind.Cloth)
         {
-            case CharacterLayerKind.Cloth:
-                _selectedCharacterClothPath = null;
-                _selectedCharacterFacePath = null;
-                _selectedCharacterAdornPath = null;
-                _selectedCharacterVfxPath = null;
-                break;
-            case CharacterLayerKind.Face:
-                _selectedCharacterFacePath = null;
-                break;
-            case CharacterLayerKind.Adorn:
-                _selectedCharacterAdornPath = null;
-                break;
+            foreach (var kind in new[]
+            {
+                CharacterLayerKind.Cloth,
+                CharacterLayerKind.Face,
+                CharacterLayerKind.Adorn,
+                CharacterLayerKind.Vfx
+            })
+            {
+                SetSelectedCharacterLayerField(kind, null);
+            }
+
+            return;
         }
+
+        SetSelectedCharacterLayerField(layerKind, null);
     }
 
     private void SetCharacterLayerNormalizing(CharacterLayerKind layerKind, bool value)
