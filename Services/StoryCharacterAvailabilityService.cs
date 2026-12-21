@@ -128,7 +128,7 @@ internal static class StoryCharacterAvailabilityService
     }
 
     /// <summary>
-    /// 别名**绑不上**了：绑定目标被删掉、或被改了代号。
+    /// 别名**绑不上**了：绑定目标被删掉，或旧数据里的代号没同步。
     ///
     /// <para>这种情况要能说清楚，否则用户只看到"这个角色突然没图了"。
     /// <c>ResolveCharacterLinks</c> 的现有策略是"找不到就当没绑定"（<b>不清 LinkedToCode</b>），

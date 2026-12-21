@@ -149,10 +149,9 @@ internal sealed class CharacterEditorDialogContent
         };
         _codeBox = new TextBox
         {
-            Header = character is null ? "英文名字（代号）" : "英文名字（代号，创建后不可修改）",
+            Header = "英文名字（代号）",
             Text = character?.Code ?? string.Empty,
-            PlaceholderText = "例如：Mio",
-            IsReadOnly = character is not null
+            PlaceholderText = "例如：Mio"
         };
 
         // 代表色：创建时不再让填（用户 2026-12-03：「创建新角色时的弹窗，代表色去掉」），

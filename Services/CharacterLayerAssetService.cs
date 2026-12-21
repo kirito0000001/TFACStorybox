@@ -273,6 +273,73 @@ internal sealed class CharacterLayerAssetService
         return ResolvePortraitPreviewPath(character, meta, layerFileName);
     }
 
+    /// <summary>角色英文代号变化后，把 Log_Preview 里的预览文件名和元数据一起改名。</summary>
+    public void RenamePortraitPreviewFiles(CharacterInfo character, string oldCode, string newCode)
+    {
+        var oldToken = TextUtility.SanitizeCharacterFolderName(oldCode);
+        var newToken = TextUtility.SanitizeCharacterFolderName(newCode);
+        if (string.Equals(oldToken, newToken, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var previewFolderPath = WorkspacePathUtility.GetCharacterPortraitPreviewFolderPath(character);
+        if (!Directory.Exists(previewFolderPath))
+        {
+            return;
+        }
+
+        var meta = ReadPortraitPreviewMeta(character);
+        var changed = false;
+        var oldPrefix = $"Preview-{oldToken}-";
+        var newPrefix = $"Preview-{newToken}-";
+        foreach (var entry in meta.Entries.Values)
+        {
+            if (string.IsNullOrWhiteSpace(entry.PreviewFileName) ||
+                !entry.PreviewFileName.StartsWith(oldPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var newFileName = newPrefix + entry.PreviewFileName[oldPrefix.Length..];
+            if (string.Equals(entry.PreviewFileName, newFileName, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var oldPath = Path.Combine(previewFolderPath, entry.PreviewFileName);
+            var newPath = Path.Combine(previewFolderPath, newFileName);
+            if (!File.Exists(oldPath))
+            {
+                continue;
+            }
+
+            if (File.Exists(newPath) && !string.Equals(oldPath, newPath, StringComparison.OrdinalIgnoreCase))
+            {
+                RecycleBinUtility.DeleteFile(newPath);
+            }
+
+            if (string.Equals(oldPath, newPath, StringComparison.OrdinalIgnoreCase))
+            {
+                var tempPath = oldPath + $".rename-{Guid.NewGuid():N}.tmp";
+                File.Move(oldPath, tempPath);
+                File.Move(tempPath, newPath);
+            }
+            else
+            {
+                File.Move(oldPath, newPath, overwrite: true);
+            }
+
+            entry.PreviewFileName = newFileName;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            WritePortraitPreviewMeta(character, meta);
+        }
+    }
+
     public void SetPortraitPreview(CharacterInfo character, string layerFileName, string sourcePath)
     {
         if (!IsValidImagePath(sourcePath))

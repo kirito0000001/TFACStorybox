@@ -160,7 +160,44 @@ internal sealed class CharacterWorkspaceService
         }
 
         WriteCharacterMeta(newPath, input);
-        return ReadCharacterInfo(newPath);
+        if (!string.Equals(character.Code, input.Code, StringComparison.Ordinal))
+        {
+            UpdateLinkedAliases(assetLibrary, character.Code, input.Code);
+        }
+
+        return GetCharactersCached(assetLibrary, ensureFolder: false)
+            .FirstOrDefault(item => FileSystemUtility.PathsEqual(item.Path, newPath))
+            ?? ReadCharacterInfo(newPath);
+    }
+
+    private void UpdateLinkedAliases(AssetLibraryInfo assetLibrary, string oldCode, string newCode)
+    {
+        var characterFolderPath = WorkspacePathUtility.GetCharacterFolderPath(assetLibrary);
+        if (!Directory.Exists(characterFolderPath))
+        {
+            return;
+        }
+
+        var changed = false;
+        foreach (var directory in Directory.EnumerateDirectories(characterFolderPath))
+        {
+            var meta = ReadCharacterMeta(directory);
+            if (meta is null ||
+                string.IsNullOrWhiteSpace(meta.LinkedToCode) ||
+                !string.Equals(meta.LinkedToCode, oldCode, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            meta.LinkedToCode = newCode;
+            WriteCharacterMetaFile(directory, meta);
+            changed = true;
+        }
+
+        if (changed)
+        {
+            InvalidateCharacterCache();
+        }
     }
 
     /// <summary>删除整个角色目录（调用方负责先确认引用与备份清理）。</summary>
@@ -418,11 +455,12 @@ internal sealed class CharacterWorkspaceService
     /// 解析别名角色的素材目录。
     ///
     /// 规则：<c>LinkedToCode</c> 非空 → 在同一个素材库里按**代号**找那个角色，
-    /// 把它的目录填进 <c>AssetPath</c>。找不到（被绑定的角色被删了、代号改过）
-    /// 就当作未绑定处理，免得整个角色从列表里消失。
+    /// 把它的目录填进 <c>AssetPath</c>。找不到（被绑定的角色被删了，或旧数据里的代号没同步）
+    /// 就当作未绑定处理，免得整个角色从列表里消失。正常改代号时，<see cref="RenameCharacter"/>
+    /// 会同步迁移别名的 <c>LinkedToCode</c>。
     ///
     /// 【为什么按代号不按目录名】代号是角色的稳定标识（目录名由它 sanitize 而来，
-    /// 但改名时不保证还能对上）；而且界面上选的就是代号。
+    /// 改代号时目录也跟着迁）；而且界面上选的就是代号。
     /// </summary>
     private List<CharacterInfo> ResolveCharacterLinks(List<CharacterInfo> characters)
     {

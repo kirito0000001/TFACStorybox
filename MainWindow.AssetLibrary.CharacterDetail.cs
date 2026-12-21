@@ -115,40 +115,257 @@ namespace GalExcleTools
                 return;
             }
 
-            if (!string.Equals(character.Code, input.Code, StringComparison.OrdinalIgnoreCase))
+            var library = _currentAssetLibrary;
+            var oldLayerPaths = new Dictionary<CharacterLayerKind, List<string>>
             {
-                ShowFloatingTip(
-                    InfoBarSeverity.Warning,
-                    "英文代号不能修改",
-                    "代号被剧情、Unreal 路径和图层文件名同时引用，创建后保持只读；请只改显示名或代表色。");
-                return;
-            }
+                [CharacterLayerKind.Cloth] = CharacterLayerAssetService.GetLayerPaths(character, CharacterLayerKind.Cloth),
+                [CharacterLayerKind.Face] = CharacterLayerAssetService.GetLayerPaths(character, CharacterLayerKind.Face),
+                [CharacterLayerKind.Adorn] = CharacterLayerAssetService.GetLayerPaths(character, CharacterLayerKind.Adorn),
+                [CharacterLayerKind.Vfx] = CharacterLayerAssetService.GetLayerPaths(character, CharacterLayerKind.Vfx)
+            };
 
             CharacterInfo updatedCharacter;
             try
             {
-                updatedCharacter = _characterWorkspaceService.RenameCharacter(_currentAssetLibrary, character, input);
+                updatedCharacter = _characterWorkspaceService.RenameCharacter(library, character, input);
             }
             catch (IOException ex)
             {
                 AppendLog(LogKind.Warning, $"无法重命名角色：{ex.Message}");
+                ShowFloatingTip(InfoBarSeverity.Warning, "无法重命名角色", ex.Message);
                 return;
             }
 
-            _characterLayerAssetService.NormalizeFiles(
-                CharacterLayerAssetService.GetCharacterFolderPath(updatedCharacter, CharacterLayerKind.Cloth),
-                CharacterLayerKind.Cloth,
-                string.Empty,
-                input.Code);
-            TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
+            var codeChanged = !string.Equals(character.Code, input.Code, StringComparison.Ordinal);
+            var nameChanged = !string.Equals(character.Name, input.Name, StringComparison.Ordinal);
+            var folderChanged = !PathsEqual(character.Path, updatedCharacter.Path);
+            if (codeChanged)
+            {
+                try
+                {
+                    _characterLayerAssetService.RenamePortraitPreviewFiles(updatedCharacter, character.Code, input.Code);
+                }
+                catch (Exception error)
+                {
+                    AppendLog(
+                        LogKind.Warning,
+                        $"迁移角色小预览文件名失败：{character.Name}（{character.Code}）",
+                        error);
+                }
+            }
+
+            if (folderChanged)
+            {
+                MigrateCharacterOriginalsFolder(library, character, updatedCharacter);
+                foreach (var layerKind in new[]
+                {
+                    CharacterLayerKind.Cloth,
+                    CharacterLayerKind.Face,
+                    CharacterLayerKind.Adorn,
+                    CharacterLayerKind.Vfx
+                })
+                {
+                    var newPaths = CharacterLayerAssetService.GetLayerPaths(updatedCharacter, layerKind);
+                    MigrateAssetTagPaths(oldLayerPaths[layerKind], newPaths);
+                }
+            }
+
+            if (codeChanged || nameChanged)
+            {
+                try
+                {
+                    await _storySaveCoordinator.FlushAsync();
+                    var oldCharacter = character;
+                    var newCode = updatedCharacter.Code;
+                    var syncResult = await Task.Run(() =>
+                    {
+                        var result = _storyAssetIndexSyncService.SyncCharacterCodeRename(
+                            library,
+                            oldCharacter,
+                            newCode);
+                        foreach (var documentPath in result.ChangedCsvPaths)
+                        {
+                            var chapterPath = Path.GetDirectoryName(documentPath);
+                            if (string.IsNullOrWhiteSpace(chapterPath))
+                            {
+                                continue;
+                            }
+
+                            var chapter = _projectWorkspaceService.ReadChapterInfo(chapterPath);
+                            _storyCsvExporter.ExportChapter(chapter);
+                        }
+
+                        return result;
+                    });
+                    RefreshOpenStoryRowsAfterIndexSync(syncResult.ChangedCsvPaths);
+                    if (syncResult.ChangedCsvCount > 0)
+                    {
+                        AppendLog(
+                            LogKind.Info,
+                            $"角色代号同步：已更新 {syncResult.ChangedCsvCount} 个章节的剧情角色列。");
+                    }
+                }
+                catch (Exception error)
+                {
+                    AppendLog(
+                        LogKind.Warning,
+                        $"同步角色剧情代号失败：{character.Name}（{character.Code}）",
+                        error);
+                    ShowFloatingTip(
+                        InfoBarSeverity.Warning,
+                        "角色已重命名，但剧情代号未完全同步",
+                        "详情见 Log；请检查章节 CSV 后重试导出。");
+                }
+            }
+
+            if (codeChanged || nameChanged)
+            {
+                try
+                {
+                    RemapCharacterReferencesInProjectSettings(library, character, updatedCharacter);
+                }
+                catch (Exception error)
+                {
+                    AppendLog(
+                        LogKind.Warning,
+                        $"迁移角色项目记忆失败：{character.Name}（{character.Code}）",
+                        error);
+                }
+            }
+
+            TouchAssetLibraryLastEditedAt(library);
             RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
             if (_currentCharacter is not null && PathsEqual(_currentCharacter.Path, character.Path))
             {
                 // 改名不是“再进一次详情”：替换栈顶，否则返回会回放旧名字/旧路径。
                 ShowCharacterDetailPage(updatedCharacter, replaceCurrentLayer: true);
             }
-            AppendLog(LogKind.User, $"重命名角色：{input.Name}（{input.Code}）");
-            await Task.CompletedTask;
+
+            AppendLog(
+                LogKind.User,
+                codeChanged
+                    ? $"重命名角色：{character.Name}（{character.Code}） → {input.Name}（{input.Code}）"
+                    : $"重命名角色：{character.Name} → {input.Name}");
+        }
+
+        private void RemapCharacterReferencesInProjectSettings(
+            AssetLibraryInfo library,
+            CharacterInfo oldCharacter,
+            CharacterInfo newCharacter)
+        {
+            foreach (var project in GetProjects())
+            {
+                var projectLibrary = ResolveProjectAssetLibrary(project);
+                if (projectLibrary is null || !PathsEqual(projectLibrary.Path, library.Path))
+                {
+                    continue;
+                }
+
+                RemapProjectViewStateCharacter(project, oldCharacter, newCharacter);
+                RemapVoiceSpeakerSettings(project, oldCharacter, newCharacter);
+            }
+        }
+
+        private void RemapProjectViewStateCharacter(
+            ProjectInfo project,
+            CharacterInfo oldCharacter,
+            CharacterInfo newCharacter)
+        {
+            var state = _projectViewStateService.Read(project);
+            var oldRelative = ToProjectRelativePath(project, oldCharacter.Path);
+            var newRelative = ToProjectRelativePath(project, newCharacter.Path);
+            var changed = false;
+            var sourceLayers = state.AssetLayers ?? new List<AssetLayerState>();
+            var layers = new List<AssetLayerState>(sourceLayers.Count);
+            foreach (var layer in sourceLayers)
+            {
+                var updated = layer;
+                if (!string.IsNullOrWhiteSpace(updated.CharacterCode) &&
+                    string.Equals(updated.CharacterCode, oldCharacter.Code, StringComparison.OrdinalIgnoreCase))
+                {
+                    updated = updated with { CharacterCode = newCharacter.Code };
+                }
+
+                if (!string.IsNullOrWhiteSpace(updated.RelativePath) &&
+                    oldRelative is not null &&
+                    newRelative is not null &&
+                    !string.Equals(oldRelative, newRelative, StringComparison.Ordinal) &&
+                    (string.Equals(updated.RelativePath, oldRelative, StringComparison.OrdinalIgnoreCase) ||
+                     updated.RelativePath.StartsWith(oldRelative + "/", StringComparison.OrdinalIgnoreCase)))
+                {
+                    updated = updated with
+                    {
+                        RelativePath = newRelative + updated.RelativePath[oldRelative.Length..]
+                    };
+                }
+
+                if (!Equals(updated, layer))
+                {
+                    changed = true;
+                }
+
+                layers.Add(updated);
+            }
+
+            if (changed)
+            {
+                state.AssetLayers = layers;
+                _projectViewStateService.Write(project, state);
+            }
+        }
+
+        private void RemapVoiceSpeakerSettings(
+            ProjectInfo project,
+            CharacterInfo oldCharacter,
+            CharacterInfo newCharacter)
+        {
+            var settings = _voiceTrackSettingsStore.Read(project);
+            if (settings.ChapterSpeakers is null || settings.ChapterSpeakers.Count == 0)
+            {
+                return;
+            }
+
+            var oldCodeKey = StorySpeakerService.NormalizeKey(oldCharacter.Code);
+            var oldNameKey = StorySpeakerService.NormalizeKey(oldCharacter.Name);
+            var newCodeKey = StorySpeakerService.NormalizeKey(newCharacter.Code);
+            var changed = false;
+            foreach (var chapterCode in settings.ChapterSpeakers.Keys.ToList())
+            {
+                var speakers = settings.ChapterSpeakers[chapterCode];
+                if (speakers is null || speakers.Count == 0)
+                {
+                    continue;
+                }
+
+                var updated = speakers
+                    .Select(speaker =>
+                        string.Equals(speaker, oldCharacter.Code, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(speaker, oldCharacter.Name, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(speaker, oldCodeKey, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(speaker, oldNameKey, StringComparison.OrdinalIgnoreCase)
+                            ? newCodeKey
+                            : speaker)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                if (!updated.SequenceEqual(speakers, StringComparer.OrdinalIgnoreCase))
+                {
+                    settings.ChapterSpeakers[chapterCode] = updated;
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                _voiceTrackSettingsStore.Write(project, settings);
+            }
+        }
+
+        private static string? ToProjectRelativePath(ProjectInfo project, string path)
+        {
+            var relative = Path.GetRelativePath(project.Path, path);
+            return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative)
+                ? null
+                : relative.Replace('\\', '/');
         }
 
         /// <summary>
@@ -1751,8 +1968,8 @@ namespace GalExcleTools
                 CharacterNameButton.Value = name;
             CharacterCodeButton.Label = "英文代号";
                 CharacterCodeButton.Value = code;
-            CharacterCodeButton.IsReadOnly = true;
-            ToolTipService.SetToolTip(CharacterCodeButton, "英文代号被剧情、Unreal 路径和图层文件名同时引用，创建后保持只读。");
+            CharacterCodeButton.IsReadOnly = false;
+            ToolTipService.SetToolTip(CharacterCodeButton, "英文代号被剧情、Unreal 路径和图层文件名引用，修改时会同步迁移本地引用。");
             CharacterColorButton.Label = "代表色";
                 CharacterColorButton.Value = colorHex;
             CharacterColorButton.ValueSwatch = new SolidColorBrush(
@@ -1811,12 +2028,13 @@ namespace GalExcleTools
             await EditCharacterFieldAsync("修改名称", "名称", _currentCharacter?.Name, value => (value, null, null));
         }
 
-        private void EditCharacterCodeButton_Click(object sender, RoutedEventArgs e)
+        private async void EditCharacterCodeButton_Click(object sender, RoutedEventArgs e)
         {
-            ShowFloatingTip(
-                InfoBarSeverity.Informational,
-                "英文代号只读",
-                "代号被剧情、Unreal 路径和图层文件名同时引用；需要换代号请新建角色后迁移素材。");
+            await EditCharacterFieldAsync(
+                "修改英文代号",
+                "英文代号",
+                _currentCharacter?.Code,
+                value => (null, value, null));
         }
 
         private async void EditCharacterColorButton_Click(object sender, RoutedEventArgs e)

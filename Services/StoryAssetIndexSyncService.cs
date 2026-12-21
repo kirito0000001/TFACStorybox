@@ -287,6 +287,53 @@ internal sealed class StoryAssetIndexSyncService
             });
     }
 
+    /// <summary>
+    /// 角色英文代号（或名字）变化后，把剧情表里 <c>TalkChar</c> / <c>Chara1~5</c> 的旧写法迁到新代号。
+    /// 只改角色列，不动台词和图层下标。
+    /// </summary>
+    public AssetIndexSyncResult SyncCharacterCodeRename(
+        AssetLibraryInfo assetLibrary,
+        CharacterInfo character,
+        string newCode,
+        IProgress<AssetIndexSyncProgress>? progress = null)
+    {
+        return SyncStoryRowsForAssetLibrary(
+            assetLibrary,
+            "角色代号同步",
+            progress,
+            rowContext =>
+            {
+                var changed = RenameCharacterCell(rowContext.Row, "TalkChar", character, newCode);
+                for (var slotIndex = 1; slotIndex <= 5; slotIndex++)
+                {
+                    changed |= RenameCharacterCell(
+                        rowContext.Row,
+                        GetStoryCharacterColumn(slotIndex),
+                        character,
+                        newCode);
+                }
+
+                return changed;
+            });
+    }
+
+    private static bool RenameCharacterCell(
+        StoryRow row,
+        string column,
+        CharacterInfo character,
+        string newCode)
+    {
+        var value = row.Get(column);
+        if (!StoryCharacterMatches(value, character) ||
+            string.Equals(value, newCode, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        row.Set(column, newCode);
+        return true;
+    }
+
     private AssetIndexSyncResult SyncStoryRowsForAssetLibrary(
         AssetLibraryInfo assetLibrary,
         string title,

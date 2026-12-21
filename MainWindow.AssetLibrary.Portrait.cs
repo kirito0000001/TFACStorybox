@@ -224,6 +224,69 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>角色英文代号变化后，把「规整前原件/立绘/&lt;代号&gt;」整目录迁到新代号。</summary>
+    private void MigrateCharacterOriginalsFolder(
+        AssetLibraryInfo library,
+        CharacterInfo oldCharacter,
+        CharacterInfo newCharacter)
+    {
+        var oldRoot = Path.Combine(
+            GetCharacterLayerOriginalsRootPath(library),
+            TextUtility.SanitizeCharacterFolderName(oldCharacter.Code));
+        var newRoot = Path.Combine(
+            GetCharacterLayerOriginalsRootPath(library),
+            TextUtility.SanitizeCharacterFolderName(newCharacter.Code));
+        if (PathsEqual(oldRoot, newRoot) || !Directory.Exists(oldRoot))
+        {
+            return;
+        }
+
+        try
+        {
+            if (!Directory.Exists(newRoot))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(newRoot)!);
+                Directory.Move(oldRoot, newRoot);
+                return;
+            }
+
+            foreach (var sourcePath in Directory.EnumerateFiles(oldRoot, "*", SearchOption.AllDirectories).ToList())
+            {
+                var relativePath = Path.GetRelativePath(oldRoot, sourcePath);
+                var targetPath = Path.Combine(newRoot, relativePath);
+                Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+                if (File.Exists(targetPath))
+                {
+                    RecycleBinUtility.DeleteFile(targetPath);
+                }
+
+                File.Move(sourcePath, targetPath);
+            }
+
+            foreach (var directory in Directory
+                .EnumerateDirectories(oldRoot, "*", SearchOption.AllDirectories)
+                .OrderByDescending(path => path.Length))
+            {
+                if (!Directory.EnumerateFileSystemEntries(directory).Any())
+                {
+                    Directory.Delete(directory);
+                }
+            }
+
+            if (!Directory.EnumerateFileSystemEntries(oldRoot).Any())
+            {
+                Directory.Delete(oldRoot);
+            }
+        }
+        catch (Exception error)
+        {
+            AppendLog(
+                LogKind.Warning,
+                $"迁移角色初始文件目录失败：{oldCharacter.Name}（{oldCharacter.Code}）",
+                error);
+        }
+    }
+
     // ---------------- 角色 ----------------
 
     private async Task DeleteCharacterAsync(CharacterInfo character)
