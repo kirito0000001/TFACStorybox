@@ -178,31 +178,48 @@ namespace GalExcleTools
                     var oldCharacter = character;
                     var newCode = updatedCharacter.Code;
                     var syncResult = await Task.Run(() =>
-                    {
-                        var result = _storyAssetIndexSyncService.SyncCharacterCodeRename(
+                        _storyAssetIndexSyncService.SyncCharacterCodeRename(
                             library,
                             oldCharacter,
-                            newCode);
-                        foreach (var documentPath in result.ChangedCsvPaths)
-                        {
-                            var chapterPath = Path.GetDirectoryName(documentPath);
-                            if (string.IsNullOrWhiteSpace(chapterPath))
-                            {
-                                continue;
-                            }
-
-                            var chapter = _projectWorkspaceService.ReadChapterInfo(chapterPath);
-                            _storyCsvExporter.ExportChapter(chapter);
-                        }
-
-                        return result;
-                    });
+                            newCode));
                     RefreshOpenStoryRowsAfterIndexSync(syncResult.ChangedCsvPaths);
                     if (syncResult.ChangedCsvCount > 0)
                     {
                         AppendLog(
                             LogKind.Info,
                             $"角色代号同步：已更新 {syncResult.ChangedCsvCount} 个章节的剧情角色列。");
+                    }
+
+                    if (syncResult.ChangedCsvPaths.Count > 0)
+                    {
+                        try
+                        {
+                            await Task.Run(() =>
+                            {
+                                foreach (var documentPath in syncResult.ChangedCsvPaths)
+                                {
+                                    var chapterPath = Path.GetDirectoryName(documentPath);
+                                    if (string.IsNullOrWhiteSpace(chapterPath))
+                                    {
+                                        continue;
+                                    }
+
+                                    var chapter = _projectWorkspaceService.ReadChapterInfo(chapterPath);
+                                    _storyCsvExporter.ExportChapter(chapter);
+                                }
+                            });
+                        }
+                        catch (Exception exportError)
+                        {
+                            AppendLog(
+                                LogKind.Warning,
+                                $"同步角色代号后导出章节 CSV 失败：{character.Name}（{character.Code}）",
+                                exportError);
+                            ShowFloatingTip(
+                                InfoBarSeverity.Warning,
+                                "角色代号已更新，但章节 CSV 导出失败",
+                                "详情见 Log；请重新导出章节后再同步 Unreal。");
+                        }
                     }
                 }
                 catch (Exception error)
