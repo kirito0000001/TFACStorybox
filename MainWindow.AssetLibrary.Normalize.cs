@@ -599,7 +599,7 @@ public sealed partial class MainWindow
                     completed * 100d / targets.Count,
                     $"{completed + 1} / {targets.Count}");
 
-                if (!BackupCharacterLayerOriginal(target.Kind, target.Path, library, character))
+                if (!await Task.Run(() => BackupCharacterLayerOriginal(target.Kind, target.Path, library, character)))
                 {
                     throw new IOException($"备份初始文件失败：{Path.GetFileName(target.Path)}");
                 }
