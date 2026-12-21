@@ -201,7 +201,7 @@ namespace GalExcleTools
             e.Handled = true;
         }
 
-        // ---------------- 底栏：上一张 / 下一张 / 缩放 ----------------
+        // ---------------- 底栏：上一张 / 下一张 / 胶片条 / 缩放 ----------------
 
         private void BackgroundImageViewerPreviousButton_Click(object sender, RoutedEventArgs e) => ShowAdjacentViewerImage(-1);
 

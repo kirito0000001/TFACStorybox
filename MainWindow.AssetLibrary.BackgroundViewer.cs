@@ -15,7 +15,7 @@ using static GalExcleTools.Services.WorkspacePathUtility;
 namespace GalExcleTools;
 
 /// <summary>
-/// 背景图查看器：打开入口、合集胶片条与查看器翻页缓存。
+/// 图片查看器：打开入口、差分组胶片条（背景图/立绘图层共用）与查看器翻页缓存。
 /// </summary>
 public sealed partial class MainWindow
 {
