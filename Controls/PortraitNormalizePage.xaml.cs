@@ -488,8 +488,13 @@ public sealed partial class PortraitNormalizePage : UserControl
 
     private void Image_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
-        _dragging = PreviewImage.CapturePointer(e.Pointer);
         var point = e.GetCurrentPoint(PreviewCanvas);
+        if (!point.Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        _dragging = PreviewImage.CapturePointer(e.Pointer);
         _dragStart = point.Position;
         _dragOffsetX = _offsetX;
         _dragOffsetY = _offsetY;
