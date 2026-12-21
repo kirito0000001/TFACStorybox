@@ -1014,15 +1014,40 @@ namespace GalExcleTools
             card.PointerMoved += Card_PointerMoved;
             card.ContextRequested += Card_ContextRequested;
             card.RightTapped += Card_RightTapped;
-            card.ContextFlyout = CreateCharacterLayerMenu(imagePath, layerKind, () => card);
+            AttachCharacterLayerContextMenu(card, imagePath, layerKind);
             ToolTipService.SetToolTip(
                 card,
                 CharacterLayerAssetService.GetDisplayFileName(imagePath, layerKind));
         }
 
+        private void AttachCharacterLayerContextMenu(
+            FrameworkElement card,
+            string imagePath,
+            CharacterLayerKind layerKind)
+        {
+            void EnsureContextMenu()
+            {
+                if (IsMovingAsset || card.ContextFlyout is not null)
+                {
+                    return;
+                }
+
+                card.ContextFlyout = CreateCharacterLayerMenu(imagePath, layerKind, () => card);
+            }
+
+            card.PointerEntered += (_, _) => EnsureContextMenu();
+            card.GotFocus += (_, _) => EnsureContextMenu();
+            card.ContextRequested += (_, args) =>
+            {
+                if (!args.Handled)
+                {
+                    EnsureContextMenu();
+                }
+            };
+        }
+
         private GridViewItem CreateCharacterImageLayerCard(string imagePath, CharacterLayerKind layerKind)
         {
-            FrameworkElement? sourceCard = null;
             TappedEventHandler? tappedHandler = async (_, args) =>
             {
                 PlaySelectionSound();
@@ -1035,13 +1060,7 @@ namespace GalExcleTools
                 ShowCharacterLayerViewerPage(imagePath, layerKind);
                 args.Handled = true;
             };
-            MenuFlyout? contextFlyout = null;
-
-            if (IsCharacterLayerAssetEditable(layerKind))
-            {
-                contextFlyout = CreateCharacterLayerMenu(imagePath, layerKind, () => sourceCard);
-            }
-            else
+            if (!IsCharacterLayerAssetEditable(layerKind))
             {
                 tappedHandler = async (_, args) =>
                 {
@@ -1064,15 +1083,15 @@ namespace GalExcleTools
                 cardContent,
                 imagePath,
                 tappedHandler,
-                contextFlyout,
+                 null,
                 marginRight: 16,
                 marginBottom: 16);
-            sourceCard = card;
             if (IsCharacterLayerAssetEditable(layerKind))
             {
                 card.PointerMoved += Card_PointerMoved;
                 card.ContextRequested += Card_ContextRequested;
                 card.RightTapped += Card_RightTapped;
+                AttachCharacterLayerContextMenu(card, imagePath, layerKind);
             }
 
             return card;
