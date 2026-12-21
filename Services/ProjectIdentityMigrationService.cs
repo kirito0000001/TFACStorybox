@@ -13,6 +13,9 @@ namespace GalExcleTools.Services;
 /// 浏览位置、完成度阶段目标，以及语音/原始件目录都要一起换，否则改完会静默失联。</para>
 ///
 /// <para>【中文代号】只改项目文件夹名；项目里的数据全是相对路径，跟着文件夹走。</para>
+///
+/// <para>【失败回滚】英文代号迁移前由 <see cref="IdentityMigrationRollbackBackup"/> 快照
+/// Chapters 与受影响的 Tools 文件，并记录路径移动；迁移抛错时反向移动并恢复快照。</para>
 /// </summary>
 internal sealed class ProjectIdentityMigrationService
 {
@@ -151,6 +154,7 @@ internal sealed class ProjectIdentityMigrationService
                 throw new IOException($"{error.Message}\n{restoreError}", error);
             }
 
+            ToolboxLog.Warn($"项目英文代号迁移失败，已回滚到修改前：{error.Message}", error);
             throw;
         }
         finally

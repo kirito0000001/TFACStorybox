@@ -297,6 +297,7 @@ internal sealed class AssetPackService
                 throw new IOException($"{error.Message}\n{rollbackError}", error);
             }
 
+            ToolboxLog.Warn($"素材增量包导入失败，已回滚本次写入：{error.Message}", error);
             throw;
         }
         finally

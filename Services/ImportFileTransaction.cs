@@ -175,8 +175,12 @@ internal sealed class ImportFileTransaction : IDisposable
     {
         if (!_finished)
         {
-            // 没有显式提交/回滚就走安全回滚；失败也只留下备份，不抛进 UI 收尾路径。
-            Rollback();
+            // 正常路径都应显式 Commit/Rollback；兜底回滚失败时留日志和备份，不抛进收尾路径。
+            var rollbackError = Rollback();
+            if (rollbackError is not null)
+            {
+                ToolboxLog.Error($"导入事务清理时回滚失败：{rollbackError}");
+            }
         }
     }
 

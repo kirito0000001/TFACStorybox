@@ -580,7 +580,7 @@ internal sealed class ProjectWorkspaceService
         });
     }
 
-    /// <summary>只更新最近打开时间，不改变「上次修改时间」与列表的业务排序依据。</summary>
+    /// <summary>只更新最近打开时间；不修改「上次修改时间」，但会参与列表的最近活动排序。</summary>
     public void TouchProjectLastOpenedAt(ProjectInfo project)
     {
         if (string.IsNullOrWhiteSpace(project.Path) || !Directory.Exists(project.Path))

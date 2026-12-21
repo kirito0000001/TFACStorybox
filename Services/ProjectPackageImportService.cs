@@ -20,8 +20,9 @@ namespace GalExcleTools.Services;
 /// 同一个实现。树里每个节点的 OwnPaths 都写死到具体目录，所以替换模式**只会在
 /// 用户勾中的那些目录里删**，绝不会出现"整片 Assets"这种宽范围。
 ///
-/// 【安全顺序】替换会删数据，所以按「先解压到临时目录做完整校验 → 再删目标范围 → 最后落位」走。
-/// 任何一步失败都停在原地：宁可没导，也不要有半截。
+/// 【写入与回滚】解压到临时目录 → 通过 <see cref="ImportFileTransaction"/> 写入并记录旧状态 →
+/// SHA-256 校验 → 替换模式通过事务删除多余文件 → 提交。任一步失败都回滚；
+/// 回滚本身失败时保留事务备份并在异常里带出路径。
 /// </summary>
 internal sealed class ProjectPackageImportService
 {
@@ -366,6 +367,7 @@ internal sealed class ProjectPackageImportService
                 throw new IOException($"{error.Message}\n{rollbackError}", error);
             }
 
+            ToolboxLog.Warn($"项目包导入失败，已回滚本次写入：{error.Message}", error);
             throw;
         }
         finally
