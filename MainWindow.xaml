@@ -2749,7 +2749,6 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
                         <TextBlock
@@ -2961,35 +2960,7 @@
                             </ScrollViewer>
                         </Grid>
 
-                        <!-- 图合集成员胶片条：只在当前背景图属于差分组时显示。 -->
-                        <Border
-                            x:Name="BackgroundImageViewerFilmstripCard"
-                            Grid.Row="2"
-                            Style="{StaticResource PanelBorderStyle}"
-                            Visibility="Collapsed">
-                            <StackPanel Padding="10,8" Spacing="8">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBlock Text="合集" Style="{StaticResource SectionTitleStyle}" />
-                                    <TextBlock
-                                        x:Name="BackgroundImageViewerFilmstripTitleText"
-                                        VerticalAlignment="Center"
-                                        Style="{StaticResource SubtleTextStyle}" />
-                                </StackPanel>
-                                <ScrollViewer
-                                    x:Name="BackgroundImageViewerFilmstripScrollViewer"
-                                    HorizontalScrollBarVisibility="Auto"
-                                    HorizontalScrollMode="Enabled"
-                                    VerticalScrollBarVisibility="Disabled"
-                                    VerticalScrollMode="Disabled">
-                                    <StackPanel
-                                        x:Name="BackgroundImageViewerFilmstripPanel"
-                                        Orientation="Horizontal"
-                                        Spacing="8" />
-                                </ScrollViewer>
-                            </StackPanel>
-                        </Border>
-
-                        <Border Grid.Row="3" Style="{StaticResource PanelBorderStyle}">
+                        <Border Grid.Row="2" Style="{StaticResource PanelBorderStyle}">
                             <Grid Padding="10,6" ColumnSpacing="10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
@@ -3016,6 +2987,22 @@
                                     Grid.Column="2"
                                     VerticalAlignment="Center"
                                     Style="{StaticResource SubtleTextStyle}" />
+
+                                <!-- 图合集成员缩略图：只在当前背景图属于差分组时显示，嵌在底栏中间。 -->
+                                <ScrollViewer
+                                    x:Name="BackgroundImageViewerFilmstripScrollViewer"
+                                    Grid.Column="3"
+                                    HorizontalScrollBarVisibility="Auto"
+                                    HorizontalScrollMode="Enabled"
+                                    VerticalScrollBarVisibility="Disabled"
+                                    VerticalScrollMode="Disabled"
+                                    VerticalAlignment="Center"
+                                    Visibility="Collapsed">
+                                    <StackPanel
+                                        x:Name="BackgroundImageViewerFilmstripPanel"
+                                        Orientation="Horizontal"
+                                        Spacing="6" />
+                                </ScrollViewer>
 
                                 <StackPanel
                                     Grid.Column="4"

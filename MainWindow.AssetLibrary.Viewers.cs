@@ -916,7 +916,7 @@ namespace GalExcleTools
         /// <summary>背景图属于差分组时，底部胶片条列出整组成员；单张或非背景图时隐藏。</summary>
         private void UpdateBackgroundImageViewerFilmstrip(string imagePath, bool refreshThumbnails = false)
         {
-            if (BackgroundImageViewerFilmstripCard is null)
+            if (BackgroundImageViewerFilmstripScrollViewer is null)
             {
                 return;
             }
@@ -937,35 +937,27 @@ namespace GalExcleTools
                 BackgroundImageViewerFilmstripPanel.Children.Clear();
                 _backgroundFilmstripButtons.Clear();
                 _backgroundFilmstripPaths = group.Paths.ToList();
-                BackgroundImageViewerFilmstripTitleText.Text = $"{group.Key} · {group.Paths.Count} 张";
 
                 Button? currentButton = null;
                 foreach (var path in group.Paths)
                 {
                     var preview = new Image
                     {
-                        Width = 112,
-                        Height = 63,
+                        Width = 74,
+                        Height = 42,
                         Stretch = Stretch.UniformToFill
                     };
-                    _ = ThumbnailFactory.LoadThumbnailFromFileAsync(preview, path, 200);
-                    var label = CardShell.CreateSubtitle(ResolveBackgroundCardTitle(path));
-                    label.Width = 112;
-                    label.HorizontalAlignment = HorizontalAlignment.Center;
+                    _ = ThumbnailFactory.LoadThumbnailFromFileAsync(preview, path, 160);
                     var button = new Button
                     {
-                        Width = 128,
-                        Height = 96,
-                        Padding = new Thickness(4),
-                        Content = new StackPanel
-                        {
-                            Spacing = 4,
-                            Children = { preview, label }
-                        },
+                        Width = 82,
+                        Height = 50,
+                        Padding = new Thickness(2),
+                        Content = preview,
                         Tag = path,
                         HorizontalContentAlignment = HorizontalAlignment.Center,
                         VerticalContentAlignment = VerticalAlignment.Center,
-                        CornerRadius = new CornerRadius(6)
+                        CornerRadius = new CornerRadius(4)
                     };
                     if (Application.Current?.Resources is { } resources &&
                         resources.TryGetValue("CardButtonStyle", out var styleObject) &&
@@ -998,7 +990,7 @@ namespace GalExcleTools
                 }
             }
 
-            BackgroundImageViewerFilmstripCard.Visibility = Visibility.Visible;
+            BackgroundImageViewerFilmstripScrollViewer.Visibility = Visibility.Visible;
             UpdateBackgroundImageViewerFilmstripSelection(imagePath);
         }
 
@@ -1029,12 +1021,12 @@ namespace GalExcleTools
 
         private void HideBackgroundImageViewerFilmstrip()
         {
-            if (BackgroundImageViewerFilmstripCard is null)
+            if (BackgroundImageViewerFilmstripScrollViewer is null)
             {
                 return;
             }
 
-            BackgroundImageViewerFilmstripCard.Visibility = Visibility.Collapsed;
+            BackgroundImageViewerFilmstripScrollViewer.Visibility = Visibility.Collapsed;
             BackgroundImageViewerFilmstripPanel.Children.Clear();
             _backgroundFilmstripButtons.Clear();
             _backgroundFilmstripPaths = [];
