@@ -292,9 +292,9 @@ public sealed partial class MainWindow
         var clearedReferences = true;
         try
         {
-            clearedChapters = _storyAssetIndexSyncService
+            clearedChapters = await Task.Run(() => _storyAssetIndexSyncService
                 .ClearCharacterReferences(library, character)
-                .ToArray();
+                .ToArray());
         }
         catch (Exception error)
         {
