@@ -385,7 +385,7 @@ namespace GalExcleTools
             Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(card, Path.GetFileNameWithoutExtension(path));
         }
 
-        private static MenuFlyout CreateImageSetCardMenu(Button card, string path)
+        private MenuFlyout CreateImageSetCardMenu(Button card, string path)
         {
             return GridViewItemFactory.CreateMenu(
                 GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameImageSetAssetAsync(path)),
