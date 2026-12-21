@@ -593,8 +593,8 @@ namespace GalExcleTools
             var imagePaths = new[]
             {
                 bodyPath,
-                _characterLayerAssetService.IsCompatibleWithCloth(character, bodyPath, facePath, ComputeFileHash) ? facePath : null,
-                _characterLayerAssetService.IsCompatibleWithCloth(character, bodyPath, adornPath, ComputeFileHash) ? adornPath : null
+                _characterLayerAssetService.IsCompatibleWithCloth(character, bodyPath, facePath) ? facePath : null,
+                _characterLayerAssetService.IsCompatibleWithCloth(character, bodyPath, adornPath) ? adornPath : null
             };
 
             var completed = false;

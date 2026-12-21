@@ -631,8 +631,7 @@ internal sealed class CharacterLayerAssetService
     public bool IsCompatibleWithCloth(
         CharacterInfo character,
         string? clothPath,
-        string? layerPath,
-        Func<string, string> computeFileHash)
+        string? layerPath)
     {
         if (string.IsNullOrWhiteSpace(layerPath) || !File.Exists(layerPath))
         {
@@ -646,16 +645,6 @@ internal sealed class CharacterLayerAssetService
         }
 
         return _assetMapService.IsCompatible(character, clothPath, layerPath, layerKind.Value);
-    }
-
-    public bool IsScopeMetaCompatibleWithCloth(
-        CharacterInfo character,
-        string? clothPath,
-        string layerPath,
-        CharacterLayerKind layerKind,
-        Func<string, string> computeFileHash)
-    {
-        return _assetMapService.IsCompatible(character, clothPath, layerPath, layerKind);
     }
 
     // ---------------- 配置 / 范围适配 ----------------

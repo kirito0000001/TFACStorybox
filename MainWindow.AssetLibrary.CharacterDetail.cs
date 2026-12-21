@@ -1608,8 +1608,8 @@ namespace GalExcleTools
             {
                 CharacterLayerKind.Cloth => BuildStoryChoicePreviewPaths(
                     candidatePath,
-                    _currentCharacter is not null && _characterLayerAssetService.IsCompatibleWithCloth(_currentCharacter, candidatePath, _selectedCharacterFacePath, ComputeFileHash) ? _selectedCharacterFacePath : null,
-                    _currentCharacter is not null && _characterLayerAssetService.IsCompatibleWithCloth(_currentCharacter, candidatePath, _selectedCharacterAdornPath, ComputeFileHash) ? _selectedCharacterAdornPath : null),
+                    _currentCharacter is not null && _characterLayerAssetService.IsCompatibleWithCloth(_currentCharacter, candidatePath, _selectedCharacterFacePath) ? _selectedCharacterFacePath : null,
+                    _currentCharacter is not null && _characterLayerAssetService.IsCompatibleWithCloth(_currentCharacter, candidatePath, _selectedCharacterAdornPath) ? _selectedCharacterAdornPath : null),
                 CharacterLayerKind.Face => BuildStoryChoicePreviewPaths(_selectedCharacterClothPath, candidatePath, _selectedCharacterAdornPath),
                 CharacterLayerKind.Adorn => BuildStoryChoicePreviewPaths(_selectedCharacterClothPath, _selectedCharacterFacePath, candidatePath),
                 CharacterLayerKind.Vfx => BuildStoryChoicePreviewPaths(_selectedCharacterClothPath, _selectedCharacterFacePath, _selectedCharacterAdornPath, candidatePath),
@@ -1668,7 +1668,7 @@ namespace GalExcleTools
             if (layerKind is CharacterLayerKind.Face or CharacterLayerKind.Adorn or CharacterLayerKind.Vfx)
             {
                 paths = paths
-                    .Where(path => _characterLayerAssetService.IsCompatibleWithCloth(_currentCharacter, _selectedCharacterClothPath, path, ComputeFileHash))
+                    .Where(path => _characterLayerAssetService.IsCompatibleWithCloth(_currentCharacter, _selectedCharacterClothPath, path))
                     .ToList();
             }
 
@@ -1703,7 +1703,7 @@ namespace GalExcleTools
         {
             return _currentCharacter is null
                 ? false
-                : _characterLayerAssetService.IsCompatibleWithCloth(_currentCharacter, _selectedCharacterClothPath, layerPath, ComputeFileHash);
+                : _characterLayerAssetService.IsCompatibleWithCloth(_currentCharacter, _selectedCharacterClothPath, layerPath);
         }
 
         private static async Task<bool> SetCharacterPreviewImageAsync(

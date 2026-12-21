@@ -376,7 +376,7 @@ namespace GalExcleTools
                 currentBodyPath,
                 currentFacePath,
                 currentAdornPath,
-                (clothPath, layerPath) => _characterLayerAssetService.IsCompatibleWithCloth(character, clothPath, layerPath, ComputeFileHash),
+                (clothPath, layerPath) => _characterLayerAssetService.IsCompatibleWithCloth(character, clothPath, layerPath),
                 paths => BuildStoryChoicePreviewPaths(paths.ToArray()));
         }
 
@@ -392,7 +392,7 @@ namespace GalExcleTools
                 layerSpec,
                 paths,
                 bodyPath,
-                (clothPath, layerPath) => _characterLayerAssetService.IsCompatibleWithCloth(character, clothPath, layerPath, ComputeFileHash));
+                (clothPath, layerPath) => _characterLayerAssetService.IsCompatibleWithCloth(character, clothPath, layerPath));
         }
 
         private bool NormalizeStoryRowLayerCompatibility(StoryRow row, CharacterInfo character, int slotIndex)
@@ -420,7 +420,7 @@ namespace GalExcleTools
             }
 
             var currentPath = CharacterLayerAssetService.GetStoryLayerPath(character, layerSpec.Kind, currentIndex);
-            if (_characterLayerAssetService.IsCompatibleWithCloth(character, bodyPath, currentPath, ComputeFileHash))
+            if (_characterLayerAssetService.IsCompatibleWithCloth(character, bodyPath, currentPath))
             {
                 return false;
             }
@@ -428,7 +428,7 @@ namespace GalExcleTools
             var paths = CharacterLayerAssetService.GetLayerPaths(character, layerSpec.Kind);
             var compatible = paths
                 .Select((path, index) => new { path, index })
-                .FirstOrDefault(item => _characterLayerAssetService.IsCompatibleWithCloth(character, bodyPath, item.path, ComputeFileHash));
+                .FirstOrDefault(item => _characterLayerAssetService.IsCompatibleWithCloth(character, bodyPath, item.path));
             var nextIndex = compatible is null
                 ? 0
                 : allowNone ? compatible.index + 1 : compatible.index;

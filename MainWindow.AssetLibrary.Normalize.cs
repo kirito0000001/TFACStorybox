@@ -876,8 +876,7 @@ public sealed partial class MainWindow
                     if (_characterLayerAssetService.IsCompatibleWithCloth(
                         character,
                         currentLayer.Path,
-                        path,
-                        ComputeFileHash))
+                        path))
                     {
                         Add(kind, path);
                     }
@@ -899,8 +898,7 @@ public sealed partial class MainWindow
                     if (_characterLayerAssetService.IsCompatibleWithCloth(
                         character,
                         clothPath,
-                        partPath,
-                        ComputeFileHash))
+                        partPath))
                     {
                         Add(CharacterLayerKind.Cloth, clothPath);
                     }
