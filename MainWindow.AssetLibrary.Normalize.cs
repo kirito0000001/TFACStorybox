@@ -380,7 +380,7 @@ public sealed partial class MainWindow
     /// 放进页面的 public 事件签名会报 CS7025。</param>
     private void PortraitNormalizePage_PresetChanged(object? sender, string presetId)
     {
-        if (_currentCharacter is null || string.IsNullOrWhiteSpace(presetId))
+        if (_portraitNormalizeCharacter is not { } character || string.IsNullOrWhiteSpace(presetId))
         {
             return;
         }
@@ -388,8 +388,8 @@ public sealed partial class MainWindow
         try
         {
             var preset = PortraitCanvasGuidePresets.Find(presetId);
-            var existing = _characterWorkspaceService.GetPortraitCanvasProfile(_currentCharacter);
-            _characterWorkspaceService.SavePortraitCanvasProfile(_currentCharacter, new CharacterPortraitCanvasProfile
+            var existing = _characterWorkspaceService.GetPortraitCanvasProfile(character);
+            _characterWorkspaceService.SavePortraitCanvasProfile(character, new CharacterPortraitCanvasProfile
             {
                 // 没跑过规整的角色：Scale/Offset 就是默认值，保持不动。
                 Scale = existing?.Scale ?? 1,
@@ -397,12 +397,12 @@ public sealed partial class MainWindow
                 OffsetY = existing?.OffsetY ?? 0,
                 ReferencePreset = preset.Id
             });
-            AppendLog(LogKind.User, $"角色体型：{_currentCharacter.Name} → {preset.DisplayName}");
+            AppendLog(LogKind.User, $"角色体型：{character.Name} → {preset.DisplayName}");
         }
         catch (Exception error)
         {
             // 存不下不该打断规整操作 —— 那只是一个界面提示用的标注。
-            AppendLog(LogKind.Warning, $"保存角色体型失败：{_currentCharacter.Name}", error);
+            AppendLog(LogKind.Warning, $"保存角色体型失败：{character.Name}", error);
         }
     }
 
@@ -444,13 +444,19 @@ public sealed partial class MainWindow
         try
         {
             var transform = PortraitNormalizePage.ReadTransform();
+            var normalizeCharacterPath = character.Path;
             var applied = await ApplyPortraitNormalizationAsync(
                 character,
                 _portraitNormalizeLayerKind,
                 imagePath,
                 transform,
                 scope);
-            if (applied)
+            if (applied &&
+                _portraitNormalizeCharacter is { } currentCharacter &&
+                PathsEqual(currentCharacter.Path, normalizeCharacterPath) &&
+                _portraitNormalizePath is { } currentPath &&
+                PathsEqual(currentPath, imagePath) &&
+                PortraitNormalizePage.Visibility == Visibility.Visible)
             {
                 await GoBackOneAssetLayerAsync();
             }
@@ -547,16 +553,19 @@ public sealed partial class MainWindow
         var rollbackFiles = new List<(string Target, string Backup)>();
         try
         {
-            Directory.CreateDirectory(rollbackFolder);
-            for (var index = 0; index < targets.Count; index++)
+            await Task.Run(() =>
             {
-                var target = targets[index];
-                var backupPath = Path.Combine(
-                    rollbackFolder,
-                    $"{index:D3}_{Path.GetFileName(target.Path)}");
-                File.Copy(target.Path, backupPath, overwrite: true);
-                rollbackFiles.Add((target.Path, backupPath));
-            }
+                Directory.CreateDirectory(rollbackFolder);
+                for (var index = 0; index < targets.Count; index++)
+                {
+                    var target = targets[index];
+                    var backupPath = Path.Combine(
+                        rollbackFolder,
+                        $"{index:D3}_{Path.GetFileName(target.Path)}");
+                    File.Copy(target.Path, backupPath, overwrite: true);
+                    rollbackFiles.Add((target.Path, backupPath));
+                }
+            });
         }
         catch (Exception error)
         {
@@ -630,15 +639,21 @@ public sealed partial class MainWindow
                 ReferencePreset = transform.ReferencePreset
             });
 
-            if (_currentAssetLibrary is not null)
+            if (_currentAssetLibrary is not null &&
+                _currentCharacter is not null &&
+                PathsEqual(_currentCharacter.Path, character.Path))
             {
                 TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
             }
 
-            ReloadCharacterDetailLayersPreservingScroll();
-            RefreshCharacterLayerBrowseIfActive(currentKind);
-            UpdateCharacterLayerRestoreButton();
-            await UpdatePortraitNormalizeButtonAsync();
+            if (_currentCharacter is not null && PathsEqual(_currentCharacter.Path, character.Path))
+            {
+                ReloadCharacterDetailLayersPreservingScroll();
+                RefreshCharacterLayerBrowseIfActive(currentKind);
+                UpdateCharacterLayerRestoreButton();
+                await UpdatePortraitNormalizeButtonAsync();
+            }
+
             RequestDelayedRefresh();
             DeleteRollbackFolder(rollbackFolder);
             CompleteGlobalProgress("立绘已规整", $"{completed} 张");
@@ -650,6 +665,7 @@ public sealed partial class MainWindow
             {
                 PortraitNormalizeScope.Current => "当前图片",
                 PortraitNormalizeScope.Group => "当前合集",
+                PortraitNormalizeScope.Outfit => "当前套装",
                 _ => "整个角色"
             };
             ShowFloatingTip(
@@ -660,7 +676,11 @@ public sealed partial class MainWindow
         }
         catch (OperationCanceledException)
         {
-            var restored = RestoreRollback(rollbackFiles, out var rollbackError);
+            var (restored, rollbackError) = await Task.Run(() =>
+            {
+                var success = RestoreRollback(rollbackFiles, out var error);
+                return (success, error);
+            });
             DeleteRollbackFolder(rollbackFolder);
             CompleteGlobalProgress(restored ? "已取消并还原" : "取消后还原失败", $"{completed} 张已处理");
             _ = HideGlobalProgressAfterDelayAsync();
@@ -678,7 +698,11 @@ public sealed partial class MainWindow
         }
         catch (Exception error)
         {
-            var restored = RestoreRollback(rollbackFiles, out var rollbackError);
+            var (restored, rollbackError) = await Task.Run(() =>
+            {
+                var success = RestoreRollback(rollbackFiles, out var restoreError);
+                return (success, restoreError);
+            });
             DeleteRollbackFolder(rollbackFolder);
             CompleteGlobalProgress(restored ? "规整失败，已回滚" : "规整失败，回滚失败", $"{completed} 张已处理");
             _ = HideGlobalProgressAfterDelayAsync();
@@ -762,6 +786,7 @@ public sealed partial class MainWindow
     ///
     /// <see cref="PortraitNormalizeScope.Current"/> 只当前这张；
     /// <see cref="PortraitNormalizeScope.Group"/> 只**当前这张所在的差分合集**；
+    /// <see cref="PortraitNormalizeScope.Outfit"/> 当前套装（合集 + 配套服装/表情）；
     /// <see cref="PortraitNormalizeScope.Character"/> 整个角色三类全部。
     /// </summary>
     private List<(CharacterLayerKind Kind, string Path)> CollectPortraitNormalizeTargets(
