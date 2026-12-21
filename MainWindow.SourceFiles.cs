@@ -146,11 +146,10 @@ public sealed partial class MainWindow
         HideEmbeddedSourceBrowser();
     }
 
-    // ---------------- 内嵌的源文件视图（用户 2026-12-01：分区独立拆出） ----------------
+    // ---------------- 内嵌的源文件视图 ----------------
     //
-    // 【和独立窗口是同一个控件】SourceBrowserView 既内嵌在素材页的内容格里，
-    // 也能塞进 SourceBrowserWindow 单独开一个窗口。主窗口这边只负责
-    // "什么时候显示它、指向哪个项目"。
+    // SourceBrowserView 内嵌在素材页内容格中，也可由 SourceBrowserWindow 单独承载；
+    // 主窗口负责何时显示以及当前指向的项目。
 
     private void ShowEmbeddedSourceBrowser()
     {
@@ -161,8 +160,7 @@ public sealed partial class MainWindow
 
         AssetBrowserHost.Visibility = Visibility.Collapsed;
 
-        // 同一个分区不能同时开两份（用户 2026-12-01）：
-        // 分离出去时主窗口这边只留一句提示，免得两边各改一份变成状态漂移。
+        // 同一分区只允许一个活动视图：分离到独立窗口后主窗口只显示提示。
         var separated = _sourceBrowserWindow is { IsClosed: false };
         SeparatedNotice.Visibility = separated ? Visibility.Visible : Visibility.Collapsed;
         EmbeddedSourceBrowser.Visibility = separated ? Visibility.Collapsed : Visibility.Visible;
@@ -175,17 +173,14 @@ public sealed partial class MainWindow
             return;
         }
 
-        // 顶部那条共用路径栏**留着**：素材库 ⚙ 和「在新窗口打开」都在上面，
-        // 整条藏掉会跟着一起消失（2026-12-01 用户截图）。
-        // 改成让新视图别画它自己那条，导航从外面转发进去。
+        // 内嵌时隐藏视图自带的路径栏，沿用主窗口的共用路径栏并转发导航。
         EmbeddedSourceBrowser.SetPathBarVisible(false);
         EmbeddedSourceBrowser.NavigationChanged -= EmbeddedSourceBrowser_NavigationChanged;
         EmbeddedSourceBrowser.NavigationChanged += EmbeddedSourceBrowser_NavigationChanged;
         // 传上次停的那一层：分区记忆在 last-view.json 里（SourceFolderPath）。
         EmbeddedSourceBrowser.Load(_currentProject.Path, _sourceRelativePath);
 
-        // 视图可能因为"目录不在了"退回根目录 —— 把实际结果同步回主窗口那份状态，
-        // 否则 _sourceRelativePath 和界面对不上（旧填充路径、面包屑都读它）。
+        // 记下的目录失效时视图会退回根目录，把实际结果同步回主窗口状态。
         _sourceRelativePath = EmbeddedSourceBrowser.RelativePath;
         RememberSourceFolder(_sourceRelativePath);
     }
@@ -197,8 +192,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        // 人离开这个分区了：移动模式、多选、常驻提示都在这儿收掉
-        //（常驻提示是全进程的，人走了它还挂着 —— 下次进来会带着残留状态）。
+        // 离开分区时清理移动模式、多选和进程级常驻提示。
         EmbeddedSourceBrowser.ResetTransientState();
         EmbeddedSourceBrowser.NavigationChanged -= EmbeddedSourceBrowser_NavigationChanged;
         EmbeddedSourceBrowser.Visibility = Visibility.Collapsed;
@@ -211,12 +205,9 @@ public sealed partial class MainWindow
 
     private void EmbeddedSourceBrowser_NavigationChanged(object? sender, EventArgs e)
     {
-        // 源文件区实际导航在内嵌视图里：主窗口这份状态和路径栏必须同步跟上，
-        // 否则「规整前原件」里还会露着导入按钮，旧逻辑也会拿着上一层目录。
+        // 导航发生在内嵌视图内，同步主窗口的层级状态、路径栏与导入按钮。
         _sourceRelativePath = EmbeddedSourceBrowser?.RelativePath ?? string.Empty;
-        // 每次换层都要落盘：分区记忆靠它（用户 2026-12-03：「各个页面的记录功能又丢了」）。
-        // 只在 Fill 之后触发，所以"打开文件/改名/删除"这类原地刷新不会多写字 ——
-        // ProjectViewStateService.Write 里还有一层 ContentEquals，内容没变就不碰磁盘。
+        // Fill 完成时触发；内容未变化时 ProjectViewStateService 不会写盘。
         RememberSourceFolder(_sourceRelativePath);
         UpdateSourceBrowserPathBar();
         UpdateAssetLibraryImportAvailability();
@@ -327,8 +318,7 @@ public sealed partial class MainWindow
         _chapterBrowserMode = null;
         _browsingSourceFiles = true;
         _workbenchReturnPage = WorkbenchReturnPage.ChapterBrowser;
-        // 回到上次停的那一层（用户 2026-12-03：「各个页面的记录功能又丢了」）。
-        // 目录被删/改名时视图会自己退回根目录，并把失效的记忆冲掉。
+        // 恢复上次停留的目录；失效目录由视图退回根目录。
         _sourceRelativePath = ReadProjectViewState().SourceFolderPath ?? string.Empty;
         // 进分区时兜一次：上次若因为异常没走 LeaveSourceFilesPartition，
         // 残留的移动模式和常驻提示会带进来（这里 refresh:false，还没铺卡片）。
@@ -339,8 +329,7 @@ public sealed partial class MainWindow
         _isAssetCategoryLayerOpen = true;
         _currentAssetLibrary = BuildSourceFileLibrary(_currentProject);
 
-        // 源文件分区和素材库共用同一个壳；借壳时素材详情层必须一起收掉，
-        // 否则"函数详情开着 → 切到源文件分区"会两层叠在一起（2026-12-05 用户报的重叠）。
+        // 复用素材详情壳并收起素材详情层，路径栏控件状态随分区刷新。
         EnterAssetDetailShell(SourceFilesNavItem);
 
         ShowAssetBrowserLayer();
@@ -391,8 +380,8 @@ public sealed partial class MainWindow
         SetAssetLibraryPathCore(currentPath);
         // 「上一层」在根目录禁用。
         var atFirstLevel = string.IsNullOrEmpty(_sourceRelativePath);
-        SetAssetLibraryBackEnabled(!atFirstLevel);
-        // 「返回」= 回本区第一层：已经在第一层就置灰（用户 2026-12-01）。
+        AssetLibraryPathBar?.SetBackEnabled(!atFirstLevel);
+        // 「返回」= 回本区第一层：已经在该层就置灰。
         AssetLibraryPathBar?.SetRootEnabled(!atFirstLevel);
         // 「导入」在规整前原件里必须收掉（那是只读区）。每次换目录都重算 ——
         // 只算一次的话，从普通目录走进规整前原件，按钮会一直挂着。
@@ -2300,6 +2289,7 @@ public sealed partial class MainWindow
         if (_sourceBrowserWindow is not null && !_sourceBrowserWindow.IsClosed)
         {
             _sourceBrowserWindow.BringToFront();
+            AppendLog(LogKind.User, "[导航] 源文件独立窗口：置前");
             return;
         }
 
@@ -2309,7 +2299,11 @@ public sealed partial class MainWindow
             _currentProject.Path,
             startRelativePath: _sourceRelativePath,
             onClosed: OnSourceBrowserWindowClosed,
-            onNavigated: RememberSourceFolder);
+            onNavigated: RememberSourceFolder,
+            logAction: (kind, message) => AppendLog(kind, message));
+        AppendLog(
+            LogKind.User,
+            $"[打开] 源文件独立窗口：{(string.IsNullOrEmpty(_sourceRelativePath) ? "根目录" : _sourceRelativePath)}");
 
         // 分离出去：主窗口这边立刻切到「已分离」提示。
         if (_browsingSourceFiles)

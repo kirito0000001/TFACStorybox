@@ -9,11 +9,8 @@ namespace GalExcleTools.Controls;
 /// 根层（素材库分类卡首页、章节卡页、源文件根目录）两个导航按钮都置灰，
 /// 离开分区走左栏导航；具体状态由宿主每次铺完当前层后设置。
 ///
-/// 【为什么收成一个控件】以前这一行是"半截控件 + 宿主补料"拼出来的：
-/// ← ↑ 路径在 <see cref="PathBar"/> 里，⚙ 和筛选按钮写死在 MainWindow.xaml，
-/// 源文件视图又自己画一条。三处各写一遍的结果是尺寸、外框、按钮顺序全对不齐
-/// （2026-11-30、2026-12-01 连着两次截图都是这个）。现在整行归这一个控件，
-/// 主窗口和独立窗口用的就是同一份。
+/// 整行（导航、路径、外框、固定功能、页面功能区、设置）由本控件绘制，
+/// 主窗口与源文件独立视图共用同一实例类型。
 ///
 /// 【页面怎么接】控件不认识任何业务：
 /// <list type="bullet">
@@ -35,8 +32,7 @@ public sealed partial class PathBar : UserControl
     /// <summary>
     /// 页面自定义的功能区（例如素材库的「筛选」）。
     ///
-    /// 位置固定在「在资源管理器中打开」之后、「设置」之前 —— 用户 2026-12-01：
-    /// 「右侧的第一个永远是在资源管理器中打开，最后一个永远是设置」。
+    /// 位置固定在「在资源管理器中打开」之后、「设置」之前。
     /// 里面每个按钮自己带 <c>Margin="8,0,0,0"</c>，藏起来时连边距一起消失。
     /// </summary>
     public static readonly DependencyProperty CommandsProperty =
@@ -49,8 +45,7 @@ public sealed partial class PathBar : UserControl
     /// <summary>
     /// ⚙ 里的内容。不设置 = 这个页面没有专属设置（弹窗里就一句提示）。
     ///
-    /// 一个控件只服务一个页面，内容归页面自己维护，路径栏不猜
-    /// （用户 2026-12-01：「设置也会根据当前页面来改变，默认就是空的」）。
+    /// 一个控件只服务一个页面，内容由页面自己维护，未设置时显示空状态提示。
     /// </summary>
     public static readonly DependencyProperty SettingsContentProperty =
         DependencyProperty.Register(

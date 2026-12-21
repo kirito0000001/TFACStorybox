@@ -10,20 +10,9 @@ using static GalExcleTools.Services.WorkspacePathUtility;
 namespace GalExcleTools;
 
 /// <summary>
-/// 章节卡页（项目自包含改造 · 第 6 步）。
-///
-/// 【为什么要它】用户 2026-11-30 定的左栏里，「剧情 / 语音 / 本地化」是三个并列分区，
-/// 但它们**共用同一个中间层**：先看章节卡，点进去才到各自的页面。
-/// 照设计 §3.0 的界面规则，这一层也用素材库那套「路径栏 + 卡片网格」。
-///
-/// 【为什么只写一份】三条路的区别只有「点卡片之后去哪」。
-/// 卡片本身（章节名、类型、代号、上次编辑时间、右键菜单）完全一样 ——
-/// 所以卡由 <see cref="CreateChapterCard"/> 统一造，这里只按 mode 换点击行为。
-/// 写三份的话，以后改一次章节卡要改三遍。
-///
-/// 【为什么复用素材页那个浏览器实例】路径栏（<c>AssetLibraryPathBar</c>）是**页面级**的，
-/// 不是浏览器控件的一部分。再开一个浏览器就得多一套路径栏，两边状态还得各管各的。
-/// 复用同一个实例、只换卡片与路径，观感和代码都最省。
+/// 章节卡页：「剧情 / 语音 / 本地化」三个分区共用章节选择层，
+/// 卡片内容一致，仅点击后的目标页面按模式不同。
+/// 页面复用素材库的浏览器与路径栏实例（<c>AssetLibraryDetailPage</c>）。
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -43,10 +32,7 @@ public sealed partial class MainWindow
         _chapterBrowserMode = mode;
         _workbenchReturnPage = WorkbenchReturnPage.ChapterBrowser;
 
-        // 「现在停在分区首页」要立刻落进记忆（用户 2026-12-01 的层级语义）：
-        // 用户从详情返回章节选择页、再去别的分区，回来必须是章节选择页。
-        // 不在这儿清的话，记忆里仍是"停在详情"，回到本分区又被送回详情 ——
-        // 那正是「不会返回章节选择页面」的报法。
+        // 当前停在章节选择页，清除该分区"在详情内"的浏览位置记忆。
         UpdateProjectViewState(state =>
         {
             switch (mode)
@@ -63,26 +49,17 @@ public sealed partial class MainWindow
             }
         });
 
-        // 从源文件分区切过来：分流开关必须关掉，否则分类点击会走源文件那套。
+        // 关闭源文件分区状态，避免素材分类点击走源文件分支。
         LeaveSourceFilesPartition();
 
-        // 章节卡页是**层栈的栈底**：清掉素材页残留的层，
-        // 否则从章节卡页按「上一层」会翻回素材页的另一层。
-        // ResetAssetLayerStack 只动内存，不写记忆 —— 素材分区上次停在哪不受影响。
+        // 章节卡页是当前层栈的根，只重置内存栈，不覆盖素材分区的浏览位置记忆。
         ResetAssetLayerStack();
         _currentAssetCategoryKey = null;
         _isAssetCategoryLayerOpen = true;
-        // ⚠️ 必须清掉当前素材库：章节卡页复用的是素材浏览器，
-        // 若还留着上一次打开的库，一个延迟刷新（RequestDelayedRefresh）
-        // 就会按"当前分类"把素材分类卡铺上来，把章节卡盖掉。
-        // 置空后 RefreshCurrentAssetCategoryAsync 会直接 return。
+        // 清空当前素材库，避免延迟刷新重新铺素材分类卡覆盖章节卡。
         _currentAssetLibrary = null;
 
-        // 章节卡页复用素材库详情页那套壳（路径栏 + 浏览器）。
-        // 不新造页面，是为了让"除第一分区外都用规范界面"这条口径真正成立。
-        // 借壳时素材详情层必须一起收掉（BGM/视频/函数/角色/图片查看/立绘规整），
-        // 否则"函数详情开着 → 切到章节卡页"会两层叠在一起（2026-12-05 用户报的重叠）。
-        // 左栏选中项跟着这次借壳的分区走：剧情 / 语音 / 本地化 用的是同一个壳。
+        // 复用素材详情壳并收起素材详情层；左栏选中项随当前章节分区切换。
         EnterAssetDetailShell(mode switch
         {
             ChapterBrowserMode.Story => StoryNavItem,
@@ -92,18 +69,14 @@ public sealed partial class MainWindow
         ShowAssetBrowserLayer();
 
         FillChapterBrowser(mode);
-        // 章节卡页不导入素材：把路径栏的「导入」收掉。
-        // 不刷新的话，从素材页切过来时那个按钮还留着 —— 点了也只会静默无操作。
+        // 章节卡页不导入素材，刷新路径栏功能按钮的可用状态。
         UpdateAssetLibraryImportAvailability();
         PlayPageEntrance(AssetLibraryDetailPage);
     }
 
     /// <summary>
     /// 铺章节卡。**纯视图**：读章节元数据、造卡、设路径。
-    /// 不扫别的域、不写盘、不压栈、不改卡片区可见性（可见性归导航层）。
-    ///
-    /// 【排序口径照 LoadChapters】按代号排，和项目概览里的章节卡一致 ——
-    /// 两处顺序不一样会让人以为丢了一章。
+    /// 不写盘、不压栈、不修改卡片区可见性；按章节代号排序，与项目概览一致。
     /// </summary>
     private void FillChapterBrowser(ChapterBrowserMode mode)
     {
@@ -113,7 +86,6 @@ public sealed partial class MainWindow
         }
 
         SetAssetLibraryPath(GetChaptersFolderPath(_currentProject));
-        // 章节卡页自己就是这一分区的根层：←/↑ 都由 UpdateAssetLibraryPathBarNavigation 置灰。
 
         List<ChapterInfo> chapters;
         try

@@ -14,14 +14,10 @@ namespace GalExcleTools;
 /// <summary>
 /// 源文件区的独立窗口 —— 给双屏用：一屏主窗口（素材区），一屏这个。
 ///
-/// 【为什么是"同进程多窗口"而不是"双开程序"】
-/// 用户 2026-12-01：「我是有两个屏的」。双开两个 exe 会让它们各自持有一份状态，
-/// 而项目下的 <c>Tools/*.json</c> 全是**全量写入** —— 谁后写谁覆盖，
-/// A 窗口改的素材名会被 B 窗口的旧副本悄悄盖掉，<c>last-view.json</c> 还会互相打架。
-/// 同一个进程里开第二个 Window 就没有这个问题：共享同一份内存状态。
+/// 采用同进程多窗口：窗口共享同一份内存状态，避免两个进程分别写
+/// <c>Tools/*.json</c> 时相互覆盖。
 ///
-/// 【它只管源文件区】左栏导航属于主窗口的壳。这个窗口不换分区，
-/// 要换回主窗口 —— 正好符合"一个分区 = 一个工作台"的分法。
+/// 这个窗口只承载源文件区，不包含左栏导航；切换分区仍在主窗口进行。
 /// </summary>
 internal sealed class SourceBrowserWindow
 {
@@ -35,18 +31,20 @@ internal sealed class SourceBrowserWindow
     /// </param>
     /// <param name="onClosed">窗口关掉时回调（主窗口据此把「已分离」换回内容）。</param>
     /// <param name="onNavigated">
-    /// 用户在**这个窗口里**换了目录。主窗口拿它更新分区记忆 ——
-    /// 不然在这个窗口走了一圈，回到主窗口还是老位置（2026-12-03）。
+    /// 这个窗口内切换目录时回调，主窗口据此更新分区记忆。
     /// </param>
+    /// <param name="logAction">把用户操作写入主窗口日志；未设置时只保留文件日志。</param>
     public SourceBrowserWindow(
         string projectRootPath,
         string? startRelativePath = null,
         Action? onClosed = null,
-        Action<string>? onNavigated = null)
+        Action<string>? onNavigated = null,
+        Action<LogKind, string>? logAction = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectRootPath);
 
         _view = new SourceBrowserView();
+        _view.LogAction = logAction;
 
         // 每次换层都回报：主窗口靠它写 last-view.json。
         if (onNavigated is not null)
@@ -74,8 +72,7 @@ internal sealed class SourceBrowserWindow
             }
         };
 
-        // 提示层：这个窗口也挂一份，不然在这儿点「移动到此处」的提示会飘到
-        // 另一个屏的主窗口上去（用户 2026-12-02 要求改）。
+        // 提示层随本窗口挂载，避免提示显示在主窗口所在屏幕。
         TipToast.Attach(root);
         _window = new Window
         {
@@ -106,7 +103,7 @@ internal sealed class SourceBrowserWindow
     /// <summary>窗口是不是已经关掉了 —— 关了就得重新 new 一个。</summary>
     public bool IsClosed => _closed;
 
-    /// <summary>用户又点了一次入口：把已有窗口提到前面，不重复开。</summary>
+    /// <summary>重复点击入口时把已有窗口提到前面，不重复创建。</summary>
     public void BringToFront()    {
         if (_closed)
         {

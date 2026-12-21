@@ -14,11 +14,11 @@ using static GalExcleTools.Services.WorkspacePathUtility;
 namespace GalExcleTools;
 
 /// <summary>
-/// 素材库扁平标签（用户 2026-11-26 定）：
+/// 素材库扁平标签：
 /// · 一份 Tools/asset-metadata.json；
 /// · 标签没有维度，颜色只作用于文字；
 /// · 打标只在各详情页，分类卡右键「标签」打开该分类的标签管理；
-/// · 顶栏漏斗里放搜索和标签筛选。
+/// · 路径栏漏斗放搜索和标签筛选。
 /// </summary>
 public sealed partial class MainWindow
 {

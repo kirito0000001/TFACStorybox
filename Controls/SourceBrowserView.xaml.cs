@@ -452,6 +452,11 @@ public sealed partial class SourceBrowserView : UserControl
     /// </summary>
     public Window? HostWindow { get; set; }
 
+    /// <summary>把用户操作写入宿主日志；未设置时只保留文件日志。</summary>
+    public Action<LogKind, string>? LogAction { get; set; }
+
+    private void LogUserAction(string message) => LogAction?.Invoke(LogKind.User, message);
+
     /// <summary>指向某个项目。传项目根目录，不是 <c>Assets/源文件</c>。</summary>
     public void Load(string projectRootPath)
     {
@@ -612,6 +617,7 @@ public sealed partial class SourceBrowserView : UserControl
         ClearSelectionSilently();
         _relativePath = string.IsNullOrEmpty(_relativePath) ? name : $"{_relativePath}/{name}";
         Fill();
+        LogUserAction($"[导航] 源文件：进入 {BuildBreadcrumb()}");
         // 前进一层：整片内容从右侧滑入。必须放在填充**之后** ——
         // 填充前播的话动画跑的是上一层的旧卡片（和素材区同一条规矩）。
         PlayLayerSlide(forward: true);
@@ -624,19 +630,19 @@ public sealed partial class SourceBrowserView : UserControl
             return;
         }
 
+        var from = BuildBreadcrumb();
         ClearSelectionSilently();
         var index = _relativePath.LastIndexOf('/');
         _relativePath = index < 0 ? string.Empty : _relativePath[..index];
         Fill();
+        LogUserAction($"[导航] 源文件 ↑：{from} → {BuildBreadcrumb()}");
         // 后退：从左侧滑入（全项目统一：前进从右、后退从左）。
         PlayLayerSlide(forward: false);
     }
 
     /// <summary>
     /// ← 回本区根：直接跳回 <c>Assets/源文件</c>。
-    ///
-    /// 不是"返回上一步"（用户 2026-12-01：左起第一个是"返回到当前区的根路径"）。
-    /// 所以这里不留历史栈 —— 上级路径是由相对路径本身算出来的，栈是多余的。
+    /// 层级由相对路径直接计算，不维护访问历史。
     /// </summary>
     private void GoRoot()
     {
@@ -645,9 +651,11 @@ public sealed partial class SourceBrowserView : UserControl
             return;
         }
 
+        var from = BuildBreadcrumb();
         ClearSelectionSilently();
         _relativePath = string.Empty;
         Fill();
+        LogUserAction($"[导航] 源文件 ←：{from} → {BuildBreadcrumb()}");
         PlayLayerSlide(forward: false);
     }
 
@@ -668,40 +676,7 @@ public sealed partial class SourceBrowserView : UserControl
         UpdateSelectionTip();
     }
 
-    /// <summary>
-    /// 层切换动画：28px 横滑 + 淡入，220ms。
-    ///
-    /// 【为什么复制一份】原来是 `MainWindow.PlayLayerSlide`，那是 MainWindow 的私有方法。
-    /// 这个视图要能独立开窗，不能反过来依赖主窗口 —— 而动画参数必须和全项目一致
-    /// （素材区、角色详情、影音详情都是这一套），所以照搬同一组数值。
-    /// </summary>
-    private void PlayLayerSlide(bool forward)
-    {
-        if (BrowserHost.Visibility != Visibility.Visible)
-        {
-            return;
-        }
-
-        var visual = Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(BrowserHost);
-        var compositor = visual.Compositor;
-
-        var easing = compositor.CreateCubicBezierEasingFunction(
-            new System.Numerics.Vector2(0.1f, 0.9f),
-            new System.Numerics.Vector2(0.2f, 1f));
-
-        visual.Offset = new System.Numerics.Vector3(forward ? 28f : -28f, 0f, 0f);
-        visual.Opacity = 0.82f;
-
-        var slide = compositor.CreateVector3KeyFrameAnimation();
-        slide.InsertKeyFrame(1f, System.Numerics.Vector3.Zero, easing);
-        slide.Duration = TimeSpan.FromMilliseconds(220);
-        visual.StartAnimation("Offset", slide);
-
-        var fade = compositor.CreateScalarKeyFrameAnimation();
-        fade.InsertKeyFrame(1f, 1f, easing);
-        fade.Duration = TimeSpan.FromMilliseconds(220);
-        visual.StartAnimation("Opacity", fade);
-    }
+    private void PlayLayerSlide(bool forward) => LayerSlideAnimation.Play(BrowserHost, forward);
 
     private void RevealCurrent()
     {
@@ -711,8 +686,10 @@ public sealed partial class SourceBrowserView : UserControl
             return;
         }
 
-        // 打不开资源管理器不值得弹框。
-        ShellRevealService.TryOpenFolder(path, out _);
+        if (ShellRevealService.TryOpenFolder(path, out _))
+        {
+            LogUserAction($"[打开] 资源管理器：{path}");
+        }
     }
 
     /// <summary>在资源管理器里选中这一项（文件也行、目录也行）。</summary>
