@@ -65,10 +65,10 @@ namespace GalExcleTools
             _ = UpdatePortraitNormalizeButtonAsync();
             ResetBackgroundImageViewerTransform();
             ClearBackgroundImageViewerLayerImages();
-            _ = ThumbnailFactory.LoadThumbnailFromFileAsync(
-                BackgroundImageViewerImage,
+            _ = LoadCharacterLayerViewerImageAsync(
                 layerPath,
-                shouldApply: () => _viewingCharacterLayer is { } currentLayer &&
+                layerKind,
+                () => _viewingCharacterLayer is { } currentLayer &&
                     PathsEqual(currentLayer.Path, layerPath));
             _ = UpdateCharacterLayerPreviewAsync();
 
@@ -92,6 +92,95 @@ namespace GalExcleTools
             BackgroundImageViewerPage.Focus(FocusState.Programmatic);
             UpdateAssetLibraryImportAvailability();
             AppendLog(LogKind.User, $"打开{GetCharacterLayerDisplayName(layerKind)}查看：{Path.GetFileName(layerPath)}");
+        }
+
+        private async Task LoadCharacterLayerViewerImageAsync(
+            string layerPath,
+            CharacterLayerKind layerKind,
+            Func<bool>? shouldApply = null)
+        {
+            if (layerKind == CharacterLayerKind.Face)
+            {
+                var faceSource = await LoadFaceViewerImageSourceAsync(layerPath);
+                if (faceSource is not null)
+                {
+                    if (shouldApply is null || shouldApply())
+                    {
+                        BackgroundImageViewerImage.Source = faceSource;
+                    }
+
+                    return;
+                }
+            }
+
+            await ThumbnailFactory.LoadThumbnailFromFileAsync(
+                BackgroundImageViewerImage,
+                layerPath,
+                shouldApply: shouldApply);
+        }
+
+        /// <summary>
+        /// 表情查看器只显示不透明范围（和表情卡片同一套裁切规则），
+        /// 避免 5282×4500 画布上的表情缩成一小点。
+        /// </summary>
+        private async Task<ImageSource?> LoadFaceViewerImageSourceAsync(string imagePath)
+        {
+            var bounds = await ReadOpaqueBoundsAsync(imagePath);
+            if (bounds is not { } value ||
+                value.Right <= value.Left ||
+                value.Bottom <= value.Top)
+            {
+                return null;
+            }
+
+            var (left, top, right, bottom) = ExpandFaceCropBounds(
+                value.Left,
+                value.Top,
+                value.Right,
+                value.Bottom);
+            try
+            {
+                var file = await StorageFile.GetFileFromPathAsync(imagePath);
+                using var stream = await file.OpenReadAsync();
+                var decoder = await BitmapDecoder.CreateAsync(stream);
+                var pixelWidth = decoder.PixelWidth;
+                var pixelHeight = decoder.PixelHeight;
+                var cropX = (uint)Math.Clamp(Math.Floor(left * pixelWidth), 0d, (double)pixelWidth - 1);
+                var cropY = (uint)Math.Clamp(Math.Floor(top * pixelHeight), 0d, (double)pixelHeight - 1);
+                var cropWidth = (uint)Math.Clamp(
+                    Math.Ceiling((right - left) * pixelWidth),
+                    1d,
+                    (double)pixelWidth - cropX);
+                var cropHeight = (uint)Math.Clamp(
+                    Math.Ceiling((bottom - top) * pixelHeight),
+                    1d,
+                    (double)pixelHeight - cropY);
+                var transform = new BitmapTransform
+                {
+                    Bounds = new BitmapBounds
+                    {
+                        X = cropX,
+                        Y = cropY,
+                        Width = cropWidth,
+                        Height = cropHeight
+                    },
+                    InterpolationMode = BitmapInterpolationMode.Fant
+                };
+                var bitmap = await decoder.GetSoftwareBitmapAsync(
+                    BitmapPixelFormat.Bgra8,
+                    BitmapAlphaMode.Premultiplied,
+                    transform,
+                    ExifOrientationMode.RespectExifOrientation,
+                    ColorManagementMode.ColorManageToSRgb);
+                var source = new SoftwareBitmapSource();
+                await source.SetBitmapAsync(bitmap);
+                return source;
+            }
+            catch (Exception error)
+            {
+                ToolboxLog.Warn($"读取表情预览失败，退回整张画布：{imagePath}", error);
+                return null;
+            }
         }
 
         private async Task ShowCharacterCompositeViewerPageAsync()
@@ -343,7 +432,7 @@ namespace GalExcleTools
             UpdateCharacterLayerViewerTitle(layerKind, updatedPath);
             UpdateBackgroundImageViewerNavigation();
             UpdateImageViewerFilmstrip(updatedPath, refreshThumbnails: true);
-            await ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, updatedPath);
+            await LoadCharacterLayerViewerImageAsync(updatedPath, layerKind);
             _ = RefreshBackgroundImageViewerInfoAsync();
         }
 

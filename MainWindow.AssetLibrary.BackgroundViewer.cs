@@ -258,6 +258,7 @@ public sealed partial class MainWindow
         string modeKey;
         Action<string> openPath;
         bool isCharacterLayer;
+        bool isFaceLayer;
         if (_viewingCharacterLayer is { } layer && _currentCharacter is not null)
         {
             var group = FindCharacterLayerVariantGroup(layer.Kind, imagePath);
@@ -271,6 +272,7 @@ public sealed partial class MainWindow
             modeKey = $"character:{layer.Kind}";
             openPath = path => ShowCharacterLayerViewerPage(path, layer.Kind);
             isCharacterLayer = true;
+            isFaceLayer = layer.Kind == CharacterLayerKind.Face;
         }
         else if (_viewingBackgroundImagePath is { } backgroundPath)
         {
@@ -285,6 +287,7 @@ public sealed partial class MainWindow
             modeKey = "background";
             openPath = ShowBackgroundImageViewerPage;
             isCharacterLayer = false;
+            isFaceLayer = false;
         }
         else
         {
@@ -315,7 +318,12 @@ public sealed partial class MainWindow
             foreach (var path in groupPaths)
             {
                 UIElement preview;
-                if (isCharacterLayer)
+                if (isFaceLayer)
+                {
+                    // 表情同样按不透明范围裁切，复用表情卡片的裁切规则。
+                    preview = CreateFaceCropHost(path, 60, 34, 140);
+                }
+                else if (isCharacterLayer)
                 {
                     // 立绘画布带大面积透明边；复用角色卡片的居中裁剪，避免 Image 的
                     // UniformToFill 按左上角裁掉人物。

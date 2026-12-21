@@ -764,7 +764,7 @@ public sealed partial class MainWindow
             // 原图和规整图的画布尺寸、缩放基准都可能不同；不重置的话，
             // 查看器会沿用规整时的 3200% 缩放，看起来又糊又偏。
             BackgroundImageViewerImage.Source = null;
-            await ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, layerPath);
+            await LoadCharacterLayerViewerImageAsync(layerPath, layerKind);
             ResetBackgroundImageViewerTransform();
             UpdateImageViewerFilmstrip(layerPath, refreshThumbnails: true);
             _ = RefreshBackgroundImageViewerInfoAsync();

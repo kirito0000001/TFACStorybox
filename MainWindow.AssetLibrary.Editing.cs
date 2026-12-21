@@ -685,7 +685,7 @@ namespace GalExcleTools
                     viewingLayer.Kind == layerKind &&
                     PathsEqual(viewingLayer.Path, layerPath))
                 {
-                    await ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, layerPath);
+                    await LoadCharacterLayerViewerImageAsync(layerPath, layerKind);
                 }
 
                 if (_isViewingCharacterComposite)

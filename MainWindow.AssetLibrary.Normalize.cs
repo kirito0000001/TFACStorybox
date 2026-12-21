@@ -1121,7 +1121,7 @@ public sealed partial class MainWindow
         if (_viewingCharacterLayer is { } viewingLayer)
         {
             BackgroundImageViewerImage.Source = null;
-            _ = ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, viewingLayer.Path);
+            _ = LoadCharacterLayerViewerImageAsync(viewingLayer.Path, viewingLayer.Kind);
             ResetBackgroundImageViewerTransform();
             UpdateImageViewerFilmstrip(viewingLayer.Path, refreshThumbnails: true);
             _ = RefreshBackgroundImageViewerInfoAsync();

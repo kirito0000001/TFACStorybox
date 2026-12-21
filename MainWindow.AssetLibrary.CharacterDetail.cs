@@ -1051,52 +1051,20 @@ namespace GalExcleTools
             var contentHeight = Math.Max(1, cardHeight - 16);
             var titleFontSize = cardWidth < 230 ? 13 : 14;
 
-            var previewBitmap = new BitmapImage();
             // 卡片只是浏览缩略图，按卡片尺寸和解码倍率取宽度；详情/合成预览仍走原分辨率。
             // 走文件流而不是 UriSource：还原/替换后路径不变，URI 缓存会残留旧图。
             var previewDecodeWidth = ResolveCharacterCardDecodeWidth(cardWidth);
 
             UIElement previewHost;
-            Image? faceImage = null;
             if (isFace)
             {
-                // 表情素材整张画布只有中间一小块，方形卡里按 alpha 实际范围裁切，
-                // 只影响卡片显示，不改文件本身。
-                faceImage = new Image
-                {
-                    Source = previewBitmap,
-                    Width = contentWidth,
-                    Height = contentHeight,
-                    Stretch = Stretch.UniformToFill
-                };
-                var host = new Canvas
-                {
-                    Width = contentWidth,
-                    Height = contentHeight,
-                    Clip = new RectangleGeometry
-                    {
-                        Rect = new Windows.Foundation.Rect(0, 0, contentWidth, contentHeight)
-                    }
-                };
-                Canvas.SetLeft(faceImage, 0);
-                Canvas.SetTop(faceImage, 0);
-                host.Children.Add(faceImage);
-                previewHost = host;
-                ThumbnailFactory.LoadBitmapWhenLoaded(previewBitmap, faceImage, imagePath, previewDecodeWidth);
-                var cropApplied = false;
-                faceImage.Loaded += (_, _) =>
-                {
-                    if (cropApplied)
-                    {
-                        return;
-                    }
-
-                    cropApplied = true;
-                    _ = ApplyFaceCardCropAsync(faceImage, imagePath, contentWidth, contentHeight);
-                };
+                // 表情素材整张画布只有中间一小块，按 alpha 实际范围裁切，
+                // 只影响显示，不改文件本身。
+                previewHost = CreateFaceCropHost(imagePath, contentWidth, contentHeight, previewDecodeWidth);
             }
             else
             {
+                var previewBitmap = new BitmapImage();
                 // Image 的 UniformToFill 在 WinUI 里实际按左上角锚点裁，宽画布的立绘会只剩右边一条。
                 // 用 ImageBrush 才能显式把 AlignmentX/Y 都设成 Center。
                 var border = new Border
@@ -1158,14 +1126,59 @@ namespace GalExcleTools
             return card;
         }
 
+        /// <summary>
+        /// 表情按不透明范围裁切后再显示：卡片、底部缩略图和查看器共用同一套范围规则，
+        /// 避免 5282×4500 画布上的表情缩成一小点。
+        /// </summary>
+        private Canvas CreateFaceCropHost(
+            string imagePath,
+            double contentWidth,
+            double contentHeight,
+            int decodePixelWidth)
+        {
+            var bitmap = new BitmapImage();
+            var image = new Image
+            {
+                Source = bitmap,
+                Width = contentWidth,
+                Height = contentHeight,
+                Stretch = Stretch.UniformToFill
+            };
+            var host = new Canvas
+            {
+                Width = contentWidth,
+                Height = contentHeight,
+                Clip = new RectangleGeometry
+                {
+                    Rect = new Windows.Foundation.Rect(0, 0, contentWidth, contentHeight)
+                }
+            };
+            Canvas.SetLeft(image, 0);
+            Canvas.SetTop(image, 0);
+            host.Children.Add(image);
+            ThumbnailFactory.LoadBitmapWhenLoaded(bitmap, image, imagePath, decodePixelWidth);
+            var cropApplied = false;
+            image.Loaded += (_, _) =>
+            {
+                if (cropApplied)
+                {
+                    return;
+                }
+
+                cropApplied = true;
+                _ = ApplyFaceCropAsync(image, imagePath, contentWidth, contentHeight);
+            };
+            return host;
+        }
+
         private int ResolveCharacterCardDecodeWidth(double cardWidth)
         {
             var scale = AssetBrowserHost?.XamlRoot?.RasterizationScale ?? 2.0;
             return Math.Clamp((int)Math.Ceiling(cardWidth * 2.4 * scale), 256, 1080);
         }
 
-        private async Task ApplyFaceCardCropAsync(
-            Image cardImage,
+        private async Task ApplyFaceCropAsync(
+            Image targetImage,
             string imagePath,
             double contentWidth,
             double contentHeight)
@@ -1178,30 +1191,44 @@ namespace GalExcleTools
                 return;
             }
 
-            var boundsWidth = value.Right - value.Left;
-            var boundsHeight = value.Bottom - value.Top;
-            var padX = boundsWidth * 0.08;
-            var padY = boundsHeight * 0.08;
-            var left = Math.Max(0, value.Left - padX);
-            var top = Math.Max(0, value.Top - padY);
-            var right = Math.Min(1, value.Right + padX);
-            var bottom = Math.Min(1, value.Bottom + padY);
+            var (left, top, right, bottom) = ExpandFaceCropBounds(
+                value.Left,
+                value.Top,
+                value.Right,
+                value.Bottom);
             var cropWidth = Math.Max(0.001, right - left);
             var cropHeight = Math.Max(0.001, bottom - top);
             var sourceWidth = value.SourceWidth;
             var sourceHeight = value.SourceHeight;
-            // 方形卡里完整放下表情，不能按 max 填满，否则会把外眼角/嘴裁掉。
+            // 完整放下表情，不能按 max 填满，否则会把外眼角/嘴裁掉。
             var scale = Math.Min(
                 contentWidth / (cropWidth * sourceWidth),
                 contentHeight / (cropHeight * sourceHeight)) * 0.94;
             var cropDisplayWidth = cropWidth * sourceWidth * scale;
             var cropDisplayHeight = cropHeight * sourceHeight * scale;
 
-            cardImage.Stretch = Stretch.Fill;
-            cardImage.Width = sourceWidth * scale;
-            cardImage.Height = sourceHeight * scale;
-            Canvas.SetLeft(cardImage, (contentWidth - cropDisplayWidth) / 2 - left * sourceWidth * scale);
-            Canvas.SetTop(cardImage, (contentHeight - cropDisplayHeight) / 2 - top * sourceHeight * scale);
+            targetImage.Stretch = Stretch.Fill;
+            targetImage.Width = sourceWidth * scale;
+            targetImage.Height = sourceHeight * scale;
+            Canvas.SetLeft(targetImage, (contentWidth - cropDisplayWidth) / 2 - left * sourceWidth * scale);
+            Canvas.SetTop(targetImage, (contentHeight - cropDisplayHeight) / 2 - top * sourceHeight * scale);
+        }
+
+        private static (double Left, double Top, double Right, double Bottom) ExpandFaceCropBounds(
+            double left,
+            double top,
+            double right,
+            double bottom)
+        {
+            var boundsWidth = right - left;
+            var boundsHeight = bottom - top;
+            var padX = boundsWidth * 0.08;
+            var padY = boundsHeight * 0.08;
+            return (
+                Math.Max(0, left - padX),
+                Math.Max(0, top - padY),
+                Math.Min(1, right + padX),
+                Math.Min(1, bottom + padY));
         }
 
         private static async Task<(int SourceWidth, int SourceHeight, double Left, double Top, double Right, double Bottom)?>
