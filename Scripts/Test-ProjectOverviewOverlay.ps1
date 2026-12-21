@@ -130,10 +130,13 @@ if ($xaml -notmatch 'x:Name="ProjectDetailCoverImage"') {
 if ($xaml -notmatch 'x:Name="ProjectDetailScrollViewer"[\s\S]{0,400}?Width="494"') {
     Add-Issue 'The right info column must be widened to 494 (user: +0.3x over 380).'
 }
-foreach ($row in @(
+    foreach ($row in @(
         'ProjectDetailCodeRow', 'ProjectDetailNameRow', 'ProjectDetailLastEditedRow',
         'ProjectDetailCompletionRow', 'ProjectDetailStatusRow',
         'ProjectDetailIntroRow', 'ProjectDetailCreditsRow', 'ProjectDetailPlatformRow',
+        'ProjectDetailTagsRow', 'ProjectDetailPlaytimeRow', 'ProjectDetailLanguagesRow',
+        'ProjectDetailReleaseDateRow', 'ProjectDetailRatingRow', 'ProjectDetailPriceRow',
+        'ProjectDetailLinksRow', 'ProjectDetailRequirementsRow',
         'ProjectDetailAssetSizeRow', 'ProjectDetailTotalSizeRow')) {
     if ($xaml -notmatch "x:Name=`"$row`"") {
         Add-Issue "Project overview is missing the info row $row (use controls:SettingRowButton)."
@@ -165,10 +168,47 @@ if ($xaml -match 'x:Name="ProjectDetailCoverTitleText"') {
 if ($xaml -notmatch 'x:Name="ProjectDetailCoverSurface"[\s\S]{0,300}?Tapped="ProjectDetailCoverSurface_Tapped"') {
     Add-Issue 'Tapping the cover must act as "back to the project list".'
 }
-# 项目介绍/制作人员/平台是成段文字，必须开多文本模式。
-foreach ($row in @('ProjectDetailIntroRow', 'ProjectDetailCreditsRow', 'ProjectDetailPlatformRow')) {
-    if ($xaml -notmatch "x:Name=`"$row`"[\s\S]{0,200}?Multiline=`"True`"") {
-        Add-Issue "$row must use Multiline (paragraph text gets truncated to one line otherwise)."
+# 项目介绍 / 制作人员 / 平台与发行信息：都是可点单行，点开弹窗编辑；
+# 2026-12-21 起不再使用 Multiline（长文本收进弹窗，行上单行省略 + 悬停看全）。
+foreach ($row in @(
+        'ProjectDetailIntroRow', 'ProjectDetailCreditsRow', 'ProjectDetailPlatformRow',
+        'ProjectDetailTagsRow', 'ProjectDetailPlaytimeRow', 'ProjectDetailLanguagesRow',
+        'ProjectDetailReleaseDateRow', 'ProjectDetailRatingRow', 'ProjectDetailPriceRow',
+        'ProjectDetailLinksRow', 'ProjectDetailRequirementsRow')) {
+    if ($xaml -notmatch "x:Name=`"$row`"[\s\S]{0,300}?Click=`"$($row)_Click`"") {
+        Add-Issue "$row must be a clickable SettingRowButton with Click=`"$($row)_Click`"."
+    }
+}
+foreach ($row in @(
+        'ProjectDetailIntroRow', 'ProjectDetailCreditsRow', 'ProjectDetailPlatformRow',
+        'ProjectDetailTagsRow', 'ProjectDetailPlaytimeRow', 'ProjectDetailLanguagesRow',
+        'ProjectDetailReleaseDateRow', 'ProjectDetailRatingRow', 'ProjectDetailPriceRow',
+        'ProjectDetailLinksRow', 'ProjectDetailRequirementsRow')) {
+    if ($xaml -match "x:Name=`"$row`"[^>]*?IsReadOnly=`"True`"") {
+        Add-Issue "$row must not be read-only."
+    }
+}
+if ($xaml -notmatch 'Text="发行信息"') {
+    Add-Issue 'The project overview must contain the 发行信息 section.'
+}
+if ($workbench -notmatch 'UpdateProjectDetailReleaseRows\(project\)') {
+    Add-Issue 'ShowProjectDetailPage must load the release info rows through UpdateProjectDetailReleaseRows(project).'
+}
+$handlerSources = @(
+    Read-Source 'MainWindow.ProjectIntro.cs'
+    Read-Source 'MainWindow.ProjectCredits.cs'
+    Read-Source 'MainWindow.ProjectPlatform.cs'
+    Read-Source 'MainWindow.ProjectRelease.cs'
+    Read-Source 'MainWindow.ProjectReleaseDetails.cs'
+) -join "`n"
+foreach ($row in @(
+        'ProjectDetailIntroRow', 'ProjectDetailCreditsRow', 'ProjectDetailPlatformRow',
+        'ProjectDetailTagsRow', 'ProjectDetailPlaytimeRow', 'ProjectDetailLanguagesRow',
+        'ProjectDetailReleaseDateRow', 'ProjectDetailRatingRow', 'ProjectDetailPriceRow',
+        'ProjectDetailLinksRow', 'ProjectDetailRequirementsRow')) {
+    $handler = "$($row)_Click"
+    if ($handlerSources -notmatch "private\s+async\s+void\s+$handler\s*\(") {
+        Add-Issue "The click handler $handler is missing."
     }
 }
 if ($xaml -notmatch 'x:Name="ProjectDetailChangeCoverRow"') {
