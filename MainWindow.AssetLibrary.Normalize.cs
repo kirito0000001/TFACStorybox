@@ -346,7 +346,11 @@ public sealed partial class MainWindow
                 SavedAt = savedAt
             });
             PortraitNormalizePage.MarkCheckpointSaved(savedAt);
-            ShowFloatingTip(InfoBarSeverity.Success, "标签坐标已保存", "按 Ctrl+Z 可回到保存时的位置和缩放。");
+            ShowFloatingTip(
+                InfoBarSeverity.Success,
+                "标签坐标已保存",
+                "按 Ctrl+Z 可回到保存时的位置和缩放。",
+                logMessage: $"保存立绘标签坐标：{Path.GetFileName(imagePath)}");
         }
         catch (Exception error)
         {
@@ -664,7 +668,8 @@ public sealed partial class MainWindow
             ShowFloatingTip(
                 InfoBarSeverity.Success,
                 $"立绘已规整（{scopeNote}）",
-                $"已输出 {completed} 张 {PortraitCanvasSpec.Width}×{PortraitCanvasSpec.Height} 图片{backendNote}。");
+                $"已输出 {completed} 张 {PortraitCanvasSpec.Width}×{PortraitCanvasSpec.Height} 图片{backendNote}。",
+                logMessage: $"立绘规整（{scopeNote}）：{completed} 张");
             return true;
         }
         catch (OperationCanceledException)
