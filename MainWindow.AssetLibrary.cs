@@ -753,6 +753,11 @@ namespace GalExcleTools
             }
 
             _characterLayerAssetService.RenameAssets(character, layerKind, fileNameRenames);
+            if (importedCount > 0)
+            {
+                _characterLayerAssetService.EnsureAssetMap(character);
+            }
+
             _characterLayerAssetService.SyncAssetOrder(character, layerKind);
 
             if (_currentCharacter is null || !PathsEqual(_currentCharacter.Path, character.Path))
