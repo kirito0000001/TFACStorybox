@@ -370,8 +370,9 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 背景图分类的卡片：按可用宽度排 5 列、严格 16:9、文件名压在图上。
-        /// 缩略图按卡片最大宽度 × 界面缩放比例解码（不高于磁盘缓存宽度），
+        /// 背景图分类的卡片：按可用宽度排 5 列、严格 16:9、备注名压在图上
+        /// （完整文件名含 BG 编号保留在 ToolTip）。
+        /// 缩略图按卡片最大宽度 × 界面缩放比例 × 0.75 解码（不高于磁盘缓存宽度），
         /// 并延迟到卡片进入可视化树后再加载。
         ///
         /// 默认把备注里同一组名的差分折叠成一张卡
@@ -406,8 +407,11 @@ namespace GalExcleTools
 
                 var content = new Grid();
                 content.Children.Add(preview);
-                // 名字压在图上：卡片只有 16:9 那一块，留白条比让文字挤掉画面划算。
-                content.Children.Add(CreateBackgroundCardTitleBand(group, titleFontSize));
+                // 名字压在图上：只显示备注名，完整文件名（含 BG 编号）保留在 ToolTip。
+                content.Children.Add(CreateBackgroundCardTitleBand(
+                    group,
+                    titleFontSize,
+                    group.IsVariantGroup ? null : ResolveBackgroundCardTitle(path)));
 
                 // 卡片 Tag 放整个组：关闭查看器时用任意组员路径都能滚回这张卡。
                 var card = CardShell.CreateBackgroundCard(cardWidth, cardHeight, group, content);
@@ -436,13 +440,27 @@ namespace GalExcleTools
 
         /// <summary>
         /// 背景图卡片缩略图的目标解码宽度：卡片最大显示宽度 × 当前界面缩放比例。
+        /// 允许轻度模糊以换取更低的解码耗时与内存占用，结果不高于磁盘缓存宽度。
         /// 窗口启动早期 XamlRoot 可能尚未挂接，按 200% 预留足够分辨率。
         /// </summary>
         private static int ResolveBackgroundThumbnailDecodeWidth(Controls.AssetBrowser browser)
         {
             var scale = browser.XamlRoot?.RasterizationScale ?? 2.0;
-            var width = (int)Math.Ceiling(BackgroundCardMaxWidth * scale);
-            return Math.Clamp(width, 256, ThumbnailFactory.ThumbnailCacheWidth);
+            var width = (int)Math.Ceiling(
+                BackgroundCardMaxWidth * scale * BackgroundThumbnailDecodeScale);
+            return Math.Clamp(width, 160, ThumbnailFactory.ThumbnailCacheWidth);
+        }
+
+        /// <summary>缩略图解码宽度相对卡片最大显示宽度的比例；0.75 表示允许轻度放大显示。</summary>
+        private const double BackgroundThumbnailDecodeScale = 0.75;
+
+        /// <summary>背景图单张卡片的标题：取备注名；没有备注时退回文件名（不含扩展名）。</summary>
+        private static string ResolveBackgroundCardTitle(string path)
+        {
+            var remark = ImageSetService.ParseFileName(path, ImageSetPrefix.Background).Remark;
+            return string.IsNullOrWhiteSpace(remark)
+                ? Path.GetFileNameWithoutExtension(path)
+                : remark;
         }
 
         /// <summary>
