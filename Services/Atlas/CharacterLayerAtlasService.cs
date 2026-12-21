@@ -107,6 +107,11 @@ internal static class CharacterLayerAtlasService
         var groups = AssetVariantGroupingService.BuildGroups(
             allPaths,
             path => CharacterLayerAssetService.ParseFileName(path, kind, string.Empty).Remark);
+        var indexByFileName = new Dictionary<string, int>(allPaths.Count, StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < allPaths.Count; index++)
+        {
+            indexByFileName.TryAdd(Path.GetFileName(allPaths[index]), index);
+        }
 
         var plans = new List<CharacterLayerAtlasPlan>();
         // 组名清洗之后可能撞车（例如两个只有符号的组名都退成 "Group"，
@@ -135,8 +140,7 @@ internal static class CharacterLayerAtlasService
             var valid = true;
             foreach (var path in packable)
             {
-                var index = FindLayerIndex(allPaths, path);
-                if (index < 0)
+                if (!indexByFileName.TryGetValue(Path.GetFileName(path), out var index))
                 {
                     // 理论上走不到：group.Paths 就是从 allPaths 里来的。
                     // 真出现就跳过这一组，宁可少打一张，也不要拿错下标去切图。
@@ -190,8 +194,7 @@ internal static class CharacterLayerAtlasService
             var singlesValid = true;
             foreach (var path in singlePaths)
             {
-                var index = FindLayerIndex(allPaths, path);
-                if (index < 0)
+                if (!indexByFileName.TryGetValue(Path.GetFileName(path), out var index))
                 {
                     singlesValid = false;
                     break;
@@ -462,20 +465,6 @@ internal static class CharacterLayerAtlasService
         {
             AtlasLog.Warn($"图集缓存目录没有清干净：{cacheDirectory}", error);
         }
-    }
-
-    /// <summary>在图层列表里找这一张的下标；找不到返回 -1。</summary>
-    private static int FindLayerIndex(IReadOnlyList<string> allPaths, string path)
-    {
-        for (var index = 0; index < allPaths.Count; index++)
-        {
-            if (FileSystemUtility.PathsExactlyEqual(allPaths[index], path))
-            {
-                return index;
-            }
-        }
-
-        return -1;
     }
 
     /// <summary>
