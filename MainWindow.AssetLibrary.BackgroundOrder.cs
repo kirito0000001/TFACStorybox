@@ -246,8 +246,9 @@ public sealed partial class MainWindow
 
     private bool IsBackgroundOrderContextActive(AssetLibraryInfo library)
     {
-        return IsBackgroundOrderViewActive() &&
-               PathsEqual(_currentAssetLibrary!.Path, library.Path);
+        return _currentAssetLibrary is { } current &&
+               IsBackgroundOrderViewActive() &&
+               PathsEqual(current.Path, library.Path);
     }
 
     private bool IsBackgroundOrderViewActive()

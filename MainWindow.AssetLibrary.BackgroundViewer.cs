@@ -206,18 +206,22 @@ public sealed partial class MainWindow
     {
         state = default;
         var paths = _backgroundViewerNavigationPaths;
-        if (paths is null)
-        {
-            return false;
-        }
+            if (paths is null)
+            {
+                return false;
+            }
 
-        var index = FindPathIndex(paths, imagePath);
-        if (index < 0 ||
-            !string.Equals(_backgroundViewerNavigationFolder, folderPath, StringComparison.OrdinalIgnoreCase) ||
-            _backgroundViewerNavigationExpanded != expanded)
-        {
-            return false;
-        }
+            if (!string.Equals(_backgroundViewerNavigationFolder, folderPath, StringComparison.OrdinalIgnoreCase) ||
+                _backgroundViewerNavigationExpanded != expanded)
+            {
+                return false;
+            }
+
+            var index = FindPathIndex(paths, imagePath);
+            if (index < 0)
+            {
+                return false;
+            }
 
         if (expanded)
         {
@@ -261,11 +265,13 @@ public sealed partial class MainWindow
             BackgroundImageViewerFilmstripPanel.Children.Clear();
             _backgroundFilmstripButtons.Clear();
             _backgroundFilmstripPaths = group.Paths.ToList();
-            var cardStyle = Application.Current?.Resources is { } resources &&
+            Style? cardStyle = null;
+            if (Application.Current?.Resources is { } resources &&
                 resources.TryGetValue("CardButtonStyle", out var styleObject) &&
-                styleObject is Style style
-                    ? style
-                    : null;
+                styleObject is Style style)
+            {
+                cardStyle = style;
+            }
 
             Button? currentButton = null;
             foreach (var path in group.Paths)
