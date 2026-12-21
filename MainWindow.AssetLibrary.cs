@@ -719,16 +719,21 @@ namespace GalExcleTools
             var importedCount = 0;
             _characterLayerAssetService.EnsureAssetMap(character);
             var beforePaths = CharacterLayerAssetService.GetLayerPaths(folderPath, layerKind);
+            var sourcePathList = sourcePaths.ToList();
             beginNormalize();
             try
             {
-                var entries = _characterLayerAssetService.CreateImportEntries(
-                    folderPath,
-                    layerKind,
-                    sourcePaths,
-                    defaultScope,
-                    out importedCount);
-                _characterLayerAssetService.RenameEntriesAndScopeMeta(entries, layerKind, characterCode);
+                await Task.Run(() =>
+                {
+                    var entries = _characterLayerAssetService.CreateImportEntries(
+                        folderPath,
+                        layerKind,
+                        sourcePathList,
+                        defaultScope,
+                        out var count);
+                    importedCount = count;
+                    _characterLayerAssetService.RenameEntriesAndScopeMeta(entries, layerKind, characterCode);
+                });
             }
             finally
             {
@@ -746,6 +751,11 @@ namespace GalExcleTools
             }
 
             _characterLayerAssetService.SyncAssetOrder(character, layerKind);
+
+            if (_currentCharacter is null || !PathsEqual(_currentCharacter.Path, character.Path))
+            {
+                return importedCount;
+            }
 
             if (importedCount == 0)
             {

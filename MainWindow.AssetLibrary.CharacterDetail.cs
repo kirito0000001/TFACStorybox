@@ -222,6 +222,7 @@ namespace GalExcleTools
 
         private async Task LoadCharacterDetailLayersAsync(CharacterInfo character, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             // ⚠️ 别名不建自己的图层子目录：它的素材全在被绑定角色那边，
             // 在这儿建 DN_Cloth 之类的空目录会让它看着像独立角色，
             // 也容易让后续按目录判断的逻辑走岔。
@@ -265,6 +266,7 @@ namespace GalExcleTools
             _characterWorkspaceService.MigratePortraitCheckpoints(character, beforeClothPaths, clothPaths);
             _characterWorkspaceService.MigratePortraitCheckpoints(character, beforeFacePaths, facePaths);
             _characterWorkspaceService.MigratePortraitCheckpoints(character, beforeAdornPaths, adornPaths);
+            cancellationToken.ThrowIfCancellationRequested();
 
             _selectedCharacterClothPath = ResolveSelectedCharacterLayerPath(_selectedCharacterClothPath, clothPaths);
             _selectedCharacterFacePath = ResolveSelectedCharacterLayerPath(_selectedCharacterFacePath, facePaths);
@@ -275,6 +277,7 @@ namespace GalExcleTools
             await LoadCharacterDetailLayerAsync(character, CharacterLayerKind.Face, cancellationToken);
             await LoadCharacterDetailLayerAsync(character, CharacterLayerKind.Adorn, cancellationToken);
             await LoadCharacterDetailLayerAsync(character, CharacterLayerKind.Vfx, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             await UpdateCharacterLayerPreviewAsync();
             _ = UpdateCharacterPortraitComplianceAsync(character);
         }
@@ -298,6 +301,7 @@ namespace GalExcleTools
         }
 
         private int _characterPortraitComplianceRequest;
+        private int _characterPreviewRequest;
 
         /// <summary>
         /// 统计：当前角色的服装/表情/装饰是否都已输出为统一画布，
@@ -511,10 +515,12 @@ namespace GalExcleTools
             CancellationToken cancellationToken,
             bool forcePopulateCards = false)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Directory.CreateDirectory(folderPath);
             gridView.Items.Clear();
 
             var imagePaths = CharacterLayerAssetService.GetImagePaths(folderPath);
+            cancellationToken.ThrowIfCancellationRequested();
             if (forcePopulateCards || IsCharacterLayerExpanderExpanded(layerKind))
             {
                 await AddGridViewItemsInBatchesAsync(
@@ -525,6 +531,7 @@ namespace GalExcleTools
                     batchSize: 8);
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             UpdateCharacterLayerExpanderHeader(layerKind, imagePaths.Count);
         }
 
@@ -1131,6 +1138,7 @@ namespace GalExcleTools
 
         private async Task LoadCharacterVfxLayerAsync(string folderPath, CancellationToken cancellationToken, bool forcePopulateCards = false)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Directory.CreateDirectory(folderPath);
             CharacterVfxGridView.Items.Clear();
 
@@ -1138,6 +1146,7 @@ namespace GalExcleTools
                 .EnumerateFiles(folderPath)
                 .OrderBy(Path.GetFileName)
                 .ToList();
+            cancellationToken.ThrowIfCancellationRequested();
 
             if (forcePopulateCards || CharacterVfxExpander.IsExpanded)
             {
@@ -1148,6 +1157,7 @@ namespace GalExcleTools
                     cancellationToken);
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
             UpdateCharacterLayerExpanderHeader(CharacterLayerKind.Vfx, vfxPaths.Count);
         }
 
@@ -1205,16 +1215,48 @@ namespace GalExcleTools
 
         private async Task UpdateCharacterLayerPreviewAsync()
         {
-            var hasCloth = await SetCharacterPreviewImageAsync(CharacterPreviewClothImage, _selectedCharacterClothPath);
+            var characterPath = _currentCharacter?.Path;
+            var request = ++_characterPreviewRequest;
+            bool IsCurrent() =>
+                request == _characterPreviewRequest &&
+                string.Equals(_currentCharacter?.Path, characterPath, StringComparison.OrdinalIgnoreCase);
+
+            var hasCloth = await SetCharacterPreviewImageAsync(
+                CharacterPreviewClothImage,
+                _selectedCharacterClothPath,
+                IsCurrent);
+            if (!IsCurrent())
+            {
+                return;
+            }
+
             var hasFace = await SetCharacterPreviewImageAsync(
                 CharacterPreviewFaceImage,
-                IsCharacterLayerCompatibleWithSelectedCloth(_selectedCharacterFacePath) ? _selectedCharacterFacePath : null);
+                IsCharacterLayerCompatibleWithSelectedCloth(_selectedCharacterFacePath) ? _selectedCharacterFacePath : null,
+                IsCurrent);
+            if (!IsCurrent())
+            {
+                return;
+            }
+
             var hasAdorn = await SetCharacterPreviewImageAsync(
                 CharacterPreviewAdornImage,
-                IsCharacterLayerCompatibleWithSelectedCloth(_selectedCharacterAdornPath) ? _selectedCharacterAdornPath : null);
+                IsCharacterLayerCompatibleWithSelectedCloth(_selectedCharacterAdornPath) ? _selectedCharacterAdornPath : null,
+                IsCurrent);
+            if (!IsCurrent())
+            {
+                return;
+            }
+
             var hasVfx = await SetCharacterPreviewImageAsync(
                 CharacterPreviewVfxImage,
-                IsCharacterLayerCompatibleWithSelectedCloth(_selectedCharacterVfxPath) ? _selectedCharacterVfxPath : null);
+                IsCharacterLayerCompatibleWithSelectedCloth(_selectedCharacterVfxPath) ? _selectedCharacterVfxPath : null,
+                IsCurrent);
+            if (!IsCurrent())
+            {
+                return;
+            }
+
             var hasAnyLayer = hasCloth || hasFace || hasAdorn || hasVfx;
 
             CharacterPreviewEmptyText.Visibility = hasAnyLayer ? Visibility.Collapsed : Visibility.Visible;
@@ -1660,8 +1702,16 @@ namespace GalExcleTools
                 : _characterLayerAssetService.IsCompatibleWithCloth(_currentCharacter, _selectedCharacterClothPath, layerPath, ComputeFileHash);
         }
 
-        private static async Task<bool> SetCharacterPreviewImageAsync(Image image, string? imagePath)
+        private static async Task<bool> SetCharacterPreviewImageAsync(
+            Image image,
+            string? imagePath,
+            Func<bool>? shouldApply = null)
         {
+            if (shouldApply is not null && !shouldApply())
+            {
+                return false;
+            }
+
             if (string.IsNullOrWhiteSpace(imagePath) ||
                 !File.Exists(imagePath) ||
                 !ImageSetService.Extensions.Contains(Path.GetExtension(imagePath), StringComparer.OrdinalIgnoreCase))
@@ -1672,8 +1722,8 @@ namespace GalExcleTools
             }
 
             image.Visibility = Visibility.Visible;
-            await ThumbnailFactory.LoadThumbnailFromFileAsync(image, imagePath);
-            return true;
+            await ThumbnailFactory.LoadThumbnailFromFileAsync(image, imagePath, shouldApply: shouldApply);
+            return shouldApply is null || shouldApply();
         }
 
         /// <summary>详情入场：和"分类 → 素材"那一层共用同一套滑入（28px / 220ms）。</summary>

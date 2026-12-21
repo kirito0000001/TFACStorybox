@@ -350,10 +350,20 @@ internal sealed class CharacterWorkspaceService
 
     private void WriteCharacterMetaFile(string characterPath, CharacterMeta meta)
     {
-        File.WriteAllText(
-            Path.Combine(characterPath, CharacterMetaFileName),
-            JsonSerializer.Serialize(meta, _jsonOptions));
-        InvalidateCharacterCache();
+        var metaPath = Path.Combine(characterPath, CharacterMetaFileName);
+        var tempPath = metaPath + $".{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllText(tempPath, JsonSerializer.Serialize(meta, _jsonOptions));
+            File.Move(tempPath, metaPath, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
+        }
     }
 
     private CharacterMeta? ReadCharacterMeta(string characterPath)
@@ -388,7 +398,7 @@ internal sealed class CharacterWorkspaceService
             PortraitCanvas = existingMeta?.PortraitCanvas,
             PortraitCheckpoints = existingMeta?.PortraitCheckpoints
         };
-        File.WriteAllText(Path.Combine(characterPath, CharacterMetaFileName), JsonSerializer.Serialize(meta, _jsonOptions));
+        WriteCharacterMetaFile(characterPath, meta);
         // 名字 / 代号 / 颜色写过了 —— 目录 mtime 这一条兜不住（改的是文件不是目录），
         // 所以显式作废一次，免得界面还拿着旧的显示名。
         InvalidateCharacterCache();
@@ -501,9 +511,7 @@ internal sealed class CharacterWorkspaceService
             ColorHex = input.ColorHex,
             LinkedToCode = target.Code
         };
-        File.WriteAllText(
-            Path.Combine(characterPath, CharacterMetaFileName),
-            JsonSerializer.Serialize(meta, _jsonOptions));
+        WriteCharacterMetaFile(characterPath, meta);
         InvalidateCharacterCache();
 
         return new CharacterInfo(input.Name, input.Code, input.ColorHex, characterPath, target.Code, target.Path);

@@ -429,6 +429,7 @@ namespace GalExcleTools
                 return null;
             }
 
+            var character = _currentCharacter;
             var displayName = GetCharacterLayerDisplayName(layerKind);
             var parsed = CharacterLayerAssetService.ParseFileName(layerPath, layerKind, string.Empty);
 
@@ -436,7 +437,7 @@ namespace GalExcleTools
             {
                 try
                 {
-                    var folderPath = CharacterLayerAssetService.GetCharacterFolderPath(_currentCharacter, layerKind);
+                    var folderPath = CharacterLayerAssetService.GetCharacterFolderPath(character, layerKind);
                     var entries = _characterLayerAssetService.CreateRemarkEntries(
                         folderPath,
                         layerPath,
@@ -450,7 +451,7 @@ namespace GalExcleTools
                             entries,
                             index,
                             layerKind,
-                            layerKind == CharacterLayerKind.Cloth ? _currentCharacter.Code : null);
+                            layerKind == CharacterLayerKind.Cloth ? character.Code : null);
                         return Path.GetFileName(targetPath);
                     }
                 }
@@ -516,7 +517,7 @@ namespace GalExcleTools
                 return null;
             }
 
-            var folderPath = CharacterLayerAssetService.GetCharacterFolderPath(_currentCharacter, layerKind);
+            var folderPath = CharacterLayerAssetService.GetCharacterFolderPath(character, layerKind);
             var updatedEntries = _characterLayerAssetService.CreateRemarkEntries(
                 folderPath,
                 layerPath,
@@ -528,15 +529,12 @@ namespace GalExcleTools
             SetCharacterLayerNormalizing(layerKind, true);
             try
             {
-                if (_currentCharacter is not null)
-                {
-                    _characterLayerAssetService.EnsureAssetMap(_currentCharacter);
-                }
+                _characterLayerAssetService.EnsureAssetMap(character);
 
                 // 服装没有 scope meta；表情 / 装饰有。这是唯一实质差异。
                 if (layerKind == CharacterLayerKind.Cloth)
                 {
-                    _characterLayerAssetService.RenameEntries(updatedEntries, layerKind, _currentCharacter!.Code);
+                    _characterLayerAssetService.RenameEntries(updatedEntries, layerKind, character.Code);
                 }
                 else
                 {
@@ -558,33 +556,21 @@ namespace GalExcleTools
                     updatedEntries,
                     updatedIndex,
                     layerKind,
-                    // ⚠️ 服装的文件名带角色代号前缀（`Wei_DN00_校服.png`），
-                    // 不传代号算出来的是 `DN00_校服.png` —— 和 RenameEntries 实际改出来的名字
-                    // 对不上，于是原始版会改到错误的名字、选中项也会指向不存在的路径。
-                    // 表情/装饰不带代号，传 null 与原实现一致。
-                    layerKind == CharacterLayerKind.Cloth ? _currentCharacter.Code : null)
+                    // 服装、表情、装饰的文件名都只保留编号和备注；角色代号在目录名里。
+                    layerKind == CharacterLayerKind.Cloth ? character.Code : null)
                 : null;
             if (updatedPath is not null)
             {
                 RenameCharacterLayerOriginal(layerKind, layerPath, updatedPath);
-                if (_currentCharacter is not null)
-                {
-                    _characterLayerAssetService.RenameAsset(
-                        _currentCharacter,
-                        layerKind,
-                        layerPath,
-                        updatedPath);
-                    _characterWorkspaceService.MigratePortraitCheckpoints(
-                        _currentCharacter,
-                        [layerPath],
-                        [updatedPath]);
-                }
-
-                if (GetSelectedCharacterLayerPath(layerKind) is { } selectedLayer &&
-                    PathsEqual(selectedLayer, layerPath))
-                {
-                    SetSelectedCharacterLayer(layerKind, updatedPath);
-                }
+                _characterLayerAssetService.RenameAsset(
+                    character,
+                    layerKind,
+                    layerPath,
+                    updatedPath);
+                _characterWorkspaceService.MigratePortraitCheckpoints(
+                    character,
+                    [layerPath],
+                    [updatedPath]);
 
                 // 标签路径跟着改名走。
                 //
@@ -594,10 +580,21 @@ namespace GalExcleTools
                 MigrateAssetTagPath(layerPath, updatedPath);
             }
 
-            ReloadCharacterDetailLayersPreservingScroll(restoreHorizontalOffset, restoreVerticalOffset);
-            // 改名可能发生在「图层浏览」整页网格里；这里只刷角色详情页的话，
-            // 卡片标题仍绑着旧路径（用户 2026-12-02 报的“重命名后名字还是旧的”）。
-            RefreshCharacterLayerBrowseIfActive(layerKind);
+            if (_currentCharacter is not null && PathsEqual(_currentCharacter.Path, character.Path))
+            {
+                if (updatedPath is not null &&
+                    GetSelectedCharacterLayerPath(layerKind) is { } selectedLayer &&
+                    PathsEqual(selectedLayer, layerPath))
+                {
+                    SetSelectedCharacterLayer(layerKind, updatedPath);
+                }
+
+                ReloadCharacterDetailLayersPreservingScroll(restoreHorizontalOffset, restoreVerticalOffset);
+                // 改名可能发生在「图层浏览」整页网格里；这里只刷角色详情页的话，
+                // 卡片标题仍绑着旧路径。
+                RefreshCharacterLayerBrowseIfActive(layerKind);
+            }
+
             RequestDelayedRefresh();
             ShowFloatingTip(
                 InfoBarSeverity.Success,

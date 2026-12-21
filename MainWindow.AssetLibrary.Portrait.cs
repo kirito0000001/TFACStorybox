@@ -360,10 +360,10 @@ public sealed partial class MainWindow
         SetCharacterLayerNormalizing(layerKind, true);
         try
         {
-            _characterLayerAssetService.RenameEntriesAndScopeMeta(
+            await Task.Run(() => _characterLayerAssetService.RenameEntriesAndScopeMeta(
                 entries,
                 layerKind,
-                layerKind == CharacterLayerKind.Cloth ? character.Code : null);
+                layerKind == CharacterLayerKind.Cloth ? character.Code : null));
         }
         finally
         {
@@ -404,14 +404,18 @@ public sealed partial class MainWindow
             newLabels,
             beforeOrderedPaths.Count);
 
-        SelectCharacterLayerAt(layerKind, finalOrderedPaths, selectedNewIndex);
-        TouchAssetLibraryLastEditedAt(library);
-        if (CharacterDetailPage.Visibility == Visibility.Visible)
+        if (_currentCharacter is not null && PathsEqual(_currentCharacter.Path, character.Path))
         {
-            ReloadCharacterDetailLayersPreservingScroll();
+            SelectCharacterLayerAt(layerKind, finalOrderedPaths, selectedNewIndex);
+            if (CharacterDetailPage.Visibility == Visibility.Visible)
+            {
+                ReloadCharacterDetailLayersPreservingScroll();
+            }
+
+            RefreshCharacterLayerBrowseIfActive(layerKind);
         }
 
-        RefreshCharacterLayerBrowseIfActive(layerKind);
+        TouchAssetLibraryLastEditedAt(library);
         RequestDelayedRefresh();
         if (indexRemap.Count > 0)
         {
@@ -502,10 +506,10 @@ public sealed partial class MainWindow
             _characterLayerAssetService.RemovePortraitPreview(character, Path.GetFileName(layerPath));
             DeleteCharacterLayerOriginal(layerKind, layerPath);
             _characterWorkspaceService.ClearPortraitCheckpoints(character, [layerPath]);
-            _characterLayerAssetService.RenameEntriesAndScopeMeta(
+            await Task.Run(() => _characterLayerAssetService.RenameEntriesAndScopeMeta(
                 entries,
                 layerKind,
-                layerKind == CharacterLayerKind.Cloth ? character.Code : null);
+                layerKind == CharacterLayerKind.Cloth ? character.Code : null));
         }
         finally
         {
@@ -557,11 +561,15 @@ public sealed partial class MainWindow
         var selectedNewIndex = selectedOldIndex < 0 || selectedOldIndex == deletedIndex
             ? -1
             : selectedOldIndex < deletedIndex ? selectedOldIndex : selectedOldIndex - 1;
-        SelectCharacterLayerAt(layerKind, finalOrderedPaths, selectedNewIndex);
+        if (_currentCharacter is not null && PathsEqual(_currentCharacter.Path, character.Path))
+        {
+            SelectCharacterLayerAt(layerKind, finalOrderedPaths, selectedNewIndex);
+            ReloadCharacterDetailLayersPreservingScroll();
+            RefreshCharacterLayerBrowseIfActive(layerKind);
+            UpdateCharacterLayerRestoreButton();
+        }
+
         TouchAssetLibraryLastEditedAt(library);
-        ReloadCharacterDetailLayersPreservingScroll();
-        RefreshCharacterLayerBrowseIfActive(layerKind);
-        UpdateCharacterLayerRestoreButton();
         RequestDelayedRefresh();
         ShowFloatingTip(
             InfoBarSeverity.Success,
