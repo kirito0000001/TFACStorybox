@@ -46,7 +46,8 @@ public sealed partial class MainWindow
         var totalWatch = Stopwatch.StartNew();
 
         var backgroundWatch = Stopwatch.StartNew();
-        var backgroundCount = ImageSetService.GetFilePaths(GetBackgroundFolderPath(assetLibrary)).Count;
+        var backgroundCount = ImageSetService.GetFilePaths(GetBackgroundFolderPath(assetLibrary))
+            .Count(path => !DefaultAssetService.IsDefaultBackgroundPath(path));
         var backgroundMilliseconds = backgroundWatch.ElapsedMilliseconds;
 
         var propWatch = Stopwatch.StartNew();

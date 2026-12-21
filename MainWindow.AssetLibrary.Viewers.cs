@@ -773,6 +773,13 @@ namespace GalExcleTools
             {
                 var imagePaths = ImageSetService.GetFilePaths(GetImageSetFolderOf(imagePath));
                 var variantCategoryKey = GetImageSetVariantCategoryKey(imagePath);
+                if (string.Equals(variantCategoryKey, "backgrounds", StringComparison.OrdinalIgnoreCase))
+                {
+                    imagePaths = imagePaths
+                        .Where(path => !DefaultAssetService.IsDefaultBackgroundPath(path))
+                        .ToList();
+                }
+
                 if (variantCategoryKey is null || IsVariantsExpanded(variantCategoryKey))
                 {
                     return (

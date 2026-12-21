@@ -14,6 +14,7 @@ namespace GalExcleTools.Services;
 /// 【有哪些】
 /// - 背景图三张：<c>BG00_BlackTex</c>（纯黑）、<c>BG01_WhiteTex</c>（纯白）、
 ///   <c>BG02_AirTex</c>（透明）—— 黑屏转场、淡出、纯色卡都靠它们，缺一张剧情号就会错位；
+///   它们仍占背景目录前三个位置，但不在背景图素材列表中显示；
 /// - BGM / 环境音各一个 <c>……_SoundAir（无声音）</c>：**静音素材**。
 ///   停 BGM / 停环境音的函数在某些章节里不生效时，就靠把号切到这个"无声音"来兜底；
 ///   没有它，停不掉就只能留空号，而空号在引擎那边不等于静音。
@@ -75,6 +76,13 @@ internal static class DefaultAssetService
     public static bool IsDefaultBackgroundName(string fileNameWithoutExtension)
     {
         return DefaultBackgroundNamePattern.IsMatch(fileNameWithoutExtension);
+    }
+
+    /// <summary>路径是否为随程序生成、不参与素材列表显示的默认背景图。</summary>
+    public static bool IsDefaultBackgroundPath(string? path)
+    {
+        return !string.IsNullOrWhiteSpace(path) &&
+               IsDefaultBackgroundName(Path.GetFileNameWithoutExtension(path));
     }
 
     /// <summary>BGM / 环境音的静音素材（前缀匹配，允许带「（无声音）」备注）。</summary>

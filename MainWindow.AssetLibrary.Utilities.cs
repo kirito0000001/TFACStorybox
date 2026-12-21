@@ -324,10 +324,14 @@ namespace GalExcleTools
             string displayName,
             Func<IReadOnlyList<string>, List<object>> cardBuilder,
             Func<List<object>> moveItemProvider,
-            Func<List<object>, Task> moveOrderApplier)
+            Func<List<object>, Task> moveOrderApplier,
+            Func<string, bool>? includePath = null)
         {
             var enumerateWatch = Stopwatch.StartNew();
-            var orderedPaths = ImageSetService.GetFilePaths(folderPath);
+            var allPaths = ImageSetService.GetFilePaths(folderPath);
+            var orderedPaths = includePath is null
+                ? allPaths
+                : allPaths.Where(includePath).ToList();
             var enumerateMilliseconds = enumerateWatch.ElapsedMilliseconds;
             AppendLog(LogKind.Info, $"已加载{displayName}：{orderedPaths.Count} 个文件。");
             SetAssetLibraryPath(folderPath);
@@ -655,7 +659,8 @@ namespace GalExcleTools
                 "背景图",
                 paths => BuildBackgroundImageCards(browser, paths),
                 moveItemProvider: () => ImageSetService.GetFilePaths(GetBackgroundFolderPath(assetLibrary)).Cast<object>().ToList(),
-                moveOrderApplier: items => ApplyBackgroundImageOrderAsync(items.Cast<string>().ToList()));
+                moveOrderApplier: items => ApplyBackgroundImageOrderAsync(items.Cast<string>().ToList()),
+                includePath: path => !DefaultAssetService.IsDefaultBackgroundPath(path));
 
             // 首帧 ActualWidth 可能还是 0/旧值；等这一轮布局落定后再校一次卡宽。
             browser.CardsHost.DispatcherQueue.TryEnqueue(() =>
