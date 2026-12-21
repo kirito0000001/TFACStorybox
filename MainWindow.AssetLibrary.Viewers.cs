@@ -933,6 +933,7 @@ namespace GalExcleTools
             // 右栏那些"按当前查看对象决定在不在"的行，统一在这里重算。
             // 《编辑》卡片（规整 + 三个打开）跟着走，替换/改名/翻图之后都能自动对上。
             UpdateBackgroundImageViewerEditCard();
+            UpdateImageViewerRestoreButton();
             UpdateCharacterRangeMappingButton();
             if (_viewingCharacterLayer is null && _viewingBackgroundImagePath is not null)
             {
