@@ -102,10 +102,39 @@ namespace GalExcleTools
         {
             // 重命名不传 linkTargets：绑定关系建好之后不该在这里改。
             var (input, _) = await ShowCharacterEditorDialogAsync("重命名角色", character);
-            if (input is not null)
+            if (input is null)
             {
-                await RenameCharacterAsync(character, input);
+                return;
             }
+
+            var codeChanged = !string.Equals(input.Code, character.Code, StringComparison.Ordinal);
+            if (codeChanged)
+            {
+                var validationError = ValidateCharacterCodeForChange(character, input.Code);
+                if (validationError is not null)
+                {
+                    ShowFloatingTip(InfoBarSeverity.Warning, "无法修改角色英文代号", validationError);
+                    return;
+                }
+
+                if (!await ConfirmIdentityChangeAsync(
+                        "确认修改角色英文代号",
+                        "英文代号",
+                        character.Code,
+                        input.Code,
+                        GetCharacterCodeChangeImpactText(character),
+                        "再次输入新的角色英文代号以确认"))
+                {
+                    return;
+                }
+
+                if (_currentAssetLibrary is null || !Directory.Exists(character.Path))
+                {
+                    return;
+                }
+            }
+
+            await RenameCharacterAsync(character, input);
         }
 
         private async Task RenameCharacterAsync(CharacterInfo character, CharacterEditorInput input)
@@ -2056,11 +2085,91 @@ namespace GalExcleTools
 
         private async void EditCharacterCodeButton_Click(object sender, RoutedEventArgs e)
         {
-            await EditCharacterFieldAsync(
-                "修改英文代号",
-                "英文代号",
-                _currentCharacter?.Code,
-                value => (null, value, null));
+            await EditCharacterCodeAsync();
+        }
+
+        private async Task EditCharacterCodeAsync()
+        {
+            if (_currentCharacter is null || _currentAssetLibrary is null)
+            {
+                return;
+            }
+
+            var character = _currentCharacter;
+            var library = _currentAssetLibrary;
+            var newCode = await PromptIdentityValueAsync(
+                "修改角色英文代号",
+                "角色英文代号",
+                character.Code,
+                value => ValidateCharacterCodeTarget(character, value));
+            if (newCode is null ||
+                _currentCharacter is null ||
+                _currentAssetLibrary is null ||
+                !PathsEqual(_currentCharacter.Path, character.Path) ||
+                !PathsEqual(_currentAssetLibrary.Path, library.Path))
+            {
+                return;
+            }
+
+            if (!await ConfirmIdentityChangeAsync(
+                    "确认修改角色英文代号",
+                    "英文代号",
+                    character.Code,
+                    newCode,
+                    GetCharacterCodeChangeImpactText(character),
+                    "再次输入新的角色英文代号以确认"))
+            {
+                return;
+            }
+
+            if (_currentCharacter is null ||
+                _currentAssetLibrary is null ||
+                !PathsEqual(_currentCharacter.Path, character.Path) ||
+                !string.Equals(_currentCharacter.Code, character.Code, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            await SaveCharacterSettingsAsync(null, newCode, null);
+        }
+
+        private static string GetCharacterCodeChangeImpactText(CharacterInfo character)
+        {
+            return $"角色：{character.Name}（{character.Code}）\n"
+                + "将迁移角色目录、绑定到它的别名、小预览文件名、初始文件归档目录和标签路径。\n"
+                + "剧情表的 TalkChar / Chara1~5 与受影响章节 CSV 会同步更新。\n"
+                + "Unreal 侧需要下一次同步刷新立绘信息表与资产路径。";
+        }
+
+        private string? ValidateCharacterCodeForChange(CharacterInfo character, string code)
+        {
+            if (code.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            {
+                return "不能包含文件名非法字符（\\ / : * ? \" < > |）。";
+            }
+
+            if (code is "." or "..")
+            {
+                return "名称不能是 . 或 ..。";
+            }
+
+            return ValidateCharacterCodeTarget(character, code);
+        }
+
+        private string? ValidateCharacterCodeTarget(CharacterInfo character, string code)
+        {
+            if (_currentAssetLibrary is null)
+            {
+                return null;
+            }
+
+            var targetPath = Path.Combine(
+                WorkspacePathUtility.GetCharacterFolderPath(_currentAssetLibrary),
+                TextUtility.SanitizeCharacterFolderName(code));
+            return !PathsEqual(character.Path, targetPath) &&
+                   (Directory.Exists(targetPath) || File.Exists(targetPath))
+                ? "同名英文代号已存在。"
+                : null;
         }
 
         private async void EditCharacterColorButton_Click(object sender, RoutedEventArgs e)
