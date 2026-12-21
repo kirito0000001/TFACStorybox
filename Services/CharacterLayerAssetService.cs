@@ -29,6 +29,9 @@ internal sealed class CharacterLayerAssetService
 
     private readonly JsonSerializerOptions _jsonOptions;
     private readonly CharacterAssetMapService _assetMapService = new();
+    private string? _portraitPreviewMetaPath;
+    private DateTime _portraitPreviewMetaWriteTimeUtc;
+    private CharacterPortraitPreviewMeta? _portraitPreviewMetaCache;
 
     public CharacterLayerAssetService()
         : this(new JsonSerializerOptions { WriteIndented = true })
@@ -360,16 +363,45 @@ internal sealed class CharacterLayerAssetService
         }
     }
 
+    private CharacterPortraitPreviewMeta ReadPortraitPreviewMetaCached(CharacterInfo character)
+    {
+        var metaPath = WorkspacePathUtility.GetCharacterPortraitPreviewMetaPath(character);
+        if (!File.Exists(metaPath))
+        {
+            _portraitPreviewMetaPath = metaPath;
+            _portraitPreviewMetaWriteTimeUtc = DateTime.MinValue;
+            _portraitPreviewMetaCache = null;
+            return new CharacterPortraitPreviewMeta();
+        }
+
+        var writeTimeUtc = File.GetLastWriteTimeUtc(metaPath);
+        if (_portraitPreviewMetaCache is { } cached &&
+            string.Equals(_portraitPreviewMetaPath, metaPath, StringComparison.OrdinalIgnoreCase) &&
+            _portraitPreviewMetaWriteTimeUtc == writeTimeUtc)
+        {
+            return cached;
+        }
+
+        var meta = ReadPortraitPreviewMeta(character);
+        _portraitPreviewMetaPath = metaPath;
+        _portraitPreviewMetaWriteTimeUtc = writeTimeUtc;
+        _portraitPreviewMetaCache = meta;
+        return meta;
+    }
+
     public void WritePortraitPreviewMeta(CharacterInfo character, CharacterPortraitPreviewMeta meta)
     {
         var folderPath = WorkspacePathUtility.GetCharacterPortraitPreviewFolderPath(character);
         Directory.CreateDirectory(folderPath);
         File.WriteAllText(WorkspacePathUtility.GetCharacterPortraitPreviewMetaPath(character), JsonSerializer.Serialize(meta, _jsonOptions));
+        _portraitPreviewMetaPath = null;
+        _portraitPreviewMetaWriteTimeUtc = DateTime.MinValue;
+        _portraitPreviewMetaCache = null;
     }
 
     public string? ResolvePortraitPreviewPath(CharacterInfo character, string layerFileName)
     {
-        var meta = ReadPortraitPreviewMeta(character);
+        var meta = ReadPortraitPreviewMetaCached(character);
         return ResolvePortraitPreviewPath(character, meta, layerFileName);
     }
 
@@ -451,7 +483,7 @@ internal sealed class CharacterLayerAssetService
     public List<string> GetMissingPortraitPreviewLayerNames(CharacterInfo character)
     {
         var result = new List<string>();
-        var meta = ReadPortraitPreviewMeta(character);
+        var meta = ReadPortraitPreviewMetaCached(character);
         foreach (var layerKind in new[] { CharacterLayerKind.Cloth, CharacterLayerKind.Face, CharacterLayerKind.Adorn })
         {
             foreach (var layerPath in GetLayerPaths(character, layerKind))
@@ -469,7 +501,7 @@ internal sealed class CharacterLayerAssetService
 
     public IReadOnlyDictionary<string, string> GetPortraitPreviewPathsByLayerFileName(CharacterInfo character)
     {
-        var meta = ReadPortraitPreviewMeta(character);
+        var meta = ReadPortraitPreviewMetaCached(character);
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var layerKind in new[] { CharacterLayerKind.Cloth, CharacterLayerKind.Face, CharacterLayerKind.Adorn })
         {

@@ -314,9 +314,17 @@ internal sealed class CharacterWorkspaceService
         }
 
         var updated = new Dictionary<string, CharacterPortraitCheckpoint>(StringComparer.OrdinalIgnoreCase);
+        var changed = false;
         foreach (var (key, checkpoint) in checkpoints)
         {
-            updated[keyRenames.TryGetValue(key, out var newKey) ? newKey : key] = checkpoint;
+            var targetKey = keyRenames.TryGetValue(key, out var newKey) ? newKey : key;
+            changed |= !string.Equals(targetKey, key, StringComparison.OrdinalIgnoreCase);
+            updated[targetKey] = checkpoint;
+        }
+
+        if (!changed)
+        {
+            return;
         }
 
         meta.PortraitCheckpoints = updated;
