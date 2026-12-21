@@ -258,11 +258,20 @@ namespace GalExcleTools
                 ShowCharacterDetailPage(updatedCharacter, replaceCurrentLayer: true);
             }
 
-            AppendLog(
-                LogKind.User,
-                codeChanged
-                    ? $"重命名角色：{character.Name}（{character.Code}） → {input.Name}（{input.Code}）"
-                    : $"重命名角色：{character.Name} → {input.Name}");
+            if (codeChanged)
+            {
+                AppendLog(
+                    LogKind.User,
+                    $"重命名角色：{character.Name}（{character.Code}） → {input.Name}（{input.Code}）");
+            }
+            else if (nameChanged)
+            {
+                AppendLog(LogKind.User, $"重命名角色：{character.Name} → {input.Name}");
+            }
+            else
+            {
+                AppendLog(LogKind.User, $"修改角色设置：{input.Name}（{input.Code}）");
+            }
         }
 
         private void RemapCharacterReferencesInProjectSettings(

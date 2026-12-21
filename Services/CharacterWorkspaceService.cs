@@ -190,8 +190,15 @@ internal sealed class CharacterWorkspaceService
             }
 
             meta.LinkedToCode = newCode;
-            WriteCharacterMetaFile(directory, meta);
-            changed = true;
+            try
+            {
+                WriteCharacterMetaFile(directory, meta);
+                changed = true;
+            }
+            catch (Exception error)
+            {
+                ToolboxLog.Warn($"更新别名绑定失败：{directory}", error);
+            }
         }
 
         if (changed)
