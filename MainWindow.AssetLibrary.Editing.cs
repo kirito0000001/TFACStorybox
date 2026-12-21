@@ -151,21 +151,25 @@ namespace GalExcleTools
                 // 初始文件跟着改名：不动它，一次重命名就让「还原初始文件」找不到备份。
                 RenameImageAssetOriginal(imagePath, updatedPath);
                 MigrateAssetTagPath(imagePath, updatedPath);
-                var oldIdentityName = Path.GetFileNameWithoutExtension(imagePath);
-                var newIdentityName = Path.GetFileNameWithoutExtension(updatedPath);
-                var identityResult = _storyAssetIndexSyncService.RenameAssetIdentity(
-                    _currentAssetLibrary,
-                    "BGindex",
-                    oldIdentityName,
-                    newIdentityName);
-                SyncOpenStoryAssetIdentitiesAfterRename(
-                    "BGindex",
-                    oldIdentityName,
-                    newIdentityName,
-                    identityResult);
-                if (identityResult.ChangedChapterCount > 0)
+                // 只有背景图进剧情 BGindex；道具图片改名不需要扫描章节里的身份指纹。
+                if (isBackground)
                 {
-                    AppendLog(LogKind.Info, $"{displayName}重命名：已更新 {identityResult.ChangedChapterCount} 个章节里的素材引用指纹。");
+                    var oldIdentityName = Path.GetFileNameWithoutExtension(imagePath);
+                    var newIdentityName = Path.GetFileNameWithoutExtension(updatedPath);
+                    var identityResult = _storyAssetIndexSyncService.RenameAssetIdentity(
+                        _currentAssetLibrary,
+                        "BGindex",
+                        oldIdentityName,
+                        newIdentityName);
+                    SyncOpenStoryAssetIdentitiesAfterRename(
+                        "BGindex",
+                        oldIdentityName,
+                        newIdentityName,
+                        identityResult);
+                    if (identityResult.ChangedChapterCount > 0)
+                    {
+                        AppendLog(LogKind.Info, $"{displayName}重命名：已更新 {identityResult.ChangedChapterCount} 个章节里的素材引用指纹。");
+                    }
                 }
             }
 
