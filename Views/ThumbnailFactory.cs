@@ -145,11 +145,15 @@ internal static class ThumbnailFactory
         await ThumbnailLoadGate.WaitAsync();
         try
         {
-            var cachePath = TryGetThumbnailCachePath(thumbnailPath);
+            // 取缓存键要读文件大小和修改时间：放到后台，别让慢盘卡住 UI 线程。
+            var (cachePath, cacheExists) = await Task.Run(() =>
+            {
+                var path = TryGetThumbnailCachePath(thumbnailPath);
+                return (Path: path, Exists: path is not null && File.Exists(path));
+            });
             if (cachePath is not null)
             {
-                if (File.Exists(cachePath) ||
-                    await TryCreateThumbnailCacheAsync(thumbnailPath, cachePath))
+                if (cacheExists || await TryCreateThumbnailCacheAsync(thumbnailPath, cachePath))
                 {
                     // 缓存是按 854 宽存的，但卡片实际只需要 decodePixelWidth 宽：
                     // 命中缓存时也按请求宽度解码，减少内存和后续缩放的 CPU。

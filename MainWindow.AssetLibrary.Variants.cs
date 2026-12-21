@@ -85,7 +85,7 @@ public sealed partial class MainWindow
         }
 
         // 切换会整批换卡：未落地的“移动素材”必须作废。
-        CancelMoveBackgroundImage();
+        CancelMoveAsset();
 
         // 立绘图层不是 CategoryItems，而是 LayerBrowse；不能走 RefreshCurrentAssetCategoryAsync，
         // 否则会把底下的角色卡铺回来。直接按当前图层重铺。

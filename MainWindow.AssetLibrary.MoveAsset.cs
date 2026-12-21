@@ -1,14 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Threading.Tasks;
 using GalExcleTools.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 // FlyoutBase 在 Primitives 里（ContextFlyout 的声明类型）—— 只写 Controls 会 CS0246。
 using Microsoft.UI.Xaml.Controls.Primitives;
-using static GalExcleTools.Services.WorkspacePathUtility;
 
 namespace GalExcleTools;
 
@@ -16,19 +14,16 @@ namespace GalExcleTools;
 /// 「移动素材」：右键菜单点一下进入**移动模式**，之后像拖动那样用鼠标选落点 ——
 /// 鼠标压在哪张卡上哪张高亮，左键点它，素材就放到**那张的后面**，然后自动退出。
 ///
-/// 【为什么不做真拖拽】用户 2026-10-17 定的：拖拽那条路（自写落位、边界判定、
-/// 往后拖的下标前移）逻辑风险高、还容易误触；而"移动素材"要的只是**拖动那种方便**，
-/// 不需要拖动本身 —— 判定变成"点一下"，落点规则只剩一条。
+/// 【为什么不做真拖拽】拖拽的落位、边界判定、下标前移逻辑复杂且容易误触；
+/// 「移动素材」只需要点选目标，落点规则只有一条。
 ///
-/// 【落点规则（用户口径）】点的那张 = 目标，插到它**后面**；点被移动的那张自己 = 取消。
-/// 【链子复用】落地走 ApplyBackgroundImageOrderAsync：
-/// 位置映射 → 记证据日志 → 重命名 → 同步所有章节 BGindex（一行没改）。
+/// 【落点规则】点的那张 = 目标，插到它后面；点被移动的那张自己 = 取消。
+/// 【落地】各分类通过 ConfigureMoveAsset 提供条目列表与落地动作。
 /// </summary>
 public sealed partial class MainWindow
 {
-    // 移动中的那个"身份对象"：文件类分类放路径字符串，滤镜放 CharacterFilterEntry ——
-    // 所以类型是 object（名字保留 _movingBackgroundImagePath，少动引用点）。
-    private object? _movingBackgroundImagePath;
+    // 移动中的身份对象：文件类分类放路径字符串，滤镜放 CharacterFilterEntry，所以类型是 object。
+    private object? _movingAssetItem;
     private FrameworkElement? _moveTargetCard;
     private FrameworkElement? _moveSourceCard;
 
@@ -36,7 +31,7 @@ public sealed partial class MainWindow
     /// 移动模式期间被临时摘掉的卡片右键菜单（卡片 → 原菜单）。
     ///
     /// 为什么要摘：卡片自己的 ContextFlyout 由框架在右键时弹出，光在 ContextRequested 里
-    /// 把 Handled 置 true **不一定**拦得住（用户 2026-11-24 反馈"右键取消没生效"）。
+    /// 把 Handled 置 true 不一定拦得住。
     /// 进入移动模式时先把菜单摘掉，右键就只剩"取消"这一个语义；退出时再挂回去。
     /// </summary>
     private readonly Dictionary<FrameworkElement, FlyoutBase> _moveSuppressedFlyouts = [];
@@ -51,11 +46,11 @@ public sealed partial class MainWindow
     /// 移动素材的**两个可替换零件**：取当前分类的条目列表、把新顺序落地。
     /// 条目是**不透明身份对象** —— 文件类分类放路径字符串（string），
     /// 角色滤镜放 <c>CharacterFilterEntry</c>（卡片 Tag 就是它），比较一律用 Equals。
-    /// 默认（null）= 背景图那一套；各分类在填充方法里 ConfigureMoveAsset 一次即可 ——
+    /// 各分类在填充方法里 ConfigureMoveAsset 一次即可 ——
     /// 交互（进入模式 / 悬停高亮 / 左键落位 / 右键取消）完全通用，不必按分类再写一遍。
     /// </summary>
-    private Func<List<object>>? _moveItemProvider;
-    private Func<List<object>, Task>? _moveOrderApplier;
+    private Func<List<object>> _moveItemProvider = null!;
+    private Func<List<object>, Task> _moveOrderApplier = null!;
 
     private void ConfigureMoveAsset(Func<List<object>> itemProvider, Func<List<object>, Task> orderApplier)
     {
@@ -63,10 +58,10 @@ public sealed partial class MainWindow
         _moveOrderApplier = orderApplier;
     }
 
-    private bool IsMovingBackgroundImage => _movingBackgroundImagePath is not null;
+    private bool IsMovingAsset => _movingAssetItem is not null;
 
     /// <summary>进入移动模式（右键菜单「移动素材」）。</summary>
-    private void BeginMoveBackgroundImage(object item, FrameworkElement? sourceCard = null)
+    private void BeginMoveAsset(object item, FrameworkElement? sourceCard = null)
     {
         // 默认素材（黑白透明背景 / 两个"无声音"）固定在列表最前面，位置就是剧情里的号 —— 不许移动。
         if (item is string protectedPath && DefaultAssetService.IsProtectedDefault(protectedPath))
@@ -78,14 +73,13 @@ public sealed partial class MainWindow
             return;
         }
 
-        _movingBackgroundImagePath = item;
+        _movingAssetItem = item;
         _moveSourceCard = sourceCard;
         ClearMoveTargetHighlight();
         // 移动模式里右键只有一个意思：取消。把卡片的右键菜单先摘掉，免得又弹出来。
         SuppressCardFlyoutsForMove();
 
-        // 被移动的那张**自己也变样**：不然"点了移动素材没反应"（用户 2026-10-17 的反馈）——
-        // 原来只有状态条一行字，太弱。
+        // 被移动的那张自己也变样：只靠状态条一行字反馈太弱，所以加描边和半透明。
         if (sourceCard is Control source)
         {
             source.BorderThickness = new Thickness(3);
@@ -93,9 +87,8 @@ public sealed partial class MainWindow
         }
 
         var name = DescribeMoveItem(item);
-        // ⚠️ 写的是**详情页**的状态条（AssetLibraryDetailStatusText，Grid.Row=2，看得见）。
-        // 之前写成 AssetLibraryStatusText —— 那是**外层素材库列表页**的（导入流程在用），
-        // 此刻是隐藏的，于是"点了移动素材一点反应都没有"（用户 2026-10-17）。
+        // 写的是详情页的状态条（AssetLibraryDetailStatusText，Grid.Row=2，看得见）；
+        // 外层素材库列表页的状态条此刻是隐藏的。
         AssetLibraryDetailStatusText.Text =
             $"移动素材：鼠标压到目标卡片上、左键点它，素材会放到它后面；右键取消。（{name}）";
         // 日志也留一行：状态条不一定被看到，日志是这套工具里最稳的反馈通道。
@@ -105,7 +98,7 @@ public sealed partial class MainWindow
     /// <summary>鼠标压在卡片上：移动模式下高亮它（用户要的"像拖动那样"）。</summary>
     private void Card_PointerMoved(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
     {
-        if (!IsMovingBackgroundImage || sender is not FrameworkElement card)
+        if (!IsMovingAsset || sender is not FrameworkElement card)
         {
             return;
         }
@@ -129,20 +122,18 @@ public sealed partial class MainWindow
     /// 左键点某张卡：移动模式下 = 把素材放到它后面（返回 true，调用方别再打开看图页）；
     /// 不在移动模式返回 false，调用方照旧。
     /// </summary>
-    private async Task<bool> TryCompleteMoveBackgroundImageAsync(object targetItem)
+    private async Task<bool> TryCompleteMoveAssetAsync(object targetItem)
     {
-        if (_movingBackgroundImagePath is null || _currentAssetLibrary is null)
+        if (_movingAssetItem is null || _currentAssetLibrary is null)
         {
             return false;
         }
 
-        var movingItem = _movingBackgroundImagePath;
-        // 条目列表与落地动作都走"可替换零件"：默认是背景图，各分类配置过就用自己的。
-        var items = _moveItemProvider?.Invoke()
-            ?? ImageSetService.GetFilePaths(GetBackgroundFolderPath(_currentAssetLibrary)).Cast<object>().ToList();
+        var movingItem = _movingAssetItem;
+        var items = _moveItemProvider();
         ClearMoveTargetHighlight();
         RestoreMoveSourceCard();
-        _movingBackgroundImagePath = null;
+        _movingAssetItem = null;
         RestoreCardFlyoutsAfterMove();
 
         if (Equals(movingItem, targetItem))
@@ -171,8 +162,7 @@ public sealed partial class MainWindow
         items.Insert(Math.Clamp(targetIndex + 1, minimumInsertIndex, items.Count), movingItem);
         AssetLibraryDetailStatusText.Text =
             $"移动素材：已把 {DescribeMoveItem(movingItem)} 放到 {DescribeMoveItem(targetItem)} 后面。";
-        await (_moveOrderApplier?.Invoke(items)
-            ?? ApplyBackgroundImageOrderAsync(items.Cast<string>().ToList()));
+        await _moveOrderApplier(items);
         return true;
     }
 
@@ -184,13 +174,13 @@ public sealed partial class MainWindow
     /// </summary>
     private void Card_ContextRequested(UIElement sender, Microsoft.UI.Xaml.Input.ContextRequestedEventArgs args)
     {
-        if (!IsMovingBackgroundImage)
+        if (!IsMovingAsset)
         {
             return;
         }
 
         args.Handled = true;
-        CancelMoveBackgroundImage();
+        CancelMoveAsset();
     }
 
     /// <summary>
@@ -199,27 +189,27 @@ public sealed partial class MainWindow
     /// </summary>
     private void Card_RightTapped(object sender, Microsoft.UI.Xaml.Input.RightTappedRoutedEventArgs e)
     {
-        if (!IsMovingBackgroundImage)
+        if (!IsMovingAsset)
         {
             return;
         }
 
         e.Handled = true;
-        CancelMoveBackgroundImage();
+        CancelMoveAsset();
     }
 
     /// <summary>取消移动模式（右键，或点到自己那张）。</summary>
-    private void CancelMoveBackgroundImage()
+    private void CancelMoveAsset()
     {
         // 幂等：切分类/开关查看器时会被顺手调一次，没在移动时什么都不做（不刷日志）。
-        if (!IsMovingBackgroundImage)
+        if (!IsMovingAsset)
         {
             return;
         }
 
         ClearMoveTargetHighlight();
         RestoreMoveSourceCard();
-        _movingBackgroundImagePath = null;
+        _movingAssetItem = null;
         RestoreCardFlyoutsAfterMove();
         AssetLibraryDetailStatusText.Text = "移动素材：已取消。";
         AppendLog(LogKind.User, "移动素材：已取消。");
@@ -231,13 +221,13 @@ public sealed partial class MainWindow
     /// </summary>
     private void AssetBrowserCardsHost_RightTapped(object sender, Microsoft.UI.Xaml.Input.RightTappedRoutedEventArgs e)
     {
-        if (!IsMovingBackgroundImage)
+        if (!IsMovingAsset)
         {
             return;
         }
 
         e.Handled = true;
-        CancelMoveBackgroundImage();
+        CancelMoveAsset();
     }
 
     /// <summary>进入移动模式：把当前所有卡片的右键菜单摘掉，右键就只剩"取消"。</summary>
@@ -268,7 +258,7 @@ public sealed partial class MainWindow
 
         _moveSuppressedFlyouts.Clear();
 
-        if (IsMovingBackgroundImage ||
+        if (IsMovingAsset ||
             AssetBrowserHost is null ||
             _currentAssetCategoryKey is not ("backgrounds" or "props"))
         {

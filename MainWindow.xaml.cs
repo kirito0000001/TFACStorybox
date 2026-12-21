@@ -702,7 +702,6 @@ namespace GalExcleTools
             // 改由 _voiceProgressTimer 驱动；「真正出声了没有」靠状态变化判断。
             _projectVoicePreviewPlayer.PlaybackSession.PlaybackStateChanged += (_, _) =>
                 DispatcherQueue.TryEnqueue(HandleVoicePlaybackStateChanged);
-            RegisterAssetLibraryExpanderLazyLoading();
             RegisterCharacterDetailExpanderLazyLoading();
             // 参考层（F1/F2）：加速器挂在 RootGrid 上，所以任何页面都按得动。
             RegisterReferenceOverlayShortcuts();
@@ -966,11 +965,6 @@ namespace GalExcleTools
             _assetLibraryLoadCancellation?.Dispose();
             _assetLibraryLoadCancellation = new CancellationTokenSource();
             return _assetLibraryLoadCancellation.Token;
-        }
-
-        private CancellationToken GetAssetLibraryLoadToken()
-        {
-            return _assetLibraryLoadCancellation?.Token ?? ResetAssetLibraryLoadCancellation();
         }
 
         private CancellationToken ResetCharacterDetailLoadCancellation()

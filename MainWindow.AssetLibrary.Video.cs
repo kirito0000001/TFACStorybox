@@ -501,7 +501,7 @@ public sealed partial class MainWindow
             {
                 card.Click += async (_, _) =>
                 {
-                    if (await TryCompleteMoveBackgroundImageAsync(path))
+                    if (await TryCompleteMoveAssetAsync(path))
                     {
                         return;
                     }
@@ -514,7 +514,7 @@ public sealed partial class MainWindow
                 card.RightTapped += Card_RightTapped;
                 card.ContextFlyout = GridViewItemFactory.CreateMenu(
                     GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameVideoAsync(path)),
-                    GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(path, card)),
+                    GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveAsset(path, card)),
                     GridViewItemFactory.CreateMenuItem("规整格式", async (_, _) => await NormalizeVideoFormatAsync(path)),
                     GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceVideoAsync(path)),
                     GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteVideoAsync(path)));

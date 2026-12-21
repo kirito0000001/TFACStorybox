@@ -73,10 +73,8 @@ internal sealed class ImageSetService
     }
 
     /// <summary>
-    /// 规范化（转换 + 重命名）时的**输入顺序**。抽出来是因为"改名"和"算旧→新映射"
-    /// 必须用同一个顺序 —— 以前两处各写一遍，口径一旦不同就是静默错位
-    ///（2026-10-16「换序后有些背景乱了」就是这条：这里把 jpg/webp 也算进来排序，
-    ///  而剧情的位置只数 png，于是变动点之后的位置整体差一格）。
+    /// 规范化（转换 + 重命名）时的输入顺序。改名和算旧→新映射必须用同一个顺序：
+    /// 这里把 jpg/webp 也算进排序，而剧情的位置只数 png，顺序不一致会让变动点之后的位置整体差一格。
     /// </summary>
     public static List<string> GetNormalizeSourcePaths(string folderPath)
     {
@@ -198,8 +196,8 @@ internal sealed class ImageSetService
     /// <summary>
     /// 列出一个图集分类下的 png。
     ///
-    /// 【目录不存在就当空集】分类目录是懒建的，"还没有素材的分类"可能压根没有目录 ——
-    /// 直接 <c>EnumerateFiles</c> 会抛"找不到路径"（2026-10-16 用户报的同步炸在「道具图片」上）。
+    /// 【目录不存在就当空集】分类目录是懒建的，还没有素材的分类可能没有目录；
+    /// 直接 <c>EnumerateFiles</c> 会抛「找不到路径」。
     /// 口径照 <c>ProjectVoiceAssetService.GetVoiceFilePaths</c>：没有的东西算 0 个，不算错误。
     /// </summary>
     public static List<string> GetFilePaths(string folderPath)

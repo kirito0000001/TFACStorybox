@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using GalExcleTools.Services;
@@ -20,6 +21,95 @@ public sealed partial class MainWindow
 
     private bool _isNormalizingBackgroundOrder;
 
+    /// <summary>
+    /// 按传入的新顺序落地：记录位置映射 → 重命名 → 同步所有章节的 BGindex。
+    /// 「移动素材」与「一键规整顺序」共用。
+    /// </summary>
+    private async Task ApplyBackgroundImageOrderAsync(
+        IReadOnlyList<string> orderedPaths,
+        IProgress<BackgroundOrderProgress>? progress = null)
+    {
+        if (_currentAssetLibrary is null || orderedPaths.Count == 0)
+        {
+            return;
+        }
+
+        // 默认三张（黑/白/透明）必须留在最前面，别的路径改乱了也在这里掰回来。
+        orderedPaths = DefaultAssetService.NormalizeDefaultOrder(orderedPaths);
+
+        // 映射按位置算：旧位置 = 改名之前 GetFilePaths 的下标，新位置 = 这次顺序里的下标。
+        var beforeOrderedPaths = ImageSetService.GetFilePaths(GetBackgroundFolderPath(_currentAssetLibrary));
+        var indexRemap = BuildPositionalAssetIndexRemap(beforeOrderedPaths, orderedPaths);
+        var oldLabels = BuildPositionalLabelMaps(beforeOrderedPaths, orderedPaths).OldLabels;
+        LogAssetIndexRemapEvidence("背景图", beforeOrderedPaths, orderedPaths);
+        progress?.Report(new BackgroundOrderProgress("正在重命名背景图…", 20, $"{orderedPaths.Count} 个文件"));
+        _isNormalizingBackgroundImages = true;
+        try
+        {
+            await NormalizeBackgroundImagesAsync(GetBackgroundFolderPath(_currentAssetLibrary), orderedPaths);
+        }
+        finally
+        {
+            _isNormalizingBackgroundImages = false;
+        }
+
+        // 身份指纹要记重命名之后的名字：最终列表的下标就是新位置。
+        var finalOrderedPaths = ImageSetService.GetFilePaths(GetBackgroundFolderPath(_currentAssetLibrary));
+        MigrateAssetTagPaths(beforeOrderedPaths, finalOrderedPaths, orderedPaths);
+        // 初始文件按位置跟着改名：重排只换编号，图还是同一张。
+        MigrateImageAssetOriginalsByPosition(beforeOrderedPaths, finalOrderedPaths);
+        var newLabels = finalOrderedPaths
+            .Select((path, index) => (index, Name: Path.GetFileNameWithoutExtension(path)))
+            .ToDictionary(item => item.index, item => item.Name);
+
+        progress?.Report(new BackgroundOrderProgress("正在同步章节 BGindex…", 30));
+        AssetIndexSyncResult syncResult;
+        if (progress is null)
+        {
+            syncResult = await SyncStoryGlobalAssetIndexesWithProgressAsync(
+                _currentAssetLibrary,
+                "背景图",
+                "BGindex",
+                indexRemap,
+                oldLabels,
+                newLabels,
+                finalOrderedPaths.Count);
+        }
+        else
+        {
+            var syncProgress = new Progress<AssetIndexSyncProgress>(update =>
+                progress.Report(new BackgroundOrderProgress(
+                    update.Message,
+                    30 + update.Percent * 0.7,
+                    BuildAssetIndexSyncProgressDetail(update))));
+            syncResult = await SyncStoryGlobalAssetIndexesCoreAsync(
+                _currentAssetLibrary,
+                "背景图",
+                "BGindex",
+                indexRemap,
+                oldLabels,
+                newLabels,
+                finalOrderedPaths.Count,
+                syncProgress);
+        }
+        TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
+        if (AssetBrowserHost is not null)
+        {
+            await FillAssetBrowserWithBackgroundsAsync(AssetBrowserHost, _currentAssetLibrary);
+        }
+
+        RequestDelayedRefresh();
+        if (syncResult.ChangedCsvCount > 0)
+        {
+            AppendLog(LogKind.Info, $"已同步 {syncResult.ChangedCsvCount} 个章节 CSV 的背景图索引。");
+        }
+        if (syncResult.WarningCount > 0)
+        {
+            AppendLog(LogKind.Warning, $"背景图索引同步有 {syncResult.WarningCount} 条异常，请检查相关章节数据。");
+        }
+        AppendLog(LogKind.User, "已调整背景图顺序并同步章节 BGindex。");
+    }
+
     /// <summary>⚙ 里的「顺序」区只在背景图网格显示。</summary>
     private void UpdateBackgroundOrderSettingsSection(bool hasAssetContext)
     {
@@ -28,11 +118,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        var visible =
-            hasAssetContext &&
-            string.Equals(_currentAssetCategoryKey, "backgrounds", StringComparison.OrdinalIgnoreCase) &&
-            !_isAssetCategoryLayerOpen &&
-            BackgroundImageViewerPage.Visibility != Visibility.Visible;
+        var visible = hasAssetContext && IsBackgroundOrderViewActive();
         BackgroundOrderSettingsSection.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -136,6 +222,7 @@ public sealed partial class MainWindow
         }
         catch (OperationCanceledException)
         {
+            AppendLog(LogKind.User, "[排序] 已取消规整背景图顺序。");
             CompleteGlobalProgress("已取消", "背景图顺序未调整。");
         }
         catch (Exception error)
@@ -159,8 +246,13 @@ public sealed partial class MainWindow
 
     private bool IsBackgroundOrderContextActive(AssetLibraryInfo library)
     {
+        return IsBackgroundOrderViewActive() &&
+               PathsEqual(_currentAssetLibrary!.Path, library.Path);
+    }
+
+    private bool IsBackgroundOrderViewActive()
+    {
         return _currentAssetLibrary is not null &&
-               PathsEqual(_currentAssetLibrary.Path, library.Path) &&
                string.Equals(_currentAssetCategoryKey, "backgrounds", StringComparison.OrdinalIgnoreCase) &&
                !_isAssetCategoryLayerOpen &&
                BackgroundImageViewerPage.Visibility != Visibility.Visible;

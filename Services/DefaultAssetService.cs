@@ -45,13 +45,12 @@ internal static class DefaultAssetService
     /// <summary>
     /// 默认背景靠**纹理名**认（BlackTex / WhiteTex / AirTex），不认前面的编号。
     ///
-    /// 【为什么不能认编号】用户库里的实际顺序是 `BG00_BlackTex` / `BG01_AirTex` /
-    /// `BG02_WhiteTex`（日志 2026-11-24 17:20 实证）—— 编号和纹理的对应关系不是固定的；
-    /// 按编号写死会漏保护（那次 `BG02_WhiteTex` 就被成功移动了）。
+    /// 【为什么不能认编号】编号和纹理的对应关系不是固定的；
+    /// 按编号写死会漏保护。
     ///
     /// 【为什么不能再用 Contains】`BG12_AirTex11` 这种“拿默认图当占位、名字后面加序号”的
-    /// 文件也被 `Contains("AirTex")` 算成默认素材，导致用户想删占位时被拦住
-    ///（2026-12-02）。这里只认「默认纹理名 + 可选备注」：备注必须以 `_`、空格、`(`、`（`
+    /// 文件也会被 `Contains("AirTex")` 算成默认素材。
+    /// 这里只认「默认纹理名 + 可选备注」：备注必须以 `_`、空格、`(`、`（`
     /// 开头；`AirTex11` 这种直接跟数字的不算。
     /// </summary>
     private static readonly Regex DefaultBackgroundNamePattern = new(

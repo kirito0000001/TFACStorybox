@@ -78,7 +78,7 @@ public sealed partial class MainWindow
         var request = ++_portraitNormalizeRequest;
         BackgroundImageViewerNormalizeButton.Value = "检查中…";
         BackgroundImageViewerNormalizeButton.IsReadOnly = true;
-        var size = await ReadImagePixelSizeAsync(viewingLayer.Path);
+        var size = await AssetImageNormalizationService.TryReadSizeAsync(viewingLayer.Path);
         if (request != _portraitNormalizeRequest ||
             _viewingCharacterLayer is not { } currentLayer ||
             !PathsEqual(currentLayer.Path, viewingLayer.Path))
@@ -101,14 +101,12 @@ public sealed partial class MainWindow
     /// <summary>
     /// 《编辑》卡片的显隐 —— **唯一**的判据就在这里。
     ///
-    /// 用户 2026-12-03：「规整和打开都是在服装/表情/装饰详情页层级的，所以是统一的。」
-    /// 意思是：这张卡片出现的层级 == 规整出现的层级，都是"可编辑的立绘图层详情"
-    /// （服装 / 表情 / 装饰）。源文件区、项目图标、立绘合成预览都没有"这张图层"这个概念，
-    /// 所以那三处整张收起。
+    /// 这张卡片只出现在可编辑的立绘图层详情（服装 / 表情 / 装饰）以及可规整的图集素材；
+    /// 源文件区、项目图标、立绘合成预览都没有"这张图"这个概念，所以那三处整张收起。
     ///
-    /// 【2026-12-06 扩到图集】用户要背景图和道具图也能规整（只限宽度 1920）。
-    /// 它们没有"可编辑图层"那一套动作，所以卡片对它们只留「规整图片」一行，
-    /// 三个「用 xx 打开」只给立绘图层。判据仍然只有这里一处。
+    /// 背景图和道具图也能规整（只限宽度 1920）和用画图软件打开；
+    /// 它们没有可编辑图层那一套动作，所以卡片对它们只留「规整图片」和三个「用 xx 打开」。
+    /// 判据仍然只有这里一处。
     ///
     /// 【为什么整张卡片一起判、里面几行不再各自设 Visibility】
     /// 两张卡片分工是固定的：
@@ -142,8 +140,8 @@ public sealed partial class MainWindow
         BackgroundImageViewerNormalizeButton.Visibility = hasEditEntry
             ? Visibility.Visible
             : Visibility.Collapsed;
-        // 「用画世界 / PS / SAI 打开」立绘图层和背景图 / 道具图都有（2026-12-18 用户要求：
-        // 图集素材也是图，也要能继续画）。源文件区 / 项目图标不算 hasEditEntry，自然不露。
+        // 「用画世界 / PS / SAI 打开」立绘图层和背景图 / 道具图都有；
+        // 源文件区 / 项目图标不算 hasEditEntry，自然不露。
         var openWithVisibility = hasEditEntry && !isProtectedDefault
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -178,9 +176,7 @@ public sealed partial class MainWindow
     // ---------------- 编辑：交给画图软件打开 ----------------
 
     /*
-     * 用户 2026-12-03：「规整和打开都是在服装/表情/装饰详情页层级的，所以是统一的。」
-     *
-     * 这里的「统一」= **出现条件统一**，不是三行按钮各判一次：
+     * 这里的「统一」= 出现条件统一，不是三行按钮各判一次：
      * 整张《编辑》卡片跟「规整图片」用同一个判据（IsCharacterLayerAssetEditable），
      * 由本文件的 UpdateBackgroundImageViewerEditCard 一处显隐；这里只负责"点了之后干什么"。
      *
@@ -214,8 +210,7 @@ public sealed partial class MainWindow
     ///
     /// 路径从当前查看状态现取，而不是复用按钮上缓存的字符串 ——
     /// 立绘图层是 <see cref="_viewingCharacterLayer"/>，背景图 / 道具图是
-    /// <see cref="_viewingBackgroundImagePath"/>（2026-12-18 图集素材也能用这三个按钮）；
-    /// 前后翻图/改完图层名之后字段才是那一刻的真相。
+    /// <see cref="_viewingBackgroundImagePath"/>；前后翻图/改完图层名之后字段才是那一刻的真相。
     /// </summary>
     private async Task OpenViewedLayerWithPaintingAppAsync(PaintingApp app)
     {
@@ -263,7 +258,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        var size = await ReadImagePixelSizeAsync(imagePath);
+        var size = await AssetImageNormalizationService.TryReadSizeAsync(imagePath);
         if (size is null)
         {
             ShowFloatingTip(InfoBarSeverity.Warning, "无法读取图片", Path.GetFileName(imagePath));

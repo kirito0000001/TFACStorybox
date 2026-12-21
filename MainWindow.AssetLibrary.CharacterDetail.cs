@@ -344,7 +344,7 @@ namespace GalExcleTools
             var unreadable = 0;
             foreach (var path in paths)
             {
-                var size = await ReadImagePixelSizeAsync(path);
+                var size = await AssetImageNormalizationService.TryReadSizeAsync(path);
                 if (request != _characterPortraitComplianceRequest ||
                     _currentCharacter is null ||
                     !PathsEqual(_currentCharacter.Path, character.Path))
@@ -650,7 +650,7 @@ namespace GalExcleTools
             var imagePaths = CharacterLayerAssetService.GetImagePaths(folderPath);
             if (pushLayer)
             {
-                CancelMoveBackgroundImage();
+                CancelMoveAsset();
                 PushAssetLayerEntry(new AssetLibraryLayerEntry(
                     AssetLibraryLayerKind.LayerBrowse,
                     Character: character,
@@ -986,7 +986,7 @@ namespace GalExcleTools
         {
             card.Click += async (_, _) =>
             {
-                if (await TryCompleteMoveBackgroundImageAsync(imagePath))
+                if (await TryCompleteMoveAssetAsync(imagePath))
                 {
                     return;
                 }
@@ -1009,7 +1009,7 @@ namespace GalExcleTools
             TappedEventHandler? tappedHandler = async (_, args) =>
             {
                 PlaySelectionSound();
-                if (await TryCompleteMoveBackgroundImageAsync(imagePath))
+                if (await TryCompleteMoveAssetAsync(imagePath))
                 {
                     args.Handled = true;
                     return;
@@ -1075,7 +1075,7 @@ namespace GalExcleTools
             };
 
             menuItems.Add(GridViewItemFactory.CreateMenuItem("移动素材", (_, _) =>
-                BeginMoveBackgroundImage(imagePath, getSourceCard())));
+                BeginMoveAsset(imagePath, getSourceCard())));
             menuItems.Add(GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) =>
                 await ReplaceCharacterLayerAsync(layerKind, imagePath)));
 

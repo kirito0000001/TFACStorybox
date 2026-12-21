@@ -19,6 +19,7 @@ public sealed partial class MainWindow
 {
     private int _bgmReferencesRequest;
     private int _videoReferencesRequest;
+    private int _backgroundImageViewerReferencesRequest;
     private int _characterLayerReferencesRequest;
 
     // ---------------- BGM / 环境音 / 特殊音效 ----------------
@@ -395,6 +396,152 @@ public sealed partial class MainWindow
                 FontSize = 12,
                 Opacity = 0.7
             });
+        }
+    }
+
+    /// <summary>
+    /// 右栏「引用」：这一号背景图被哪些句子用到。
+    /// 只对**背景图分类**统计（道具图片不进剧情；立绘图层走的是另一套列）。
+    /// 跨章节扫描可能慢，放后台线程；翻图后旧结果直接丢弃。
+    /// </summary>
+    private async Task RefreshBackgroundImageViewerReferencesAsync()
+    {
+        var request = ++_backgroundImageViewerReferencesRequest;
+        BackgroundImageViewerReferencesPanel.Children.Clear();
+        BackgroundImageViewerFindReferencesButton.Value = "扫描中…";
+        BackgroundImageViewerFindReferencesButton.IsReadOnly = true;
+
+        if (_currentAssetLibrary is null ||
+            _viewingBackgroundImagePath is null ||
+            !IsViewingBackgroundImageFromBackgroundCategory())
+        {
+            BackgroundImageViewerReferencesCard.Visibility = Visibility.Collapsed;
+            BackgroundImageViewerFindReferencesButton.Value = "不可用";
+            BackgroundImageViewerFindReferencesButton.IsReadOnly = false;
+            return;
+        }
+
+        BackgroundImageViewerReferencesCard.Visibility = Visibility.Visible;
+
+        // ⚠️ 引用统计要的是**整个背景图目录里的 BGindex**，不是折叠组内的 1/N。
+        // 折叠后组内下标会从 0 重新数；拿它去查章节会把引用指到别的图上。
+        var imagePath = _viewingBackgroundImagePath!;
+        var imagePaths = ImageSetService.GetFilePaths(GetImageSetFolderOf(imagePath));
+        var assetIndex = FindPathIndex(imagePaths, imagePath);
+        if (assetIndex < 0)
+        {
+            BackgroundImageViewerReferencesSummaryRow.Value = "—";
+            BackgroundImageViewerFindReferencesButton.Value = "—";
+            BackgroundImageViewerFindReferencesButton.IsReadOnly = false;
+            return;
+        }
+
+        BackgroundImageViewerReferencesSummaryRow.Value = "统计中…";
+        var assetLibrary = _currentAssetLibrary;
+        List<StoryAssetReference> references;
+        try
+        {
+            references = await Task.Run(() => _storyAssetIndexSyncService.CollectAssetReferences(assetLibrary, "BGindex", assetIndex));
+        }
+        catch (Exception ex)
+        {
+            if (request == _backgroundImageViewerReferencesRequest)
+            {
+                BackgroundImageViewerReferencesSummaryRow.Value = "统计失败";
+                BackgroundImageViewerFindReferencesButton.Value = "统计失败";
+                BackgroundImageViewerFindReferencesButton.IsReadOnly = false;
+            }
+
+            AppendLog(LogKind.Warning, $"统计背景图引用失败：{Path.GetFileName(_viewingBackgroundImagePath)}", ex);
+            return;
+        }
+
+        if (request != _backgroundImageViewerReferencesRequest)
+        {
+            return;
+        }
+
+        BackgroundImageViewerReferencesSummaryRow.Value = references.Count == 0
+            ? "没有章节使用"
+            : $"{references.Count} 处";
+        BackgroundImageViewerFindReferencesButton.Value = references.Count == 0
+            ? "没有引用"
+            : $"{references.Count} 处";
+        BackgroundImageViewerFindReferencesButton.IsReadOnly = false;
+        AppendLog(LogKind.User, $"查找背景图引用：{Path.GetFileName(imagePath)}，{references.Count} 处");
+        // 引用太多不铺满整页：只列前 50 条，剩下的给一句提示。
+        const int maxReferenceButtons = 50;
+        foreach (var reference in references.Take(maxReferenceButtons))
+        {
+            BackgroundImageViewerReferencesPanel.Children.Add(CreateAssetReferenceButton(reference));
+        }
+
+        if (references.Count > maxReferenceButtons)
+        {
+            BackgroundImageViewerReferencesPanel.Children.Add(new TextBlock
+            {
+                Text = $"还有 {references.Count - maxReferenceButtons} 处未列出…",
+                FontSize = 12,
+                Opacity = 0.7
+            });
+        }
+    }
+
+    private Button CreateAssetReferenceButton(StoryAssetReference reference)
+    {
+        var content = new StackPanel { Spacing = 2 };
+        content.Children.Add(new TextBlock
+        {
+            Text = $"{reference.ProjectName} / {reference.ChapterName}（{reference.ChapterCode}）· 第 {reference.RowIndex + 1} 句",
+            FontSize = 13,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        if (!string.IsNullOrWhiteSpace(reference.Snippet))
+        {
+            content.Children.Add(new TextBlock
+            {
+                Text = reference.Snippet,
+                FontSize = 12,
+                Opacity = 0.7,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+        }
+
+        var button = new Button
+        {
+            Content = content,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(10, 6, 10, 6),
+            CornerRadius = new CornerRadius(6)
+        };
+        button.Click += async (_, _) => await JumpToBackgroundImageReferenceAsync(reference);
+        return button;
+    }
+
+    /// <summary>点引用条目 → 打开那一章并定位到那一句（跨项目时先切项目）。</summary>
+    private async Task JumpToBackgroundImageReferenceAsync(StoryAssetReference reference)
+    {
+        try
+        {
+            if (_currentProject is null || !PathsEqual(_currentProject.Path, reference.Project.Path))
+            {
+                _currentProject = reference.Project;
+            }
+
+            await ShowStoryEditorPageAsync(reference.Chapter);
+            var targetIndex = Math.Clamp(reference.RowIndex, 0, Math.Max(0, _storyRows.Count - 1));
+            NavigateToStoryRow(targetIndex, rebuildPersistentState: true);
+            AppendLog(LogKind.User, $"从背景图引用跳转：{reference.ChapterCode} 第 {reference.RowIndex + 1} 句");
+        }
+        catch (Exception ex)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Error,
+                "跳转失败",
+                "错误详情已复制到剪贴板，并写入 Log。",
+                ex,
+                "从背景图引用跳转到剧情编辑器失败");
         }
     }
 }

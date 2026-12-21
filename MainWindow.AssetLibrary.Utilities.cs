@@ -70,8 +70,7 @@ namespace GalExcleTools
             var extension = Path.GetExtension(sourcePath);
             if (string.Equals(extension, ".png", StringComparison.OrdinalIgnoreCase))
             {
-                File.Copy(sourcePath, targetPngPath, overwrite: true);
-                return Task.CompletedTask;
+                return Task.Run(() => File.Copy(sourcePath, targetPngPath, overwrite: true));
             }
 
             return ConvertImageToPngAsync(sourcePath, targetPngPath);
@@ -106,7 +105,7 @@ namespace GalExcleTools
 
         // ---------------- 背景图卡的尺寸与缩略图 ----------------
 
-        /// <summary>背景图目标列数：用户 2026-11-24「标准电脑屏幕一行放下 5 个」。</summary>
+        /// <summary>背景图目标列数：一行 5 张。</summary>
         private const int BackgroundCardColumns = 5;
 
         /// <summary>卡片宽度下限：窗口再窄也别把卡压成缩略图。</summary>
@@ -118,7 +117,7 @@ namespace GalExcleTools
         /// <summary>素材浏览器的左右内边距（Controls/AssetBrowser.xaml：Padding="2,4,16,16"）。</summary>
         private const double AssetBrowserGridHorizontalPadding = 18;
 
-        /// <summary>道具图片卡目标列数：用户 2026-12-02「一行放下 7 个」。</summary>
+        /// <summary>道具图片卡目标列数：一行 7 张。</summary>
         private const int PropCardColumns = 7;
 
         /// <summary>道具卡别窄到看不清，也别在宽屏上拉得太夸张。</summary>
@@ -147,8 +146,7 @@ namespace GalExcleTools
 
         /// <summary>
         /// 换行余量：垂直滚动条占位、取整误差、GridViewItem 自身边距都会偷偷吃掉几个像素。
-        /// 不扣这一截时，"刚好整除"会让第 5 张被挤到下一行（2026-11-24 用户截图就是这个：
-        /// 算出来 272、5×(272+12)=1420 正好等于可用宽度，结果仍排 4 列）。
+        /// 不扣这一截时，"刚好整除"会让第 5 张被挤到下一行。
         /// </summary>
         private const double AssetBrowserGridWrapSlack = 32;
 
@@ -161,31 +159,17 @@ namespace GalExcleTools
         /// <summary>
         /// 背景图卡的宽度：按浏览器当前可用宽度排 5 列，再夹在 [180, 320]。
         ///
-        /// 为什么不再写死尺寸：用户 2026-11-24「让标准电脑屏幕一行放下 5 个」——
-        /// 不同分辨率/缩放下可用宽度差很多，写死一个值会出现"1080p@100% 排 7 列、
-        /// 2K@175% 只剩 4 列"。按宽度算才能真的 5 列。
+        /// 不写死尺寸：不同分辨率/缩放下可用宽度差很多，写死一个值会出现列数不一致；
+        /// 按可用宽度计算才能稳定排成 5 列。
         /// </summary>
         private static double ComputeBackgroundCardWidth(Controls.AssetBrowser browser)
         {
-            var available = browser.CardsHost.ActualWidth;
-            if (double.IsNaN(available) || available <= 0)
-            {
-                // 卡片区被详情/图层页藏起来时 ActualWidth 可能是 0；外层浏览器还有真实宽度，
-                // 用外层宽度算，否则第一次进立绘图层会按 1120 兜底、只排出一排小卡。
-                available = browser.ActualWidth;
-            }
-
-            if (double.IsNaN(available) || available <= 0)
-            {
-                // 第一次填充时布局可能还没量出来：用一个常见宽度兜底，下次重铺会按真实宽度算。
-                available = 1120;
-            }
-
-            // 每张卡自带 12 的右边距，换行是按"卡宽 + 边距"算的 —— 先扣掉内边距和换行余量，
-            // 再按 5 列平均。余量不能省：刚好整除时第 5 张会落到下一行。
-            var usable = available - AssetBrowserGridHorizontalPadding - AssetBrowserGridWrapSlack;
-            var width = Math.Floor(usable / BackgroundCardColumns) - CardShell.CardGap;
-            return Math.Clamp(width, BackgroundCardMinWidth, BackgroundCardMaxWidth);
+            return ComputeImageSetCardWidth(
+                browser,
+                BackgroundCardColumns,
+                CardShell.CardGap,
+                BackgroundCardMinWidth,
+                BackgroundCardMaxWidth);
         }
 
         /// <summary>
@@ -194,20 +178,39 @@ namespace GalExcleTools
         /// </summary>
         private static double ComputePropCardWidth(Controls.AssetBrowser browser)
         {
+            return ComputeImageSetCardWidth(
+                browser,
+                PropCardColumns,
+                PropCardEffectiveGap,
+                PropCardMinWidth,
+                PropCardMaxWidth);
+        }
+
+        /// <summary>按浏览器可用宽度、目标列数和卡片间距算图集卡宽，夹在给定范围内。</summary>
+        private static double ComputeImageSetCardWidth(
+            Controls.AssetBrowser browser,
+            int columns,
+            double gap,
+            double minWidth,
+            double maxWidth)
+        {
             var available = browser.CardsHost.ActualWidth;
             if (double.IsNaN(available) || available <= 0)
             {
+                // 卡片区被详情/图层页藏起来时 ActualWidth 可能是 0；外层浏览器还有真实宽度。
                 available = browser.ActualWidth;
             }
 
             if (double.IsNaN(available) || available <= 0)
             {
+                // 第一次填充时布局可能还没量出来：用常见宽度估算，下次重铺会按真实宽度算。
                 available = 1120;
             }
 
+            // 每张卡自带右边距，换行按"卡宽 + 边距"算；先扣内边距和换行余量，再按列数平均。
             var usable = available - AssetBrowserGridHorizontalPadding - AssetBrowserGridWrapSlack;
-            var width = Math.Floor(usable / PropCardColumns) - PropCardEffectiveGap;
-            return Math.Clamp(width, PropCardMinWidth, PropCardMaxWidth);
+            var width = Math.Floor(usable / columns) - gap;
+            return Math.Clamp(width, minWidth, maxWidth);
         }
 
         /// <summary>
@@ -356,7 +359,7 @@ namespace GalExcleTools
             card.Click += async (_, _) =>
             {
                 // 移动模式下：点哪张就放到哪张后面（用户口径），点完自动退出；否则照旧打开看图页。
-                if (await TryCompleteMoveBackgroundImageAsync(path))
+                if (await TryCompleteMoveAssetAsync(path))
                 {
                     return;
                 }
@@ -371,7 +374,7 @@ namespace GalExcleTools
 
             void EnsureContextMenu()
             {
-                if (IsMovingBackgroundImage || card.ContextFlyout is not null)
+                if (IsMovingAsset || card.ContextFlyout is not null)
                 {
                     return;
                 }
@@ -389,9 +392,9 @@ namespace GalExcleTools
         {
             return GridViewItemFactory.CreateMenu(
                 GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameImageSetAssetAsync(path)),
-                GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(path, card)),
-                GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceBackgroundImageAsync(path)),
-                GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteBackgroundImageAsync(path)));
+                GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveAsset(path, card)),
+                GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceImageSetAssetAsync(path)),
+                GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteImageSetAssetAsync(path)));
         }
 
         /// <summary>单张图集卡的素材路径；差分组卡返回 null（组卡不延迟建单张菜单）。</summary>

@@ -52,6 +52,23 @@ namespace GalExcleTools
         private static string GetImageSetFolderOf(string imagePath) =>
             Path.GetDirectoryName(imagePath) ?? string.Empty;
 
+        /// <summary>图片所属的图集分类键（backgrounds / props）；不在图集目录内返回 null。</summary>
+        private string? GetImageSetCategoryKey(string imagePath)
+        {
+            if (_currentAssetLibrary is null)
+            {
+                return null;
+            }
+
+            var folderPath = GetImageSetFolderOf(imagePath);
+            if (PathsEqual(folderPath, GetBackgroundFolderPath(_currentAssetLibrary)))
+            {
+                return "backgrounds";
+            }
+
+            return PathsEqual(folderPath, GetPropImageFolderPath(_currentAssetLibrary)) ? "props" : null;
+        }
+
         /// <summary>
         /// 按图片所在的分类，刷新对应的卡片列表。
         ///
@@ -60,20 +77,12 @@ namespace GalExcleTools
         /// </summary>
         private void RefreshImageSetCardsFor(string imagePath)
         {
-            if (_currentAssetLibrary is null)
+            if (GetImageSetCategoryKey(imagePath) is null)
             {
                 return;
             }
 
-            var folder = GetImageSetFolderOf(imagePath);
-            if (string.Equals(folder, GetBackgroundFolderPath(_currentAssetLibrary), StringComparison.OrdinalIgnoreCase))
-            {
-                RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
-            }
-            else if (string.Equals(folder, GetPropImageFolderPath(_currentAssetLibrary), StringComparison.OrdinalIgnoreCase))
-            {
-                RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
-            }
+            RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
         }
 
         private async Task<string?> RenameImageSetAssetAsync(string imagePath)
@@ -92,10 +101,7 @@ namespace GalExcleTools
                 return null;
             }
 
-            var isBackground = string.Equals(
-                GetImageSetFolderOf(imagePath),
-                GetBackgroundFolderPath(_currentAssetLibrary),
-                StringComparison.OrdinalIgnoreCase);
+            var isBackground = GetImageSetCategoryKey(imagePath) == "backgrounds";
             var displayName = isBackground ? "背景图" : "道具图片";
             var parsed = ImageSetService.ParseFileName(imagePath);
             var baseCode = ImageSetService.GetBaseCode(imagePath);
@@ -130,8 +136,8 @@ namespace GalExcleTools
             }
 
             // 重命名换掉的是文件名里的标签：号与位置都没变（剧情索引不用动），
-            // 但**身份指纹记的就是文件名**，必须跟着改 —— 否则下次打开章节会报一片
-            // 「记录里那张素材已不在列表里」（用户 2026-10-17 遇到的就是这个）。
+            // 但身份指纹记的就是文件名，必须跟着改，否则下次打开章节会报一片
+            // 「记录里那张素材已不在列表里」。
             if (_currentAssetLibrary is not null && updatedPath is not null)
             {
                 // 初始文件跟着改名：不动它，一次重命名就让「还原初始文件」找不到备份。
@@ -169,7 +175,7 @@ namespace GalExcleTools
             return updatedPath;
         }
 
-        private async Task<bool> DeleteBackgroundImageAsync(string imagePath)
+        private async Task<bool> DeleteImageSetAssetAsync(string imagePath)
         {
             if (_currentAssetLibrary is null || !File.Exists(imagePath))
             {
@@ -188,10 +194,7 @@ namespace GalExcleTools
 
             var library = _currentAssetLibrary!;
             var folderPath = GetImageSetFolderOf(imagePath);
-            var isBackground = string.Equals(
-                folderPath,
-                GetBackgroundFolderPath(library),
-                StringComparison.OrdinalIgnoreCase);
+            var isBackground = GetImageSetCategoryKey(imagePath) == "backgrounds";
             var beforeOrderedPaths = ImageSetService.GetFilePaths(folderPath);
             var deletedIndex = FindPathIndex(beforeOrderedPaths, imagePath);
             if (deletedIndex < 0)
@@ -240,8 +243,8 @@ namespace GalExcleTools
                 return false;
             }
 
-            // 删除会把后面的文件整体左移重命名 —— 剧情里的 BGindex 是**位置**，
-            // 不跟着改就是静默错位（2026-11-24）。照「移动素材」同一条链：
+            // 删除会把后面的文件整体左移重命名 —— 剧情里的 BGindex 是位置，
+            // 不跟着改就是静默错位。照「移动素材」同一条链：
             // 先按旧路径算映射 → 删 → 重命名 → 用**最终文件名**同步索引与身份指纹。
             // 道具图片不进剧情，不需要这一段。
             var indexRemap = new Dictionary<int, int>();
@@ -313,7 +316,7 @@ namespace GalExcleTools
             return true;
         }
 
-        private async Task<bool> ReplaceBackgroundImageAsync(string imagePath)
+        private async Task<bool> ReplaceImageSetAssetAsync(string imagePath)
         {
             if (_currentAssetLibrary is null || !File.Exists(imagePath))
             {

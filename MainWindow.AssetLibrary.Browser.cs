@@ -208,7 +208,7 @@ public sealed partial class MainWindow
         }
 
         // 换分类 / 从查看器回来时，取消未落地的移动状态，避免用旧身份操作新卡片。
-        CancelMoveBackgroundImage();
+        CancelMoveAsset();
 
         // 记下"现在开着哪个分类"：改备注 / 替换 / 删除 / 导入那些功能路径靠它决定重铺谁。
         // （这个 key 在回到分类层时**不清空**，只把下面的层标志翻回分类层。）
@@ -299,7 +299,7 @@ public sealed partial class MainWindow
     private async Task RefreshCurrentAssetCategoryAsync()
     {
         // 重铺会替换卡片实例，先取消未落地的移动状态。
-        CancelMoveBackgroundImage();
+        CancelMoveAsset();
 
         if (AssetBrowserHost is null || _currentAssetLibrary is null)
         {
@@ -443,7 +443,7 @@ public sealed partial class MainWindow
             {
                 if (filterCard.Tag is { } identity)
                 {
-                    await TryCompleteMoveBackgroundImageAsync(identity);
+                    await TryCompleteMoveAssetAsync(identity);
                 }
             };
             filterCard.PointerMoved += Card_PointerMoved;
@@ -534,7 +534,8 @@ public sealed partial class MainWindow
     /// 函数分类：复用 <c>CreateFunctionCard</c> 与 <c>CreateAddFunctionCard</c> 生成卡片；
     /// 顺序由条目的 <c>Order</c> 元数据维护，点击卡片进入函数详情。
     /// </summary>
-    private void FillAssetBrowserWithFunctions(Controls.AssetBrowser browser, AssetLibraryInfo assetLibrary)    {
+    private void FillAssetBrowserWithFunctions(Controls.AssetBrowser browser, AssetLibraryInfo assetLibrary)
+    {
         var folderPath = GetFunctionFolderPath(assetLibrary);
         SetAssetLibraryPath(folderPath);
 
@@ -592,7 +593,6 @@ public sealed partial class MainWindow
         // 初始文件按位置跟着改名：重排只换编号，图还是同一张。
         MigrateImageAssetOriginalsByPosition(beforeOrderedPaths, finalOrderedPaths);
         TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
-        // 只重铺新骨架那一份（另外三个排序方法上一轮都清了，道具这个当时漏了）。
         if (AssetBrowserHost is not null)
         {
             await FillAssetBrowserWithPropImagesAsync(AssetBrowserHost, _currentAssetLibrary);
@@ -693,7 +693,7 @@ public sealed partial class MainWindow
                 // 展开模式，或本来就只有一条：单张音频保持原来的右键四项、移动、详情全目录翻页。
                 card.Click += async (_, _) =>
                 {
-                    if (await TryCompleteMoveBackgroundImageAsync(path))
+                    if (await TryCompleteMoveAssetAsync(path))
                     {
                         return;
                     }
@@ -707,7 +707,7 @@ public sealed partial class MainWindow
                 var menuItems = new List<MenuFlyoutItem>
                 {
                     GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameAudioAsync(kind, path)),
-                    GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(path, card)),
+                    GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveAsset(path, card)),
                     GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceAudioAsync(kind, path)),
                     GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteAudioAsync(kind, path))
                 };
@@ -763,7 +763,7 @@ public sealed partial class MainWindow
     private void FillAssetBrowserWithCategories(AssetLibraryInfo assetLibrary)
     {
         // 回到分类层 = 离开素材网格：未落地的移动取消，搜索/标签筛选也收起。
-        CancelMoveBackgroundImage();
+        CancelMoveAsset();
         ResetAssetFilterForLanding();
 
         if (AssetBrowserHost is null)

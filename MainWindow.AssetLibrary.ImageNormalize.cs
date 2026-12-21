@@ -16,8 +16,8 @@ namespace GalExcleTools;
 /// <summary>
 /// 背景图 / 道具图片的「规整」（清晰度上限）与初始文件。
 ///
-/// 【不是统一画布】用户 2026-12-06 的口径：只限**宽度 1920**，等比缩、不裁切、不放大，
-/// 目的是省占用。判据在 <see cref="AssetImageSpec"/>，这里只负责事务：
+/// 只限宽度 1920：等比缩、不裁切、不放大，目的是省占用。
+/// 判据在 <see cref="AssetImageSpec"/>，这里只负责事务：
 /// 备份 → 缩放编码 → 原子替换 → 刷新界面。
 ///
 /// 【备份在哪】和音频 / 视频 / 立绘同一套「初始文件」制度：
@@ -58,23 +58,17 @@ public sealed partial class MainWindow
     /// </summary>
     private string? GetImageAssetCategoryName(string imagePath)
     {
-        if (_currentAssetLibrary is null || _browsingSourceFiles || string.IsNullOrWhiteSpace(imagePath))
+        if (_browsingSourceFiles || string.IsNullOrWhiteSpace(imagePath))
         {
             return null;
         }
 
-        var folder = GetImageSetFolderOf(imagePath);
-        if (PathsEqual(folder, GetBackgroundFolderPath(_currentAssetLibrary)))
+        return GetImageSetCategoryKey(imagePath) switch
         {
-            return "背景图";
-        }
-
-        if (PathsEqual(folder, GetPropImageFolderPath(_currentAssetLibrary)))
-        {
-            return "道具图片";
-        }
-
-        return null;
+            "backgrounds" => "背景图",
+            "props" => "道具图片",
+            _ => null
+        };
     }
 
     private string? GetImageSetFolderPath(string categoryName)

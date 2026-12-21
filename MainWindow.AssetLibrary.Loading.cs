@@ -42,23 +42,6 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
-        // LoadBackgroundImages 已删：这个 async void 包装的调用者（旧背景图 Expander）已随整段
-        // Expander 删除。它干的活（ReloadBackgroundImagesAsync：打开素材库时的自动规范化 +
-        // BGindex 同步）仍由 RefreshAssetLibraryDetailSections 调用（Loading.cs:87 附近）——
-        // 那条链必须留着，本步只删这个已无调用者的包装。
-
-        private void RegisterAssetLibraryExpanderLazyLoading()
-        {
-            // BackgroundImagesExpander.Expanding += BackgroundImagesExpander_Expanded;  ← 旧 Expander 入口，已退休
-            // PropImagesExpander.Expanding += PropImagesExpander_Expanded;  ← 旧网格的展开器入口，已退休
-            // MusicExpander.Expanding += MusicExpander_Expanded;  ← 旧网格的展开器入口，已退休
-            // AmbientSoundExpander.Expanding += AmbientSoundExpander_Expanded;  ← 旧网格的展开器入口，已退休
-            // SoundEffectExpander.Expanding += SoundEffectExpander_Expanded;  ← 旧网格的展开器入口，已退休
-            // CharactersExpander.Expanding += CharactersExpander_Expanded;  ← 旧网格的展开器入口，已退休
-            // FunctionExpander.Expanding += FunctionExpander_Expanded;  ← 旧网格的展开器入口，已退休
-            // CharacterFilterExpander.Expanding += CharacterFilterExpander_Expanded;  ← 旧网格的展开器入口，已退休
-        }
-
         private void RegisterCharacterDetailExpanderLazyLoading()
         {
             CharacterClothExpander.Expanding += CharacterClothExpander_Expanding;
@@ -69,33 +52,12 @@ namespace GalExcleTools
 
         private void RefreshAssetLibraryDetailSections(AssetLibraryInfo assetLibrary)
         {
-            var cancellationToken = GetAssetLibraryLoadToken();
-            // 打开素材库时要做的两件"非显示"工作（旧网格填充已全部退休）：
-            // ① 背景图自动规范化 + BGindex 同步 —— 原来挂在 BackgroundImagesExpander_Expanded 里，
-            //    那个处理器随整段 Expander 删除，所以搬到这里（**不能丢**：2026-10-16 那个
-            //    "换序后背景错位"就是它修的）。
-            RunAssetLibraryLoad(ReloadBackgroundImagesAsync(assetLibrary));
-            // ② 音频三类的规范化 —— 原来在 ReloadAudioFilesAsync 里（它的调用者只有三个已死的
-            //    包装），现在改为只做"建目录 + 规范化"，不再填旧网格（旧网格已删，填它会空引用）。
+            // 打开素材库时只做后台规范化：背景图重新编号并同步 BGindex，音频三类建目录并规范化。
+            RunAssetLibraryLoad(NormalizeBackgroundImagesOnOpenAsync(assetLibrary));
             RunAssetLibraryLoad(NormalizeAudioKindAsync(assetLibrary, AudioAssetKind.Music));
             RunAssetLibraryLoad(NormalizeAudioKindAsync(assetLibrary, AudioAssetKind.Ambient));
             RunAssetLibraryLoad(NormalizeAudioKindAsync(assetLibrary, AudioAssetKind.SoundEffect));
         }
-
-        // BackgroundImagesExpander_Expanded 已删：旧背景图 Expander 的展开入口。
-        // ⚠️ 它体内那次 ReloadBackgroundImagesAsync 调用已搬到 RefreshAssetLibraryDetailSections
-        // （就在上面），所以背景图自动规范化没有丢。
-
-        // MusicExpander_Expanded / AmbientSoundExpander_Expanded / SoundEffectExpander_Expanded 已删：
-        // 旧网格的三个展开器入口。新骨架的音频三类在点分类卡时填充。
-        // ⚠️ ReloadAudioFilesAsync 与三个 Load*Files 包装**保留** —— 那是打开素材库时的加载链
-        //（建目录 + "已加载音乐：N 个文件"这类日志），与旧网格无关。
-
-        // CharactersExpander_Expanded 已删：旧网格的展开器入口（注册上一轮已注释）。
-
-        // FunctionExpander_Expanded 已删：旧网格的展开器入口（注册已注释），随旧加载器退休。
-
-        // CharacterFilterExpander_Expanded 已删：旧网格的展开器入口（注册上一轮已注释）。
 
         private void CharacterClothExpander_Expanding(Expander sender, ExpanderExpandingEventArgs e)
         {
@@ -127,7 +89,7 @@ namespace GalExcleTools
             RunCharacterDetailLoad(LoadCharacterDetailLayerAsync(_currentCharacter, layerKind, GetCharacterDetailLoadToken(), true));
         }
 
-        private async Task ReloadBackgroundImagesAsync(AssetLibraryInfo assetLibrary, bool forcePopulateCards = false)
+        private async Task NormalizeBackgroundImagesOnOpenAsync(AssetLibraryInfo assetLibrary)
         {
             var backgroundFolderPath = GetBackgroundFolderPath(assetLibrary);
             Directory.CreateDirectory(backgroundFolderPath);
@@ -137,12 +99,8 @@ namespace GalExcleTools
                 _isNormalizingBackgroundImages = true;
                 try
                 {
-                    // ⚠️ 这一步会**给整个目录重新编号**（把 jpg/webp 转成 png，再按名字重排成 BG00…）。
-                    // 剧情里的 BGindex 是**位置**（排序后 png 列表的下标），所以"重新编号"
-                    // 必须和"把旧位置映射到新位置"一起做完 ——
-                    // 2026-10-16 的坑：这条自动规范化只改名、**不同步索引**，而它的排序把
-                    // jpg/webp 也算进去（剧情的位置只数 png），于是只要目录里有过一张 jpg，
-                    // 变动点之后的背景就整体错位一格 —— 用户报的"换序后有些背景乱了"。
+                    // 这一步会把整个目录重新编号（jpg/webp 转成 png，再按名字重排成 BG00…）。
+                    // 剧情里的 BGindex 是排序后 png 列表的下标，所以重新编号必须和旧位置到新位置的映射一起做完。
                     var beforeOrderedPaths = ImageSetService.GetFilePaths(backgroundFolderPath);
                     var normalizeOrder = ImageSetService.GetNormalizeSourcePaths(backgroundFolderPath);
                     var normalizeRemap = BuildPositionalAssetIndexRemap(beforeOrderedPaths, normalizeOrder);
@@ -173,54 +131,7 @@ namespace GalExcleTools
                     _isNormalizingBackgroundImages = false;
                 }
             }
-
-            // 这里原来还有一步"填旧背景图网格"（RefreshBackgroundImageCardsAsync）——
-            // 旧网格按文档第二节退休，已删除。
-            // ⚠️ 上面那段**自动规范化与 BGindex 同步必须留**：打开素材库时给整个目录重新编号
-            // 并把旧位置映射到新位置（2026-10-16"换序后背景错位"就是它修的，文档专门标注过）。
         }
-
-        // LoadMusicFiles 已删：async void 包装，调用者（旧音乐 Expander）已随整段 Expander 删除。
-
-
-        // 背景图旧网格的填充方法（RefreshBackgroundImageCardsAsync）已删：
-        // 通读确认它只做"清网格 / 设 Expander 标题 / 设状态条 / 分批加卡片 / 记一行日志"，
-        // 没有任何规范化或索引同步（那段在 ReloadBackgroundImagesAsync 里，必须留）。
-        // 日志那行已挪到新骨架的 FillAssetBrowserWithBackgroundsAsync。
-
-        // 同步包装方法 RefreshBackgroundImageCards 已删：它只是转调 Async 那个，
-        // 而旧背景网格不再需要填充（打开素材库只铺分类卡）。
-
-        /// <summary>
-        /// 道具图片的卡片加载 —— 和背景图那段**逐行同构**，只换了文件夹、控件和调用点。
-        ///
-        /// 保持同构是刻意的：以后改"卡片怎么分批加载"这类逻辑，两处一起看清爽，
-        /// 也不会出现"背景图修了、道具图片没修"这种分叉。
-        /// </summary>
-        // RefreshPropImageCardsAsync 已删：通读确认它只做旧网格填充（清网格、设 Expander 标题、
-        // 分批加卡片、记一行日志），没有规范化或同步。日志那行已挪到新骨架的
-        // FillAssetBrowserWithPropImagesAsync。与背景图那条逐行同构 —— 删法也一样。
-
-        /// <summary>
-        /// 一张道具图片的卡片。
-        ///
-        /// 点击 / 右键菜单走的都是**和背景图同一批方法** —— 它们现在按"图片自己所在的目录"
-        /// 找分类，所以对两个分类都成立，不需要各写一份。
-        ///
-        /// ⚠️ 只有查看器的**名字**还叫 ShowBackgroundImageViewerPage，其实它已经是通用的了
-        /// （显示、左右翻、改备注、替换、删除都按文件自己所在目录走）。
-        /// 名字没跟着改是这一版刻意留的：改名会牵动好几处调用点，价值不大、风险不小。
-        /// </summary>
-        // CreatePropImageCard 已删：160x190 的旧道具卡工厂，只被上面的旧填充引用；
-        // 新骨架的道具卡是 CardShell.CreateImageCard（190x220 带图卡）。
-
-        // RefreshPropImageCards 与 PropImagesExpander_Expanded 已删：旧网格的同步包装与展开器入口，
-        // 两者互为闭环（包装只被那个处理器调用），外面没人用。
-
-        // CreateBackgroundImageCard 已删：旧背景图卡工厂（160x190 的 AssetCardFactory 版本），
-        // 旧网格退休后引用数为 0。新骨架的背景图卡在 CardShell.CreateBackgroundCard。
-
-        // RefreshMusicCards 已删：它只是转调 RefreshAudioCards(音乐)。
 
         private async Task DeleteFunctionAsync(FunctionEntry function)
         {
@@ -616,7 +527,7 @@ namespace GalExcleTools
             var definition = FunctionDefinitionRegistry.For(FunctionTypeIds.Resolve(function));
             card.Click += async (_, _) =>
             {
-                if (await TryCompleteMoveBackgroundImageAsync(new FunctionMoveItem(function.Id, function.Name)))
+                if (await TryCompleteMoveAssetAsync(new FunctionMoveItem(function.Id, function.Name)))
                 {
                     return;
                 }
@@ -629,7 +540,7 @@ namespace GalExcleTools
             var menuItems = new List<MenuFlyoutItem>
             {
                 GridViewItemFactory.CreateMenuItem("打开详情", async (_, _) => await ShowFunctionDetailPageAsync(function.Id)),
-                GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(
+                GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveAsset(
                     new FunctionMoveItem(function.Id, function.Name), card))
             };
             if (!definition.AllLocked)
@@ -682,7 +593,7 @@ namespace GalExcleTools
             card.ContextFlyout = canEdit
                 ? GridViewItemFactory.CreateMenu(
                     // 空滤镜（VFX00 固定为空）不给「移动素材」：把第 0 位挪走会把所有索引顶掉。
-                    GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(filter, card)),
+                    GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveAsset(filter, card)),
                     GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteCharacterFilterAsync(filter)))
                 : null;
             return card;
