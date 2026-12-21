@@ -147,7 +147,9 @@ internal static class ThumbnailFactory
                 if (File.Exists(cachePath) ||
                     await TryCreateThumbnailCacheAsync(thumbnailPath, cachePath))
                 {
-                    await SetImageSourceAsync(image, cachePath, decodePixelWidth: 0);
+                    // 缓存是按 854 宽存的，但卡片实际只需要 decodePixelWidth 宽：
+                    // 命中缓存时也按请求宽度解码，减少内存和后续缩放的 CPU。
+                    await SetImageSourceAsync(image, cachePath, decodePixelWidth);
                     return;
                 }
             }
@@ -158,6 +160,21 @@ internal static class ThumbnailFactory
         {
             ThumbnailLoadGate.Release();
         }
+    }
+
+    /// <summary>
+    /// 元素进入可视化树后再加载缩略图。用于卡片网格：首屏只解码实际显示出来的卡片，
+    /// 滚出视口的卡片不会提前占用缩略图队列。
+    /// </summary>
+    public static void LoadThumbnailWhenLoaded(Image image, string thumbnailPath, int decodePixelWidth)
+    {
+        void OnLoaded(object sender, RoutedEventArgs e)
+        {
+            image.Loaded -= OnLoaded;
+            _ = LoadThumbnailFromFileAsync(image, thumbnailPath, decodePixelWidth);
+        }
+
+        image.Loaded += OnLoaded;
     }
 
     private static async Task SetImageSourceAsync(Image image, string path, int decodePixelWidth)
@@ -186,7 +203,7 @@ internal static class ThumbnailFactory
     // 键 = 源文件全路径 + 大小 + 最后写入时间 —— 源图换了/改了，键就变，旧缓存自动失效（留着不读）。
     // 缓存放 LocalAppData，不往素材库里丢文件（避免被同步/备份当成素材）。
 
-    private const int ThumbnailCacheWidth = 854;
+    public const int ThumbnailCacheWidth = 854;
 
     private static readonly string ThumbnailCacheFolder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -205,7 +222,6 @@ internal static class ThumbnailFactory
 
             var key = $"{sourcePath.ToLowerInvariant()}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
             var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
-            Directory.CreateDirectory(ThumbnailCacheFolder);
             return Path.Combine(ThumbnailCacheFolder, hash[..32] + ".png");
         }
         catch

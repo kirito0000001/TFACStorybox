@@ -153,9 +153,8 @@ namespace GalExcleTools
         private const double AssetBrowserGridWrapSlack = 32;
 
         /// <summary>
-        /// 图集缩略图的解码宽度。用户 2026-11-24 定的口径是 854×480：
-        /// 卡再大也不糊，又不用按原图（1920 宽）解码 —— 实测全尺寸解码每张 50~95 ms，
-        /// 几十张就是几秒，缩到 854 明显轻。背景图与道具图片共用这一个口径。
+        /// 道具图片缩略图请求的解码宽度 854；缓存命中时仍按调用方请求宽度重新解码。
+        /// 背景图按卡片最大宽度 × 界面缩放比例动态计算。
         /// </summary>
         private const int ImageSetThumbnailDecodePixelWidth = 854;
 
@@ -327,14 +326,21 @@ namespace GalExcleTools
             Func<List<object>> moveItemProvider,
             Func<List<object>, Task> moveOrderApplier)
         {
+            var enumerateWatch = Stopwatch.StartNew();
             var orderedPaths = ImageSetService.GetFilePaths(folderPath);
-            // 这行日志原来在旧网格的填充方法里（那个方法已退休），挪过来免得用户熟悉的日志消失。
+            var enumerateMilliseconds = enumerateWatch.ElapsedMilliseconds;
             AppendLog(LogKind.Info, $"已加载{displayName}：{orderedPaths.Count} 个文件。");
-            // 不设大标题：零境那页只有路径栏（页名/库名在外层已经有了，再来一遍是重复）。
             SetAssetLibraryPath(folderPath);
             ConfigureMoveAsset(moveItemProvider, moveOrderApplier);
 
-            browser.SetCards(cardBuilder(orderedPaths));
+            var buildWatch = Stopwatch.StartNew();
+            var cards = cardBuilder(orderedPaths);
+            var buildMilliseconds = buildWatch.ElapsedMilliseconds;
+            var setCardsWatch = Stopwatch.StartNew();
+            browser.SetCards(cards);
+            AppendLog(
+                LogKind.Info,
+                $"[性能] {displayName}：读目录 {enumerateMilliseconds} ms / 建卡 {buildMilliseconds} ms / SetCards {setCardsWatch.ElapsedMilliseconds} ms（{orderedPaths.Count} 个文件，{cards.Count} 张卡）");
         }
 
         /// <summary>图集卡片共用的交互：点开看图、右键四项、悬停文件名、移动模式点击/右键。</summary>
@@ -365,17 +371,19 @@ namespace GalExcleTools
 
         /// <summary>
         /// 背景图分类的卡片：按可用宽度排 5 列、严格 16:9、文件名压在图上。
-        /// 缩略图按 854 宽解码（走 ThumbnailFactory 的全局闸门 + 磁盘缓存）。
+        /// 缩略图按卡片最大宽度 × 界面缩放比例解码（不高于磁盘缓存宽度），
+        /// 并延迟到卡片进入可视化树后再加载。
         ///
-        /// 2026-11-26：默认把备注里同一组名的差分折叠成一张卡
-        /// （<c>街道-白天 / 街道-晚上</c> → 「街道」+ 右下角「2 张」）。
-        /// 设置里打开「展开所有差分」后，这里退回**逐文件**铺卡，右键与翻页全部走旧路径。
+        /// 默认把备注里同一组名的差分折叠成一张卡
+        /// （<c>街道-白天 / 街道-晚上</c> → 「街道」+ 右下角「2 张」）；
+        /// 打开「展开所有差分」后按逐文件铺卡。
         /// </summary>
         private List<object> BuildBackgroundImageCards(Controls.AssetBrowser browser, IReadOnlyList<string> orderedPaths)
         {
             var cardWidth = ComputeBackgroundCardWidth(browser);
             _lastBackgroundCardWidth = cardWidth;
             var cardHeight = Math.Round(cardWidth * 9 / 16);
+            var thumbnailDecodeWidth = ResolveBackgroundThumbnailDecodeWidth(browser);
             // 卡变窄后 16 号字会吃掉太多画面，跟着缩一档（230 是 5 列在 1080p 上的典型宽度）。
             var titleFontSize = cardWidth < 230 ? 13 : 14;
 
@@ -418,12 +426,23 @@ namespace GalExcleTools
                         "backgrounds");
                 }
 
-                // 卡片先铺出来，缩略图在后台回填（全局闸门限并发，不会一次把 CPU/IO 占满）。
-                _ = ThumbnailFactory.LoadThumbnailFromFileAsync(preview, path, ImageSetThumbnailDecodePixelWidth);
+                // 卡片先铺出来，缩略图在卡片进入可视化树后再回填（全局闸门限并发）。
+                ThumbnailFactory.LoadThumbnailWhenLoaded(preview, path, thumbnailDecodeWidth);
                 cards.Add(card);
             }
 
             return cards;
+        }
+
+        /// <summary>
+        /// 背景图卡片缩略图的目标解码宽度：卡片最大显示宽度 × 当前界面缩放比例。
+        /// 窗口启动早期 XamlRoot 可能尚未挂接，按 200% 预留足够分辨率。
+        /// </summary>
+        private static int ResolveBackgroundThumbnailDecodeWidth(Controls.AssetBrowser browser)
+        {
+            var scale = browser.XamlRoot?.RasterizationScale ?? 2.0;
+            var width = (int)Math.Ceiling(BackgroundCardMaxWidth * scale);
+            return Math.Clamp(width, 256, ThumbnailFactory.ThumbnailCacheWidth);
         }
 
         /// <summary>
