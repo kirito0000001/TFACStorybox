@@ -238,6 +238,7 @@ internal sealed class AssetPackService
         var overwritten = 0;
         var skipped = 0;
         var succeeded = false;
+        using var transaction = new ImportFileTransaction(project.Path);
         try
         {
             using var archive = ZipFile.OpenRead(plainZip);
@@ -269,13 +270,12 @@ internal sealed class AssetPackService
                             continue;
                         }
 
-                        AtomicFileWriter.Replace(extracted, targetPath);
+                        transaction.WriteFile(extracted, targetPath);
                         overwritten++;
                     }
                     else
                     {
-                        Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
-                        AtomicFileWriter.Replace(extracted, targetPath);
+                        transaction.WriteFile(extracted, targetPath);
                         added++;
                     }
                 }
@@ -285,7 +285,19 @@ internal sealed class AssetPackService
                 }
             }
 
+            transaction.Commit();
             succeeded = true;
+        }
+        catch (Exception error)
+        {
+            var rollbackError = transaction.Rollback();
+            if (rollbackError is not null)
+            {
+                ToolboxLog.Error($"素材包导入失败后回滚不完整：{rollbackError}", error);
+                throw new IOException($"{error.Message}\n{rollbackError}", error);
+            }
+
+            throw;
         }
         finally
         {

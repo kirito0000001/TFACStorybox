@@ -24,6 +24,18 @@ internal sealed class ProjectIdentityMigrationService
     private readonly VoiceTrackSettingsStore _voiceTrackSettingsStore = new();
     private readonly ChapterClaimService _chapterClaimService = new();
 
+    /// <summary>英文代号迁移会改写的 Tools 数据文件（相对项目根）；失败时按快照恢复。</summary>
+    private static readonly string[] IdentityMetadataRelativePaths =
+    [
+        "Tools/project.meta.json",
+        "Tools/story.voice-map.json",
+        "Tools/story.localization.json",
+        "Tools/voice.settings.json",
+        "Tools/claims.json",
+        "Tools/story-todos.json",
+        "Tools/last-view.json"
+    ];
+
     public ProjectIdentityMigrationService(
         ProjectWorkspaceService projectWorkspaceService,
         StoryDocumentRepository storyDocumentRepository,
@@ -64,59 +76,87 @@ internal sealed class ProjectIdentityMigrationService
         ValidateChapterCodeTargets(project, oldChapters, chapterCodeMap);
 
         // 旧章节导出的 CSV 在章节目录改名后按旧名字挪进回收站；先记下名字。
-        var oldExportNames = oldChapters.ToDictionary(
-            chapter => chapter.Code,
-            chapter => _storyCsvService.GetLocalSectionCsvPaths(chapter)
-                .Select(file => Path.GetFileName(file.Path))
-                .ToList(),
-            StringComparer.OrdinalIgnoreCase);
-
-        var updatedProject = _projectWorkspaceService.UpdateProjectInfo(
-            projectRootPath,
-            project,
-            project.Name,
-            targetCode);
-        _projectWorkspaceService.UpdateChapterProjectCodePrefix(updatedProject.Path, project.Code, targetCode);
-
-        var newChapters = _projectWorkspaceService.GetChapters(updatedProject)
-            .OrderBy(chapter => chapter.Code, NaturalSortComparer.Instance)
-            .ToList();
-        var newCodeToOldCode = chapterCodeMap.ToDictionary(
-            pair => pair.Value,
-            pair => pair.Key,
-            StringComparer.OrdinalIgnoreCase);
-        foreach (var chapter in newChapters)
+        IdentityMigrationRollbackBackup? backup = null;
+        var moves = new List<IdentityPathMove>();
+        try
         {
-            if (_storyDocumentRepository.Exists(chapter))
-            {
-                _storyDocumentRepository.UpdateChapterCode(chapter);
-            }
+            // 动手前备份小数据与路径移动日志：任何一步失败都尽量回到修改前。
+            backup = IdentityMigrationRollbackBackup.Create(project.Path, IdentityMetadataRelativePaths);
 
-            if (newCodeToOldCode.TryGetValue(chapter.Code, out var oldCode) &&
-                oldExportNames.TryGetValue(oldCode, out var exportNames))
+            var oldExportNames = oldChapters.ToDictionary(
+                chapter => chapter.Code,
+                chapter => _storyCsvService.GetLocalSectionCsvPaths(chapter)
+                    .Select(file => Path.GetFileName(file.Path))
+                    .ToList(),
+                StringComparer.OrdinalIgnoreCase);
+
+            var updatedProject = _projectWorkspaceService.UpdateProjectInfo(
+                projectRootPath,
+                project,
+                project.Name,
+                targetCode);
+            _projectWorkspaceService.UpdateChapterProjectCodePrefix(updatedProject.Path, project.Code, targetCode);
+
+            var newChapters = _projectWorkspaceService.GetChapters(updatedProject)
+                .OrderBy(chapter => chapter.Code, NaturalSortComparer.Instance)
+                .ToList();
+            var newCodeToOldCode = chapterCodeMap.ToDictionary(
+                pair => pair.Value,
+                pair => pair.Key,
+                StringComparer.OrdinalIgnoreCase);
+            foreach (var chapter in newChapters)
             {
-                foreach (var exportName in exportNames)
+                if (_storyDocumentRepository.Exists(chapter))
                 {
-                    var stalePath = Path.Combine(chapter.Path, exportName);
-                    if (File.Exists(stalePath))
+                    _storyDocumentRepository.UpdateChapterCode(chapter);
+                }
+
+                if (newCodeToOldCode.TryGetValue(chapter.Code, out var oldCode) &&
+                    oldExportNames.TryGetValue(oldCode, out var exportNames))
+                {
+                    foreach (var exportName in exportNames)
                     {
-                        RecycleBinUtility.DeleteFile(stalePath);
+                        var stalePath = Path.Combine(chapter.Path, exportName);
+                        if (File.Exists(stalePath))
+                        {
+                            RecycleBinUtility.DeleteFile(stalePath);
+                        }
                     }
                 }
             }
+
+            MoveChapterVoiceFolders(updatedProject, oldChapters, chapterCodeMap, moves);
+            RenameDerivedCacheFiles(updatedProject, oldChapters, chapterCodeMap, moves);
+            RemapVoiceMap(updatedProject, chapterCodeMap);
+            RemapLocalization(updatedProject, chapterCodeMap);
+            RemapVoiceSettings(updatedProject, chapterCodeMap);
+            RemapStoryTodos(updatedProject, chapterCodeMap);
+            _chapterClaimService.RemapChapterCodes(updatedProject.Path, chapterCodeMap);
+            RemapProjectViewState(updatedProject, chapterCodeMap);
+            RemapCompletionChapterCodes(updatedProject, chapterCodeMap);
+
+            return _projectWorkspaceService.ReadProjectInfo(updatedProject.Path);
         }
+        catch (Exception error)
+        {
+            if (backup is null)
+            {
+                throw;
+            }
 
-        MoveChapterVoiceFolders(updatedProject, oldChapters, chapterCodeMap);
-        RenameDerivedCacheFiles(updatedProject, oldChapters, chapterCodeMap);
-        RemapVoiceMap(updatedProject, chapterCodeMap);
-        RemapLocalization(updatedProject, chapterCodeMap);
-        RemapVoiceSettings(updatedProject, chapterCodeMap);
-        RemapStoryTodos(updatedProject, chapterCodeMap);
-        _chapterClaimService.RemapChapterCodes(updatedProject.Path, chapterCodeMap);
-        RemapProjectViewState(updatedProject, chapterCodeMap);
-        RemapCompletionChapterCodes(updatedProject, chapterCodeMap);
+            var restoreError = backup.Restore(moves, _projectViewStateService.Invalidate);
+            if (restoreError is not null)
+            {
+                ToolboxLog.Error($"项目英文代号迁移失败且回滚不完整：{restoreError}", error);
+                throw new IOException($"{error.Message}\n{restoreError}", error);
+            }
 
-        return _projectWorkspaceService.ReadProjectInfo(updatedProject.Path);
+            throw;
+        }
+        finally
+        {
+            backup?.Dispose();
+        }
     }
 
     /// <summary>只做目标冲突预检（不写盘）：第二次确认前调用，避免确认完才发现章节/语音目录撞名。</summary>
@@ -220,16 +260,19 @@ internal sealed class ProjectIdentityMigrationService
     private static void MoveChapterVoiceFolders(
         ProjectInfo project,
         IReadOnlyList<ChapterInfo> chapters,
-        IReadOnlyDictionary<string, string> chapterCodeMap)
+        IReadOnlyDictionary<string, string> chapterCodeMap,
+        List<IdentityPathMove> moves)
     {
         MoveSanitizedChapterFolders(
             WorkspacePathUtility.GetProjectVoiceFolderPath(project),
             chapters,
-            chapterCodeMap);
+            chapterCodeMap,
+            moves);
         MoveSanitizedChapterFolders(
             WorkspacePathUtility.GetProjectSourceArchiveCategoryFolderPath(project, "语音"),
             chapters,
-            chapterCodeMap);
+            chapterCodeMap,
+            moves);
 
         foreach (var chapter in chapters)
         {
@@ -241,14 +284,16 @@ internal sealed class ProjectIdentityMigrationService
 
             MoveFolderIfNeeded(
                 WorkspacePathUtility.GetLegacyProjectVoiceOriginalsFolderPath(project, chapter.Code),
-                WorkspacePathUtility.GetLegacyProjectVoiceOriginalsFolderPath(project, newCode));
+                WorkspacePathUtility.GetLegacyProjectVoiceOriginalsFolderPath(project, newCode),
+                moves);
         }
     }
 
     private static void MoveSanitizedChapterFolders(
         string rootPath,
         IReadOnlyList<ChapterInfo> chapters,
-        IReadOnlyDictionary<string, string> chapterCodeMap)
+        IReadOnlyDictionary<string, string> chapterCodeMap,
+        List<IdentityPathMove> moves)
     {
         if (string.IsNullOrWhiteSpace(rootPath) || !Directory.Exists(rootPath))
         {
@@ -265,11 +310,12 @@ internal sealed class ProjectIdentityMigrationService
 
             MoveFolderIfNeeded(
                 Path.Combine(rootPath, TextUtility.SanitizeCharacterFolderName(chapter.Code)),
-                Path.Combine(rootPath, TextUtility.SanitizeCharacterFolderName(newCode)));
+                Path.Combine(rootPath, TextUtility.SanitizeCharacterFolderName(newCode)),
+                moves);
         }
     }
 
-    private static void MoveFolderIfNeeded(string oldFolder, string newFolder)
+    private static void MoveFolderIfNeeded(string oldFolder, string newFolder, List<IdentityPathMove> moves)
     {
         if (!Directory.Exists(oldFolder) || FileSystemUtility.PathsEqual(oldFolder, newFolder))
         {
@@ -282,13 +328,15 @@ internal sealed class ProjectIdentityMigrationService
         }
 
         Directory.Move(oldFolder, newFolder);
+        moves.Add(new IdentityPathMove(oldFolder, newFolder, IsDirectory: true));
     }
 
     /// <summary>响度缓存与降噪标记的文件名带章节代号；留着旧名会让这些缓存全失效重算。</summary>
     private static void RenameDerivedCacheFiles(
         ProjectInfo project,
         IReadOnlyList<ChapterInfo> chapters,
-        IReadOnlyDictionary<string, string> chapterCodeMap)
+        IReadOnlyDictionary<string, string> chapterCodeMap,
+        List<IdentityPathMove> moves)
     {
         var folders = new[]
         {
@@ -305,12 +353,16 @@ internal sealed class ProjectIdentityMigrationService
 
             foreach (var folder in folders)
             {
-                RenameCacheFiles(folder, chapter.Code, newCode);
+                RenameCacheFiles(folder, chapter.Code, newCode, moves);
             }
         }
     }
 
-    private static void RenameCacheFiles(string folder, string oldCode, string newCode)
+    private static void RenameCacheFiles(
+        string folder,
+        string oldCode,
+        string newCode,
+        List<IdentityPathMove> moves)
     {
         if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
         {
@@ -339,6 +391,7 @@ internal sealed class ProjectIdentityMigrationService
             if (!FileSystemUtility.PathsEqual(filePath, targetPath) && !File.Exists(targetPath))
             {
                 File.Move(filePath, targetPath);
+                moves.Add(new IdentityPathMove(filePath, targetPath, IsDirectory: false));
             }
         }
     }

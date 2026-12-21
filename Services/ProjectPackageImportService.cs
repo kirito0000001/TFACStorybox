@@ -197,6 +197,7 @@ internal sealed class ProjectPackageImportService
         var added = 0;
         var updated = 0;
         var unchanged = 0;
+        using var transaction = new ImportFileTransaction(projectPath);
 
         try
         {
@@ -284,7 +285,7 @@ internal sealed class ProjectPackageImportService
                             Directory.CreateDirectory(targetDirectory);
                         }
 
-                        File.Copy(file, targetFile, overwrite: true);
+                        transaction.WriteFile(file, targetFile);
                         updated++;
                         Report(staged);
                         continue;
@@ -296,7 +297,7 @@ internal sealed class ProjectPackageImportService
                         Directory.CreateDirectory(newDirectory);
                     }
 
-                    File.Copy(file, targetFile, overwrite: false);
+                    transaction.WriteFile(file, targetFile);
                     added++;
                     Report(staged);
                 }
@@ -347,12 +348,25 @@ internal sealed class ProjectPackageImportService
             {
                 progress?.Report(new ProjectPackageImportProgress("正在清理包里没有的文件…", 92));
                 deleted = await Task.Run(
-                    () => DeleteFilesOutsidePackage(projectPath, scopePaths, packageRelativePaths, cancellationToken),
+                    () => DeleteFilesOutsidePackage(projectPath, scopePaths, packageRelativePaths, transaction, cancellationToken),
                     cancellationToken);
             }
 
+            // 到这里写入、校验、替换删除全部成功；确认后才丢回滚备份。
+            transaction.Commit();
             progress?.Report(new ProjectPackageImportProgress("导入完成。", 100));
             return new ProjectPackageImportResult(added, updated, unchanged, deleted, replaceMode, projectPath);
+        }
+        catch (Exception error)
+        {
+            var rollbackError = transaction.Rollback();
+            if (rollbackError is not null)
+            {
+                ToolboxLog.Error($"导入失败后回滚不完整：{rollbackError}", error);
+                throw new IOException($"{error.Message}\n{rollbackError}", error);
+            }
+
+            throw;
         }
         finally
         {
@@ -491,6 +505,7 @@ internal sealed class ProjectPackageImportService
         string projectPath,
         IReadOnlyList<string> scopeRoots,
         IReadOnlySet<string> packageRelativePaths,
+        ImportFileTransaction transaction,
         CancellationToken cancellationToken)
     {
         var deleted = 0;
@@ -518,7 +533,7 @@ internal sealed class ProjectPackageImportService
                     continue;
                 }
 
-                RecycleBinUtility.DeleteFile(file);
+                transaction.DeleteFile(file);
                 deleted++;
             }
         }
