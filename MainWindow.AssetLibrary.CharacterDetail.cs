@@ -515,13 +515,13 @@ namespace GalExcleTools
             var beforeVfxPaths = CharacterLayerAssetService.GetLayerPaths(vfxFolderPath, CharacterLayerKind.Vfx);
             _characterLayerAssetService.EnsureAssetMap(character);
             _characterLayerAssetService.NormalizeFiles(clothFolderPath, CharacterLayerKind.Cloth, CharacterLayerAssetService.GetDefaultScope(0), character.Code);
-            var costumeCount = CharacterLayerAssetService.GetImagePaths(clothFolderPath).Count;
+            var clothPaths = CharacterLayerAssetService.GetLayerPaths(clothFolderPath, CharacterLayerKind.Cloth);
+            var costumeCount = clothPaths.Count;
             var defaultCostumeScope = CharacterLayerAssetService.GetDefaultScope(costumeCount);
             _characterLayerAssetService.NormalizeFiles(faceFolderPath, CharacterLayerKind.Face, defaultCostumeScope);
             _characterLayerAssetService.NormalizeFiles(adornFolderPath, CharacterLayerKind.Adorn, defaultCostumeScope);
             _characterLayerAssetService.NormalizeFiles(vfxFolderPath, CharacterLayerKind.Vfx, "ALL");
 
-            var clothPaths = CharacterLayerAssetService.GetLayerPaths(clothFolderPath, CharacterLayerKind.Cloth);
             var facePaths = CharacterLayerAssetService.GetLayerPaths(faceFolderPath, CharacterLayerKind.Face);
             var adornPaths = CharacterLayerAssetService.GetLayerPaths(adornFolderPath, CharacterLayerKind.Adorn);
             var vfxPaths = CharacterLayerAssetService.GetLayerPaths(vfxFolderPath, CharacterLayerKind.Vfx);
@@ -547,10 +547,10 @@ namespace GalExcleTools
             _selectedCharacterAdornPath = ResolveSelectedCharacterLayerPath(_selectedCharacterAdornPath, adornPaths);
             _selectedCharacterVfxPath = ResolveSelectedCharacterLayerPath(_selectedCharacterVfxPath, vfxPaths);
 
-            await LoadCharacterDetailLayerAsync(character, CharacterLayerKind.Cloth, cancellationToken);
-            await LoadCharacterDetailLayerAsync(character, CharacterLayerKind.Face, cancellationToken);
-            await LoadCharacterDetailLayerAsync(character, CharacterLayerKind.Adorn, cancellationToken);
-            await LoadCharacterDetailLayerAsync(character, CharacterLayerKind.Vfx, cancellationToken);
+            await LoadCharacterDetailLayerAsync(character, CharacterLayerKind.Cloth, cancellationToken, knownPaths: clothPaths);
+            await LoadCharacterDetailLayerAsync(character, CharacterLayerKind.Face, cancellationToken, knownPaths: facePaths);
+            await LoadCharacterDetailLayerAsync(character, CharacterLayerKind.Adorn, cancellationToken, knownPaths: adornPaths);
+            await LoadCharacterDetailLayerAsync(character, CharacterLayerKind.Vfx, cancellationToken, knownPaths: vfxPaths);
             cancellationToken.ThrowIfCancellationRequested();
             var layersMilliseconds = watch.ElapsedMilliseconds - prepareMilliseconds;
             await UpdateCharacterLayerPreviewAsync();
@@ -762,16 +762,23 @@ namespace GalExcleTools
             CharacterInfo character,
             CharacterLayerKind layerKind,
             CancellationToken cancellationToken,
-            bool forcePopulateCards = false)
+            bool forcePopulateCards = false,
+            IReadOnlyList<string>? knownPaths = null)
         {
             var folderPath = CharacterLayerAssetService.GetCharacterFolderPath(character, layerKind);
             if (layerKind == CharacterLayerKind.Vfx)
             {
-                await LoadCharacterVfxLayerAsync(folderPath, cancellationToken, forcePopulateCards);
+                await LoadCharacterVfxLayerAsync(folderPath, cancellationToken, forcePopulateCards, knownPaths);
             }
             else
             {
-                await LoadCharacterImageLayerAsync(GetCharacterLayerGridView(layerKind), folderPath, layerKind, cancellationToken, forcePopulateCards);
+                await LoadCharacterImageLayerAsync(
+                    GetCharacterLayerGridView(layerKind),
+                    folderPath,
+                    layerKind,
+                    cancellationToken,
+                    forcePopulateCards,
+                    knownPaths);
             }
         }
 
@@ -780,13 +787,14 @@ namespace GalExcleTools
             string folderPath,
             CharacterLayerKind layerKind,
             CancellationToken cancellationToken,
-            bool forcePopulateCards = false)
+            bool forcePopulateCards = false,
+            IReadOnlyList<string>? knownPaths = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Directory.CreateDirectory(folderPath);
             gridView.Items.Clear();
 
-            var imagePaths = CharacterLayerAssetService.GetImagePaths(folderPath);
+            IReadOnlyList<string> imagePaths = knownPaths ?? CharacterLayerAssetService.GetImagePaths(folderPath);
             cancellationToken.ThrowIfCancellationRequested();
             if (forcePopulateCards || IsCharacterLayerExpanderExpanded(layerKind))
             {
@@ -1449,13 +1457,17 @@ namespace GalExcleTools
             return GridViewItemFactory.CreateMenu(menuItems.ToArray());
         }
 
-        private async Task LoadCharacterVfxLayerAsync(string folderPath, CancellationToken cancellationToken, bool forcePopulateCards = false)
+        private async Task LoadCharacterVfxLayerAsync(
+            string folderPath,
+            CancellationToken cancellationToken,
+            bool forcePopulateCards = false,
+            IReadOnlyList<string>? knownPaths = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Directory.CreateDirectory(folderPath);
             CharacterVfxGridView.Items.Clear();
 
-            var vfxPaths = CharacterLayerAssetService.GetLayerPaths(folderPath, CharacterLayerKind.Vfx);
+            IReadOnlyList<string> vfxPaths = knownPaths ?? CharacterLayerAssetService.GetLayerPaths(folderPath, CharacterLayerKind.Vfx);
             cancellationToken.ThrowIfCancellationRequested();
 
             if (forcePopulateCards || CharacterVfxExpander.IsExpanded)
