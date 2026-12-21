@@ -360,13 +360,19 @@ public sealed partial class MainWindow
     /// </summary>
     private void FillAssetBrowserWithCharacters(Controls.AssetBrowser browser, AssetLibraryInfo assetLibrary)
     {
+        var warningRequest = ++_characterPortraitPreviewWarningRequest;
         var folderPath = GetCharacterFolderPath(assetLibrary);
         SetAssetLibraryPath(folderPath);
         // 卡片区可见性只归导航层（ShowAssetBrowserLayer / 分类页），填充函数不修改。
 
         // 角色顺序沿用 GetCharactersByName，与立绘列表的显示顺序保持一致。
+        var readWatch = Stopwatch.StartNew();
         var characters = _characterWorkspaceService.GetCharactersByName(assetLibrary);
+        readWatch.Stop();
+
+        var buildWatch = Stopwatch.StartNew();
         var cards = new List<object>();
+        var characterCards = new List<Button>(characters.Count);
         for (var index = 0; index < characters.Count; index++)
         {
             var character = characters[index];
@@ -383,12 +389,9 @@ public sealed partial class MainWindow
             };
 
             var card = CardShell.CreateFlatCard(character, content);
-            var warning = GetCharacterPortraitPreviewWarningMessage(character);
             Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(
                 card,
-                warning is null
-                    ? $"{character.Name}（{character.Code}）"
-                    : $"{character.Name}（{character.Code}）{Environment.NewLine}{warning}");
+                BuildCharacterCardToolTip(character, null));
             card.Click += (_, _) =>
             {
                 PlaySelectionSound();
@@ -398,10 +401,86 @@ public sealed partial class MainWindow
                 GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameCharacterAsync(character)),
                 GridViewItemFactory.CreateMenuItem("删除角色", async (_, _) => await DeleteCharacterAsync(character)));
             cards.Add(card);
+            characterCards.Add(card);
         }
 
         cards.Add(CreateAddCharacterCard());
+        buildWatch.Stop();
+        var setCardsWatch = Stopwatch.StartNew();
         browser.SetCards(cards);
+        setCardsWatch.Stop();
+        AppendLog(
+            LogKind.Info,
+            $"[性能] 立绘分类：读角色 {readWatch.ElapsedMilliseconds} ms / 建卡 {buildWatch.ElapsedMilliseconds} ms / SetCards {setCardsWatch.ElapsedMilliseconds} ms（{characters.Count} 个角色）");
+        if (assetLibrary.IsPortraitPreviewEnabled)
+        {
+            _ = UpdateCharacterPortraitPreviewWarningsAsync(
+                assetLibrary,
+                characters,
+                characterCards,
+                warningRequest);
+        }
+    }
+
+    private int _characterPortraitPreviewWarningRequest;
+
+    /// <summary>
+    /// 角色卡的小预览缺失提示不在进入分类时同步扫描：先铺卡，再后台检查并回填 ToolTip。
+    /// 这样冷盘上的目录枚举不会卡住立绘分类入口。
+    /// </summary>
+    private async Task UpdateCharacterPortraitPreviewWarningsAsync(
+        AssetLibraryInfo assetLibrary,
+        IReadOnlyList<CharacterInfo> characters,
+        IReadOnlyList<Button> cards,
+        int request)
+    {
+        var watch = Stopwatch.StartNew();
+        try
+        {
+            var missingLists = await Task.Run(() =>
+                characters
+                    .Select(character => _characterLayerAssetService.GetMissingPortraitPreviewLayerNames(character))
+                    .ToList());
+            if (request != _characterPortraitPreviewWarningRequest ||
+                _currentAssetLibrary is null ||
+                !PathsEqual(_currentAssetLibrary.Path, assetLibrary.Path) ||
+                !_currentAssetLibrary.IsPortraitPreviewEnabled)
+            {
+                return;
+            }
+
+            for (var index = 0; index < characters.Count && index < cards.Count; index++)
+            {
+                var warning = BuildCharacterPortraitPreviewWarningMessage(characters[index], missingLists[index]);
+                Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(
+                    cards[index],
+                    BuildCharacterCardToolTip(characters[index], warning));
+            }
+
+            AppendLog(
+                LogKind.Info,
+                $"[性能] 立绘分类预览检查：{watch.ElapsedMilliseconds} ms（{characters.Count} 个角色，后台）");
+        }
+        catch (Exception error)
+        {
+            AppendLog(LogKind.Warning, "立绘分类预览检查失败。", error);
+        }
+    }
+
+    private static string BuildCharacterCardToolTip(CharacterInfo character, string? warning)
+    {
+        return warning is null
+            ? $"{character.Name}（{character.Code}）"
+            : $"{character.Name}（{character.Code}）{Environment.NewLine}{warning}";
+    }
+
+    private static string? BuildCharacterPortraitPreviewWarningMessage(
+        CharacterInfo character,
+        IReadOnlyList<string> missing)
+    {
+        return missing.Count == 0
+            ? null
+            : $"{character.Name} 有 {missing.Count} 个立绘素材还没有设置小预览：{string.Join(", ", missing.Take(8))}{(missing.Count > 8 ? "..." : string.Empty)}";
     }
 
     /// <summary>

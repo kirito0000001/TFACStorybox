@@ -50,6 +50,7 @@ namespace GalExcleTools
                 return;
             }
 
+            var openWatch = Stopwatch.StartNew();
             _viewingBackgroundImagePath = null;
             _viewingCharacterLayer = new CharacterLayerViewerState(layerKind, layerPath);
             _isViewingCharacterComposite = false;
@@ -92,6 +93,7 @@ namespace GalExcleTools
             BackgroundImageViewerPage.Focus(FocusState.Programmatic);
             UpdateAssetLibraryImportAvailability();
             AppendLog(LogKind.User, $"打开{GetCharacterLayerDisplayName(layerKind)}查看：{Path.GetFileName(layerPath)}");
+            AppendLog(LogKind.Info, $"[性能] 打开立绘图层查看：{Path.GetFileName(layerPath)} {openWatch.ElapsedMilliseconds} ms");
         }
 
         private async Task LoadCharacterLayerViewerImageAsync(
@@ -99,24 +101,32 @@ namespace GalExcleTools
             CharacterLayerKind layerKind,
             Func<bool>? shouldApply = null)
         {
-            if (layerKind == CharacterLayerKind.Face)
+            var watch = Stopwatch.StartNew();
+            try
             {
-                var faceSource = await LoadFaceViewerImageSourceAsync(layerPath);
-                if (faceSource is not null)
+                if (layerKind == CharacterLayerKind.Face)
                 {
-                    if (shouldApply is null || shouldApply())
+                    var faceSource = await LoadFaceViewerImageSourceAsync(layerPath);
+                    if (faceSource is not null)
                     {
-                        BackgroundImageViewerImage.Source = faceSource;
+                        if (shouldApply is null || shouldApply())
+                        {
+                            BackgroundImageViewerImage.Source = faceSource;
+                        }
+
+                        return;
                     }
-
-                    return;
                 }
-            }
 
-            await ThumbnailFactory.LoadThumbnailFromFileAsync(
-                BackgroundImageViewerImage,
-                layerPath,
-                shouldApply: shouldApply);
+                await ThumbnailFactory.LoadThumbnailFromFileAsync(
+                    BackgroundImageViewerImage,
+                    layerPath,
+                    shouldApply: shouldApply);
+            }
+            finally
+            {
+                AppendLog(LogKind.Info, $"[性能] 立绘图层查看加载：{Path.GetFileName(layerPath)} {watch.ElapsedMilliseconds} ms");
+            }
         }
 
         /// <summary>

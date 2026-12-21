@@ -411,19 +411,6 @@ namespace GalExcleTools
         // 新骨架的立绘卡是 CardShell 扁平小卡（中文名 + 英文代号，点开进角色详情页）。
 
 
-        private string? GetCharacterPortraitPreviewWarningMessage(CharacterInfo character)
-        {
-            if (_currentAssetLibrary?.IsPortraitPreviewEnabled != true)
-            {
-                return null;
-            }
-
-            var missing = _characterLayerAssetService.GetMissingPortraitPreviewLayerNames(character);
-            return missing.Count == 0
-                ? null
-                : $"{character.Name} 有 {missing.Count} 个立绘素材还没有设置小预览：{string.Join(", ", missing.Take(8))}{(missing.Count > 8 ? "..." : string.Empty)}";
-        }
-
         private string? GetCharacterLayerPortraitPreviewWarningMessage(string imagePath, CharacterLayerKind layerKind)
         {
             if (_currentAssetLibrary?.IsPortraitPreviewEnabled != true ||

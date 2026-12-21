@@ -494,6 +494,7 @@ namespace GalExcleTools
 
         private async Task LoadCharacterDetailLayersAsync(CharacterInfo character, CancellationToken cancellationToken)
         {
+            var watch = Stopwatch.StartNew();
             cancellationToken.ThrowIfCancellationRequested();
             // ⚠️ 别名不建自己的图层子目录：它的素材全在被绑定角色那边，
             // 在这儿建 DN_Cloth 之类的空目录会让它看着像独立角色，
@@ -552,6 +553,9 @@ namespace GalExcleTools
             cancellationToken.ThrowIfCancellationRequested();
             await UpdateCharacterLayerPreviewAsync();
             _ = UpdateCharacterPortraitComplianceAsync(character);
+            AppendLog(
+                LogKind.Info,
+                $"[性能] 角色详情加载：{character.Name} {watch.ElapsedMilliseconds} ms（服装 {clothPaths.Count} / 表情 {facePaths.Count} / 装饰 {adornPaths.Count} / 滤镜 {vfxPaths.Count}）");
         }
 
         private void RenameCharacterAssetsByPosition(

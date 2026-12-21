@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -28,6 +29,19 @@ internal sealed class CharacterLayerAssetService
     private string? _portraitPreviewMetaPath;
     private DateTime _portraitPreviewMetaWriteTimeUtc;
     private CharacterPortraitPreviewMeta? _portraitPreviewMetaCache;
+    private readonly ConcurrentDictionary<string, PortraitPreviewMissingCacheEntry> _portraitPreviewMissingCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly record struct PortraitPreviewCacheStamp(
+        DateTime PreviewMetaWriteTimeUtc,
+        DateTime PreviewFolderWriteTimeUtc,
+        DateTime ClothFolderWriteTimeUtc,
+        DateTime FaceFolderWriteTimeUtc,
+        DateTime AdornFolderWriteTimeUtc);
+
+    private sealed record PortraitPreviewMissingCacheEntry(
+        PortraitPreviewCacheStamp Stamp,
+        List<string> MissingLayerNames);
 
     public CharacterLayerAssetService()
         : this(new JsonSerializerOptions { WriteIndented = true })
@@ -417,8 +431,21 @@ internal sealed class CharacterLayerAssetService
 
     public List<string> GetMissingPortraitPreviewLayerNames(CharacterInfo character)
     {
+        var cacheKey = character.ResolvedAssetPath;
+        var stamp = new PortraitPreviewCacheStamp(
+            File.GetLastWriteTimeUtc(WorkspacePathUtility.GetCharacterPortraitPreviewMetaPath(character)),
+            Directory.GetLastWriteTimeUtc(WorkspacePathUtility.GetCharacterPortraitPreviewFolderPath(character)),
+            Directory.GetLastWriteTimeUtc(GetCharacterFolderPath(character, CharacterLayerKind.Cloth)),
+            Directory.GetLastWriteTimeUtc(GetCharacterFolderPath(character, CharacterLayerKind.Face)),
+            Directory.GetLastWriteTimeUtc(GetCharacterFolderPath(character, CharacterLayerKind.Adorn)));
+        if (_portraitPreviewMissingCache.TryGetValue(cacheKey, out var cached) &&
+            cached.Stamp == stamp)
+        {
+            return cached.MissingLayerNames.ToList();
+        }
+
         var result = new List<string>();
-        var meta = ReadPortraitPreviewMetaCached(character);
+        var meta = ReadPortraitPreviewMeta(character);
         foreach (var layerKind in new[] { CharacterLayerKind.Cloth, CharacterLayerKind.Face, CharacterLayerKind.Adorn })
         {
             foreach (var layerPath in GetLayerPaths(character, layerKind))
@@ -431,6 +458,7 @@ internal sealed class CharacterLayerAssetService
             }
         }
 
+        _portraitPreviewMissingCache[cacheKey] = new PortraitPreviewMissingCacheEntry(stamp, result.ToList());
         return result;
     }
 
