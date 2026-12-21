@@ -2169,5 +2169,17 @@ namespace GalExcleTools
             ShowFloatingTip(severity, title, message);
         }
 
+        private async Task ReloadBgmPlayerSourceAsync(string musicPath)
+        {
+            if (!File.Exists(musicPath))
+            {
+                return;
+            }
+
+            var file = await StorageFile.GetFileFromPathAsync(musicPath);
+            BgmPlayerElement.Source = MediaSource.CreateFromStorageFile(file);
+            BgmPlayPauseButton.Content = "播放";
+        }
+
     }
 }
