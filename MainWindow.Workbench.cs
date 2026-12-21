@@ -1162,6 +1162,9 @@ namespace GalExcleTools
             UpdateProjectDetailCreditsRow(project);
             // 平台：Windows / PlayStation 5 …；点行弹编辑框，勾选即写回 project.meta.json。
             UpdateProjectDetailPlatformRow(project);
+            // 发行信息：类型 / 标签、时长、语言、上线日期、分级、售价、链接、系统需求；
+            // 读 Tools/project.release.json，逐行点开编辑，自动保存。
+            UpdateProjectDetailReleaseRows(project);
 
             // ---- 封面 ----
             if (string.IsNullOrWhiteSpace(project.ThumbnailPath))

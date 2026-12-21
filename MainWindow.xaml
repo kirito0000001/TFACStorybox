@@ -352,6 +352,56 @@
                                 </Border>
 
                                 <!--
+                                    发行信息（2026-12-21）：商店 / 发行资料。
+                                    每行点开自己的弹窗，修改即自动保存到 Tools/project.release.json。
+                                -->
+                                <Border Style="{StaticResource PanelBorderStyle}">
+                                    <StackPanel Padding="12" Spacing="8">
+                                        <TextBlock Text="发行信息" Style="{StaticResource SectionTitleStyle}" />
+                                        <controls:SettingRowButton
+                                            x:Name="ProjectDetailTagsRow"
+                                            Label="类型 / 标签"
+                                            Click="ProjectDetailTagsRow_Click"
+                                            ToolTipService.ToolTip="点击编辑类型与标签" />
+                                        <controls:SettingRowButton
+                                            x:Name="ProjectDetailPlaytimeRow"
+                                            Label="预计游玩时长"
+                                            Click="ProjectDetailPlaytimeRow_Click"
+                                            ToolTipService.ToolTip="点击编辑预计游玩时长" />
+                                        <controls:SettingRowButton
+                                            x:Name="ProjectDetailLanguagesRow"
+                                            Label="语言"
+                                            Click="ProjectDetailLanguagesRow_Click"
+                                            ToolTipService.ToolTip="点击编辑语言" />
+                                        <controls:SettingRowButton
+                                            x:Name="ProjectDetailReleaseDateRow"
+                                            Label="预计发售 / 上线"
+                                            Click="ProjectDetailReleaseDateRow_Click"
+                                            ToolTipService.ToolTip="点击设置预计发售 / 上线日期" />
+                                        <controls:SettingRowButton
+                                            x:Name="ProjectDetailRatingRow"
+                                            Label="分级 / 内容提示"
+                                            Click="ProjectDetailRatingRow_Click"
+                                            ToolTipService.ToolTip="点击编辑分级 / 内容提示" />
+                                        <controls:SettingRowButton
+                                            x:Name="ProjectDetailPriceRow"
+                                            Label="售价 / 商业模式"
+                                            Click="ProjectDetailPriceRow_Click"
+                                            ToolTipService.ToolTip="点击编辑售价 / 商业模式" />
+                                        <controls:SettingRowButton
+                                            x:Name="ProjectDetailLinksRow"
+                                            Label="相关链接"
+                                            Click="ProjectDetailLinksRow_Click"
+                                            ToolTipService.ToolTip="点击编辑相关链接" />
+                                        <controls:SettingRowButton
+                                            x:Name="ProjectDetailRequirementsRow"
+                                            Label="系统需求"
+                                            Click="ProjectDetailRequirementsRow_Click"
+                                            ToolTipService.ToolTip="点击编辑系统需求" />
+                                    </StackPanel>
+                                </Border>
+
+                                <!--
                                     操作（用户 2026-11-30）。
                                     项目的导出 / 导入只留这一对（2026-12-08）：项目卡右键的整包导出、
                                     两个网格的拖入导入、章节卡上的导出/导入章节都已退役，
