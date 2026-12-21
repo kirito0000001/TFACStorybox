@@ -545,6 +545,7 @@ public sealed partial class MainWindow
             .ToList();
         _characterWorkspaceService.MigratePortraitCheckpoints(character, remainingBeforePaths, finalOrderedPaths);
         MigrateCharacterLayerOriginalsByPosition(layerKind, remainingBeforePaths, finalOrderedPaths);
+        MigrateAssetTagPaths(remainingBeforePaths, finalOrderedPaths);
         for (var oldIndex = 0; oldIndex < beforeOrderedPaths.Count; oldIndex++)
         {
             if (oldIndex == deletedIndex)
