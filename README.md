@@ -2,6 +2,18 @@
 
 ## 版本更新
 
+### 3.3.0（2026-12-21）
+
+`3.3.0` 的项目概览数据安全与交互修补：
+
+- 项目包 / 素材增量包导入改为文件事务：写入、覆盖、替换删除失败会回滚到导入前；回滚备份与失败信息保留在日志。
+- 项目 meta、介绍、制作人员、发行信息 JSON 损坏时先自动备份到 `Tools/RecoveryBackups/` 并弹警告，不再静默按空内容覆盖；恢复备份不进项目包。
+- 英文代号迁移先快照 `Chapters/` 与受影响的 Tools JSON，迁移中途失败会反向移动语音目录 / 派生缓存并恢复快照。
+- 项目介绍、制作人员、发行信息弹窗的自由文本自动保存加 400ms 防抖，关闭弹窗前强制落盘；完成度保存后同步刷新项目列表。
+- 项目「上次打开」与「上次修改」分开记录：点项目卡只更新 `LastOpenedAt`，列表按最近活动排序，详情仍显示真实的「上次修改时间」。
+- 公共弹窗组件 `Controls/ToolboxDialog.cs` 补齐各类弹窗 / 表单 / 分组勾选样式与适用场景注释；项目平台、类型标签、语言、内容提示共用分组勾选编辑器。
+- 修正项目头图悬停提示中的存放路径（`Assets/项目图标`）。
+
 ### 2.3.0
 
 `2.3.0` 是 Unreal 同步可靠性、语音工作流和剧情编辑体验的功能版本。
@@ -75,7 +87,7 @@
 
 TFAC剧情箱-轮椅版是一个面向 Unreal Engine 视觉小说 / 剧情项目的 WinUI 3 桌面工具。它以 StoryDocument 保存章节编辑数据，在同步前生成 Unreal CSV，并把项目、素材库、角色立绘分层、函数触发和 Unreal 同步整理到同一套稳定索引规则中。
 
-当前版本：`2.3.0`
+当前版本：`3.3.0`
 
 ## 核心功能
 
@@ -313,13 +325,21 @@ dotnet build GalExcleTools.csproj `
   -p:WindowsAppSDKSelfContained=true
 ```
 
+纯逻辑自测（独立小工程，不编译/启动 WinUI 主程序）：
+
+```powershell
+dotnet run --project Tests\LogicSelfTest\LogicSelfTest.csproj
+```
+
 ## 项目目录说明
 
 ```text
 Assets/       应用图标、默认缩略图等静态资源
+Controls/     可复用控件与公共弹窗组件（ToolboxDialog 等）
 Docs/         内部维护说明
 Models/       项目、素材库、Story、同步等数据模型
 Services/     文件工作区、CSV、素材、同步、弹窗、音效等服务
+Tests/        不依赖 WinUI 的纯逻辑自测工程
 ViewModels/   可绑定状态、命令和基础命令类
 Views/        可复用 UI 工厂、卡片、弹窗内容
 Scripts/      打包脚本和验证脚本

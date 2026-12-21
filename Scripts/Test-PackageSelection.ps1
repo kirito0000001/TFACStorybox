@@ -190,13 +190,25 @@ if ($importService -notmatch 'TryResolveInside') {
 if ($importService -notmatch 'selection\.ExpandPaths\(\)') {
     Add-Issue 'Import write selection and delete scope must come from ExpandPaths.'
 }
-$writeIdx = $importService.IndexOf('File.Copy(file, targetFile')
+$writeIdx = $importService.IndexOf('transaction.WriteFile(file, targetFile')
 $deleteIdx = $importService.IndexOf('DeleteFilesOutsidePackage(projectPath')
 if ($writeIdx -lt 0 -or $deleteIdx -lt 0) {
-    Add-Issue 'Import needs both writing and the final delete step.'
+    Add-Issue 'Import needs both transactional writing and the final delete step.'
 }
 elseif ($writeIdx -gt $deleteIdx) {
     Add-Issue 'Import must write everything before deleting anything (先写后删).'
+}
+if ($importService -notmatch 'transaction\.Commit\(\)') {
+    Add-Issue 'Import must commit the file transaction only after writes/verification/deletion succeed.'
+}
+if ($importService -notmatch 'transaction\.Rollback\(\)') {
+    Add-Issue 'Import must roll back the file transaction when any step fails.'
+}
+$transactionService = Read-Source 'Services/ImportFileTransaction.cs'
+foreach ($token in @('class ImportFileTransaction', 'Rollback()', 'Commit()', 'RecycleBinUtility.DeleteFile')) {
+    if ($transactionService -notmatch [regex]::Escape($token)) {
+        Add-Issue "ImportFileTransaction is missing $token."
+    }
 }
 
 # ───────────────────────── 5. 整页 ─────────────────────────

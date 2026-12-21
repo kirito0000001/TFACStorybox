@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>GalExcleTools.LogicSelfTest</AssemblyName>
+    <RootNamespace>GalExcleTools.LogicSelfTest</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="..\..\Services\ProjectReleaseCatalog.cs" Link="Services\ProjectReleaseCatalog.cs" />
+    <Compile Include="..\..\Services\ProjectDataRecoveryService.cs" Link="Services\ProjectDataRecoveryService.cs" />
+    <Compile Include="..\..\Services\ExportIgnoreRules.cs" Link="Services\ExportIgnoreRules.cs" />
+    <Compile Include="..\..\Models\ProjectReleaseModels.cs" Link="Models\ProjectReleaseModels.cs" />
+    <Compile Include="..\..\Models\ProjectCompletionModels.cs" Link="Models\ProjectCompletionModels.cs" />
+    <Compile Include="..\..\Models\PackageSelectionModels.cs" Link="Models\PackageSelectionModels.cs" />
+    <Compile Include="..\..\Models\CoreModels.cs" Link="Models\CoreModels.cs" />
+  </ItemGroup>
+</Project>
