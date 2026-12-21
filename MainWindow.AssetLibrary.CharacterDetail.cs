@@ -1127,10 +1127,7 @@ namespace GalExcleTools
             Directory.CreateDirectory(folderPath);
             CharacterVfxGridView.Items.Clear();
 
-            var vfxPaths = Directory
-                .EnumerateFiles(folderPath)
-                .OrderBy(Path.GetFileName)
-                .ToList();
+            var vfxPaths = CharacterLayerAssetService.GetLayerPaths(folderPath, CharacterLayerKind.Vfx);
             cancellationToken.ThrowIfCancellationRequested();
 
             if (forcePopulateCards || CharacterVfxExpander.IsExpanded)
