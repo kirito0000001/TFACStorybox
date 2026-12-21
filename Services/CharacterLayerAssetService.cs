@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 
 namespace GalExcleTools.Services;
 
-internal sealed class CharacterLayerAssetService
+internal sealed partial class CharacterLayerAssetService
 {
     private static readonly Regex ClothNamePattern = BuildNamePattern(CharacterLayerKind.Cloth);
     private static readonly Regex FaceNamePattern = BuildNamePattern(CharacterLayerKind.Face);

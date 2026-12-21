@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 
 namespace GalExcleTools.Services;
 
-internal sealed class CharacterLayerAssetService
+internal sealed partial class CharacterLayerAssetService
 {
     public static List<string> GetLayerPaths(CharacterInfo character, CharacterLayerKind layerKind)
     {
