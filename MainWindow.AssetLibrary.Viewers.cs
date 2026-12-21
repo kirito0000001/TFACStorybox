@@ -122,6 +122,7 @@ namespace GalExcleTools
             }
 
             UpdateBackgroundImageViewerNavigation();
+            UpdateBackgroundImageViewerFilmstrip(imagePath);
             BackgroundImageViewerInfoPanel.Visibility = Visibility.Visible;
             _ = RefreshBackgroundImageViewerInfoAsync();
             BackgroundImageViewerPage.Focus(FocusState.Programmatic);
@@ -174,6 +175,7 @@ namespace GalExcleTools
             _viewingBackgroundImagePath = null;
             _viewingCharacterLayer = new CharacterLayerViewerState(layerKind, layerPath);
             _isViewingCharacterComposite = false;
+            HideBackgroundImageViewerFilmstrip();
             BackgroundImageViewerTagCard.Visibility = Visibility.Collapsed;
             ResetBackgroundReferencesUi(IsCharacterLayerAssetEditable(layerKind));
             SetSelectedCharacterLayerPath(layerKind, layerPath);
@@ -230,6 +232,7 @@ namespace GalExcleTools
             _viewingBackgroundImagePath = null;
             _viewingCharacterLayer = null;
             _isViewingCharacterComposite = true;
+            HideBackgroundImageViewerFilmstrip();
             BackgroundImageViewerTagCard.Visibility = Visibility.Collapsed;
             BackgroundImageViewerPreviewCard.Visibility = Visibility.Collapsed;
             ResetBackgroundReferencesUi(false);
@@ -907,6 +910,171 @@ namespace GalExcleTools
             return true;
         }
 
+        private IReadOnlyList<string> _backgroundFilmstripPaths = [];
+        private readonly Dictionary<string, Button> _backgroundFilmstripButtons = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>背景图属于差分组时，底部胶片条列出整组成员；单张或非背景图时隐藏。</summary>
+        private void UpdateBackgroundImageViewerFilmstrip(string imagePath, bool refreshThumbnails = false)
+        {
+            if (BackgroundImageViewerFilmstripCard is null)
+            {
+                return;
+            }
+
+            var group = FindBackgroundCollectionGroup(imagePath);
+            if (group is null)
+            {
+                HideBackgroundImageViewerFilmstrip();
+                return;
+            }
+
+            var sameGroup = !refreshThumbnails &&
+                _backgroundFilmstripPaths.Count == group.Paths.Count &&
+                _backgroundFilmstripPaths.SequenceEqual(group.Paths, StringComparer.OrdinalIgnoreCase) &&
+                BackgroundImageViewerFilmstripPanel.Children.Count == group.Paths.Count;
+            if (!sameGroup)
+            {
+                BackgroundImageViewerFilmstripPanel.Children.Clear();
+                _backgroundFilmstripButtons.Clear();
+                _backgroundFilmstripPaths = group.Paths.ToList();
+                BackgroundImageViewerFilmstripTitleText.Text = $"{group.Key} · {group.Paths.Count} 张";
+
+                Button? currentButton = null;
+                foreach (var path in group.Paths)
+                {
+                    var preview = new Image
+                    {
+                        Width = 112,
+                        Height = 63,
+                        Stretch = Stretch.UniformToFill
+                    };
+                    _ = ThumbnailFactory.LoadThumbnailFromFileAsync(preview, path, 200);
+                    var label = CardShell.CreateSubtitle(ResolveBackgroundCardTitle(path));
+                    label.Width = 112;
+                    label.HorizontalAlignment = HorizontalAlignment.Center;
+                    var button = new Button
+                    {
+                        Width = 128,
+                        Height = 96,
+                        Padding = new Thickness(4),
+                        Content = new StackPanel
+                        {
+                            Spacing = 4,
+                            Children = { preview, label }
+                        },
+                        Tag = path,
+                        HorizontalContentAlignment = HorizontalAlignment.Center,
+                        VerticalContentAlignment = VerticalAlignment.Center,
+                        CornerRadius = new CornerRadius(6)
+                    };
+                    if (Application.Current?.Resources is { } resources &&
+                        resources.TryGetValue("CardButtonStyle", out var styleObject) &&
+                        styleObject is Style cardStyle)
+                    {
+                        button.Style = cardStyle;
+                    }
+
+                    button.Click += (_, _) =>
+                    {
+                        if (_viewingBackgroundImagePath is { } current && PathsEqual(current, path))
+                        {
+                            return;
+                        }
+
+                        ShowBackgroundImageViewerPage(path);
+                    };
+                    ToolTipService.SetToolTip(button, Path.GetFileNameWithoutExtension(path));
+                    BackgroundImageViewerFilmstripPanel.Children.Add(button);
+                    _backgroundFilmstripButtons[path] = button;
+                    if (PathsEqual(path, imagePath))
+                    {
+                        currentButton = button;
+                    }
+                }
+
+                if (currentButton is not null)
+                {
+                    DispatcherQueue.TryEnqueue(() => currentButton.StartBringIntoView());
+                }
+            }
+
+            BackgroundImageViewerFilmstripCard.Visibility = Visibility.Visible;
+            UpdateBackgroundImageViewerFilmstripSelection(imagePath);
+        }
+
+        private void UpdateBackgroundImageViewerFilmstripSelection(string imagePath)
+        {
+            Brush? accentBrush = Application.Current?.Resources is { } resources &&
+                resources.TryGetValue("AccentFillColorDefaultBrush", out var accentObject) &&
+                accentObject is Brush accent
+                ? accent
+                : null;
+            foreach (var (path, button) in _backgroundFilmstripButtons)
+            {
+                var isCurrent = PathsEqual(path, imagePath);
+                button.BorderThickness = new Thickness(isCurrent ? 2 : 1);
+                if (isCurrent)
+                {
+                    if (accentBrush is not null)
+                    {
+                        button.BorderBrush = accentBrush;
+                    }
+                }
+                else
+                {
+                    button.ClearValue(Control.BorderBrushProperty);
+                }
+            }
+        }
+
+        private void HideBackgroundImageViewerFilmstrip()
+        {
+            if (BackgroundImageViewerFilmstripCard is null)
+            {
+                return;
+            }
+
+            BackgroundImageViewerFilmstripCard.Visibility = Visibility.Collapsed;
+            BackgroundImageViewerFilmstripPanel.Children.Clear();
+            _backgroundFilmstripButtons.Clear();
+            _backgroundFilmstripPaths = [];
+        }
+
+        private AssetVariantGroup? FindBackgroundCollectionGroup(string imagePath)
+        {
+            if (_currentAssetLibrary is null)
+            {
+                return null;
+            }
+
+            var folderPath = GetImageSetFolderOf(imagePath);
+            if (!string.Equals(folderPath, GetBackgroundFolderPath(_currentAssetLibrary), StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            IReadOnlyList<string> paths;
+            if (_backgroundViewerNavigationPaths is { } cachedPaths &&
+                string.Equals(_backgroundViewerNavigationFolder, folderPath, StringComparison.OrdinalIgnoreCase) &&
+                FindPathIndex(cachedPaths, imagePath) >= 0)
+            {
+                paths = cachedPaths;
+            }
+            else
+            {
+                paths = ImageSetService.GetFilePaths(folderPath)
+                    .Where(path => !DefaultAssetService.IsDefaultBackgroundPath(path))
+                    .ToList();
+            }
+
+            var groups = AssetVariantGroupingService.BuildGroups(
+                paths,
+                path => ImageSetService.ParseFileName(path, ImageSetPrefix.Background).Remark);
+            return groups.FirstOrDefault(group =>
+                group.IsVariantGroup &&
+                group.Paths.Any(path => PathsEqual(path, imagePath)));
+        }
+
         private static int FindPathIndex(IReadOnlyList<string> paths, string path)
         {
             for (var index = 0; index < paths.Count; index++)
@@ -923,6 +1091,67 @@ namespace GalExcleTools
         // 详情/引用请求的版本号：前后翻图很快时，旧请求回来不能盖掉新的。
         private int _backgroundImageViewerInfoRequest;
         private int _backgroundImageViewerReferencesRequest;
+        private string? _backgroundUsageCacheLibraryPath;
+        private Dictionary<int, int>? _backgroundUsageCacheCounts;
+        private DateTime _backgroundUsageCacheAtUtc;
+        private Task<Dictionary<int, int>>? _backgroundUsageLoadTask;
+        private string? _backgroundUsageLoadLibraryPath;
+
+        private void InvalidateBackgroundUsageCache()
+        {
+            _backgroundUsageCacheLibraryPath = null;
+            _backgroundUsageCacheCounts = null;
+            _backgroundUsageCacheAtUtc = DateTime.MinValue;
+        }
+
+        /// <summary>
+        /// 统计当前项目里每个 BGindex 的引用次数，供右栏「使用频率」显示。
+        /// 扫描一次后短时缓存，连续翻图不会重复读所有章节；故事数据变化后最多延迟 15 秒刷新。
+        /// </summary>
+        private async Task<Dictionary<int, int>?> GetBackgroundUsageCountsAsync(AssetLibraryInfo library)
+        {
+            if (string.Equals(_backgroundUsageCacheLibraryPath, library.Path, StringComparison.OrdinalIgnoreCase) &&
+                _backgroundUsageCacheCounts is { } cached &&
+                DateTime.UtcNow - _backgroundUsageCacheAtUtc < TimeSpan.FromSeconds(15))
+            {
+                return cached;
+            }
+
+            var task = _backgroundUsageLoadTask;
+            if (task is null ||
+                !string.Equals(_backgroundUsageLoadLibraryPath, library.Path, StringComparison.OrdinalIgnoreCase))
+            {
+                task = Task.Run(() => _storyAssetIndexSyncService.CountAssetReferences(library, "BGindex"));
+                _backgroundUsageLoadTask = task;
+                _backgroundUsageLoadLibraryPath = library.Path;
+            }
+
+            Dictionary<int, int> counts = [];
+            try
+            {
+                counts = await task;
+            }
+            finally
+            {
+                if (ReferenceEquals(_backgroundUsageLoadTask, task))
+                {
+                    _backgroundUsageLoadTask = null;
+                    _backgroundUsageLoadLibraryPath = null;
+                }
+            }
+
+            if (_currentAssetLibrary is null ||
+                !PathsEqual(_currentAssetLibrary.Path, library.Path) ||
+                BackgroundImageViewerPage.Visibility != Visibility.Visible)
+            {
+                return null;
+            }
+
+            _backgroundUsageCacheLibraryPath = library.Path;
+            _backgroundUsageCacheCounts = counts;
+            _backgroundUsageCacheAtUtc = DateTime.UtcNow;
+            return counts;
+        }
 
         /// <summary>
         /// 右栏「文件」信息：位置、尺寸、格式、大小、修改时间、备注。
@@ -960,6 +1189,18 @@ namespace GalExcleTools
                 var (paths, index, groupLabel) = GetBackgroundImageViewerNavigationState();
                 BackgroundImageViewerIndexRow.Value = groupLabel ??
                     (index >= 0 ? $"第 {index + 1} / {paths.Count} 张" : "—");
+            }
+
+            var isBackgroundCategory = IsViewingBackgroundImageFromBackgroundCategory();
+            Task<Dictionary<int, int>?>? usageTask = null;
+            if (isBackgroundCategory && _currentAssetLibrary is { } usageLibrary)
+            {
+                BackgroundImageViewerUsageRow.Value = "统计中…";
+                usageTask = GetBackgroundUsageCountsAsync(usageLibrary);
+            }
+            else
+            {
+                BackgroundImageViewerUsageRow.Value = "—";
             }
 
             BackgroundImageViewerFormatRow.Value = Path.GetExtension(imagePath).TrimStart('.').ToUpperInvariant();
@@ -1010,6 +1251,36 @@ namespace GalExcleTools
                 ? modified.ToString("yyyy-MM-dd HH:mm")
                 : "—";
             BackgroundImageViewerSizeRow.Value = pixelSize is { } size ? $"{size.Width} × {size.Height}" : "—";
+
+            if (usageTask is not null)
+            {
+                Dictionary<int, int>? usageCounts = null;
+                try
+                {
+                    usageCounts = await usageTask;
+                }
+                catch (Exception error)
+                {
+                    AppendLog(LogKind.Warning, $"统计背景图使用频率失败：{Path.GetFileName(imagePath)}", error);
+                }
+
+                if (request != _backgroundImageViewerInfoRequest)
+                {
+                    return;
+                }
+
+                if (usageCounts is not null &&
+                    ImageSetService.GetAssetIndex(imagePath) is { } assetIndex)
+                {
+                    var count = usageCounts.GetValueOrDefault(assetIndex);
+                    BackgroundImageViewerUsageRow.Value = count > 0 ? $"{count} 处" : "未使用";
+                }
+                else
+                {
+                    BackgroundImageViewerUsageRow.Value = "—";
+                }
+            }
+
             await UpdateImageViewerNormalizeButtonAsync(pixelSize, hasKnownSize: true);
         }
 
@@ -1451,6 +1722,7 @@ namespace GalExcleTools
             // 改备注可能把这张图拆出组/并进别的组：底栏的组名与 1/N 必须立刻重算，
             // 否则会继续显示改名前的组，上一张/下一张也会按旧范围走。
             UpdateBackgroundImageViewerNavigation();
+            UpdateBackgroundImageViewerFilmstrip(updatedPath, refreshThumbnails: true);
             ResetBackgroundReferencesUi(IsViewingBackgroundImageFromBackgroundCategory());
             _ = RefreshBackgroundImageViewerInfoAsync();
         }
@@ -1470,7 +1742,13 @@ namespace GalExcleTools
                 return;
             }
 
-            await ReplaceBackgroundImageAsync(_viewingBackgroundImagePath);
+            var replacedPath = _viewingBackgroundImagePath;
+            await ReplaceBackgroundImageAsync(replacedPath);
+            if (File.Exists(replacedPath))
+            {
+                UpdateBackgroundImageViewerFilmstrip(replacedPath, refreshThumbnails: true);
+            }
+
             _ = RefreshBackgroundImageViewerInfoAsync();
         }
 

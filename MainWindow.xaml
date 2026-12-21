@@ -2749,6 +2749,7 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
                         <TextBlock
@@ -2826,6 +2827,12 @@
                                             <controls:SettingRowButton x:Name="BackgroundImageViewerFormatRow" Label="格式" IsReadOnly="True" />
                                             <controls:SettingRowButton x:Name="BackgroundImageViewerFileSizeRow" Label="文件大小" IsReadOnly="True" />
                                             <controls:SettingRowButton x:Name="BackgroundImageViewerModifiedRow" Label="修改时间" IsReadOnly="True" />
+                                            <controls:SettingRowButton
+                                                x:Name="BackgroundImageViewerUsageRow"
+                                                Label="使用频率"
+                                                Value="统计中…"
+                                                IsReadOnly="True"
+                                                ToolTipService.ToolTip="剧情里 BGindex 引用这张背景图的句子数。" />
                                         </StackPanel>
                                     </Border>
 
@@ -2954,7 +2961,35 @@
                             </ScrollViewer>
                         </Grid>
 
-                        <Border Grid.Row="2" Style="{StaticResource PanelBorderStyle}">
+                        <!-- 图合集成员胶片条：只在当前背景图属于差分组时显示。 -->
+                        <Border
+                            x:Name="BackgroundImageViewerFilmstripCard"
+                            Grid.Row="2"
+                            Style="{StaticResource PanelBorderStyle}"
+                            Visibility="Collapsed">
+                            <StackPanel Padding="10,8" Spacing="8">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="合集" Style="{StaticResource SectionTitleStyle}" />
+                                    <TextBlock
+                                        x:Name="BackgroundImageViewerFilmstripTitleText"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource SubtleTextStyle}" />
+                                </StackPanel>
+                                <ScrollViewer
+                                    x:Name="BackgroundImageViewerFilmstripScrollViewer"
+                                    HorizontalScrollBarVisibility="Auto"
+                                    HorizontalScrollMode="Enabled"
+                                    VerticalScrollBarVisibility="Disabled"
+                                    VerticalScrollMode="Disabled">
+                                    <StackPanel
+                                        x:Name="BackgroundImageViewerFilmstripPanel"
+                                        Orientation="Horizontal"
+                                        Spacing="8" />
+                                </ScrollViewer>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Row="3" Style="{StaticResource PanelBorderStyle}">
                             <Grid Padding="10,6" ColumnSpacing="10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />

@@ -568,6 +568,7 @@ public sealed partial class MainWindow
             BackgroundImageViewerImage.Source = null;
             await ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, imagePath);
             ResetBackgroundImageViewerTransform();
+            UpdateBackgroundImageViewerFilmstrip(imagePath, refreshThumbnails: true);
             await RefreshBackgroundImageViewerInfoAsync();
         }
 

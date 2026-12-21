@@ -38,6 +38,11 @@ public sealed partial class MainWindow
     /// </summary>
     private void ShowShellPage(FrameworkElement page, NavigationViewItem navItem)
     {
+        if (!ReferenceEquals(page, AssetLibraryDetailPage))
+        {
+            InvalidateBackgroundUsageCache();
+        }
+
         foreach (var host in GetShellPages())
         {
             host.Visibility = ReferenceEquals(host, page)
