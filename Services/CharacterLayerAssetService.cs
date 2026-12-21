@@ -429,6 +429,11 @@ internal sealed class CharacterLayerAssetService
         WritePortraitPreviewMeta(character, meta);
     }
 
+    /// <summary>
+    /// 列出还没有小预览的图层。目录枚举和逐张文件存在检查在冷盘上很慢，
+    /// 按「解析后的角色目录」缓存；预览元数据、预览目录或三个图层目录的写入时间变化即失效。
+    /// 别名和本体共用同一个解析目录，不会重复扫描。
+    /// </summary>
     public List<string> GetMissingPortraitPreviewLayerNames(CharacterInfo character)
     {
         var cacheKey = character.ResolvedAssetPath;
