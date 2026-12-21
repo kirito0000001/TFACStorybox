@@ -286,19 +286,7 @@ namespace GalExcleTools
 
         private void SetSelectedCharacterLayerPath(CharacterLayerKind layerKind, string layerPath)
         {
-            switch (layerKind)
-            {
-                case CharacterLayerKind.Cloth:
-                    _selectedCharacterClothPath = layerPath;
-                    break;
-                case CharacterLayerKind.Face:
-                    _selectedCharacterFacePath = layerPath;
-                    break;
-                case CharacterLayerKind.Adorn:
-                    _selectedCharacterAdornPath = layerPath;
-                    break;
-            }
-
+            SetSelectedCharacterLayerField(layerKind, layerPath);
             UpdateCharacterLayerButtonValue(layerKind);
         }
 
@@ -399,7 +387,8 @@ namespace GalExcleTools
             ShowFloatingTip(
                 InfoBarSeverity.Success,
                 "范围适配已保存",
-                $"{part.DisplayName} 的适用服装已更新。");
+                $"{part.DisplayName} 的适用服装已更新。",
+                logMessage: $"设置范围适配：{part.DisplayName}");
         }
 
         private void UpdateCharacterRangeMappingButton()

@@ -46,22 +46,7 @@ namespace GalExcleTools
     {
         private void SetSelectedCharacterLayer(CharacterLayerKind layerKind, string imagePath)
         {
-            switch (layerKind)
-            {
-                case CharacterLayerKind.Cloth:
-                    _selectedCharacterClothPath = imagePath;
-                    break;
-                case CharacterLayerKind.Face:
-                    _selectedCharacterFacePath = imagePath;
-                    break;
-                case CharacterLayerKind.Adorn:
-                    _selectedCharacterAdornPath = imagePath;
-                    break;
-                case CharacterLayerKind.Vfx:
-                    _selectedCharacterVfxPath = imagePath;
-                    break;
-            }
-
+            SetSelectedCharacterLayerField(layerKind, imagePath);
             UpdateCharacterLayerButtonValue(layerKind);
             if (layerKind == CharacterLayerKind.Cloth && _currentCharacter is not null)
             {
@@ -71,6 +56,25 @@ namespace GalExcleTools
                 UpdateCharacterLayerButtonValue(CharacterLayerKind.Face);
                 UpdateCharacterLayerButtonValue(CharacterLayerKind.Adorn);
                 UpdateCharacterLayerButtonValue(CharacterLayerKind.Vfx);
+            }
+        }
+
+        private void SetSelectedCharacterLayerField(CharacterLayerKind layerKind, string? layerPath)
+        {
+            switch (layerKind)
+            {
+                case CharacterLayerKind.Cloth:
+                    _selectedCharacterClothPath = layerPath;
+                    break;
+                case CharacterLayerKind.Face:
+                    _selectedCharacterFacePath = layerPath;
+                    break;
+                case CharacterLayerKind.Adorn:
+                    _selectedCharacterAdornPath = layerPath;
+                    break;
+                case CharacterLayerKind.Vfx:
+                    _selectedCharacterVfxPath = layerPath;
+                    break;
             }
         }
 
@@ -498,10 +502,17 @@ namespace GalExcleTools
 
         private void ClearCharacterDetailPreview()
         {
-            _selectedCharacterClothPath = null;
-            _selectedCharacterFacePath = null;
-            _selectedCharacterAdornPath = null;
-            _selectedCharacterVfxPath = null;
+            foreach (var kind in new[]
+            {
+                CharacterLayerKind.Cloth,
+                CharacterLayerKind.Face,
+                CharacterLayerKind.Adorn,
+                CharacterLayerKind.Vfx
+            })
+            {
+                SetSelectedCharacterLayerField(kind, null);
+            }
+
             UpdateCharacterLayerButtonValues();
             _ = UpdateCharacterLayerPreviewAsync();
         }

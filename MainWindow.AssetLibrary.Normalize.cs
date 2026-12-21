@@ -1042,6 +1042,7 @@ public sealed partial class MainWindow
             CompleteGlobalProgress("已取消", "已还原的图层不会回滚。");
             await HideGlobalProgressAfterDelayAsync();
             FinishRestorePortraitOriginals(library);
+            AppendLog(LogKind.User, $"立绘整角色还原原件：已取消（已还原 {restored} 张）");
             return;
         }
 
@@ -1058,7 +1059,10 @@ public sealed partial class MainWindow
                 "已全部还原原件",
                 withoutOriginal == 0
                     ? $"{restored} 张图层已回到初始文件。"
-                    : $"{restored} 张已回到初始文件，{withoutOriginal} 张没有初版已跳过。");
+                    : $"{restored} 张已回到初始文件，{withoutOriginal} 张没有初版已跳过。",
+                logMessage: withoutOriginal == 0
+                    ? $"立绘整角色还原原件：成功 {restored} 张。"
+                    : $"立绘整角色还原原件：成功 {restored} 张，跳过无初版 {withoutOriginal} 张。");
         }
         else
         {
