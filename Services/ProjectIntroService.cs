@@ -30,6 +30,9 @@ internal sealed class ProjectIntroService
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
+    /// <summary>最近一次读取是否遇到损坏文件；非空时界面应显示警告（原文件已自动备份）。</summary>
+    public string? LastLoadWarning { get; private set; }
+
     public static string GetPath(ProjectInfo project)
     {
         return Path.Combine(project.Path, ToolsFolderName, FileName);
@@ -38,27 +41,24 @@ internal sealed class ProjectIntroService
     /// <summary>读取介绍文档；没有新文件时把旧 <c>Intro</c> 文本当「故事简介」返回。</summary>
     public ProjectIntroDocument Load(ProjectInfo project)
     {
+        LastLoadWarning = null;
         var path = GetPath(project);
         if (File.Exists(path))
         {
-            try
+            var result = ProjectDataRecoveryService.ReadJson<ProjectIntroDocument>(
+                path,
+                ProjectDataRecoveryService.GetRecoveryFolderPath(project),
+                "项目介绍",
+                JsonOptions);
+            if (result.Warning is not null)
             {
-                var json = File.ReadAllText(path, Encoding.UTF8);
-                if (!string.IsNullOrWhiteSpace(json))
-                {
-                    var document = JsonSerializer.Deserialize<ProjectIntroDocument>(json, JsonOptions);
-                    if (document is not null)
-                    {
-                        return Normalize(document);
-                    }
-                }
-            }
-            catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException)
-            {
-                ToolboxLog.Warn($"项目介绍读取失败，按空介绍处理：{path}", error);
+                LastLoadWarning = result.Warning;
+                ToolboxLog.Warn(result.Warning);
+                return new ProjectIntroDocument();
             }
 
-            return new ProjectIntroDocument();
+            return result.Value is not null ? Normalize(result.Value) : new ProjectIntroDocument();
+
         }
 
         if (!string.IsNullOrWhiteSpace(project.Intro))

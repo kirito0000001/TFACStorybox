@@ -43,7 +43,7 @@ internal sealed class ProjectWorkspaceService
             .EnumerateDirectories(projectRootPath)
             .Where(path => File.Exists(Path.Combine(path, ToolsFolderName, ProjectMetaFileName)))
             .Select(ReadProjectInfo)
-            .OrderByDescending(project => project.LastEditedAt)
+            .OrderByDescending(project => LastActivityAt(project))
             .ToList();
     }
 
@@ -67,7 +67,16 @@ internal sealed class ProjectWorkspaceService
         var projectName = Path.GetFileName(projectPath);
         var toolsPath = Path.Combine(projectPath, ToolsFolderName);
         var metaPath = Path.Combine(toolsPath, ProjectMetaFileName);
-        var meta = ReadJson<ProjectMeta>(metaPath) ?? new ProjectMeta();
+        var metaRead = ProjectDataRecoveryService.ReadJson<ProjectMeta>(
+            metaPath,
+            ProjectDataRecoveryService.GetRecoveryFolderPath(projectPath),
+            "项目 meta");
+        if (metaRead.Warning is not null)
+        {
+            ToolboxLog.Warn(metaRead.Warning);
+        }
+
+        var meta = metaRead.Value ?? new ProjectMeta();
         var thumbnailPath = ResolveProjectImagePath(projectPath, meta.ThumbnailFileName);
 
         return new ProjectInfo(
@@ -84,8 +93,16 @@ internal sealed class ProjectWorkspaceService
             Intro = meta.Intro,
             Credits = meta.Credits,
             Platform = meta.Platform,
-            Completion = (meta.Completion ?? new ProjectCompletionSettings()).Normalize()
+            Completion = (meta.Completion ?? new ProjectCompletionSettings()).Normalize(),
+            LastOpenedAt = meta.LastOpenedAt,
+            MetaLoadWarning = metaRead.Warning
         };
+    }
+
+    private static DateTime LastActivityAt(ProjectInfo project)
+    {
+        var opened = project.LastOpenedAt ?? DateTime.MinValue;
+        return opened > project.LastEditedAt ? opened : project.LastEditedAt;
     }
 
     /// <summary>
@@ -444,7 +461,8 @@ internal sealed class ProjectWorkspaceService
             {
                 ProjectName = projectName,
                 ProjectCode = projectCode,
-                LastEditedAt = DateTime.Now
+                LastEditedAt = DateTime.Now,
+                LastOpenedAt = DateTime.Now
             };
             File.WriteAllText(
                 Path.Combine(toolsPath, ProjectMetaFileName),
@@ -559,6 +577,20 @@ internal sealed class ProjectWorkspaceService
             meta.ProjectName = project.Name;
             meta.ProjectCode = project.Code;
             meta.LastEditedAt = DateTime.Now;
+        });
+    }
+
+    /// <summary>只更新最近打开时间，不改变「上次修改时间」与列表的业务排序依据。</summary>
+    public void TouchProjectLastOpenedAt(ProjectInfo project)
+    {
+        if (string.IsNullOrWhiteSpace(project.Path) || !Directory.Exists(project.Path))
+        {
+            return;
+        }
+
+        WriteProjectMeta(project.Path, meta =>
+        {
+            meta.LastOpenedAt = DateTime.Now;
         });
     }
 
@@ -742,7 +774,17 @@ internal sealed class ProjectWorkspaceService
         var toolsPath = Path.Combine(projectPath, ToolsFolderName);
         Directory.CreateDirectory(toolsPath);
         var metaPath = Path.Combine(toolsPath, ProjectMetaFileName);
-        var meta = ReadJson<ProjectMeta>(metaPath) ?? new ProjectMeta();
+        var metaRead = ProjectDataRecoveryService.ReadJson<ProjectMeta>(
+            metaPath,
+            ProjectDataRecoveryService.GetRecoveryFolderPath(projectPath),
+            "项目 meta");
+        if (metaRead.Warning is not null)
+        {
+            // 写回前先把无法解析的旧 meta 备份出来，绝不让一次保存把旧内容覆盖掉。
+            ToolboxLog.Warn(metaRead.Warning);
+        }
+
+        var meta = metaRead.Value ?? new ProjectMeta();
         update(meta);
         File.WriteAllText(metaPath, JsonSerializer.Serialize(meta, JsonOptions));
     }

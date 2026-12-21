@@ -30,6 +30,8 @@ internal static class ExportIgnoreRules
         "UnrealSync",
         // AI 填表的逐次备份：对方拿到会当成正式数据。
         "AIStoryFillBackups",
+        // 损坏项目数据的自动恢复备份：只在本机排错/恢复用，发给对方会让对方导入损坏副本。
+        "RecoveryBackups",
         // CSV 导出事务残留：正常跑完会自己删，只有崩在中途才留下。
         ".story-csv-export-transaction"
     ];
@@ -75,6 +77,13 @@ internal static class ExportIgnoreRules
 
         if (segments.Any(segment =>
                 LocalArtifactFolderNames.Contains(segment, StringComparer.OrdinalIgnoreCase)))
+        {
+            return true;
+        }
+
+        // 导入事务失败时可能留下的回滚备份目录（项目根下，带唯一后缀）。
+        if (segments.Any(segment =>
+                segment.StartsWith(".galexcle-import-rollback-", StringComparison.OrdinalIgnoreCase)))
         {
             return true;
         }

@@ -170,6 +170,9 @@ internal sealed class ProjectMeta
 
     public DateTime LastEditedAt { get; set; }
 
+    /// <summary>最近一次打开该项目的时间；只用于「上次打开」显示与项目列表排序，不等于修改时间。</summary>
+    public DateTime? LastOpenedAt { get; set; }
+
     /// <summary>
     /// 小预览开关。
     ///

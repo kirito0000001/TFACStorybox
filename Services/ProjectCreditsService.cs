@@ -30,6 +30,9 @@ internal sealed class ProjectCreditsService
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
+    /// <summary>最近一次读取是否遇到损坏文件；非空时界面应显示警告（原文件已自动备份）。</summary>
+    public string? LastLoadWarning { get; private set; }
+
     public static string GetPath(ProjectInfo project)
     {
         return Path.Combine(project.Path, ToolsFolderName, FileName);
@@ -38,27 +41,23 @@ internal sealed class ProjectCreditsService
     /// <summary>读取制作人员文档；没有新文件时把旧 <c>Credits</c> 文本当「制作人员」分类返回。</summary>
     public ProjectCreditsDocument Load(ProjectInfo project)
     {
+        LastLoadWarning = null;
         var path = GetPath(project);
         if (File.Exists(path))
         {
-            try
+            var result = ProjectDataRecoveryService.ReadJson<ProjectCreditsDocument>(
+                path,
+                ProjectDataRecoveryService.GetRecoveryFolderPath(project),
+                "制作人员",
+                JsonOptions);
+            if (result.Warning is not null)
             {
-                var json = File.ReadAllText(path, Encoding.UTF8);
-                if (!string.IsNullOrWhiteSpace(json))
-                {
-                    var document = JsonSerializer.Deserialize<ProjectCreditsDocument>(json, JsonOptions);
-                    if (document is not null)
-                    {
-                        return Normalize(document);
-                    }
-                }
-            }
-            catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException)
-            {
-                ToolboxLog.Warn($"制作人员读取失败，按空名单处理：{path}", error);
+                LastLoadWarning = result.Warning;
+                ToolboxLog.Warn(result.Warning);
+                return new ProjectCreditsDocument();
             }
 
-            return new ProjectCreditsDocument();
+            return result.Value is not null ? Normalize(result.Value) : new ProjectCreditsDocument();
         }
 
         if (!string.IsNullOrWhiteSpace(project.Credits))

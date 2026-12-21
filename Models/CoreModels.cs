@@ -32,6 +32,15 @@ internal sealed record ProjectInfo(
 
     /// <summary>项目完成度设置（读取时已归一化；缺省是完结型 + 自动）。</summary>
     public ProjectCompletionSettings Completion { get; init; } = new();
+
+    /// <summary>最近一次打开项目的时间（没有记录时为 null）；与 <see cref="LastEditedAt"/> 分开。</summary>
+    public DateTime? LastOpenedAt { get; init; }
+
+    /// <summary>
+    /// 读取 project.meta.json 出错时的警告（原损坏文件已由恢复服务备份）；
+    /// 为空表示正常。只用于提示，不参与写回。
+    /// </summary>
+    public string? MetaLoadWarning { get; init; }
 }
 
 internal sealed record ChapterInfo(
