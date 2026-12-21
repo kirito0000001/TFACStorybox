@@ -332,11 +332,15 @@
                                             Label="项目介绍"
                                             Click="ProjectDetailIntroRow_Click"
                                             ToolTipService.ToolTip="点击编辑项目介绍" />
+                                        <controls:SettingRowButton
+                                            x:Name="ProjectDetailCreditsRow"
+                                            Label="制作人员"
+                                            Click="ProjectDetailCreditsRow_Click"
+                                            ToolTipService.ToolTip="点击编辑制作人员" />
                                         <!--
                                             成段文字用 Multiline：标签在上、内容在下、自动换行。
                                             默认模式的「值右对齐单行省略」会把整段话截成一行。
                                         -->
-                                        <controls:SettingRowButton x:Name="ProjectDetailCreditsRow" Label="制作人员" IsReadOnly="True" Multiline="True" />
                                         <controls:SettingRowButton x:Name="ProjectDetailPlatformRow" Label="平台" IsReadOnly="True" Multiline="True" />
                                         <!--
                                             大小并入「项目信息」（用户 2026-11-30）：

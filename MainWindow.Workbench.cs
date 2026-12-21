@@ -1158,8 +1158,9 @@ namespace GalExcleTools
             StartProjectDetailCompletionStats(project);
             // 项目介绍：一句话简介或已填分类数；点行弹编辑框，自动保存到 project.intro.json。
             UpdateProjectDetailIntroRow(project);
-            // 后两段长文本走多文本模式；没填就显示「（未设置）」由控件兜底。
-            ProjectDetailCreditsRow.Value = project.Credits ?? string.Empty;
+            // 制作人员：主创或已填分类数；点行弹编辑框，自动保存到 project.credits.json。
+            UpdateProjectDetailCreditsRow(project);
+            // 平台长文本走多文本模式；没填就显示「（未设置）」由控件兜底。
             ProjectDetailPlatformRow.Value = project.Platform ?? string.Empty;
 
             // ---- 封面 ----
