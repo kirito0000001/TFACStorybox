@@ -61,12 +61,20 @@ namespace GalExcleTools
             }
 
             var folderPath = GetImageSetFolderOf(imagePath);
-            if (PathsEqual(folderPath, GetBackgroundFolderPath(_currentAssetLibrary)))
+            if (string.Equals(
+                folderPath,
+                GetBackgroundFolderPath(_currentAssetLibrary),
+                StringComparison.OrdinalIgnoreCase))
             {
                 return "backgrounds";
             }
 
-            return PathsEqual(folderPath, GetPropImageFolderPath(_currentAssetLibrary)) ? "props" : null;
+            return string.Equals(
+                folderPath,
+                GetPropImageFolderPath(_currentAssetLibrary),
+                StringComparison.OrdinalIgnoreCase)
+                    ? "props"
+                    : null;
         }
 
         /// <summary>
