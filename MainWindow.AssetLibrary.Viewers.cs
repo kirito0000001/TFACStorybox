@@ -49,6 +49,7 @@ namespace GalExcleTools
                 return;
             }
 
+            var openWatch = Stopwatch.StartNew();
             // 源文件区复用这个查看器（用户 2026-12-01：「直接复用背景图那一套查看吧，
             // 只是操作层只有改名和删除」）。它做的素材专属事情要按这个开关收掉：
             // 标签条、替换、查找引用、前后翻图（都依赖素材分类与编号），
@@ -61,6 +62,9 @@ namespace GalExcleTools
                     GetImageSetFolderOf(imagePath),
                     GetProjectIconFolderPath(_currentAssetLibrary.Path),
                     StringComparison.OrdinalIgnoreCase);
+            var isProtectedDefault = !isSourceFile &&
+                !isProjectIcon &&
+                DefaultAssetService.IsProtectedDefault(imagePath);
 
             _viewingBackgroundImagePath = imagePath;
             _viewingCharacterLayer = null;
@@ -94,10 +98,10 @@ namespace GalExcleTools
             }
 
             ResetBackgroundReferencesUi(IsViewingBackgroundImageFromBackgroundCategory());
-            SetBackgroundImageViewerEditingEnabled(true);
+            SetBackgroundImageViewerEditingEnabled(!isProtectedDefault);
             ResetBackgroundImageViewerTransform();
             ClearBackgroundImageViewerLayerImages();
-            _ = ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, imagePath);
+            _ = LoadBackgroundViewerImageAsync(imagePath);
 
             // 不换页：查看器和角色详情同一种「层」，盖在卡片区上，顶部路径栏与设置始终在。
             ShowBackgroundImageViewerLayer();
@@ -122,6 +126,25 @@ namespace GalExcleTools
             _ = RefreshBackgroundImageViewerInfoAsync();
             BackgroundImageViewerPage.Focus(FocusState.Programmatic);
             AppendLog(LogKind.User, $"打开图片查看：{Path.GetFileName(imagePath)}");
+            AppendLog(
+                LogKind.Info,
+                $"[性能] 打开图片查看：{openWatch.ElapsedMilliseconds} ms（{Path.GetFileName(imagePath)}）");
+        }
+
+        private async Task LoadBackgroundViewerImageAsync(string imagePath)
+        {
+            var watch = Stopwatch.StartNew();
+            await ThumbnailFactory.LoadThumbnailFromFileAsync(
+                BackgroundImageViewerImage,
+                imagePath,
+                shouldApply: () => _viewingBackgroundImagePath is { } currentPath &&
+                    PathsEqual(currentPath, imagePath));
+            if (_viewingBackgroundImagePath is { } current && PathsEqual(current, imagePath))
+            {
+                AppendLog(
+                    LogKind.Info,
+                    $"[性能] 图片查看加载：{watch.ElapsedMilliseconds} ms（{Path.GetFileName(imagePath)}）");
+            }
         }
 
         /// <summary>
@@ -163,7 +186,11 @@ namespace GalExcleTools
             _ = UpdatePortraitNormalizeButtonAsync();
             ResetBackgroundImageViewerTransform();
             ClearBackgroundImageViewerLayerImages();
-            _ = ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, layerPath);
+            _ = ThumbnailFactory.LoadThumbnailFromFileAsync(
+                BackgroundImageViewerImage,
+                layerPath,
+                shouldApply: () => _viewingCharacterLayer is { } currentLayer &&
+                    PathsEqual(currentLayer.Path, layerPath));
             _ = UpdateCharacterLayerPreviewAsync();
 
             ShowBackgroundImageViewerLayer();
@@ -771,15 +798,32 @@ namespace GalExcleTools
 
             if (_viewingBackgroundImagePath is { } imagePath)
             {
-                var imagePaths = ImageSetService.GetFilePaths(GetImageSetFolderOf(imagePath));
+                var folderPath = GetImageSetFolderOf(imagePath);
                 var variantCategoryKey = GetImageSetVariantCategoryKey(imagePath);
                 if (string.Equals(variantCategoryKey, "backgrounds", StringComparison.OrdinalIgnoreCase))
                 {
-                    imagePaths = imagePaths
+                    var expanded = IsVariantsExpanded(variantCategoryKey);
+                    if (TryGetCachedBackgroundViewerNavigation(imagePath, folderPath, expanded, out var cachedState))
+                    {
+                        return cachedState;
+                    }
+
+                    var backgroundPaths = ImageSetService.GetFilePaths(folderPath)
                         .Where(path => !DefaultAssetService.IsDefaultBackgroundPath(path))
                         .ToList();
+                    var backgroundGroups = expanded
+                        ? backgroundPaths.Select(AssetVariantGroup.Single).ToList()
+                        : AssetVariantGroupingService.BuildGroups(
+                            backgroundPaths,
+                            path => ImageSetService.ParseFileName(path, ImageSetPrefix.Background).Remark);
+                    CacheBackgroundViewerNavigation(folderPath, backgroundGroups, expanded);
+                    var backgroundNavigationPaths = backgroundGroups.SelectMany(group => group.Paths).ToList();
+                    return expanded
+                        ? (backgroundNavigationPaths, FindPathIndex(backgroundNavigationPaths, imagePath), null)
+                        : BuildVariantNavigationState(backgroundGroups, backgroundNavigationPaths, imagePath);
                 }
 
+                var imagePaths = ImageSetService.GetFilePaths(folderPath);
                 if (variantCategoryKey is null || IsVariantsExpanded(variantCategoryKey))
                 {
                     return (
@@ -795,20 +839,72 @@ namespace GalExcleTools
                     imagePaths,
                     path => ImageSetService.ParseFileName(path, prefix).Remark);
                 var navigationPaths = groups.SelectMany(group => group.Paths).ToList();
-                var group = groups.FirstOrDefault(group =>
-                    group.IsVariantGroup &&
-                    group.Paths.Any(path => PathsEqual(path, imagePath)));
-                var groupIndex = group is null ? -1 : FindPathIndex(group.Paths, imagePath);
-                var groupLabel = group is not null && groupIndex >= 0
-                    ? $"{group.Key} · 第 {groupIndex + 1} / {group.Paths.Count} 张"
-                    : null;
-                return (
-                    navigationPaths,
-                    navigationPaths.FindIndex(path => PathsEqual(path, imagePath)),
-                    groupLabel);
+                return BuildVariantNavigationState(groups, navigationPaths, imagePath);
             }
 
             return ([], -1, null);
+        }
+
+        private static (IReadOnlyList<string> Paths, int Index, string? GroupLabel) BuildVariantNavigationState(
+            IReadOnlyList<AssetVariantGroup> groups,
+            IReadOnlyList<string> navigationPaths,
+            string imagePath)
+        {
+            var group = groups.FirstOrDefault(group =>
+                group.IsVariantGroup &&
+                group.Paths.Any(path => PathsEqual(path, imagePath)));
+            var groupIndex = group is null ? -1 : FindPathIndex(group.Paths, imagePath);
+            var groupLabel = group is not null && groupIndex >= 0
+                ? $"{group.Key} · 第 {groupIndex + 1} / {group.Paths.Count} 张"
+                : null;
+            return (navigationPaths, FindPathIndex(navigationPaths, imagePath), groupLabel);
+        }
+
+        private string? _backgroundViewerNavigationFolder;
+        private List<string>? _backgroundViewerNavigationPaths;
+        private List<AssetVariantGroup>? _backgroundViewerNavigationGroups;
+        private bool _backgroundViewerNavigationExpanded;
+
+        private void CacheBackgroundViewerNavigation(
+            string folderPath,
+            IReadOnlyList<AssetVariantGroup> groups,
+            bool expanded)
+        {
+            _backgroundViewerNavigationFolder = folderPath;
+            _backgroundViewerNavigationGroups = groups.ToList();
+            _backgroundViewerNavigationPaths = groups.SelectMany(group => group.Paths).ToList();
+            _backgroundViewerNavigationExpanded = expanded;
+        }
+
+        private bool TryGetCachedBackgroundViewerNavigation(
+            string imagePath,
+            string folderPath,
+            bool expanded,
+            out (IReadOnlyList<string> Paths, int Index, string? GroupLabel) state)
+        {
+            state = default;
+            var paths = _backgroundViewerNavigationPaths;
+            if (paths is null ||
+                !string.Equals(_backgroundViewerNavigationFolder, folderPath, StringComparison.OrdinalIgnoreCase) ||
+                _backgroundViewerNavigationExpanded != expanded ||
+                FindPathIndex(paths, imagePath) < 0)
+            {
+                return false;
+            }
+
+            if (expanded)
+            {
+                state = (paths, FindPathIndex(paths, imagePath), null);
+                return true;
+            }
+
+            if (_backgroundViewerNavigationGroups is not { } groups)
+            {
+                return false;
+            }
+
+            state = BuildVariantNavigationState(groups, paths, imagePath);
+            return true;
         }
 
         private static int FindPathIndex(IReadOnlyList<string> paths, string path)
@@ -837,9 +933,13 @@ namespace GalExcleTools
             // 右栏那些"按当前查看对象决定在不在"的行，统一在这里重算。
             // 《编辑》卡片（规整 + 三个打开）跟着走，替换/改名/翻图之后都能自动对上。
             UpdateBackgroundImageViewerEditCard();
-            // 「规整图片」这一行的状态：立绘层看 5282×4500，背景图/道具图看宽度是否超过 1920。
-            _ = UpdateImageViewerNormalizeButtonAsync();
             UpdateCharacterRangeMappingButton();
+            if (_viewingCharacterLayer is null && _viewingBackgroundImagePath is not null)
+            {
+                BackgroundImageViewerNormalizeButton.IsReadOnly = true;
+                BackgroundImageViewerNormalizeButton.Value = "检查中…";
+            }
+
             var imagePath = _viewingBackgroundImagePath ?? _viewingCharacterLayer?.Path;
             if (string.IsNullOrWhiteSpace(imagePath) || !File.Exists(imagePath))
             {
@@ -862,18 +962,8 @@ namespace GalExcleTools
             }
 
             BackgroundImageViewerFormatRow.Value = Path.GetExtension(imagePath).TrimStart('.').ToUpperInvariant();
-            long fileLength = 0;
-            try
-            {
-                fileLength = new FileInfo(imagePath).Length;
-            }
-            catch
-            {
-                // 文件刚好被删/被占用：大小显示「—」，不影响其余几行。
-            }
-
-            BackgroundImageViewerFileSizeRow.Value = fileLength > 0 ? FormatFileSize(fileLength) : "—";
-            BackgroundImageViewerModifiedRow.Value = File.GetLastWriteTime(imagePath).ToString("yyyy-MM-dd HH:mm");
+            BackgroundImageViewerFileSizeRow.Value = "读取中…";
+            BackgroundImageViewerModifiedRow.Value = "读取中…";
             BackgroundImageViewerSizeRow.Value = "读取中…";
 
             if (_browsingSourceFiles)
@@ -891,13 +981,35 @@ namespace GalExcleTools
                 BackgroundImageViewerRenameButton.Value = string.IsNullOrWhiteSpace(remark) ? "（无备注）" : remark;
             }
 
-            var pixelSize = await ReadImagePixelSizeAsync(imagePath);
+            // 文件元数据和图片头都放到后台读，避免慢盘时在 UI 线程同步卡住。
+            var metadataTask = Task.Run(() =>
+            {
+                try
+                {
+                    var info = new FileInfo(imagePath);
+                    return info.Exists
+                        ? (info.Length, (DateTime?)info.LastWriteTime)
+                        : (0L, (DateTime?)null);
+                }
+                catch
+                {
+                    return (0L, (DateTime?)null);
+                }
+            });
+            var pixelSizeTask = ReadImagePixelSizeAsync(imagePath);
+            var (fileLength, lastWriteTime) = await metadataTask;
+            var pixelSize = await pixelSizeTask;
             if (request != _backgroundImageViewerInfoRequest)
             {
                 return;
             }
 
+            BackgroundImageViewerFileSizeRow.Value = fileLength > 0 ? FormatFileSize(fileLength) : "—";
+            BackgroundImageViewerModifiedRow.Value = lastWriteTime is { } modified
+                ? modified.ToString("yyyy-MM-dd HH:mm")
+                : "—";
             BackgroundImageViewerSizeRow.Value = pixelSize is { } size ? $"{size.Width} × {size.Height}" : "—";
+            await UpdateImageViewerNormalizeButtonAsync(pixelSize, hasKnownSize: true);
         }
 
         /// <summary>只读图片头拿像素尺寸（不解全图）。读不动就返回 null，界面显示「—」。</summary>

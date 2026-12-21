@@ -128,12 +128,16 @@ internal static class ThumbnailFactory
     /// 没命中就按 854 宽解码一次、顺便写一份缓存，下次打开素材库就是秒开。
     /// 传 0 保持原尺寸（看大图、立绘预览这些需要原分辨率的地方）。
     /// </summary>
-    public static async Task LoadThumbnailFromFileAsync(Image image, string thumbnailPath, int decodePixelWidth = 0)
+    public static async Task LoadThumbnailFromFileAsync(
+        Image image,
+        string thumbnailPath,
+        int decodePixelWidth = 0,
+        Func<bool>? shouldApply = null)
     {
         // 看大图（decode 0）不排队：一次只有一张，别让 6 个缩略图把它堵在后面。
         if (decodePixelWidth <= 0)
         {
-            await SetImageSourceAsync(image, thumbnailPath, 0);
+            await SetImageSourceAsync(image, thumbnailPath, 0, shouldApply);
             return;
         }
 
@@ -149,12 +153,12 @@ internal static class ThumbnailFactory
                 {
                     // 缓存是按 854 宽存的，但卡片实际只需要 decodePixelWidth 宽：
                     // 命中缓存时也按请求宽度解码，减少内存和后续缩放的 CPU。
-                    await SetImageSourceAsync(image, cachePath, decodePixelWidth);
+                    await SetImageSourceAsync(image, cachePath, decodePixelWidth, shouldApply);
                     return;
                 }
             }
 
-            await SetImageSourceAsync(image, thumbnailPath, decodePixelWidth);
+            await SetImageSourceAsync(image, thumbnailPath, decodePixelWidth, shouldApply);
         }
         finally
         {
@@ -177,10 +181,19 @@ internal static class ThumbnailFactory
         image.Loaded += OnLoaded;
     }
 
-    private static async Task SetImageSourceAsync(Image image, string path, int decodePixelWidth)
+    private static async Task SetImageSourceAsync(
+        Image image,
+        string path,
+        int decodePixelWidth,
+        Func<bool>? shouldApply = null)
     {
         try
         {
+            if (shouldApply is not null && !shouldApply())
+            {
+                return;
+            }
+
             var file = await StorageFile.GetFileFromPathAsync(path);
             using var stream = await file.OpenReadAsync();
             var bitmap = new BitmapImage();
@@ -190,11 +203,19 @@ internal static class ThumbnailFactory
             }
 
             await bitmap.SetSourceAsync(stream);
+            if (shouldApply is not null && !shouldApply())
+            {
+                return;
+            }
+
             image.Source = bitmap;
         }
         catch
         {
-            image.Source = CreateDefaultBitmap();
+            if (shouldApply is null || shouldApply())
+            {
+                image.Source = CreateDefaultBitmap();
+            }
         }
     }
 

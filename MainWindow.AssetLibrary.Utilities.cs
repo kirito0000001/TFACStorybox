@@ -429,6 +429,13 @@ namespace GalExcleTools
                 : AssetVariantGroupingService.BuildGroups(
                     orderedPaths,
                     path => ImageSetService.ParseFileName(path, ImageSetPrefix.Background).Remark);
+            if (_currentAssetLibrary is not null)
+            {
+                CacheBackgroundViewerNavigation(
+                    GetBackgroundFolderPath(_currentAssetLibrary),
+                    groups,
+                    IsVariantsExpanded("backgrounds"));
+            }
 
             var cards = new List<object>();
             foreach (var group in groups)

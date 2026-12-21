@@ -132,6 +132,9 @@ public sealed partial class MainWindow
             _viewingBackgroundImagePath is { } imagePath &&
             GetImageAssetCategoryName(imagePath) is not null;
         var hasEditEntry = editableLayer || normalizableImage;
+        var isProtectedDefault = _viewingCharacterLayer is null &&
+            _viewingBackgroundImagePath is { } viewedImagePath &&
+            DefaultAssetService.IsProtectedDefault(viewedImagePath);
 
         BackgroundImageViewerEditCard.Visibility = hasEditEntry
             ? Visibility.Visible
@@ -141,7 +144,9 @@ public sealed partial class MainWindow
             : Visibility.Collapsed;
         // 「用画世界 / PS / SAI 打开」立绘图层和背景图 / 道具图都有（2026-12-18 用户要求：
         // 图集素材也是图，也要能继续画）。源文件区 / 项目图标不算 hasEditEntry，自然不露。
-        var openWithVisibility = hasEditEntry ? Visibility.Visible : Visibility.Collapsed;
+        var openWithVisibility = hasEditEntry && !isProtectedDefault
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         BackgroundImageViewerOpenWithHuashijieButton.Visibility = openWithVisibility;
         BackgroundImageViewerOpenWithPhotoshopButton.Visibility = openWithVisibility;
         BackgroundImageViewerOpenWithSaiButton.Visibility = openWithVisibility;
@@ -218,6 +223,15 @@ public sealed partial class MainWindow
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
             ShowFloatingTip(InfoBarSeverity.Warning, "无法打开", "当前没有可打开的文件。");
+            return;
+        }
+
+        if (_viewingCharacterLayer is null && DefaultAssetService.IsProtectedDefault(path))
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "默认素材不能编辑",
+                $"{Path.GetFileName(path)} 是随程序走的默认背景，不需要交给画图软件修改。");
             return;
         }
 

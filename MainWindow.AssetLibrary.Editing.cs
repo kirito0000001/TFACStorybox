@@ -83,6 +83,15 @@ namespace GalExcleTools
                 return null;
             }
 
+            if (DefaultAssetService.IsProtectedDefault(imagePath))
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "默认素材不能重命名",
+                    $"{Path.GetFileName(imagePath)} 是随程序走的默认背景，位置和名字都固定。");
+                return null;
+            }
+
             var isBackground = string.Equals(
                 GetImageSetFolderOf(imagePath),
                 GetBackgroundFolderPath(_currentAssetLibrary),
@@ -308,6 +317,15 @@ namespace GalExcleTools
         {
             if (_currentAssetLibrary is null || !File.Exists(imagePath))
             {
+                return false;
+            }
+
+            if (DefaultAssetService.IsProtectedDefault(imagePath))
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "默认素材不能替换",
+                    $"{Path.GetFileName(imagePath)} 是随程序走的默认背景，替换会让黑屏 / 纯色引用对不上号。");
                 return false;
             }
 

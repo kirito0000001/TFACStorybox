@@ -292,7 +292,9 @@ public sealed partial class MainWindow
     /// 《编辑》卡里那行「规整图片」的总入口：立绘图层走规整页那套状态，
     /// 背景图 / 道具图走宽度上限这套。显隐归 <see cref="UpdateBackgroundImageViewerEditCard"/>。
     /// </summary>
-    private async Task UpdateImageViewerNormalizeButtonAsync()
+    private async Task UpdateImageViewerNormalizeButtonAsync(
+        (int Width, int Height)? knownSize = null,
+        bool hasKnownSize = false)
     {
         if (_viewingCharacterLayer is not null)
         {
@@ -300,7 +302,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        await UpdateImageAssetNormalizeButtonAsync();
+        await UpdateImageAssetNormalizeButtonAsync(knownSize, hasKnownSize);
     }
 
     /// <summary>
@@ -309,7 +311,9 @@ public sealed partial class MainWindow
     /// 立绘层仍然走 <see cref="UpdatePortraitNormalizeButtonAsync"/>（开独立规整页），
     /// 背景图 / 道具图在这里判"宽度是否超过 1920"。
     /// </summary>
-    private async Task UpdateImageAssetNormalizeButtonAsync()
+    private async Task UpdateImageAssetNormalizeButtonAsync(
+        (int Width, int Height)? knownSize = null,
+        bool hasKnownSize = false)
     {
         if (BackgroundImageViewerNormalizeButton is null)
         {
@@ -339,7 +343,9 @@ public sealed partial class MainWindow
             return;
         }
 
-        var size = await AssetImageNormalizationService.TryReadSizeAsync(imagePath);
+        var size = hasKnownSize
+            ? knownSize
+            : await AssetImageNormalizationService.TryReadSizeAsync(imagePath);
         if (request != _imageAssetNormalizeStatusRequest ||
             _viewingBackgroundImagePath is not { } currentPath ||
             !PathsEqual(currentPath, imagePath))
