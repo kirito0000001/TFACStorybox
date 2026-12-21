@@ -125,13 +125,11 @@ namespace GalExcleTools
             ShowGlobalProgress(title, "正在扫描关联项目...");
             var progress = new Progress<AssetIndexSyncProgress>(update =>
             {
-                var csvText = update.TotalCsvFiles > 0
-                    ? $"{Math.Min(update.CompletedCsvFiles + 1, update.TotalCsvFiles)} / {update.TotalCsvFiles} 个 CSV"
-                    : "收集 CSV 中";
-                var detail = update.CurrentCsvName is null
-                    ? $"{csvText}，已变更 {update.ChangeCount} 处，异常 {update.WarningCount} 处"
-                    : $"{csvText}，已变更 {update.ChangeCount} 处，异常 {update.WarningCount} 处\n{update.CurrentCsvName}";
-                UpdateGlobalProgress(update.Message, update.Percent, detail, update.Percent <= 0);
+                UpdateGlobalProgress(
+                    update.Message,
+                    update.Percent,
+                    BuildAssetIndexSyncProgressDetail(update),
+                    update.Percent <= 0);
             });
 
             try
@@ -154,6 +152,16 @@ namespace GalExcleTools
             {
                 await HideGlobalProgressAfterDelayAsync();
             }
+        }
+
+        private static string BuildAssetIndexSyncProgressDetail(AssetIndexSyncProgress update)
+        {
+            var csvText = update.TotalCsvFiles > 0
+                ? $"{Math.Min(update.CompletedCsvFiles + 1, update.TotalCsvFiles)} / {update.TotalCsvFiles} 个 CSV"
+                : "收集 CSV 中";
+            return update.CurrentCsvName is null
+                ? $"{csvText}，已变更 {update.ChangeCount} 处，异常 {update.WarningCount} 处"
+                : $"{csvText}，已变更 {update.ChangeCount} 处，异常 {update.WarningCount} 处\n{update.CurrentCsvName}";
         }
 
         private async Task ShowAssetIndexSyncResultDialogAsync(AssetIndexSyncResult result)

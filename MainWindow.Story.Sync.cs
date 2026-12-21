@@ -53,9 +53,40 @@ namespace GalExcleTools
         {
             var result = await ShowAssetIndexSyncProgressDialogAsync(
                 $"{assetLabel}索引同步",
-                progress => Task.Run(() => _storyAssetIndexSyncService.SyncGlobalAssetIndexes(assetLibrary, assetLabel, columnName, indexRemap, oldLabels, newLabels, assetCount, progress)));
-            RefreshOpenStoryRowsAfterIndexSync(result.ChangedCsvPaths);
+                progress => SyncStoryGlobalAssetIndexesCoreAsync(
+                    assetLibrary,
+                    assetLabel,
+                    columnName,
+                    indexRemap,
+                    oldLabels,
+                    newLabels,
+                    assetCount,
+                    progress));
             await ShowAssetIndexSyncResultDialogAsync(result);
+            return result;
+        }
+
+        private async Task<AssetIndexSyncResult> SyncStoryGlobalAssetIndexesCoreAsync(
+            AssetLibraryInfo assetLibrary,
+            string assetLabel,
+            string columnName,
+            IReadOnlyDictionary<int, int> indexRemap,
+            IReadOnlyDictionary<int, string> oldLabels,
+            IReadOnlyDictionary<int, string> newLabels,
+            int assetCount,
+            IProgress<AssetIndexSyncProgress> progress)
+        {
+            var result = await Task.Run(
+                () => _storyAssetIndexSyncService.SyncGlobalAssetIndexes(
+                    assetLibrary,
+                    assetLabel,
+                    columnName,
+                    indexRemap,
+                    oldLabels,
+                    newLabels,
+                    assetCount,
+                    progress));
+            RefreshOpenStoryRowsAfterIndexSync(result.ChangedCsvPaths);
             return result;
         }
 

@@ -49,7 +49,9 @@ namespace GalExcleTools
         /// 把"用户拖出来的这个新顺序"落地：算位置映射 → 记证据日志 → 重命名 → 同步所有章节的 BGindex。
         /// 两条入口共用：框架的 DragItemsCompleted（旧网格）与自写重排的 Drop（新骨架卡片）。
         /// </summary>
-        private async Task ApplyBackgroundImageOrderAsync(IReadOnlyList<string> orderedPaths)
+        private async Task ApplyBackgroundImageOrderAsync(
+            IReadOnlyList<string> orderedPaths,
+            IProgress<BackgroundOrderProgress>? progress = null)
         {
             if (_currentAssetLibrary is null || orderedPaths.Count == 0)
             {
@@ -66,6 +68,7 @@ namespace GalExcleTools
             var indexRemap = BuildPositionalAssetIndexRemap(beforeOrderedPaths, orderedPaths);
             var oldLabels = BuildPositionalLabelMaps(beforeOrderedPaths, orderedPaths).OldLabels;
             LogAssetIndexRemapEvidence("背景图", beforeOrderedPaths, orderedPaths);
+            progress?.Report(new BackgroundOrderProgress("正在重命名背景图…", 20, $"{orderedPaths.Count} 个文件"));
             _isNormalizingBackgroundImages = true;
             try
             {
@@ -87,14 +90,36 @@ namespace GalExcleTools
                 .Select((path, index) => (index, Name: Path.GetFileNameWithoutExtension(path)))
                 .ToDictionary(item => item.index, item => item.Name);
 
-            var syncResult = await SyncStoryGlobalAssetIndexesWithProgressAsync(
-                _currentAssetLibrary,
-                "背景图",
-                "BGindex",
-                indexRemap,
-                oldLabels,
-                newLabels,
-                finalOrderedPaths.Count);
+            progress?.Report(new BackgroundOrderProgress("正在同步章节 BGindex…", 30));
+            AssetIndexSyncResult syncResult;
+            if (progress is null)
+            {
+                syncResult = await SyncStoryGlobalAssetIndexesWithProgressAsync(
+                    _currentAssetLibrary,
+                    "背景图",
+                    "BGindex",
+                    indexRemap,
+                    oldLabels,
+                    newLabels,
+                    finalOrderedPaths.Count);
+            }
+            else
+            {
+                var syncProgress = new Progress<AssetIndexSyncProgress>(update =>
+                    progress.Report(new BackgroundOrderProgress(
+                        update.Message,
+                        30 + update.Percent * 0.7,
+                        BuildAssetIndexSyncProgressDetail(update))));
+                syncResult = await SyncStoryGlobalAssetIndexesCoreAsync(
+                    _currentAssetLibrary,
+                    "背景图",
+                    "BGindex",
+                    indexRemap,
+                    oldLabels,
+                    newLabels,
+                    finalOrderedPaths.Count,
+                    syncProgress);
+            }
             TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
             // 只重铺新骨架那一份：旧网格（BackgroundImagesGridView）正在按文档第二节退休。
             if (AssetBrowserHost is not null)
@@ -106,6 +131,10 @@ namespace GalExcleTools
             if (syncResult.ChangedCsvCount > 0)
             {
                 AppendLog(LogKind.Info, $"已同步 {syncResult.ChangedCsvCount} 个章节 CSV 的背景图索引。");
+            }
+            if (syncResult.WarningCount > 0)
+            {
+                AppendLog(LogKind.Warning, $"背景图索引同步有 {syncResult.WarningCount} 条异常，请检查相关章节数据。");
             }
             AppendLog(LogKind.User, "已调整背景图顺序并触发自动命名。");
         }
