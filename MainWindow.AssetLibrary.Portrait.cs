@@ -347,9 +347,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        // 角色目录删掉之后，剧情表格里指向它的格子必须一起清 ——
-        // 用户 2026-12-03 报的就是"秒删除、好像没更新表格"：
-        // 以前这里只统计引用写进警告，删完表格没动，进章节看到空角色。
+        // 角色目录删掉之后，剧情表格里指向它的格子必须一起清。
         // 表格存的是代号/名字字符串，和目录是否存在无关，所以放在删除之后清不影响匹配。
         var clearedChapters = Array.Empty<string>();
         var clearedReferences = true;
@@ -361,7 +359,7 @@ public sealed partial class MainWindow
         }
         catch (Exception error)
         {
-            // 表格没清成功不能把角色"复活"，但要如实报出来 —— 否则用户以为都干净了。
+            // 表格没清成功不能把角色"复活"，但要如实报出来，避免界面显示清理成功而实际有残留。
             clearedReferences = false;
             AppendLog(
                 LogKind.Warning,
@@ -473,11 +471,7 @@ public sealed partial class MainWindow
         _characterLayerAssetService.RenameAssets(character, layerKind, fileNameRenames);
         _characterLayerAssetService.SyncAssetOrder(character, layerKind);
 
-        // 标签路径跟着重排走。
-        //
-        // 【2026-11-30 补】立绘这层当初没接标签：做标签功能时立绘排在特殊音效之后，
-        // 只补了改名那一条，重排这条漏了。用户确认「基本上是个素材都要标签」，
-        // 所以和音频重排（MigrateAudioMetadataForOrder）用同一套写法补上。
+        // 标签路径跟着重排走（和音频重排使用同一套迁移）。
         MigrateAssetTagPaths(beforeOrderedPaths, finalOrderedPaths, orderedPaths);
 
         var newLabels = finalOrderedPaths

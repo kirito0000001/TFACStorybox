@@ -191,6 +191,7 @@ namespace GalExcleTools
                 _ => "默认"
             };
             ApplyCharacterPreviewRange();
+            AppendLog(LogKind.User, $"角色预览范围：{CharacterPreviewRangeRow.Value}");
         }
 
         private void CharacterPreviewSurface_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -469,7 +470,8 @@ namespace GalExcleTools
             ShowFloatingTip(
                 InfoBarSeverity.Success,
                 $"已更换{GetCharacterLayerDisplayName(layerKind)}",
-                $"{Path.GetFileNameWithoutExtension(path)}（索引 {Math.Max(0, index)}）");
+                $"{Path.GetFileNameWithoutExtension(path)}（索引 {Math.Max(0, index)}）",
+                logMessage: $"更换{GetCharacterLayerDisplayName(layerKind)}：{Path.GetFileNameWithoutExtension(path)}（索引 {Math.Max(0, index)}）");
         }
 
         private void CycleCharacterDetailCharacter(int direction)

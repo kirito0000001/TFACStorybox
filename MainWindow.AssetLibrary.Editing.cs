@@ -475,17 +475,14 @@ namespace GalExcleTools
                 return null;
             }
 
-            // 三合一之后只留一个入口（2026-11-30）：服装/表情/装饰共用同一份实现。
+            // 服装/表情/装饰共用同一份实现。
             return await SetCharacterLayerRemarkAsync(layerKind, layerPath, remarkInput);
         }
 
         /// <summary>
         /// 立绘图层改备注 —— **服装 / 表情 / 装饰共用这一份**。
         ///
-        /// 【为什么合并】原来有三个方法 <c>SetCharacterClothRemarkAsync</c> /
-        /// <c>SetCharacterFaceRemarkAsync</c> / <c>SetCharacterAdornRemarkAsync</c>，
-        /// 各 60 多行，**逐行只差一个 layerKind 参数**（2026-11-30 复核确认）。
-        /// 三份并存意味着修一次要改三遍，漏一处就是行为不一致。
+        /// 服装/表情/装饰共用这一份实现，避免三份逻辑不一致。
         ///
         /// 服装走 <see cref="CharacterLayerAssetService.RenameEntries"/>，
         /// 表情/装饰走 <c>RenameEntriesAndPreviewMeta</c>；范围数据只写 asset-map.json，
@@ -574,10 +571,6 @@ namespace GalExcleTools
                     [updatedPath]);
 
                 // 标签路径跟着改名走。
-                //
-                // 【2026-11-30 补】这里原来**漏了** —— 做标签功能时立绘排在特殊音效之后，
-                // 立绘这层没接上。用户确认：基本上是个素材都要标签，
-                // 所以立绘和特殊音效都补上（标签功能本身以后再单独完善）。
                 MigrateAssetTagPath(layerPath, updatedPath);
             }
 

@@ -178,10 +178,7 @@ namespace GalExcleTools
         /// 同时数出有多少张带初始文件 —— 有初版才让「合规状态」这一行可点。
         /// 合规判据与「规整图片」按钮一致：像素尺寸等于 5282×4500。
         ///
-        /// 【可点条件】用户 2026-12-03 先要这一行可点、点了整角色还原原件，
-        /// 随后补一句「如果没有可还原的话就不让点，补一下吧」。
-        /// 所以：restorable == 0 时保持只读（压暗、点不动），
-        /// 免得点下去只弹一句"没有初始文件可还原"。
+        /// 没有带初始文件的图层时保持只读，避免点击后才知道没有可还原内容。
         /// </summary>
         private async Task UpdateCharacterPortraitComplianceAsync(CharacterInfo character)
         {
@@ -426,7 +423,7 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 四个图层行都显示“当前选中的值”，不是目录数量 —— 用户看的是现在穿着哪套、哪个表情。
+        /// 四个图层行都显示当前选中的值，而不是目录数量。
         /// </summary>
         private void UpdateCharacterLayerButtonValue(CharacterLayerKind layerKind)
         {

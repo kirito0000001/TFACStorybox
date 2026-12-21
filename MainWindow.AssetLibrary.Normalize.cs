@@ -30,10 +30,8 @@ internal enum PortraitNormalizeScope
     /// <summary>
     /// 应用当前套装：合集 + **配套的那一套**。
     ///
-    /// 用户 2026-12-03：「这个和上一轮的合集是一个功能，但是附带了对应可用表情的合规，
-    /// 如果是表情点的那就也会合规适配的服装」——
-    /// 也就是"这套衣服配这几张表情"整个一起规整，否则衣服换了动作、配套表情没跟上，
-    /// 叠起来就会错位。
+    /// 套装是合集加上配套的另一类（例如当前服装及其适配表情），
+    /// 一起规整，避免衣服换了动作、配套表情没跟上而错位。
     /// </summary>
     Outfit,
 
@@ -297,7 +295,7 @@ public sealed partial class MainWindow
         _portraitNormalizeLayerKind = layerKind;
         _portraitNormalizePath = imagePath;
 
-        // 换体型下拉就立刻存进 character.json（2026-12-04）。
+        // 切换体型后立即写入 character.json。
         // 先摘再挂，保证只有一个处理器 —— 这个入口每次打开都会走一遍。
         PortraitNormalizePage.PresetChanged -= PortraitNormalizePage_PresetChanged;
         PortraitNormalizePage.PresetChanged += PortraitNormalizePage_PresetChanged;
@@ -365,15 +363,12 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 体型下拉被换了 → 立刻写进 character.json（2026-12-04）。
+    /// 体型下拉切换后立即写入 character.json。
     ///
-    /// <para><b>为什么必须现在就存</b>：<c>ReferencePreset</c> 原来只在**执行规整**时落盘，
-    /// 换了体型但没点「规整」= 选择丢失。而剧情编辑器的说话人卡要靠它算
-    /// 「头在画布哪个高度」—— 没有记录就只能退回默认体型（青少年），
-    /// 于是小学生体型的人在那一格里看不到脸。</para>
+    /// <para><c>ReferencePreset</c> 若只在执行规整时落盘，切换后未规整会丢失；
+    /// 剧情编辑器的说话人卡依赖它计算头部在画布上的高度。</para>
     ///
-    /// <para>⚠️ 只写 <c>ReferencePreset</c>，<c>Scale/OffsetX/OffsetY</c> 原样保留 ——
-    /// 用户只是标注"这个角色是什么体型"，并没有重新排版。</para>
+    /// <para>只写 <c>ReferencePreset</c>，保留 <c>Scale/OffsetX/OffsetY</c>，不改变已有排版。</para>
     /// </summary>
     /// <param name="presetId">新体型的 id（<c>child</c> / <c>teen</c> …）。
     /// 用 id 而不是 <see cref="PortraitCanvasGuidePreset"/>：那个类型是 internal，
@@ -836,9 +831,6 @@ public sealed partial class MainWindow
     /// <summary>
     /// 当前这张图所在的**套装**：合集本身 + 配套的那一类。
     ///
-    /// 用户 2026-12-03：「这个和上一轮的合集是一个功能，但是附带了对应可用表情的合规，
-    /// 如果是表情点的那就也会合规适配的服装」。
-    ///
     /// 【口径】先把当前合集整组收进来（和「应用当前合集」完全一样），
     /// 再看它是服装还是表情，把**配套的另一类**找齐：
     ///
@@ -847,7 +839,7 @@ public sealed partial class MainWindow
     ///   · 装饰同理（和表情一样是"挂在服装上的部件"）。
     ///
     /// 【适配关系哪来】asset-map.json 的 PartOutfits，就是详情页「范围适配」写的那份。
-    /// 这里**只读不写**：规整一整套不该顺手改用户的适配配置。
+    /// 这里**只读不写**：规整一整套不改适配配置。
     /// </summary>
     private List<(CharacterLayerKind Kind, string Path)> CollectPortraitOutfitTargets(
         CharacterInfo character,
@@ -912,8 +904,7 @@ public sealed partial class MainWindow
     /// <summary>
     /// 当前这张图所在的**差分合集**。
     ///
-    /// 用户 2026-12-03：「我不同的服装有不同的动作，不同的表情位置也有不同的表情，
-    /// 所以需要这个功能」—— 一个变换只该套到同一套动作上，不是整个角色。
+    /// 一个变换只套到同一套动作上，不是整个角色。
     ///
     /// 【怎么算同组】复用卡片折叠那套规则（<see cref="AssetVariantGroupingService.BuildGroups"/>），
     /// 所以"界面上折叠成一张组卡的那些图"就是这里要规整的范围，视觉和操作完全对得上。
@@ -956,20 +947,11 @@ public sealed partial class MainWindow
     // ---------------- 合规状态：整角色还原原件 ----------------
 
     /*
-     * 用户 2026-12-03：「把右栏的合规状态打开吧，现在可以点击，点击后会弹窗提示是否全部还原原件。」
-     * 之后又补一句：「没有判断了，无论什么时候都可以点击，全部回到初始。」
+     * 合规状态行：没有带初版的图层时只读；有初版时可点击，
+     * 确认后把服装 / 表情 / 装饰三类带初版的图层覆盖回去。
      *
-     * 所以这一行**永远可点**，不按"有没有初版"做门槛。点下去：
-     *   1. 先弹确认框，说清楚这会动到多少张、当前文件会丢；
-     *   2. 确认后把服装 / 表情 / 装饰**三类全部图层**的初版覆盖回去。
-     *
-     * 【为什么是"整个角色"而不是"当前这一类"】
-     * 现有的 RestoreAllCharacterLayersAsync 只认单一图层类型（宣传语也是按单类写的），
-     * 而合规状态算的是三类合起来的状态 —— 既然统计口径是整角色，还原口径也得是整角色，
-     * 否则"已全部合规"点下去只还了服装，状态还是不合规，那这一行就没有意义。
-     *
-     * 【初版从哪来】规整前会走 BackupCharacterLayerOriginal 存一份（已有初版就不覆盖），
-     * 所以还原 = 回到规整前。替换素材也会存初版（同样是第一次之前的那版）。
+     * 统计口径与还原口径都是整个角色，避免只还原一类后状态仍不合规。
+     * 初版在规整前或首次替换前备份，已有初版不覆盖。
      */
 
     private async void CharacterPortraitComplianceRow_Click(object sender, RoutedEventArgs e)

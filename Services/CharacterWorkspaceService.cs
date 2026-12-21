@@ -530,8 +530,7 @@ internal sealed class CharacterWorkspaceService
     /// <summary>
     /// 创建**别名角色**：只写自己的 character.json，不建图层目录、不复制素材。
     ///
-    /// 别名可以修改的只有名字 / 代号 / 代表色（用户 2026-12-03 的规矩），
-    /// 其它数据全部沿用被绑定的那个角色，因此这里不碰它的素材。
+    /// 别名只修改名称/代号/代表色，其它数据沿用被绑定的角色，因此这里不写素材。
     /// </summary>
     public CharacterInfo CreateLinkedCharacter(
         AssetLibraryInfo assetLibrary,

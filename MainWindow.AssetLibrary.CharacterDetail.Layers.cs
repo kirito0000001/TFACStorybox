@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -150,13 +150,11 @@ namespace GalExcleTools
         /// 这个图层类型在当前角色下能不能改。
         ///
         /// 两个条件：类型本身可编辑（服装/表情/装饰）+ 当前角色**不是别名**。
-        /// 用户 2026-12-03 的规矩：别名角色只读，「无法改变里面的任何数据，
-        /// 除了代表色和名字，英文名字/中文名字」。
+        /// 别名角色的素材只读，只有名称/代号/代表色可以改。
         ///
         /// 【为什么把别名判断并进这个方法、而不是每个调用点各加一次】
         /// 导入、替换、删除、排序、规整、范围适配、合成预览……十几个入口都调它。
-        /// 只改这里，全部入口的只读约束一起生效；散开写必然漏一处，
-        /// 而漏掉的那处就是绕过只读的后门。
+        /// 统一放在这里，所有入口的只读约束一起生效。
         /// </summary>
         private bool IsCharacterLayerAssetEditable(CharacterLayerKind layerKind)
         {
@@ -168,7 +166,7 @@ namespace GalExcleTools
             return layerKind is CharacterLayerKind.Cloth or CharacterLayerKind.Face or CharacterLayerKind.Adorn;
         }
 
-        /// <summary>立绘分类的“新建角色”卡（旧入口随旧网格删除后补回）。</summary>
+        /// <summary>立绘分类的“新建角色”卡。</summary>
         private Button CreateAddCharacterCard()
         {
             var content = new FontIcon
@@ -404,7 +402,7 @@ namespace GalExcleTools
                 await ReplaceCharacterLayerAsync(layerKind, imagePath)));
 
             // 范围适配只在表情/装饰上有意义（服装没有"适用哪些服装"这回事）。
-            // 放右键里是为了不必先进查看器再点右栏 —— 用户 2026-12-03 要求。
+            // 右键菜单可直接执行，不必先进入查看器再点右栏。
             //
             // ⚠️ 标签就写「范围适配」四个字，不带当前配了几套 ——
             // 之前试过 `范围适配（1 套服装）`，菜单按最宽那一项撑开，整列全变宽了。
