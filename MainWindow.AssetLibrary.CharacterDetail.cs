@@ -540,6 +540,7 @@ namespace GalExcleTools
             _characterWorkspaceService.MigratePortraitCheckpoints(character, beforeFacePaths, facePaths);
             _characterWorkspaceService.MigratePortraitCheckpoints(character, beforeAdornPaths, adornPaths);
             cancellationToken.ThrowIfCancellationRequested();
+            var prepareMilliseconds = watch.ElapsedMilliseconds;
 
             _selectedCharacterClothPath = ResolveSelectedCharacterLayerPath(_selectedCharacterClothPath, clothPaths);
             _selectedCharacterFacePath = ResolveSelectedCharacterLayerPath(_selectedCharacterFacePath, facePaths);
@@ -551,11 +552,13 @@ namespace GalExcleTools
             await LoadCharacterDetailLayerAsync(character, CharacterLayerKind.Adorn, cancellationToken);
             await LoadCharacterDetailLayerAsync(character, CharacterLayerKind.Vfx, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
+            var layersMilliseconds = watch.ElapsedMilliseconds - prepareMilliseconds;
             await UpdateCharacterLayerPreviewAsync();
+            var previewMilliseconds = watch.ElapsedMilliseconds - prepareMilliseconds - layersMilliseconds;
             _ = UpdateCharacterPortraitComplianceAsync(character);
             AppendLog(
                 LogKind.Info,
-                $"[性能] 角色详情加载：{character.Name} {watch.ElapsedMilliseconds} ms（服装 {clothPaths.Count} / 表情 {facePaths.Count} / 装饰 {adornPaths.Count} / 滤镜 {vfxPaths.Count}）");
+                $"[性能] 角色详情加载：{character.Name} {watch.ElapsedMilliseconds} ms（准备 {prepareMilliseconds} / 图层 {layersMilliseconds} / 预览 {previewMilliseconds}；服装 {clothPaths.Count} / 表情 {facePaths.Count} / 装饰 {adornPaths.Count} / 滤镜 {vfxPaths.Count}）");
         }
 
         private void RenameCharacterAssetsByPosition(
@@ -1528,43 +1531,33 @@ namespace GalExcleTools
                 request == _characterPreviewRequest &&
                 string.Equals(_currentCharacter?.Path, characterPath, StringComparison.OrdinalIgnoreCase);
 
-            var hasCloth = await SetCharacterPreviewImageAsync(
+            var clothTask = SetCharacterPreviewImageAsync(
                 CharacterPreviewClothImage,
                 _selectedCharacterClothPath,
+                CharacterLayerKind.Cloth,
                 IsCurrent);
-            if (!IsCurrent())
-            {
-                return;
-            }
-
-            var hasFace = await SetCharacterPreviewImageAsync(
+            var faceTask = SetCharacterPreviewImageAsync(
                 CharacterPreviewFaceImage,
                 IsCharacterLayerCompatibleWithSelectedCloth(_selectedCharacterFacePath) ? _selectedCharacterFacePath : null,
+                CharacterLayerKind.Face,
                 IsCurrent);
-            if (!IsCurrent())
-            {
-                return;
-            }
-
-            var hasAdorn = await SetCharacterPreviewImageAsync(
+            var adornTask = SetCharacterPreviewImageAsync(
                 CharacterPreviewAdornImage,
                 IsCharacterLayerCompatibleWithSelectedCloth(_selectedCharacterAdornPath) ? _selectedCharacterAdornPath : null,
+                CharacterLayerKind.Adorn,
                 IsCurrent);
-            if (!IsCurrent())
-            {
-                return;
-            }
-
-            var hasVfx = await SetCharacterPreviewImageAsync(
+            var vfxTask = SetCharacterPreviewImageAsync(
                 CharacterPreviewVfxImage,
                 IsCharacterLayerCompatibleWithSelectedCloth(_selectedCharacterVfxPath) ? _selectedCharacterVfxPath : null,
+                CharacterLayerKind.Vfx,
                 IsCurrent);
+            var results = await Task.WhenAll(clothTask, faceTask, adornTask, vfxTask);
             if (!IsCurrent())
             {
                 return;
             }
 
-            var hasAnyLayer = hasCloth || hasFace || hasAdorn || hasVfx;
+            var hasAnyLayer = results.Any(result => result);
 
             CharacterPreviewEmptyText.Visibility = hasAnyLayer ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -2009,9 +2002,14 @@ namespace GalExcleTools
                 : _characterLayerAssetService.IsCompatibleWithCloth(_currentCharacter, _selectedCharacterClothPath, layerPath);
         }
 
-        private static async Task<bool> SetCharacterPreviewImageAsync(
+        private readonly string?[] _characterPreviewLoadedPaths = new string?[4];
+        private readonly long[] _characterPreviewLoadedLengths = new long[4];
+        private readonly DateTime[] _characterPreviewLoadedWriteTimesUtc = new DateTime[4];
+
+        private async Task<bool> SetCharacterPreviewImageAsync(
             Image image,
             string? imagePath,
+            CharacterLayerKind layerKind,
             Func<bool>? shouldApply = null)
         {
             if (shouldApply is not null && !shouldApply())
@@ -2025,12 +2023,36 @@ namespace GalExcleTools
             {
                 image.Source = null;
                 image.Visibility = Visibility.Collapsed;
+                _characterPreviewLoadedPaths[(int)layerKind] = null;
+                _characterPreviewLoadedLengths[(int)layerKind] = 0;
+                _characterPreviewLoadedWriteTimesUtc[(int)layerKind] = DateTime.MinValue;
                 return false;
+            }
+
+            var fileInfo = new FileInfo(imagePath);
+            var length = fileInfo.Exists ? fileInfo.Length : 0;
+            var writeTimeUtc = fileInfo.Exists ? fileInfo.LastWriteTimeUtc : DateTime.MinValue;
+            var index = (int)layerKind;
+            if (image.Source is not null &&
+                string.Equals(_characterPreviewLoadedPaths[index], imagePath, StringComparison.OrdinalIgnoreCase) &&
+                _characterPreviewLoadedLengths[index] == length &&
+                _characterPreviewLoadedWriteTimesUtc[index] == writeTimeUtc)
+            {
+                image.Visibility = Visibility.Visible;
+                return true;
             }
 
             image.Visibility = Visibility.Visible;
             await ThumbnailFactory.LoadThumbnailFromFileAsync(image, imagePath, shouldApply: shouldApply);
-            return shouldApply is null || shouldApply();
+            if (shouldApply is not null && !shouldApply())
+            {
+                return false;
+            }
+
+            _characterPreviewLoadedPaths[index] = imagePath;
+            _characterPreviewLoadedLengths[index] = length;
+            _characterPreviewLoadedWriteTimesUtc[index] = writeTimeUtc;
+            return true;
         }
 
         /// <summary>详情入场：和"分类 → 素材"那一层共用同一套滑入（28px / 220ms）。</summary>
