@@ -387,6 +387,43 @@ internal sealed class StoryAssetIndexSyncService
     }
 
     /// <summary>
+    /// 统计某个索引列中每个下标的引用次数（一次遍历所有相关章节，只读）。
+    /// 供按使用频率排序素材使用，避免逐个下标重复加载章节。
+    /// </summary>
+    public Dictionary<int, int> CountAssetReferences(AssetLibraryInfo assetLibrary, string columnName)
+    {
+        var counts = new Dictionary<int, int>();
+        foreach (var csvFile in GetRelatedStoryCsvFiles(assetLibrary))
+        {
+            if (!_storyDocumentRepository.Exists(csvFile.Chapter))
+            {
+                continue;
+            }
+
+            StoryDocument document;
+            try
+            {
+                document = _storyDocumentRepository.Load(csvFile.Chapter);
+            }
+            catch (Exception)
+            {
+                continue;
+            }
+
+            foreach (var row in document.Rows)
+            {
+                var index = ParseInt(row.Get(columnName));
+                if (index >= 0)
+                {
+                    counts[index] = counts.GetValueOrDefault(index) + 1;
+                }
+            }
+        }
+
+        return counts;
+    }
+
+    /// <summary>
     /// 角色被删掉之后，把剧情表格里指向它的格子清空。
     ///
     /// 【为什么必须有这一步】用户 2026-12-03：「我刚才删除了一个角色，结果是秒删除，

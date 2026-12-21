@@ -1967,6 +1967,28 @@
                                 </StackPanel>
 
                                 <!--
+                                    背景图顺序：同组相邻，按剧情 BGindex 引用次数排序；
+                                    只在背景图网格显示。实际改序复用现有的重命名与索引同步链路。
+                                -->
+                                <StackPanel
+                                    x:Name="BackgroundOrderSettingsSection"
+                                    Spacing="8"
+                                    Visibility="Collapsed">
+                                    <TextBlock
+                                        Text="顺序"
+                                        FontWeight="SemiBold" />
+                                    <TextBlock
+                                        Text="把同一差分组的背景图排在一起，并按剧情里 BGindex 的引用次数从高到低排列；默认三张保持不动。"
+                                        Style="{StaticResource SubtleTextStyle}"
+                                        TextWrapping="Wrap" />
+                                    <Button
+                                        x:Name="NormalizeBackgroundOrderButton"
+                                        Content="一键规整顺序"
+                                        HorizontalAlignment="Stretch"
+                                        Click="NormalizeBackgroundOrderButton_Click" />
+                                </StackPanel>
+
+                                <!--
                                     语音章节卡页（2026-12-12）：一键规整所有章节 × 所有语种。
                                     只在「语音」分区的章节卡页显示；其它位置隐藏。
                                 -->
