@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -14,6 +15,12 @@ internal sealed class ImageSetService
     public static readonly HashSet<string> ConvertibleExtensions =
         new([".jpg", ".jpeg", ".webp"], StringComparer.OrdinalIgnoreCase);
 
+    private static readonly Regex BackgroundIndexPattern = new(
+        @"^BG(?<index>\d+)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static readonly ConcurrentDictionary<string, Regex> PrefixNamePatterns = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// 从文件名里抠出编号 —— **只服务背景图**（<c>BG(\d+)</c>）。
     ///
@@ -26,7 +33,7 @@ internal sealed class ImageSetService
     /// </summary>
     public static int? GetAssetIndex(string imagePath)
     {
-        var match = Regex.Match(Path.GetFileNameWithoutExtension(imagePath), @"^BG(?<index>\d+)", RegexOptions.IgnoreCase);
+        var match = BackgroundIndexPattern.Match(Path.GetFileNameWithoutExtension(imagePath));
         return match.Success ? int.Parse(match.Groups["index"].Value) : null;
     }
 
@@ -68,7 +75,7 @@ internal sealed class ImageSetService
             .Select(path => ParseFileName(path, prefix))
             .Concat(importedEntries)
             .ToList();
-        RenameEntries(entries);
+        await Task.Run(() => RenameEntries(entries));
         return validSourcePaths.Count;
     }
 
@@ -120,7 +127,7 @@ internal sealed class ImageSetService
             entries.Add(parsed with { Path = pngPath });
         }
 
-        RenameEntries(entries);
+        await Task.Run(() => RenameEntries(entries));
         return convertedCount;
     }
 
@@ -226,8 +233,7 @@ internal sealed class ImageSetService
         var candidates = prefix is null ? ImageSetPrefix.All : [prefix];
         foreach (var candidate in candidates)
         {
-            // 前缀转义后再进正则：万一以后有人把前缀定成带 . 或 _ 的，不至于变成通配。
-            var match = Regex.Match(name, $@"^{Regex.Escape(candidate)}\d+(?:_(?<remark>.+))?$", RegexOptions.IgnoreCase);
+            var match = GetPrefixNamePattern(candidate).Match(name);
             if (match.Success)
             {
                 return new ImageSetEntry(imagePath, match.Groups["remark"].Value, candidate);
@@ -235,6 +241,16 @@ internal sealed class ImageSetService
         }
 
         return new ImageSetEntry(imagePath, string.Empty, prefix ?? ImageSetPrefix.Background);
+    }
+
+    private static Regex GetPrefixNamePattern(string prefix)
+    {
+        // 前缀转义后再进正则：万一以后有人把前缀定成带 . 或 _ 的，不至于变成通配。
+        return PrefixNamePatterns.GetOrAdd(
+            prefix,
+            static value => new Regex(
+                $@"^{Regex.Escape(value)}\d+(?:_(?<remark>.+))?$",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
     }
 
     public static string? FindRenamedPath(IReadOnlyList<ImageSetEntry> entries, string originalPath)

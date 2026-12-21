@@ -128,7 +128,7 @@ namespace GalExcleTools
             _isNormalizingBackgroundImages = true;
             try
             {
-                updatedPath = _imageSetService.UpdateRemark(folderPath, imagePath, remarkInput);
+                updatedPath = await Task.Run(() => _imageSetService.UpdateRemark(folderPath, imagePath, remarkInput));
             }
             finally
             {
