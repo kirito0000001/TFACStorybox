@@ -81,7 +81,6 @@ public sealed partial class MainWindow
             functionFilePath.Length > 0 && File.Exists(functionFilePath)
                 ? functionFilePath
                 : GetFunctionFolderPath(_currentAssetLibrary));
-        SetAssetLibraryBackEnabled(true);
         PushAssetLayerEntry(
             new AssetLibraryLayerEntry(
                 AssetLibraryLayerKind.FunctionDetail,

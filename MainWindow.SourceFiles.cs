@@ -168,6 +168,10 @@ public sealed partial class MainWindow
         EmbeddedSourceBrowser.Visibility = separated ? Visibility.Collapsed : Visibility.Visible;
         if (separated)
         {
+            // 主窗口只剩「已在独立窗口打开」提示：路径栏不能继续显示旧目录，按钮也不能再点，
+            // 「导入」同样不能落到主窗口里那份已经隐藏的旧网格上。
+            UpdateSourceBrowserPathBar();
+            UpdateAssetLibraryImportAvailability();
             return;
         }
 
@@ -207,11 +211,15 @@ public sealed partial class MainWindow
 
     private void EmbeddedSourceBrowser_NavigationChanged(object? sender, EventArgs e)
     {
+        // 源文件区实际导航在内嵌视图里：主窗口这份状态和路径栏必须同步跟上，
+        // 否则「规整前原件」里还会露着导入按钮，旧逻辑也会拿着上一层目录。
+        _sourceRelativePath = EmbeddedSourceBrowser?.RelativePath ?? string.Empty;
         // 每次换层都要落盘：分区记忆靠它（用户 2026-12-03：「各个页面的记录功能又丢了」）。
         // 只在 Fill 之后触发，所以"打开文件/改名/删除"这类原地刷新不会多写字 ——
         // ProjectViewStateService.Write 里还有一层 ContentEquals，内容没变就不碰磁盘。
-        RememberSourceFolder(EmbeddedSourceBrowser?.RelativePath);
+        RememberSourceFolder(_sourceRelativePath);
         UpdateSourceBrowserPathBar();
+        UpdateAssetLibraryImportAvailability();
     }
 
     /// <summary>
@@ -244,14 +252,25 @@ public sealed partial class MainWindow
             return;
         }
 
+        if (EmbeddedSourceBrowser.Visibility != Visibility.Visible)
+        {
+            // 已分离到独立窗口：主窗口这里只剩提示，路径栏没有可导航的内容。
+            AssetLibraryPathBar.SetPath("源文件（已在独立窗口打开）");
+            AssetLibraryPathBar.SetOpenFolderToolTip("在资源管理器中打开文件夹");
+            _currentAssetLibraryPath = _currentProject is null
+                ? string.Empty
+                : GetProjectSourceFileFolderPath(_currentProject);
+            UpdateAssetLibraryPathBarNavigation();
+            return;
+        }
+
         AssetLibraryPathBar.SetPath(EmbeddedSourceBrowser.Breadcrumb);
         // 路径栏显示的是面包屑，但“在资源管理器打开”用的是 _currentAssetLibraryPath。
         // 这里只更新面包屑会留下上一页的旧路径（例如从章节目录进来时仍是 Chapters），
         // 点文件夹图标就会打开错的目录。
         AssetLibraryPathBar.SetOpenFolderToolTip("在资源管理器中打开文件夹");
         _currentAssetLibraryPath = EmbeddedSourceBrowser.CurrentPath;
-        AssetLibraryPathBar.SetRootEnabled(EmbeddedSourceBrowser.CanGoRoot);
-        AssetLibraryPathBar.SetBackEnabled(EmbeddedSourceBrowser.CanGoUp);
+        UpdateAssetLibraryPathBarNavigation();
     }
 
     /// <summary>当前目录，相对 <c>Assets/源文件</c>；空串 = 根。</summary>
@@ -387,7 +406,7 @@ public sealed partial class MainWindow
         _sourceCardBadges.Clear();
         // 选中**不清空**：重铺可能只是"选中变了要重排动作卡"。
         // 但要把已经不存在的路径剔掉（刚才可能删了/移走了）。
-        // 换目录时才由调用方显式清（见 EnterSourceFolder / LeaveSourceFolderOrPage）。
+        // 换目录时才由调用方显式清（见 EnterSourceFolder）。
         _sourceSelection.RemoveWhere(path => !File.Exists(path) && !Directory.Exists(path));
 
         // ---- 移动模式：第一张是「移动到此处」----
@@ -770,46 +789,6 @@ public sealed partial class MainWindow
         // 前进一层：整片内容从右侧滑入。放在填充**之后** ——
         // 填充前播的话动画跑的是上一层的旧卡片（素材区同一条规矩）。
         PlayLayerSlide(AssetBrowserHost, forward: true);
-    }
-
-    /// <summary>返回上一级；已在根目录时回项目概览。</summary>
-    /// <summary>
-    /// 「返回」= 回到**本分区第一层**（<c>源文件/</c> 根），不离开分区。
-    ///
-    /// 【用户 2026-12-01 明确】原来这里是"在根目录就回项目概览"，
-    /// 结果在任意层按返回，页面已经变成分区1（项目概览），左栏却还亮着「源文件」——
-    /// 看着像还在源文件里，其实已经走了。
-    ///
-    /// 现在的语义：
-    ///   · ←  ：回本区第一层（已经在第一层就什么都不做）
-    ///   · ↑  ：回上一级（逐级）
-    ///   · 要离开分区，走左栏导航。
-    ///
-    /// 「返回上一层」的逐级逻辑只留给 ↑，两个按钮别再干同一件事。
-    /// </summary>
-    private void LeaveSourceFolderOrPage()
-    {
-        // ⚠️ 这里**不能**取消移动（2026-12-01 用户报「点了返回根层级后，移动就被取消了」）。
-        // 移动模式本来就要在目录树里走 —— ← 回第一层、↑ 上一级都是导航，
-        // 手里拿着东西照样能换地方看。取消移动只走 Esc（和常驻提示里写的口径一致）。
-        if (string.IsNullOrEmpty(_sourceRelativePath))
-        {
-            // 已经在第一层：不跳出分区。
-            return;
-        }
-
-        AppendLog(LogKind.Info, $"[导航] ← 回第一层（移动模式={_sourceMoveSession is not null}，选中={_sourceSelection.Count}）");
-
-
-        _sourceRelativePath = string.Empty;
-        // 换目录：选中作废（不重铺，下面马上 Fill）。
-        ClearSourceSelection(refresh: false);
-        FillSourceFileFolder();
-        // 回到根目录也要落盘：下次进分区就在根，而不是回到走之前的深处。
-        RememberSourceFolder(_sourceRelativePath);
-        // 后退：从左侧滑回来。和「↑ 上一级」同一个方向感
-        //（前进从右、后退从左，全项目统一，见 MainWindow.AssetLibrary.Browser 的 PlayLayerSlide）。
-        PlayLayerSlide(AssetBrowserHost, forward: false);
     }
 
     /// <summary>文件夹卡：图标 + 名字 + 内含项数（只数当前层，避免大目录卡顿）。</summary>

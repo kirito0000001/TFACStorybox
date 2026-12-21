@@ -332,7 +332,6 @@ namespace GalExcleTools
             AppendLog(LogKind.Info, $"已加载{displayName}：{orderedPaths.Count} 个文件。");
             // 不设大标题：零境那页只有路径栏（页名/库名在外层已经有了，再来一遍是重复）。
             SetAssetLibraryPath(folderPath);
-            SetAssetLibraryBackEnabled(true);
             ConfigureMoveAsset(moveItemProvider, moveOrderApplier);
 
             browser.SetCards(cardBuilder(orderedPaths));

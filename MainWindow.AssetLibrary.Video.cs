@@ -68,7 +68,6 @@ public sealed partial class MainWindow
 
         AssetBrowserHost?.SetCardsVisible(false);
         SetAssetLibraryPath(videoPath);
-        SetAssetLibraryBackEnabled(true);
         PushAssetLayerEntry(
             new AssetLibraryLayerEntry(AssetLibraryLayerKind.VideoDetail, VideoPath: videoPath),
             replaceSameKind: true);
@@ -445,7 +444,6 @@ public sealed partial class MainWindow
         var orderedPaths = VideoAssetService.GetFilePaths(folderPath);
         AppendLog(LogKind.Info, $"已加载视频：{orderedPaths.Count} 个文件。");
         SetAssetLibraryPath(folderPath);
-        SetAssetLibraryBackEnabled(true);
         ConfigureMoveAsset(
             () => VideoAssetService.GetFilePaths(GetVideoFolderPath(assetLibrary)).Cast<object>().ToList(),
             items => ApplyVideoOrderAsync(items.Cast<string>().ToList()));

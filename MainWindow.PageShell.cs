@@ -78,5 +78,11 @@ public sealed partial class MainWindow
     {
         ShowShellPage(AssetLibraryDetailPage, navItem);
         CollapseAssetDetailLayers();
+
+        // 借壳的三家（素材库 / 源文件 / 章节卡）根层不同，按钮状态和功能区必须跟着当前分区走。
+        // 以前章节卡页不刷新这两项，从素材分类切过去时筛选按钮还留着、← 也还能按。
+        UpdateAssetLibraryPathBarNavigation();
+        UpdateAssetLibraryImportAvailability();
+        UpdateAssetLibraryFilterAvailability();
     }
 }

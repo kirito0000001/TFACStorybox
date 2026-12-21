@@ -113,8 +113,7 @@ public sealed partial class MainWindow
         }
 
         SetAssetLibraryPath(GetChaptersFolderPath(_currentProject));
-        // 章节卡页是栈底：没有更上一层可回，按钮留着只会让人按了没反应。
-        SetAssetLibraryBackEnabled(false);
+        // 章节卡页自己就是这一分区的根层：←/↑ 都由 UpdateAssetLibraryPathBarNavigation 置灰。
 
         List<ChapterInfo> chapters;
         try
@@ -146,24 +145,6 @@ public sealed partial class MainWindow
         AssetBrowserHost.SetCards(cards, preserveScroll: false);
         AssetBrowserHost.ResetScroll();
         AppendLog(LogKind.Info, $"已加载章节卡（{mode}）：{chapters.Count} 个。");
-    }
-
-    /// <summary>
-    /// 从章节卡页返回。左侧「返回」按钮走这里（见 AssetBrowser_BackRequested）。
-    ///
-    /// 回项目概览而不是素材页 —— 用户是从左栏「剧情/语音/本地化」进来的，
-    /// 把他甩到素材库列表完全对不上。
-    /// </summary>
-    private void BackToProjectOverviewFromChapterBrowser()
-    {
-        _chapterBrowserMode = null;
-        if (_currentProject is not null)
-        {
-            ShowProjectDetailPage(_projectWorkspaceService.ReadProjectInfo(_currentProject.Path));
-            return;
-        }
-
-        ShowWorkbenchPage();
     }
 
     /// <summary>按分区造一张章节卡。卡内容照抄项目概览那张，只换点击行为。</summary>

@@ -683,7 +683,6 @@ namespace GalExcleTools
             AssetBrowserHost.SetCards(cards, preserveScroll: !pushLayer);
             AssetBrowserHost.SetCardsVisible(true);
             SetAssetLibraryPath(folderPath);
-            SetAssetLibraryBackEnabled(true);
             UpdateAssetLibraryImportAvailability();
             if (pushLayer)
             {

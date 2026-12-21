@@ -66,6 +66,8 @@ public sealed partial class MainWindow
         }
 
         var visible =
+            !_browsingSourceFiles &&
+            _chapterBrowserMode is null &&
             _currentAssetLibrary is not null &&
             !_isAssetCategoryLayerOpen &&
             !IsAssetDetailLayerOnTop &&
