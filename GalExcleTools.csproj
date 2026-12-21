@@ -71,6 +71,15 @@
     <None Remove="Tools\MigrateRunner\**\*" />
     <EmbeddedResource Remove="Tools\MigrateRunner\**\*" />
     <Page Remove="Tools\MigrateRunner\**\*" />
+    <!--
+      Tests/LogicSelfTest 是独立测试工程，不属于产品；SDK 默认会把其源文件和
+      生成目录纳入主工程，导致 AssemblyInfo / TargetFrameworkAttribute 重复（CS0579）。
+    -->
+    <Compile Remove="Tests\**\*" />
+    <Content Remove="Tests\**\*" />
+    <None Remove="Tests\**\*" />
+    <EmbeddedResource Remove="Tests\**\*" />
+    <Page Remove="Tests\**\*" />
   </ItemGroup>
 
   <ItemGroup>
