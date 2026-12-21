@@ -453,7 +453,7 @@ public sealed partial class SourceBrowserView : UserControl
     public Window? HostWindow { get; set; }
 
     /// <summary>把用户操作写入宿主日志；未设置时只保留文件日志。</summary>
-    public Action<LogKind, string>? LogAction { get; set; }
+    internal Action<LogKind, string>? LogAction { get; set; }
 
     private void LogUserAction(string message) => LogAction?.Invoke(LogKind.User, message);
 
