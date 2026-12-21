@@ -28,6 +28,7 @@ internal sealed class IdentityMigrationRollbackBackup : IDisposable
         _projectPath = projectPath;
         _backupRoot = backupRoot;
         _toolsBackupPath = Path.Combine(backupRoot, "metadata");
+        _chaptersExisted = Directory.Exists(Path.Combine(projectPath, "Chapters"));
     }
 
     public static IdentityMigrationRollbackBackup Create(
@@ -58,10 +59,9 @@ internal sealed class IdentityMigrationRollbackBackup : IDisposable
                 }
             }
 
-            var chaptersPath = Path.Combine(projectPath, "Chapters");
-            backup._chaptersExisted = Directory.Exists(chaptersPath);
             if (backup._chaptersExisted)
             {
+                var chaptersPath = Path.Combine(projectPath, "Chapters");
                 CopyDirectory(chaptersPath, Path.Combine(backupRoot, "Chapters"));
             }
 
