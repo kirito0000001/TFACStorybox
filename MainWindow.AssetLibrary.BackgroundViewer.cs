@@ -9,6 +9,7 @@ using GalExcleTools.Views;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using static GalExcleTools.Services.FileSystemUtility;
 using static GalExcleTools.Services.WorkspacePathUtility;
 
@@ -256,6 +257,7 @@ public sealed partial class MainWindow
         IReadOnlyList<string> groupPaths;
         string modeKey;
         Action<string> openPath;
+        bool isCharacterLayer;
         if (_viewingCharacterLayer is { } layer && _currentCharacter is not null)
         {
             var group = FindCharacterLayerVariantGroup(layer.Kind, imagePath);
@@ -268,6 +270,7 @@ public sealed partial class MainWindow
             groupPaths = group.Paths;
             modeKey = $"character:{layer.Kind}";
             openPath = path => ShowCharacterLayerViewerPage(path, layer.Kind);
+            isCharacterLayer = true;
         }
         else if (_viewingBackgroundImagePath is { } backgroundPath)
         {
@@ -281,6 +284,7 @@ public sealed partial class MainWindow
             groupPaths = group.Paths;
             modeKey = "background";
             openPath = ShowBackgroundImageViewerPage;
+            isCharacterLayer = false;
         }
         else
         {
@@ -310,13 +314,39 @@ public sealed partial class MainWindow
             Button? currentButton = null;
             foreach (var path in groupPaths)
             {
-                var preview = new Image
+                UIElement preview;
+                if (isCharacterLayer)
                 {
-                    Width = 60,
-                    Height = 34,
-                    Stretch = Stretch.UniformToFill
-                };
-                _ = ThumbnailFactory.LoadThumbnailFromFileAsync(preview, path, 140);
+                    // 立绘画布带大面积透明边；复用角色卡片的居中裁剪，避免 Image 的
+                    // UniformToFill 按左上角裁掉人物。
+                    var bitmap = new BitmapImage();
+                    var border = new Border
+                    {
+                        Width = 60,
+                        Height = 34,
+                        Background = new ImageBrush
+                        {
+                            ImageSource = bitmap,
+                            Stretch = Stretch.UniformToFill,
+                            AlignmentX = AlignmentX.Center,
+                            AlignmentY = AlignmentY.Center
+                        }
+                    };
+                    ThumbnailFactory.LoadBitmapWhenLoaded(bitmap, border, path, 140);
+                    preview = border;
+                }
+                else
+                {
+                    var image = new Image
+                    {
+                        Width = 60,
+                        Height = 34,
+                        Stretch = Stretch.UniformToFill
+                    };
+                    _ = ThumbnailFactory.LoadThumbnailFromFileAsync(image, path, 140);
+                    preview = image;
+                }
+
                 var button = new Button
                 {
                     Width = 68,
