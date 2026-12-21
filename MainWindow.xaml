@@ -212,13 +212,11 @@
                                 <TextBox
                                     x:Name="ProjectSearchBox"
                                     Width="190"
-                                    PlaceholderText="搜索项目名称 / 英文代号"
-                                    TextChanged="ProjectSearchBox_TextChanged" />
+                                    PlaceholderText="搜索项目名称 / 英文代号" />
                                 <ComboBox
                                     x:Name="ProjectSortBox"
                                     MinWidth="132"
-                                    SelectedIndex="0"
-                                    SelectionChanged="ProjectSortBox_SelectionChanged">
+                                    SelectedIndex="0">
                                     <ComboBoxItem Content="最近活动" Tag="activity" />
                                     <ComboBoxItem Content="上次修改" Tag="edited" />
                                     <ComboBoxItem Content="项目名称" Tag="name" />

@@ -136,21 +136,11 @@ namespace GalExcleTools
 
         private void ProjectSearchBox_TextChanged(object sender, TextChangedEventArgs e)
         {
-            if (ProjectsGridView is null)
-            {
-                return;
-            }
-
             LoadProjects();
         }
 
         private void ProjectSortBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (ProjectsGridView is null)
-            {
-                return;
-            }
-
             LoadProjects();
         }
 

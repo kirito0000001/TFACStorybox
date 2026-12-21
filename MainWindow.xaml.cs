@@ -533,6 +533,10 @@ namespace GalExcleTools
             StoryFunctionService.DiagnosticLog = message => AppendLog(LogKind.Info, message);
             _applicationViewModel.Settings.AuxiliaryDisplayChanged += (_, _) => UpdateAuxiliaryDisplayVisibility();
             _applicationViewModel.Settings.ThemeSettingsChanged += (_, _) => ApplyThemeSettings();
+            // 项目列表的搜索/排序事件等 _applicationViewModel 就绪后再挂：
+            // SelectionChanged 会在 InitializeComponent 解析 SelectedIndex 时同步触发，过早挂会读到空的 Settings。
+            ProjectSearchBox.TextChanged += ProjectSearchBox_TextChanged;
+            ProjectSortBox.SelectionChanged += ProjectSortBox_SelectionChanged;
             // 同步台的界面归 Controls/UnrealSyncPanel，做事留在窗口 ——
             // 面板只发"用户点了什么"，这儿把几件事接上。
             //
@@ -1069,4 +1073,3 @@ namespace GalExcleTools
 
     }
 }
-
