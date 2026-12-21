@@ -503,6 +503,7 @@ namespace GalExcleTools
                 return null;
             }
 
+            var character = _currentCharacter;
             var displayName = GetCharacterLayerDisplayName(layerKind);
             var restoreHorizontalOffset = CharacterDetailScrollViewer.HorizontalOffset;
             var restoreVerticalOffset = CharacterDetailScrollViewer.VerticalOffset;

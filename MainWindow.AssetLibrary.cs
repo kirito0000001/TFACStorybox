@@ -700,7 +700,7 @@ namespace GalExcleTools
                 () => _isNormalizingCharacterAdorns = false);
         }
 
-        private Task<int> ImportCharacterLayerAsync(
+        private async Task<int> ImportCharacterLayerAsync(
             IEnumerable<string> sourcePaths,
             CharacterLayerKind layerKind,
             string defaultScope,
@@ -710,7 +710,7 @@ namespace GalExcleTools
         {
             if (_currentCharacter is null)
             {
-                return Task.FromResult(0);
+                return 0;
             }
 
             var character = _currentCharacter;
@@ -767,7 +767,7 @@ namespace GalExcleTools
 
             if (importedCount == 0)
             {
-                return Task.FromResult(0);
+                return 0;
             }
 
             if (_currentAssetLibrary is not null)
@@ -778,7 +778,7 @@ namespace GalExcleTools
             ReloadCharacterDetailLayersPreservingScroll();
             RefreshCharacterLayerBrowseIfActive(layerKind);
             RequestDelayedRefresh();
-            return Task.FromResult(importedCount);
+            return importedCount;
         }
 
     }
