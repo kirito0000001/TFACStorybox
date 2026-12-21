@@ -531,7 +531,7 @@ namespace GalExcleTools
             {
                 _characterLayerAssetService.EnsureAssetMap(character);
 
-                // 服装没有 scope meta；表情 / 装饰有。这是唯一实质差异。
+                // 服装只改文件名；表情/装饰还要同步迁移小预览元数据。
                 if (layerKind == CharacterLayerKind.Cloth)
                 {
                     _characterLayerAssetService.RenameEntries(updatedEntries, layerKind, character.Code);
