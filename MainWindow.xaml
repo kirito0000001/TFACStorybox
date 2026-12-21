@@ -217,8 +217,9 @@
                                 <ComboBox
                                     x:Name="ProjectSortBox"
                                     MinWidth="132"
+                                    SelectedIndex="0"
                                     SelectionChanged="ProjectSortBox_SelectionChanged">
-                                    <ComboBoxItem Content="最近活动" Tag="activity" IsSelected="True" />
+                                    <ComboBoxItem Content="最近活动" Tag="activity" />
                                     <ComboBoxItem Content="上次修改" Tag="edited" />
                                     <ComboBoxItem Content="项目名称" Tag="name" />
                                 </ComboBox>
