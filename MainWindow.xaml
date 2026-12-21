@@ -337,11 +337,11 @@
                                             Label="制作人员"
                                             Click="ProjectDetailCreditsRow_Click"
                                             ToolTipService.ToolTip="点击编辑制作人员" />
-                                        <!--
-                                            成段文字用 Multiline：标签在上、内容在下、自动换行。
-                                            默认模式的「值右对齐单行省略」会把整段话截成一行。
-                                        -->
-                                        <controls:SettingRowButton x:Name="ProjectDetailPlatformRow" Label="平台" IsReadOnly="True" Multiline="True" />
+                                        <controls:SettingRowButton
+                                            x:Name="ProjectDetailPlatformRow"
+                                            Label="平台"
+                                            Click="ProjectDetailPlatformRow_Click"
+                                            ToolTipService.ToolTip="点击编辑项目平台" />
                                         <!--
                                             大小并入「项目信息」（用户 2026-11-30）：
                                             本来就只是两行数字，单开一个分类反而把右栏拉长。

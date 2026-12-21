@@ -129,6 +129,18 @@ internal sealed class ProjectWorkspaceService
         return ReadProjectInfo(project.Path);
     }
 
+    /// <summary>保存项目平台（按“Windows / Android”形式写入 meta）。返回重读后的项目。</summary>
+    public ProjectInfo UpdateProjectPlatform(ProjectInfo project, string? platform)
+    {
+        WriteProjectMeta(project.Path, meta =>
+        {
+            meta.Platform = string.IsNullOrWhiteSpace(platform) ? null : platform.Trim();
+            meta.LastEditedAt = DateTime.Now;
+        });
+
+        return ReadProjectInfo(project.Path);
+    }
+
     /// <summary>保存项目完成度设置（形态 / 来源 / 手动值 / 阶段 / 备注）。返回重读后的项目。</summary>
     public ProjectInfo UpdateProjectCompletion(ProjectInfo project, ProjectCompletionSettings settings)
     {
