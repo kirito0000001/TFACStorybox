@@ -426,8 +426,15 @@ internal sealed class CharacterWorkspaceService
     /// </summary>
     private List<CharacterInfo> ResolveCharacterLinks(List<CharacterInfo> characters)
     {
-        if (characters.Count == 0 ||
-            !characters.Any(character => ReadLinkedCodeFromMeta(character.Path) is not null))
+        if (characters.Count == 0)
+        {
+            return characters;
+        }
+
+        var linkedCodes = characters
+            .Select(character => (Character: character, LinkedCode: ReadLinkedCodeFromMeta(character.Path)))
+            .ToList();
+        if (!linkedCodes.Any(item => item.LinkedCode is not null))
         {
             return characters;
         }
@@ -437,9 +444,8 @@ internal sealed class CharacterWorkspaceService
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
 
         var resolved = new List<CharacterInfo>(characters.Count);
-        foreach (var character in characters)
+        foreach (var (character, linkedCode) in linkedCodes)
         {
-            var linkedCode = ReadLinkedCodeFromMeta(character.Path);
             if (string.IsNullOrWhiteSpace(linkedCode) ||
                 !byCode.TryGetValue(linkedCode, out var target) ||
                 FileSystemUtility.PathsEqual(target.Path, character.Path))
