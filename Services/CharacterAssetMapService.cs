@@ -198,6 +198,52 @@ internal sealed class CharacterAssetMapService
         Save(character, map);
     }
 
+    /// <summary>
+    /// 批量改名：先按旧文件名建立完整映射再一次性写回，避免交换编号时先改的那条把后一条的记录当成占用项删掉。
+    /// </summary>
+    public void RenameAssets(
+        CharacterInfo character,
+        CharacterLayerKind kind,
+        IReadOnlyDictionary<string, string> fileNameRenames)
+    {
+        if (fileNameRenames.Count == 0)
+        {
+            return;
+        }
+
+        var map = GetOrCreate(character);
+        var sourceFileNames = fileNameRenames.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var targetFileNames = fileNameRenames.Values.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var changed = false;
+
+        foreach (var asset in map.Assets
+            .Where(asset => asset.Kind == kind &&
+                targetFileNames.Contains(asset.FileName) &&
+                !sourceFileNames.Contains(asset.FileName))
+            .ToList())
+        {
+            RemoveAsset(map, asset);
+            changed = true;
+        }
+
+        foreach (var asset in map.Assets.Where(asset => asset.Kind == kind))
+        {
+            if (!fileNameRenames.TryGetValue(asset.FileName, out var newFileName) ||
+                string.Equals(asset.FileName, newFileName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            asset.FileName = newFileName;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            Save(character, map);
+        }
+    }
+
     public void DeleteAsset(CharacterInfo character, CharacterLayerKind kind, string path)
     {
         var map = GetOrCreate(character);

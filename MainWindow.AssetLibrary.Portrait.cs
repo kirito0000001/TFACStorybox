@@ -396,15 +396,18 @@ public sealed partial class MainWindow
         var finalOrderedPaths = CharacterLayerAssetService.GetLayerPaths(character, layerKind);
         _characterWorkspaceService.MigratePortraitCheckpoints(character, orderedPaths, finalOrderedPaths);
         MigrateCharacterLayerOriginalsByPosition(layerKind, orderedPaths, finalOrderedPaths);
+        var fileNameRenames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         for (var index = 0; index < Math.Min(orderedPaths.Count, finalOrderedPaths.Count); index++)
         {
-            _characterLayerAssetService.RenameAsset(
-                character,
-                layerKind,
-                orderedPaths[index],
-                finalOrderedPaths[index]);
+            var oldFileName = Path.GetFileName(orderedPaths[index]);
+            var newFileName = Path.GetFileName(finalOrderedPaths[index]);
+            if (!string.Equals(oldFileName, newFileName, StringComparison.OrdinalIgnoreCase))
+            {
+                fileNameRenames[oldFileName] = newFileName;
+            }
         }
 
+        _characterLayerAssetService.RenameAssets(character, layerKind, fileNameRenames);
         _characterLayerAssetService.SyncAssetOrder(character, layerKind);
 
         // 标签路径跟着重排走。
@@ -546,6 +549,7 @@ public sealed partial class MainWindow
         _characterWorkspaceService.MigratePortraitCheckpoints(character, remainingBeforePaths, finalOrderedPaths);
         MigrateCharacterLayerOriginalsByPosition(layerKind, remainingBeforePaths, finalOrderedPaths);
         MigrateAssetTagPaths(remainingBeforePaths, finalOrderedPaths);
+        var fileNameRenames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         for (var oldIndex = 0; oldIndex < beforeOrderedPaths.Count; oldIndex++)
         {
             if (oldIndex == deletedIndex)
@@ -556,14 +560,16 @@ public sealed partial class MainWindow
             var newIndex = oldIndex < deletedIndex ? oldIndex : oldIndex - 1;
             if (newIndex >= 0 && newIndex < finalOrderedPaths.Count)
             {
-                _characterLayerAssetService.RenameAsset(
-                    character,
-                    layerKind,
-                    beforeOrderedPaths[oldIndex],
-                    finalOrderedPaths[newIndex]);
+                var oldFileName = Path.GetFileName(beforeOrderedPaths[oldIndex]);
+                var newFileName = Path.GetFileName(finalOrderedPaths[newIndex]);
+                if (!string.Equals(oldFileName, newFileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    fileNameRenames[oldFileName] = newFileName;
+                }
             }
         }
 
+        _characterLayerAssetService.RenameAssets(character, layerKind, fileNameRenames);
         _characterLayerAssetService.SyncAssetOrder(character, layerKind);
 
         var indexRemap = BuildPositionalAssetIndexRemap(beforeOrderedPaths, finalOrderedPaths);

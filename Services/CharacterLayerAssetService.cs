@@ -697,6 +697,12 @@ internal sealed class CharacterLayerAssetService
         string newPath) =>
         _assetMapService.RenameAsset(character, layerKind, oldPath, newPath);
 
+    public void RenameAssets(
+        CharacterInfo character,
+        CharacterLayerKind layerKind,
+        IReadOnlyDictionary<string, string> fileNameRenames) =>
+        _assetMapService.RenameAssets(character, layerKind, fileNameRenames);
+
     public void DeleteAsset(
         CharacterInfo character,
         CharacterLayerKind layerKind,

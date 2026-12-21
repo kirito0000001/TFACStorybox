@@ -288,15 +288,18 @@ namespace GalExcleTools
             IReadOnlyList<string> beforePaths,
             IReadOnlyList<string> afterPaths)
         {
+            var fileNameRenames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             for (var index = 0; index < Math.Min(beforePaths.Count, afterPaths.Count); index++)
             {
-                _characterLayerAssetService.RenameAsset(
-                    character,
-                    layerKind,
-                    beforePaths[index],
-                    afterPaths[index]);
+                var oldFileName = Path.GetFileName(beforePaths[index]);
+                var newFileName = Path.GetFileName(afterPaths[index]);
+                if (!string.Equals(oldFileName, newFileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    fileNameRenames[oldFileName] = newFileName;
+                }
             }
 
+            _characterLayerAssetService.RenameAssets(character, layerKind, fileNameRenames);
             _characterLayerAssetService.SyncAssetOrder(character, layerKind);
         }
 
