@@ -751,6 +751,7 @@ internal sealed class CharacterLayerAssetService
     {
         var name = Path.GetFileName(path);
         return name.Contains(".ps-normalize-", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains(".portrait-normalize-", StringComparison.OrdinalIgnoreCase) ||
             name.StartsWith("__character_layer_rename_", StringComparison.OrdinalIgnoreCase) ||
             name.StartsWith("__dn_import_", StringComparison.OrdinalIgnoreCase) ||
             name.StartsWith("__fc_import_", StringComparison.OrdinalIgnoreCase) ||
