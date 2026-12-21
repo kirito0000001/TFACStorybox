@@ -943,15 +943,15 @@ namespace GalExcleTools
                 {
                     var preview = new Image
                     {
-                        Width = 74,
-                        Height = 42,
+                        Width = 60,
+                        Height = 34,
                         Stretch = Stretch.UniformToFill
                     };
-                    _ = ThumbnailFactory.LoadThumbnailFromFileAsync(preview, path, 160);
+                    _ = ThumbnailFactory.LoadThumbnailFromFileAsync(preview, path, 140);
                     var button = new Button
                     {
-                        Width = 82,
-                        Height = 50,
+                        Width = 68,
+                        Height = 42,
                         Padding = new Thickness(2),
                         Content = preview,
                         Tag = path,
