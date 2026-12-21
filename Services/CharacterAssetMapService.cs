@@ -16,6 +16,7 @@ internal sealed class CharacterAssetMapService
 {
     private readonly Dictionary<string, CharacterAssetMap> _cache =
         new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _ensuredPaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly JsonSerializerOptions _jsonOptions = new()
     {
         WriteIndented = true,
@@ -27,6 +28,16 @@ internal sealed class CharacterAssetMapService
         var path = WorkspacePathUtility.GetCharacterAssetMapPath(character);
         if (_cache.TryGetValue(path, out var cached))
         {
+            if (!_ensuredPaths.Contains(path))
+            {
+                if (EnsureAssetsCore(character, cached))
+                {
+                    Save(character, cached);
+                }
+
+                _ensuredPaths.Add(path);
+            }
+
             return cached;
         }
 
@@ -37,6 +48,7 @@ internal sealed class CharacterAssetMapService
             Save(character, map);
         }
 
+        _ensuredPaths.Add(path);
         return map;
     }
 
@@ -47,6 +59,8 @@ internal sealed class CharacterAssetMapService
         {
             Save(character, map);
         }
+
+        _ensuredPaths.Add(WorkspacePathUtility.GetCharacterAssetMapPath(character));
     }
 
     public IReadOnlyList<CharacterAssetRecord> GetAssets(

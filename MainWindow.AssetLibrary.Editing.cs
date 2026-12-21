@@ -574,6 +574,10 @@ namespace GalExcleTools
                         layerKind,
                         layerPath,
                         updatedPath);
+                    _characterWorkspaceService.MigratePortraitCheckpoints(
+                        _currentCharacter,
+                        [layerPath],
+                        [updatedPath]);
                 }
 
                 if (GetSelectedCharacterLayerPath(layerKind) is { } selectedLayer &&
@@ -730,16 +734,16 @@ namespace GalExcleTools
                 return;
             }
 
-            _characterLayerAssetService.SetPortraitPreview(_currentCharacter, Path.GetFileName(layerPath), sourcePath);
+            var character = _currentCharacter;
+            await Task.Run(() => _characterLayerAssetService.SetPortraitPreview(
+                character,
+                Path.GetFileName(layerPath),
+                sourcePath));
             if (_currentAssetLibrary is not null)
             {
                 TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
             }
 
-            ShowFloatingTip(
-                InfoBarSeverity.Success,
-                "已设置小预览",
-                $"{Path.GetFileNameWithoutExtension(layerPath)} <- {Path.GetFileName(sourcePath)}");
             ReloadCharacterDetailLayersPreservingScroll();
             if (_currentAssetLibrary is not null)
             {

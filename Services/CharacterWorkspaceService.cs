@@ -279,6 +279,50 @@ internal sealed class CharacterWorkspaceService
         }
     }
 
+    /// <summary>图层重命名/重排后把未应用检查点的键按位置迁到新文件名。</summary>
+    public void MigratePortraitCheckpoints(
+        CharacterInfo character,
+        IReadOnlyList<string> beforePaths,
+        IReadOnlyList<string> afterPaths)
+    {
+        if (beforePaths.Count == 0 || afterPaths.Count == 0)
+        {
+            return;
+        }
+
+        var meta = ReadCharacterMeta(character.ResolvedAssetPath);
+        if (meta?.PortraitCheckpoints is not { Count: > 0 } checkpoints)
+        {
+            return;
+        }
+
+        var count = Math.Min(beforePaths.Count, afterPaths.Count);
+        var keyRenames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < count; index++)
+        {
+            var oldKey = GetPortraitCheckpointKey(character, beforePaths[index]);
+            var newKey = GetPortraitCheckpointKey(character, afterPaths[index]);
+            if (!string.Equals(oldKey, newKey, StringComparison.OrdinalIgnoreCase))
+            {
+                keyRenames[oldKey] = newKey;
+            }
+        }
+
+        if (keyRenames.Count == 0)
+        {
+            return;
+        }
+
+        var updated = new Dictionary<string, CharacterPortraitCheckpoint>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, checkpoint) in checkpoints)
+        {
+            updated[keyRenames.TryGetValue(key, out var newKey) ? newKey : key] = checkpoint;
+        }
+
+        meta.PortraitCheckpoints = updated;
+        WriteCharacterMetaFile(character.ResolvedAssetPath, meta);
+    }
+
     /// <summary>
     /// 读角色 meta；没有就兜一个新对象（**不落盘**，由调用方决定何时写）。
     ///

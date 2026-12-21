@@ -185,6 +185,38 @@ internal static class ThumbnailFactory
         image.Loaded += OnLoaded;
     }
 
+    /// <summary>元素进入可视化树后再把图片解码进指定的 BitmapImage，避免一次铺卡时同时解码全部图片。</summary>
+    public static void LoadBitmapWhenLoaded(
+        BitmapImage target,
+        FrameworkElement host,
+        string imagePath,
+        int decodePixelWidth)
+    {
+        void OnLoaded(object sender, RoutedEventArgs e)
+        {
+            host.Loaded -= OnLoaded;
+            _ = LoadBitmapThroughGateAsync(target, imagePath, decodePixelWidth);
+        }
+
+        host.Loaded += OnLoaded;
+    }
+
+    private static async Task LoadBitmapThroughGateAsync(
+        BitmapImage target,
+        string imagePath,
+        int decodePixelWidth)
+    {
+        await ThumbnailLoadGate.WaitAsync();
+        try
+        {
+            await LoadBitmapFromFileAsync(target, imagePath, decodePixelWidth);
+        }
+        finally
+        {
+            ThumbnailLoadGate.Release();
+        }
+    }
+
     private static async Task SetImageSourceAsync(
         Image image,
         string path,

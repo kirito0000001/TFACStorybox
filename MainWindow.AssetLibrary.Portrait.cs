@@ -107,9 +107,55 @@ public sealed partial class MainWindow
         IReadOnlyList<string> afterPaths)
     {
         var count = Math.Min(beforePaths.Count, afterPaths.Count);
+        var staged = new List<(string TempPath, string TargetPath)>(count);
         for (var index = 0; index < count; index++)
         {
-            RenameCharacterLayerOriginal(layerKind, beforePaths[index], afterPaths[index]);
+            if (PathsEqual(beforePaths[index], afterPaths[index]))
+            {
+                continue;
+            }
+
+            var oldOriginalPath = GetCharacterLayerOriginalPath(layerKind, beforePaths[index]);
+            var newOriginalPath = GetCharacterLayerOriginalPath(layerKind, afterPaths[index]);
+            if (oldOriginalPath is null || newOriginalPath is null || !File.Exists(oldOriginalPath))
+            {
+                continue;
+            }
+
+            var tempPath = oldOriginalPath + $".migrating-{Guid.NewGuid():N}";
+            try
+            {
+                File.Move(oldOriginalPath, tempPath);
+                staged.Add((tempPath, newOriginalPath));
+            }
+            catch (Exception error)
+            {
+                AppendLog(
+                    LogKind.Warning,
+                    $"暂存{GetCharacterLayerDisplayName(layerKind)}初始文件失败：{Path.GetFileName(oldOriginalPath)}",
+                    error);
+            }
+        }
+
+        foreach (var (tempPath, targetPath) in staged)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+                if (File.Exists(targetPath))
+                {
+                    RecycleBinUtility.DeleteFile(targetPath);
+                }
+
+                File.Move(tempPath, targetPath);
+            }
+            catch (Exception error)
+            {
+                AppendLog(
+                    LogKind.Warning,
+                    $"落位{GetCharacterLayerDisplayName(layerKind)}初始文件失败：{Path.GetFileName(tempPath)}",
+                    error);
+            }
         }
     }
 
@@ -325,9 +371,10 @@ public sealed partial class MainWindow
         }
 
         var finalOrderedPaths = CharacterLayerAssetService.GetLayerPaths(character, layerKind);
+        _characterWorkspaceService.MigratePortraitCheckpoints(character, orderedPaths, finalOrderedPaths);
+        MigrateCharacterLayerOriginalsByPosition(layerKind, orderedPaths, finalOrderedPaths);
         for (var index = 0; index < Math.Min(orderedPaths.Count, finalOrderedPaths.Count); index++)
         {
-            RenameCharacterLayerOriginal(layerKind, orderedPaths[index], finalOrderedPaths[index]);
             _characterLayerAssetService.RenameAsset(
                 character,
                 layerKind,
@@ -466,6 +513,11 @@ public sealed partial class MainWindow
         }
 
         var finalOrderedPaths = CharacterLayerAssetService.GetLayerPaths(character, layerKind);
+        var remainingBeforePaths = beforeOrderedPaths
+            .Where((_, index) => index != deletedIndex)
+            .ToList();
+        _characterWorkspaceService.MigratePortraitCheckpoints(character, remainingBeforePaths, finalOrderedPaths);
+        MigrateCharacterLayerOriginalsByPosition(layerKind, remainingBeforePaths, finalOrderedPaths);
         for (var oldIndex = 0; oldIndex < beforeOrderedPaths.Count; oldIndex++)
         {
             if (oldIndex == deletedIndex)
@@ -476,7 +528,6 @@ public sealed partial class MainWindow
             var newIndex = oldIndex < deletedIndex ? oldIndex : oldIndex - 1;
             if (newIndex >= 0 && newIndex < finalOrderedPaths.Count)
             {
-                RenameCharacterLayerOriginal(layerKind, beforeOrderedPaths[oldIndex], finalOrderedPaths[newIndex]);
                 _characterLayerAssetService.RenameAsset(
                     character,
                     layerKind,

@@ -9,6 +9,24 @@ namespace GalExcleTools.Services;
 
 internal sealed class CharacterLayerAssetService
 {
+    private static readonly Regex ClothNamePattern = BuildNamePattern(CharacterLayerKind.Cloth);
+    private static readonly Regex FaceNamePattern = BuildNamePattern(CharacterLayerKind.Face);
+    private static readonly Regex AdornNamePattern = BuildNamePattern(CharacterLayerKind.Adorn);
+    private static readonly Regex VfxNamePattern = BuildNamePattern(CharacterLayerKind.Vfx);
+    private static readonly Regex ClothIndexPattern = BuildIndexPattern(CharacterLayerKind.Cloth);
+    private static readonly Regex FaceIndexPattern = BuildIndexPattern(CharacterLayerKind.Face);
+    private static readonly Regex AdornIndexPattern = BuildIndexPattern(CharacterLayerKind.Adorn);
+    private static readonly Regex VfxIndexPattern = BuildIndexPattern(CharacterLayerKind.Vfx);
+    private static readonly Regex ClothKindPattern = new(@"^(?:.+_)?DN\d+", RegexOptions.IgnoreCase);
+    private static readonly Regex FaceKindPattern = new(@"^FC\d+", RegexOptions.IgnoreCase);
+    private static readonly Regex AdornKindPattern = new(@"^AD\d+", RegexOptions.IgnoreCase);
+    private static readonly Regex VfxKindPattern = new(@"^VFX\d+", RegexOptions.IgnoreCase);
+    private static readonly Regex ClothPreviewKeyPattern = new(@"(?:^|_)DN(?<index>\d+)", RegexOptions.IgnoreCase);
+    private static readonly Regex FacePreviewKeyPattern = new(@"^FC(?<index>\d+)", RegexOptions.IgnoreCase);
+    private static readonly Regex AdornPreviewKeyPattern = new(@"^AD(?<index>\d+)", RegexOptions.IgnoreCase);
+    private static readonly Regex ScopePattern = new(@"^DN(?<start>\d+)(?:-(?<end>\d+))?$", RegexOptions.IgnoreCase);
+    private static readonly Regex ScopeTextPattern = new(@"^(ALL|DN\d+(?:-\d+)?)$", RegexOptions.IgnoreCase);
+
     private readonly JsonSerializerOptions _jsonOptions;
     private readonly CharacterAssetMapService _assetMapService = new();
 
@@ -706,7 +724,11 @@ internal sealed class CharacterLayerAssetService
     {
         var name = Path.GetFileName(path);
         return name.Contains(".ps-normalize-", StringComparison.OrdinalIgnoreCase) ||
-            name.StartsWith("__character_layer_rename_", StringComparison.OrdinalIgnoreCase);
+            name.StartsWith("__character_layer_rename_", StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("__dn_import_", StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("__fc_import_", StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("__ad_import_", StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("__vfx_import_", StringComparison.OrdinalIgnoreCase);
     }
 
     public static List<string> GetLayerPaths(CharacterInfo character, CharacterLayerKind layerKind)
@@ -834,11 +856,7 @@ internal sealed class CharacterLayerAssetService
         string defaultScope)
     {
         var name = Path.GetFileNameWithoutExtension(layerPath);
-        var prefix = GetPrefix(layerKind);
-        var prefixPattern = layerKind == CharacterLayerKind.Cloth
-            ? $"(?:.+_)?{Regex.Escape(prefix)}\\d+"
-            : $"{Regex.Escape(prefix)}\\d+";
-        var match = Regex.Match(name, $"^{prefixPattern}(?:_(?<tail>.+))?$", RegexOptions.IgnoreCase);
+        var match = GetNamePattern(layerKind).Match(name);
         if (!match.Success)
         {
             return new CharacterLayerEntry(layerPath, TextUtility.SanitizeRemark(name), defaultScope);
@@ -939,7 +957,7 @@ internal sealed class CharacterLayerAssetService
             return "ALL";
         }
 
-        var match = Regex.Match(trimmed, @"^DN(?<start>\d+)(?:-(?<end>\d+))?$", RegexOptions.IgnoreCase);
+        var match = ScopePattern.Match(trimmed);
         if (!match.Success)
         {
             return "ALL";
@@ -961,7 +979,7 @@ internal sealed class CharacterLayerAssetService
 
     public static bool IsScope(string scope)
     {
-        return Regex.IsMatch(scope.Trim(), @"^(ALL|DN\d+(?:-\d+)?)$", RegexOptions.IgnoreCase);
+        return ScopeTextPattern.IsMatch(scope.Trim());
     }
 
     public static bool IsScopeMatchingCostume(string scope, int costumeIndex)
@@ -972,7 +990,7 @@ internal sealed class CharacterLayerAssetService
             return true;
         }
 
-        var match = Regex.Match(normalized, @"^DN(?<start>\d+)(?:-(?<end>\d+))?$", RegexOptions.IgnoreCase);
+        var match = ScopePattern.Match(normalized);
         if (!match.Success)
         {
             return true;
@@ -992,33 +1010,29 @@ internal sealed class CharacterLayerAssetService
             return null;
         }
 
-        var prefix = GetPrefix(expectedKind);
-        var pattern = expectedKind == CharacterLayerKind.Cloth
-            ? $"^(?:.+_)?{Regex.Escape(prefix)}(?<index>\\d+)"
-            : $"^{Regex.Escape(prefix)}(?<index>\\d+)";
-        var match = Regex.Match(Path.GetFileNameWithoutExtension(layerPath), pattern, RegexOptions.IgnoreCase);
+        var match = GetIndexPattern(expectedKind).Match(Path.GetFileNameWithoutExtension(layerPath));
         return match.Success ? int.Parse(match.Groups["index"].Value) : null;
     }
 
     public static CharacterLayerKind? GetKindFromPath(string layerPath)
     {
         var name = Path.GetFileNameWithoutExtension(layerPath);
-        if (Regex.IsMatch(name, "^(?:.+_)?DN\\d+", RegexOptions.IgnoreCase))
+        if (ClothKindPattern.IsMatch(name))
         {
             return CharacterLayerKind.Cloth;
         }
 
-        if (Regex.IsMatch(name, "^FC\\d+", RegexOptions.IgnoreCase))
+        if (FaceKindPattern.IsMatch(name))
         {
             return CharacterLayerKind.Face;
         }
 
-        if (Regex.IsMatch(name, "^AD\\d+", RegexOptions.IgnoreCase))
+        if (AdornKindPattern.IsMatch(name))
         {
             return CharacterLayerKind.Adorn;
         }
 
-        if (Regex.IsMatch(name, "^VFX\\d+", RegexOptions.IgnoreCase))
+        if (VfxKindPattern.IsMatch(name))
         {
             return CharacterLayerKind.Vfx;
         }
@@ -1038,6 +1052,48 @@ internal sealed class CharacterLayerAssetService
         };
     }
 
+    private static Regex BuildNamePattern(CharacterLayerKind layerKind)
+    {
+        var prefix = Regex.Escape(GetPrefix(layerKind));
+        var prefixPattern = layerKind == CharacterLayerKind.Cloth
+            ? $"(?:.+_)?{prefix}\\d+"
+            : $"{prefix}\\d+";
+        return new Regex($"^{prefixPattern}(?:_(?<tail>.+))?$", RegexOptions.IgnoreCase);
+    }
+
+    private static Regex BuildIndexPattern(CharacterLayerKind layerKind)
+    {
+        var prefix = Regex.Escape(GetPrefix(layerKind));
+        var pattern = layerKind == CharacterLayerKind.Cloth
+            ? $"^(?:.+_)?{prefix}(?<index>\\d+)"
+            : $"^{prefix}(?<index>\\d+)";
+        return new Regex(pattern, RegexOptions.IgnoreCase);
+    }
+
+    private static Regex GetNamePattern(CharacterLayerKind layerKind)
+    {
+        return layerKind switch
+        {
+            CharacterLayerKind.Cloth => ClothNamePattern,
+            CharacterLayerKind.Face => FaceNamePattern,
+            CharacterLayerKind.Adorn => AdornNamePattern,
+            CharacterLayerKind.Vfx => VfxNamePattern,
+            _ => throw new ArgumentOutOfRangeException(nameof(layerKind))
+        };
+    }
+
+    private static Regex GetIndexPattern(CharacterLayerKind layerKind)
+    {
+        return layerKind switch
+        {
+            CharacterLayerKind.Cloth => ClothIndexPattern,
+            CharacterLayerKind.Face => FaceIndexPattern,
+            CharacterLayerKind.Adorn => AdornIndexPattern,
+            CharacterLayerKind.Vfx => VfxIndexPattern,
+            _ => throw new ArgumentOutOfRangeException(nameof(layerKind))
+        };
+    }
+
     public static string? GetPortraitPreviewLayerKey(string? layerFileName)
     {
         if (string.IsNullOrWhiteSpace(layerFileName))
@@ -1046,19 +1102,19 @@ internal sealed class CharacterLayerAssetService
         }
 
         var name = Path.GetFileNameWithoutExtension(layerFileName);
-        var match = Regex.Match(name, @"(?:^|_)DN(?<index>\d+)", RegexOptions.IgnoreCase);
+        var match = ClothPreviewKeyPattern.Match(name);
         if (match.Success)
         {
             return $"DN{match.Groups["index"].Value}";
         }
 
-        match = Regex.Match(name, @"^FC(?<index>\d+)", RegexOptions.IgnoreCase);
+        match = FacePreviewKeyPattern.Match(name);
         if (match.Success)
         {
             return $"FC{match.Groups["index"].Value}";
         }
 
-        match = Regex.Match(name, @"^AD(?<index>\d+)", RegexOptions.IgnoreCase);
+        match = AdornPreviewKeyPattern.Match(name);
         return match.Success ? $"AD{match.Groups["index"].Value}" : null;
     }
 

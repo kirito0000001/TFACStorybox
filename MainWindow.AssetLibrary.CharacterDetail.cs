@@ -262,6 +262,9 @@ namespace GalExcleTools
             RenameCharacterAssetsByPosition(character, CharacterLayerKind.Cloth, beforeClothPaths, clothPaths);
             RenameCharacterAssetsByPosition(character, CharacterLayerKind.Face, beforeFacePaths, facePaths);
             RenameCharacterAssetsByPosition(character, CharacterLayerKind.Adorn, beforeAdornPaths, adornPaths);
+            _characterWorkspaceService.MigratePortraitCheckpoints(character, beforeClothPaths, clothPaths);
+            _characterWorkspaceService.MigratePortraitCheckpoints(character, beforeFacePaths, facePaths);
+            _characterWorkspaceService.MigratePortraitCheckpoints(character, beforeAdornPaths, adornPaths);
 
             _selectedCharacterClothPath = ResolveSelectedCharacterLayerPath(_selectedCharacterClothPath, clothPaths);
             _selectedCharacterFacePath = ResolveSelectedCharacterLayerPath(_selectedCharacterFacePath, facePaths);
@@ -782,9 +785,9 @@ namespace GalExcleTools
             var titleFontSize = cardWidth < 230 ? 13 : 14;
 
             var previewBitmap = new BitmapImage();
-            // 卡片只是浏览缩略图，1080 宽解码足够；详情/合成预览仍走原分辨率。
+            // 卡片只是浏览缩略图，按卡片尺寸和解码倍率取宽度；详情/合成预览仍走原分辨率。
             // 走文件流而不是 UriSource：还原/替换后路径不变，URI 缓存会残留旧图。
-            _ = ThumbnailFactory.LoadBitmapFromFileAsync(previewBitmap, imagePath, 1080);
+            var previewDecodeWidth = ResolveCharacterCardDecodeWidth(cardWidth);
 
             UIElement previewHost;
             Image? faceImage = null;
@@ -812,13 +815,24 @@ namespace GalExcleTools
                 Canvas.SetTop(faceImage, 0);
                 host.Children.Add(faceImage);
                 previewHost = host;
-                _ = ApplyFaceCardCropAsync(faceImage, imagePath, contentWidth, contentHeight);
+                ThumbnailFactory.LoadBitmapWhenLoaded(previewBitmap, faceImage, imagePath, previewDecodeWidth);
+                var cropApplied = false;
+                faceImage.Loaded += (_, _) =>
+                {
+                    if (cropApplied)
+                    {
+                        return;
+                    }
+
+                    cropApplied = true;
+                    _ = ApplyFaceCardCropAsync(faceImage, imagePath, contentWidth, contentHeight);
+                };
             }
             else
             {
                 // Image 的 UniformToFill 在 WinUI 里实际按左上角锚点裁，宽画布的立绘会只剩右边一条。
                 // 用 ImageBrush 才能显式把 AlignmentX/Y 都设成 Center。
-                previewHost = new Border
+                var border = new Border
                 {
                     Width = contentWidth,
                     Height = contentHeight,
@@ -830,6 +844,8 @@ namespace GalExcleTools
                         AlignmentY = AlignmentY.Center
                     }
                 };
+                previewHost = border;
+                ThumbnailFactory.LoadBitmapWhenLoaded(previewBitmap, border, imagePath, previewDecodeWidth);
             }
 
             var content = new Grid
@@ -873,6 +889,12 @@ namespace GalExcleTools
             }
 
             return card;
+        }
+
+        private int ResolveCharacterCardDecodeWidth(double cardWidth)
+        {
+            var scale = AssetBrowserHost?.XamlRoot?.RasterizationScale ?? 2.0;
+            return Math.Clamp((int)Math.Ceiling(cardWidth * 2.4 * scale), 256, 1080);
         }
 
         private async Task ApplyFaceCardCropAsync(
