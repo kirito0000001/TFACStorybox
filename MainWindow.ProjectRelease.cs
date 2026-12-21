@@ -192,43 +192,6 @@ public sealed partial class MainWindow
         return saved;
     }
 
-    private void FinishProjectReleaseDialog(
-        ProjectInfo project,
-        string failureTitle,
-        bool changed,
-        bool lastSaveOk,
-        Func<bool> retrySave)
-    {
-        if (_currentProject is null ||
-            !string.Equals(_currentProject.Path, project.Path, StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        if (!lastSaveOk)
-        {
-            lastSaveOk = retrySave();
-            changed |= lastSaveOk;
-        }
-
-        var displayProject = project;
-        if (changed)
-        {
-            _projectWorkspaceService.TouchProjectLastEditedAt(project);
-            displayProject = _projectWorkspaceService.ReadProjectInfo(project.Path);
-            _currentProject = displayProject;
-            ProjectDetailLastEditedRow.Value = displayProject.LastEditedAt.ToString("yyyy-MM-dd HH:mm");
-            LoadProjects();
-            RequestDelayedRefresh();
-        }
-
-        UpdateProjectDetailReleaseRows(displayProject);
-        if (!lastSaveOk)
-        {
-            ShowFloatingTip(InfoBarSeverity.Error, failureTitle, "详情见日志。");
-        }
-    }
-
     private async void ProjectDetailTagsRow_Click(object sender, RoutedEventArgs e)
     {
         await ShowProjectTagsDialogAsync();
@@ -295,7 +258,7 @@ public sealed partial class MainWindow
             _isProjectReleaseDialogOpen = false;
         }
 
-        FinishProjectReleaseDialog(project, "类型 / 标签保存失败", changed, lastSaveOk, Save);
+        FinishProjectInfoDialog(project, "类型 / 标签", changed, lastSaveOk, Save, UpdateProjectDetailReleaseRows);
     }
 
     private async Task ShowProjectLanguagesDialogAsync()
@@ -349,7 +312,7 @@ public sealed partial class MainWindow
             _isProjectReleaseDialogOpen = false;
         }
 
-        FinishProjectReleaseDialog(project, "语言保存失败", changed, lastSaveOk, Save);
+        FinishProjectInfoDialog(project, "语言", changed, lastSaveOk, Save, UpdateProjectDetailReleaseRows);
     }
 
     private async Task ShowProjectRatingDialogAsync()
@@ -433,6 +396,6 @@ public sealed partial class MainWindow
             _isProjectReleaseDialogOpen = false;
         }
 
-        FinishProjectReleaseDialog(project, "分级 / 内容提示保存失败", changed, lastSaveOk, Save);
+        FinishProjectInfoDialog(project, "分级 / 内容提示", changed, lastSaveOk, Save, UpdateProjectDetailReleaseRows);
     }
 }

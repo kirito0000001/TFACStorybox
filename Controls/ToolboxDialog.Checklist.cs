@@ -302,11 +302,7 @@ internal static partial class ToolboxDialog
             var known = FindKnown(name);
             if (known is not null)
             {
-                if (_knownChecks.TryGetValue(known, out var knownCheck))
-                {
-                    SetChecked(knownCheck);
-                }
-
+                SetChecked(_knownChecks[known]);
                 _selected.Add(known);
                 _customInput.Text = string.Empty;
                 Changed?.Invoke();
@@ -317,11 +313,7 @@ internal static partial class ToolboxDialog
                 string.Equals(existing, name, StringComparison.OrdinalIgnoreCase));
             if (existingCustom is not null)
             {
-                if (_customChecks.TryGetValue(existingCustom, out var customCheck))
-                {
-                    SetChecked(customCheck);
-                }
-
+                SetChecked(_customChecks[existingCustom]);
                 _selected.Add(existingCustom);
                 _customInput.Text = string.Empty;
                 Changed?.Invoke();

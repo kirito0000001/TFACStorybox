@@ -139,6 +139,11 @@ public sealed partial class MainWindow
 
         var displayProject = latestProject ?? project;
         UpdateProjectDetailPlatformRow(displayProject);
+        if (changed)
+        {
+            AppendLog(LogKind.User, $"更新项目平台：{displayProject.Name}");
+        }
+
         if (!lastSaveOk)
         {
             ShowFloatingTip(InfoBarSeverity.Error, "项目平台保存失败", "详情见日志。");

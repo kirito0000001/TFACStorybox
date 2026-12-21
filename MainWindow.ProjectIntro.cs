@@ -136,7 +136,7 @@ public sealed partial class MainWindow
         var changed = false;
         var lastSaveOk = true;
         ProjectIntroSection? selectedSection = null;
-        AutosaveDebouncer? debounce = null;
+        AutosaveDebouncer? saveDebouncer = null;
 
         static string FormatSectionTitle(string? title)
         {
@@ -145,7 +145,7 @@ public sealed partial class MainWindow
 
         void Save()
         {
-            debounce?.CancelPending();
+            saveDebouncer?.CancelPending();
             lastSaveOk = _projectIntroService.Save(project, document);
             ToolboxDialog.SetAutoSaveStatus(saveStatusText, lastSaveOk);
             changed |= lastSaveOk;
@@ -274,7 +274,7 @@ public sealed partial class MainWindow
 
         LoadSelectedSectionControls();
 
-        debounce = new AutosaveDebouncer(DispatcherQueue, Save);
+        saveDebouncer = new AutosaveDebouncer(DispatcherQueue, Save);
         summaryBox.TextChanged += (_, _) =>
         {
             if (isSyncing)
@@ -283,7 +283,7 @@ public sealed partial class MainWindow
             }
 
             document.Summary = summaryBox.Text;
-            debounce.Schedule();
+            saveDebouncer.Schedule();
         };
         titleBox.TextChanged += (_, _) =>
         {
@@ -298,7 +298,7 @@ public sealed partial class MainWindow
                 item.Content = FormatSectionTitle(selectedSection.Title);
             }
 
-            debounce.Schedule();
+            saveDebouncer.Schedule();
         };
         bodyBox.TextChanged += (_, _) =>
         {
@@ -308,7 +308,7 @@ public sealed partial class MainWindow
             }
 
             selectedSection.Body = bodyBox.Text;
-            debounce.Schedule();
+            saveDebouncer.Schedule();
         };
         categoryBox.SelectionChanged += (_, _) =>
         {
@@ -379,37 +379,16 @@ public sealed partial class MainWindow
         finally
         {
             _isProjectIntroDialogOpen = false;
-            debounce.Flush();
-            debounce.Dispose();
+            saveDebouncer.Flush();
+            saveDebouncer.Dispose();
         }
 
-        if (_currentProject is null ||
-            !string.Equals(_currentProject.Path, project.Path, StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        if (!lastSaveOk)
-        {
-            lastSaveOk = _projectIntroService.Save(project, document);
-            changed |= lastSaveOk;
-        }
-
-        var displayProject = project;
-        if (changed)
-        {
-            _projectWorkspaceService.TouchProjectLastEditedAt(project);
-            displayProject = _projectWorkspaceService.ReadProjectInfo(project.Path);
-            _currentProject = displayProject;
-            ProjectDetailLastEditedRow.Value = displayProject.LastEditedAt.ToString("yyyy-MM-dd HH:mm");
-            LoadProjects();
-            RequestDelayedRefresh();
-        }
-
-        UpdateProjectDetailIntroRow(displayProject);
-        if (!lastSaveOk)
-        {
-            ShowFloatingTip(InfoBarSeverity.Error, "项目介绍保存失败", "详情见日志。");
-        }
+        FinishProjectInfoDialog(
+            project,
+            "项目介绍",
+            changed,
+            lastSaveOk,
+            () => _projectIntroService.Save(project, document),
+            UpdateProjectDetailIntroRow);
     }
 }
