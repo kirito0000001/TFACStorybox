@@ -256,8 +256,6 @@ public sealed partial class MainWindow
         IReadOnlyList<string> groupPaths;
         string modeKey;
         Action<string> openPath;
-        Func<string, string> getTooltip;
-        bool useSquareThumbnail;
         if (_viewingCharacterLayer is { } layer && _currentCharacter is not null)
         {
             var group = FindCharacterLayerVariantGroup(layer.Kind, imagePath);
@@ -270,8 +268,6 @@ public sealed partial class MainWindow
             groupPaths = group.Paths;
             modeKey = $"character:{layer.Kind}";
             openPath = path => ShowCharacterLayerViewerPage(path, layer.Kind);
-            getTooltip = path => CharacterLayerAssetService.GetDisplayFileName(path, layer.Kind);
-            useSquareThumbnail = true;
         }
         else if (_viewingBackgroundImagePath is { } backgroundPath)
         {
@@ -285,8 +281,6 @@ public sealed partial class MainWindow
             groupPaths = group.Paths;
             modeKey = "background";
             openPath = ShowBackgroundImageViewerPage;
-            getTooltip = path => Path.GetFileNameWithoutExtension(path);
-            useSquareThumbnail = false;
         }
         else
         {
@@ -318,14 +312,14 @@ public sealed partial class MainWindow
             {
                 var preview = new Image
                 {
-                    Width = useSquareThumbnail ? 40 : 60,
-                    Height = useSquareThumbnail ? 38 : 34,
+                    Width = 60,
+                    Height = 34,
                     Stretch = Stretch.UniformToFill
                 };
                 _ = ThumbnailFactory.LoadThumbnailFromFileAsync(preview, path, 140);
                 var button = new Button
                 {
-                    Width = useSquareThumbnail ? 48 : 68,
+                    Width = 68,
                     Height = 42,
                     Padding = new Thickness(2),
                     Content = preview,
@@ -353,7 +347,7 @@ public sealed partial class MainWindow
 
                     openPath(path);
                 };
-                ToolTipService.SetToolTip(button, getTooltip(path));
+                ToolTipService.SetToolTip(button, Path.GetFileNameWithoutExtension(path));
                 ImageViewerFilmstripPanel.Children.Add(button);
                 _viewerFilmstripButtons[path] = button;
                 if (PathsEqual(path, imagePath))
