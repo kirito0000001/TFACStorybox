@@ -347,7 +347,10 @@ namespace GalExcleTools
                 $"[性能] {displayName}：读目录 {enumerateMilliseconds} ms / 建卡 {buildMilliseconds} ms / SetCards {setCardsWatch.ElapsedMilliseconds} ms（{orderedPaths.Count} 个文件，{cards.Count} 张卡）");
         }
 
-        /// <summary>图集卡片共用的交互：点开看图、右键四项、悬停文件名、移动模式点击/右键。</summary>
+        /// <summary>
+        /// 图集卡片共用的交互：点开看图、右键四项、悬停文件名、移动模式点击/右键。
+        /// 右键菜单延迟到卡片首次悬停或获得焦点时创建，避免展开大量差分时一次性建出几十个菜单。
+        /// </summary>
         private void AttachImageSetCardInteractions(Button card, string path)
         {
             card.Click += async (_, _) =>
@@ -365,12 +368,41 @@ namespace GalExcleTools
             // 移动模式下右键 = 取消：ContextRequested 拦菜单，RightTapped 保底（见 MoveAsset.cs）。
             card.ContextRequested += Card_ContextRequested;
             card.RightTapped += Card_RightTapped;
-            card.ContextFlyout = GridViewItemFactory.CreateMenu(
+
+            void EnsureContextMenu()
+            {
+                if (IsMovingBackgroundImage || card.ContextFlyout is not null)
+                {
+                    return;
+                }
+
+                card.ContextFlyout = CreateImageSetCardMenu(card, path);
+            }
+
+            card.PointerEntered += (_, _) => EnsureContextMenu();
+            card.GotFocus += (_, _) => EnsureContextMenu();
+            card.ContextRequested += (_, _) => EnsureContextMenu();
+            Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(card, Path.GetFileNameWithoutExtension(path));
+        }
+
+        private static MenuFlyout CreateImageSetCardMenu(Button card, string path)
+        {
+            return GridViewItemFactory.CreateMenu(
                 GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameImageSetAssetAsync(path)),
                 GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveBackgroundImage(path, card)),
                 GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceBackgroundImageAsync(path)),
                 GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteBackgroundImageAsync(path)));
-            Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(card, Path.GetFileNameWithoutExtension(path));
+        }
+
+        /// <summary>单张图集卡的素材路径；差分组卡返回 null（组卡不延迟建单张菜单）。</summary>
+        private static string? GetSingleImageSetCardPath(Button card)
+        {
+            return card.Tag switch
+            {
+                string path => path,
+                AssetVariantGroup { IsVariantGroup: false } group => group.CoverPath,
+                _ => null
+            };
         }
 
         /// <summary>
@@ -665,7 +697,11 @@ namespace GalExcleTools
             // 首帧 ActualWidth 可能还是 0/旧值；等这一轮布局落定后再校一次卡宽。
             browser.CardsHost.DispatcherQueue.TryEnqueue(() =>
             {
-                browser.CardsHost.UpdateLayout();
+                if (browser.CardsHost.ActualWidth <= 0)
+                {
+                    browser.CardsHost.UpdateLayout();
+                }
+
                 ResizeBackgroundCardsIfNeeded(browser);
             });
             return Task.CompletedTask;

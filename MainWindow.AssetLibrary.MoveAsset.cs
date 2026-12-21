@@ -142,8 +142,8 @@ public sealed partial class MainWindow
             ?? ImageSetService.GetFilePaths(GetBackgroundFolderPath(_currentAssetLibrary)).Cast<object>().ToList();
         ClearMoveTargetHighlight();
         RestoreMoveSourceCard();
-        RestoreCardFlyoutsAfterMove();
         _movingBackgroundImagePath = null;
+        RestoreCardFlyoutsAfterMove();
 
         if (Equals(movingItem, targetItem))
         {
@@ -219,8 +219,8 @@ public sealed partial class MainWindow
 
         ClearMoveTargetHighlight();
         RestoreMoveSourceCard();
-        RestoreCardFlyoutsAfterMove();
         _movingBackgroundImagePath = null;
+        RestoreCardFlyoutsAfterMove();
         AssetLibraryDetailStatusText.Text = "移动素材：已取消。";
         AppendLog(LogKind.User, "移动素材：已取消。");
     }
@@ -267,6 +267,23 @@ public sealed partial class MainWindow
         }
 
         _moveSuppressedFlyouts.Clear();
+
+        if (IsMovingBackgroundImage ||
+            AssetBrowserHost is null ||
+            _currentAssetCategoryKey is not ("backgrounds" or "props"))
+        {
+            return;
+        }
+
+        // 移动期间才被虚拟化出来的单张卡没有建过菜单，这里补上已加载的卡片。
+        foreach (var item in AssetBrowserHost.CardsHost.Items)
+        {
+            if (item is Button { ContextFlyout: null, XamlRoot: not null } card &&
+                GetSingleImageSetCardPath(card) is { } path)
+            {
+                card.ContextFlyout = CreateImageSetCardMenu(card, path);
+            }
+        }
     }
 
     /// <summary>把"被移动的那张"恢复成普通样子（落位成功或取消时都要调）。</summary>
