@@ -320,30 +320,36 @@ namespace GalExcleTools
                 return;
             }
 
-            var request = ++_characterPortraitComplianceRequest;
-            CharacterPortraitComplianceRow.Value = "检查中…";
-            // 还没数清楚之前先别让人点：否则可能在统计途中点到上一次的结论。
-            CharacterPortraitComplianceRow.IsReadOnly = true;
-
-            // CountRestorablePortraitLayers 走 HasCharacterLayerOriginal，那个读的是 _currentCharacter；
-            // 先确认要数的就是当前这个角色，否则数出来的数不是这个角色的。
+            // 旧角色的合规检查不能先改界面再退出，也不能顶掉当前角色的请求号。
             if (_currentCharacter is null || !PathsEqual(_currentCharacter.Path, character.Path))
             {
                 return;
             }
 
-            var restorable = CountRestorablePortraitLayers(character);
+            var request = ++_characterPortraitComplianceRequest;
+            CharacterPortraitComplianceRow.Value = "检查中…";
+            // 还没数清楚之前先别让人点：否则可能在统计途中点到上一次的结论。
+            CharacterPortraitComplianceRow.IsReadOnly = true;
+
+            var paths = new List<string>();
+            var restorable = 0;
+            foreach (var kind in new[] { CharacterLayerKind.Cloth, CharacterLayerKind.Face, CharacterLayerKind.Adorn })
+            {
+                foreach (var path in CharacterLayerAssetService.GetLayerPaths(character, kind))
+                {
+                    paths.Add(path);
+                    if (HasCharacterLayerOriginal(kind, path))
+                    {
+                        restorable++;
+                    }
+                }
+            }
+
             if (request != _characterPortraitComplianceRequest ||
                 _currentCharacter is null ||
                 !PathsEqual(_currentCharacter.Path, character.Path))
             {
                 return;
-            }
-
-            var paths = new List<string>();
-            foreach (var kind in new[] { CharacterLayerKind.Cloth, CharacterLayerKind.Face, CharacterLayerKind.Adorn })
-            {
-                paths.AddRange(CharacterLayerAssetService.GetLayerPaths(character, kind));
             }
 
             var total = paths.Count;
@@ -397,27 +403,6 @@ namespace GalExcleTools
                 restorable == 0
                     ? $"{sizeNote}；{criteria}当前没有带初始文件的图层，没有可还原的内容。"
                     : $"{sizeNote}；{criteria}点这一行可把 {restorable} 张还原成规整前的初版。");
-        }
-
-        /// <summary>
-        /// 数出这个角色服装/表情/装饰里有多少张带初始文件。
-        /// 只看文件在不在（File.Exists），不读像素 —— 比统计尺寸便宜得多。
-        /// </summary>
-        private int CountRestorablePortraitLayers(CharacterInfo character)
-        {
-            var count = 0;
-            foreach (var kind in new[] { CharacterLayerKind.Cloth, CharacterLayerKind.Face, CharacterLayerKind.Adorn })
-            {
-                foreach (var path in CharacterLayerAssetService.GetLayerPaths(character, kind))
-                {
-                    if (HasCharacterLayerOriginal(kind, path))
-                    {
-                        count++;
-                    }
-                }
-            }
-
-            return count;
         }
 
         private void LoadCharacterDetailLayers(CharacterInfo character)
