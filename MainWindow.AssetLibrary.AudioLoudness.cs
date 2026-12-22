@@ -785,7 +785,7 @@ namespace GalExcleTools
                     }
                 }
                 // 临时文件放系统临时目录：放素材目录里时它会匹配 *.wav，残留会被当成音频素材。
-                tempFolder = CreateAudioTempFolder("AudioNormalize");
+                tempFolder = CreateOperationTempFolder("AudioNormalize");
                 var filter = "volume=" + gain.ToString("0.00", CultureInfo.InvariantCulture)
                     + "dB,alimiter=limit=" + GetLimiterLimit(profile).ToString("0.000", CultureInfo.InvariantCulture)
                     + ":attack=12:release=50:level=false";
@@ -922,7 +922,7 @@ namespace GalExcleTools
                     HideGlobalProgress();
                 }
 
-                DeleteAudioTempFolder(tempFolder, "音频规整");
+                DeleteOperationTempFolder(tempFolder, "音频规整");
             }
         }
 

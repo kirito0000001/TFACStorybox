@@ -329,8 +329,28 @@ internal sealed class ProjectSelfContainedMigrationService
                 }
             }
 
-            Add(Path.Combine(rootTools, "VideoOriginals"), null, "Originals", "Video");
-            Add(Path.Combine(rootTools, "VideoAudioOriginals"), null, "Originals", "VideoAudio");
+            // 视频原始版和音轨原始版在运行期放在「Assets/源文件/规整前原件」下，
+            // 和上面的语音/立绘一样属于源文件原件，不放进 Derived。
+            var videoArchiveRoot = Path.Combine(
+                projectPath,
+                "Assets",
+                "源文件",
+                "规整前原件",
+                "视频");
+            var videoOriginals = Path.Combine(rootTools, "VideoOriginals");
+            if (Directory.Exists(videoOriginals))
+            {
+                moves.Add(new DerivedMove(videoOriginals, videoArchiveRoot, []));
+            }
+
+            var videoAudioOriginals = Path.Combine(rootTools, "VideoAudioOriginals");
+            if (Directory.Exists(videoAudioOriginals))
+            {
+                moves.Add(new DerivedMove(
+                    videoAudioOriginals,
+                    Path.Combine(videoArchiveRoot, "VideoAudio"),
+                    []));
+            }
             // ⚠️ 直接落到 Derived/Loudness 下、**不要再套一层子目录**：
             // BgmLoudnessCacheService.ResolveCacheFile 找的是
             // `<项目>/Derived/Loudness/{类别}.json`。套一层 Assets/ 会让缓存集体失效

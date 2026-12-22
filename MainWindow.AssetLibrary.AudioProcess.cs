@@ -143,8 +143,10 @@ namespace GalExcleTools
             }
         }
 
-        /// <summary>跑一次外部进程，返回 stdout + stderr（ffprobe/ffmpeg 的提示都在 stderr）。</summary>
-        private static async Task<string> RunProcessAsync(
+        private sealed record ProcessRunResult(int ExitCode, string StandardOutput, string StandardError);
+
+        /// <summary>跑一次外部进程，保留退出码和两路输出，供需要区分“没有结果”和“执行失败”的调用方使用。</summary>
+        private static async Task<ProcessRunResult> RunProcessWithResultAsync(
             string executablePath,
             IReadOnlyList<string> arguments,
             CancellationToken cancellationToken)
@@ -172,14 +174,25 @@ namespace GalExcleTools
                 await process.WaitForExitAsync(cancellationToken).ConfigureAwait(true);
                 var stdout = await stdoutTask.ConfigureAwait(true);
                 var stderr = await stderrTask.ConfigureAwait(true);
-                // ffprobe 把结果给 stdout、warning 给 stderr；stdout 有内容时以 stdout 为准。
-                return string.IsNullOrEmpty(stdout) ? stderr : stdout;
+                return new ProcessRunResult(process.ExitCode, stdout, stderr);
             }
             catch (OperationCanceledException)
             {
                 TryKillProcess(process);
                 throw;
             }
+        }
+
+        /// <summary>跑一次外部进程，返回 stdout + stderr（ffprobe/ffmpeg 的提示都在 stderr）。</summary>
+        private static async Task<string> RunProcessAsync(
+            string executablePath,
+            IReadOnlyList<string> arguments,
+            CancellationToken cancellationToken)
+        {
+            var result = await RunProcessWithResultAsync(executablePath, arguments, cancellationToken)
+                .ConfigureAwait(true);
+            // ffprobe 把结果给 stdout、warning 给 stderr；stdout 有内容时以 stdout 为准。
+            return string.IsNullOrEmpty(result.StandardOutput) ? result.StandardError : result.StandardOutput;
         }
 
         /// <summary>取消时把子进程杀掉：只取消读取的话 ffmpeg 会继续跑、继续占文件。</summary>

@@ -281,6 +281,12 @@ namespace GalExcleTools
                 return;
             }
 
+            if (string.Equals(_currentAssetCategoryKey, "videos", StringComparison.OrdinalIgnoreCase))
+            {
+                QueueVideoCardWidthRefresh(AssetBrowserHost);
+                return;
+            }
+
             ResizeBackgroundCardsIfNeeded(AssetBrowserHost);
         }
 

@@ -158,7 +158,7 @@ namespace GalExcleTools
             var detailRequest = _bgmDetailRequest;
             var displayName = AudioAssetService.GetDisplayName(kind);
             var fileName = Path.GetFileName(path);
-            var tempFolder = CreateAudioTempFolder("AudioPostProcess");
+            var tempFolder = CreateOperationTempFolder("AudioPostProcess");
             AppendLog(LogKind.User, $"开始音频后处理（{preset.Label}）：{fileName}");
             SetBgmBusy(true, $"正在应用{preset.Label}…");
             ShowGlobalProgress("音频后处理", fileName);
@@ -257,7 +257,7 @@ namespace GalExcleTools
                 BgmEchoButton.IsReadOnly = false;
                 SetBgmBusy(false);
                 await HideGlobalProgressAfterDelayAsync();
-                DeleteAudioTempFolder(tempFolder, "音频后处理");
+                DeleteOperationTempFolder(tempFolder, "音频后处理");
             }
         }
     }

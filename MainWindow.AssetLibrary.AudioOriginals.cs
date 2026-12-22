@@ -204,7 +204,7 @@ namespace GalExcleTools
                 return;
             }
 
-            var tempRoot = CreateAudioTempFolder("BgmOriginalMigrate");
+            var tempRoot = CreateOperationTempFolder("BgmOriginalMigrate");
             var staged = new List<(string Temp, string Target)>();
             try
             {
@@ -241,7 +241,7 @@ namespace GalExcleTools
             }
             finally
             {
-                DeleteAudioTempFolder(tempRoot, "音频原始版迁移");
+                DeleteOperationTempFolder(tempRoot, "音频原始版迁移");
             }
         }
 

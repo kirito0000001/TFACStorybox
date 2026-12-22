@@ -71,11 +71,11 @@ namespace GalExcleTools
             }
         }
 
-        /// <summary>为音频操作在系统临时目录下创建独立子目录，避免污染素材目录。</summary>
-        private static string CreateAudioTempFolder(string category)
+        /// <summary>为素材处理在系统临时目录下创建独立子目录，避免污染素材目录。</summary>
+        private static string CreateOperationTempFolder(string category)
             => Path.Combine(Path.GetTempPath(), "GalExcleTools", category, Guid.NewGuid().ToString("N"));
 
-        private static void DeleteAudioTempFolder(string? folderPath, string operation)
+        private static void DeleteOperationTempFolder(string? folderPath, string operation)
         {
             if (folderPath is null)
             {
@@ -352,7 +352,7 @@ namespace GalExcleTools
 
             var library = _currentAssetLibrary;
             var displayName = AudioAssetService.GetDisplayName(kind);
-            var tempFolder = CreateAudioTempFolder("AudioReplace");
+            var tempFolder = CreateOperationTempFolder("AudioReplace");
             try
             {
                 var sourcePath = await PickReplacementFileAsync(AudioAssetService.ImportExtensions, PickerLocationId.MusicLibrary);
@@ -430,7 +430,7 @@ namespace GalExcleTools
             finally
             {
                 SetVoiceBusyOverlay(false);
-                DeleteAudioTempFolder(tempFolder, "音频替换");
+                DeleteOperationTempFolder(tempFolder, "音频替换");
             }
         }
 
@@ -721,7 +721,7 @@ namespace GalExcleTools
             }
 
             var displayName = AudioAssetService.GetDisplayName(kind);
-            var tempFolder = CreateAudioTempFolder("AudioImport");
+            var tempFolder = CreateOperationTempFolder("AudioImport");
             var convertedPaths = new List<string>();
             AppendLog(LogKind.User, $"导入{displayName}：开始处理 {validSourcePaths.Count} 个文件");
             SetVoiceBusyOverlay(true, $"正在导入{displayName}…");
@@ -787,7 +787,7 @@ namespace GalExcleTools
             finally
             {
                 SetVoiceBusyOverlay(false);
-                DeleteAudioTempFolder(tempFolder, "音频导入");
+                DeleteOperationTempFolder(tempFolder, "音频导入");
             }
         }
 

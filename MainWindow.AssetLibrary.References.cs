@@ -97,6 +97,8 @@ public sealed partial class MainWindow
                 Opacity = 0.7
             });
         }
+
+        AppendLog(LogKind.User, $"查找视频引用：{Path.GetFileName(path)}，共 {references.Count} 处");
     }
 
     private List<StoryAssetReference> CollectVideoReferences(

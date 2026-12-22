@@ -15,7 +15,7 @@ namespace GalExcleTools.Services;
 /// 命名 <c>MV00_English（中文）.mp4</c>，和音频同一套英文/中文备注约定；
 /// 视频本身**原样导入**（不转码），转码是详情页的单独操作。
 /// 每条视频额外抽一条音轨到 <c>视频/音轨/</c>：PC 端播放视频只有画面，
-/// 声音要靠这条独立 WAV 来放（用户 2026-11-24 的引擎侧结论）。
+/// 声音要靠这条独立 WAV 来放。
 /// </summary>
 internal sealed class VideoAssetService
 {
@@ -24,6 +24,9 @@ internal sealed class VideoAssetService
 
     public const string Prefix = "MV";
     public const string AudioFolderName = "音轨";
+
+    /// <summary>改名/导入中转文件的前缀；<see cref="GetFilePaths"/> 不把它们当素材。</summary>
+    private const string TemporaryPrefix = "__mv_";
 
     public static bool IsSupportedPath(string path)
     {
@@ -41,6 +44,7 @@ internal sealed class VideoAssetService
 
         return Directory
             .EnumerateFiles(folderPath)
+            .Where(path => !Path.GetFileName(path).StartsWith(TemporaryPrefix, StringComparison.OrdinalIgnoreCase))
             .Where(path => Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
             .OrderBy(Path.GetFileName)
             .ToList();
@@ -135,18 +139,34 @@ internal sealed class VideoAssetService
         Directory.CreateDirectory(folderPath);
         var existingEntries = GetFilePaths(folderPath).Select(ParseFileName).ToList();
         var importedEntries = new List<VideoEntry>();
-        foreach (var sourcePath in validSourcePaths)
+        var stagedPaths = new List<string>();
+        try
         {
-            var extension = Path.GetExtension(sourcePath);
-            var tempPath = Path.Combine(folderPath, $"__mv_import_{Guid.NewGuid():N}{extension}");
-            File.Copy(sourcePath, tempPath, overwrite: true);
-            importedEntries.Add(new VideoEntry(
-                tempPath,
-                TextUtility.SanitizeRemark(Path.GetFileNameWithoutExtension(sourcePath))));
-        }
+            foreach (var sourcePath in validSourcePaths)
+            {
+                var extension = Path.GetExtension(sourcePath);
+                var tempPath = Path.Combine(folderPath, $"{TemporaryPrefix}import_{Guid.NewGuid():N}.tmp");
+                stagedPaths.Add(tempPath);
+                File.Copy(sourcePath, tempPath, overwrite: true);
+                importedEntries.Add(new VideoEntry(
+                    tempPath,
+                    TextUtility.SanitizeRemark(Path.GetFileNameWithoutExtension(sourcePath)),
+                    extension,
+                    IsStagedNew: true));
+            }
 
-        RenameEntries(existingEntries.Concat(importedEntries).ToList());
-        return validSourcePaths.Count;
+            RenameEntries(existingEntries.Concat(importedEntries).ToList());
+            return validSourcePaths.Count;
+        }
+        catch
+        {
+            foreach (var stagedPath in stagedPaths)
+            {
+                TryDeleteFile(stagedPath);
+            }
+
+            throw;
+        }
     }
 
     public string? UpdateRemark(string folderPath, string videoPath, string remark)
@@ -188,55 +208,160 @@ internal sealed class VideoAssetService
         }
 
         var digitCount = Math.Max(2, (entries.Count - 1).ToString().Length);
-        var plannedMoves = entries
-            .Select((entry, index) =>
-            {
-                var folderPath = Path.GetDirectoryName(entry.Path)!;
-                var extension = Path.GetExtension(entry.Path);
-                var baseName = $"{Prefix}{index.ToString().PadLeft(digitCount, '0')}";
-                var fileName = string.IsNullOrWhiteSpace(entry.Remark)
-                    ? $"{baseName}{extension}"
-                    : $"{baseName}_{entry.Remark}{extension}";
-                return new VideoRename(entry, Path.Combine(folderPath, fileName));
-            })
-            .ToList();
-
-        if (plannedMoves.All(move => PathsExactlyEqual(move.Entry.Path, move.TargetPath)))
+        var moves = new List<(string Source, string Target)>();
+        for (var index = 0; index < entries.Count; index++)
         {
-            return;
+            var entry = entries[index];
+            var targetPath = BuildTargetPath(entry, index, digitCount);
+            if (entry.IsStagedNew || !PathsExactlyEqual(entry.Path, targetPath))
+            {
+                moves.Add((entry.Path, targetPath));
+            }
         }
 
-        var tempMoves = plannedMoves
-            .Select(move =>
-            {
-                var extension = Path.GetExtension(move.Entry.Path);
-                var tempPath = Path.Combine(
-                    Path.GetDirectoryName(move.Entry.Path)!,
-                    $"__mv_rename_{Guid.NewGuid():N}{extension}");
-                File.Move(move.Entry.Path, tempPath, overwrite: true);
-                return move with { Entry = move.Entry with { Path = tempPath } };
-            })
-            .ToList();
-
-        foreach (var move in tempMoves)
-        {
-            File.Move(move.Entry.Path, move.TargetPath, overwrite: true);
-        }
+        MoveFilesTransactional(moves);
     }
 
     public static string GetTargetPath(IReadOnlyList<VideoEntry> entries, int index)
     {
         var digitCount = Math.Max(2, (entries.Count - 1).ToString().Length);
-        var entry = entries[index];
-        var extension = Path.GetExtension(entry.Path);
+        return BuildTargetPath(entries[index], index, digitCount);
+    }
+
+    private static string BuildTargetPath(VideoEntry entry, int index, int digitCount)
+    {
+        var folderPath = Path.GetDirectoryName(entry.Path)!;
+        var extension = entry.ExtensionOverride ?? Path.GetExtension(entry.Path);
         var baseName = $"{Prefix}{index.ToString().PadLeft(digitCount, '0')}";
         var fileName = string.IsNullOrWhiteSpace(entry.Remark)
             ? $"{baseName}{extension}"
             : $"{baseName}_{entry.Remark}{extension}";
-        return Path.Combine(Path.GetDirectoryName(entry.Path)!, fileName);
+        return Path.Combine(folderPath, fileName);
+    }
+
+    /// <summary>
+    /// 批量移动文件，两段式落地（先全部挪到临时名，再落到目标名）。
+    /// 任何一步失败都会回滚已移动的文件并抛给调用方，不留下半改完的素材目录。
+    /// </summary>
+    public static void MoveFilesTransactional(IReadOnlyList<(string Source, string Target)> moves)
+    {
+        if (moves.Count == 0)
+        {
+            return;
+        }
+
+        var planned = moves
+            .Where(move => !PathsExactlyEqual(move.Source, move.Target))
+            .ToList();
+        if (planned.Count == 0)
+        {
+            return;
+        }
+
+        var targetNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var move in planned)
+        {
+            if (!targetNames.Add(Path.GetFullPath(move.Target)))
+            {
+                throw new InvalidOperationException($"目标文件重复：{move.Target}");
+            }
+        }
+
+        var staged = new List<(string Source, string Target, string Temp)>();
+        try
+        {
+            foreach (var move in planned)
+            {
+                if (!File.Exists(move.Source))
+                {
+                    throw new FileNotFoundException("待移动的文件不存在。", move.Source);
+                }
+
+                var tempPath = Path.Combine(
+                    Path.GetDirectoryName(move.Source)!,
+                    $"{TemporaryPrefix}move_{Guid.NewGuid():N}.tmp");
+                File.Move(move.Source, tempPath);
+                staged.Add((move.Source, move.Target, tempPath));
+            }
+
+            foreach (var (_, target, _) in staged)
+            {
+                if (File.Exists(target))
+                {
+                    throw new IOException($"目标文件已存在：{target}");
+                }
+            }
+
+            for (var index = 0; index < staged.Count; index++)
+            {
+                var (_, target, tempPath) = staged[index];
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Move(tempPath, target);
+            }
+        }
+        catch
+        {
+            RollbackMoves(staged);
+            throw;
+        }
+    }
+
+    private static void RollbackMoves(List<(string Source, string Target, string Temp)> staged)
+    {
+        foreach (var (source, target, tempPath) in staged)
+        {
+            try
+            {
+                if (File.Exists(tempPath))
+                {
+                    continue;
+                }
+
+                if (File.Exists(target))
+                {
+                    File.Move(target, tempPath, overwrite: true);
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                ToolboxLog.Warn($"回滚视频文件移动失败：{target} → {tempPath}", error);
+            }
+        }
+
+        foreach (var (source, _, tempPath) in staged)
+        {
+            try
+            {
+                if (File.Exists(tempPath) && !File.Exists(source))
+                {
+                    File.Move(tempPath, source);
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                ToolboxLog.Warn($"恢复视频文件失败：{tempPath} → {source}", error);
+            }
+        }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ToolboxLog.Warn($"清理视频临时文件失败：{path}", error);
+        }
     }
 }
 
-internal sealed record VideoEntry(string Path, string Remark);
-
-internal sealed record VideoRename(VideoEntry Entry, string TargetPath);
+internal sealed record VideoEntry(
+    string Path,
+    string Remark,
+    string? ExtensionOverride = null,
+    bool IsStagedNew = false);

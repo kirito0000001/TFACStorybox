@@ -182,6 +182,7 @@ namespace GalExcleTools
 
         private MediaPlayer? _storyVideoPlayer;
         private bool _storyVideoPlayerInitialized;
+        private int _storyVideoPlaybackAttempt;
 
         /// <summary>
         /// 「播放视频」函数：取值 <c>MedPlay_n</c>，n 是**视频分类的顺序下标**。
@@ -216,10 +217,16 @@ namespace GalExcleTools
 
         private async Task PlayStoryVideoAsync(string videoPath)
         {
+            var attempt = ++_storyVideoPlaybackAttempt;
             try
             {
                 EnsureStoryVideoPlayer();
                 var file = await StorageFile.GetFileFromPathAsync(videoPath);
+                if (attempt != _storyVideoPlaybackAttempt)
+                {
+                    return;
+                }
+
                 _storyVideoPlayer!.Source = MediaSource.CreateFromStorageFile(file);
                 StoryVideoOverlay.Visibility = Visibility.Visible;
                 _storyVideoPlayer.Play();
@@ -227,6 +234,11 @@ namespace GalExcleTools
             }
             catch (Exception ex)
             {
+                if (attempt != _storyVideoPlaybackAttempt)
+                {
+                    return;
+                }
+
                 HideStoryVideoOverlay();
                 ShowStoryStatus(
                     InfoBarSeverity.Error,
@@ -269,6 +281,7 @@ namespace GalExcleTools
 
         private void StopStoryVideoPlayback()
         {
+            _storyVideoPlaybackAttempt++;
             if (_storyVideoPlayer is not null)
             {
                 _storyVideoPlayer.Pause();

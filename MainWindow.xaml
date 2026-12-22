@@ -2316,7 +2316,7 @@
                                                 Label="查找引用"
                                                 Value="点击扫描"
                                                 Click="VideoFindReferencesButton_Click"
-                                                ToolTipService.ToolTip="扫描剧情里引用了这个视频的句子；只在点击时扫描，不再自动跑。" />
+                                                ToolTipService.ToolTip="扫描剧情里引用了这个视频的句子；只在点击时扫描。" />
                                             <controls:SettingRowButton
                                                 x:Name="VideoDeleteButton"
                                                 Label="删除"

@@ -830,7 +830,11 @@ public sealed partial class MainWindow
                 }
                 else
                 {
-                    ShowDragImportResultTip("视频", await ImportVideosAsync(filePaths));
+                    var imported = await ImportVideosAsync(filePaths);
+                    if (imported >= 0)
+                    {
+                        ShowDragImportResultTip("视频", imported);
+                    }
                 }
 
                 break;
