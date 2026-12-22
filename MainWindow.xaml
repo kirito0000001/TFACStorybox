@@ -2461,7 +2461,7 @@
                                                 x:Name="FunctionStyleRow"
                                                 Label="取值方式"
                                                 Click="FunctionStyleRow_Click"
-                                                ToolTipService.ToolTip="分支列表 / 数值 / 文本 / 无。切换时各种方式的数据都会保留，切回来自动还原。" />
+                                                ToolTipService.ToolTip="分支列表 / 数值 / 文本 / 开关 / 无。切换时各种方式的数据都会保留，切回来自动还原；内置语义函数由程序约定，不可切换。" />
                                         </StackPanel>
                                     </Border>
 

@@ -33,45 +33,60 @@ internal static class FunctionDefinitionRegistry
         new(StringComparer.OrdinalIgnoreCase)
         {
             [FunctionTypeIds.Generic] = new(
-                FunctionTypeIds.Generic, "普通函数",
+                FunctionTypeIds.Generic, FunctionTypeIds.DisplayName(FunctionTypeIds.Generic),
                 BranchesVisible: true,
                 BranchesEditable: true,
                 AllLocked: false),
             [FunctionTypeIds.Bgm] = new(
-                FunctionTypeIds.Bgm, "BGM",
+                FunctionTypeIds.Bgm, FunctionTypeIds.DisplayName(FunctionTypeIds.Bgm),
                 BranchesVisible: true,
                 BranchesEditable: true,
                 AllLocked: false),
             [FunctionTypeIds.Scene] = new(
-                FunctionTypeIds.Scene, "特殊音效",
+                FunctionTypeIds.Scene, FunctionTypeIds.DisplayName(FunctionTypeIds.Scene),
                 BranchesVisible: false,
                 BranchesEditable: false,
                 AllLocked: false),
             [FunctionTypeIds.Video] = new(
-                FunctionTypeIds.Video, "播放视频",
+                FunctionTypeIds.Video, FunctionTypeIds.DisplayName(FunctionTypeIds.Video),
                 BranchesVisible: false,
                 BranchesEditable: false,
                 AllLocked: false),
             [FunctionTypeIds.Choice] = new(
-                FunctionTypeIds.Choice, "选项",
+                FunctionTypeIds.Choice, FunctionTypeIds.DisplayName(FunctionTypeIds.Choice),
                 BranchesVisible: false,
                 BranchesEditable: false,
                 AllLocked: false),
             [FunctionTypeIds.ChapterJump] = new(
-                FunctionTypeIds.ChapterJump, "章节跳转",
+                FunctionTypeIds.ChapterJump, FunctionTypeIds.DisplayName(FunctionTypeIds.ChapterJump),
                 BranchesVisible: false,
                 BranchesEditable: false,
                 AllLocked: false),
             [FunctionTypeIds.SegmentJump] = new(
-                FunctionTypeIds.SegmentJump, "小节跳转",
+                FunctionTypeIds.SegmentJump, FunctionTypeIds.DisplayName(FunctionTypeIds.SegmentJump),
                 BranchesVisible: false,
                 BranchesEditable: false,
                 AllLocked: false),
             [FunctionTypeIds.System] = new(
-                FunctionTypeIds.System, "系统内置",
+                FunctionTypeIds.System, FunctionTypeIds.DisplayName(FunctionTypeIds.System),
                 BranchesVisible: false,
                 BranchesEditable: false,
-                AllLocked: true)
+                AllLocked: true),
+            [FunctionTypeIds.ItemShow] = new(
+                FunctionTypeIds.ItemShow, FunctionTypeIds.DisplayName(FunctionTypeIds.ItemShow),
+                BranchesVisible: false,
+                BranchesEditable: false,
+                AllLocked: false),
+            [FunctionTypeIds.ItemOff] = new(
+                FunctionTypeIds.ItemOff, FunctionTypeIds.DisplayName(FunctionTypeIds.ItemOff),
+                BranchesVisible: false,
+                BranchesEditable: false,
+                AllLocked: false),
+            [FunctionTypeIds.Camera] = new(
+                FunctionTypeIds.Camera, FunctionTypeIds.DisplayName(FunctionTypeIds.Camera),
+                BranchesVisible: true,
+                BranchesEditable: true,
+                AllLocked: false)
         };
 
     public static FunctionDefinition For(string? type)

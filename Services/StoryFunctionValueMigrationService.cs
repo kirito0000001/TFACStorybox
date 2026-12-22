@@ -45,13 +45,17 @@ internal static class StoryFunctionValueMigrationService
     /// <para><paramref name="includeReverseSuffix"/>：运镜的「反向播放」值是 <c>代号_分支码B</c>，
     /// B 不是分支、改分支代号时它也一起搬（<c>CM_M1c1B → CM_M1c2B</c>），
     /// 否则旧值会变成"未登记"（2026-12-15）。</para>
+    ///
+    /// <para><paramref name="additionalExactRenames"/>：同一分支在另一张函数卡上的副本。
+    /// 例如 VFXON 的分支表被 VFXOFF 跟着同步，改 VFXON 分支时也要改剧情的 VFXOFF_旧码。</para>
     /// </summary>
     public static StoryFunctionRenamePlan PlanExactValueRename(
         IEnumerable<ChapterInfo> chapters,
         StoryDocumentRepository repository,
         string oldValue,
         string newValue,
-        bool includeReverseSuffix = false)
+        bool includeReverseSuffix = false,
+        IReadOnlyList<(string OldValue, string NewValue)>? additionalExactRenames = null)
     {
         var oldTrimmed = oldValue.Trim();
         var newTrimmed = newValue.Trim();
@@ -67,6 +71,17 @@ internal static class StoryFunctionValueMigrationService
                 string.Equals(trimmed, $"{oldTrimmed}B", StringComparison.OrdinalIgnoreCase))
             {
                 return $"{newTrimmed}B";
+            }
+
+            if (additionalExactRenames is not null)
+            {
+                foreach (var (oldExtra, newExtra) in additionalExactRenames)
+                {
+                    if (string.Equals(trimmed, oldExtra.Trim(), StringComparison.OrdinalIgnoreCase))
+                    {
+                        return newExtra;
+                    }
+                }
             }
 
             return value;

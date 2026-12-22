@@ -53,7 +53,7 @@ internal static class StoryChoiceFunctionService
 
         var changed = false;
         var nextChoiceIndex = 1;
-        var choiceRemap = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        var choiceRemap = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         for (var rowIndex = 0; rowIndex < document.Rows.Count; rowIndex++)
         {
             var row = document.Rows[rowIndex];
@@ -84,13 +84,16 @@ internal static class StoryChoiceFunctionService
                 var oldChoice = functions[functionIndex];
                 if (!choiceRemap.TryGetValue(oldChoice, out var targets))
                 {
-                    targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    targets = [];
                     choiceRemap[oldChoice] = targets;
                 }
 
-                targets.Add(normalized);
+                if (!targets.Contains(normalized, StringComparer.OrdinalIgnoreCase))
+                {
+                    targets.Add(normalized);
+                }
+
                 functions[functionIndex] = normalized;
-                StoryBranchService.RemapChoiceFunction(document, oldChoice, normalized);
                 rowChanged = true;
             }
 
@@ -106,26 +109,43 @@ internal static class StoryChoiceFunctionService
             return new ChoicePrefixMigrationResult(false, null);
         }
 
-        // 备注按"旧名 → 新名"搬一遍：新名还没有备注才搬，免得覆盖已经手写的内容。
+        // 路线和备注都按“改名前的完整映射”一次性搬。不能边搬边按旧值找：
+        // 当 A→B 且 B→C 时，先挂到 B 的路线/备注会被后一条映射再搬去 C。
+        var routeReplacements = choiceRemap.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Value[0],
+            StringComparer.OrdinalIgnoreCase);
+        StoryBranchService.RemapChoiceFunctions(document, routeReplacements);
+
         var noteState = document.ChoiceNotes.Clone();
-        var notesChanged = false;
-        foreach (var pair in choiceRemap)
+        var noteKeysToReplace = new HashSet<string>(choiceRemap.Keys, StringComparer.OrdinalIgnoreCase);
+        foreach (var target in choiceRemap.Values.SelectMany(targets => targets))
         {
-            if (!noteState.Choices.TryGetValue(pair.Key, out var notes))
+            noteKeysToReplace.Add(target);
+        }
+
+        foreach (var key in noteKeysToReplace)
+        {
+            noteState.Choices.Remove(key);
+        }
+
+        foreach (var (oldChoice, targets) in choiceRemap)
+        {
+            if (!document.ChoiceNotes.Choices.TryGetValue(oldChoice, out var notes))
             {
                 continue;
             }
 
-            foreach (var newChoice in pair.Value)
+            foreach (var newChoice in targets)
             {
-                if (!noteState.Choices.ContainsKey(newChoice))
-                {
-                    noteState.Choices[newChoice] = notes.ToList();
-                }
+                noteState.Choices[newChoice] = notes.ToList();
             }
-
-            notesChanged |= noteState.Choices.Remove(pair.Key);
         }
+
+        var notesChanged = noteState.Choices.Count != document.ChoiceNotes.Choices.Count ||
+            noteState.Choices.Any(pair =>
+                !document.ChoiceNotes.Choices.TryGetValue(pair.Key, out var original) ||
+                !original.SequenceEqual(pair.Value));
 
         return new ChoicePrefixMigrationResult(true, notesChanged ? noteState : null);
     }

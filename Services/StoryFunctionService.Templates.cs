@@ -240,14 +240,21 @@ internal static partial class StoryFunctionService
             else if (IsBgmFunctionTemplate(function))
             {
                 var indicator = function.Indicator.Trim();
+                // 有 Role 时以 Role 为准；老数据里没写 Role 的才继续按 Start / Stop 代号认。
+                // 否则改名后的 Begin 会和新补出来的 Start 都算“开始”，排序后的 Start 反而覆盖用户选择。
+                var hasStartRole = function.Branches.Any(branch =>
+                    string.Equals(branch.Role?.Trim(), FunctionBranchRoles.Start, StringComparison.OrdinalIgnoreCase));
+                var hasStopRole = function.Branches.Any(branch =>
+                    string.Equals(branch.Role?.Trim(), FunctionBranchRoles.Stop, StringComparison.OrdinalIgnoreCase));
                 foreach (var branch in function.Branches)
                 {
                     var code = branch.Code.Trim();
                     var value = $"{indicator}_{code}";
-                    var isStart = string.Equals(branch.Role, FunctionBranchRoles.Start, StringComparison.OrdinalIgnoreCase) ||
-                        (string.IsNullOrWhiteSpace(branch.Role) && string.Equals(code, "Start", StringComparison.OrdinalIgnoreCase));
-                    var isStop = string.Equals(branch.Role, FunctionBranchRoles.Stop, StringComparison.OrdinalIgnoreCase) ||
-                        (string.IsNullOrWhiteSpace(branch.Role) && string.Equals(code, "Stop", StringComparison.OrdinalIgnoreCase));
+                    var role = branch.Role?.Trim() ?? string.Empty;
+                    var isStart = string.Equals(role, FunctionBranchRoles.Start, StringComparison.OrdinalIgnoreCase) ||
+                        (role.Length == 0 && !hasStartRole && string.Equals(code, "Start", StringComparison.OrdinalIgnoreCase));
+                    var isStop = string.Equals(role, FunctionBranchRoles.Stop, StringComparison.OrdinalIgnoreCase) ||
+                        (role.Length == 0 && !hasStopRole && string.Equals(code, "Stop", StringComparison.OrdinalIgnoreCase));
                     if (isStart)
                     {
                         start = value;
@@ -328,6 +335,63 @@ internal static partial class StoryFunctionService
     }
 
     /// <summary>
+    /// 这四条内置卡少了任何一条，函数选择或行为约定都会缺一块，读取时自动补回。
+    /// 删除它们没有意义，详情页和右键菜单据此不提供删除。
+    /// </summary>
+    public static bool IsRequiredBuiltInFunction(FunctionEntry function)
+    {
+        return IsChoiceFunctionTemplate(function) ||
+            IsChapterJumpFunctionTemplate(function) ||
+            IsSegmentJumpFunctionTemplate(function) ||
+            IsBgmFunctionTemplate(function);
+    }
+
+    /// <summary>
+    /// 同一语义只允许一张函数卡（BGM / 特效开关 / 道具开关 / 运镜 / 音效 / 视频 / 选项 / 跳转）。
+    /// 主代号可改后，旧代号会空出来；新建函数时靠这个键阻止出现第二张同类卡。
+    /// </summary>
+    public static string? GetExclusiveFunctionRole(FunctionEntry function)
+    {
+        if (IsChoiceFunctionTemplate(function)) return FunctionTypeIds.Choice;
+        if (IsChapterJumpFunctionTemplate(function)) return FunctionTypeIds.ChapterJump;
+        if (IsSegmentJumpFunctionTemplate(function)) return FunctionTypeIds.SegmentJump;
+        if (IsBgmFunctionTemplate(function)) return FunctionTypeIds.Bgm;
+        if (IsVfxOnFunctionTemplate(function)) return "vfxOn";
+        if (IsVfxOffFunctionTemplate(function)) return "vfxOff";
+        if (IsBackgroundTransitionFunctionTemplate(function)) return "backgroundTransition";
+        if (IsSoundEffectFunctionTemplate(function)) return FunctionTypeIds.Scene;
+        if (IsVideoFunctionTemplate(function)) return FunctionTypeIds.Video;
+        if (IsItemShowFunctionTemplate(function)) return FunctionTypeIds.ItemShow;
+        if (IsItemOffFunctionTemplate(function)) return FunctionTypeIds.ItemOff;
+        return IsCameraFunctionTemplate(function) ? FunctionTypeIds.Camera : null;
+    }
+
+    /// <summary>
+    /// 取值方式只对“用户自定义取值形状”的函数开放。
+    /// 内置语义函数（BGM / VFX / 转场 / 道具 / 运镜）的取值形态是程序约定，
+    /// 改成数值或文本会让对应的取值解析、配对同步或故事交互失效。
+    /// </summary>
+    public static bool CanChangeValueStyle(FunctionEntry function)
+    {
+        if (ResolveKind(function) is FunctionKind.Choice
+            or FunctionKind.ChapterJump
+            or FunctionKind.SegmentJump
+            or FunctionKind.AssetIndex
+            or FunctionKind.System)
+        {
+            return false;
+        }
+
+        return !IsBgmFunctionTemplate(function) &&
+            !IsVfxOnFunctionTemplate(function) &&
+            !IsVfxOffFunctionTemplate(function) &&
+            !IsBackgroundTransitionFunctionTemplate(function) &&
+            !IsItemShowFunctionTemplate(function) &&
+            !IsItemOffFunctionTemplate(function) &&
+            !IsCameraFunctionTemplate(function);
+    }
+
+    /// <summary>
     /// 「播放一次性特殊音效」这一条内置函数：值形如 <c>Scene_3</c>，3 是**特殊音效列表**里的下标。
     ///
     /// 为什么要单认它：它是唯一一个 <see cref="FunctionBranchMode.AssetIndex"/> 且吃"音频素材下标"的
@@ -364,16 +428,18 @@ internal static partial class StoryFunctionService
     /// 「显示道具」函数：取值 = <c>ItemShow_道具图下标</c>，下标来自**道具图片**目录
     /// （<see cref="ImageSetService.GetFilePaths"/> 的顺序，和 <c>Item00_戒指.png</c> 的编号一致）。
     ///
-    /// <para><b>为什么按主代号认，而不是按 Id</b>：这两条是用户在素材库里手建的普通函数
-    /// （Kind = Value、没有分支），Id 是随机 GUID，没法当稳定标识。而主代号就是取值的字面前缀，
-    /// 本来就是这条函数最有意义的名字 —— 和「特殊音效」按 Scene 认是同一套思路。</para>
-    ///
-    /// <para>⚠️ 代价：把主代号从 <c>ItemShow</c> 改掉之后，工具就认不出它了，
-    /// 取值会退化成一条"未登记"的普通函数。这是可接受的 —— 改了代号等于改了协议。</para>
+    /// <para>它和「运镜」一样是用户手建的普通函数，没有内置 Id，所以读取时按主代号
+    /// 先把 <see cref="FunctionTypeIds.ItemShow"/> 写实进 <see cref="FunctionEntry.Type"/>；
+    /// 之后认 Type，主代号改名不会丢掉道具下标解析和开关互斥。
+    /// 老数据还没写 Type 时仍按 <c>ItemShow</c> 兜一次。</para>
     /// </summary>
     public static bool IsItemShowFunctionTemplate(FunctionEntry function)
     {
-        return string.Equals(function.Indicator.Trim(), "ItemShow", StringComparison.OrdinalIgnoreCase);
+        return string.Equals(
+                   FunctionTypeIds.Normalize(function.Type),
+                   FunctionTypeIds.ItemShow,
+                   StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(function.Indicator.Trim(), "ItemShow", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -385,7 +451,11 @@ internal static partial class StoryFunctionService
     /// </summary>
     public static bool IsItemOffFunctionTemplate(FunctionEntry function)
     {
-        return string.Equals(function.Indicator.Trim(), "ItemOFF", StringComparison.OrdinalIgnoreCase);
+        return string.Equals(
+                   FunctionTypeIds.Normalize(function.Type),
+                   FunctionTypeIds.ItemOff,
+                   StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(function.Indicator.Trim(), "ItemOFF", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -418,10 +488,17 @@ internal static partial class StoryFunctionService
     // 剧情编辑器里只列**当前章节 + 通用**；勾「反向播放」时值后面加 B（M1c1B），
     // B 不是分支，是那个分支的反向标记 —— 这样反向不用再复制一份分支。
 
-    /// <summary>「运镜」函数卡：指标是 CM（和 VFXON / ItemShow 一样按指标认）。</summary>
+    /// <summary>
+    /// 「运镜」函数卡：新数据按 <see cref="FunctionTypeIds.Camera"/> 认，老数据按主代号 CM 认。
+    /// 读取时会先把 Type 写实，之后主代号改名既不影响章节筛选，也不影响反向值迁移。
+    /// </summary>
     public static bool IsCameraFunctionTemplate(FunctionEntry function)
     {
-        return string.Equals(function.Indicator.Trim(), "CM", StringComparison.OrdinalIgnoreCase);
+        return string.Equals(
+                   FunctionTypeIds.Normalize(function.Type),
+                   FunctionTypeIds.Camera,
+                   StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(function.Indicator.Trim(), "CM", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -504,6 +581,63 @@ internal static partial class StoryFunctionService
         }
 
         return $"{prefix}{max + 1}";
+    }
+
+    /// <summary>
+    /// 给 BGM 补开始/停止分支的语义角色。已有同名代号但没有 Role 的老数据，直接补 Role；
+    /// 用户把 Start 改名成 Begin（或删掉 Start 后重建）时，只按 Role 判断缺不缺，
+    /// 不会因为代号不叫 Start 就再补一条 Start 分支把用户的设置顶掉。
+    /// </summary>
+    public static List<FunctionBranch> EnsureBgmBranchRoles(IReadOnlyList<FunctionBranch> branches)
+    {
+        var result = branches.ToList();
+        // 旧版本改名后会再补一条 Start/Stop 并带上同样的 Role。保留用户改名的那条，
+        // 把补出来的默认代号那条的 Role 清掉，避免两条都算“开始/停止”。
+        ClearShadowedRole(FunctionBranchRoles.Start, "Start");
+        ClearShadowedRole(FunctionBranchRoles.Stop, "Stop");
+        EnsureRole(FunctionBranchRoles.Start, "Start", "开始");
+        EnsureRole(FunctionBranchRoles.Stop, "Stop", "停止");
+
+        void ClearShadowedRole(string role, string defaultCode)
+        {
+            if (!result.Any(branch =>
+                    string.Equals(branch.Role?.Trim(), role, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(branch.Code, defaultCode, StringComparison.OrdinalIgnoreCase)))
+            {
+                return;
+            }
+
+            for (var index = 0; index < result.Count; index++)
+            {
+                if (string.Equals(result[index].Role?.Trim(), role, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(result[index].Code, defaultCode, StringComparison.OrdinalIgnoreCase))
+                {
+                    result[index] = result[index] with { Role = string.Empty };
+                }
+            }
+        }
+
+        void EnsureRole(string role, string defaultCode, string defaultRemark)
+        {
+            if (result.Any(branch =>
+                    string.Equals(branch.Role?.Trim(), role, StringComparison.OrdinalIgnoreCase)))
+            {
+                return;
+            }
+
+            var legacyIndex = result.FindIndex(branch =>
+                string.IsNullOrWhiteSpace(branch.Role) &&
+                string.Equals(branch.Code, defaultCode, StringComparison.OrdinalIgnoreCase));
+            if (legacyIndex >= 0)
+            {
+                result[legacyIndex] = result[legacyIndex] with { Role = role };
+                return;
+            }
+
+            result.Add(new FunctionBranch(defaultCode, defaultRemark, role));
+        }
+
+        return result;
     }
 
     /// <summary>

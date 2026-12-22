@@ -118,21 +118,25 @@ public sealed partial class MainWindow
         FunctionInfoBranches.Value = entry.Branches.Count == 0 ? "无分支" : $"{entry.Branches.Count} 个";
         FunctionInfoId.Value = string.IsNullOrWhiteSpace(entry.Id) ? "保存后生成" : entry.Id;
 
-        // 取值方式（2026-12-12）：分支列表 / 数值 / 文本 / 无。
+        // 取值方式（2026-12-12）：分支列表 / 数值 / 文本 / 开关 / 无。
         // 切换不会丢数据 —— 每种方式各自的配套数据存在函数元数据的 StylePayloads 里。
         FunctionStyleRow.Value = DescribeFunctionValueStyle(entry.BranchMode);
-        // 系统内置（选项 / 章节跳转 / 小节跳转 / 系统）的取值是程序维护的，不给改。
-        // 素材下标（特殊音效 / 视频）也不能改样式：它们的取值来自素材目录，换成数值/文本就用不了了。
+        // 内置语义函数的取值形态由程序约定，统一由服务判断；页面不再逐个判 Kind。
         var valueStyleEditable = !definition.AllLocked &&
-            StoryFunctionService.ResolveKind(entry) is not (FunctionKind.Choice
-                or FunctionKind.ChapterJump
-                or FunctionKind.SegmentJump
-                or FunctionKind.AssetIndex
-                or FunctionKind.System);
+            StoryFunctionService.CanChangeValueStyle(entry);
         FunctionStyleRow.IsReadOnly = !valueStyleEditable;
 
-        FunctionDeleteButton.Value = _isCreatingFunction ? "取消新建" : "不可撤销";
-        FunctionDeleteButton.IsReadOnly = !_isCreatingFunction && definition.AllLocked;
+        var cannotDelete = definition.AllLocked ||
+            StoryFunctionService.IsRequiredBuiltInFunction(entry);
+        FunctionDeleteButton.Value = _isCreatingFunction
+            ? "取消新建"
+            : cannotDelete ? "内置函数，不可删除" : "不可撤销";
+        FunctionDeleteButton.IsReadOnly = !_isCreatingFunction && cannotDelete;
+        ToolTipService.SetToolTip(
+            FunctionDeleteButton,
+            cannotDelete
+                ? "内置函数随读取自动补齐，不能删除。"
+                : "删除这个函数；已经填进剧情 Custom 字段的取值不会自动清空。");
 
         FunctionEditorHost.Children.Clear();
         AddFunctionTextRow(
@@ -270,7 +274,10 @@ public sealed partial class MainWindow
                 }
 
                 var branches = entry.Branches.Append(added).ToList();
-                await SaveFunctionEntryAsync(entry with { Branches = branches });
+                if (await SaveFunctionEntryAsync(entry with { Branches = branches }))
+                {
+                    AppendLog(LogKind.User, $"新增函数分支：{entry.Indicator}_{added.Code}");
+                }
             };
             FunctionBranchHost.Children.Add(addRow);
         }
@@ -298,12 +305,9 @@ public sealed partial class MainWindow
             if (definition.BranchesEditable)
             {
                 row.Click += async (_, _) => await EditFunctionBranchFromMenuAsync(entry, branch, askHasClose);
-                var branchIndex = entry.Branches.IndexOf(branch);
                 row.ContextFlyout = GridViewItemFactory.CreateMenu(
                     GridViewItemFactory.CreateMenuItem("编辑分支", async (_, _) => await EditFunctionBranchFromMenuAsync(entry, branch, askHasClose)),
                     GridViewItemFactory.CreateMenuItem("创建副本", async (_, _) => await DuplicateFunctionBranchAsync(entry, branch, askHasClose)),
-                    GridViewItemFactory.CreateMenuItem("上移", async (_, _) => await MoveFunctionBranchAsync(entry, branchIndex, -1)),
-                    GridViewItemFactory.CreateMenuItem("下移", async (_, _) => await MoveFunctionBranchAsync(entry, branchIndex, 1)),
                     GridViewItemFactory.CreateMenuItem("删除分支", async (_, _) => await DeleteFunctionBranchAsync(entry, branch)));
             }
 
@@ -335,20 +339,6 @@ public sealed partial class MainWindow
         }
 
         RenderFunctionBranchRows(entry, definition);
-    }
-
-    /// <summary>分支上移 / 下移一格。落地走同一套保存，保证 <c>functions.json</c> 的顺序与界面一致。</summary>
-    private async Task MoveFunctionBranchAsync(FunctionEntry entry, int branchIndex, int offset)
-    {
-        var target = branchIndex + offset;
-        if (branchIndex < 0 || branchIndex >= entry.Branches.Count || target < 0 || target >= entry.Branches.Count)
-        {
-            return;
-        }
-
-        var branches = entry.Branches.ToList();
-        (branches[branchIndex], branches[target]) = (branches[target], branches[branchIndex]);
-        await SaveFunctionEntryAsync(entry with { Branches = branches });
     }
 
     private void AddFunctionTextRow(string label, string value, bool editable, Func<Task> click)
@@ -464,7 +454,14 @@ public sealed partial class MainWindow
             return;
         }
 
-        await SaveFunctionEntryAsync(entry with { Branches = branches });
+        if (await SaveFunctionEntryAsync(entry with { Branches = branches }))
+        {
+            AppendLog(
+                LogKind.User,
+                string.Equals(branch.Code, edited.Code, StringComparison.OrdinalIgnoreCase)
+                    ? $"修改函数分支：{entry.Indicator}_{edited.Code}"
+                    : $"函数分支改名：{entry.Indicator}_{branch.Code} → {entry.Indicator}_{edited.Code}");
+        }
     }
 
     /// <summary>
@@ -511,10 +508,11 @@ public sealed partial class MainWindow
             return;
         }
 
+        AppendLog(LogKind.User, $"复制函数分支：{entry.Indicator}_{branch.Code} → {entry.Indicator}_{edited.Code}");
         ShowFloatingTip(
             InfoBarSeverity.Success,
             "已创建副本",
-            $"{branch.Code} → {edited.Code}（紧接着原分支）");
+            $"{branch.Code} → {edited.Code}（按代号顺序排列）");
     }
 
     /// <summary>
@@ -669,6 +667,15 @@ public sealed partial class MainWindow
 
     private async Task DeleteFunctionBranchAsync(FunctionEntry entry, FunctionBranch branch)
     {
+        if (!string.IsNullOrWhiteSpace(branch.Role))
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "程序语义分支不能删除",
+                "这是 BGM 开始/停止依赖的角色分支，删掉会在读取时自动补回；需要换名字可以直接编辑分支代号。");
+            return;
+        }
+
         var confirmed = await ShowDeleteConfirmDialogAsync(
             "删除分支",
             $"确定删除分支 {branch.Code} 吗？已经写到剧情里的取值不会自动清空。");
@@ -677,12 +684,16 @@ public sealed partial class MainWindow
             return;
         }
 
-        await SaveFunctionEntryAsync(entry with
+        var saved = await SaveFunctionEntryAsync(entry with
         {
             Branches = entry.Branches
                 .Where(item => !string.Equals(item.Code, branch.Code, StringComparison.OrdinalIgnoreCase))
                 .ToList()
         });
+        if (saved)
+        {
+            AppendLog(LogKind.User, $"删除函数分支：{entry.Indicator}_{branch.Code}");
+        }
     }
 
     /// <summary>取值方式的显示名（函数详情右栏那一行）。</summary>
@@ -701,7 +712,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 点「取值方式」：列出四种可选样式（2026-12-12）。
+    /// 点「取值方式」：列出五种可选样式（2026-12-12）。
     ///
     /// 切换走 <see cref="StoryFunctionService.SwitchValueStyle"/>：离开分支列表时把分支表
     /// 存进函数元数据的 <c>StylePayloads</c>，切回来自动取回 —— 切多少次都不丢。
@@ -709,6 +720,11 @@ public sealed partial class MainWindow
     private void FunctionStyleRow_Click(object sender, RoutedEventArgs e)
     {
         if (_currentFunctionEntry is not { } entry)
+        {
+            return;
+        }
+
+        if (!StoryFunctionService.CanChangeValueStyle(entry))
         {
             return;
         }
@@ -735,7 +751,12 @@ public sealed partial class MainWindow
                     return;
                 }
 
-                await SaveFunctionEntryAsync(StoryFunctionService.SwitchValueStyle(current, mode));
+                if (await SaveFunctionEntryAsync(StoryFunctionService.SwitchValueStyle(current, mode)))
+                {
+                    AppendLog(
+                        LogKind.User,
+                        $"切换函数取值方式：{current.Indicator} → {DescribeFunctionValueStyle(mode)}");
+                }
             };
             flyout.Items.Add(item);
         }
@@ -785,9 +806,22 @@ public sealed partial class MainWindow
             name = indicator;
         }
 
-        if (indicator.Contains('_') || indicator.Contains('/') || indicator.Any(char.IsWhiteSpace))
+        // 取值是章节/小节专用格式的三个内置类型不使用“主代号_分支”拼值，
+        // 默认代号本身就带下划线（IntoChapter_{章节}）；下划线限制对它们没有意义。
+        var underscoreAllowed =
+            StoryFunctionService.IsChoiceFunctionTemplate(updated) ||
+            StoryFunctionService.IsChapterJumpFunctionTemplate(updated) ||
+            StoryFunctionService.IsSegmentJumpFunctionTemplate(updated);
+        if (indicator.Contains('/') ||
+            indicator.Any(char.IsWhiteSpace) ||
+            (!underscoreAllowed && indicator.Contains('_')))
         {
-            ShowFloatingTip(InfoBarSeverity.Warning, "主函数代号不合法", "代号里不要有下划线、斜杠或空格。");
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "主函数代号不合法",
+                underscoreAllowed
+                    ? "代号里不要有斜杠或空格。"
+                    : "代号里不要有下划线、斜杠或空格。");
             return false;
         }
 
@@ -802,14 +836,44 @@ public sealed partial class MainWindow
         }
 
         // 运镜的 B 收尾是「反向播放」的标记（CM_M1c1B），分支本身不能叫这个名字，
-        // 否则值会有两种读法（2026-12-15）。
+        // 否则值会有两种读法（2026-12-15）。老数据里已经存在的 *B 分支先保留，
+        // 不因为改备注/改主代号就把整张卡拦在保存外面。
+        var previousBranchCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!_isCreatingFunction && _currentFunctionEntry is { } previousEntry)
+        {
+            foreach (var branch in previousEntry.Branches)
+            {
+                previousBranchCodes.Add(branch.Code);
+            }
+        }
+
         if (StoryFunctionService.IsCameraFunctionTemplate(updated) &&
-            branchCodes.Any(code => code.Length > 0 && code[^1] is 'B' or 'b'))
+            branchCodes.Any(code =>
+                code.Length > 0 &&
+                (code[^1] is 'B' or 'b') &&
+                !previousBranchCodes.Contains(code)))
         {
             ShowFloatingTip(
                 InfoBarSeverity.Warning,
                 "运镜分支不能以 B 结尾",
                 "B 是「反向播放」的标记（M1c1B），分支代号不能用它收尾。");
+            return false;
+        }
+
+        // 背景切换模式的取值由引擎按 0 / 1 / 2 解析（BGLerpMode_n）。分支代号可以改备注，
+        // 但不能改成别的数字/文本，否则写进 Custom 的值工具自己认不出来。
+        // 和运镜一样，老数据里已经存在的非标准分支先允许其保留，只拦新增/改成的非法代号。
+        if (StoryFunctionService.IsBackgroundTransitionFunctionTemplate(updated) &&
+            branchCodes.Any(code =>
+                !previousBranchCodes.Contains(code) &&
+                code.Trim() != "0" &&
+                code.Trim() != "1" &&
+                code.Trim() != "2"))
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "转场分支代号不合法",
+                "背景切换模式的分支代号只能是 0、1、2；要改显示文字请编辑备注。");
             return false;
         }
 
@@ -822,6 +886,47 @@ public sealed partial class MainWindow
             return false;
         }
 
+        var exclusiveRole = StoryFunctionService.GetExclusiveFunctionRole(updated);
+        FunctionEntry? roleConflict = null;
+        if (exclusiveRole is not null)
+        {
+            roleConflict = functions.FirstOrDefault(function =>
+                !string.Equals(function.Id, updated.Id, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(
+                    StoryFunctionService.GetExclusiveFunctionRole(function),
+                    exclusiveRole,
+                    StringComparison.Ordinal));
+        }
+
+        if (roleConflict is not null)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "同类函数已存在",
+                $"{roleConflict.Name}（{roleConflict.Indicator}）已经负责这类行为；同一类只允许一张函数卡。");
+            return false;
+        }
+
+        // 文件名会把 Windows 不允许的字符去掉、代号截到 40 字、Id 只取前 8 位。
+        // 光比 Indicator 挡不住“VFX:ON → VFXON”这种清洗后撞到另一张卡的情况。
+        var targetPath = StoryFunctionService.GetFunctionFilePath(
+            _currentAssetLibrary,
+            updated with { Indicator = indicator });
+        var conflictingFunction = functions.FirstOrDefault(function =>
+            !string.Equals(function.Id, updated.Id, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(
+                StoryFunctionService.GetFunctionFilePath(_currentAssetLibrary, function),
+                targetPath,
+                StringComparison.OrdinalIgnoreCase));
+        if (conflictingFunction is not null)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "函数文件重名",
+                $"代号 “{indicator}” 保存后会与 “{conflictingFunction.Name}（{conflictingFunction.Indicator}）” 使用同一个 JSON 文件名，请换一个代号。");
+            return false;
+        }
+
         // 改名迁移：主代号或分支代号变了，就把所有章节里写死的旧取值一起改掉
         //（用户 2026-11-25 定的口径：手动迁移、不做旧版兼容）。
         // 先只读收集成"计划"，用户确认后再写盘 —— 取消时一个字都不动。
@@ -831,12 +936,22 @@ public sealed partial class MainWindow
             previous is not null &&
             !string.IsNullOrWhiteSpace(previousIndicator) &&
             !string.Equals(previousIndicator, indicator, StringComparison.OrdinalIgnoreCase);
+        // 选项 / 章节跳转 / 小节跳转的值由章节号或固定前缀决定，根本不含主代号；
+        // 改它们的代号不该去扫剧情（尤其不能把 IntoChapter_X 当成“旧前缀_分支”改写）。
+        var indicatorIsValuePrefix = StoryFunctionService.ResolveKind(updated) is not (
+            FunctionKind.Choice or FunctionKind.ChapterJump or FunctionKind.SegmentJump);
+        var indicatorMigrationNeeded = indicatorChanged && indicatorIsValuePrefix;
         var branchRename = !indicatorChanged && !_isCreatingFunction && previous is not null
             ? TryDetectBranchRename(previous.Branches, updated.Branches)
             : null;
+        var includeReverseSuffix = StoryFunctionService.IsCameraFunctionTemplate(updated) &&
+            branchRename is { } cameraRename &&
+            !updated.Branches.Any(branch =>
+                string.Equals(branch.Code, $"{cameraRename.OldCode}B", StringComparison.OrdinalIgnoreCase));
 
         StoryFunctionRenamePlan? renamePlan = null;
-        if (indicatorChanged || branchRename is not null)
+        var pairedVfxRenames = BuildPairedVfxBranchRenames(functions, updated, branchRename);
+        if (indicatorMigrationNeeded || branchRename is not null)
         {
             if (_currentProject is null)
             {
@@ -847,21 +962,43 @@ public sealed partial class MainWindow
             }
             else
             {
+                // 改名计划直接读章节 JSON；先把剧情保存队列落完，避免拿到旧快照，
+                // 也避免稍后一个排队的旧快照写回来把迁移结果覆盖。
+                try
+                {
+                    await _storySaveCoordinator.FlushAsync();
+                }
+                catch (Exception ex)
+                {
+                    ShowFloatingTip(
+                        InfoBarSeverity.Error,
+                        "剧情保存失败",
+                        "改名要同步改写章节，当前剧情修改还没有保存成功，已取消。",
+                        ex,
+                        "函数改名迁移前保存剧情失败。");
+                    return false;
+                }
+
                 renamePlan = BuildFunctionRenamePlan(
                     previousIndicator,
                     indicator,
                     branchRename,
                     // 运镜的分支改名要把反向值（_M1c1B）一起搬。
-                    includeReverseSuffix: StoryFunctionService.IsCameraFunctionTemplate(updated));
+                    includeReverseSuffix,
+                    additionalExactRenames: pairedVfxRenames);
                 if (renamePlan is { Changed: true })
                 {
                     var summary = branchRename is { } rename
                         ? $"分支代号 {rename.OldCode} → {rename.NewCode}"
                         : $"主函数代号 {previousIndicator} → {indicator}";
+                    var pairedNote = pairedVfxRenames is { Count: > 0 }
+                        ? $"\n关联的「关闭指定特效」取值也会同步：{pairedVfxRenames[0].OldValue} → {pairedVfxRenames[0].NewValue}。"
+                        : string.Empty;
                     var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
                         "修改代号",
                         $"{summary}。\n\n会把所有章节里对应的取值一起改掉：" +
-                        $"{renamePlan.ChangedChapterCount} 个章节、{renamePlan.ChangedRowCount} 句。\n旧写法不会保留。",
+                        $"{renamePlan.ChangedChapterCount} 个章节、{renamePlan.ChangedRowCount} 句。\n旧写法不会保留。" +
+                        pairedNote,
                         "确定修改",
                         "取消"));
                     if (!confirmed)
@@ -878,7 +1015,11 @@ public sealed partial class MainWindow
             Type = requestedType,
             Kind = FunctionKind.Auto
         });
-        var type = FunctionTypeIds.FromKind(kind, updated);
+        // Type 是函数的稳定身份（例如显示道具 / 运镜即使改了主代号也还是同一种行为），
+        // 只有通用函数才需要按 Kind 重新推断一次。
+        var type = requestedType == FunctionTypeIds.Generic
+            ? FunctionTypeIds.FromKind(kind, updated)
+            : requestedType;
         var normalized = updated with
         {
             Indicator = indicator,
@@ -925,13 +1066,42 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
+    /// 关闭指定特效的分支表跟着开启指定特效同步（VFXON↔VFXOFF），
+    /// 所以 VFXON 分支改名时，剧情里用 VFXOFF 写的对应取值也要一起迁移。
+    /// </summary>
+    private static List<(string OldValue, string NewValue)>? BuildPairedVfxBranchRenames(
+        IReadOnlyList<FunctionEntry> functions,
+        FunctionEntry updated,
+        (string OldCode, string NewCode)? branchRename)
+    {
+        if (branchRename is not { } rename ||
+            !StoryFunctionService.IsVfxOnFunctionTemplate(updated))
+        {
+            return null;
+        }
+
+        var offFunction = functions.FirstOrDefault(StoryFunctionService.IsVfxOffFunctionTemplate);
+        if (offFunction is null)
+        {
+            return null;
+        }
+
+        var indicator = offFunction.Indicator.Trim();
+        return
+        [
+            ($"{indicator}_{rename.OldCode}", $"{indicator}_{rename.NewCode}")
+        ];
+    }
+
+    /// <summary>
     /// 改名要改哪些章节、哪些句：只读收集，不落盘。分支改名时只换"完全等于 <c>旧代号_旧分支</c>"的那个取值。
     /// </summary>
     private StoryFunctionRenamePlan? BuildFunctionRenamePlan(
         string oldIndicator,
         string newIndicator,
         (string OldCode, string NewCode)? branchRename,
-        bool includeReverseSuffix = false)
+        bool includeReverseSuffix = false,
+        IReadOnlyList<(string OldValue, string NewValue)>? additionalExactRenames = null)
     {
         if (_currentProject is null)
         {
@@ -945,7 +1115,8 @@ public sealed partial class MainWindow
                 _storyDocumentRepository,
                 $"{oldIndicator}_{rename.OldCode}",
                 $"{newIndicator}_{rename.NewCode}",
-                includeReverseSuffix)
+                includeReverseSuffix,
+                additionalExactRenames)
             : StoryFunctionValueMigrationService.PlanIndicatorRename(
                 chapters,
                 _storyDocumentRepository,
@@ -1043,6 +1214,9 @@ public sealed partial class MainWindow
             .Where(function => !string.Equals(function.Id, _currentFunctionEntry.Id, StringComparison.OrdinalIgnoreCase))
             .ToList();
         StoryFunctionService.WriteFunctions(_currentAssetLibrary, functions, _jsonOptions);
+        AppendLog(
+            LogKind.User,
+            $"删除函数：{_currentFunctionEntry.Name}（{_currentFunctionEntry.Indicator}）");
         TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
         _currentFunctionEntry = null;
         await GoBackOneAssetLayerAsync();
@@ -1073,6 +1247,7 @@ public sealed partial class MainWindow
         }
 
         StoryFunctionService.WriteFunctions(_currentAssetLibrary, ordered, _jsonOptions);
+        AppendLog(LogKind.User, $"调整函数顺序：{ordered.Count} 个函数");
         TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
         if (AssetBrowserHost is not null)
         {

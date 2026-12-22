@@ -6,8 +6,8 @@ namespace GalExcleTools.Services;
 /// <summary>
 /// 代号的自然排序：数字段按**数值**比较，其余字符按 Ordinal（忽略大小写）比较。
 ///
-/// <para>函数分支的显示顺序由代号决定（归一化每次 <c>OrderBy(Code)</c>，手动上移/下移
-/// 活不过一次重载）—— 所以「M1c2 在 M1c10 前面」「M2 在 M10 前面」必须由排序规则保证，
+/// <para>函数分支的显示顺序完全由代号决定（归一化每次 <c>OrderBy(Code)</c>）——
+/// 所以「M1c2 在 M1c10 前面」「M2 在 M10 前面」必须由排序规则保证，
 /// 而不是要求用户把序号补零（用户 2026-12-15：代号不能经常改，补零等于每满一百个就要重设一遍）。</para>
 /// </summary>
 internal sealed class NaturalSortComparer : IComparer<string>

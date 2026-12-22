@@ -17,13 +17,35 @@ internal static class FunctionTypeIds
     public const string ChapterJump = "chapterJump";
     public const string SegmentJump = "segmentJump";
     public const string System = "system";
+    public const string ItemShow = "itemShow";
+    public const string ItemOff = "itemOff";
+    public const string Camera = "camera";
 
     public static string Resolve(FunctionEntry function)
     {
-        if (!string.IsNullOrWhiteSpace(function.Type) &&
-            !string.Equals(function.Type, Generic, StringComparison.OrdinalIgnoreCase))
+        var declared = function.Type?.Trim() ?? string.Empty;
+        if (declared.Length > 0 &&
+            !string.Equals(declared, Generic, StringComparison.OrdinalIgnoreCase))
         {
-            return function.Type;
+            // 已知类型统一成稳定写法；未知类型原样保留，避免旧版本把新版本的类型标识写丢。
+            return IsKnown(declared) ? Normalize(declared) : declared;
+        }
+
+        // 这三类不是靠 Kind 区分的，历史数据只能按主代号认一次；读出后写实到 Type，
+        // 之后主代号再改也能按 Type 认回来。
+        if (StoryFunctionService.IsItemShowFunctionTemplate(function))
+        {
+            return ItemShow;
+        }
+
+        if (StoryFunctionService.IsItemOffFunctionTemplate(function))
+        {
+            return ItemOff;
+        }
+
+        if (StoryFunctionService.IsCameraFunctionTemplate(function))
+        {
+            return Camera;
         }
 
         var kind = function.Kind == FunctionKind.Auto
@@ -48,7 +70,7 @@ internal static class FunctionTypeIds
 
     public static string DisplayName(string type)
     {
-        return type switch
+        return Normalize(type) switch
         {
             Bgm => "BGM",
             Scene => "特殊音效",
@@ -57,25 +79,46 @@ internal static class FunctionTypeIds
             ChapterJump => "章节跳转",
             SegmentJump => "小节跳转",
             System => "系统内置",
+            ItemShow => "显示道具",
+            ItemOff => "关闭道具图显示",
+            Camera => "运镜",
             _ => "普通函数"
         };
     }
 
     public static bool IsKnown(string type)
     {
-        return type is Bgm or Scene or Video or Choice or ChapterJump or SegmentJump or System or Generic;
+        return !string.IsNullOrWhiteSpace(type) &&
+            (string.Equals(type.Trim(), Generic, StringComparison.OrdinalIgnoreCase) ||
+             Normalize(type) != Generic);
     }
 
     public static string Normalize(string? type)
     {
-        return string.IsNullOrWhiteSpace(type) || !IsKnown(type)
-            ? Generic
-            : type.Trim();
+        if (string.IsNullOrWhiteSpace(type))
+        {
+            return Generic;
+        }
+
+        return type.Trim().ToLowerInvariant() switch
+        {
+            "bgm" => Bgm,
+            "scene" => Scene,
+            "video" => Video,
+            "choice" => Choice,
+            "chapterjump" => ChapterJump,
+            "segmentjump" => SegmentJump,
+            "system" => System,
+            "itemshow" => ItemShow,
+            "itemoff" => ItemOff,
+            "camera" => Camera,
+            _ => Generic
+        };
     }
 
-    public static FunctionKind ToKind(string type)
+    public static FunctionKind ToKind(string? type)
     {
-        return type switch
+        return Normalize(type) switch
         {
             Bgm => FunctionKind.FixedBranch,
             Scene => FunctionKind.AssetIndex,
@@ -84,19 +127,9 @@ internal static class FunctionTypeIds
             ChapterJump => FunctionKind.ChapterJump,
             SegmentJump => FunctionKind.SegmentJump,
             System => FunctionKind.System,
+            // 道具/运镜的 Type 用来记身份，取值形态仍由 BranchMode/Kind 决定。
             _ => FunctionKind.Auto
         };
     }
 
-    public static string KeyOf(FunctionEntry function)
-    {
-        return string.IsNullOrWhiteSpace(function.Id)
-            ? function.Indicator
-            : function.Id;
-    }
-
-    public static bool SameIdentity(FunctionEntry left, FunctionEntry right)
-    {
-        return string.Equals(left.Id, right.Id, StringComparison.OrdinalIgnoreCase);
-    }
 }

@@ -223,12 +223,24 @@ internal static class StoryBranchService
         document.BranchRoutes.RemoveAll(route => targets.Contains(route.ChoiceFunction));
     }
 
-    public static void RemapChoiceFunction(StoryDocument document, string oldValue, string newValue)
+    /// <summary>
+    /// 一次把所有 Choice 路线改到新代号。映射必须基于改名前的旧值；
+    /// 不能边改名边按旧名找，否则 A→B、B→C 会把 A 的路线一路带到 C。
+    /// </summary>
+    public static void RemapChoiceFunctions(
+        StoryDocument document,
+        IReadOnlyDictionary<string, string> replacements)
     {
+        if (replacements.Count == 0)
+        {
+            return;
+        }
+
         for (var index = 0; index < document.BranchRoutes.Count; index++)
         {
             var route = document.BranchRoutes[index];
-            if (string.Equals(route.ChoiceFunction, oldValue, StringComparison.OrdinalIgnoreCase))
+            if (replacements.TryGetValue(route.ChoiceFunction, out var newValue) &&
+                !string.Equals(route.ChoiceFunction, newValue, StringComparison.OrdinalIgnoreCase))
             {
                 document.BranchRoutes[index] = route with { ChoiceFunction = newValue };
             }

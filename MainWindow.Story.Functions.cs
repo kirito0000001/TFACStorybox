@@ -71,12 +71,6 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 把「本句检查器」刷成当前这一句的。
-        ///
-        /// 判定与文案都在 <see cref="StoryRowInspectorService"/>（号越界 = 无、未登记函数要标、
-        /// 转场是"本句先应用"还是"沿用"），这里只负责把结果赋给 ViewModel。
-        /// </summary>
-        /// <summary>
         /// 特殊音效候选（只读展示用）：编号和 <see cref="ChooseStorySoundEffectIndexAsync"/> 完全同一套。
         /// 检查器里「播放一次性特殊音效」那一行靠它把下标翻译成素材名。
         /// </summary>
@@ -142,6 +136,12 @@ namespace GalExcleTools
                 .ToList();
         }
 
+        /// <summary>
+        /// 把「本句检查器」刷成当前这一句的。
+        ///
+        /// 判定与文案都在 <see cref="StoryRowInspectorService"/>（号越界 = 无、未登记函数要标、
+        /// 转场是"本句先应用"还是"沿用"），这里只负责把结果赋给 ViewModel。
+        /// </summary>
         private void UpdateStoryToolbarCurrentInfo()
         {
             if (_storyRows.Count == 0)
@@ -152,14 +152,15 @@ namespace GalExcleTools
             // 持续状态（到这一句为止）：BGM 有没有被前面的 BGM_Stop 关掉。
             // 直接从前缀状态表查，和播放器走的是同一份口径。
             // 代号可改 → 先刷新语义取值（BGM 开始/停止、转场代号），再查。
-            RefreshStoryFunctionSemantics();
+            var functions = GetStoryFunctions();
+            _storyPersistentState.Semantics = StoryFunctionService.ResolveSemantics(functions);
             var bgmSuppressed = _storyPersistentState.IsBgmSuppressed(_storyRows, _currentStoryRowIndex);
             var snapshot = StoryRowInspectorService.Build(
                 _storyRows[_currentStoryRowIndex],
                 GetStoryBackgroundChoices(),
                 GetStoryBgmChoices(),
                 GetStorySceneChoices(),
-                GetStoryFunctions(),
+                functions,
                 GetCurrentStoryChoiceValues(),
                 _storyEditorViewModel.Document,
                 GetCurrentStorySection(),
@@ -902,15 +903,6 @@ namespace GalExcleTools
                 }
             }
 
-            if (_currentStoryChapter is not null)
-            {
-                sectionCount = Math.Max(
-                    sectionCount,
-                    _storyRowSections.Values
-                        .DefaultIfEmpty(1)
-                        .Max());
-            }
-
             return Math.Max(1, sectionCount);
         }
 
@@ -1071,14 +1063,6 @@ namespace GalExcleTools
                 BuildCurrentStoryChapterSectionChoicePrefix());
         }
 
-        /// <summary>
-        /// 选一个特殊音效（「播放一次性特殊音效」这类函数要填的值是 <c>Scene_下标</c>）。
-        ///
-        /// ⚠️ **候选表读的是当前素材目录，不是函数卡里记的分支**。
-        /// 分支表是「从剧情里收集到的旧值」的快照（<c>CollectFunctionsFromChapters</c>），
-        /// 新导入的音效不会自己长进去 —— 表现就是用户说的"导入了一首、弹窗里还是没有它"。
-        /// 标签沿用素材卡的读法（<c>索引 · 中文备注</c>），和在素材库里看到的名字对得上。
-        /// </summary>
         /// <summary>「播放视频」候选：视频分类里的素材（带名字），值 = 函数代号_下标。</summary>
         private async Task<int?> ChooseStoryVideoIndexAsync(string title)
         {
@@ -1396,6 +1380,14 @@ namespace GalExcleTools
             return text;
         }
 
+        /// <summary>
+        /// 选一个特殊音效（「播放一次性特殊音效」这类函数要填的值是 <c>Scene_下标</c>）。
+        ///
+        /// ⚠️ **候选表读的是当前素材目录，不是函数卡里记的分支**。
+        /// 分支表是「从剧情里收集到的旧值」的快照（<c>CollectFunctionsFromChapters</c>），
+        /// 新导入的音效不会自己长进去 —— 表现就是用户说的"导入了一首、弹窗里还是没有它"。
+        /// 标签沿用素材卡的读法（<c>索引 · 中文备注</c>），和在素材库里看到的名字对得上。
+        /// </summary>
         private async Task<int?> ChooseStorySoundEffectIndexAsync(string title)
         {
             if (_currentStoryAssetLibrary is null)

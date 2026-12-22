@@ -150,6 +150,7 @@ namespace GalExcleTools
                 .Where(entry => entry.Id != function.Id)
                 .ToList();
             StoryFunctionService.WriteFunctions(_currentAssetLibrary, functions, _jsonOptions);
+            AppendLog(LogKind.User, $"删除函数：{function.Name}（{function.Indicator}）");
             TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
             RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
             RequestDelayedRefresh();
@@ -530,7 +531,8 @@ namespace GalExcleTools
                 GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveAsset(
                     new FunctionMoveItem(function.Id, function.Name), card))
             };
-            if (!definition.AllLocked)
+            if (!definition.AllLocked &&
+                !StoryFunctionService.IsRequiredBuiltInFunction(function))
             {
                 menuItems.Add(GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteFunctionAsync(function)));
             }

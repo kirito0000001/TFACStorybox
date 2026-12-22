@@ -619,12 +619,6 @@ internal static partial class StoryFunctionService
                 {
                     mainCode = "BGM";
                 }
-
-                branches.AddRange(
-                [
-                    new FunctionBranch("Start", "开始", FunctionBranchRoles.Start),
-                    new FunctionBranch("Stop", "停止", FunctionBranchRoles.Stop)
-                ]);
             }
             else if (mainCode.EndsWith('_'))
             {
@@ -649,6 +643,14 @@ internal static partial class StoryFunctionService
                 // 分支顺序只能由代号决定（归一化每次都会重排），所以排序规则本身得认数字。
                 .OrderBy(branch => branch.Code, NaturalSortComparer.Instance)
                 .ToList();
+            if (IsBgmFunctionTemplate(entry))
+            {
+                // 只在缺失语义角色时补分支。以前无条件补 Start/Stop，会把用户改名后的
+                // Begin 又补回一条 Start，语义解析最后读到 Start，改名等于没改。
+                normalizedBranches = EnsureBgmBranchRoles(normalizedBranches)
+                    .OrderBy(branch => branch.Code, NaturalSortComparer.Instance)
+                    .ToList();
+            }
             if (IsBackgroundTransitionFunctionTemplate(entry))
             {
                 // 转场分支的备注 = 转场模式名（0 游戏入场黑屏 / 1 正常黑屏转场 / 2 背景图渐变过渡）。
@@ -724,10 +726,16 @@ internal static partial class StoryFunctionService
         Func<FunctionEntry, bool> isTemplate,
         int desiredIndex)
     {
+        // 先按稳定 Id 找；同一张内置卡被改过主代号后，不能再被另一张碰巧撞名的卡顶掉。
         var templateIndex = functions.FindIndex(function =>
-            string.Equals(function.Id, target.Id, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(function.Indicator, target.Indicator, StringComparison.OrdinalIgnoreCase) ||
-            isTemplate(function));
+            string.Equals(function.Id, target.Id, StringComparison.OrdinalIgnoreCase));
+        if (templateIndex < 0)
+        {
+            templateIndex = functions.FindIndex(function =>
+                string.Equals(function.Indicator, target.Indicator, StringComparison.OrdinalIgnoreCase) ||
+                isTemplate(function));
+        }
+
         if (templateIndex < 0)
         {
             functions.Insert(Math.Clamp(desiredIndex, 0, functions.Count), target);
@@ -739,7 +747,10 @@ internal static partial class StoryFunctionService
         {
             Id = target.Id,
             Name = string.IsNullOrWhiteSpace(template.Name) ? target.Name : template.Name.Trim(),
-            Indicator = target.Indicator,
+            // 代号是让用户改的：这里只补空值，不要每次读取都把用户改的名字改回模板默认值。
+            Indicator = string.IsNullOrWhiteSpace(template.Indicator)
+                ? target.Indicator
+                : template.Indicator.Trim(),
             Category = target.Category,
             ChoiceNotes = [],
             Description = string.IsNullOrWhiteSpace(template.Description)

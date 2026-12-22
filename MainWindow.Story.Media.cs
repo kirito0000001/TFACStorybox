@@ -534,10 +534,11 @@ namespace GalExcleTools
         /// </summary>
         private void UpdateStoryFunctionInspector(string functionValue)
         {
-            RefreshStoryFunctionSemantics();
+            var functions = GetStoryFunctions();
+            _storyPersistentState.Semantics = StoryFunctionService.ResolveSemantics(functions);
             var inspector = StoryRowInspectorService.BuildFunctionInspector(
                 functionValue,
-                GetStoryFunctions(),
+                functions,
                 _storyBackgroundTransitionMode,
                 _storyPersistentState.Semantics.TransitionIndicator,
                 GetStorySoundEffectChoices(),
