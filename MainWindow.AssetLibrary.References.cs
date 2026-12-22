@@ -12,7 +12,7 @@ using static GalExcleTools.Services.WorkspacePathUtility;
 namespace GalExcleTools;
 
 /// <summary>
-/// 素材的「查找引用」：只在用户点按钮时扫剧情，不再打开详情就自动跑。
+/// 素材的「查找引用」：点按钮后扫描剧情，不随打开详情自动运行。
 /// 背景图和视频在操作区点按钮后展开引用卡；音频引用扫描见 MainWindow.AssetLibrary.AudioReferences.cs。
 /// </summary>
 public sealed partial class MainWindow

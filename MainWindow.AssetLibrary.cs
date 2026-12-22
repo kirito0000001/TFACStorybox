@@ -42,9 +42,6 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
-        // 新建项目表单页在 2026-12-09 整个删掉了：首页「新建/导入项目」卡点一下就建空项目、
-        // 进详情页，再问要不要从项目包导入。这里只剩「新建素材库」那一页。
-
         private void ShowCreateAssetLibraryPageButton_Click(object sender, RoutedEventArgs e)
         {
             ShowCreateAssetLibraryPage();
@@ -189,11 +186,7 @@ namespace GalExcleTools
 
         private async void AddBackgroundImagesButton_Click(object sender, RoutedEventArgs e) => await ImportBackgroundImagesFromPickerAsync();
 
-        /// <summary>
-        /// 「导入背景图」：路径栏的导入按钮与拖入都走这里。
-        /// 原来挂在旧 Expander 的 AddBackgroundImagesButton_Click 上，Expander 退休后没有入口
-        ///（2026-10-17 记录、2026-11-24 接回）。
-        /// </summary>
+        /// <summary>「导入背景图」：路径栏导入按钮与拖入共用入口。</summary>
         private async Task ImportBackgroundImagesFromPickerAsync()
         {
             if (_currentAssetLibrary is null)
