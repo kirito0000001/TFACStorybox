@@ -148,9 +148,10 @@ public sealed partial class MainWindow
         var normalizeMilliseconds = watch.ElapsedMilliseconds;
         var migrateWatch = Stopwatch.StartNew();
         var afterTagPaths = AudioAssetService.GetFilePaths(folderPath);
-        MigrateAssetTagPaths(beforeTagPaths, afterTagPaths);
+        // 规范化也会改名（外部改过文件名 / 旧命名），标签、响度缓存和原始版都要跟着搬。
+        MigrateAudioMetadataForOrder(kind, beforeTagPaths, afterTagPaths, beforeTagPaths);
         AppendLog(
             LogKind.Info,
-            $"[性能] 音频规整 {AudioAssetService.GetDisplayName(kind)}：规范化 {normalizeMilliseconds} ms / 标签迁移 {migrateWatch.ElapsedMilliseconds} ms（{beforeTagPaths.Count} → {afterTagPaths.Count} 个文件）");
+            $"[性能] 音频规整 {AudioAssetService.GetDisplayName(kind)}：规范化 {normalizeMilliseconds} ms / 元数据迁移 {migrateWatch.ElapsedMilliseconds} ms（{beforeTagPaths.Count} → {afterTagPaths.Count} 个文件）");
     }
 }

@@ -717,6 +717,19 @@ public sealed partial class MainWindow
         var orderedPaths = AudioAssetService.GetFilePaths(folderPath);
         var readMilliseconds = readWatch.ElapsedMilliseconds;
         AppendLog(LogKind.Info, $"已加载{displayName}：{orderedPaths.Count} 个文件。");
+        var cacheWatch = Stopwatch.StartNew();
+        // 缓存条目是按文件名索引的：改名 / 删除移位漏迁留下的孤儿按指纹认领回来，避免"有数据却不显示"。
+        var recoveredCacheEntries = BgmLoudnessCacheService.ReconcileFolder(
+            assetLibrary.Path,
+            displayName,
+            folderPath,
+            orderedPaths);
+        var cacheMilliseconds = cacheWatch.ElapsedMilliseconds;
+        if (recoveredCacheEntries > 0)
+        {
+            AppendLog(LogKind.Info, $"响度缓存按指纹找回 {recoveredCacheEntries} 条（{displayName}）。");
+        }
+
         SetAssetLibraryPath(folderPath);
         // 移动素材：读取当前类路径列表，并由 ApplyAudioOrderAsync 按 kind 落位。
         ConfigureMoveAsset(
@@ -783,36 +796,7 @@ public sealed partial class MainWindow
             if (variantsExpanded || !group.IsVariantGroup)
             {
                 // 展开模式，或本来就只有一条：单张音频保持原来的右键四项、移动、详情全目录翻页。
-                card.Click += async (_, _) =>
-                {
-                    if (await TryCompleteMoveAssetAsync(path))
-                    {
-                        return;
-                    }
-
-                    PlaySelectionSound();
-                    await ShowBgmDetailPageAsync(path, kind);
-                };
-                card.PointerMoved += Card_PointerMoved;
-                card.ContextRequested += Card_ContextRequested;
-                card.RightTapped += Card_RightTapped;
-                var menuItems = new List<MenuFlyoutItem>
-                {
-                    GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameAudioAsync(kind, path)),
-                    GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveAsset(path, card)),
-                    GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceAudioAsync(kind, path)),
-                    GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteAudioAsync(kind, path))
-                };
-                if (kind == AudioAssetKind.SoundEffect)
-                {
-                    // 副本插入在源文件后面；Scene_n 是位置索引，所以复制后要整体重排 + 同步剧情。
-                    menuItems.Insert(1, GridViewItemFactory.CreateMenuItem(
-                        "创建副本",
-                        async (_, _) => await DuplicateSoundEffectAsync(path)));
-                }
-
-                card.ContextFlyout = GridViewItemFactory.CreateMenu(menuItems.ToArray());
-                Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(card, System.IO.Path.GetFileNameWithoutExtension(path));
+                AttachAudioCardInteractions(card, kind, path);
             }
             else
             {
@@ -833,7 +817,65 @@ public sealed partial class MainWindow
         browser.SetCards(cards);
         AppendLog(
             LogKind.Info,
-            $"[性能] {displayName}分类：读目录+清旁挂 {readMilliseconds} ms / 分组 {groupMilliseconds} ms / 建卡 {buildMilliseconds} ms / SetCards {setCardsWatch.ElapsedMilliseconds} ms（{orderedPaths.Count} 个文件，{cards.Count} 张卡，{variantGroupCount} 个差分组合）");
+            $"[性能] {displayName}分类：读目录+清旁挂 {readMilliseconds} ms / 缓存对账 {cacheMilliseconds} ms / 分组 {groupMilliseconds} ms / 建卡 {buildMilliseconds} ms / SetCards {setCardsWatch.ElapsedMilliseconds} ms（{orderedPaths.Count} 个文件，{cards.Count} 张卡，{variantGroupCount} 个差分组合）");
+    }
+
+    /// <summary>
+    /// 单张音频卡的交互：点开详情 / 移动落位；右键菜单延迟到首次悬停或获得焦点时才创建，
+    /// 避免进入特殊音效分类时一次把几十张卡的 4–5 个菜单项全建出来（同背景图 / 道具的做法）。
+    /// </summary>
+    private void AttachAudioCardInteractions(Button card, AudioAssetKind kind, string path)
+    {
+        card.Click += async (_, _) =>
+        {
+            if (await TryCompleteMoveAssetAsync(path))
+            {
+                return;
+            }
+
+            PlaySelectionSound();
+            await ShowBgmDetailPageAsync(path, kind);
+        };
+        card.PointerMoved += Card_PointerMoved;
+        card.ContextRequested += Card_ContextRequested;
+        card.RightTapped += Card_RightTapped;
+
+        void EnsureContextMenu()
+        {
+            if (IsMovingAsset || card.ContextFlyout is not null)
+            {
+                return;
+            }
+
+            card.ContextFlyout = CreateAudioCardMenu(card, kind, path);
+        }
+
+        card.PointerEntered += (_, _) => EnsureContextMenu();
+        card.GotFocus += (_, _) => EnsureContextMenu();
+        card.ContextRequested += (_, _) => EnsureContextMenu();
+        Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(
+            card,
+            Path.GetFileNameWithoutExtension(path));
+    }
+
+    private MenuFlyout CreateAudioCardMenu(Button card, AudioAssetKind kind, string path)
+    {
+        var menuItems = new List<MenuFlyoutItem>
+        {
+            GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameAudioAsync(kind, path)),
+            GridViewItemFactory.CreateMenuItem("移动素材", (_, _) => BeginMoveAsset(path, card)),
+            GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceAudioAsync(kind, path)),
+            GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteAudioAsync(kind, path))
+        };
+        if (kind == AudioAssetKind.SoundEffect)
+        {
+            // 副本插入在源文件后面；Scene_n 是位置索引，所以复制后要整体重排 + 同步剧情。
+            menuItems.Insert(1, GridViewItemFactory.CreateMenuItem(
+                "创建副本",
+                async (_, _) => await DuplicateSoundEffectAsync(path)));
+        }
+
+        return GridViewItemFactory.CreateMenu(menuItems.ToArray());
     }
 
     private Button CreateAddAudioPlaceholderCard(AudioAssetKind kind)

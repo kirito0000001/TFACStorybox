@@ -549,11 +549,34 @@ namespace GalExcleTools
             _bgmDetailCancellation = cancellation;
 
             var detailWatch = Stopwatch.StartNew();
+            var library = _currentAssetLibrary;
+            var kind = _playingAudioKind;
+            var kindName = AudioAssetService.GetDisplayName(kind);
+            var folderPath = library is null ? null : GetAudioFolderPath(library, kind);
+
             var cacheWatch = Stopwatch.StartNew();
             var cachedEntry = FindCachedBgmLoudness(path);
+            if (cachedEntry is null && library is not null && folderPath is not null)
+            {
+                // 进入分类时的对账可能没跑（例如直接恢复到音频详情层）：打开这一条前补一次。
+                var recovered = BgmLoudnessCacheService.ReconcileFolder(
+                    library.Path,
+                    kindName,
+                    folderPath,
+                    AudioAssetService.GetFilePaths(folderPath));
+                if (recovered > 0)
+                {
+                    cachedEntry = FindCachedBgmLoudness(path);
+                }
+            }
+
+            // 文件被改过（指纹对不上）但缓存里还留着同名的上次结果：显示出来并标清"上次"，
+            // 不静默变成 "—"，也不冒充当前文件的判定。
+            var staleEntry = cachedEntry is null ? FindPreviousBgmLoudness(path) : null;
+            var displayedEntry = cachedEntry ?? staleEntry;
             var cacheMilliseconds = cacheWatch.ElapsedMilliseconds;
-            _soundEffectCategory = ResolveSoundCategory(path, cachedEntry?.SoundCategory);
-            _audioLevelProfile = ProfileFor(_playingAudioKind, _soundEffectCategory);
+            _soundEffectCategory = ResolveSoundCategory(path, displayedEntry?.SoundCategory);
+            _audioLevelProfile = ProfileFor(kind, _soundEffectCategory);
             UpdateBgmCategoryRow();
             ClearBgmDetail();
             SetBgmText(BgmStatusText, "读取文件信息…");
@@ -568,10 +591,25 @@ namespace GalExcleTools
 
             try
             {
-                var probeWatch = Stopwatch.StartNew();
-                var info = await ProbeAudioInfoAsync(path, cancellation.Token);
-                var probeMilliseconds = probeWatch.ElapsedMilliseconds;
-                if (cancellation.IsCancellationRequested)
+                var probeMilliseconds = 0L;
+                var skippedProbe = false;
+                BgmAudioInfo info;
+                if (cachedEntry is not null && TryBuildBgmAudioInfoFromCache(cachedEntry, out var cachedInfo))
+                {
+                    // 命中新鲜缓存：技术参数也在缓存里，不用再起一次 ffprobe（实测省 120–200 ms）。
+                    info = cachedInfo;
+                    skippedProbe = true;
+                }
+                else
+                {
+                    var probeWatch = Stopwatch.StartNew();
+                    info = await ProbeAudioInfoAsync(path, cancellation.Token);
+                    probeMilliseconds = probeWatch.ElapsedMilliseconds;
+                }
+
+                if (cancellation.IsCancellationRequested ||
+                    _playingMusicPath is null ||
+                    !PathsEqual(_playingMusicPath, path))
                 {
                     return;
                 }
@@ -600,6 +638,24 @@ namespace GalExcleTools
                     BgmNormalizeButton.IsReadOnly = false;
                     SetBgmText(BgmStatusText, string.Empty);
                 }
+                else if (staleEntry is not null)
+                {
+                    FillBgmLoudness(
+                        staleEntry.IntegratedLufs,
+                        staleEntry.TruePeakDb,
+                        staleEntry.LoudnessRangeLu,
+                        staleEntry.DurationSeconds,
+                        isStale: true);
+                    SetBgmText(
+                        BgmVerdictText,
+                        $"文件内容已变更；以下是上次检查（{staleEntry.CheckedAt:MM-dd}）的结果，仅供参考。");
+                    BgmCheckButton.Label = BgmCheckRowLabel();
+                    BgmCheckButton.Value = "已变更，重新检查";
+                    BgmNormalizeButton.Label = "规整这一条";
+                    BgmNormalizeButton.Value = "先重新检查";
+                    BgmNormalizeButton.IsReadOnly = true;
+                    SetBgmText(BgmStatusText, "文件在检查之后被改过；重新检查会按当前内容更新记录。");
+                }
                 else
                 {
                     BgmNormalizeButton.Label = "规整这一条";
@@ -610,7 +666,7 @@ namespace GalExcleTools
 
                 AppendLog(
                     LogKind.Info,
-                    $"[性能] 读取{AudioAssetService.GetDisplayName(_playingAudioKind)}详情信息：{Path.GetFileName(path)} {detailWatch.ElapsedMilliseconds} ms（缓存 {cacheMilliseconds} / 探测 {probeMilliseconds}）");
+                    $"[性能] 读取{kindName}详情信息：{Path.GetFileName(path)} {detailWatch.ElapsedMilliseconds} ms（缓存 {cacheMilliseconds} / 探测 {probeMilliseconds}{(skippedProbe ? "，命中缓存跳过探测" : string.Empty)}）");
             }
             catch (OperationCanceledException)
             {
@@ -618,14 +674,20 @@ namespace GalExcleTools
             }
             catch (Exception error)
             {
-                SetBgmText(BgmStatusText, $"读取失败：{error.Message}");
-                // 探测失败后按钮不能一直是只读的，否则这一条永远没法重试。
-                BgmCheckButton.IsReadOnly = false;
-                BgmCheckButton.Label = BgmCheckRowLabel();
-                BgmCheckButton.Value = "读取失败，可重试";
-                BgmNormalizeButton.IsReadOnly = true;
-                BgmNormalizeButton.Label = "规整这一条";
-                BgmNormalizeButton.Value = "读取失败";
+                if (!cancellation.IsCancellationRequested &&
+                    _playingMusicPath is not null &&
+                    PathsEqual(_playingMusicPath, path))
+                {
+                    SetBgmText(BgmStatusText, $"读取失败：{error.Message}");
+                    // 探测失败后按钮不能一直是只读的，否则这一条永远没法重试。
+                    BgmCheckButton.IsReadOnly = false;
+                    BgmCheckButton.Label = BgmCheckRowLabel();
+                    BgmCheckButton.Value = "读取失败，可重试";
+                    BgmNormalizeButton.IsReadOnly = true;
+                    BgmNormalizeButton.Label = "规整这一条";
+                    BgmNormalizeButton.Value = "读取失败";
+                }
+
                 AppendLog(LogKind.Warning, $"读取音频详情失败：{Path.GetFileName(path)}", error);
             }
         }
@@ -648,13 +710,18 @@ namespace GalExcleTools
         /// · 响度范围：> 10 LU＝红；> 8 LU＝黄。
         /// 只有响度这一列会整列变绿，另两列刻意不染绿（和语音那边一致的取舍）。
         /// </summary>
-        private void FillBgmLoudness(double lufs, double peak, double lra, double durationSeconds)
+        private void FillBgmLoudness(
+            double lufs,
+            double peak,
+            double lra,
+            double durationSeconds,
+            bool isStale = false)
         {
             // 短音效的积分响度与 LRA 会被门控吃掉（NaN）—— 显示 "—"，不当成错误。
             BgmInfoLufs.Value = double.IsNaN(lufs) ? "—" : $"{lufs:0.0} LUFS";
             BgmInfoPeak.Value = double.IsNaN(peak) ? "—" : $"{peak:0.0} dBTP";
             BgmInfoLra.Value = double.IsNaN(lra) ? "—" : $"{lra:0.0} LU";
-            SetBgmText(BgmVerdictText, BuildBgmVerdict(lufs, peak, durationSeconds));
+            SetBgmText(BgmVerdictText, isStale ? string.Empty : BuildBgmVerdict(lufs, peak, durationSeconds));
 
             var success = Application.Current.Resources["SystemFillColorSuccessBrush"] as Brush;
             var critical = Application.Current.Resources["SystemFillColorCriticalBrush"] as Brush;
@@ -700,17 +767,33 @@ namespace GalExcleTools
                     : lra > profile.LraWarnLu
                         ? caution
                         : normal;
+
+            if (isStale)
+            {
+                // 旧结果不参与当前判定：不染绿/黄/红，免得看起来像刚检查过。
+                BgmInfoLufs.ValueForeground = normal;
+                BgmInfoPeak.ValueForeground = normal;
+                BgmInfoLra.ValueForeground = normal;
+            }
         }
 
         /// <summary>「检查DB规范」：点一次才量一次，结果直接落缓存。</summary>
         private async void BgmCheckButton_Click(object sender, RoutedEventArgs e)
         {
-            if (_playingMusicPath is null || !File.Exists(_playingMusicPath))
+            if (_currentAssetLibrary is null || _playingMusicPath is null || !File.Exists(_playingMusicPath))
             {
                 return;
             }
 
+            // 这次操作的口径与归属先固定下来：过程里可能切曲目 / 切分类，
+            // 落缓存必须仍记到发起时的类别下，界面只更新还停在原处的那一页。
+            var library = _currentAssetLibrary;
+            var kind = _playingAudioKind;
             var path = _playingMusicPath;
+            var profile = _audioLevelProfile;
+            var soundCategory = _soundEffectCategory;
+            var detailRequest = _bgmDetailRequest;
+
             SetBgmBusy(true, "正在检查…");
             ShowGlobalProgress("检查 BGM 响度", Path.GetFileName(path));
             UpdateGlobalProgress("读取文件信息", 0, Path.GetFileName(path));
@@ -718,7 +801,7 @@ namespace GalExcleTools
             var completed = false;
             BgmCheckButton.IsReadOnly = true;
             BgmNormalizeButton.IsReadOnly = true;
-            BgmCheckButton.Label = BgmCheckRowLabel();
+            BgmCheckButton.Label = BgmCheckRowLabel(profile);
             BgmCheckButton.Value = "检查中…";
 
             try
@@ -733,18 +816,22 @@ namespace GalExcleTools
                         $"分析响度 {ratio * 100:0}%",
                         5 + Math.Clamp(ratio * 90d, 0d, 90d),
                         Path.GetFileName(path)));
-                if (!IsMeasurementUsable(measurement) || measurement is null)
+                if (!IsMeasurementUsable(measurement, profile) || measurement is null)
                 {
-                    BgmCheckButton.Label = BgmCheckRowLabel();
-                    BgmCheckButton.Value = "测不出";
-                    BgmNormalizeButton.Label = "规整这一条";
-                    BgmNormalizeButton.Value = "无法规整";
-                    BgmNormalizeButton.IsReadOnly = true;
-                    BgmInfoLufs.Value = "—";
-                    BgmInfoPeak.Value = "—";
-                    BgmInfoLra.Value = "—";
-                    SetBgmText(BgmVerdictText, string.Empty);
-                    SetBgmText(BgmStatusText, "这条测不出电平（可能是纯静音或文件损坏）。");
+                    if (IsSameBgmDetail(library, kind, path, detailRequest))
+                    {
+                        BgmCheckButton.Label = BgmCheckRowLabel(profile);
+                        BgmCheckButton.Value = "测不出";
+                        BgmNormalizeButton.Label = "规整这一条";
+                        BgmNormalizeButton.Value = "无法规整";
+                        BgmNormalizeButton.IsReadOnly = true;
+                        BgmInfoLufs.Value = "—";
+                        BgmInfoPeak.Value = "—";
+                        BgmInfoLra.Value = "—";
+                        SetBgmText(BgmVerdictText, string.Empty);
+                        SetBgmText(BgmStatusText, "这条测不出电平（可能是纯静音或文件损坏）。");
+                    }
+
                     CompleteGlobalProgress("测不出电平", Path.GetFileName(path));
                     completed = true;
                     await HideGlobalProgressAfterDelayAsync();
@@ -752,17 +839,21 @@ namespace GalExcleTools
                 }
 
                 UpdateGlobalProgress("更新记录", 97, Path.GetFileName(path));
-                SaveBgmLoudnessCache(path, info, measurement);
+                SaveBgmLoudnessCache(library, kind, profile, soundCategory, path, info, measurement);
 
-                FillBgmLoudness(measurement.IntegratedLufs, measurement.TruePeakDb, measurement.LoudnessRangeLu, info.Duration.TotalSeconds);
-                BgmCheckButton.Label = BgmCheckRowLabel();
-                BgmCheckButton.Value = $"已检查 {DateTime.Now:MM-dd}";
-                BgmNormalizeButton.Label = "规整这一条";
-                BgmNormalizeButton.Value = FindCachedBgmLoudness(path)?.NormalizedAt is { } lastNormalized
-                    ? $"已规整 {lastNormalized:MM-dd}"
-                    : $"目标 {_audioLevelProfile.TargetText}";
-                BgmNormalizeButton.IsReadOnly = false;
-                SetBgmText(BgmStatusText, string.Empty);
+                if (IsSameBgmDetail(library, kind, path, detailRequest))
+                {
+                    FillBgmLoudness(measurement.IntegratedLufs, measurement.TruePeakDb, measurement.LoudnessRangeLu, info.Duration.TotalSeconds);
+                    BgmCheckButton.Label = BgmCheckRowLabel(profile);
+                    BgmCheckButton.Value = $"已检查 {DateTime.Now:MM-dd}";
+                    BgmNormalizeButton.Label = "规整这一条";
+                    BgmNormalizeButton.Value = FindCachedBgmLoudness(library, kind, path)?.NormalizedAt is { } lastNormalized
+                        ? $"已规整 {lastNormalized:MM-dd}"
+                        : $"目标 {profile.TargetText}";
+                    BgmNormalizeButton.IsReadOnly = false;
+                    SetBgmText(BgmStatusText, string.Empty);
+                }
+
                 CompleteGlobalProgress(
                     "检查完成",
                     $"{measurement.IntegratedLufs:0.0} LUFS / {measurement.TruePeakDb:0.0} dBTP");
@@ -774,16 +865,27 @@ namespace GalExcleTools
             }
             catch (OperationCanceledException)
             {
-                SetBgmText(BgmStatusText, "已取消检查（文件未改动）。");
+                if (IsSameBgmDetail(library, kind, path, detailRequest))
+                {
+                    SetBgmText(BgmStatusText, "已取消检查（文件未改动）。");
+                }
             }
             catch (Exception error)
             {
-                SetBgmText(BgmStatusText, $"检查失败：{error.Message}");
+                if (IsSameBgmDetail(library, kind, path, detailRequest))
+                {
+                    SetBgmText(BgmStatusText, $"检查失败：{error.Message}");
+                }
+
                 AppendLog(LogKind.Warning, $"检查音频响度失败：{Path.GetFileName(path)}", error);
             }
             finally
             {
-                BgmCheckButton.IsReadOnly = false;
+                if (IsSameBgmDetail(library, kind, path, detailRequest))
+                {
+                    BgmCheckButton.IsReadOnly = false;
+                }
+
                 SetBgmBusy(false);
                 if (!completed)
                 {
@@ -800,23 +902,46 @@ namespace GalExcleTools
         private void SetBgmBusy(bool busy, string message = "正在处理…")
             => SetVoiceBusyOverlay(busy, message);
 
+        /// <summary>
+        /// 发起操作的详情还停在原处（同一素材库、同一分类、同一曲目、同一详情请求号）。
+        /// 检查 / 规整要跑几秒到几十秒，完成时用户可能已经切到别的音频 —— 缓存照常按
+        /// 发起时的分类写，界面只能改还在看的那一页。
+        /// </summary>
+        private bool IsSameBgmDetail(
+            AssetLibraryInfo library,
+            AudioAssetKind kind,
+            string path,
+            int detailRequest)
+        {
+            return detailRequest == _bgmDetailRequest &&
+                _currentAssetLibrary is not null &&
+                PathsEqual(_currentAssetLibrary.Path, library.Path) &&
+                _playingAudioKind == kind &&
+                _playingMusicPath is not null &&
+                PathsEqual(_playingMusicPath, path);
+        }
+
         private BgmLoudnessCacheEntry? FindCachedBgmLoudness(string path)
         {
-            if (_currentAssetLibrary is null)
-            {
-                return null;
-            }
+            return _currentAssetLibrary is null
+                ? null
+                : FindCachedBgmLoudness(_currentAssetLibrary, _playingAudioKind, path);
+        }
 
-            var kindName = AudioAssetService.GetDisplayName(_playingAudioKind);
+        private BgmLoudnessCacheEntry? FindCachedBgmLoudness(
+            AssetLibraryInfo library,
+            AudioAssetKind kind,
+            string path)
+        {
+            var kindName = AudioAssetService.GetDisplayName(kind);
             var service = new BgmLoudnessCacheService();
 
             // ⚠️ 这里**不能**用 _audioLevelProfile.Signature：LoadBgmDetailAsync 是先查缓存、
             // 再根据缓存里的种类更新 profile。若沿用上一条（比如刚从 BGM 切到环境音）的签名，
             // 目标对不上就永远查不到，界面会退回“未检查”，下一次规整还会把缓存覆盖成默认。
             // 签名只由**当前音频大类**决定：音乐 -12，其余两类按峰值（100）。
-            var signature = ProfileFor(_playingAudioKind).Signature;
-            var entry = service.FindFresh(
-                _currentAssetLibrary.Path, kindName, signature, path);
+            var signature = ProfileFor(kind).Signature;
+            var entry = service.FindFresh(library.Path, kindName, signature, path);
             if (entry is not null)
             {
                 return entry;
@@ -824,8 +949,7 @@ namespace GalExcleTools
 
             // 加固：目标口径以后若再调整，旧测量仍然有效（数字没变，只是判定目标变了）。
             // 只要文件指纹还对得上就沿用；展示时用当前口径重新算颜色/评语。
-            entry = service.FindFreshIgnoringTarget(
-                _currentAssetLibrary.Path, kindName, path);
+            entry = service.FindFreshIgnoringTarget(library.Path, kindName, path);
             if (entry is not null)
             {
                 AppendLog(LogKind.Info,
@@ -835,26 +959,66 @@ namespace GalExcleTools
             return entry;
         }
 
+        /// <summary>只按文件名取缓存里保留的上次测量，不校验文件指纹；仅用于标注"上次结果"。</summary>
+        private BgmLoudnessCacheEntry? FindPreviousBgmLoudness(string path)
+        {
+            return _currentAssetLibrary is null
+                ? null
+                : new BgmLoudnessCacheService().FindPrevious(
+                    _currentAssetLibrary.Path,
+                    AudioAssetService.GetDisplayName(_playingAudioKind),
+                    path);
+        }
+
+        /// <summary>新鲜缓存里已带完整技术参数时直接用它，省掉打开详情时的一次 ffprobe。</summary>
+        private static bool TryBuildBgmAudioInfoFromCache(BgmLoudnessCacheEntry entry, out BgmAudioInfo info)
+        {
+            info = null!;
+            if (string.IsNullOrWhiteSpace(entry.Codec) ||
+                entry.SampleRate <= 0 ||
+                entry.BitDepth <= 0 ||
+                entry.Channels <= 0 ||
+                entry.DurationSeconds <= 0 ||
+                entry.BitRate <= 0)
+            {
+                return false;
+            }
+
+            info = new BgmAudioInfo(
+                entry.Codec,
+                entry.SampleRate,
+                entry.BitDepth,
+                entry.Channels,
+                TimeSpan.FromSeconds(entry.DurationSeconds),
+                entry.Length,
+                entry.BitRate);
+            return true;
+        }
+
         private void SaveBgmLoudnessCache(
+            AssetLibraryInfo library,
+            AudioAssetKind kind,
+            AudioLevelProfile profile,
+            SoundEffectCategory soundCategory,
             string path,
             BgmAudioInfo info,
             VoiceLoudnessMeasurement measurement,
             bool normalized = false)
         {
-            if (_currentAssetLibrary is null || !File.Exists(path))
+            if (!File.Exists(path))
             {
                 return;
             }
 
             var file = new FileInfo(path);
             // 只做"检查"时不要把已有的规整时间抹掉：同一条文件再检查一次，
-            // 它"已经规整过"这件事仍然成立；文件被换过则 FindCachedBgmLoudness 返回 null。
-            var previous = FindCachedBgmLoudness(path);
-            var kindName = AudioAssetService.GetDisplayName(_playingAudioKind);
+            // 它"已经规整过"这件事仍然成立；文件被换过则新鲜缓存返回 null。
+            var previous = FindCachedBgmLoudness(library, kind, path);
+            var kindName = AudioAssetService.GetDisplayName(kind);
             new BgmLoudnessCacheService().Upsert(
-                _currentAssetLibrary.Path,
+                library.Path,
                 kindName,
-                _audioLevelProfile.Signature,
+                profile.Signature,
                 new BgmLoudnessCacheEntry
                 {
                     FileName = Path.GetFileName(path),
@@ -870,8 +1034,8 @@ namespace GalExcleTools
                     TruePeakDb = measurement.TruePeakDb,
                     LoudnessRangeLu = measurement.LoudnessRangeLu,
                     // 音效种类跟着测量一起落盘，否则下次检查完会把这个选择冲掉。
-                    SoundCategory = _playingAudioKind == AudioAssetKind.SoundEffect
-                        ? SoundEffectCategoryInfo.DisplayName(_soundEffectCategory)
+                    SoundCategory = kind == AudioAssetKind.SoundEffect
+                        ? SoundEffectCategoryInfo.DisplayName(soundCategory)
                         : null,
                     NormalizedAt = normalized ? DateTimeOffset.Now : previous?.NormalizedAt,
                     CheckedAt = DateTimeOffset.Now
@@ -1123,12 +1287,19 @@ namespace GalExcleTools
 
         private async void BgmNormalizeButton_Click(object sender, RoutedEventArgs e)
         {
-            if (_playingMusicPath is null || !File.Exists(_playingMusicPath))
+            if (_currentAssetLibrary is null || _playingMusicPath is null || !File.Exists(_playingMusicPath))
             {
                 return;
             }
 
+            // 和检查一样：口径 / 类别 / 归属在点下去这一刻固定，过程里切歌不串数据、不误改新页面。
+            var library = _currentAssetLibrary;
+            var kind = _playingAudioKind;
             var path = _playingMusicPath;
+            var profile = _audioLevelProfile;
+            var soundCategory = _soundEffectCategory;
+            var detailRequest = _bgmDetailRequest;
+
             SetBgmBusy(true, "正在规整…");
             ShowGlobalProgress("规整 BGM", Path.GetFileName(path));
             UpdateGlobalProgress("读取文件信息", 0, Path.GetFileName(path));
@@ -1145,7 +1316,7 @@ namespace GalExcleTools
             {
                 // 规整前必须有一条可信的测量：缓存里有就用缓存，没有就现量一次。
                 var info = await ProbeAudioInfoAsync(path, progressToken);
-                var measurement = FindCachedBgmLoudness(path) is { } cached
+                var measurement = FindCachedBgmLoudness(library, kind, path) is { } cached
                     ? new VoiceLoudnessMeasurement(cached.IntegratedLufs, cached.TruePeakDb, cached.LoudnessRangeLu)
                     : await MeasureBgmLoudnessAsync(
                         path,
@@ -1156,26 +1327,30 @@ namespace GalExcleTools
                             5 + Math.Clamp(ratio * 50d, 0d, 50d),
                             Path.GetFileName(path)));
 
-                if (!IsMeasurementUsable(measurement) || measurement is null)
+                if (!IsMeasurementUsable(measurement, profile) || measurement is null)
                 {
-                    SetBgmText(BgmStatusText, "测不出电平，已跳过（文件未改动）。");
+                    if (IsSameBgmDetail(library, kind, path, detailRequest))
+                    {
+                        SetBgmText(BgmStatusText, "测不出电平，已跳过（文件未改动）。");
+                    }
+
                     return;
                 }
 
                 UpdateGlobalProgress("写入规整结果", 55, Path.GetFileName(path));
                 // BGM 按响度对齐；音效/环境音按峰值对齐（LUFS 对短音效没有意义）。
-                var gain = _audioLevelProfile.ByLoudness
-                    ? _audioLevelProfile.TargetLufs - measurement.IntegratedLufs
-                    : _audioLevelProfile.TargetPeakDbtp - measurement.TruePeakDb;
+                var gain = profile.ByLoudness
+                    ? profile.TargetLufs - measurement.IntegratedLufs
+                    : profile.TargetPeakDbtp - measurement.TruePeakDb;
 
                 // 峰值达标但整体低到听不见时，只按峰值算增益会变成"再压一点"，越规整越轻。
                 // 长音效（>=1 秒）低于可听度底线时，至少补到这条底线；峰值仍由限幅器守住。
                 var audibilityFloorApplied = false;
-                var normalizeLufsFloor = _audioLevelProfile.NormalizeLufs;
-                if (!_audioLevelProfile.ByLoudness &&
+                var normalizeLufsFloor = profile.NormalizeLufs;
+                if (!profile.ByLoudness &&
                     info.Duration.TotalSeconds >= 1d &&
                     !double.IsNaN(normalizeLufsFloor) &&
-                    measurement.IntegratedLufs < _audioLevelProfile.MinimumLufs)
+                    measurement.IntegratedLufs < profile.MinimumLufs)
                 {
                     var floorGain = normalizeLufsFloor - measurement.IntegratedLufs;
                     if (floorGain > gain)
@@ -1199,10 +1374,10 @@ namespace GalExcleTools
                 //   按响度（BGM）固定 0.89（≈ −1 dBTP，守 Unreal 里的削波余量）；
                 //   按峰值（音效/环境音）取"目标峰值 +0.1 dB" —— 否则打击类目标 −0.5
                 //   会被 0.89 卡在 −1，怎么规整都到不了目标。
-                var limiterLimit = _audioLevelProfile.ByLoudness
+                var limiterLimit = profile.ByLoudness
                     ? 0.89
                     : Math.Clamp(
-                        Math.Pow(10, (_audioLevelProfile.TargetPeakDbtp + 0.1) / 20d), 0.2, 0.999);
+                        Math.Pow(10, (profile.TargetPeakDbtp + 0.1) / 20d), 0.2, 0.999);
 
                 // 写这一遍也走 -progress：编码同样耗时，不能只给一个静止的 55%。
                 await RunProcessWithProgressAsync(
@@ -1223,17 +1398,30 @@ namespace GalExcleTools
                 if (!File.Exists(tempPath) || new FileInfo(tempPath).Length <= 44)
                 {
                     TryDeleteFile(tempPath);
-                    SetBgmText(BgmStatusText, "规整失败：没有产出有效文件（原文件未改动）。");
+                    if (IsSameBgmDetail(library, kind, path, detailRequest))
+                    {
+                        SetBgmText(BgmStatusText, "规整失败：没有产出有效文件（原文件未改动）。");
+                    }
+
                     return;
                 }
 
                 // 播放器可能正拿着这个文件（Windows 会拒绝覆盖），先松手再写。
-                ReleaseBgmPlayerSource();
-                if (!BackupBgmOriginal(path))
+                // 已经切到别的曲目时不要动现在这个播放器，它放的不是本次操作的文件。
+                if (IsSameBgmDetail(library, kind, path, detailRequest))
+                {
+                    ReleaseBgmPlayerSource();
+                }
+
+                if (!BackupBgmOriginal(kind, path))
                 {
                     // 备份失败还继续覆盖，就等于第一次规整就没有退路。
                     TryDeleteFile(tempPath);
-                    SetBgmText(BgmStatusText, "备份初始文件失败，已中止（原文件未改动）。");
+                    if (IsSameBgmDetail(library, kind, path, detailRequest))
+                    {
+                        SetBgmText(BgmStatusText, "备份初始文件失败，已中止（原文件未改动）。");
+                    }
+
                     return;
                 }
 
@@ -1243,7 +1431,7 @@ namespace GalExcleTools
                 AppendLog(LogKind.Info,
                     $"BGM 规整：{Path.GetFileName(path)} "
                     + $"{measurement.IntegratedLufs:0.0} LUFS / {measurement.TruePeakDb:0.0} dBTP → "
-                    + $"目标 {_audioLevelProfile.TargetText}（增益 {gain:+0.0;-0.0} dB"
+                    + $"目标 {profile.TargetText}（增益 {gain:+0.0;-0.0} dB"
                     + (audibilityFloorApplied ? $"，补可听度至 {normalizeLufsFloor:0} LUFS" : string.Empty)
                     + "）");
 
@@ -1258,26 +1446,32 @@ namespace GalExcleTools
                         $"复测规整结果 {ratio * 100:0}%",
                         90 + Math.Clamp(ratio * 9d, 0d, 9d),
                         Path.GetFileName(path)));
-                if (IsMeasurementUsable(after) && after is not null)
+                if (IsMeasurementUsable(after, profile) && after is not null)
                 {
                     UpdateGlobalProgress("更新记录", 99, Path.GetFileName(path));
-                    SaveBgmLoudnessCache(path, afterInfo, after, normalized: true);
-                    FillBgmLoudness(after.IntegratedLufs, after.TruePeakDb, after.LoudnessRangeLu, afterInfo.Duration.TotalSeconds);
-                    FillBgmTechnicalInfo(afterInfo);
-                    BgmCheckButton.Label = BgmCheckRowLabel();
-                    BgmCheckButton.Value = $"已检查 {DateTime.Now:MM-dd}";
-                    BgmNormalizeButton.Label = "规整这一条";
-                    BgmNormalizeButton.Value = $"已规整 {DateTime.Now:MM-dd}";
-                    BgmNormalizeButton.IsReadOnly = false;
-                    RefreshBgmRestoreRow(path);
+                    SaveBgmLoudnessCache(library, kind, profile, soundCategory, path, afterInfo, after, normalized: true);
+                    if (IsSameBgmDetail(library, kind, path, detailRequest))
+                    {
+                        FillBgmLoudness(after.IntegratedLufs, after.TruePeakDb, after.LoudnessRangeLu, afterInfo.Duration.TotalSeconds);
+                        FillBgmTechnicalInfo(afterInfo);
+                        BgmCheckButton.Label = BgmCheckRowLabel(profile);
+                        BgmCheckButton.Value = $"已检查 {DateTime.Now:MM-dd}";
+                        BgmNormalizeButton.Label = "规整这一条";
+                        BgmNormalizeButton.Value = $"已规整 {DateTime.Now:MM-dd}";
+                        BgmNormalizeButton.IsReadOnly = false;
+                        RefreshBgmRestoreRow(path);
+                    }
                 }
                 else
                 {
-                    BgmCheckButton.Label = BgmCheckRowLabel();
-                    BgmCheckButton.Value = "复量失败，需重查";
-                    BgmNormalizeButton.Label = "规整这一条";
-                    BgmNormalizeButton.Value = "先检查";
-                    BgmNormalizeButton.IsReadOnly = true;
+                    if (IsSameBgmDetail(library, kind, path, detailRequest))
+                    {
+                        BgmCheckButton.Label = BgmCheckRowLabel(profile);
+                        BgmCheckButton.Value = "复量失败，需重查";
+                        BgmNormalizeButton.Label = "规整这一条";
+                        BgmNormalizeButton.Value = "先检查";
+                        BgmNormalizeButton.IsReadOnly = true;
+                    }
                 }
 
                 CompleteGlobalProgress(
@@ -1285,22 +1479,37 @@ namespace GalExcleTools
                     after is { IsUsable: true } ? $"{after.IntegratedLufs:0.0} LUFS / {after.TruePeakDb:0.0} dBTP" : null);
                 completed = true;
                 await HideGlobalProgressAfterDelayAsync();
-                await ReloadBgmPlayerSourceAsync(path);
+                if (IsSameBgmDetail(library, kind, path, detailRequest))
+                {
+                    await ReloadBgmPlayerSourceAsync(path);
+                }
+
                 ShowFloatingTip(InfoBarSeverity.Success, "已规整这一条", Path.GetFileName(path));
             }
             catch (OperationCanceledException)
             {
-                SetBgmText(BgmStatusText, "已取消规整（原文件未改动）。");
+                if (IsSameBgmDetail(library, kind, path, detailRequest))
+                {
+                    SetBgmText(BgmStatusText, "已取消规整（原文件未改动）。");
+                }
             }
             catch (Exception error)
             {
-                SetBgmText(BgmStatusText, $"规整失败：{error.Message}");
+                if (IsSameBgmDetail(library, kind, path, detailRequest))
+                {
+                    SetBgmText(BgmStatusText, $"规整失败：{error.Message}");
+                }
+
                 AppendLog(LogKind.Warning, $"BGM 规整失败：{Path.GetFileName(path)}", error);
             }
             finally
             {
-                BgmCheckButton.IsReadOnly = false;
-                BgmNormalizeButton.IsReadOnly = false;
+                if (IsSameBgmDetail(library, kind, path, detailRequest))
+                {
+                    BgmCheckButton.IsReadOnly = false;
+                    BgmNormalizeButton.IsReadOnly = false;
+                }
+
                 SetBgmBusy(false);
                 if (!completed)
                 {
@@ -1330,8 +1539,11 @@ namespace GalExcleTools
         /// 已有备份不覆盖：第一次规整前的状态才是"最初版"。
         /// </summary>
         private bool BackupBgmOriginal(string path)
+            => BackupBgmOriginal(_playingAudioKind, path);
+
+        private bool BackupBgmOriginal(AudioAssetKind kind, string path)
         {
-            var target = GetBgmOriginalPath(path);
+            var target = GetBgmOriginalPath(kind, path);
             if (target is null)
             {
                 return false;
@@ -1444,7 +1656,15 @@ namespace GalExcleTools
             }
         }
 
-        /// <summary>整批重排/重命名后，按"位置 → 位置"迁移原始版与缓存（文件名变了但内容没变）。</summary>
+        /// <summary>
+        /// 整批重排/重命名后迁移原始版、响度缓存、会话内声音种类和正在播放的路径。
+        ///
+        /// 【按内容走，不按位置】<paramref name="orderedPaths"/> 是重排前的旧路径按**新顺序**排好的列表：
+        /// 改名后 <paramref name="afterPaths"/>[i] 装的就是 <paramref name="orderedPaths"/>[i] 的内容。
+        /// 以前拿 <paramref name="beforePaths"/>[i] → afterPaths[i] 的位置映射，重排时名字全是不变的
+        /// （BGM00→BGM00…），等于什么也没迁 —— 缓存和原始版全留在旧名下，
+        /// 文件一换位条目的指纹就对不上，看起来就是"响度数据过一阵子就不显示了"。
+        /// </summary>
         private void MigrateAudioMetadataForOrder(
             AudioAssetKind kind,
             IReadOnlyList<string> beforePaths,
@@ -1454,10 +1674,12 @@ namespace GalExcleTools
             MigrateAssetTagPaths(beforePaths, afterPaths, orderedPaths);
             var renames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var backupPairs = new List<(string OldPath, string NewPath)>();
-            var count = Math.Min(beforePaths.Count, afterPaths.Count);
+            var count = Math.Min(orderedPaths.Count, afterPaths.Count);
             for (var index = 0; index < count; index++)
             {
-                var oldFileName = Path.GetFileName(beforePaths[index]);
+                var oldPath = orderedPaths[index];
+                var newPath = afterPaths[index];
+                var oldFileName = Path.GetFileName(oldPath);
                 var newFileName = Path.GetFileName(afterPaths[index]);
                 if (string.Equals(oldFileName, newFileName, StringComparison.OrdinalIgnoreCase))
                 {
@@ -1465,15 +1687,15 @@ namespace GalExcleTools
                 }
 
                 renames[oldFileName] = newFileName;
-                backupPairs.Add((beforePaths[index], afterPaths[index]));
-                if (_soundCategoryOverrides.Remove(beforePaths[index], out var category))
+                backupPairs.Add((oldPath, newPath));
+                if (_soundCategoryOverrides.Remove(oldPath, out var category))
                 {
-                    _soundCategoryOverrides[afterPaths[index]] = category;
+                    _soundCategoryOverrides[newPath] = category;
                 }
 
-                if (_playingMusicPath is not null && PathsEqual(_playingMusicPath, beforePaths[index]))
+                if (_playingMusicPath is not null && PathsEqual(_playingMusicPath, oldPath))
                 {
-                    _playingMusicPath = afterPaths[index];
+                    _playingMusicPath = newPath;
                 }
             }
 
@@ -1576,7 +1798,10 @@ namespace GalExcleTools
 
         /// <summary>检查行的标签：BGM 说「DB 规范」是因为它按响度判；音效按峰值，说「检查峰值」。</summary>
         private string BgmCheckRowLabel()
-            => _audioLevelProfile.ByLoudness ? "检查DB规范" : "检查峰值";
+            => BgmCheckRowLabel(_audioLevelProfile);
+
+        private static string BgmCheckRowLabel(AudioLevelProfile profile)
+            => profile.ByLoudness ? "检查DB规范" : "检查峰值";
 
         /// <summary>种类优先级：本次手动选过的 &gt; 缓存里存的 &gt; 普通。</summary>
         private SoundEffectCategory ResolveSoundCategory(string path, string? stored)
@@ -1616,8 +1841,13 @@ namespace GalExcleTools
         /// 短音效的积分响度天然量不出来（门控），不能因此判成"测不出"。
         /// </summary>
         private bool IsMeasurementUsable(VoiceLoudnessMeasurement? measurement)
+            => IsMeasurementUsable(measurement, _audioLevelProfile);
+
+        private static bool IsMeasurementUsable(
+            VoiceLoudnessMeasurement? measurement,
+            AudioLevelProfile profile)
             => measurement is not null
-               && (_audioLevelProfile.ByLoudness ? measurement.IsUsable : measurement.HasPeak);
+               && (profile.ByLoudness ? measurement.IsUsable : measurement.HasPeak);
 
         /// <summary>「声音种类」只在特殊音效里出现；BGM 与环境音没有这个维度。</summary>
         private void UpdateBgmCategoryRow()

@@ -955,7 +955,9 @@ namespace GalExcleTools
                 Path.GetFileName(musicPath));
 
             var finalOrderedPaths = AudioAssetService.GetFilePaths(folderPath);
-            MigrateAssetTagPaths(remainingPaths, finalOrderedPaths);
+            // 删掉一条后，后面所有音频都会左移改名：标签、响度缓存、原始版、
+            // 声音种类和正在播放路径都按「剩余旧列表 → 最终列表」逐位迁移。
+            MigrateAudioMetadataForOrder(kind, remainingPaths, finalOrderedPaths, remainingPaths);
             if (indexRemap.Count > 0 || references.Count > 0)
             {
                 var newLabels = finalOrderedPaths

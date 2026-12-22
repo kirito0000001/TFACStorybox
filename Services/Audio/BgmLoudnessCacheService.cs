@@ -15,6 +15,10 @@ namespace GalExcleTools.Services;
 /// 和 <c>Tools/BgmOriginals</c> 放在一起 —— 都不在素材库目录内，不会被枚举成素材。
 ///
 /// 口味（目标）变了就整份作废：数字还在但判定会变，留着只会显示错的红绿。
+///
+/// 【不丢数据】条目按**文件名**索引，所有改名/重排/删除后的迁移都必须跟着搬；
+/// 文件写入走 <see cref="AtomicFileWriter"/> 并在旁边保一份 <c>.bak</c>，主文件读坏或丢失时
+/// 从备份读回来；<see cref="ReconcileFolder"/> 再按内容指纹兜底认领历史错位的孤儿条目。
 /// </summary>
 internal sealed class BgmLoudnessCacheService
 {
@@ -26,6 +30,8 @@ internal sealed class BgmLoudnessCacheService
         // 这里允许把它写成字符串 "NaN"，读回来仍是 NaN。
         NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
     };
+
+    private const string BackupSuffix = ".bak";
 
     public string GetCachePath(string assetLibraryPath, string kindName)
     {
@@ -85,10 +91,60 @@ internal sealed class BgmLoudnessCacheService
     /// 读原始文档，不校验目标口径。用于两件事：
     /// ① 口径变了以后仍然把旧测量展示出来（数字有效，只是判定用新口径重算）；
     /// ② 写回时不要把旧条目整份丢掉。
+    ///
+    /// 主文件读不出来（损坏 / 写到一半 / 被别的东西清空）或直接不存在时，再读同目录的
+    /// <c>.bak</c>；备份能读回来就继续用，下一次写入会把主文件顺手补回。
     /// </summary>
-    private BgmLoudnessCacheDocument? ReadDocument(string assetLibraryPath, string kindName)
+    private static BgmLoudnessCacheDocument? ReadDocument(string assetLibraryPath, string kindName)
     {
         var path = ResolveCacheFile(assetLibraryPath, kindName);
+        var document = TryReadDocument(path, out var primaryError);
+        if (document is not null)
+        {
+            TryEnsureBackup(path);
+            return document;
+        }
+
+        var backupPath = GetBackupPath(path);
+        var backup = TryReadDocument(backupPath, out var backupError);
+        if (backup is not null)
+        {
+            ToolboxLog.Warn(
+                $"音频响度缓存主文件不可用，已从备份读取：{path}"
+                + (primaryError is null ? string.Empty : $"（{primaryError.Message}）"));
+            return backup;
+        }
+
+        if (primaryError is not null || backupError is not null)
+        {
+            ToolboxLog.Warn($"音频响度缓存读取失败：{path}", primaryError ?? backupError);
+        }
+
+        return null;
+    }
+
+    /// <summary>老缓存还没有 .bak 时补一份：第一次读到就备份，别等下一次写入才失去保护。</summary>
+    private static void TryEnsureBackup(string path)
+    {
+        try
+        {
+            var backupPath = GetBackupPath(path);
+            if (File.Exists(backupPath) || !File.Exists(path))
+            {
+                return;
+            }
+
+            AtomicFileWriter.WriteAllBytes(backupPath, File.ReadAllBytes(path));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ToolboxLog.Warn($"音频响度缓存初始化备份失败：{path}", error);
+        }
+    }
+
+    private static BgmLoudnessCacheDocument? TryReadDocument(string path, out Exception? error)
+    {
+        error = null;
         if (!File.Exists(path))
         {
             return null;
@@ -98,12 +154,33 @@ internal sealed class BgmLoudnessCacheService
         {
             return JsonSerializer.Deserialize<BgmLoudnessCacheDocument>(File.ReadAllText(path), JsonOptions);
         }
-        catch (Exception error) when (error is IOException or JsonException or NotSupportedException)
+        catch (Exception exception) when (
+            exception is IOException or JsonException or NotSupportedException or UnauthorizedAccessException)
         {
-            ToolboxLog.Warn($"音频响度缓存读取失败，本次重新检查：{path}", error);
+            error = exception;
             return null;
         }
     }
+
+    /// <summary>
+    /// 原子写主文件，再同步写一份备份。两次写入各自独立：
+    /// 备份写失败不影响刚写好的主文件；主文件写失败时旧主文件和旧备份都还在。
+    /// </summary>
+    private static void WriteDocument(string path, BgmLoudnessCacheDocument document)
+    {
+        var json = JsonSerializer.Serialize(document, JsonOptions);
+        AtomicFileWriter.WriteAllText(path, json);
+        try
+        {
+            AtomicFileWriter.WriteAllText(GetBackupPath(path), json);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ToolboxLog.Warn($"音频响度缓存备份写入失败：{path}", error);
+        }
+    }
+
+    private static string GetBackupPath(string path) => path + BackupSuffix;
 
     /// <summary>插入或覆盖一条（按文件名）。写失败只记日志，不影响已经显示的结果。</summary>
     public void Upsert(
@@ -115,24 +192,35 @@ internal sealed class BgmLoudnessCacheService
         try
         {
             var path = ResolveCacheFile(assetLibraryPath, kindName);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var document = ReadDocument(assetLibraryPath, kindName);
+            if (document is null && (File.Exists(path) || File.Exists(GetBackupPath(path))))
+            {
+                // 文件在、但主文件和备份都读不出来（被占用 / 损坏）：绝不能拿一份只含新条目的
+                // 文档把它整份盖掉 —— 先保留原文件，等它可读时下次再写。
+                ToolboxLog.Warn($"音频响度缓存暂不可读，本次不写入以免覆盖已有数据：{path}");
+                return;
+            }
 
-            var document = ReadDocument(assetLibraryPath, kindName) ?? new BgmLoudnessCacheDocument
+            document ??= new BgmLoudnessCacheDocument
             {
                 Kind = kindName,
                 TargetLufs = targetLufs
             };
+            document.Kind = string.IsNullOrWhiteSpace(document.Kind) ? kindName : document.Kind;
             document.TargetLufs = targetLufs;
 
             document.Entries.RemoveAll(item =>
                 string.Equals(item.FileName, entry.FileName, StringComparison.OrdinalIgnoreCase));
             document.Entries.Add(entry);
-            document.Entries = document.Entries.OrderBy(item => item.FileName, StringComparer.OrdinalIgnoreCase).ToList();
+            document.Entries = DeduplicateEntries(document.Entries)
+                .OrderBy(item => item.FileName, StringComparer.OrdinalIgnoreCase)
+                .ToList();
             document.UpdatedAt = DateTimeOffset.Now;
 
-            File.WriteAllText(path, JsonSerializer.Serialize(document, JsonOptions));
+            WriteDocument(path, document);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception error) when (
+            error is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
         {
             ToolboxLog.Warn($"音频响度缓存写入失败：{entry.FileName}", error);
         }
@@ -147,12 +235,7 @@ internal sealed class BgmLoudnessCacheService
         try
         {
             var path = ResolveCacheFile(assetLibraryPath, kindName);
-            if (!File.Exists(path))
-            {
-                return;
-            }
-
-            var document = JsonSerializer.Deserialize<BgmLoudnessCacheDocument>(File.ReadAllText(path), JsonOptions);
+            var document = ReadDocument(assetLibraryPath, kindName);
             if (document is null)
             {
                 return;
@@ -168,9 +251,10 @@ internal sealed class BgmLoudnessCacheService
 
             entry.SoundCategory = category;
             document.UpdatedAt = DateTimeOffset.Now;
-            File.WriteAllText(path, JsonSerializer.Serialize(document, JsonOptions));
+            WriteDocument(path, document);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception error) when (
+            error is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
         {
             ToolboxLog.Warn($"音效种类写入失败：{filePath}", error);
         }
@@ -190,37 +274,38 @@ internal sealed class BgmLoudnessCacheService
         try
         {
             var path = ResolveCacheFile(assetLibraryPath, kindName);
-            if (!File.Exists(path))
-            {
-                return;
-            }
-
-            var document = JsonSerializer.Deserialize<BgmLoudnessCacheDocument>(File.ReadAllText(path), JsonOptions);
+            var document = ReadDocument(assetLibraryPath, kindName);
             if (document is null)
             {
                 return;
             }
 
-            var changed = false;
+            var renamedEntries = new HashSet<BgmLoudnessCacheEntry>();
             foreach (var entry in document.Entries)
             {
                 if (renames.TryGetValue(entry.FileName, out var newFileName) &&
                     !string.Equals(entry.FileName, newFileName, StringComparison.OrdinalIgnoreCase))
                 {
                     entry.FileName = newFileName;
-                    changed = true;
+                    renamedEntries.Add(entry);
                 }
             }
 
-            if (!changed)
+            if (renamedEntries.Count == 0)
             {
                 return;
             }
 
+            // 目标名上如果已经压着旧条目（历史错位 / 重复检查留下的），清掉非本次迁移来的那个。
+            document.Entries.RemoveAll(entry =>
+                !renamedEntries.Contains(entry) &&
+                renamedEntries.Any(renamed =>
+                    string.Equals(renamed.FileName, entry.FileName, StringComparison.OrdinalIgnoreCase)));
             document.UpdatedAt = DateTimeOffset.Now;
-            File.WriteAllText(path, JsonSerializer.Serialize(document, JsonOptions));
+            WriteDocument(path, document);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception error) when (
+            error is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
         {
             ToolboxLog.Warn($"音频响度缓存改名失败：{kindName}", error);
         }
@@ -232,12 +317,7 @@ internal sealed class BgmLoudnessCacheService
         try
         {
             var path = ResolveCacheFile(assetLibraryPath, kindName);
-            if (!File.Exists(path))
-            {
-                return;
-            }
-
-            var document = JsonSerializer.Deserialize<BgmLoudnessCacheDocument>(File.ReadAllText(path), JsonOptions);
+            var document = ReadDocument(assetLibraryPath, kindName);
             if (document is null)
             {
                 return;
@@ -251,11 +331,129 @@ internal sealed class BgmLoudnessCacheService
             }
 
             document.UpdatedAt = DateTimeOffset.Now;
-            File.WriteAllText(path, JsonSerializer.Serialize(document, JsonOptions));
+            WriteDocument(path, document);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception error) when (
+            error is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
         {
             ToolboxLog.Warn($"音频响度缓存删除失败：{fileName}", error);
+        }
+    }
+
+    /// <summary>
+    /// 目录级对账：缓存条目按文件名索引，改名 / 删除移位没迁移到（历史问题或别处漏了）
+    /// 就会变成「名字对不上、但大小 + 最后写入时间与某个现有文件一致」的孤儿条目。
+    /// 这里把这种孤儿认领回当前文件名 —— 只认**唯一**指纹匹配，歧义（同内容副本）不动，
+    /// 避免把别的文件的测量抢过来。返回认领条数；无变化不写盘。
+    /// </summary>
+    public static int ReconcileFolder(
+        string assetLibraryPath,
+        string kindName,
+        string folderPath,
+        IReadOnlyList<string> filePaths)
+    {
+        if (filePaths.Count == 0)
+        {
+            return 0;
+        }
+
+        try
+        {
+            var path = ResolveCacheFile(assetLibraryPath, kindName);
+            if (!File.Exists(path) && !File.Exists(GetBackupPath(path)))
+            {
+                return 0;
+            }
+
+            var document = ReadDocument(assetLibraryPath, kindName);
+            if (document is null || document.Entries.Count == 0)
+            {
+                return 0;
+            }
+
+            var files = new Dictionary<string, (long Length, long Ticks)>(StringComparer.OrdinalIgnoreCase);
+            foreach (var filePath in filePaths)
+            {
+                try
+                {
+                    var info = new FileInfo(filePath);
+                    if (info.Exists)
+                    {
+                        files[Path.GetFileName(filePath)] = (info.Length, info.LastWriteTimeUtc.Ticks);
+                    }
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+
+            if (files.Count == 0)
+            {
+                return 0;
+            }
+
+            var claimed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in document.Entries)
+            {
+                if (files.TryGetValue(entry.FileName, out var own) &&
+                    own.Length == entry.Length &&
+                    own.Ticks == entry.LastWriteUtcTicks)
+                {
+                    claimed.Add(entry.FileName);
+                }
+            }
+
+            var plan = new List<(BgmLoudnessCacheEntry Entry, string TargetName)>();
+            foreach (var entry in document.Entries)
+            {
+                if (files.TryGetValue(entry.FileName, out var own) &&
+                    own.Length == entry.Length &&
+                    own.Ticks == entry.LastWriteUtcTicks)
+                {
+                    continue;
+                }
+
+                var matches = files
+                    .Where(pair => !claimed.Contains(pair.Key) &&
+                        pair.Value.Length == entry.Length &&
+                        pair.Value.Ticks == entry.LastWriteUtcTicks)
+                    .Select(pair => pair.Key)
+                    .ToList();
+                if (matches.Count != 1)
+                {
+                    continue;
+                }
+
+                claimed.Add(matches[0]);
+                plan.Add((entry, matches[0]));
+            }
+
+            if (plan.Count == 0)
+            {
+                return 0;
+            }
+
+            var renamedEntries = new HashSet<BgmLoudnessCacheEntry>();
+            foreach (var (entry, targetName) in plan)
+            {
+                entry.FileName = targetName;
+                renamedEntries.Add(entry);
+            }
+
+            document.Entries.RemoveAll(entry =>
+                !renamedEntries.Contains(entry) &&
+                plan.Any(item => string.Equals(item.TargetName, entry.FileName, StringComparison.OrdinalIgnoreCase)));
+            document.Kind = string.IsNullOrWhiteSpace(document.Kind) ? kindName : document.Kind;
+            document.UpdatedAt = DateTimeOffset.Now;
+            WriteDocument(path, document);
+            ToolboxLog.Info($"音频响度缓存对账：{Path.GetFileName(folderPath)} 认领 {plan.Count} 条历史错位条目。");
+            return plan.Count;
+        }
+        catch (Exception error) when (
+            error is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
+        {
+            ToolboxLog.Warn($"音频响度缓存目录对账失败：{folderPath}", error);
+            return 0;
         }
     }
 
@@ -266,7 +464,7 @@ internal sealed class BgmLoudnessCacheService
         string filePath)
     {
         var document = Read(assetLibraryPath, kindName, targetLufs);
-        return FindEntryInDocument(document, filePath);
+        return FindEntryInDocument(document, filePath, requireFresh: true);
     }
 
     /// <summary>
@@ -278,31 +476,68 @@ internal sealed class BgmLoudnessCacheService
         string kindName,
         string filePath)
     {
-        return FindEntryInDocument(ReadDocument(assetLibraryPath, kindName), filePath);
+        return FindEntryInDocument(ReadDocument(assetLibraryPath, kindName), filePath, requireFresh: true);
+    }
+
+    /// <summary>
+    /// 只看文件名取一条（不校验指纹）：文件内容变过时用来展示"上次测量结果"，
+    /// 调用方必须明确告诉用户这是旧数据，不能当成当前文件的判定。
+    /// </summary>
+    public BgmLoudnessCacheEntry? FindPrevious(
+        string assetLibraryPath,
+        string kindName,
+        string filePath)
+    {
+        return FindEntryInDocument(ReadDocument(assetLibraryPath, kindName), filePath, requireFresh: false);
     }
 
     private static BgmLoudnessCacheEntry? FindEntryInDocument(
         BgmLoudnessCacheDocument? document,
-        string filePath)
+        string filePath,
+        bool requireFresh)
     {
         if (document is null || !File.Exists(filePath))
         {
             return null;
         }
 
-        var info = new FileInfo(filePath);
         var fileName = Path.GetFileName(filePath);
         var entry = document.Entries.FirstOrDefault(item =>
             string.Equals(item.FileName, fileName, StringComparison.OrdinalIgnoreCase));
+        if (entry is null || !requireFresh)
+        {
+            return entry;
+        }
 
-        if (entry is null ||
-            entry.Length != info.Length ||
+        var info = new FileInfo(filePath);
+        if (entry.Length != info.Length ||
             entry.LastWriteUtcTicks != info.LastWriteTimeUtc.Ticks)
         {
             return null;
         }
 
         return entry;
+    }
+
+    /// <summary>同名条目只留最新测量的一条，避免改错名/并发写把列表写成同一文件的多个版本。</summary>
+    private static List<BgmLoudnessCacheEntry> DeduplicateEntries(IEnumerable<BgmLoudnessCacheEntry> entries)
+    {
+        var byName = new Dictionary<string, BgmLoudnessCacheEntry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var entry in entries)
+        {
+            if (string.IsNullOrWhiteSpace(entry.FileName))
+            {
+                continue;
+            }
+
+            if (!byName.TryGetValue(entry.FileName, out var existing) ||
+                entry.CheckedAt > existing.CheckedAt)
+            {
+                byName[entry.FileName] = entry;
+            }
+        }
+
+        return byName.Values.ToList();
     }
 }
 
