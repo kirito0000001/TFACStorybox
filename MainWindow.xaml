@@ -2058,25 +2058,13 @@
                         </Grid>
 
                     <!--
-                        BGM 详情：和角色详情同一种「层」——盖在卡片区上，共用顶部路径栏，
-                        不另开整页（用户 2026-11-09：按立绘那边的规范来）。
+                        音频详情层：盖在卡片区上，共用顶部路径栏与返回栈。
                         左：大图标 + 曲名 + 走带；右：420 宽的详情栏。
                     -->
                     <Grid
                         x:Name="BgmDetailPage"
-                        Visibility="Collapsed"
-                        RowSpacing="14">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-
-                        <InfoBar
-                            x:Name="BgmDetailInfoBar"
-                            IsOpen="False"
-                            IsClosable="True" />
-
-                        <Grid Grid.Row="1" ColumnSpacing="14">
+                        Visibility="Collapsed">
+                        <Grid ColumnSpacing="14">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="420" />
@@ -2168,7 +2156,7 @@
                                                 x:Name="BgmNormalizeButton"
                                                 IsReadOnly="True"
                                                 Click="BgmNormalizeButton_Click"
-                                                ToolTipService.ToolTip="按 BGM 口径拉到 -12 LUFS、真峰 ≤ -1 dBTP；先备份原始版再写回，声道不动。要先检查才能点。" />
+                                                ToolTipService.ToolTip="按当前类别口径规整（音乐对齐 -12 LUFS；环境音/音效对齐峰值），先备份原始版再写回。要先检查才能点。" />
                                             <controls:SettingRowButton
                                                 x:Name="BgmReplaceButton"
                                                 Label="替换素材"
@@ -2185,7 +2173,7 @@
                                                 Label="查找引用"
                                                 Value="点击扫描"
                                                 Click="BgmFindReferencesButton_Click"
-                                                ToolTipService.ToolTip="扫描剧情里引用了这条音频的句子；只在点击时扫描，不再自动跑。" />
+                                                ToolTipService.ToolTip="扫描剧情里引用了这条音频的句子；只在点击时扫描。" />
                                             <controls:SettingRowButton
                                                 x:Name="BgmDeleteButton"
                                                 Click="BgmDetailDeleteButton_Click"

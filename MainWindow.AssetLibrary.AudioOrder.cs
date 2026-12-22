@@ -13,13 +13,8 @@ namespace GalExcleTools;
 /// <summary>
 /// 音频三类的"顺序落地"：音乐 → <c>BGM</c> 列、环境音 → <c>Scene</c> 列、
 /// 特殊音效 → 函数串里的 <c>Scene_n</c>（它不在剧情列里，见 SyncSoundEffectIndexes）。
-///
-/// 【为什么单独一个方法】三类共用同一套动作，只差"列名 + 用哪个同步方法"：
+/// 三类共用同一套动作，只差"列名 + 用哪个同步方法"：
 /// 位置映射 → 记证据日志 → 按新顺序重命名 → 同步所有相关章节 → 重铺界面。
-/// 写死某一类就会各写一份、然后慢慢走样（背景图那条已经踩过一次）。
-///
-/// 【和旧拖拽处理器并存】旧网格（可拖拽的 Expander 版）里那段同步逻辑暂时还留着一份，
-/// 等旧网格按文档第二节退休时一并删掉，届时这个方法就是唯一入口。
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -33,10 +28,11 @@ public sealed partial class MainWindow
             return;
         }
 
+        var library = _currentAssetLibrary;
         // 最后一道保险：BGM / 环境音的「无声音」必须留在最前面。
         orderedPaths = DefaultAssetService.NormalizeDefaultOrder(orderedPaths);
 
-        var folderPath = GetAudioFolderPath(_currentAssetLibrary, kind);
+        var folderPath = GetAudioFolderPath(library, kind);
         var assetLabel = AudioAssetService.GetDisplayName(kind);
 
         // 映射按**位置**算（剧情里的 BGM / Scene / Scene_n 都是位置），
@@ -59,7 +55,7 @@ public sealed partial class MainWindow
         SetAudioNormalizing(kind, true);
         try
         {
-            await NormalizeAudioFilesAsync(kind, folderPath, orderedPaths);
+            await Task.Run(() => _audioAssetService.NormalizeFiles(kind, folderPath, orderedPaths));
         }
         finally
         {
@@ -71,13 +67,13 @@ public sealed partial class MainWindow
         var newLabels = finalOrderedPaths
             .Select((path, index) => (index, Name: Path.GetFileNameWithoutExtension(path)))
             .ToDictionary(item => item.index, item => item.Name);
-        MigrateAudioMetadataForOrder(kind, beforeOrderedPaths, finalOrderedPaths, orderedPaths);
+        MigrateAudioMetadataForOrder(library, kind, beforeOrderedPaths, finalOrderedPaths, orderedPaths);
 
         AssetIndexSyncResult syncResult;
         if (kind == AudioAssetKind.SoundEffect)
         {
             syncResult = await SyncStorySoundEffectIndexesWithProgressAsync(
-                _currentAssetLibrary,
+                library,
                 indexRemap,
                 oldLabels,
                 newLabels,
@@ -87,7 +83,7 @@ public sealed partial class MainWindow
         {
             var isMusic = kind == AudioAssetKind.Music;
             syncResult = await SyncStoryGlobalAssetIndexesWithProgressAsync(
-                _currentAssetLibrary,
+                library,
                 assetLabel,
                 isMusic ? "BGM" : "Scene",
                 indexRemap,
@@ -96,11 +92,10 @@ public sealed partial class MainWindow
                 finalOrderedPaths.Count);
         }
 
-        TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
-        // 只重铺新骨架那一份：旧的音频网格正在按文档第二节退休。
+        TouchAssetLibraryLastEditedAt(library);
         if (AssetBrowserHost is not null)
         {
-            FillAssetBrowserWithAudio(AssetBrowserHost, kind, _currentAssetLibrary);
+            FillAssetBrowserWithAudio(AssetBrowserHost, kind, library);
         }
 
         RequestDelayedRefresh();
@@ -113,15 +108,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 音频三类的**规范化**（建目录 + 按规范顺序重命名），不含任何界面填充。
-    ///
-    /// 为什么单独抽出来：这段原来在 ReloadAudioFilesAsync 里，而它的调用者只有三个已死的
-    /// async void 包装（旧 Expander 的展开入口）—— 也就是打开素材库时**音频不再被规范化** ✗。
-    /// 剧情的 BGM / Scene / Scene_n 都是位置索引，位置认的是 GetFilePaths 的规范顺序，
-    /// 所以规范化必须挂回打开素材库那条路（见 RefreshAssetLibraryDetailSections）。
-    ///
-    /// ⚠️ 音频这条**不需要索引同步**：它的重命名顺序就是 GetFilePaths（改名不动位置），
-    /// 与背景图不同（背景图的排序把 jpg/webp 也算进去，而剧情的位置只数 png）。
+    /// 音频三类规范化：建目录并按 <see cref="AudioAssetService.GetFilePaths"/> 的顺序重命名。
+    /// 不含界面填充，也不触发索引同步（重命名不改变位置）。
     /// </summary>
     private async Task NormalizeAudioKindAsync(AssetLibraryInfo assetLibrary, AudioAssetKind kind)
     {
@@ -138,7 +126,7 @@ public sealed partial class MainWindow
         SetAudioNormalizing(kind, true);
         try
         {
-            await NormalizeAudioFilesAsync(kind, folderPath);
+            _audioAssetService.NormalizeFiles(kind, folderPath);
         }
         finally
         {
@@ -148,10 +136,11 @@ public sealed partial class MainWindow
         var normalizeMilliseconds = watch.ElapsedMilliseconds;
         var migrateWatch = Stopwatch.StartNew();
         var afterTagPaths = AudioAssetService.GetFilePaths(folderPath);
-        // 规范化也会改名（外部改过文件名 / 旧命名），标签、响度缓存和原始版都要跟着搬。
-        MigrateAudioMetadataForOrder(kind, beforeTagPaths, afterTagPaths, beforeTagPaths);
+        // 规范化也会改名，标签、响度缓存和原始版按新旧顺序一起迁移。
+        MigrateAudioMetadataForOrder(assetLibrary, kind, beforeTagPaths, afterTagPaths, beforeTagPaths);
         AppendLog(
             LogKind.Info,
             $"[性能] 音频规整 {AudioAssetService.GetDisplayName(kind)}：规范化 {normalizeMilliseconds} ms / 元数据迁移 {migrateWatch.ElapsedMilliseconds} ms（{beforeTagPaths.Count} → {afterTagPaths.Count} 个文件）");
+        await Task.CompletedTask;
     }
 }

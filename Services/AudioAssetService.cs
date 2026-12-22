@@ -44,15 +44,6 @@ internal sealed class AudioAssetService
         };
     }
 
-    public static int? GetAssetIndex(AudioAssetKind kind, string audioPath)
-    {
-        var match = Regex.Match(
-            Path.GetFileNameWithoutExtension(audioPath),
-            $"^{Regex.Escape(GetPrefix(kind))}(?<index>\\d+)",
-            RegexOptions.IgnoreCase);
-        return match.Success ? int.Parse(match.Groups["index"].Value) : null;
-    }
-
     public int ImportFiles(AudioAssetKind kind, string folderPath, IEnumerable<string> sourcePaths)
     {
         var validSourcePaths = sourcePaths
@@ -123,13 +114,7 @@ internal sealed class AudioAssetService
         NormalizeFiles(kind, folderPath);
     }
 
-    /// <summary>
-    /// 列出一个音频分类下的 wav。
-    ///
-    /// 【目录不存在就当空集】和剪贴图那边同一个道理：分类目录是懒建的，
-    /// 还没导入过素材的分类可能没有目录，<c>EnumerateFiles</c> 会直接抛
-    ///（2026-10-16 用户报的同步炸在「道具图片」上就是这个形状）。
-    /// </summary>
+    /// <summary>按文件名排序列出一个音频分类下的 wav；分类目录不存在时返回空列表。</summary>
     public static List<string> GetFilePaths(string folderPath)
     {
         if (!Directory.Exists(folderPath))
@@ -236,11 +221,8 @@ internal sealed class AudioAssetService
     }
 
     /// <summary>
-    /// 把「中文 / 英文」两段拼成备注。约定英文在前、中文在后，括号用**半角** <c>()</c>。
-    ///
-    /// 【为什么是半角】用户 2026-12-03：「统一一下，用英文括号。」
-    /// 全角 <c>（）</c> 在文件名里占两个字符宽度，和半角混用时排序、搜索都对不齐；
-    /// 而 <see cref="SplitRemarkParts"/> 两种都认，所以老文件不用改名也能继续拆。
+    /// 把中文、英文两段拼成备注：英文在前、中文在后，括号用半角 <c>()</c>；
+    /// 解析端同时接受全角括号，旧文件无需改名。
     /// </summary>
     public static string ComposeRemark(string? chinese, string? english)
     {
@@ -302,12 +284,6 @@ internal sealed class AudioAssetService
             ? $"{baseName}.wav"
             : $"{baseName}_{entryAtIndex.Remark}.wav";
         return Path.Combine(Path.GetDirectoryName(entryAtIndex.Path)!, fileName);
-    }
-
-    public static Task RenameEntriesAsync(AudioAssetKind kind, IReadOnlyList<MusicEntry> entries)
-    {
-        RenameEntries(kind, entries);
-        return Task.CompletedTask;
     }
 
     public static void RenameEntries(AudioAssetKind kind, IReadOnlyList<MusicEntry> entries)

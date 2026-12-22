@@ -870,14 +870,22 @@ public sealed partial class MainWindow
 
     private void MigrateAssetTagPath(string oldPath, string newPath)
     {
-        if (_currentAssetLibrary is null || string.IsNullOrWhiteSpace(oldPath) || string.IsNullOrWhiteSpace(newPath))
+        if (_currentAssetLibrary is not null)
+        {
+            MigrateAssetTagPath(_currentAssetLibrary, oldPath, newPath);
+        }
+    }
+
+    private void MigrateAssetTagPath(AssetLibraryInfo library, string oldPath, string newPath)
+    {
+        if (string.IsNullOrWhiteSpace(oldPath) || string.IsNullOrWhiteSpace(newPath))
         {
             return;
         }
 
         try
         {
-            _assetMetadataService.MigratePath(_currentAssetLibrary, oldPath, newPath);
+            _assetMetadataService.MigratePath(library, oldPath, newPath);
         }
         catch (Exception error)
         {
@@ -899,8 +907,19 @@ public sealed partial class MainWindow
         IReadOnlyList<string> afterPaths,
         IReadOnlyList<string>? preNormalizeOrder = null)
     {
-        if (_currentAssetLibrary is null ||
-            beforePaths.Count == 0 ||
+        if (_currentAssetLibrary is not null)
+        {
+            MigrateAssetTagPaths(_currentAssetLibrary, beforePaths, afterPaths, preNormalizeOrder);
+        }
+    }
+
+    private void MigrateAssetTagPaths(
+        AssetLibraryInfo library,
+        IReadOnlyList<string> beforePaths,
+        IReadOnlyList<string> afterPaths,
+        IReadOnlyList<string>? preNormalizeOrder = null)
+    {
+        if (beforePaths.Count == 0 ||
             afterPaths.Count == 0)
         {
             return;
@@ -949,7 +968,7 @@ public sealed partial class MainWindow
 
         try
         {
-            _assetMetadataService.MigratePaths(_currentAssetLibrary, renames);
+            _assetMetadataService.MigratePaths(library, renames);
         }
         catch (Exception error)
         {

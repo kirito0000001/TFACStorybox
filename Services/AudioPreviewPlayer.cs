@@ -8,15 +8,8 @@ using Windows.Storage;
 namespace GalExcleTools.Services;
 
 /// <summary>
-/// 素材选择弹窗里的**试听**：独立一个 MediaPlayer，和编辑器自己的 BGM / 环境音播放互不干扰。
-///
-/// 【口径（用户 2026-11-24）】
-/// - 音乐（BGM）：从曲子 **1/3** 处开始 —— 开头多是前奏，从头听不出是哪首；
-/// - 环境音、特殊音效：从头播。
-/// 时长要等 MediaOpened 才知道，所以"跳到 1/3"放在打开回调里做。
-///
-/// 【为什么单独一个播放器】编辑器的 BGM 是"跟着当前句在放"的；试听要是借它，
-/// 鼠标划过列表就会把正在听的 BGM 切走。
+/// 素材选择弹窗里的试听：使用独立 MediaPlayer，与编辑器播放互不干扰。
+/// 音乐从 1/3 处开始，环境音与特殊音效从头播放；时长在 MediaOpened 后才知道。
 /// </summary>
 internal sealed class AudioPreviewPlayer : IDisposable
 {

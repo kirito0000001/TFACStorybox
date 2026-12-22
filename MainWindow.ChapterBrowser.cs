@@ -153,6 +153,12 @@ public sealed partial class MainWindow
                     "打开剧情编辑",
                     (_, _) => OpenStoryEditorFromUi(chapter))));
     }
+
+    /// <summary>章节操作的状态提示统一走全窗口轻提示。</summary>
+    private void ShowChapterStatus(InfoBarSeverity severity, string title, string message)
+    {
+        ShowFloatingTip(severity, title, message);
+    }
 }
 
 /// <summary>

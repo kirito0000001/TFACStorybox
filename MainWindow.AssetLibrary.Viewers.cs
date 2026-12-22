@@ -540,29 +540,5 @@ namespace GalExcleTools
                 CloseBackgroundImageViewer();
             }
         }
-
-        private void ShowAdjacentMusic(int direction)
-        {
-            if (_currentAssetLibrary is null || _playingMusicPath is null)
-            {
-                return;
-            }
-
-            var orderedPaths = GetAudioNavigationPaths(_playingAudioKind);
-            var currentIndex = FindPathIndex(orderedPaths, _playingMusicPath!);
-            if (currentIndex < 0)
-            {
-                return;
-            }
-
-            var nextIndex = currentIndex + direction;
-            if (nextIndex < 0 || nextIndex >= orderedPaths.Count)
-            {
-                return;
-            }
-
-            PlaySelectionSound();
-            _ = ShowBgmDetailPageAsync(orderedPaths[nextIndex], _playingAudioKind);
-        }
     }
 }

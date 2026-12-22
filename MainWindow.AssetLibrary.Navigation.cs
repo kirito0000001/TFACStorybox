@@ -481,6 +481,23 @@ public sealed partial class MainWindow
         RememberAssetLayerStack();
     }
 
+    /// <summary>把栈顶音频详情层的文件路径更新为改名后的新路径。</summary>
+    private void UpdateCurrentAudioDetailLayerPath(string path, AudioAssetKind kind)
+    {
+        if (_assetLayerStack.Count == 0 ||
+            _assetLayerStack[^1].Kind != AssetLibraryLayerKind.AudioDetail)
+        {
+            return;
+        }
+
+        _assetLayerStack[^1] = _assetLayerStack[^1] with
+        {
+            AudioPath = path,
+            AudioKind = kind
+        };
+        RememberAssetLayerStack();
+    }
+
     /// <summary>
     /// 把当前层栈写进项目记忆（<c>last-view.json</c>）。
     ///

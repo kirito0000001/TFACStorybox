@@ -569,5 +569,11 @@ namespace GalExcleTools
             StopStoryVideoPlayback();
         }
 
+        /// <summary>素材号 → 列表下标；空列表、越界或负数都算没有这个素材。</summary>
+        private static int? ResolveStoryAssetIndex(int rawIndex, int assetCount)
+        {
+            return StoryRowInspectorService.ResolveAssetIndex(rawIndex, assetCount);
+        }
+
     }
 }
