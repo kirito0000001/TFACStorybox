@@ -22,7 +22,6 @@ public sealed partial class MainWindow
     private const int VideoCardColumns = 4;
     private const double VideoCardMinWidth = 240;
     private const double VideoCardMaxWidth = 420;
-    private const double VideoCardWrapSlack = 32;
     private const int VideoThumbnailDecodePixelWidth = 854;
 
     private static readonly SemaphoreSlim VideoPosterGate = new(2);
@@ -33,20 +32,12 @@ public sealed partial class MainWindow
 
     private static double ComputeVideoCardWidth(Controls.AssetBrowser browser)
     {
-        var available = browser.CardsHost.ActualWidth;
-        if (double.IsNaN(available) || available <= 0)
-        {
-            available = browser.ActualWidth;
-        }
-
-        if (double.IsNaN(available) || available <= 0)
-        {
-            available = 1120;
-        }
-
-        var usable = available - AssetBrowserGridHorizontalPadding - VideoCardWrapSlack;
-        var width = Math.Floor(usable / VideoCardColumns) - CardShell.CardGap;
-        return Math.Clamp(width, VideoCardMinWidth, VideoCardMaxWidth);
+        return ComputeImageSetCardWidth(
+            browser,
+            VideoCardColumns,
+            CardShell.CardGap,
+            VideoCardMinWidth,
+            VideoCardMaxWidth);
     }
 
     private void QueueVideoCardWidthRefresh(Controls.AssetBrowser browser)
@@ -259,7 +250,7 @@ public sealed partial class MainWindow
                 var wavPaths = Directory.EnumerateFiles(audioFolder, "*.wav").ToList();
                 return BgmLoudnessCacheService.ReconcileFolder(
                     library.Path,
-                    "视频音轨",
+                    VideoAssetService.AudioTrackCacheKind,
                     audioFolder,
                     wavPaths);
             });
@@ -293,10 +284,7 @@ public sealed partial class MainWindow
                 return;
             }
 
-            if (File.Exists(posterPath))
-            {
-                await ThumbnailFactory.LoadThumbnailFromFileAsync(preview, posterPath, VideoThumbnailDecodePixelWidth);
-            }
+            await ThumbnailFactory.LoadThumbnailFromFileAsync(preview, posterPath, VideoThumbnailDecodePixelWidth);
         }
         catch (Exception error)
         {
@@ -411,6 +399,7 @@ public sealed partial class MainWindow
         }
 
         var folderPath = GetVideoFolderPath(library);
+        AppendLog(LogKind.User, $"导入视频：开始处理 {validPaths.Count} 个文件");
         SetVoiceBusyOverlay(true, "正在导入视频…");
         try
         {
@@ -420,12 +409,7 @@ public sealed partial class MainWindow
                 return 0;
             }
 
-            TouchAssetLibraryLastEditedAt(library);
-            if (IsCurrentAssetLibrary(library))
-            {
-                RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
-                RequestDelayedRefresh();
-            }
+            RefreshVideoLibraryAfterEdit(library);
 
             return count;
         }

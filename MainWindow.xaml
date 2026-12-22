@@ -2322,7 +2322,7 @@
                                                 Label="删除"
                                                 Value="不可撤销"
                                                 Click="VideoDeleteButton_Click"
-                                                ToolTipService.ToolTip="删除这个视频（连抽出的音轨一起删）。" />
+                                                ToolTipService.ToolTip="删除这个视频（连抽出的音轨和备份的原始版一起删）。" />
                                         </StackPanel>
                                     </Border>
 

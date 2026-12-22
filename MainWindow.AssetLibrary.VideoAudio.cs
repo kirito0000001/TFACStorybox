@@ -1,6 +1,6 @@
 using System;
+using System.Globalization;
 using System.IO;
-using System.Threading;
 using System.Threading.Tasks;
 using GalExcleTools.Services;
 using Microsoft.UI.Xaml;
@@ -14,6 +14,8 @@ namespace GalExcleTools;
 
 public sealed partial class MainWindow
 {
+    private static readonly AudioLevelProfile VideoAudioLevelProfile = ProfileFor(AudioAssetKind.Music);
+
     private double _videoAudioLufs = double.NaN;
     private double _videoAudioPeak = double.NaN;
     private double _videoAudioLra = double.NaN;
@@ -133,7 +135,7 @@ public sealed partial class MainWindow
         return audioPath is null
             ? null
             : new BgmLoudnessCacheService().FindFresh(
-                library.Path, "视频音轨", -12d, audioPath);
+                library.Path, VideoAssetService.AudioTrackCacheKind, VideoAudioLevelProfile.TargetLufs, audioPath);
     }
 
     private void ApplyCachedVideoAudioCompliance(AssetLibraryInfo library, string? audioPath)
@@ -151,7 +153,7 @@ public sealed partial class MainWindow
         VideoAudioCheckButton.Value = $"已检查 {cached.CheckedAt:MM-dd}";
         VideoAudioNormalizeButton.Value = cached.NormalizedAt is { } normalizedAt
             ? $"已规整 {normalizedAt:MM-dd}"
-            : "目标 −12 LUFS";
+            : $"目标 {VideoAudioLevelProfile.TargetText}";
         VideoAudioNormalizeButton.IsReadOnly = false;
         RefreshVideoAudioRestoreRow(library, audioPath);
     }
@@ -173,8 +175,8 @@ public sealed partial class MainWindow
             var file = new FileInfo(audioPath);
             new BgmLoudnessCacheService().Upsert(
                 library.Path,
-                "视频音轨",
-                -12d,
+                VideoAssetService.AudioTrackCacheKind,
+                VideoAudioLevelProfile.TargetLufs,
                 new BgmLoudnessCacheEntry
                 {
                     FileName = Path.GetFileName(audioPath),
@@ -283,7 +285,7 @@ public sealed partial class MainWindow
                 _videoAudioLra = measurement.LoudnessRangeLu;
                 FillVideoAudioLoudness(_videoAudioLufs, _videoAudioPeak, _videoAudioLra);
                 VideoAudioCheckButton.Value = $"已检查 {DateTime.Now:MM-dd}";
-                VideoAudioNormalizeButton.Value = "目标 −12 LUFS";
+                VideoAudioNormalizeButton.Value = $"目标 {VideoAudioLevelProfile.TargetText}";
                 VideoAudioNormalizeButton.IsReadOnly = false;
                 RefreshVideoAudioRestoreRow(library, audioPath);
                 AppendLog(LogKind.User, $"已检查视频音轨：{fileName}");
@@ -374,9 +376,11 @@ public sealed partial class MainWindow
         try
         {
             var info = await ProbeAudioInfoAsync(audioPath, progressToken);
-            var gain = -12d - lufs;
-            var filter = "volume=" + gain.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)
-                + "dB,alimiter=limit=0.89:attack=12:release=50:level=false";
+            var gain = VideoAudioLevelProfile.TargetLufs - lufs;
+            var filter = "volume=" + gain.ToString("0.00", CultureInfo.InvariantCulture)
+                + "dB,alimiter=limit="
+                + GetLimiterLimit(VideoAudioLevelProfile).ToString("0.000", CultureInfo.InvariantCulture)
+                + ":attack=12:release=50:level=false";
             UpdateGlobalProgress("写入规整结果", 5, fileName);
             var tempWav = await RunAudioFilterAsync(
                 audioPath,
@@ -610,7 +614,7 @@ public sealed partial class MainWindow
                 TryDeleteFile(backup);
                 new BgmLoudnessCacheService().Remove(
                     library.Path,
-                    "视频音轨",
+                    VideoAssetService.AudioTrackCacheKind,
                     Path.GetFileName(audioPath));
             });
             await ReattachVideoAudioAfterFileChangeAsync(library, videoPath, wasPlaying);

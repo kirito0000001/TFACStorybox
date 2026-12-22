@@ -467,6 +467,8 @@ internal sealed class UnrealSyncService
             // 脚本直接照用）。这里选择把字符集带过去，而不是把成品名字一个个塞进清单，
             // 是因为清单里的结构（每组一个目录 + 一串文件）更紧凑，不值得为它改结构。
             ImportNameInvalidChars = InvalidUnrealObjectNameCharacters,
+            // 视频扩展名由清单带给脚本，复制到 Content/Movies 时不再另维护一份。
+            VideoExtensions = VideoAssetService.Extensions,
             ProgressPath = progressPath,
             ResultPath = resultPath,
             // 资产类型清单的落点：和进度 / 结果那几个文件同一个目录（Saved/GalExcleTools）。
@@ -1024,7 +1026,7 @@ internal sealed class UnrealSyncService
                 return normalized or "Asset"
 
             # 视频：源文件固定复制到 Content/Movies（虚幻的固定目录），uasset 导入 /Game/Movies。
-            video_extensions = (".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi")
+            video_extensions = tuple(manifest["VideoExtensions"])
             movies_dir = os.path.join(unreal.Paths.project_content_dir(), "Movies")
             video_source_names = set()
 
@@ -2523,7 +2525,7 @@ internal sealed class UnrealSyncService
 
         // 视频源同样按前缀挑（MV），写进 UI_Story 的 MediaMaps。
         var videoPaths = imageSets
-            .FirstOrDefault(set => set.Prefix == "MV")
+            .FirstOrDefault(set => set.Prefix == VideoAssetService.Prefix)
             ?.FilePaths ?? [];
 
         var allImportGroups = BuildImportGroups(

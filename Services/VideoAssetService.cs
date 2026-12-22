@@ -24,6 +24,7 @@ internal sealed class VideoAssetService
 
     public const string Prefix = "MV";
     public const string AudioFolderName = "音轨";
+    public const string AudioTrackCacheKind = "视频音轨";
 
     /// <summary>改名/导入中转文件的前缀；<see cref="GetFilePaths"/> 不把它们当素材。</summary>
     private const string TemporaryPrefix = "__mv_";
@@ -120,8 +121,9 @@ internal sealed class VideoAssetService
             Directory.CreateDirectory(folder);
             return Path.Combine(folder, hash[..32] + ".jpg");
         }
-        catch
+        catch (Exception error)
         {
+            ToolboxLog.Warn($"获取视频海报缓存路径失败：{videoPath}", error);
             return null;
         }
     }

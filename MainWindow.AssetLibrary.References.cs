@@ -13,110 +13,13 @@ namespace GalExcleTools;
 
 /// <summary>
 /// 素材的「查找引用」：点按钮后扫描剧情，不随打开详情自动运行。
-/// 背景图和视频在操作区点按钮后展开引用卡；音频引用扫描见 MainWindow.AssetLibrary.AudioReferences.cs。
+/// 背景图在操作区点按钮后展开引用卡；视频引用见 MainWindow.AssetLibrary.VideoReferences.cs，
+/// 音频引用见 MainWindow.AssetLibrary.AudioReferences.cs。
 /// </summary>
 public sealed partial class MainWindow
 {
-    private int _videoReferencesRequest;
     private int _backgroundImageViewerReferencesRequest;
     private int _characterLayerReferencesRequest;
-
-    // ---------------- 视频 ----------------
-
-    private void ResetVideoReferencesUi()
-    {
-        _videoReferencesRequest++;
-        VideoReferencesCard.Visibility = Visibility.Collapsed;
-        VideoReferencesPanel.Children.Clear();
-        VideoReferencesSummaryRow.Value = "—";
-        VideoFindReferencesButton.Value = "点击扫描";
-        VideoFindReferencesButton.IsReadOnly = false;
-    }
-
-    private async void VideoFindReferencesButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_currentAssetLibrary is null || _playingVideoPath is null)
-        {
-            return;
-        }
-
-        var assetLibrary = _currentAssetLibrary;
-        var path = _playingVideoPath;
-        var request = ++_videoReferencesRequest;
-        VideoReferencesCard.Visibility = Visibility.Visible;
-        VideoReferencesPanel.Children.Clear();
-        VideoReferencesSummaryRow.Value = "扫描中…";
-        VideoFindReferencesButton.Value = "扫描中…";
-        VideoFindReferencesButton.IsReadOnly = true;
-        AppendLog(LogKind.User, $"开始查找视频引用：{Path.GetFileName(path)}");
-
-        List<StoryAssetReference> references;
-        try
-        {
-            references = await Task.Run(() => CollectVideoReferences(assetLibrary, path));
-        }
-        catch (Exception error)
-        {
-            if (request == _videoReferencesRequest)
-            {
-                VideoReferencesSummaryRow.Value = "扫描失败";
-                VideoFindReferencesButton.Value = "扫描失败";
-                VideoFindReferencesButton.IsReadOnly = false;
-            }
-
-            AppendLog(LogKind.Warning, $"查找视频引用失败：{Path.GetFileName(path)}", error);
-            return;
-        }
-
-        if (request != _videoReferencesRequest ||
-            _playingVideoPath is null ||
-            !PathsEqual(_playingVideoPath, path))
-        {
-            return;
-        }
-
-        VideoReferencesSummaryRow.Value = references.Count == 0
-            ? "没有章节使用"
-            : $"{references.Count} 处";
-        VideoFindReferencesButton.Value = references.Count == 0
-            ? "没有引用"
-            : $"{references.Count} 处";
-        VideoFindReferencesButton.IsReadOnly = false;
-
-        const int maxReferenceButtons = 50;
-        foreach (var reference in references.Take(maxReferenceButtons))
-        {
-            VideoReferencesPanel.Children.Add(CreateAssetReferenceButton(reference));
-        }
-
-        if (references.Count > maxReferenceButtons)
-        {
-            VideoReferencesPanel.Children.Add(new TextBlock
-            {
-                Text = $"还有 {references.Count - maxReferenceButtons} 处未列出…",
-                FontSize = 12,
-                Opacity = 0.7
-            });
-        }
-
-        AppendLog(LogKind.User, $"查找视频引用：{Path.GetFileName(path)}，共 {references.Count} 处");
-    }
-
-    private List<StoryAssetReference> CollectVideoReferences(
-        AssetLibraryInfo assetLibrary,
-        string videoPath)
-    {
-        var orderedPaths = VideoAssetService.GetFilePaths(GetVideoFolderPath(assetLibrary));
-        var index = orderedPaths.FindIndex(path => PathsEqual(path, videoPath));
-        if (index < 0)
-        {
-            return [];
-        }
-
-        var indicator = StoryFunctionService.ResolveVideoIndicator(
-            StoryFunctionService.ReadFunctions(assetLibrary, _jsonOptions));
-        return _storyAssetIndexSyncService.CollectVideoReferences(assetLibrary, indicator, index);
-    }
 
     // ---------------- 背景图 ----------------
 
