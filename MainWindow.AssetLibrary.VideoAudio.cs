@@ -459,7 +459,7 @@ public sealed partial class MainWindow
         bool IsCurrent() => IsSameVideoDetail(library, videoPath, detailRequest, navigationVersion);
         var audioPath = VideoAssetService.GetAudioPath(GetVideoFolderPath(library), videoPath);
         var backup = GetVideoAudioOriginalPath(library, audioPath);
-        if (!File.Exists(audioPath) || !File.Exists(backup))
+        if (!File.Exists(backup))
         {
             return;
         }
@@ -475,7 +475,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (!IsCurrent() || !File.Exists(audioPath) || !File.Exists(backup))
+        if (!IsCurrent() || !File.Exists(backup))
         {
             return;
         }

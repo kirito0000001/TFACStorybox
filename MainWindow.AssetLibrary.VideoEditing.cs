@@ -27,7 +27,12 @@ public sealed partial class MainWindow
         var audioPath = VideoAssetService.GetAudioPath(folderPath, videoPath);
         if (File.Exists(audioPath))
         {
-            return true;
+            if (new FileInfo(audioPath).Length > 44)
+            {
+                return true;
+            }
+
+            TryDeleteFile(audioPath);
         }
 
         var ffmpeg = ResolveFfmpegPathOrNull();
