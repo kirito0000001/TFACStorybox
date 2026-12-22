@@ -183,6 +183,8 @@ namespace GalExcleTools
         private MediaPlayer? _storyVideoPlayer;
         private bool _storyVideoPlayerInitialized;
         private int _storyVideoPlaybackAttempt;
+        private readonly MediaPlayer _storyVideoAudioPlayer = new() { AutoPlay = false };
+        private DispatcherQueueTimer? _storyVideoAudioSyncTimer;
 
         /// <summary>
         /// 「播放视频」函数：取值 <c>MedPlay_n</c>，n 是**视频分类的顺序下标**。
@@ -228,8 +230,28 @@ namespace GalExcleTools
                 }
 
                 _storyVideoPlayer!.Source = MediaSource.CreateFromStorageFile(file);
+                await ConfigureStoryVideoAudioAsync(videoPath, attempt);
+                if (attempt != _storyVideoPlaybackAttempt)
+                {
+                    return;
+                }
+
                 StoryVideoOverlay.Visibility = Visibility.Visible;
                 _storyVideoPlayer.Play();
+                if (_storyVideoAudioPlayer.Source is not null)
+                {
+                    try
+                    {
+                        SyncStoryVideoAudioPosition();
+                        _storyVideoAudioPlayer.Play();
+                        _storyVideoAudioSyncTimer?.Start();
+                    }
+                    catch (Exception error)
+                    {
+                        ToolboxLog.Warn("同步播放剧情视频音轨失败", error);
+                    }
+                }
+
                 ShowStoryStatus(InfoBarSeverity.Informational, "播放视频", Path.GetFileName(videoPath));
             }
             catch (Exception ex)
@@ -239,13 +261,102 @@ namespace GalExcleTools
                     return;
                 }
 
-                HideStoryVideoOverlay();
+                StopStoryVideoPlayback();
                 ShowStoryStatus(
                     InfoBarSeverity.Error,
                     "视频播放失败",
                     Path.GetFileName(videoPath),
                     ex,
                     $"剧情编辑器视频播放失败：{videoPath}");
+            }
+        }
+
+        /// <summary>
+        /// 剧情预览里视频的配套音轨：规整后的视频本身没有声音，需要播「视频/音轨」下的 WAV；
+        /// 视频还自带声轨时直接用视频自己的声音，避免双声。
+        /// </summary>
+        private async Task ConfigureStoryVideoAudioAsync(string videoPath, int attempt)
+        {
+            StopStoryVideoAudioPlayback();
+            if (_currentStoryAssetLibrary is not { } library)
+            {
+                return;
+            }
+
+            var audioPath = VideoAssetService.GetAudioPath(GetVideoFolderPath(library), videoPath);
+            if (!File.Exists(audioPath))
+            {
+                return;
+            }
+
+            VideoProbeResult probe;
+            try
+            {
+                probe = await GetVideoProbeAsync(videoPath);
+            }
+            catch (Exception error)
+            {
+                ToolboxLog.Warn($"探测剧情视频音轨失败：{videoPath}", error);
+                return;
+            }
+
+            if (attempt != _storyVideoPlaybackAttempt || probe.Info.HasAudioStream)
+            {
+                return;
+            }
+
+            try
+            {
+                var file = await StorageFile.GetFileFromPathAsync(audioPath);
+                if (attempt != _storyVideoPlaybackAttempt)
+                {
+                    return;
+                }
+
+                _storyVideoAudioPlayer.Source = MediaSource.CreateFromStorageFile(file);
+                ApplyMixerVolumes();
+            }
+            catch (Exception error)
+            {
+                ToolboxLog.Warn($"挂载剧情视频音轨失败：{audioPath}", error);
+            }
+        }
+
+        private void StopStoryVideoAudioPlayback()
+        {
+            _storyVideoAudioSyncTimer?.Stop();
+            try
+            {
+                _storyVideoAudioPlayer.Pause();
+                _storyVideoAudioPlayer.Source = null;
+            }
+            catch (Exception error)
+            {
+                ToolboxLog.Warn("停止剧情视频音轨失败", error);
+            }
+        }
+
+        private void SyncStoryVideoAudioPosition()
+        {
+            if (_storyVideoPlayer is null || _storyVideoAudioPlayer.Source is null)
+            {
+                return;
+            }
+
+            var videoPosition = _storyVideoPlayer.PlaybackSession.Position;
+            var audioPosition = _storyVideoAudioPlayer.PlaybackSession.Position;
+            if (Math.Abs((audioPosition - videoPosition).TotalMilliseconds) <= 80)
+            {
+                return;
+            }
+
+            try
+            {
+                _storyVideoAudioPlayer.PlaybackSession.Position = videoPosition;
+            }
+            catch (Exception error)
+            {
+                ToolboxLog.Warn("对齐剧情视频音轨进度失败", error);
             }
         }
 
@@ -258,13 +369,22 @@ namespace GalExcleTools
 
             _storyVideoPlayerInitialized = true;
             _storyVideoPlayer = new MediaPlayer { AutoPlay = false };
-            _storyVideoPlayer.MediaEnded += (_, _) => DispatcherQueue.TryEnqueue(HideStoryVideoOverlay);
+            _storyVideoPlayer.MediaEnded += (_, _) => DispatcherQueue.TryEnqueue(StopStoryVideoPlayback);
             _storyVideoPlayer.MediaFailed += (_, args) => DispatcherQueue.TryEnqueue(() =>
             {
-                HideStoryVideoOverlay();
+                StopStoryVideoPlayback();
                 ShowStoryStatus(InfoBarSeverity.Warning, "视频播放失败", args.ErrorMessage);
             });
+            _storyVideoAudioPlayer.MediaFailed += (_, args) => DispatcherQueue.TryEnqueue(() =>
+            {
+                StopStoryVideoAudioPlayback();
+                ToolboxLog.Warn($"剧情预览视频音轨播放失败：{args.ErrorMessage}");
+            });
             StoryVideoPlayerElement.SetMediaPlayer(_storyVideoPlayer);
+            _storyVideoAudioSyncTimer = DispatcherQueue.CreateTimer();
+            _storyVideoAudioSyncTimer.Interval = TimeSpan.FromMilliseconds(500);
+            _storyVideoAudioSyncTimer.Tick += (_, _) => SyncStoryVideoAudioPosition();
+            ApplyMixerVolumes();
         }
 
         private void HideStoryVideoOverlay()
@@ -288,6 +408,7 @@ namespace GalExcleTools
                 _storyVideoPlayer.Source = null;
             }
 
+            StopStoryVideoAudioPlayback();
             HideStoryVideoOverlay();
         }
 

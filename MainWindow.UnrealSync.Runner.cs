@@ -360,7 +360,7 @@ namespace GalExcleTools
             // 视频音轨：素材区固定是 视频/音轨 下的 wav（和视频同名）。
             // 单独一份清单，因为它的落点、导入后的 SoundClass 都和视频不一样。
             var movieAudioPaths = AudioAssetService.GetFilePaths(
-                Path.Combine(GetVideoFolderPath(context.AssetLibrary), "音轨"));
+                VideoAssetService.GetAudioFolderPath(GetVideoFolderPath(context.AssetLibrary)));
 
             // 同一次变更计划里，"小预览映射"会被服务用三处：导入组、小预览行、删除组。
             // 每调用一次都要走 CleanupPortraitPreviewMeta —— 它会扫角色的三个图层目录
@@ -404,7 +404,7 @@ namespace GalExcleTools
                     // 视频：导入成 FileMediaSource（/Game/Movies），源文件另由脚本复制到 Content/Movies。
                     new ImageSetSyncInput(
                         UnrealSyncPathPolicy.MoviesFolder,
-                        "MV",
+                        VideoAssetService.Prefix,
                         VideoAssetService.GetFilePaths(GetVideoFolderPath(context.AssetLibrary))),
                 ],
                 AudioAssetService.GetFilePaths(GetMusicFolderPath(context.AssetLibrary)),

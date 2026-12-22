@@ -37,6 +37,7 @@ public sealed partial class MainWindow
         ClearVideoAudioMeasurement();
         SetBgmText(VideoAudioStatusText, string.Empty);
         var hasAudio = audioPath is not null && File.Exists(audioPath);
+        RefreshVideoInfoAudioText(audioPath, hasAudioStream);
         VideoAudioCheckButton.IsReadOnly = !hasAudio;
         VideoAudioNormalizeButton.IsReadOnly = true;
         // 合规操作看的是**抽出来的 WAV**，不是视频里还有没有音轨：
@@ -58,6 +59,13 @@ public sealed partial class MainWindow
         }
 
         RefreshVideoAudioRestoreRow(library, audioPath);
+    }
+
+    private void RefreshVideoInfoAudioText(string? audioPath, bool hasAudioStream)
+    {
+        VideoInfoAudio.Value = audioPath is not null && File.Exists(audioPath)
+            ? $"已抽取（{FormatFileSize(new FileInfo(audioPath).Length)}）"
+            : hasAudioStream ? "未抽取（点「规整格式」）" : "没有音轨";
     }
 
     private void RefreshVideoAudioRestoreRow(AssetLibraryInfo library, string? audioPath)
@@ -405,6 +413,7 @@ public sealed partial class MainWindow
                     VideoAudioNormalizeButton.Value = $"已规整 {normalizedAt:MM-dd}";
                     VideoAudioNormalizeButton.IsReadOnly = false;
                     RefreshVideoAudioRestoreRow(library, audioPath);
+                    RefreshVideoInfoAudioText(audioPath, hasAudioStream: false);
                     AppendLog(LogKind.User, $"已规整视频音轨：{Path.GetFileName(audioPath)}");
                 }
             }
@@ -417,6 +426,7 @@ public sealed partial class MainWindow
                     VideoAudioNormalizeButton.Value = "已规整（测不出）";
                     VideoAudioNormalizeButton.IsReadOnly = true;
                     SetBgmText(VideoAudioStatusText, "已规整，但测不出电平（可能是纯静音或文件损坏）。");
+                    RefreshVideoInfoAudioText(audioPath, hasAudioStream: false);
                 }
 
                 AppendLog(LogKind.Warning, $"规整后视频音轨测不出电平：{Path.GetFileName(audioPath)}");

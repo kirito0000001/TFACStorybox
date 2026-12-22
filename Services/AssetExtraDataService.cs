@@ -33,7 +33,7 @@ internal static class AssetExtraDataService
 
     private static readonly string[] AudioExtensions = [".wav"];
 
-    private static readonly string[] VideoExtensions = [".mp4", ".mkv", ".mov", ".webm"];
+    private static readonly string[] VideoExtensions = VideoAssetService.Extensions;
 
     private static readonly string[] JsonExtensions = [".json"];
 

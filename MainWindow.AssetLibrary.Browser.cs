@@ -201,6 +201,7 @@ public sealed partial class MainWindow
         }
 
         var openWatch = Stopwatch.StartNew();
+        var prepareWatch = Stopwatch.StartNew();
         // 新进一个分类：从顶部开始；回放上一层（从查看器/详情返回）时保留原位。
         if (!_suppressAssetLayerPush)
         {
@@ -218,6 +219,8 @@ public sealed partial class MainWindow
         // 分类位置**只**由这次压栈写进记忆（CategoryItems 这一层带着 key）——
         // 不再单独存一个 AssetCategoryKey，避免"栈说在根、key 说在分类"的分裂。
         PushAssetLayerEntry(new AssetLibraryLayerEntry(AssetLibraryLayerKind.CategoryItems, CategoryKey: key));
+        var prepareMilliseconds = prepareWatch.ElapsedMilliseconds;
+        var fillWatch = Stopwatch.StartNew();
 
         switch (key)
         {
@@ -256,7 +259,7 @@ public sealed partial class MainWindow
                 break;
             case "videos" when AssetBrowserHost is not null:
                 ShowAssetBrowserLayer();
-                await FillAssetBrowserWithVideosAsync(AssetBrowserHost, _currentAssetLibrary);
+                FillAssetBrowserWithVideos(AssetBrowserHost, _currentAssetLibrary);
                 break;
             case "projecticons" when AssetBrowserHost is not null:
                 ShowAssetBrowserLayer();
@@ -266,6 +269,8 @@ public sealed partial class MainWindow
                 AssetLibraryStatusText.Text = "这个分类还没迁移到新骨架。";
                 break;
         }
+        var fillMilliseconds = fillWatch.ElapsedMilliseconds;
+        var finishWatch = Stopwatch.StartNew();
 
         // 卡片已经铺好，再收掉上层详情（BGM 释放播放器可能慢，不能挡在铺卡之前）。
         CollapseAssetDetailLayers();
@@ -287,7 +292,10 @@ public sealed partial class MainWindow
             PlayLayerSlide(AssetBrowserHost, forward: true);
         }
 
-        AppendLog(LogKind.Info, $"[性能] 进入分类 {key}：{openWatch.ElapsedMilliseconds} ms");
+        var finishMilliseconds = finishWatch.ElapsedMilliseconds;
+        AppendLog(
+            LogKind.Info,
+            $"[性能] 进入分类 {key}：{openWatch.ElapsedMilliseconds} ms（准备 {prepareMilliseconds} / 填充 {fillMilliseconds} / 收尾 {finishMilliseconds}）");
     }
 
     /// <summary>
@@ -333,7 +341,7 @@ public sealed partial class MainWindow
                 FillAssetBrowserWithCharacters(AssetBrowserHost, _currentAssetLibrary);
                 break;
             case "videos":
-                await FillAssetBrowserWithVideosAsync(AssetBrowserHost, _currentAssetLibrary);
+                FillAssetBrowserWithVideos(AssetBrowserHost, _currentAssetLibrary);
                 break;
             case "music":
                 FillAssetBrowserWithAudio(AssetBrowserHost, AudioAssetKind.Music, _currentAssetLibrary);

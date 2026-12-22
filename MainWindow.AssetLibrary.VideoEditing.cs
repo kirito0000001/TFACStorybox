@@ -504,7 +504,8 @@ public sealed partial class MainWindow
         SetVoiceBusyOverlay(true, "正在规整视频…");
         try
         {
-            var info = await GetVideoProbeAsync(videoPath);
+            var probe = await GetVideoProbeAsync(videoPath);
+            var info = probe.Info;
             var hasAudio = info.HasAudioStream;
             if (hasAudio && !await EnsureVideoAudioExtractedAsync(library, videoPath))
             {
@@ -781,7 +782,7 @@ public sealed partial class MainWindow
             string.Equals(_currentAssetCategoryKey, "videos", StringComparison.OrdinalIgnoreCase) &&
             AssetBrowserHost is not null)
         {
-            await FillAssetBrowserWithVideosAsync(AssetBrowserHost, library);
+            FillAssetBrowserWithVideos(AssetBrowserHost, library);
         }
 
         if (IsCurrentAssetLibrary(library))
@@ -867,8 +868,7 @@ public sealed partial class MainWindow
         MigrateAssetTagPaths(library, beforePathsForTags, newVideoPaths, tagPreNormalizeOrder);
 
         var folderPath = GetVideoFolderPath(library);
-        var audioMoves = new List<(string Source, string Target)>();
-        var originalMoves = new List<(string Source, string Target)>();
+        var fileMoves = new List<(string Source, string Target)>();
         var cacheRenames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var count = Math.Min(orderedOldVideoPaths.Count, newVideoPaths.Count);
         for (var index = 0; index < count; index++)
@@ -884,7 +884,7 @@ public sealed partial class MainWindow
             var newAudioPath = VideoAssetService.GetAudioPath(folderPath, newVideoPath);
             if (File.Exists(oldAudioPath))
             {
-                audioMoves.Add((oldAudioPath, newAudioPath));
+                fileMoves.Add((oldAudioPath, newAudioPath));
             }
 
             var oldAudioName = Path.GetFileName(oldAudioPath);
@@ -898,19 +898,18 @@ public sealed partial class MainWindow
             var newVideoOriginal = GetCurrentVideoOriginalPath(library, newVideoPath);
             if (File.Exists(oldVideoOriginal))
             {
-                originalMoves.Add((oldVideoOriginal, newVideoOriginal));
+                fileMoves.Add((oldVideoOriginal, newVideoOriginal));
             }
 
             var oldAudioOriginal = GetVideoAudioOriginalPath(library, oldAudioPath);
             var newAudioOriginal = GetCurrentVideoAudioOriginalPath(library, newAudioPath);
             if (File.Exists(oldAudioOriginal))
             {
-                originalMoves.Add((oldAudioOriginal, newAudioOriginal));
+                fileMoves.Add((oldAudioOriginal, newAudioOriginal));
             }
         }
 
-        VideoAssetService.MoveFilesTransactional(audioMoves);
-        VideoAssetService.MoveFilesTransactional(originalMoves);
+        VideoAssetService.MoveFilesTransactional(fileMoves);
         if (cacheRenames.Count > 0)
         {
             new BgmLoudnessCacheService().RenameEntries(

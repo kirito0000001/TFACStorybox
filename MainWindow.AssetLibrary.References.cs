@@ -48,6 +48,7 @@ public sealed partial class MainWindow
         VideoReferencesSummaryRow.Value = "扫描中…";
         VideoFindReferencesButton.Value = "扫描中…";
         VideoFindReferencesButton.IsReadOnly = true;
+        AppendLog(LogKind.User, $"开始查找视频引用：{Path.GetFileName(path)}");
 
         List<StoryAssetReference> references;
         try

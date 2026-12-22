@@ -93,10 +93,12 @@ public sealed partial class MainWindow
         }
     }
 
-    private Task FillAssetBrowserWithVideosAsync(Controls.AssetBrowser browser, AssetLibraryInfo assetLibrary)
+    private void FillAssetBrowserWithVideos(Controls.AssetBrowser browser, AssetLibraryInfo assetLibrary)
     {
         var folderPath = GetVideoFolderPath(assetLibrary);
+        var readWatch = Stopwatch.StartNew();
         var orderedPaths = VideoAssetService.GetFilePaths(folderPath);
+        var readMilliseconds = readWatch.ElapsedMilliseconds;
         AppendLog(LogKind.Info, $"已加载视频：{orderedPaths.Count} 个文件。");
         SetAssetLibraryPath(folderPath);
         ConfigureMoveAsset(
@@ -108,16 +110,25 @@ public sealed partial class MainWindow
         var cardHeight = Math.Round(cardWidth * 9 / 16);
         var titleFontSize = cardWidth < 300 ? 13 : 14;
 
+        var groupWatch = Stopwatch.StartNew();
         var variantsExpanded = IsVariantsExpanded("videos");
         var groups = variantsExpanded
             ? orderedPaths.Select(path => AssetVariantGroup.Single(path)).ToList()
             : AssetVariantGroupingService.BuildGroups(
                 orderedPaths,
                 path => VideoAssetService.ParseFileName(path).Remark);
+        var groupMilliseconds = groupWatch.ElapsedMilliseconds;
 
+        var buildWatch = Stopwatch.StartNew();
         var cards = new List<object>();
+        var variantGroupCount = 0;
         foreach (var group in groups)
         {
+            if (group.IsVariantGroup)
+            {
+                variantGroupCount++;
+            }
+
             var path = group.CoverPath;
             var preview = new Image
             {
@@ -169,10 +180,15 @@ public sealed partial class MainWindow
 
             cards.Add(card);
         }
+        var buildMilliseconds = buildWatch.ElapsedMilliseconds;
 
+        var setCardsWatch = Stopwatch.StartNew();
         browser.SetCards(cards);
+        var setCardsMilliseconds = setCardsWatch.ElapsedMilliseconds;
         _ = ReconcileVideoAudioCacheAsync(assetLibrary);
-        return Task.CompletedTask;
+        AppendLog(
+            LogKind.Info,
+            $"[性能] 视频分类：读目录 {readMilliseconds} ms / 分组 {groupMilliseconds} ms / 建卡 {buildMilliseconds} ms / SetCards {setCardsMilliseconds} ms（{orderedPaths.Count} 个文件，{cards.Count} 张卡，{variantGroupCount} 个差分组合）");
     }
 
     private void AttachVideoCardInteractions(Button card, string path)
@@ -306,7 +322,7 @@ public sealed partial class MainWindow
                 return false;
             }
 
-            var duration = (await GetVideoProbeAsync(videoPath)).Duration;
+            var duration = (await GetVideoProbeAsync(videoPath)).Info.Duration;
             var seekSeconds = duration > TimeSpan.Zero ? duration.TotalSeconds / 2d : 0d;
             Directory.CreateDirectory(Path.GetDirectoryName(posterPath)!);
             var result = await RunProcessWithResultAsync(

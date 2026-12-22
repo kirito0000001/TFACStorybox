@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
@@ -37,6 +38,8 @@ public sealed partial class MainWindow
             return;
         }
 
+        var openWatch = Stopwatch.StartNew();
+        var prepareWatch = Stopwatch.StartNew();
         StopVideoPlayback();
         var navigationVersion = _assetLibraryNavigationVersion;
         var openAttempt = ++_videoDetailOpenAttempt;
@@ -45,7 +48,9 @@ public sealed partial class MainWindow
             openAttempt == _videoDetailOpenAttempt &&
             navigationVersion == _assetLibraryNavigationVersion &&
             IsCurrentAssetLibrary(library);
+        var prepareMilliseconds = prepareWatch.ElapsedMilliseconds;
 
+        var sourceWatch = Stopwatch.StartNew();
         StorageFile file;
         try
         {
@@ -104,6 +109,8 @@ public sealed partial class MainWindow
             return;
         }
 
+        var sourceMilliseconds = sourceWatch.ElapsedMilliseconds;
+        var navigationWatch = Stopwatch.StartNew();
         AssetBrowserHost?.SetCardsVisible(false);
         SetAssetLibraryPath(videoPath);
         PushAssetLayerEntry(
@@ -115,11 +122,17 @@ public sealed partial class MainWindow
         {
             PlayLayerSlide(VideoDetailPage, forward: true);
         }
+        var navigationMilliseconds = navigationWatch.ElapsedMilliseconds;
 
+        var infoWatch = Stopwatch.StartNew();
         await LoadVideoDetailAsync(library, videoPath);
+        var infoMilliseconds = infoWatch.ElapsedMilliseconds;
         if (IsCurrent())
         {
             AppendLog(LogKind.User, $"打开视频详情：{fileName}");
+            AppendLog(
+                LogKind.Info,
+                $"[性能] 打开视频详情：{fileName} {openWatch.ElapsedMilliseconds} ms（准备 {prepareMilliseconds} / 播放源 {sourceMilliseconds} / 导航 {navigationMilliseconds} / 信息 {infoMilliseconds}）");
         }
     }
 
@@ -151,15 +164,19 @@ public sealed partial class MainWindow
         VideoAudioPeak.ValueForeground = null;
         VideoAudioLra.ValueForeground = null;
         SetBgmText(VideoAudioStatusText, string.Empty);
+        VideoAudioRestoreButton.IsReadOnly = true;
+        VideoAudioRestoreButton.Value = "读取中…";
 
+        var infoWatch = Stopwatch.StartNew();
         try
         {
-            var info = await GetVideoProbeAsync(videoPath);
+            var probe = await GetVideoProbeAsync(videoPath);
             if (!IsCurrent())
             {
                 return;
             }
 
+            var info = probe.Info;
             VideoInfoDuration.Value = info.Duration > TimeSpan.Zero ? FormatDuration(info.Duration) : "—";
             VideoInfoResolution.Value = info.Width > 0 && info.Height > 0 ? $"{info.Width} × {info.Height}" : "—";
             VideoInfoCodec.Value = string.IsNullOrWhiteSpace(info.Codec) ? "—" : info.Codec;
@@ -168,10 +185,6 @@ public sealed partial class MainWindow
 
             var audioPath = VideoAssetService.GetAudioPath(GetVideoFolderPath(library), videoPath);
             var hasAudioStream = info.HasAudioStream;
-
-            VideoInfoAudio.Value = File.Exists(audioPath)
-                ? $"已抽取（{FormatFileSize(new FileInfo(audioPath).Length)}）"
-                : hasAudioStream ? "未抽取（点「规整格式」）" : "没有音轨";
 
             var isCompliant = string.Equals(Path.GetExtension(videoPath), ".mp4", StringComparison.OrdinalIgnoreCase) &&
                               string.Equals(info.Codec, "h264", StringComparison.OrdinalIgnoreCase) &&
@@ -182,6 +195,9 @@ public sealed partial class MainWindow
 
             ResetVideoAudioCompliance(library, audioPath, hasAudioStream);
             ApplyCachedVideoAudioCompliance(library, audioPath);
+            AppendLog(
+                LogKind.Info,
+                $"[性能] 读取视频详情信息：{Path.GetFileName(videoPath)} {infoWatch.ElapsedMilliseconds} ms（{(probe.FromCache ? "命中缓存" : $"探测 {probe.ProbeMilliseconds} ms")}）");
         }
         catch (Exception error)
         {
@@ -196,11 +212,12 @@ public sealed partial class MainWindow
             VideoAudioNormalizeButton.Value = "读取失败";
             VideoAudioCheckButton.IsReadOnly = true;
             VideoAudioNormalizeButton.IsReadOnly = true;
+            VideoAudioRestoreButton.Value = "读取失败";
             AppendLog(LogKind.Warning, $"读取视频详情失败：{Path.GetFileName(videoPath)}", error);
         }
     }
 
-    private async Task<VideoProbeInfo> GetVideoProbeAsync(string videoPath)
+    private async Task<VideoProbeResult> GetVideoProbeAsync(string videoPath)
     {
         var fileInfo = new FileInfo(videoPath);
         if (!fileInfo.Exists)
@@ -216,17 +233,20 @@ public sealed partial class MainWindow
                 cached.Length == length &&
                 cached.LastWriteUtcTicks == ticks)
             {
-                return cached.Info;
+                return new VideoProbeResult(cached.Info, FromCache: true, ProbeMilliseconds: 0);
             }
         }
 
+        var probeWatch = Stopwatch.StartNew();
         var info = await ProbeVideoInfoCoreAsync(videoPath);
+        var probeMilliseconds = probeWatch.ElapsedMilliseconds;
         lock (_videoProbeCacheGate)
         {
             _videoProbeCache[videoPath] = new VideoProbeCacheEntry(length, ticks, info);
         }
 
-        return info;
+        AppendLog(LogKind.Info, $"[性能] 视频信息探测：{Path.GetFileName(videoPath)} {probeMilliseconds} ms");
+        return new VideoProbeResult(info, FromCache: false, probeMilliseconds);
     }
 
     private async Task<VideoProbeInfo> ProbeVideoInfoCoreAsync(string videoPath)
@@ -398,10 +418,10 @@ public sealed partial class MainWindow
             return;
         }
 
-        VideoProbeInfo info;
+        VideoProbeResult probe;
         try
         {
-            info = await GetVideoProbeAsync(videoPath);
+            probe = await GetVideoProbeAsync(videoPath);
         }
         catch (Exception error)
         {
@@ -413,7 +433,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        var hasAudioStream = info.HasAudioStream;
+        var hasAudioStream = probe.Info.HasAudioStream;
         if (!IsVideoLoadedFor(openAttempt, navigationVersion, library, videoPath))
         {
             return;
@@ -724,6 +744,11 @@ public sealed partial class MainWindow
         TimeSpan Duration,
         long FileSize,
         bool HasAudioStream);
+
+    private sealed record VideoProbeResult(
+        VideoProbeInfo Info,
+        bool FromCache,
+        long ProbeMilliseconds);
 
     private sealed record VideoProbeCacheEntry(
         long Length,
