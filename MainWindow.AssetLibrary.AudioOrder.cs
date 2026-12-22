@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -132,6 +133,7 @@ public sealed partial class MainWindow
             return;
         }
 
+        var watch = Stopwatch.StartNew();
         var beforeTagPaths = AudioAssetService.GetFilePaths(folderPath);
         SetAudioNormalizing(kind, true);
         try
@@ -143,6 +145,12 @@ public sealed partial class MainWindow
             SetAudioNormalizing(kind, false);
         }
 
-        MigrateAssetTagPaths(beforeTagPaths, AudioAssetService.GetFilePaths(folderPath));
+        var normalizeMilliseconds = watch.ElapsedMilliseconds;
+        var migrateWatch = Stopwatch.StartNew();
+        var afterTagPaths = AudioAssetService.GetFilePaths(folderPath);
+        MigrateAssetTagPaths(beforeTagPaths, afterTagPaths);
+        AppendLog(
+            LogKind.Info,
+            $"[性能] 音频规整 {AudioAssetService.GetDisplayName(kind)}：规范化 {normalizeMilliseconds} ms / 标签迁移 {migrateWatch.ElapsedMilliseconds} ms（{beforeTagPaths.Count} → {afterTagPaths.Count} 个文件）");
     }
 }

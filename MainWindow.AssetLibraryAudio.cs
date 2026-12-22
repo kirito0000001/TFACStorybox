@@ -94,20 +94,67 @@ namespace GalExcleTools
                 return;
             }
 
+            var openWatch = Stopwatch.StartNew();
             var navigationVersion = _assetLibraryNavigationVersion;
             var detailRequest = ++_bgmDetailRequest;
             _playingMusicPath = path;
             _playingAudioKind = kind;
+
+            // 打开详情期间可能又点了别的音频或切走页面：每个 await 回来都确认这次请求还新鲜。
+            bool IsCurrentRequest() =>
+                navigationVersion == _assetLibraryNavigationVersion &&
+                detailRequest == _bgmDetailRequest &&
+                AssetLibraryDetailPage.Visibility == Visibility.Visible;
+
+            var prepareWatch = Stopwatch.StartNew();
             BgmDetailTitleText.Text = Path.GetFileNameWithoutExtension(path);
             BgmDetailPathText.Text = path;
             ResetBgmReferencesUi();
             RefreshAssetTagStrip(BgmTagStrip, path);
+            var prepareMilliseconds = prepareWatch.ElapsedMilliseconds;
 
-            await ReloadBgmPlayerSourceAsync(path);
-            if (navigationVersion != _assetLibraryNavigationVersion ||
-                detailRequest != _bgmDetailRequest)
+            var sourceWatch = Stopwatch.StartNew();
+            bool sourceLoaded;
+            try
+            {
+                sourceLoaded = await ReloadBgmPlayerSourceAsync(path, IsCurrentRequest);
+            }
+            catch (Exception error)
+            {
+                if (IsCurrentRequest())
+                {
+                    if (BgmDetailPage.Visibility != Visibility.Visible)
+                    {
+                        _playingMusicPath = null;
+                    }
+
+                    var displayName = AudioAssetService.GetDisplayName(kind);
+                    ShowFloatingTip(
+                        InfoBarSeverity.Error,
+                        $"无法打开{displayName}详情",
+                        "播放器读取这个文件失败，详情页没有打开。",
+                        error,
+                        $"打开{displayName}详情失败：{Path.GetFileName(path)}");
+                }
+
+                return;
+            }
+
+            if (!IsCurrentRequest())
             {
                 // 切走/切到别的曲目后才慢吞吞回来的旧请求：不要关卡片区、不要盖详情。
+                return;
+            }
+
+            var sourceMilliseconds = sourceWatch.ElapsedMilliseconds;
+            if (!sourceLoaded)
+            {
+                if (BgmDetailPage.Visibility != Visibility.Visible)
+                {
+                    _playingMusicPath = null;
+                }
+
+                ShowFloatingTip(InfoBarSeverity.Warning, "找不到音频文件", Path.GetFileName(path));
                 return;
             }
 
@@ -130,16 +177,23 @@ namespace GalExcleTools
                 PlayLayerSlide(BgmDetailPage, forward: true);
             }
 
+            var adjacentWatch = Stopwatch.StartNew();
             UpdateBgmAdjacentButtons();
+            var adjacentMilliseconds = adjacentWatch.ElapsedMilliseconds;
             UpdateBgmPlaybackUi();
+            var loadWatch = Stopwatch.StartNew();
             await LoadBgmDetailAsync(path);
-            if (navigationVersion != _assetLibraryNavigationVersion ||
-                detailRequest != _bgmDetailRequest)
+            var loadMilliseconds = loadWatch.ElapsedMilliseconds;
+            if (!IsCurrentRequest())
             {
                 return;
             }
 
-            AppendLog(LogKind.User, $"打开{AudioAssetService.GetDisplayName(kind)}详情：{Path.GetFileName(path)}");
+            var detailDisplayName = AudioAssetService.GetDisplayName(kind);
+            AppendLog(LogKind.User, $"打开{detailDisplayName}详情：{Path.GetFileName(path)}");
+            AppendLog(
+                LogKind.Info,
+                $"[性能] 打开{detailDisplayName}详情：{Path.GetFileName(path)} {openWatch.ElapsedMilliseconds} ms（准备 {prepareMilliseconds} / 播放源 {sourceMilliseconds} / 导航 {adjacentMilliseconds} / 信息 {loadMilliseconds}）");
         }
 
         /// <summary>上一曲/下一曲到边界时置灰（列表里第一条/最后一条）。</summary>
@@ -494,7 +548,10 @@ namespace GalExcleTools
             var cancellation = new CancellationTokenSource();
             _bgmDetailCancellation = cancellation;
 
+            var detailWatch = Stopwatch.StartNew();
+            var cacheWatch = Stopwatch.StartNew();
             var cachedEntry = FindCachedBgmLoudness(path);
+            var cacheMilliseconds = cacheWatch.ElapsedMilliseconds;
             _soundEffectCategory = ResolveSoundCategory(path, cachedEntry?.SoundCategory);
             _audioLevelProfile = ProfileFor(_playingAudioKind, _soundEffectCategory);
             UpdateBgmCategoryRow();
@@ -511,7 +568,9 @@ namespace GalExcleTools
 
             try
             {
+                var probeWatch = Stopwatch.StartNew();
                 var info = await ProbeAudioInfoAsync(path, cancellation.Token);
+                var probeMilliseconds = probeWatch.ElapsedMilliseconds;
                 if (cancellation.IsCancellationRequested)
                 {
                     return;
@@ -548,6 +607,10 @@ namespace GalExcleTools
                     BgmNormalizeButton.IsReadOnly = true;
                     SetBgmText(BgmStatusText, string.Empty);
                 }
+
+                AppendLog(
+                    LogKind.Info,
+                    $"[性能] 读取{AudioAssetService.GetDisplayName(_playingAudioKind)}详情信息：{Path.GetFileName(path)} {detailWatch.ElapsedMilliseconds} ms（缓存 {cacheMilliseconds} / 探测 {probeMilliseconds}）");
             }
             catch (OperationCanceledException)
             {
@@ -2169,16 +2232,27 @@ namespace GalExcleTools
             ShowFloatingTip(severity, title, message);
         }
 
-        private async Task ReloadBgmPlayerSourceAsync(string musicPath)
+        /// <summary>
+        /// 把曲目绑到素材库播放器。给了 <paramref name="shouldApply"/> 时，
+        /// 等 <see cref="StorageFile.GetFileFromPathAsync"/> 回来先确认请求仍有效再落源 ——
+        /// 否则连续切歌时旧请求晚到，会把播放器覆盖回上一首。
+        /// </summary>
+        private async Task<bool> ReloadBgmPlayerSourceAsync(string musicPath, Func<bool>? shouldApply = null)
         {
             if (!File.Exists(musicPath))
             {
-                return;
+                return false;
             }
 
             var file = await StorageFile.GetFileFromPathAsync(musicPath);
+            if (shouldApply is not null && !shouldApply())
+            {
+                return false;
+            }
+
             BgmPlayerElement.Source = MediaSource.CreateFromStorageFile(file);
             BgmPlayPauseButton.Content = "播放";
+            return true;
         }
 
     }

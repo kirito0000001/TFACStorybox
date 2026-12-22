@@ -709,11 +709,14 @@ public sealed partial class MainWindow
     /// </summary>
     private void FillAssetBrowserWithAudio(Controls.AssetBrowser browser, AudioAssetKind kind, AssetLibraryInfo assetLibrary)
     {
+        var displayName = AudioAssetService.GetDisplayName(kind);
         var folderPath = GetAudioFolderPath(assetLibrary, kind);
+        var readWatch = Stopwatch.StartNew();
         // 清理被忽略的旁挂文件，避免其进入音频卡片与计数。
         AudioAssetService.DeleteIgnoredSidecarFiles(kind, folderPath);
         var orderedPaths = AudioAssetService.GetFilePaths(folderPath);
-        AppendLog(LogKind.Info, $"已加载{AudioAssetService.GetDisplayName(kind)}：{orderedPaths.Count} 个文件。");
+        var readMilliseconds = readWatch.ElapsedMilliseconds;
+        AppendLog(LogKind.Info, $"已加载{displayName}：{orderedPaths.Count} 个文件。");
         SetAssetLibraryPath(folderPath);
         // 移动素材：读取当前类路径列表，并由 ApplyAudioOrderAsync 按 kind 落位。
         ConfigureMoveAsset(
@@ -726,15 +729,25 @@ public sealed partial class MainWindow
             AudioAssetKind.Ambient => "ambient",
             _ => "soundeffects"
         };
-        var groups = IsVariantsExpanded(categoryKey)
+        var variantsExpanded = IsVariantsExpanded(categoryKey);
+        var groupWatch = Stopwatch.StartNew();
+        var groups = variantsExpanded
             ? orderedPaths.Select(path => AssetVariantGroup.Single(path)).ToList()
             : AssetVariantGroupingService.BuildGroups(
                 orderedPaths,
                 path => AudioAssetService.ParseFileName(kind, path).Remark);
+        var groupMilliseconds = groupWatch.ElapsedMilliseconds;
 
+        var buildWatch = Stopwatch.StartNew();
         var cards = new List<object>();
+        var variantGroupCount = 0;
         foreach (var group in groups)
         {
+            if (group.IsVariantGroup)
+            {
+                variantGroupCount++;
+            }
+
             var path = group.CoverPath;
             // 和立绘卡同一套读法：上面中文备注，下面小字"代号 · 英文"。
             var (cardTitle, cardSubtitle) = AudioAssetService.BuildCardText(kind, path);
@@ -767,7 +780,7 @@ public sealed partial class MainWindow
             };
 
             var card = CardShell.CreateFlatCard(group, content);
-            if (IsVariantsExpanded(categoryKey) || !group.IsVariantGroup)
+            if (variantsExpanded || !group.IsVariantGroup)
             {
                 // 展开模式，或本来就只有一条：单张音频保持原来的右键四项、移动、详情全目录翻页。
                 card.Click += async (_, _) =>
@@ -815,7 +828,12 @@ public sealed partial class MainWindow
         }
 
         cards.Add(CreateAddAudioPlaceholderCard(kind));
+        var buildMilliseconds = buildWatch.ElapsedMilliseconds;
+        var setCardsWatch = Stopwatch.StartNew();
         browser.SetCards(cards);
+        AppendLog(
+            LogKind.Info,
+            $"[性能] {displayName}分类：读目录+清旁挂 {readMilliseconds} ms / 分组 {groupMilliseconds} ms / 建卡 {buildMilliseconds} ms / SetCards {setCardsWatch.ElapsedMilliseconds} ms（{orderedPaths.Count} 个文件，{cards.Count} 张卡，{variantGroupCount} 个差分组合）");
     }
 
     private Button CreateAddAudioPlaceholderCard(AudioAssetKind kind)
