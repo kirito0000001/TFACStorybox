@@ -546,7 +546,7 @@ public sealed partial class MainWindow
         var completed = false;
         try
         {
-            var probe = await GetVideoProbeAsync(videoPath, progressToken);
+            var probe = await GetVideoProbeAsync(library, videoPath, progressToken);
             var info = probe.Info;
             UpdateGlobalProgress("读取文件信息", 5, fileName);
             progressToken.ThrowIfCancellationRequested();

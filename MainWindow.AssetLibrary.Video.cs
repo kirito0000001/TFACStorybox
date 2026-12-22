@@ -170,7 +170,7 @@ public sealed partial class MainWindow
         var infoWatch = Stopwatch.StartNew();
         try
         {
-            var probe = await GetVideoProbeAsync(videoPath);
+            var probe = await GetVideoProbeAsync(library, videoPath);
             if (!IsCurrent())
             {
                 return;
@@ -218,6 +218,7 @@ public sealed partial class MainWindow
     }
 
     private async Task<VideoProbeResult> GetVideoProbeAsync(
+        AssetLibraryInfo library,
         string videoPath,
         CancellationToken cancellationToken = default)
     {
@@ -239,6 +240,18 @@ public sealed partial class MainWindow
             }
         }
 
+        if (VideoProbeCacheService.Find(library, videoPath, length, ticks) is { } diskItem)
+        {
+            var cachedInfo = ToVideoProbeInfo(diskItem);
+            lock (_videoProbeCacheGate)
+            {
+                _videoProbeCache[videoPath] = new VideoProbeCacheEntry(length, ticks, cachedInfo);
+            }
+
+            AppendLog(LogKind.Info, $"[性能] 视频信息缓存命中：{Path.GetFileName(videoPath)}（磁盘）");
+            return new VideoProbeResult(cachedInfo, FromCache: true, ProbeMilliseconds: 0);
+        }
+
         var probeWatch = Stopwatch.StartNew();
         var info = await ProbeVideoInfoCoreAsync(videoPath, cancellationToken);
         var probeMilliseconds = probeWatch.ElapsedMilliseconds;
@@ -247,8 +260,35 @@ public sealed partial class MainWindow
             _videoProbeCache[videoPath] = new VideoProbeCacheEntry(length, ticks, info);
         }
 
+        VideoProbeCacheService.Save(library, videoPath, length, ticks, ToVideoProbeCacheItem(info));
         AppendLog(LogKind.Info, $"[性能] 视频信息探测：{Path.GetFileName(videoPath)} {probeMilliseconds} ms");
         return new VideoProbeResult(info, FromCache: false, probeMilliseconds);
+    }
+
+    private static VideoProbeInfo ToVideoProbeInfo(VideoProbeCacheItem item)
+    {
+        return new VideoProbeInfo(
+            item.Width,
+            item.Height,
+            item.Codec,
+            item.FrameRate,
+            TimeSpan.FromSeconds(Math.Max(0, item.DurationSeconds)),
+            item.FileSize,
+            item.HasAudioStream);
+    }
+
+    private static VideoProbeCacheItem ToVideoProbeCacheItem(VideoProbeInfo info)
+    {
+        return new VideoProbeCacheItem
+        {
+            Width = info.Width,
+            Height = info.Height,
+            Codec = info.Codec,
+            FrameRate = info.FrameRate,
+            DurationSeconds = info.Duration.TotalSeconds,
+            FileSize = info.FileSize,
+            HasAudioStream = info.HasAudioStream
+        };
     }
 
     private async Task<VideoProbeInfo> ProbeVideoInfoCoreAsync(
@@ -425,7 +465,7 @@ public sealed partial class MainWindow
         VideoProbeResult probe;
         try
         {
-            probe = await GetVideoProbeAsync(videoPath);
+            probe = await GetVideoProbeAsync(library, videoPath);
         }
         catch (Exception error)
         {

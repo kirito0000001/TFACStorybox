@@ -136,7 +136,7 @@ public sealed partial class MainWindow
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Stretch
             };
-            _ = LoadVideoPosterAsync(path, preview);
+            _ = LoadVideoPosterAsync(assetLibrary, path, preview);
 
             var (title, subtitle) = VideoAssetService.BuildCardText(path);
             if (group.IsVariantGroup)
@@ -278,7 +278,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private async Task LoadVideoPosterAsync(string videoPath, Image preview)
+    private async Task LoadVideoPosterAsync(AssetLibraryInfo library, string videoPath, Image preview)
     {
         var posterPath = VideoAssetService.GetPosterCachePath(videoPath);
         if (posterPath is null || FailedVideoPosters.ContainsKey(posterPath))
@@ -288,7 +288,7 @@ public sealed partial class MainWindow
 
         try
         {
-            if (!File.Exists(posterPath) && !await EnsureVideoPosterAsync(videoPath, posterPath))
+            if (!File.Exists(posterPath) && !await EnsureVideoPosterAsync(library, videoPath, posterPath))
             {
                 return;
             }
@@ -306,7 +306,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>海报从**时长的一半**抽：很多视频开头是黑屏，抽第一帧会得到一张全黑卡。</summary>
-    private async Task<bool> EnsureVideoPosterAsync(string videoPath, string posterPath)
+    private async Task<bool> EnsureVideoPosterAsync(AssetLibraryInfo library, string videoPath, string posterPath)
     {
         await VideoPosterGate.WaitAsync();
         try
@@ -322,7 +322,7 @@ public sealed partial class MainWindow
                 return false;
             }
 
-            var duration = (await GetVideoProbeAsync(videoPath)).Info.Duration;
+            var duration = (await GetVideoProbeAsync(library, videoPath)).Info.Duration;
             var seekSeconds = duration > TimeSpan.Zero ? duration.TotalSeconds / 2d : 0d;
             Directory.CreateDirectory(Path.GetDirectoryName(posterPath)!);
             var result = await RunProcessWithResultAsync(

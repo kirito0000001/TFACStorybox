@@ -292,7 +292,7 @@ namespace GalExcleTools
             VideoProbeResult probe;
             try
             {
-                probe = await GetVideoProbeAsync(videoPath);
+                probe = await GetVideoProbeAsync(library, videoPath);
             }
             catch (Exception error)
             {
