@@ -217,7 +217,9 @@ public sealed partial class MainWindow
         }
     }
 
-    private async Task<VideoProbeResult> GetVideoProbeAsync(string videoPath)
+    private async Task<VideoProbeResult> GetVideoProbeAsync(
+        string videoPath,
+        CancellationToken cancellationToken = default)
     {
         var fileInfo = new FileInfo(videoPath);
         if (!fileInfo.Exists)
@@ -238,7 +240,7 @@ public sealed partial class MainWindow
         }
 
         var probeWatch = Stopwatch.StartNew();
-        var info = await ProbeVideoInfoCoreAsync(videoPath);
+        var info = await ProbeVideoInfoCoreAsync(videoPath, cancellationToken);
         var probeMilliseconds = probeWatch.ElapsedMilliseconds;
         lock (_videoProbeCacheGate)
         {
@@ -249,7 +251,9 @@ public sealed partial class MainWindow
         return new VideoProbeResult(info, FromCache: false, probeMilliseconds);
     }
 
-    private async Task<VideoProbeInfo> ProbeVideoInfoCoreAsync(string videoPath)
+    private async Task<VideoProbeInfo> ProbeVideoInfoCoreAsync(
+        string videoPath,
+        CancellationToken cancellationToken)
     {
         var ffprobe = ResolveFfprobePath()
             ?? throw new InvalidOperationException("找不到 ffprobe.exe（应和 ffmpeg 放在一起）。");
@@ -260,7 +264,7 @@ public sealed partial class MainWindow
              "-show_entries", "format=duration,size",
              "-of", "json",
              videoPath],
-            CancellationToken.None);
+            cancellationToken);
         if (result.ExitCode != 0 || string.IsNullOrWhiteSpace(result.StandardOutput))
         {
             throw new InvalidOperationException($"读取视频信息失败：{result.StandardError.Trim()}");

@@ -84,6 +84,23 @@ namespace GalExcleTools
             Action<double>? onProgress,
             CancellationToken cancellationToken)
         {
+            var result = await RunProcessWithProgressResultAsync(
+                executablePath,
+                arguments,
+                totalDuration,
+                onProgress,
+                cancellationToken).ConfigureAwait(true);
+            return result.StandardError;
+        }
+
+        /// <summary>跑 ffmpeg 并回报进度，同时保留退出码和 stderr。</summary>
+        private static async Task<ProcessRunResult> RunProcessWithProgressResultAsync(
+            string executablePath,
+            IReadOnlyList<string> arguments,
+            TimeSpan totalDuration,
+            Action<double>? onProgress,
+            CancellationToken cancellationToken)
+        {
             var startInfo = new ProcessStartInfo
             {
                 FileName = executablePath,
@@ -134,7 +151,10 @@ namespace GalExcleTools
                 }
 
                 await process.WaitForExitAsync(cancellationToken).ConfigureAwait(true);
-                return await stderrTask.ConfigureAwait(true);
+                return new ProcessRunResult(
+                    process.ExitCode,
+                    string.Empty,
+                    await stderrTask.ConfigureAwait(true));
             }
             catch (OperationCanceledException)
             {
