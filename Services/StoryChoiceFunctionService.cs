@@ -9,7 +9,7 @@ namespace GalExcleTools.Services;
 /// <summary>
 /// Choice 函数名里的「章节-小节」前缀迁移。
 ///
-/// 【它为什么存在】触发选项的函数名长这样：<c>WHK-M6-06-Choice3</c> ——
+/// 【它为什么存在】触发选项的函数名长这样：<c>M6-06-Choice3</c>（章节短码里的点 / 自定义连字符写成下划线）——
 /// **小节号嵌在函数名里**。小节一旦重排（拆分、合并、删掉只有一句的小节补空洞），
 /// 名里那个号就和所在小节对不上了：
 ///   · 选项管理器的「本小节有哪些 Choice」认不出来；
@@ -17,7 +17,7 @@ namespace GalExcleTools.Services;
 /// 所以每次小节结构变化（以及打开章节时做一次兜底）都要重排一遍命名。
 ///
 /// 【口径】
-/// - 只认形如 <c>{章节基础码}-{两位小节}-Choice{n}</c> 的函数；
+/// - 只认形如 <c>{函数用章节短码}-{两位小节}-Choice{n}</c> 的函数；
 ///   其它函数（BGM_Start、Scene_3、IntoSegment_01…）一个都不碰。
 /// - 排列顺序 = **行顺序**，一组 Choice 依次重编号（Choice1、Choice2…），
 ///   前缀换成当前行所在小节对应的前缀。
@@ -43,9 +43,7 @@ internal static class StoryChoiceFunctionService
             return new ChoicePrefixMigrationResult(false, null);
         }
 
-        var chapterBaseCode = StoryFunctionService.RemoveProjectCodePrefix(
-            StoryCsvService.RemoveChapterSectionSuffix(chapterCode),
-            projectCode);
+        var chapterBaseCode = ChapterCodeService.GetFunctionShortCode(chapterCode, projectCode);
         if (string.IsNullOrWhiteSpace(chapterBaseCode))
         {
             return new ChoicePrefixMigrationResult(false, null);

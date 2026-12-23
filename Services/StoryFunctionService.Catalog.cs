@@ -468,23 +468,6 @@ internal static partial class StoryFunctionService
         }
     }
 
-    /// <summary>
-    /// 去掉章节码前面的项目码前缀（<c>WHK-WHK-M6-01</c> → <c>WHK-M6-01</c> 那种）。
-    /// 公开是因为 Choice 前缀迁移（<see cref="StoryChoiceFunctionService"/>）要认同一份"章节基础码"。
-    /// </summary>
-    public static string RemoveProjectCodePrefix(string chapterCode, string? projectCode)
-    {
-        if (string.IsNullOrWhiteSpace(projectCode))
-        {
-            return chapterCode.Trim();
-        }
-
-        var prefix = $"{projectCode}-";
-        return chapterCode.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-            ? chapterCode[prefix.Length..]
-            : chapterCode.Trim();
-    }
-
     private static FunctionIndex? ReadFunctionIndex(string path, JsonSerializerOptions jsonOptions)
     {
         if (!File.Exists(path))

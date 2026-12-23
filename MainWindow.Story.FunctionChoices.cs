@@ -97,7 +97,7 @@ namespace GalExcleTools
         /// 以前这条路只有入口一个，现在多了"点行直达"，所以收成一处，
         /// 免得两处各写一遍、哪天只改了一处（备注和路线一旦不同步，改一次选项才发现）。
         /// </summary>
-        /// <param name="choice">要编辑的 Choice 函数值（如 <c>WHK-M6-06-Choice1</c>）。</param>
+    /// <param name="choice">要编辑的 Choice 函数值（如 <c>M6-06-Choice1</c>）。</param>
         private async Task EditStoryChoiceAsync(string choice)
         {
             if (_isStoryDebugModeEnabled)

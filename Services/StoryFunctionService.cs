@@ -267,8 +267,8 @@ internal static partial class StoryFunctionService
 
     public static string BuildChapterSectionChoicePrefix(string chapterCode, int editorSection, string? projectCode)
     {
-        var chapterSectionCode = RemoveProjectCodePrefix(BuildChapterSectionCode(chapterCode, editorSection), projectCode);
-        return $"{chapterSectionCode}-Choice";
+        var chapterShortCode = ChapterCodeService.GetFunctionShortCode(chapterCode, projectCode);
+        return $"{chapterShortCode}-{Math.Max(0, editorSection - 1):00}-Choice";
     }
 
     public static string BuildNextChoiceIndicator(
@@ -278,9 +278,7 @@ internal static partial class StoryFunctionService
         IEnumerable<StoryRow> rows)
     {
         var prefix = BuildChapterSectionChoicePrefix(chapterCode, editorSection, projectCode);
-        var chapterBaseCode = RemoveProjectCodePrefix(
-            StoryCsvService.RemoveChapterSectionSuffix(chapterCode),
-            projectCode);
+        var chapterBaseCode = ChapterCodeService.GetFunctionShortCode(chapterCode, projectCode);
         var maxChoiceIndex = rows
             .SelectMany(row => SplitFunctionValues(row.Get("Custom")))
             .Select(function => TryParseChapterChoiceFunctionIndex(function, chapterBaseCode))

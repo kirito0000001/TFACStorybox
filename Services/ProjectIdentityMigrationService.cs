@@ -218,8 +218,8 @@ internal sealed class ProjectIdentityMigrationService
         };
         ValidateChapterCodeTargets(project, [chapter], chapterCodeMap);
 
-        var oldShortCode = ChapterCodeService.GetShortCode(chapter, project.Code);
-        var newShortCode = ChapterCodeService.GetShortCode(targetCode, project.Code);
+        var oldShortCode = ChapterCodeService.GetFunctionShortCode(chapter, project.Code);
+        var newShortCode = ChapterCodeService.GetFunctionShortCode(targetCode, project.Code);
         var remapFunctionReferences = !string.Equals(oldShortCode, newShortCode, StringComparison.OrdinalIgnoreCase);
         (AssetLibraryInfo Library, string FolderPath)? functionCatalog = null;
         var identityBackupPaths = IdentityMetadataRelativePaths.ToList();
@@ -348,7 +348,7 @@ internal sealed class ProjectIdentityMigrationService
     {
         var branchCodeMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var branchPattern = new Regex(
-            $"^{Regex.Escape(oldShortCode)}c(?<index>[0-9]+)$",
+            $"^{Regex.Escape(oldShortCode)}(?![0-9])",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         var functions = StoryFunctionService.ReadFunctions(assetLibrary, FunctionJsonOptions);
         foreach (var function in functions)
@@ -431,7 +431,7 @@ internal sealed class ProjectIdentityMigrationService
                 continue;
             }
 
-            var newCode = $"{newShortCode}c{match.Groups["index"].Value}";
+            var newCode = $"{newShortCode}{branch.Code[match.Length..]}";
             if (string.Equals(branch.Code, newCode, StringComparison.Ordinal))
             {
                 result.Add(branch);

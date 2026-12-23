@@ -541,13 +541,14 @@ internal static partial class StoryFunctionService
     }
 
     /// <summary>
-    /// 章节短码：去掉项目代号前缀后的完整章节代号（如 <c>WHK-M1 → M1</c>、
-    /// <c>WHK-I4.5-CustomTest → I4.5-CustomTest</c>）。章节代号本身已不再带小节号。
+    /// 函数名用章节短码：去掉项目代号前缀，再把小数点 / 自定义分隔符换成下划线
+    /// （如 <c>WHK-M1 → M1</c>、<c>WHK-I4.5-CustomTest → I4_5_CustomTest</c>）。
+    /// 章节代号本身已不再带小节号。
     /// 运镜分支的代号前缀用它，别让用户手打 —— 手打迟早和章节对不上。
     /// </summary>
     public static string GetChapterShortCode(ChapterInfo chapter, string? projectCode)
     {
-        return ChapterCodeService.GetShortCode(chapter, projectCode);
+        return ChapterCodeService.GetFunctionShortCode(chapter, projectCode);
     }
 
     /// <summary>

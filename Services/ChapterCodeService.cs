@@ -33,6 +33,15 @@ internal static class ChapterCodeService
     private static readonly Regex IntegerPattern = new(@"^[0-9]+$", RegexOptions.CultureInvariant);
     private static readonly Regex DecimalPattern = new(@"^(?<major>[0-9]+)\.(?<minor>[0-9]+)$", RegexOptions.CultureInvariant);
     private static readonly Regex CustomCodePattern = new(@"^[A-Za-z][A-Za-z0-9]*$", RegexOptions.CultureInvariant);
+    private static readonly (string Letter, string ChapterType)[] TypeLetterBindings =
+    [
+        ("MC", ChapterKind.Minecraft),
+        ("M", ChapterKind.MainThread),
+        ("I", ChapterKind.Interlude),
+        ("S", ChapterKind.Simulation),
+        ("A", ChapterKind.EventActivity),
+        ("W", ChapterKind.WorldDialog)
+    ];
 
     public static bool IsMainlineType(string chapterType)
     {
@@ -474,6 +483,88 @@ internal static class ChapterCodeService
         return chapterCode;
     }
 
+    /// <summary>
+    /// 函数名里用的章节短码：在 <see cref="GetShortCode(ChapterInfo,string?)"/> 基础上把
+    /// 小数点和自定义分隔符换成下划线，避免函数名里出现点 / 连字符。
+    /// 例：<c>WHK-I4.5-CustomTest → I4_5_CustomTest</c>。
+    /// </summary>
+    public static string GetFunctionShortCode(ChapterInfo chapter, string? projectCode)
+    {
+        return GetFunctionShortCode(chapter.Code, projectCode);
+    }
+
+    public static string GetFunctionShortCode(string chapterCode, string? projectCode)
+    {
+        var shortCode = GetShortCode(chapterCode, projectCode);
+        return new string(shortCode
+            .Select(character => character is >= 'A' and <= 'Z' ||
+                                 character is >= 'a' and <= 'z' ||
+                                 character is >= '0' and <= '9' ||
+                                 character == '_'
+                ? character
+                : '_')
+            .ToArray());
+    }
+
+    /// <summary>按新顺序号比较两个章节代号字符串（没有类型上下文时按代号开头推断类型）。</summary>
+    public static int CompareCodes(string left, string right, string? projectCode)
+    {
+        if (TryParseCode(left, projectCode, out var leftParts) &&
+            TryParseCode(right, projectCode, out var rightParts))
+        {
+            var majorCompare = leftParts.Major.CompareTo(rightParts.Major);
+            if (majorCompare != 0)
+            {
+                return majorCompare;
+            }
+
+            var minorCompare = (leftParts.Minor ?? -1).CompareTo(rightParts.Minor ?? -1);
+            if (minorCompare != 0)
+            {
+                return minorCompare;
+            }
+        }
+
+        return string.Compare(left, right, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool TryParseCode(string? code, string? projectCode, out ChapterCodeParts parts)
+    {
+        parts = default;
+        var text = code?.Trim() ?? string.Empty;
+        if (text.Length == 0)
+        {
+            return false;
+        }
+
+        var projectCodeText = projectCode?.Trim();
+        if (!string.IsNullOrEmpty(projectCodeText) &&
+            text.StartsWith($"{projectCodeText}-", StringComparison.OrdinalIgnoreCase))
+        {
+            var withoutPrefix = text[(projectCodeText.Length + 1)..];
+            if (TryParseCodeByType(withoutPrefix, out parts))
+            {
+                return true;
+            }
+        }
+
+        return TryParseCodeByType(text, out parts);
+    }
+
+    private static bool TryParseCodeByType(string code, out ChapterCodeParts parts)
+    {
+        parts = default;
+        foreach (var (letter, chapterType) in TypeLetterBindings)
+        {
+            if (TryParseBody(code, chapterType, letter, out parts))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>项目英文代号变更时，只替换原本带旧前缀的代号；不带前缀的不动。</summary>
     public static string ReplaceProjectPrefix(string chapterCode, string? oldProjectCode, string? newProjectCode)
     {
@@ -534,5 +625,21 @@ internal sealed class ChapterCodeComparer : IComparer<ChapterInfo>
         }
 
         return ChapterCodeService.Compare(x, y, _projectCode);
+    }
+}
+
+/// <summary>只有章节代号字符串时的顺序比较器（TODO 落盘、认领列表/报告排序用）。</summary>
+internal sealed class ChapterCodeTextComparer : IComparer<string>
+{
+    private readonly string? _projectCode;
+
+    public ChapterCodeTextComparer(string? projectCode)
+    {
+        _projectCode = projectCode;
+    }
+
+    public int Compare(string? x, string? y)
+    {
+        return ChapterCodeService.CompareCodes(x ?? string.Empty, y ?? string.Empty, _projectCode);
     }
 }
