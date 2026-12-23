@@ -218,4 +218,7 @@ internal sealed class ChapterMeta
     public DateTime LastEditedAt { get; set; }
 
     public int LastEditedRowIndex { get; set; }
+
+    /// <summary>章节海报封面的文件名（存在章节文件夹里）；没设置时为空。</summary>
+    public string? CoverFileName { get; set; }
 }

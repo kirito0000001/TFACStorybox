@@ -16,6 +16,14 @@ namespace GalExcleTools;
 /// </summary>
 public sealed partial class MainWindow
 {
+    /// <summary>章节卡目标列数：用户 2026-12-23「一行放 4 个」。</summary>
+    private const int ChapterCardColumns = 4;
+
+    /// <summary>最近一次铺章节卡用的卡宽；重排时用来判断要不要重铺。</summary>
+    private double _lastChapterCardWidth = double.NaN;
+
+    private bool _isChapterCardWidthRefreshQueued;
+
     /// <summary>章节卡页当前在服务哪个分区；null = 没停在章节卡页。</summary>
     private ChapterBrowserMode? _chapterBrowserMode;
 
@@ -78,13 +86,15 @@ public sealed partial class MainWindow
     /// 铺章节卡。**纯视图**：读章节元数据、造卡、设路径。
     /// 不写盘、不压栈、不修改卡片区可见性；按章节代号排序，与项目概览一致。
     /// </summary>
-    private void FillChapterBrowser(ChapterBrowserMode mode)
+    private void FillChapterBrowser(ChapterBrowserMode mode, bool preserveScroll = false)
     {
         if (_currentProject is null || AssetBrowserHost is null)
         {
             return;
         }
 
+        var cardWidth = ComputeChapterCardWidth();
+        _lastChapterCardWidth = cardWidth;
         SetAssetLibraryPath(GetChaptersFolderPath(_currentProject));
 
         List<ChapterInfo> chapters;
@@ -103,31 +113,125 @@ public sealed partial class MainWindow
         var cards = new List<object>(chapters.Count + 1);
         foreach (var chapter in chapters)
         {
-            cards.Add(BuildChapterCardFor(mode, chapter));
+            cards.Add(BuildChapterCardFor(mode, chapter, cardWidth));
         }
 
         // 新建卡只给「剧情」：语音和本地化的章节是跟着章节走的，
         // 在配音页新建章节会让人以为两边的章节是两套。
         if (mode == ChapterBrowserMode.Story)
         {
-            cards.Add(CreateAddCard("新建章节", "创建故事章节", AddChapterCard_Tapped));
+            cards.Add(CreateChapterAddCard(cardWidth));
         }
 
         // 换上下文：不保留滚动位置（和切分类层同一条口径）。
-        AssetBrowserHost.SetCards(cards, preserveScroll: false);
-        AssetBrowserHost.ResetScroll();
-        AppendLog(LogKind.Info, $"已加载章节卡（{mode}）：{chapters.Count} 个。");
+        AssetBrowserHost.SetCards(cards, preserveScroll);
+        if (!preserveScroll)
+        {
+            AssetBrowserHost.ResetScroll();
+            AppendLog(LogKind.Info, $"已加载章节卡（{mode}）：{chapters.Count} 个。");
+        }
+    }
+
+    /// <summary>
+    /// 章节卡宽度：和项目概览的项目卡同一套「可用宽度 ÷ 目标列数」算法，
+    /// 只是目标是 4 列；上下限、间距、换行余量都沿用那边的规格。
+    /// </summary>
+    private double ComputeChapterCardWidth()
+    {
+        return AssetBrowserHost is null
+            ? ProjectCardMinWidth
+            : ComputeImageSetCardWidth(
+                AssetBrowserHost,
+                ChapterCardColumns,
+                CardShell.CardGap,
+                ProjectCardMinWidth,
+                ProjectCardMaxWidth);
+    }
+
+    /// <summary>
+    /// 首帧可能还没量出最终宽度；卡宽变了就重铺一次章节卡（保留滚动位置）。
+    /// 等下一拍布局落定再量，重复的 SizeChanged 只排一次。
+    /// </summary>
+    private void QueueChapterCardWidthRefresh()
+    {
+        if (_isChapterCardWidthRefreshQueued || AssetBrowserHost is null)
+        {
+            return;
+        }
+
+        _isChapterCardWidthRefreshQueued = true;
+        AssetBrowserHost.CardsHost.DispatcherQueue.TryEnqueue(() =>
+        {
+            _isChapterCardWidthRefreshQueued = false;
+            if (_chapterBrowserMode is not { } mode)
+            {
+                return;
+            }
+
+            var width = ComputeChapterCardWidth();
+            if (!double.IsNaN(_lastChapterCardWidth) &&
+                Math.Abs(width - _lastChapterCardWidth) < 0.5)
+            {
+                return;
+            }
+
+            FillChapterBrowser(mode, preserveScroll: true);
+        });
+    }
+
+    /// <summary>
+    /// 「新建章节」卡：和项目概览的「新建 / 导入项目」卡同一形态 —— 同尺寸 CardShell、居中加号 + 标题。
+    /// </summary>
+    private Button CreateChapterAddCard(double cardWidth)
+    {
+        var imageHeight = Math.Round(cardWidth * 9d / 16d);
+        var cardHeight = imageHeight + ProjectCardCaptionHeight + 16;
+
+        var content = new StackPanel
+        {
+            Spacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new FontIcon
+                {
+                    Glyph = "\uE710",
+                    FontSize = 36,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                },
+                new TextBlock
+                {
+                    Text = "新建章节",
+                    FontSize = 16,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    TextAlignment = TextAlignment.Center
+                }
+            }
+        };
+
+        var card = CardShell.CreateCardShell(
+            cardWidth,
+            cardHeight,
+            new Thickness(8),
+            null,
+            content);
+        card.HorizontalContentAlignment = HorizontalAlignment.Center;
+        card.VerticalContentAlignment = VerticalAlignment.Center;
+        ToolTipService.SetToolTip(card, "创建故事章节");
+        card.Click += async (_, _) => await CreateChapterFromUiAsync();
+        return card;
     }
 
     /// <summary>按分区造一张章节卡。卡内容照抄项目概览那张，只换点击行为。</summary>
-    private object BuildChapterCardFor(ChapterBrowserMode mode, ChapterInfo chapter)
+    private Button BuildChapterCardFor(ChapterBrowserMode mode, ChapterInfo chapter, double cardWidth)
     {
         return mode switch
         {
-            ChapterBrowserMode.Story => CreateChapterCard(chapter),
-            ChapterBrowserMode.Voice => CreateChapterCardForTextTool(chapter, ProjectTextToolMode.Voice),
-            ChapterBrowserMode.Localization => CreateChapterCardForTextTool(chapter, ProjectTextToolMode.Localization),
-            _ => CreateChapterCard(chapter)
+            ChapterBrowserMode.Story => CreateChapterCard(chapter, cardWidth),
+            ChapterBrowserMode.Voice => CreateChapterCardForTextTool(chapter, ProjectTextToolMode.Voice, cardWidth),
+            ChapterBrowserMode.Localization => CreateChapterCardForTextTool(chapter, ProjectTextToolMode.Localization, cardWidth),
+            _ => CreateChapterCard(chapter, cardWidth)
         };
     }
 
@@ -137,21 +241,19 @@ public sealed partial class MainWindow
     /// 两张卡只差一个 mode，所以写成一个方法 —— 原来准备写两份，
     /// 那正是这次要消灭的「功能一样、逻辑重写」。
     /// </summary>
-    private object CreateChapterCardForTextTool(ChapterInfo chapter, ProjectTextToolMode mode)
+    private Button CreateChapterCardForTextTool(ChapterInfo chapter, ProjectTextToolMode mode, double cardWidth)
     {
-        var typeName = ChapterTypes.Options
-            .FirstOrDefault(option => option.Kind == chapter.Type)?.DisplayName ?? chapter.Type;
-        return DashboardCardFactory.CreateInfoCard(
-            chapter,
-            null,
-            chapter.Name,
-            $"{typeName} | {chapter.Code}",
-            BuildChapterCardStatusLine(chapter, $"上次编辑时间 {chapter.LastEditedAt:yyyy-MM-dd HH:mm}"),
-            (_, _) => OpenProjectTextTool(mode, chapter),
-            GridViewItemFactory.CreateMenu(
-                GridViewItemFactory.CreateMenuItem(
-                    "打开剧情编辑",
-                    (_, _) => OpenStoryEditorFromUi(chapter))));
+        var card = CreateChapterCoverCard(chapter, cardWidth);
+        card.Click += (_, _) => OpenProjectTextTool(mode, chapter);
+        var menuItems = new List<MenuFlyoutItemBase>
+        {
+            GridViewItemFactory.CreateMenuItem(
+                "打开剧情编辑",
+                (_, _) => OpenStoryEditorFromUi(chapter))
+        };
+        AddChapterCoverMenuItems(menuItems, chapter);
+        card.ContextFlyout = GridViewItemFactory.CreateMenu(menuItems.ToArray());
+        return card;
     }
 
     /// <summary>章节操作的状态提示统一走全窗口轻提示。</summary>

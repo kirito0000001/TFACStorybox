@@ -1358,7 +1358,7 @@ namespace GalExcleTools
         /// 但各处（新建/删除/修复/导入导出章节）仍然会调这个方法，
         /// 所以它现在做两件事：确保章节目录存在、正停在章节卡页时就地重铺。
         /// </summary>
-        private void LoadChapters(ProjectInfo project)
+        private void LoadChapters(ProjectInfo project, bool preserveChapterScroll = false)
         {
             try
             {
@@ -1376,7 +1376,7 @@ namespace GalExcleTools
                 FileSystemUtility.PathsEqual(_currentProject.Path, project.Path) &&
                 AssetLibraryDetailPage.Visibility == Visibility.Visible)
             {
-                FillChapterBrowser(mode);
+                FillChapterBrowser(mode, preserveChapterScroll);
             }
 
             AppendLog(LogKind.Info, "章节数据已刷新。");

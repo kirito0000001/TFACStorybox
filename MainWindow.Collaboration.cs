@@ -1595,8 +1595,8 @@ public sealed partial class MainWindow
             || exception.InnerException is HttpRequestException;
     }
 
-    /// <summary>章节卡尾行：有未关闭 Issue 就追加一项，没有就原样返回。</summary>
-    private string BuildChapterCardStatusLine(ChapterInfo chapter, string text)
+    /// <summary>章节卡悬停提示：有未关闭 Issue 就追加一项，没有就原样返回。</summary>
+    private string BuildChapterCardToolTip(ChapterInfo chapter, string text)
     {
         if (_currentProject is not { } project)
         {

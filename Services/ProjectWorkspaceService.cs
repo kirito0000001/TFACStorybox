@@ -25,6 +25,7 @@ internal sealed class ProjectWorkspaceService
     private const string ProjectMetaFileName = "project.meta.json";
     private const string AssetLibraryMetaFileName = "asset-library.meta.json";
     private const string ChapterMetaFileName = "chapter.meta.json";
+    private const string ChapterCoverBaseName = "cover";
     private const string ChaptersFolderName = "Chapters";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -286,7 +287,10 @@ internal sealed class ProjectWorkspaceService
             string.IsNullOrWhiteSpace(meta.ChapterType) ? ChapterKind.MainThread : meta.ChapterType,
             chapterPath,
             meta.LastEditedAt == default ? Directory.GetLastWriteTime(chapterPath) : meta.LastEditedAt,
-            Math.Max(0, meta.LastEditedRowIndex));
+            Math.Max(0, meta.LastEditedRowIndex))
+        {
+            CoverPath = ResolveChapterCoverPath(chapterPath, meta.CoverFileName)
+        };
     }
 
     public List<ChapterInfo> GetChapters(ProjectInfo project)
@@ -333,6 +337,44 @@ internal sealed class ProjectWorkspaceService
 
         WriteChapterMeta(targetPath, input);
         return ReadChapterInfo(targetPath);
+    }
+
+    /// <summary>
+    /// 设置 / 更换 / 清除章节海报封面。传 null 或空串 = 清除。
+    ///
+    /// 封面复制进章节文件夹（固定名 cover + 原扩展名），不依赖原始图片以后还在；
+    /// 换格式时把上一份旧文件清掉。只动封面字段，不碰 LastEditedAt（它记的是剧情编辑）。
+    /// </summary>
+    public ChapterInfo UpdateChapterCover(ChapterInfo chapter, string? sourcePath)
+    {
+        var metaPath = Path.Combine(chapter.Path, ChapterMetaFileName);
+        var oldFileName = (ReadJson<ChapterMeta>(metaPath) ?? new ChapterMeta()).CoverFileName;
+        string? newFileName = null;
+
+        if (!string.IsNullOrWhiteSpace(sourcePath))
+        {
+            if (!File.Exists(sourcePath))
+            {
+                throw new FileNotFoundException("章节海报封面文件不存在。", sourcePath);
+            }
+
+            newFileName = $"{ChapterCoverBaseName}{Path.GetExtension(sourcePath)}";
+            var targetPath = Path.Combine(chapter.Path, newFileName);
+            if (!FileSystemUtility.PathsEqual(sourcePath, targetPath))
+            {
+                File.Copy(sourcePath, targetPath, overwrite: true);
+            }
+        }
+
+        WriteChapterMeta(chapter.Path, meta => meta.CoverFileName = newFileName);
+
+        if (!string.IsNullOrWhiteSpace(oldFileName) &&
+            !string.Equals(oldFileName, newFileName, StringComparison.OrdinalIgnoreCase))
+        {
+            DeleteChapterCoverFile(chapter.Path, oldFileName);
+        }
+
+        return ReadChapterInfo(chapter.Path);
     }
 
     public ChapterInfo CreateImportedChapter(ProjectInfo project, ChapterEditorInput input)
@@ -898,6 +940,36 @@ internal sealed class ProjectWorkspaceService
 
         var path = Path.Combine(projectPath, WorkspacePathUtility.AssetsFolderNamePublic, "项目图标", fileName);
         return File.Exists(path) ? path : null;
+    }
+
+    private static string? ResolveChapterCoverPath(string chapterPath, string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            return null;
+        }
+
+        var path = Path.Combine(chapterPath, fileName);
+        return File.Exists(path) ? path : null;
+    }
+
+    private static void DeleteChapterCoverFile(string chapterPath, string fileName)
+    {
+        try
+        {
+            var path = Path.Combine(chapterPath, fileName);
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (IOException)
+        {
+            // 旧封面删不掉不影响新封面：meta 已经不再指向它。
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     /// <summary>

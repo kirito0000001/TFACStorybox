@@ -49,7 +49,11 @@ internal sealed record ChapterInfo(
     string Type,
     string Path,
     DateTime LastEditedAt,
-    int LastEditedRowIndex);
+    int LastEditedRowIndex)
+{
+    /// <summary>章节海报封面的绝对路径；没设过（或文件不在）时为空。章节卡按 16:9 铺满裁切。</summary>
+    public string? CoverPath { get; init; }
+}
 
 internal sealed record ChapterEditorInput(string Name, string Code, string Type);
 

@@ -306,6 +306,12 @@ namespace GalExcleTools
                 return;
             }
 
+            if (_chapterBrowserMode is not null)
+            {
+                QueueChapterCardWidthRefresh();
+                return;
+            }
+
             if (string.Equals(_currentAssetCategoryKey, "props", StringComparison.OrdinalIgnoreCase))
             {
                 QueuePropCardWidthRefresh(AssetBrowserHost);

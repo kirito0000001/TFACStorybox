@@ -42,32 +42,152 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
-        private GridViewItem CreateChapterCard(ChapterInfo chapter)
+        /// <summary>
+        /// 章节卡面：规格照项目概览的项目卡（CardShell、16:9 封面、居中章节名），
+        /// 宽度由章节卡页按一行 4 张算。没设封面用默认图占位；
+        /// 悬停提示里放章节代号、类型和未关闭 Issue 数。
+        /// </summary>
+        private Button CreateChapterCoverCard(ChapterInfo chapter, double cardWidth)
         {
-            var typeName = ChapterTypes.Options.FirstOrDefault(option => option.Kind == chapter.Type)?.DisplayName ?? chapter.Type;
-            return DashboardCardFactory.CreateInfoCard(
+            var imageHeight = Math.Round(cardWidth * 9d / 16d);
+            var cover = new Image
+            {
+                Width = cardWidth - 16,
+                Height = imageHeight,
+                Stretch = Stretch.UniformToFill
+            };
+
+            if (string.IsNullOrWhiteSpace(chapter.CoverPath))
+            {
+                cover.Source = ThumbnailFactory.CreateDefaultBitmap();
+            }
+            else
+            {
+                _ = ThumbnailFactory.LoadThumbnailFromFileAsync(
+                    cover,
+                    chapter.CoverPath,
+                    ProjectThumbnailDecodePixelWidth);
+            }
+
+            var content = new StackPanel
+            {
+                Spacing = 4,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Top,
+                Children =
+                {
+                    cover,
+                    CreateCenteredCardTitle(chapter.Name)
+                }
+            };
+
+            var cardHeight = imageHeight + ProjectCardCaptionHeight + 16;
+            var card = CardShell.CreateCardShell(
+                cardWidth,
+                cardHeight,
+                new Thickness(8),
                 chapter,
-                null,
-                chapter.Name,
-                $"{typeName} | {chapter.Code}",
-                BuildChapterCardStatusLine(chapter, $"上次编辑时间 {chapter.LastEditedAt:yyyy-MM-dd HH:mm}"),
-                (_, _) => OpenStoryEditorFromUi(chapter),
-                GridViewItemFactory.CreateMenu(
-                GridViewItemFactory.CreateMenuItem("修改", async (_, _) => await EditChapterFromUiAsync(chapter)),
-                GridViewItemFactory.CreateMenuItem("选项与分支", async (_, _) => await ShowChapterChoiceManagerAsync(chapter)),
-                GridViewItemFactory.CreateMenuItem("检查本章", async (_, _) => await ShowChapterCheckAsync(chapter)),
-                GridViewItemFactory.CreateMenuItem("AI 剧情填表", async (_, _) => await ShowAiStoryFillWorkflowAsync(chapter)),
-                GridViewItemFactory.CreateMenuItem("导入小节", async (_, _) => await ImportStorySectionsFromUiAsync(chapter)),
-                GridViewItemFactory.CreateMenuItem("备份", async (_, _) => await BackupChapterFromUiAsync(chapter)),
-                GridViewItemFactory.CreateMenuItem("还原", async (_, _) => await RestoreChapterFromUiAsync(chapter)),
-                GridViewItemFactory.CreateMenuItem("修复", async (_, _) => await RepairChapterIndexesFromUiAsync(chapter)),
-                GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteChapterFromUiAsync(chapter))));
+                content);
+
+            var typeName = ChapterTypes.Options.FirstOrDefault(option => option.Kind == chapter.Type)?.DisplayName ?? chapter.Type;
+            ToolTipService.SetToolTip(
+                card,
+                BuildChapterCardToolTip(chapter, $"{chapter.Name}{Environment.NewLine}{typeName} · {chapter.Code}"));
+
+            return card;
         }
 
-        private async void AddChapterCard_Tapped(object sender, TappedRoutedEventArgs e)
+        private Button CreateChapterCard(ChapterInfo chapter, double cardWidth)
         {
-            e.Handled = true;
-            await CreateChapterFromUiAsync();
+            var card = CreateChapterCoverCard(chapter, cardWidth);
+            card.Click += (_, _) => OpenStoryEditorFromUi(chapter);
+
+            var menuItems = new List<MenuFlyoutItemBase>
+            {
+                GridViewItemFactory.CreateMenuItem("修改", async (_, _) => await EditChapterFromUiAsync(chapter))
+            };
+            AddChapterCoverMenuItems(menuItems, chapter);
+            menuItems.Add(GridViewItemFactory.CreateMenuItem("选项与分支", async (_, _) => await ShowChapterChoiceManagerAsync(chapter)));
+            menuItems.Add(GridViewItemFactory.CreateMenuItem("检查本章", async (_, _) => await ShowChapterCheckAsync(chapter)));
+            menuItems.Add(GridViewItemFactory.CreateMenuItem("AI 剧情填表", async (_, _) => await ShowAiStoryFillWorkflowAsync(chapter)));
+            menuItems.Add(GridViewItemFactory.CreateMenuItem("导入小节", async (_, _) => await ImportStorySectionsFromUiAsync(chapter)));
+            menuItems.Add(GridViewItemFactory.CreateMenuItem("备份", async (_, _) => await BackupChapterFromUiAsync(chapter)));
+            menuItems.Add(GridViewItemFactory.CreateMenuItem("还原", async (_, _) => await RestoreChapterFromUiAsync(chapter)));
+            menuItems.Add(GridViewItemFactory.CreateMenuItem("修复", async (_, _) => await RepairChapterIndexesFromUiAsync(chapter)));
+            menuItems.Add(GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteChapterFromUiAsync(chapter)));
+            card.ContextFlyout = GridViewItemFactory.CreateMenu(menuItems.ToArray());
+            return card;
+        }
+
+        private void AddChapterCoverMenuItems(List<MenuFlyoutItemBase> menuItems, ChapterInfo chapter)
+        {
+            var hasCover = !string.IsNullOrWhiteSpace(chapter.CoverPath);
+            menuItems.Add(GridViewItemFactory.CreateMenuItem(
+                hasCover ? "更换海报封面" : "设置海报封面",
+                async (_, _) => await SetChapterCoverFromUiAsync(chapter)));
+            if (hasCover)
+            {
+                menuItems.Add(GridViewItemFactory.CreateMenuItem(
+                    "清除海报封面",
+                    async (_, _) => await ClearChapterCoverFromUiAsync(chapter)));
+            }
+        }
+
+        private async Task SetChapterCoverFromUiAsync(ChapterInfo chapter)
+        {
+            PlaySelectionSound();
+            var selectedPath = await PickThumbnailPathAsync();
+            if (selectedPath is null)
+            {
+                return;
+            }
+
+            try
+            {
+                _projectWorkspaceService.UpdateChapterCover(chapter, selectedPath);
+                if (_currentProject is not null)
+                {
+                    LoadChapters(_currentProject, preserveChapterScroll: true);
+                }
+
+                ShowChapterStatus(InfoBarSeverity.Success, "已设置章节海报封面", chapter.Name);
+                AppendLog(LogKind.User, $"已设置章节海报封面：{chapter.Name}（{chapter.Code}）<- {Path.GetFileName(selectedPath)}");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                ShowChapterStatus(InfoBarSeverity.Error, "设置章节海报封面失败", ex.Message);
+                AppendLog(LogKind.Error, "设置章节海报封面失败。", ex);
+            }
+        }
+
+        private async Task ClearChapterCoverFromUiAsync(ChapterInfo chapter)
+        {
+            var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
+                "清除海报封面",
+                $"确定清除章节 {chapter.Name}（{chapter.Code}）的海报封面吗？章节卡会恢复默认封面。",
+                PrimaryButtonText: "清除",
+                CloseButtonText: "取消"));
+            if (!confirmed)
+            {
+                return;
+            }
+
+            try
+            {
+                _projectWorkspaceService.UpdateChapterCover(chapter, null);
+                if (_currentProject is not null)
+                {
+                    LoadChapters(_currentProject, preserveChapterScroll: true);
+                }
+
+                ShowChapterStatus(InfoBarSeverity.Success, "已清除章节海报封面", chapter.Name);
+                AppendLog(LogKind.User, $"清除章节海报封面：{chapter.Name}（{chapter.Code}）");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                ShowChapterStatus(InfoBarSeverity.Error, "清除章节海报封面失败", ex.Message);
+                AppendLog(LogKind.Error, "清除章节海报封面失败。", ex);
+            }
         }
 
         private async Task CreateChapterFromUiAsync()
