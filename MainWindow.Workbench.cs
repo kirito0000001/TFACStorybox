@@ -1169,15 +1169,44 @@ namespace GalExcleTools
             string cacheKey)
         {
             var hotPath = Stopwatch.StartNew();
+            var loadedFromDiskCache = false;
             try
             {
-                var file = await StorageFile.GetFileFromPathAsync(imagePath);
-                using var stream = await file.OpenReadAsync();
-                var bitmap = new BitmapImage
+                BitmapImage? bitmap = null;
+                var diskCachePath = StoryPreviewDiskCache.TryGetExistingCachePath(imagePath, decodePixelWidth);
+                if (diskCachePath is not null)
                 {
-                    DecodePixelWidth = decodePixelWidth
-                };
-                await bitmap.SetSourceAsync(stream);
+                    bitmap = await TryLoadStoryPreviewImageFromDiskCacheAsync(diskCachePath, decodePixelWidth);
+                    if (bitmap is not null)
+                    {
+                        loadedFromDiskCache = true;
+                    }
+                    else
+                    {
+                        // 缓存坏了就删掉，下一次回退到源图重新写一份。
+                        try
+                        {
+                            File.Delete(diskCachePath);
+                        }
+                        catch
+                        {
+                        }
+                    }
+                }
+
+                if (bitmap is null)
+                {
+                    var file = await StorageFile.GetFileFromPathAsync(imagePath);
+                    using var stream = await file.OpenReadAsync();
+                    bitmap = new BitmapImage
+                    {
+                        DecodePixelWidth = decodePixelWidth
+                    };
+                    await bitmap.SetSourceAsync(stream);
+                    // 缓存写入放到后台串行队列：当前预览先显示，不要为了写缓存多等一轮编码。
+                    StoryPreviewDiskCache.QueueCreate(imagePath, decodePixelWidth);
+                }
+
                 while (_storyPreviewImageCache.Count >= MaxStoryPreviewImageCacheCount &&
                        _storyPreviewImageCacheOrder.TryDequeue(out var oldestPath))
                 {
@@ -1194,7 +1223,32 @@ namespace GalExcleTools
                 _storyPreviewImageLoadTasks.Remove(cacheKey);
                 // 实测（2026-11-24 日志）：单张首次解码 60–425 ms，冷启动的背景能到 1.8 s ——
                 // 是这套预览里**单价最贵**的一步，实际解码只在这里记一次。
-                LogStoryHotPath($"解码 {System.IO.Path.GetFileName(imagePath)}", hotPath);
+                // 磁盘缓存命中单独记一行（即使不到 50 ms），方便看缓存有没有真的在起作用。
+                LogStoryHotPath(
+                    $"{(loadedFromDiskCache ? "预览盘命中" : "解码")} {System.IO.Path.GetFileName(imagePath)}",
+                    hotPath,
+                    loadedFromDiskCache ? 0 : StoryHotPathLogThresholdMs);
+            }
+        }
+
+        private static async Task<BitmapImage?> TryLoadStoryPreviewImageFromDiskCacheAsync(
+            string cachePath,
+            int decodePixelWidth)
+        {
+            try
+            {
+                var file = await StorageFile.GetFileFromPathAsync(cachePath);
+                using var stream = await file.OpenReadAsync();
+                var bitmap = new BitmapImage
+                {
+                    DecodePixelWidth = decodePixelWidth
+                };
+                await bitmap.SetSourceAsync(stream);
+                return bitmap;
+            }
+            catch
+            {
+                return null;
             }
         }
 

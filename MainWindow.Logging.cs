@@ -221,9 +221,12 @@ namespace GalExcleTools
         /// </summary>
         private const int StoryHotPathLogThresholdMs = 50;
 
-        private void LogStoryHotPath(string label, Stopwatch stopwatch)
+        private void LogStoryHotPath(
+            string label,
+            Stopwatch stopwatch,
+            int thresholdMilliseconds = StoryHotPathLogThresholdMs)
         {
-            if (stopwatch.ElapsedMilliseconds < StoryHotPathLogThresholdMs)
+            if (stopwatch.ElapsedMilliseconds < thresholdMilliseconds)
             {
                 return;
             }
