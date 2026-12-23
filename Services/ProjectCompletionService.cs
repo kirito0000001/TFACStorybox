@@ -115,8 +115,7 @@ internal sealed class ProjectCompletionService
     private List<LoadedChapter> LoadChapters(ProjectInfo project)
     {
         var loaded = new List<LoadedChapter>();
-        foreach (var chapter in _projectWorkspaceService.GetChapters(project)
-                     .OrderBy(chapter => chapter.Code, NaturalSortComparer.Instance))
+        foreach (var chapter in _projectWorkspaceService.GetChapters(project))
         {
             if (!_storyDocumentRepository.Exists(chapter))
             {

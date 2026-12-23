@@ -13,7 +13,7 @@ namespace GalExcleTools;
 /// 它被 3000 多行语音代码用着，改一处动全身。
 /// </para>
 /// </summary>
-/// <param name="ChapterCode">章节代号（<c>WHK-M1-00</c>）。</param>
+    /// <param name="ChapterCode">章节代号（<c>WHK-M1</c>）。</param>
 /// <param name="ChapterName">章节中文名（悬停/详情用）。</param>
 /// <param name="StableRowId">行的稳定 id（<see cref="StoryRow.StableId"/>）—— 定位认它，不认行号。</param>
 /// <param name="RowName">行号列（剧情 CSV 的 Name 列）。</param>

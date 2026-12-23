@@ -26,7 +26,7 @@ internal sealed class ProjectTextDataService
     public List<ProjectTextRow> LoadTextRows(ProjectInfo project, IEnumerable<ChapterInfo> chapters)
     {
         var rows = new List<ProjectTextRow>();
-        foreach (var chapter in chapters.OrderBy(chapter => chapter.Code, StringComparer.OrdinalIgnoreCase))
+        foreach (var chapter in chapters.OrderBy(chapter => chapter, new ChapterCodeComparer(project.Code)))
         {
             var document = _storyDocumentRepository.Load(chapter);
             for (var i = 0; i < document.Rows.Count; i++)

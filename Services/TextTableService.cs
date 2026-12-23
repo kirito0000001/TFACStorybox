@@ -56,13 +56,13 @@ internal sealed class TextTableService
         return rows;
     }
 
-    /// <summary>读全项目（章节按代号排，和章节卡页的顺序一致）。</summary>
+    /// <summary>读全项目；章节顺序由调用方按统一章节顺序传入。</summary>
     public List<TextTableRow> LoadAllRows(
         IEnumerable<ChapterInfo> chapters,
         IReadOnlyDictionary<string, int>? todoCounts)
     {
         var rows = new List<TextTableRow>();
-        foreach (var chapter in chapters.OrderBy(item => item.Code, StringComparer.OrdinalIgnoreCase))
+        foreach (var chapter in chapters)
         {
             try
             {

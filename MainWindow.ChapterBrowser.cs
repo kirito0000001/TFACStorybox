@@ -79,7 +79,7 @@ public sealed partial class MainWindow
 
     /// <summary>
     /// 铺章节卡。**纯视图**：读章节元数据、造卡、设路径。
-    /// 不写盘、不压栈、不修改卡片区可见性；按章节代号排序，与项目概览一致。
+    /// 不写盘、不压栈、不修改卡片区可见性；按章节顺序号排序，与项目概览一致。
     /// </summary>
     private void FillChapterBrowser(ChapterBrowserMode mode, bool preserveScroll = false)
     {
@@ -95,9 +95,7 @@ public sealed partial class MainWindow
         List<ChapterInfo> chapters;
         try
         {
-            chapters = _projectWorkspaceService.GetChapters(_currentProject)
-                .OrderBy(chapter => chapter.Code)
-                .ToList();
+            chapters = _projectWorkspaceService.GetChapters(_currentProject);
         }
         catch (Exception ex)
         {

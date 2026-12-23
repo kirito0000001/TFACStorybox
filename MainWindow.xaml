@@ -994,7 +994,7 @@
                                         <TextBox
                                             x:Name="CollaborationIssueChapterBox"
                                             Header="章节代号（可选）"
-                                            PlaceholderText="例如 WHK-M3-00" />
+                                            PlaceholderText="例如 WHK-M3 或 WHK-I4.5" />
                                         <TextBox
                                             x:Name="CollaborationIssueTitleBox"
                                             Header="标题"
@@ -1049,7 +1049,7 @@
                                             <TextBox
                                                 x:Name="CollaborationClaimChapterBox"
                                                 Header="章节代号"
-                                                PlaceholderText="例如 WHK-M3-00" />
+                                                PlaceholderText="例如 WHK-M3 或 WHK-I4.5" />
                                             <TextBox
                                                 x:Name="CollaborationClaimNoteBox"
                                                 Grid.Column="1"

@@ -26,7 +26,7 @@ internal sealed record IssueSummary(
 }
 
 /// <summary>
-/// 章节标记：<c>&lt;!--tfac:chapter=WHK-M3-00--&gt;</c>。
+/// 章节标记：<c>&lt;!--tfac:chapter=WHK-M3--&gt;</c>。
 ///
 /// 【为什么藏在 HTML 注释里】Gitee 网页会把它渲染成不可见内容，
 /// 但接口能原样读回来；这样「这条 Issue 属于哪一章」跟着 Issue 走，

@@ -299,7 +299,7 @@ public sealed partial class MainWindow
     /// <summary>
     /// 「创建分支」的运镜专用弹窗：**选章节 + 自动序号**，通用运镜自己填代号。
     ///
-    /// <para>代号前缀 = 章节短码（<c>WHK-M1-00 → M1</c>），序号取该章已有最大 + 1、不复用空号
+    /// <para>代号前缀 = 章节短码（<c>WHK-M1 → M1</c>），序号取该章已有最大 + 1、不复用空号
     /// （老剧情里可能还写着被删掉的那个号）。不选章节 = 通用运镜（KeyTime / NoCM 这类跨章控制），
     /// 代号手填。</para>
     /// </summary>
@@ -308,7 +308,6 @@ public sealed partial class MainWindow
         var chapters = _currentProject is null
             ? new List<ChapterInfo>()
             : _projectWorkspaceService.GetChapters(_currentProject)
-                .OrderBy(chapter => chapter.Code, NaturalSortComparer.Instance)
                 .ToList();
         var projectCode = _currentProject?.Code;
 

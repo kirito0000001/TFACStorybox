@@ -278,8 +278,20 @@ public sealed partial class MainWindow
         }
 
         RefreshStoryTodoPositionsForCurrentChapter();
+        var chapterOrder = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (_currentProject is not null)
+        {
+            var chapterIndex = 0;
+            foreach (var chapter in _projectWorkspaceService.GetChapters(_currentProject))
+            {
+                chapterOrder[chapter.Code] = chapterIndex;
+                chapterIndex++;
+            }
+        }
+
         var rows = _storyTodoNotes
-            .OrderBy(note => note.ChapterCode, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(note => chapterOrder.TryGetValue(note.ChapterCode, out var index) ? index : int.MaxValue)
+            .ThenBy(note => note.ChapterCode, StringComparer.OrdinalIgnoreCase)
             .ThenBy(note => note.RowNumber)
             .Select(note => new StoryTodoRowViewModel(note, IsStoryTodoOrphaned(note)))
             .ToList();

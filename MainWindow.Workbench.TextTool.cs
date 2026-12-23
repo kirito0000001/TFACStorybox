@@ -202,9 +202,7 @@ namespace GalExcleTools
             var project = _currentProject;
             var generation = ++_projectTextLoadGeneration;
             // 章节枚举很快（只是数目录），留在 UI 线程；慢的是逐章读 JSON。
-            var chapters = _projectWorkspaceService.GetChapters(project)
-                .OrderBy(chapter => chapter.Code, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            var chapters = _projectWorkspaceService.GetChapters(project);
 
             // 文档一个都没动过：直接复用上次读进来的行，只重读两个小映射文件
             //（几十 KB，毫秒级）。这是"反复进出语音页"能秒开的关键。
@@ -1388,9 +1386,7 @@ namespace GalExcleTools
             // 指纹能对上就不会再白读一遍全项目。
             _projectTextRowsFingerprint = BuildProjectTextRowsFingerprint(
                 _currentProject,
-                _projectWorkspaceService.GetChapters(_currentProject)
-                    .OrderBy(item => item.Code, StringComparer.OrdinalIgnoreCase)
-                    .ToList());
+                _projectWorkspaceService.GetChapters(_currentProject));
         }
 
         /// <summary>
@@ -1524,9 +1520,7 @@ namespace GalExcleTools
                 return null;
             }
 
-            var chapters = _projectWorkspaceService.GetChapters(_currentProject)
-                .OrderBy(chapter => chapter.Code, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            var chapters = _projectWorkspaceService.GetChapters(_currentProject);
             if (chapters.Count == 0)
             {
                 ShowChapterStatus(InfoBarSeverity.Warning, "没有可切换章节", "当前项目还没有章节。");

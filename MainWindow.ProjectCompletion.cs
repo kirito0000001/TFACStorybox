@@ -268,9 +268,7 @@ public sealed partial class MainWindow
                 return;
             }
 
-            var chapters = _projectWorkspaceService.GetChapters(project)
-                .OrderBy(chapter => chapter.Code, NaturalSortComparer.Instance)
-                .ToList();
+            var chapters = _projectWorkspaceService.GetChapters(project);
             var assetLibrary = ResolveProjectAssetLibrary(project);
             var state = BuildProjectCompletionDialogState(completion, evaluation, chapters);
             ApplyProjectCompletionDialogVisibility(state);

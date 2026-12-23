@@ -1443,9 +1443,7 @@ namespace GalExcleTools
                 return;
             }
 
-            var chapters = _projectWorkspaceService.GetChapters(_currentProject)
-                .OrderBy(chapter => chapter.Code, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            var chapters = _projectWorkspaceService.GetChapters(_currentProject);
             var languages = _voiceTrackSettings.Languages;
             var preset = VoiceLoudnessPreset.GameDialogue;
 

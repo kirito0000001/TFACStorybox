@@ -1633,6 +1633,18 @@ public sealed partial class MainWindow
             return;
         }
 
+        var chapterOrder = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var chapterIndex = 0;
+        foreach (var chapter in _projectWorkspaceService.GetChapters(project))
+        {
+            chapterOrder[chapter.Code] = chapterIndex;
+            chapterIndex++;
+        }
+
+        claims = claims
+            .OrderBy(claim => chapterOrder.TryGetValue(claim.ChapterCode, out var index) ? index : int.MaxValue)
+            .ThenBy(claim => claim.ChapterCode, StringComparer.OrdinalIgnoreCase)
+            .ToList();
         CollaborationClaimList.Children.Clear();
         if (claims.Count == 0)
         {

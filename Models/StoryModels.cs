@@ -244,7 +244,7 @@ internal sealed record ProjectTextRow(
 /// 磁盘文件（<c>Tools/story.voice-map.json</c>）：
 /// <code>
 /// { "schemaVersion": 2,
-///   "voices": { "WHK-M1-00#id#abc": { "默认": "Voice/WHK-M1-00/默认/Vo-01-x.wav" } } }
+///   "voices": { "WHK-M1#id#abc": { "默认": "Voice/WHK-M1/默认/Vo-01-x.wav" } } }
 /// </code>
 /// </summary>
 internal sealed class ProjectVoiceMapState

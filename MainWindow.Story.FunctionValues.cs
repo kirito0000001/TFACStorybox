@@ -179,7 +179,7 @@ namespace GalExcleTools
         /// <summary>
         /// 运镜取值（2026-12-15）：只列**当前章节**的分支 + 通用分支（没有章节前缀的那些）。
         ///
-        /// <para>章节判定按代号前缀（章节短码 <c>WHK-M1-00 → M1</c>），和素材库里创建分支时
+        /// <para>章节判定按代号前缀（章节短码 <c>WHK-M1 → M1</c>），和素材库里创建分支时
         /// 用的同一条规则 —— 前缀不带章节的就是跨章控制（KeyTime / NoCM），永远列出来。</para>
         ///
         /// <para>「反向播放」是**值上的标记**（<c>CM_M1c1B</c>），不是分支：
@@ -194,9 +194,7 @@ namespace GalExcleTools
 
             var indicator = function.Indicator.Trim();
             var projectCode = _currentProject.Code;
-            var chapters = _projectWorkspaceService.GetChapters(_currentProject)
-                .OrderBy(chapter => chapter.Code, NaturalSortComparer.Instance)
-                .ToList();
+            var chapters = _projectWorkspaceService.GetChapters(_currentProject);
             var shortCodes = chapters
                 .Select(chapter => StoryFunctionService.GetChapterShortCode(chapter, projectCode))
                 .Where(code => !string.IsNullOrWhiteSpace(code))
@@ -266,9 +264,7 @@ namespace GalExcleTools
                 return null;
             }
 
-            List<ChapterInfo> chapters = _projectWorkspaceService.GetChapters(_currentProject)
-                .OrderBy(chapter => chapter.Code)
-                .ToList();
+            var chapters = _projectWorkspaceService.GetChapters(_currentProject);
             if (chapters.Count == 0)
             {
                 ShowStoryStatus(InfoBarSeverity.Warning, "没有可跳转章节", "当前项目还没有章节。");
