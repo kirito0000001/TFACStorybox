@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using GalExcleTools.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using static GalExcleTools.Services.TextUtility;
 
 namespace GalExcleTools
 {
