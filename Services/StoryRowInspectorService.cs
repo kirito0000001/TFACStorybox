@@ -5,38 +5,24 @@ namespace GalExcleTools.Services;
 
 /// <summary>
 /// 「本句检查器」要显示的东西：背景 / BGM / 环境音当前指向哪个素材、这一句有哪些函数、
-/// 有没有未注册函数、当前小节的分支去向、以及转场模式。
+/// 有没有未注册函数，以及转场模式。
 ///
-/// 【为什么单独一个 Service】
-/// 原来这一坨写在窗口的检查器刷新代码里，
-/// 它做的是"这一句到底算什么意思"（号越界 = 无、函数没登记要标出来、
-/// 转场函数是"本句先应用"还是"沿用"），不是"控件怎么摆"。
-/// 这些规则离了编辑器就没法单独跑，一个字符串拼错只能靠肉眼比对。
-///
-/// 现在窗口那边只剩：拿素材列表 → 调 <see cref="Build"/> → 把结果逐个赋给 ViewModel。
+/// 这里只计算"这一句表示什么"，不处理控件摆放；窗口拿到结果后赋给 ViewModel。
 /// </summary>
 internal sealed record StoryRowInspectorSnapshot(
     string BackgroundText,
     string BackgroundValue,
     string BgmText,
-    string BgmValue,
     string SceneText,
-    string SceneValue,
-    string FunctionText,
     bool HasFunction,
     bool HasMultipleFunctions,
     bool HasChoices,
     IReadOnlyList<StoryFunctionRow> FunctionRows,
-    IReadOnlyList<StoryBranchInspectorItem> BranchItems,
     /// <summary>这一句触发的选项（「选项」那一组；没有选项时是空表）。</summary>
     IReadOnlyList<StoryChoiceInspectorItem> ChoiceItems,
     string TransitionText,
-    bool HasTransitionFunction,
     int TransitionMode,
-    /// <summary>BGM 的**持续状态**：播放中 / 暂停中（前面有 BGM_Stop，还没遇到 BGM_Start）。</summary>
-    string BgmStatusText,
-    string BgmStatusTip,
-    /// <summary>BGM 行显示的值：暂停中就直接写「暂停中」，否则是"号: 曲子名"。</summary>
+    /// <summary>BGM 行显示的值：暂停中时显示「暂停中 · 号: 曲子名」，否则只显示"号: 曲子名"。</summary>
     string BgmRowValue,
     /// <summary>环境音行显示的值：SoundAir 是"无音效"的固定占位素材，显示成「无音效」。</summary>
     string SceneRowValue,
@@ -47,7 +33,6 @@ internal sealed record StoryRowInspectorSnapshot(
 internal sealed record StoryFunctionInspector(
     IReadOnlyList<StoryFunctionRow> FunctionRows,
     string TransitionText,
-    bool HasTransitionFunction,
     int TransitionMode);
 
 internal static class StoryRowInspectorService
@@ -100,10 +85,7 @@ internal static class StoryRowInspectorService
     /// <param name="videoChoices">
     /// 视频候选（下标 + 名称）。同理，「播放视频」那一行显示视频名而不是下标。
     /// </param>
-    /// <param name="itemChoices">
-    /// 道具图候选（下标 + 名称）。给了的话，「显示道具」那一行显示**道具名**而不是下标
-    /// （2026-12-05 接的道具图开关，和特殊音效同一套处理）。
-    /// </param>
+    /// <param name="itemChoices">道具图候选（下标 + 名称）；用于把「显示道具」显示成道具名。</param>
     public static StoryFunctionInspector BuildFunctionInspector(
         string functionValue,
         IReadOnlyList<FunctionEntry> registeredFunctions,
@@ -114,7 +96,6 @@ internal static class StoryRowInspectorService
         IReadOnlyList<StoryAssetChoice>? itemChoices = null)
     {
         var functionRows = new List<StoryFunctionRow>();
-        var hasTransitionFunction = false;
         var transitionMode = inheritedTransitionMode;
         foreach (var function in StoryFunctionService.SplitFunctionValues(functionValue))
         {
@@ -126,10 +107,9 @@ internal static class StoryRowInspectorService
             if (StoryFunctionService.TryParseBackgroundTransitionMode(function, out var parsedMode, transitionIndicator))
             {
                 transitionMode = parsedMode;
-                hasTransitionFunction = true;
             }
 
-            // 「播放一次性特殊音效」：右边显示**素材名**，不显示下标（用户 2026-11-25 提的）。
+            // 特殊音效、视频和道具图显示素材名而不是下标。
             var state = owner is null
                 ? "未登记"
                 : StoryFunctionService.DescribeFunctionValue(owner, function);
@@ -145,7 +125,7 @@ internal static class StoryRowInspectorService
                 }
             }
 
-            // 「播放视频」同理：显示视频名，不显示下标。
+            // 播放视频同理：显示视频名，不显示下标。
             if (owner is not null &&
                 videoChoices is { Count: > 0 } &&
                 StoryFunctionService.IsVideoFunctionTemplate(owner) &&
@@ -158,7 +138,7 @@ internal static class StoryRowInspectorService
                 }
             }
 
-            // 「显示道具」：ItemShow_3 → 道具名（用户 2026-12-05）。
+            // 「显示道具」：ItemShow_3 → 道具名。
             // 「关闭道具图显示」没有参数，把主代号换成一句人话，别让右栏出现一个裸的 ItemOFF。
             if (owner is not null && StoryFunctionService.IsItemShowFunctionTemplate(owner))
             {
@@ -184,16 +164,10 @@ internal static class StoryRowInspectorService
                 owner is not null || StoryFunctionService.IsRegisteredFunctionValue(function, registeredFunctions)));
         }
 
-        // ⚠️ 文字里**不再带「本句先应用 / 沿用」前缀**（2026-12-05 用户要求）。
-        //
-        // 那层前缀本来就是给"只读一行文字"时区分用的；现在这一行可点击、要按它改值，
-        // 前缀反而挤占了值的位置，而且右栏宽度有限 —— 只留「索引：备注」：
-        //   0：游戏入场黑屏 / 1：正常黑屏转场 / 2：背景图渐变过渡
-        //
-        // 「本句到底有没有写这条函数」仍然完整保留在 HasTransitionFunction 里，
-        // 需要区分的地方（比如状态提示）读那个字段，不要回头往文字里塞前缀。
+        // 转场一行只显示「索引：备注」：0 游戏入场黑屏 / 1 正常黑屏转场 / 2 背景图渐变过渡。
+        // 是否在本句写入了转场函数由 TransitionMode 的计算过程消费，不往文字里塞前缀。
         var transitionText = StoryFunctionService.GetBackgroundTransitionModeDisplay(transitionMode);
-        return new StoryFunctionInspector(functionRows, transitionText, hasTransitionFunction, transitionMode);
+        return new StoryFunctionInspector(functionRows, transitionText, transitionMode);
     }
 
     /// <param name="inheritedTransitionMode">当前句之前生效的转场模式（来自前缀状态表）。</param>
@@ -209,7 +183,6 @@ internal static class StoryRowInspectorService
         IReadOnlyList<FunctionEntry> registeredFunctions,
         IReadOnlyList<string> choiceValues,
         StoryDocument document,
-        int section,
         int inheritedTransitionMode,
         bool bgmSuppressed,
         string? transitionIndicator = null,
@@ -234,25 +207,15 @@ internal static class StoryRowInspectorService
             FormatAssetStatus("当前背景图", backgroundIndex, backgroundChoices),
             FormatAssetValue(backgroundIndex, backgroundChoices),
             FormatAssetStatus("当前BGM", bgmIndex, bgmChoices),
-            FormatAssetValue(bgmIndex, bgmChoices),
             FormatAssetStatus("当前环境音", sceneIndex, sceneChoices),
-            FormatAssetValue(sceneIndex, sceneChoices),
-            string.IsNullOrWhiteSpace(custom) ? "当前函数：无" : $"当前函数：{custom}",
             !string.IsNullOrWhiteSpace(custom),
             StoryFunctionService.SplitFunctionValues(custom).Skip(1).Any(),
             choiceValues.Count > 0,
             functionInspector.FunctionRows,
-            StoryBranchService.GetRoutesForSection(document, section),
             StoryBranchService.GetOptionsForChoices(document, choiceValues),
             functionInspector.TransitionText,
-            functionInspector.HasTransitionFunction,
             functionInspector.TransitionMode,
-            bgmSuppressed ? "暂停中" : "播放中",
-            bgmSuppressed
-                ? "前面的句子里有 BGM_Stop，直到遇到 BGM_Start 才恢复"
-                : "当前句的 BGM 正常播放（没有被 BGM_Stop 关掉）",
-            // 暂停中也要**看得见是哪首**（2026-12-06 用户：「那里被暂停中占用了」）。
-            // 以前这里直接写「暂停中」，曲子号被顶掉，想在前一句提前改索引根本看不到当前是哪首。
+            // 暂停中仍保留曲目信息，方便在前一句看到并修改索引。
             bgmSuppressed
                 ? $"暂停中 · {FormatAssetValue(bgmIndex, bgmChoices)}"
                 : FormatAssetValue(bgmIndex, bgmChoices),

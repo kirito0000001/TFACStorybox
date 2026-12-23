@@ -56,6 +56,7 @@ public sealed partial class MainWindow
         StoryChoiceEditorHost.Opacity = 1;
         StoryChoiceEditorHost.Focus(FocusState.Programmatic);
         StoryChoiceEditorListView.Focus(FocusState.Programmatic);
+        AppendLog(LogKind.User, $"打开选项编辑器：{choiceIndicator}（{_storyChoiceEditorOptions.Count} 个选项）");
         _storyChoiceEditorCompletion = new TaskCompletionSource<StoryChoiceEditorResult?>(
             TaskCreationOptions.RunContinuationsAsynchronously);
         return _storyChoiceEditorCompletion.Task;
@@ -68,9 +69,7 @@ public sealed partial class MainWindow
         {
             StoryChoiceEditorTargetComboBox.Items.Clear();
             StoryChoiceEditorTargetComboBox.Header = $"前往小节（{_storyChoiceEditorTargets.Count} 个已创建）";
-            // 「进入共通线」也把落点的那一节和首句显示出来（2026-12-13 用户要求）：
-            // 只写四个字的话，改选项时没法确认"不选分支"到底接的是哪一段。
-            // 具体内容由 RefreshStoryChoiceCommonTargetPreview 按当前选项集合算。
+            // 「进入共通线」显示落点小节和首句，具体内容由当前选项集合实时计算。
             _storyChoiceCommonTargetItem = new ComboBoxItem
             {
                 Content = "进入共通线",
@@ -250,8 +249,35 @@ public sealed partial class MainWindow
         }
     }
 
+    private void StoryChoiceEditorHost_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Tab ||
+            FocusManager.FindFirstFocusableElement(StoryChoiceEditorCard) is not Control first ||
+            FocusManager.FindLastFocusableElement(StoryChoiceEditorCard) is not Control last)
+        {
+            return;
+        }
+
+        var focused = FocusManager.GetFocusedElement(StoryChoiceEditorHost.XamlRoot);
+        if (IsShiftKeyDown() && ReferenceEquals(focused, first))
+        {
+            last.Focus(FocusState.Programmatic);
+            e.Handled = true;
+        }
+        else if (!IsShiftKeyDown() && ReferenceEquals(focused, last))
+        {
+            first.Focus(FocusState.Programmatic);
+            e.Handled = true;
+        }
+    }
+
     private void StoryChoiceEditorHost_RightTapped(object sender, RightTappedRoutedEventArgs e)
     {
+        if (!ReferenceEquals(e.OriginalSource, StoryChoiceEditorHost))
+        {
+            return;
+        }
+
         e.Handled = true;
         PlayNegativeSound();
         CompleteStoryChoiceEditor(null);
@@ -276,11 +302,27 @@ public sealed partial class MainWindow
     {
         var completion = _storyChoiceEditorCompletion;
         _storyChoiceEditorCompletion = null;
+        var wasOpen = StoryChoiceEditorHost is not null &&
+            StoryChoiceEditorHost.Visibility == Visibility.Visible;
         if (StoryChoiceEditorHost is not null)
         {
             StoryChoiceEditorHost.Visibility = Visibility.Collapsed;
         }
         completion?.TrySetResult(result);
+        if (!wasOpen)
+        {
+            return;
+        }
+
+        AppendLog(
+            LogKind.User,
+            result is null
+                ? $"取消选项编辑：{_storyChoiceEditorChoiceIndicator}"
+                : $"确认选项编辑：{_storyChoiceEditorChoiceIndicator}（{result.Options.Count} 项）");
+        if (StoryEditorPage.Visibility == Visibility.Visible)
+        {
+            StoryEditorPage.Focus(FocusState.Programmatic);
+        }
     }
 
     private void RefreshStoryChoiceEditorSummary()
@@ -291,12 +333,10 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 这组选项的「共通线」落在哪一节（2026-12-13）。
+    /// 这组选项的「共通线」落在哪一节：本节之后第一个不属于本组显式分支的小节。
     ///
-    /// <para>规则和 <c>StoryBranchFlowService</c> 一致：本节之后第一个**不属于本组显式分支**的小节。</para>
-    ///
-    /// <para>⚠️ 必须用**编辑器里的当前选项集合**算，不能用已保存的路由 —— 用户正改着、还没点确定，
-    /// 按旧路由算会和眼前的下拉对不上。</para>
+    /// <para>规则和 <c>StoryBranchFlowService</c> 一致；计算使用编辑器中的当前选项集合，
+    /// 不使用尚未确认的已保存路由。</para>
     /// </summary>
     private StoryChoiceTargetOption? ResolveStoryChoiceCommonTarget()
     {

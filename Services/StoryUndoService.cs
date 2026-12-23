@@ -17,6 +17,9 @@ internal sealed class StoryUndoService
 
     public bool CanRedo => _redoStack.Count > 0;
 
+    /// <summary>是否有一个只记录了单行的待提交快照。</summary>
+    public bool HasPendingRowEdit => _pendingRowBefore is not null;
+
     public StoryChangeSet? LastUndoChange => _undoStack.Count == 0 ? null : _undoStack[^1];
 
     public void Begin(
@@ -24,7 +27,7 @@ internal sealed class StoryUndoService
         int currentRowIndex,
         string description)
     {
-        if (_pendingSnapshot is not null)
+        if (_pendingSnapshot is not null || _pendingRowBefore is not null)
         {
             return;
         }

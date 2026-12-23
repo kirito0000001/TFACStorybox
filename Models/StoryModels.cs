@@ -62,9 +62,9 @@ internal sealed class StoryRow
     /// <summary>
     /// 素材引用的**身份指纹**：列名 → 记录当时那个号指向的文件名（含扩展名）。
     ///
-    /// 【它解决什么】剧情里的 BGindex / BGM / Scene 存的是**位置**（排序后列表的下标），
+    /// 剧情里的 BGindex / BGM / Scene 存的是**位置**（排序后列表的下标），
     /// 位置会因为"重排 / 改名 / 中间插进一张图"而变，而号本身照样能解析成一张合法图片 ——
-    /// 也就是错位**看不出来**（用户 2026-10-16 报的"换序后有些背景乱了、已经没法复原"）。
+    /// 也就是错位看不出来。
     /// 记下"这一句当时要的是哪个文件"，下次打开章节就能发现"号还在、图换了"，
     /// 并按记着的名字把号修回去。
     ///
@@ -135,10 +135,10 @@ internal sealed record StoryChoiceTargetOption(
     string DisplayName,
     string FirstSentencePreview);
 
-/// <summary>「检查本章」左栏工具清单的一项（2026-12-18）：标点符号 / BGM …。</summary>
+/// <summary>「检查本章」左栏工具清单的一项：标点符号 / BGM 等。</summary>
 internal sealed record ChapterCheckToolItem(string Key, string Name, string CountText);
 
-/// <summary>「检查本章」右栏问题列表的一行（2026-12-18）：左句号 / 中两行 / 右徽标。</summary>
+/// <summary>「检查本章」右栏问题列表的一行：左句号 / 中两行 / 右徽标。</summary>
 internal sealed record ChapterCheckIssueRow(
     int RowIndex,
     string RowLabel,
@@ -148,7 +148,7 @@ internal sealed record ChapterCheckIssueRow(
     double BadgeOpacity);
 
 /// <summary>
-/// 「持续中函数」的一行（2026-12-13）：开了就一直生效、直到被显式关掉的东西。
+/// 「持续中函数」的一行：开了就一直生效、直到被显式关掉的东西。
 ///
 /// <para>目前两种：<b>特效</b>（VFXON_x 之后一直挂着，VFXOFF_x 才结束）和
 /// <b>道具图</b>（ItemShow_n 之后一直显示，ItemOFF 才收起来）。</para>
@@ -170,11 +170,6 @@ internal sealed record StoryChoiceEditorOption(
 internal sealed record StoryChoiceEditorResult(
     IReadOnlyList<StoryChoiceEditorOption> Options);
 
-internal sealed record StoryBranchInspectorItem(
-    string OptionLabel,
-    string Content,
-    string SourceText);
-
 /// <summary>
 /// 本句检查器里的一个函数项。
 ///
@@ -188,11 +183,10 @@ internal sealed record StoryFunctionRow(
     bool IsRegistered);
 
 /// <summary>
-/// 「本句 → 说话人」分区里的一行（2026-12-04）。
+/// 「本句 → 说话人」分区里的一行。
 ///
 /// <para>分区要显示的不是"一个名字"，而是**这一位现在的整套状态**：
-/// 角色 / 服装 / 表情 / 滤镜 —— 和 1~5 号位一样是五列（外加只在提示里出现的装饰）。
-/// 用户原话：「说话人状态指的是当前角色，服装，表情，滤镜」。</para>
+/// 角色 / 服装 / 表情 / 滤镜 —— 和 1~5 号位一样是五列（外加只在提示里出现的装饰）。</para>
 /// </summary>
 /// <param name="Label">左侧标签：角色 / 服装 / 表情 / 滤镜。</param>
 /// <param name="State">右侧值：名字或「编号 · 名称」，空配置时写明确的状态词。</param>

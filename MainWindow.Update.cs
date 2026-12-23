@@ -82,7 +82,7 @@ public sealed partial class MainWindow : IUpdateHost, IUpdaterProcessLauncher, I
         ToolboxLog.Info("主程序即将退出以完成热更新。");
         try
         {
-            _storySaveCoordinator.FlushAsync().GetAwaiter().GetResult();
+            FlushStoryBeforeExit();
         }
         catch (Exception error)
         {

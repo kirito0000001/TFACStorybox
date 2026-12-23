@@ -42,6 +42,8 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
+        private const double StoryEditorBodyMinWidth = 1000;
+
         private async void OpenStoryEditorFromUi(ChapterInfo chapter)
         {
             try
@@ -70,8 +72,7 @@ namespace GalExcleTools
             _storyEditSaveTimer?.Stop();
             await _storySaveCoordinator.FlushAsync();
             _currentStoryChapter = chapter;
-            // 记下「剧情分区上次编辑的是哪一章」+「它停在详情层」——
-            // 两个都要记：只记章节的话，分不出"停在章节选择页"和"停在详情里"（用户 2026-12-01）。
+            // 同时记章节代号和“停在详情层”，才能区分章节选择页与详情层。
             UpdateProjectViewState(state =>
             {
                 state.StoryChapterCode = chapter.Code;
@@ -94,6 +95,7 @@ namespace GalExcleTools
             _storyPreviewRefreshCancellation?.Cancel();
             _storyPreviewRefreshCancellation?.Dispose();
             _storyPreviewRefreshCancellation = null;
+            _storyPreviewPreloadCancellation?.Cancel();
             // 预览图缓存按“项目”保留，不随换章清空：同一项目跨章经常复用同一张背景 /
             // 角色图层，清掉就会在下一章重新解码几百毫秒。图片文件变了由缓存键里的
             // mtime / 长度负责失效（见 GetStoryPreviewImageCacheKey）。
@@ -113,25 +115,14 @@ namespace GalExcleTools
                 : $"素材库：{_currentStoryAssetLibrary.Name}";
 
             LoadStoryDocument(chapter);
-            // 语音映射（stable row id → 音频路径）必须在这里读一次。
-            //
-            // ⚠️ 2026-12-04 用户报「语音卡显示无语音，其实有」：
-            // 原来这个字典**只在文本语音页**加载（见 MainWindow.Workbench.TextTool.cs 两处 ReadVoiceMap），
-            // 剧情编辑器从来不读 —— 于是 _projectVoiceMapState.Voices 一直是空的，
-            // 检查器的「语音」一行永远判成「无」，而且点这一行跳到语音页又确实有文件。
-            //
-            // 读的是 {项目}/...json，很便宜（一次反序列化），换章读一次即可。
+            // 语音映射与播放语种可能刚在其他页面改过；进编辑器时各读一次。
             if (_currentProject is not null)
             {
                 _projectVoiceMapState = _projectTextDataService.ReadVoiceMap(_currentProject);
-                // 语种设置也读一次（2026-12-12）：剧情编辑器按「整体设置 → 播放语种」取语音，
-                // 而这份文件可能在语音页刚改过。不读的话新会话直接进编辑器会退回默认语种，
-                // 表现就是"没有语音"。
                 _voiceTrackSettings = _voiceTrackSettingsStore.Read(_currentProject);
             }
 
-            // 换了章节 → 前缀状态表整张作废（行数多半不同，但同章重新载入时行数可能一样，
-            // 所以这里显式清一次，不靠"长度对不上"那条兜底）。
+            // 换章后显式作废前缀状态表，不能依赖行数变化来判定。
             InvalidateStoryPersistentStateCache();
             var storyDataMigrated = NormalizeStoryCharacterCodes();
             storyDataMigrated |= SynchronizeStorySectionState();
@@ -155,9 +146,7 @@ namespace GalExcleTools
             MeasureStoryDocumentSnapshotCost();
 
             StopAssetLibraryBgmBeforeStoryEditor();
-            // 从别的分区跳进来（素材库引用 / TODO / 语音）时，左栏也要跟到「剧情」：
-            // 页面切了、高亮还停在旧分区，看起来像跳转没生效
-            //（2026-12-08 用户报过同类的文本→剧情；2026-12-12 是素材库→剧情）。
+            // 从其他分区跳进来时同步左栏选中项，否则页面切换了、导航高亮还停在旧分区。
             ShowShellPage(StoryEditorPage, StoryNavItem);
             // 进了编辑器就不再是「停在章节卡页」：清掉模式，
             // 免得之后再回到素材页时「返回」被误判（第 6 步引入的分派）。
@@ -168,14 +157,35 @@ namespace GalExcleTools
             AppendLog(LogKind.User, $"打开章节编辑器：{chapter.Name}（{chapter.Code}）");
         }
 
+        private void StoryEditorBodyScrollViewer_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            StoryEditorBodyGrid.Width = Math.Max(StoryEditorBodyMinWidth, e.NewSize.Width);
+        }
+
         private async void CloseStoryEditorButton_Click(object sender, RoutedEventArgs e)
         {
+            var chapter = _currentStoryChapter;
             PlayNegativeSound();
-            SaveCurrentStoryRow();
-            SaveCurrentChapterProgress();
-            _storyEditSaveTimer?.Stop();
-            await _storySaveCoordinator.FlushAsync();
+            try
+            {
+                SaveCurrentStoryRow();
+                SaveCurrentChapterProgress();
+                _storyEditSaveTimer?.Stop();
+                await _storySaveCoordinator.FlushAsync();
+            }
+            catch (Exception ex)
+            {
+                ShowStoryStatus(
+                    InfoBarSeverity.Error,
+                    "保存失败",
+                    "未能完成保存，暂时不能关闭编辑器；请查看 Log。",
+                    ex,
+                    "关闭章节编辑器前保存失败。");
+                return;
+            }
+
             _storyPreviewRefreshCancellation?.Cancel();
+            _storyPreviewPreloadCancellation?.Cancel();
             StopStoryEditorAudio();
             if (_currentProject is not null)
             {
@@ -187,13 +197,18 @@ namespace GalExcleTools
             {
                 ShowWorkbenchPage();
             }
+
+            if (chapter is not null)
+            {
+                AppendLog(LogKind.User, $"关闭章节编辑器：{chapter.Name}（{chapter.Code}）");
+            }
         }
 
         private void StoryDebugModeCheckBox_Changed(object sender, RoutedEventArgs e)
         {
             _isStoryDebugModeEnabled = StoryDebugModeCheckBox?.IsChecked == true;
             UpdateStoryDebugModeUi();
-            AppendLog(LogKind.User, _isStoryDebugModeEnabled ? "故事编辑器调试模式已开启。" : "故事编辑器调试模式已关闭。");
+            AppendLog(LogKind.User, _isStoryDebugModeEnabled ? "剧情编辑器调试模式已开启。" : "剧情编辑器调试模式已关闭。");
         }
 
         private void UpdateStoryDebugModeUi()
@@ -239,14 +254,9 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 整份文档的撤销快照（克隆**每一行** + 小节表 + 选项备注 + 分支路线）。
-        ///
-        /// ⚠️ **只在一次操作会改到"不止一行"时用它**：插入 / 删除行、小节拆分合并、
-        /// 连续更换 / 连续粘贴、一键修正标点、素材引用修复、编辑选项。
-        ///
-        /// 单行编辑别用这个 —— 一次就是 500 行 × 35 列 ≈ 1.7 万个字典项，
-        /// 而快捷切换图层那种操作是**连按**的（A/D/Z/C/Q/E），白付的钱要乘上按键次数。
-        /// 单行操作用 <see cref="CaptureStoryRowUndoState"/>。
+        /// 整份文档的撤销快照（每一行、小节表、选项备注和分支路线）。
+        /// 用于可能跨行或同时改动小节/选项结构的操作；只改当前行的操作使用
+        /// <see cref="CaptureStoryRowUndoState"/>。
         /// </summary>
         private void CaptureStoryUndoState(string description)
         {
@@ -255,6 +265,7 @@ namespace GalExcleTools
                 return;
             }
 
+            CompletePendingTextEdit();
             _storyEditorViewModel.UndoService.Begin(
                 _storyEditorViewModel.Document,
                 _currentStoryRowIndex,
@@ -264,7 +275,7 @@ namespace GalExcleTools
         /// <summary>
         /// 只记当前这一行的撤销快照（<see cref="Services.StoryUndoService.BeginRowEdit"/>）。
         ///
-        /// 用在**只动当前句**的地方：正文 / 说话人、快捷切换角色或图层、清空立绘位、重置分层。
+        /// 用在只动当前句的地方：说话人、快捷切换角色或图层、清空立绘位、重置分层。
         /// 撤销表现和整份快照完全一样（别的行根本没动），但代价是 O(1) 行。
         /// </summary>
         private void CaptureStoryRowUndoState(string description)
@@ -274,10 +285,37 @@ namespace GalExcleTools
                 return;
             }
 
+            CompletePendingTextEdit();
             _storyEditorViewModel.UndoService.BeginRowEdit(
                 _storyEditorViewModel.Document,
                 _currentStoryRowIndex,
                 description);
+        }
+
+        /// <summary>
+        /// 正文输入的事务单独开始，不能先保存当前句，否则刚输入的内容会立刻失去撤销快照。
+        /// </summary>
+        private void CaptureStoryTextUndoState()
+        {
+            if (_currentStoryDocumentPath is null || _storyRows.Count == 0)
+            {
+                return;
+            }
+
+            _storyEditorViewModel.UndoService.BeginRowEdit(
+                _storyEditorViewModel.Document,
+                _currentStoryRowIndex,
+                "编辑当前句文本");
+        }
+
+        /// <summary>结束已开始的正文编辑事务，避免后续操作拿到交叉的快照。</summary>
+        private void CompletePendingTextEdit()
+        {
+            SaveCurrentStoryRow();
+            if (_storyEditorViewModel.UndoService.HasPendingRowEdit)
+            {
+                CommitStoryUndoState();
+            }
         }
 
         private void CommitStoryUndoState()
@@ -292,6 +330,7 @@ namespace GalExcleTools
                     $"编辑器操作：{change?.Description}（变化行 {change?.ChangedRowCount ?? 0}）");
             }
 
+            _storyTextEditUndoCaptured = false;
             UpdateStoryUndoState();
         }
 
@@ -346,6 +385,9 @@ namespace GalExcleTools
                 return;
             }
 
+            _storyEditSaveTimer?.Stop();
+            SaveCurrentStoryRow();
+            CommitStoryUndoState();
             if (!_storyEditorViewModel.UndoService.TryRedo(
                     _storyEditorViewModel.Document,
                     _currentStoryRowIndex,
@@ -355,7 +397,6 @@ namespace GalExcleTools
                 return;
             }
 
-            _storyEditSaveTimer?.Stop();
             _currentStoryRowIndex = application.RowIndex;
             _isStoryRowDirty = false;
             _storyTextEditUndoCaptured = false;
@@ -385,18 +426,14 @@ namespace GalExcleTools
             var stepHotPath = Stopwatch.StartNew();
             _isLoadingStoryRow = true;
             _storyTextEditUndoCaptured = false;
+            IReadOnlyList<FunctionEntry> functions = [];
             try
             {
                 var row = _storyRows[_currentStoryRowIndex];
                 _storyEditorViewModel.SpeakerText = GetStorySpeakerDisplayName(row.Get("TalkChar"));
                 UpdateStorySpeakerButton();
                 _storyEditorViewModel.StoryText = row.Get("Tesxt");
-                // 备注和剧情文本**同一层**：就在 StoryText 旁边一起刷。
-                //
-                // 为什么要放这儿而不是 NavigateToStoryRow：这个函数才是"把当前行刷进界面"
-                // 的中心入口 —— 换句、撤销、重做、换小节全都走它。放旁路上的话，
-                // 撤销 / 重做之后备注面板还停在上一行的内容上，一编辑就写到错的句子上。
-                // 2026-10-13 用户的原话：「这两个本质是一个东西」——位置也该在一起。
+                // 所有刷新当前句的路径都会经过这里；备注要和正文一起刷，避免撤销/重做后停在上一句。
                 LoadStoryTodoIntoUi();
                 UpdateStoryRowIndexInput();
                 var section = GetCurrentStorySection();
@@ -405,8 +442,9 @@ namespace GalExcleTools
                 UpdateStoryEditorHeader();
                 LogStoryStepHotPath("切句·字段（正文/备注/行号/小节/标题）", stepHotPath);
                 stepHotPath.Restart();
-                UpdateStoryToolbarCurrentInfo();
-                LogStoryStepHotPath("切句·检查器（素材/函数/分支）", stepHotPath);
+                functions = GetStoryFunctions();
+                UpdateStoryToolbarCurrentInfo(functions);
+                LogStoryStepHotPath("切句·检查器（素材/函数/转场）", stepHotPath);
                 _isStoryRowDirty = false;
             }
             finally
@@ -414,7 +452,7 @@ namespace GalExcleTools
                 _isLoadingStoryRow = false;
             }
 
-            _ = RefreshStoryPreviewAsync();
+            _ = RefreshStoryPreviewAsync(refreshSpeakerInspector: false);
             // 到这里为止都是**同步**跑在 UI 线程上的（再往下是即发即忘的媒体播放）——
             // 这一段有多久，就是"切句顿一下"有多久。
             LogStoryHotPath("切句", hotPath);
@@ -429,7 +467,7 @@ namespace GalExcleTools
                 _lastStoryVoiceRowId = activeRowId;
                 _ = PlayCurrentStoryVoiceFromUiAsync();
             }
-            _ = ApplyCurrentStoryRowMediaAndFunctionAsync();
+            _ = ApplyCurrentStoryRowMediaAndFunctionAsync(functions);
         }
 
         private void UpdateStoryRowIndexInput()
@@ -533,8 +571,12 @@ namespace GalExcleTools
                 return;
             }
 
+            var previousRowIndex = _currentStoryRowIndex;
             _currentStoryRowIndex = targetIndex;
             SaveCurrentChapterProgress();
+            AppendLog(
+                LogKind.User,
+                $"切换当前句：第 {previousRowIndex + 1} 句 → 第 {targetIndex + 1} 句（{StorySectionDisplay.FormatName(GetCurrentStorySection())}）");
             _storyEditorViewModel.RefreshCommandStates();
             if (rebuildPersistentState)
             {
@@ -618,8 +660,12 @@ namespace GalExcleTools
             }
 
             var result = _storyEditorService.MoveNext(_storyRows, _storyRowSections, _currentStoryRowIndex);
+            var previousRowIndex = _currentStoryRowIndex;
             _currentStoryRowIndex = result.RowIndex;
             SaveCurrentChapterProgress();
+            AppendLog(
+                LogKind.User,
+                $"切换当前句：第 {previousRowIndex + 1} 句 → 第 {result.RowIndex + 1} 句（{StorySectionDisplay.FormatName(GetCurrentStorySection())}）");
             _storyEditorViewModel.RefreshCommandStates();
             LoadStoryRowIntoUi();
         }

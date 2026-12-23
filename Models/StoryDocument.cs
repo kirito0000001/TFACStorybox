@@ -284,7 +284,11 @@ internal sealed class StoryDocument
     {
         return StorySchema.Columns
             .Where(column => column != "Name")
-            .All(column => string.Equals(first.Get(column), second.Get(column), StringComparison.Ordinal));
+            .All(column => string.Equals(first.Get(column), second.Get(column), StringComparison.Ordinal)) &&
+            first.AssetIdentities.Count == second.AssetIdentities.Count &&
+            first.AssetIdentities.All(pair =>
+                second.AssetIdentities.TryGetValue(pair.Key, out var value) &&
+                string.Equals(pair.Value, value, StringComparison.OrdinalIgnoreCase));
     }
 
 }

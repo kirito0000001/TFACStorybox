@@ -14,7 +14,7 @@ namespace GalExcleTools;
 /// 素材引用的身份指纹：采集 / 校验 / 按记录修回。
 ///
 /// 剧情里的 BGindex / BGM / Scene 存的是**位置**，重排或中间插一张素材就会让"号还在、
-/// 图换了"，而且看不出来（用户 2026-10-16：「换序之后有些背景乱了，已经没法复原」）。
+/// 图换了"，而且看不出来。
 /// 这里给每一行记一份"当时那个号指向哪个文件"，打开章节时对一遍：
 ///   · 对得上 → 什么都不做；
 ///   · 对不上但记录里那张素材还在 → **按记录把号修回来**（这才是用户原本要的那张图）；
@@ -152,9 +152,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        // ⚠️ 这里**不自动改任何东西**：数据上分不清"记录里的名字不在了"是改备注还是被删了，
-        // 所以只报出来，让用户在「修复」窗口里决定（用户 2026-10-17：
-        // 「如果有记录不同的应该给个窗口可以处理，而不是只报一次」）。
+        // 这里不自动修改：记录中的文件名不在了，无法判断是改名还是删除，交给用户决定。
         var repairable = mismatches.Count(item => item.RepairedIndex is not null);
         var details = string.Join("；", mismatches.Take(6).Select(item => item.Describe()));
         AppendLog(

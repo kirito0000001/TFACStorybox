@@ -33,8 +33,8 @@ public sealed partial class MainWindow
     /// 正文用随包的更纱黑体（Assets/Fonts 里的 ttf）。
     ///
     /// 为什么写在代码里而不是 XAML 的 FontFamily 属性：
-    /// XAML 里写 ms-appx 字体 URI 会让 **XamlCompiler 在编译期**去解析它，
-    /// 那条路径一旦失败只报 MSB3073、不给行号，排查成本极高（2026-11-10 撞了一次）。
+    /// XAML 里写 ms-appx 字体 URI 会让 XamlCompiler 在编译期解析它，
+    /// 失败时只会报 MSB3073 而没有行号。
     /// 运行时设置等价，且坏字体顶多退回默认字体，不会让整个工程编译不过。
     ///
     /// 家族名不再靠猜：TTF 里 typographic family（nameID 16）是
@@ -150,6 +150,9 @@ public sealed partial class MainWindow
             : fixableCount == 0
                 ? $"发现 {_storyPunctuationIssues.Count} 行有问题，都需要手动处理，点条目可以跳过去。"
                 : $"发现 {_storyPunctuationIssues.Count} 行有问题，其中 {fixableCount} 行可以自动修正，点条目可以跳过去。";
+        AppendLog(
+            LogKind.User,
+            $"文本体检：检查本章（{_storyRows.Count} 行，{_storyPunctuationIssues.Count} 行有问题，{fixableCount} 行可自动修正）");
     }
 
     /// <summary>
@@ -212,8 +215,7 @@ public sealed partial class MainWindow
         QueueCurrentStoryDocumentSave();
         LoadStoryRowIntoUi();
 
-        // 修完重新扫一遍：还剩什么问题（比如数量不配对）直接显示出来，
-        // 不能像以前那样清空列表说「已修正」。
+        // 修完重新扫描，保留数量不配对等问题，不能清空列表假装全部修正。
         RefreshStoryPunctuationIssues();
 
         var remaining = _storyPunctuationIssues.Count;
@@ -242,8 +244,8 @@ public sealed partial class MainWindow
             return;
         }
 
-        _currentStoryRowIndex = Math.Clamp(issue.RowIndex, 0, _storyRows.Count - 1);
-        RebuildStoryPersistentFunctionState(_currentStoryRowIndex);
-        LoadStoryRowIntoUi();
+        NavigateToStoryRow(
+            Math.Clamp(issue.RowIndex, 0, _storyRows.Count - 1),
+            rebuildPersistentState: true);
     }
 }

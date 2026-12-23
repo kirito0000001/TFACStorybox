@@ -36,7 +36,7 @@ internal static class DialogContentFactory
         panel.Children.Add(CreateHelpHeading("辅助显示"));
         panel.Children.Add(CreateHelpParagraph("这里集中控制不影响项目文件内容的辅助界面。工作区路径用于查看当前文件位置；底部输出框用于记录程序触发、进度、用户操作、提示和错误。"));
         panel.Children.Add(CreateHelpHeading("用户操作"));
-        panel.Children.Add(CreateHelpParagraph("用户操作会记录创建项目、创建素材库、导入素材、排序、备注、切换目录等动作。故事编辑器的数据编辑会额外记录可撤回操作，方便用 Ctrl+Z 或撤回按钮回到上一步。"));
+        panel.Children.Add(CreateHelpParagraph("用户操作会记录创建项目、创建素材库、导入素材、排序、备注、切换目录等动作。剧情编辑器的数据编辑会额外记录可撤回操作，方便用 Ctrl+Z 或撤回按钮回到上一步。"));
         panel.Children.Add(CreateHelpHeading("提示和错误"));
         panel.Children.Add(CreateHelpParagraph("提示用于标记潜在风险或不规范操作；错误会带上失败原因。关闭对应开关后，底部输出框会过滤该类型。"));
 

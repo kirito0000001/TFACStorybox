@@ -173,18 +173,9 @@ namespace GalExcleTools
 
             var displayName = StoryAssetFieldService.GetDisplayName(fieldName);
 
-            // 换 BGM 时要不要**连前一句一起改**（条件 2026-12-18 修正到"这一句开始时"的状态）。
-            //
-            // 只在**这一句开始时处于暂停中**才连前一句：
-            //   - 暂停中途的普通句：开始前 = 暂停中 → 连上一句改（"从停着的 BGM 切过去"）
-            //   - BGM_Start 那一句：开始前 = 暂停中 → 也要连上一句改（"292 句有 BGM_Start，
-            //     改 BGM 要从 291 句开始改"——否则 Start 当句才改索引，会先响旧曲）
-            //   - BGM_Stop 那一句：开始前 = 还在播放 → 不连上一句（上一句是正常在播的，
-            //     提前改会把人家听到的曲子改掉）
-            //   - 播放中的普通句：不连（上一句可能是另一首 BGM 的起点）
-            //
-            // ⚠️ 2026-12-13 第一次修的时候用的是"这一句结束时"的状态，于是 Start 行反而不改前一句、
-            // Stop 行反而改前一句 —— 两端各错一句。BGM 检查里的"暂停中"口径也是"开始时"。
+            // 换 BGM 是否连上一句一起改，按这一句开始时是否处于暂停中来决定：
+            // 暂停中的普通句或 BGM_Start 句改上一句，避免当句才起播旧曲；
+            // BGM_Stop 句和播放中的普通句不动上一句。BGM 检查里的暂停判断也按“开始时”。
             var bgmPausedBefore = fieldName == "BGM" &&
                 _currentStoryRowIndex > 0 &&
                 _storyPersistentState.IsBgmSuppressed(_storyRows, _currentStoryRowIndex - 1);
@@ -227,6 +218,7 @@ namespace GalExcleTools
             }
 
             var previousBgmChanged = false;
+            var autoAddedBgmStart = false;
             var changedCount = CommitStoryReplacement(
                 confirmedPlan,
                 $"更换{displayName}",
@@ -247,24 +239,19 @@ namespace GalExcleTools
                         CaptureStoryAssetIdentities(previousBgmRowIndex, previousBgmRowIndex);
                         previousBgmChanged = true;
                     }
+
+                    // 暂停中换了 BGM：在当前句补一个 BGM_Start，否则换完曲子仍是暂停状态。
+                    // 放在 afterApply 里，自动补的函数才和换曲共用同一条撤销记录。
+                    autoAddedBgmStart = fieldName == "BGM" &&
+                        bgmWasSuppressed &&
+                        !NextStoryRowHasBgmStart(plan.EndIndex) &&
+                        TryAppendBgmStartFunction(plan.StartIndex, queueSave: false);
                 });
             if (previousBgmChanged)
             {
                 changedCount++;
             }
 
-            // 暂停中换了 BGM：自动补一个 BGM_Start。否则换了曲子还是静的，
-            // 用户还得自己去「添加函数」里补一次（2026-11-25 用户提的）。
-            //
-            // ⚠️ **但下一句已经写了 BGM_Start 时不能补**（2026-12-06）：
-            // 常见排法是「前一句只把 BGM 索引切过去，真正开始交给下一句的 BGM_Start」
-            // —— 用户原话：「BGM_Start 的前一个文本就把索引切过去，现在那里被暂停中占用，
-            // 我自己想改的话就会触发 start」。这时在这里再补一个 Start，播放点会整体提前一句，
-            // 和作者排的时间线对不上。
-            var autoAddedBgmStart = fieldName == "BGM" &&
-                bgmWasSuppressed &&
-                !NextStoryRowHasBgmStart(confirmedPlan.EndIndex) &&
-                TryAppendBgmStartFunction(confirmedPlan.StartIndex);
             if (autoAddedBgmStart)
             {
                 // 函数改了 → 前缀状态（BGM 是否暂停）要重算，否则右栏还显示"暂停中"。
@@ -289,9 +276,7 @@ namespace GalExcleTools
                 changedCount > 1 ? $"{displayName}已连续更换" : $"{displayName}已更换",
                 replaceMessage);
 
-            // ⚠️ 预览**不 await**：它要解码图片，动辄几百毫秒；一 await 整条命令就挂在那儿，
-            // 这段时间按钮是"不可用"的，连点第二下会被静默丢掉 —— 表现就是"点更换BGM没反应"
-            //（用户 2026-11-24 报的）。预览本身是即发即忘的刷新，不需要命令等它。
+            // 预览需要解码图片，不 await，避免按钮在刷新期间不可用。
             _ = RefreshStoryPreviewAsync();
             // 媒体同样不 await：BGM + 环境音两路起播加起来 100–300 ms，一 await 命令又挂住了。
             _ = RefreshStoryMediaAfterAssetChangeAsync(fieldName);
@@ -321,15 +306,13 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 「更换BGM」列表里置顶的那一行动作行（2026-12-13 改为按状态显示）。
+        /// 「更换BGM」列表里置顶的动作行，按当前 BGM 状态显示暂停或播放。
         ///
         /// <para>号是 <see cref="StoryAssetChoice.ActionIndex"/>（负），弹窗里不带编号：</para>
         /// <list type="bullet">
         /// <item>BGM 正在响 → 「暂停BGM」</item>
         /// <item>BGM 已经停着 → 「播放BGM」（恢复上一首，不换曲子）</item>
         /// </list>
-        ///
-        /// <para>只占一行，不额外加列 —— 用户的要求是"第一个变成判断式"。</para>
         /// </summary>
         private StoryAssetChoice BuildBgmActionRow()
         {
@@ -435,16 +418,19 @@ namespace GalExcleTools
         ///
         /// 只用于「暂停中换 BGM」这一条路径：换了曲子却还停着，用户还得自己去加函数。
         /// </summary>
-        private bool TryAppendBgmStartFunction(int rowIndex)
+        private bool TryAppendBgmStartFunction(int rowIndex, bool queueSave = true)
         {
-            return TryAppendStoryFunctionValue(rowIndex, _storyPersistentState.Semantics.BgmStartValue);
+            return TryAppendStoryFunctionValue(
+                rowIndex,
+                _storyPersistentState.Semantics.BgmStartValue,
+                queueSave);
         }
 
         /// <summary>
         /// 下一句是不是已经写了 <c>BGM_Start</c>。
         ///
-        /// <para>用来决定「暂停中换 BGM」要不要顺手补一个开始函数：作者把开始放在下一句时，
-        /// 在这里补就等于把播放点提前了一句（2026-12-06 用户报的那条）。</para>
+        /// <para>用于判断「暂停中换 BGM」是否需要补开始函数：下一句已经写了 BGM_Start 时，
+        /// 在这里再补会把播放点提前一句。</para>
         /// </summary>
         private bool NextStoryRowHasBgmStart(int rowIndex)
         {
@@ -464,7 +450,7 @@ namespace GalExcleTools
         /// 只用于"程序替你补函数"的两条路径：暂停中换 BGM 补开始函数、选「停止BGM」补停止函数。
         /// 追加在末尾：同句里本来有相反的那个函数时，执行顺序仍然是"先写先算"，最终状态以最后那条为准。
         /// </summary>
-        private bool TryAppendStoryFunctionValue(int rowIndex, string functionValue)
+        private bool TryAppendStoryFunctionValue(int rowIndex, string functionValue, bool queueSave = true)
         {
             if (rowIndex < 0 || rowIndex >= _storyRows.Count)
             {
@@ -478,7 +464,11 @@ namespace GalExcleTools
             }
 
             row.Set("Custom", appendedValue);
-            QueueCurrentStoryDocumentSave();
+            if (queueSave)
+            {
+                QueueCurrentStoryDocumentSave();
+            }
+
             return true;
         }
 
@@ -523,15 +513,8 @@ namespace GalExcleTools
                 return;
             }
 
-            // 候选由**函数卡自己的分支表**生成（2026-12-05 用户要求：不写死，跟随函数那边的设置）。
-            //
-            // 之前我在这里写死过 0/1/2 三种，理由是"分支表用户能改，0/1/2 是引擎协议"。
-            // 但那样一来，函数卡上改过的名字（比如把「正常黑屏转场」改成别的说法）
-            // 在右栏显示的仍是写死那一套，两边对不上；而且引擎以后多加一种模式，
-            // 这里还得回来改代码。分支表本来就是这个东西的唯一出处 —— 跟随它。
-            //
-            // 只收**能解析成模式号**的分支：转场取值必须解析回 0/1/2，
-            // 否则写进 Custom 也认不回来（见 StoryFunctionService.TryParseBackgroundTransitionMode）。
+            // 候选取自函数卡的分支表，并只收能解析成模式号的分支；
+            // 显示与存储都以函数卡为唯一出处，不写死模式列表。
             var choices = function.Branches
                 .Select(branch => new
                 {

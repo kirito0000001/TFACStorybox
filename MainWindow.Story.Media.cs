@@ -71,7 +71,7 @@ namespace GalExcleTools
                     "语音播放失败",
                     "错误详情已复制到剪贴板，并写入 Log。",
                     ex,
-                    $"故事编辑器语音播放失败：{rowKey}");
+                    $"剧情编辑器语音播放失败：{rowKey}");
             }
         }
 
@@ -149,10 +149,10 @@ namespace GalExcleTools
             LocateProjectTextVoiceRow(stableId, chapter.Code);
         }
 
-        private async Task PlayCurrentStoryBgmFromUiAsync()
+        private async Task PlayCurrentStoryBgmFromUiAsync(IReadOnlyList<FunctionEntry>? functions = null)
         {
             // BGM 开始/停止的取值可能被改名（代号可改），先刷新语义取值再判。
-            RefreshStoryFunctionSemantics();
+            RefreshStoryFunctionSemantics(functions);
             if (IsCurrentStoryFunction(StoryBgmStopValue))
             {
                 _storyBgmPlaybackSuppressed = true;
@@ -176,7 +176,7 @@ namespace GalExcleTools
                     "BGM播放失败",
                     "错误详情已复制到剪贴板，并写入 Log。",
                     ex,
-                    "故事编辑器 BGM 播放失败。");
+                    "剧情编辑器 BGM 播放失败。");
             }
         }
 
@@ -414,7 +414,7 @@ namespace GalExcleTools
             HideStoryVideoOverlay();
         }
 
-        private async Task ApplyCurrentStoryRowMediaAndFunctionAsync()
+        private async Task ApplyCurrentStoryRowMediaAndFunctionAsync(IReadOnlyList<FunctionEntry>? functions = null)
         {
             if (_storyRows.Count == 0)
             {
@@ -434,13 +434,12 @@ namespace GalExcleTools
             }
 
             _storySoundEffectPlayback.Stop();
-            IReadOnlyList<FunctionEntry> functions = string.IsNullOrWhiteSpace(functionValue)
-                ? Array.Empty<FunctionEntry>()
-                : GetStoryFunctions();
-            await PlayStorySoundEffectFunctionsAsync(functionValue, functions);
+            var functionCatalog = functions ?? (string.IsNullOrWhiteSpace(functionValue) ? null : GetStoryFunctions());
+            IReadOnlyList<FunctionEntry> rowFunctions = functionCatalog ?? [];
+            await PlayStorySoundEffectFunctionsAsync(functionValue, rowFunctions);
 
             // 视频和"停 BGM"互不影响：先播视频，再走 BGM 分支（否则带 BGM_Stop 的句子会把视频吞掉）。
-            await PlayStoryVideoFunctionsAsync(functionValue, functions);
+            await PlayStoryVideoFunctionsAsync(functionValue, rowFunctions);
 
             if (StoryFunctionService.ContainsExactFunction(functionValue, StoryBgmStopValue))
             {
@@ -450,7 +449,7 @@ namespace GalExcleTools
                 return;
             }
 
-            await PlayCurrentStoryBgmFromUiAsync();
+            await PlayCurrentStoryBgmFromUiAsync(functionCatalog);
             await PlayCurrentStorySceneFromUiAsync();
             if (!string.IsNullOrWhiteSpace(functionValue))
             {
@@ -498,7 +497,7 @@ namespace GalExcleTools
                         "特殊音效播放失败",
                         "错误详情已复制到剪贴板，并写入 Log。",
                         ex,
-                        $"故事编辑器特殊音效播放失败：Scene_{index}");
+                        $"剧情编辑器特殊音效播放失败：Scene_{index}");
                 }
             }
         }
@@ -522,7 +521,6 @@ namespace GalExcleTools
         private void ClearStoryFunctionTips()
         {
             _storyEditorViewModel.SetCurrentFunctionItems([]);
-            _storyEditorViewModel.HasCurrentTransitionFunction = false;
             _storyEditorViewModel.CurrentTransitionText =
                 StoryFunctionService.GetBackgroundTransitionModeDisplay(_storyBackgroundTransitionMode);
         }
@@ -568,11 +566,13 @@ namespace GalExcleTools
         /// BGM 的代号和分支代号现在都可以改（<c>Music_Begin</c> 这种），工具判断"BGM 开没开"
         /// 不能再靠字面量，只能问函数卡。改名后前缀状态会自动作废重算。
         /// </summary>
-        private void RefreshStoryFunctionSemantics()
+        private void RefreshStoryFunctionSemantics(IReadOnlyList<FunctionEntry>? functions = null)
         {
-            _storyPersistentState.Semantics = _currentStoryAssetLibrary is null
-                ? StoryFunctionSemantics.Default
-                : StoryFunctionService.ResolveSemantics(GetStoryFunctions());
+            _storyPersistentState.Semantics = functions is not null
+                ? StoryFunctionService.ResolveSemantics(functions)
+                : _currentStoryAssetLibrary is null
+                    ? StoryFunctionSemantics.Default
+                    : StoryFunctionService.ResolveSemantics(GetStoryFunctions());
         }
 
         private string StoryBgmStartValue => _storyPersistentState.Semantics.BgmStartValue;
@@ -637,7 +637,7 @@ namespace GalExcleTools
                     "环境音播放失败",
                     "错误详情已复制到剪贴板，并写入 Log。",
                     ex,
-                    "故事编辑器环境音播放失败。");
+                    "剧情编辑器环境音播放失败。");
             }
         }
 

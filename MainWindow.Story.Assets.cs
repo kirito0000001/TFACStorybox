@@ -55,12 +55,8 @@ namespace GalExcleTools
         /// <summary>
         /// 说话人立绘位（0 号位）的右键菜单。
         ///
-        /// <para>⚠️ 和其他 1~5 号位不同：0 号位<b>还能"换角色"</b>，就是第一项。
-        /// 以前这里没有角色项 —— 想换说话人只能点左下的整行按钮，鼠标停在立绘上右键反而换不了，
-        /// 同一个"换说话人"在两个位置的手感对不上。</para>
-        ///
-        /// <para>走的是和其他位同一条 <see cref="ChooseStoryCharacterAsync"/>，
-        /// 所以"连续更换 + 清图层"那套后果完全一样，不会多出一条口径。</para>
+        /// 与 1~5 号位的区别是 0 号位还可以换角色；复用 <see cref="ChooseStoryCharacterAsync"/>
+        /// 保持连续更换和清图层的规则一致。
         /// </summary>
         private MenuFlyout CreateStorySpeakerSlotMenu()
         {
@@ -244,7 +240,7 @@ namespace GalExcleTools
                 plan => plan with { EndIndex = plan.StartIndex, Count = 1 });
             if (confirmedPlan is null)
             {
-                // 关掉了（右键 / Esc）—— 什么都不做，和以前"取消"一个意思。
+                // 弹窗关闭视为取消。
                 return;
             }
 
@@ -580,8 +576,7 @@ namespace GalExcleTools
         /// <summary>
         /// 背景图在弹窗 / 检查器里的显示名：**只取备注**（<c>BG05_澡堂门口</c> → <c>澡堂门口</c>）。
         ///
-        /// 文件名里的 BG05 和左边的索引是同一个号，两个都显示就成了「5: BG05_…」这种重复
-        ///（用户 2026-11-24 报的）。没有备注才退回完整文件名 —— 不然只剩一个号，认不出是哪张。
+        /// 文件名里的编号和左侧索引重复，所以只显示备注；没有备注时退回完整文件名。
         /// </summary>
         private static string GetImageSetChoiceName(string path)
         {

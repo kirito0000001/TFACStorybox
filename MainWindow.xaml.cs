@@ -94,7 +94,7 @@ namespace GalExcleTools
         private readonly StoryAudioPlaybackService _storySoundEffectPlayback = new(looping: false);
         private readonly MediaPlayer _projectVoicePreviewPlayer = new();
 
-        /// <summary>试听素材时编辑器 BGM 压到的比例（用户 2026-11-24 的口径：0.4）。</summary>
+        /// <summary>试听素材时编辑器 BGM 降到的音量比例。</summary>
         private const double StoryPreviewBgmDuckingFactor = 0.4;
 
         /// <summary>是否有选择弹窗正在试听音频 —— 在就压低 BGM，试听结束恢复。</summary>
@@ -411,36 +411,6 @@ namespace GalExcleTools
         private CancellationTokenSource? _globalProgressCancellation;
         private CancellationTokenSource? _assetLibraryLoadCancellation;
         private CancellationTokenSource? _characterDetailLoadCancellation;
-        private CancellationTokenSource? _storyPreviewRefreshCancellation;
-        private CancellationTokenSource? _storyPreviewPreloadCancellation;
-        private readonly Queue<string> _storyPreviewImageCacheOrder = new();
-        private string? _storyPreviewImageCacheProjectPath;
-        private readonly Dictionary<string, Task<BitmapImage>> _storyPreviewImageLoadTasks =
-            new(StringComparer.OrdinalIgnoreCase);
-        private const int MaxStoryPreviewImageCacheCount = 48;
-
-        /// <summary>
-        /// 剧情编辑器里背景图的**解码宽度**：1080 够用。
-        ///
-        /// 画布在 1920 宽的窗口里差不多 1150 宽，1080 解码后再放大一点点看不出来，
-        /// 但比 1280 少约 28% 的像素 —— 每次切句都要解一张，省下来的是实打实的。
-        /// </summary>
-        private const int StoryBackgroundPreviewDecodeWidth = 1080;
-
-        /// <summary>
-        /// 立绘图层的解码宽度：**保持 1280**。
-        /// 立绘在画布上会被 RenderTransform 放大 1.7–3.1 倍显示，分辨率再降就糊了。
-        /// </summary>
-        private const int StoryCharacterPreviewDecodeWidth = 1280;
-
-        /// <summary>
-        /// 道具图的解码宽度：**640 就够**（2026-12-05）。
-        ///
-        /// 它在画布上被压到 1/3 显示（见 UpdateStoryItemImageBounds），
-        /// 实际占屏也就三四百像素宽；按 1280 解一张 2560×1440 的原图纯属浪费。
-        /// </summary>
-        private const int StoryItemPreviewDecodeWidth = 640;        /// <summary>立绘预加载的"停一下再开始"延时：连续翻页时每一页都会取消上一次（见 ScheduleStoryPreviewPreload）。</summary>
-        private static readonly TimeSpan StoryPreviewPreloadDelay = TimeSpan.FromMilliseconds(250);
         private bool _isWindowActive = true;
         private bool _refreshBackgroundImagesAfterDelay;
         private bool _storyTextEditUndoCaptured;
@@ -661,7 +631,15 @@ namespace GalExcleTools
             ApplyWindowIcon();
             AppWindow.Closing += (_, _) =>
             {
-                _storySaveCoordinator.FlushAsync().GetAwaiter().GetResult();
+                try
+                {
+                    FlushStoryBeforeExit();
+                }
+                catch (Exception ex)
+                {
+                    AppendLog(LogKind.Error, "关闭窗口前保存剧情失败。", ex);
+                }
+
                 _storyBgmPlayback.Dispose();
                 _storyScenePlayback.Dispose();
                 _storyVoicePlayback.Dispose();

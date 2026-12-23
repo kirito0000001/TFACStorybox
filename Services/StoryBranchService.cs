@@ -185,38 +185,6 @@ internal static class StoryBranchService
             : StorySectionDisplay.FormatName(section.Value);
     }
 
-    public static List<StoryBranchInspectorItem> GetRoutesForSection(
-        StoryDocument document,
-        int section)
-    {
-        if (GetSectionFirstRowId(document, section) is null)
-        {
-            return [];
-        }
-
-        var result = new List<StoryBranchInspectorItem>();
-        foreach (var route in document.BranchRoutes
-                     .Where(route => FindTargetSection(document, route.TargetSectionFirstRowId) == section)
-                     .OrderBy(route => route.ChoiceFunction, StringComparer.OrdinalIgnoreCase)
-                     .ThenBy(route => route.OptionIndex))
-        {
-            var content = document.ChoiceNotes.Choices.TryGetValue(route.ChoiceFunction, out var notes) &&
-                          route.OptionIndex >= 0 &&
-                          route.OptionIndex < notes.Count
-                ? notes[route.OptionIndex]
-                : string.Empty;
-            var sourceSection = FindChoiceSourceSection(document, route.ChoiceFunction);
-            result.Add(new StoryBranchInspectorItem(
-                $"选项 {route.OptionKey}",
-                content,
-                sourceSection is null
-                    ? $"进入{StorySectionDisplay.FormatName(section)}"
-                    : $"{StorySectionDisplay.FormatName(sourceSection.Value)} → {StorySectionDisplay.FormatName(section)}"));
-        }
-
-        return result;
-    }
-
     public static void RemoveRoutesForChoices(StoryDocument document, IEnumerable<string> choiceFunctions)
     {
         var targets = choiceFunctions.ToHashSet(StringComparer.OrdinalIgnoreCase);

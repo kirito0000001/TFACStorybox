@@ -25,7 +25,7 @@ internal sealed class StoryEditorViewModel : ObservableObject
     private string _title = string.Empty;
     private string _csvPathText = string.Empty;
     private string _speakerText = string.Empty;
-    // 「本句 → 说话人」分区（2026-12-04）。
+    // 「本句 → 说话人」分区。
     // 和 _speakerText 分开：那个是编辑态，这个分区展示的是"这一位现在怎么配的"。
     private string _currentSpeakerCountText = string.Empty;
     private bool _hasCurrentPersistingFunctions;
@@ -36,15 +36,10 @@ internal sealed class StoryEditorViewModel : ObservableObject
     private string _currentBackgroundText = "当前背景图：无";
     private string _currentBgmText = "当前BGM：无";
     private string _currentSceneText = "当前环境音：无";
-    private string _currentFunctionText = "当前函数：无";
     private string _currentTransitionText = "默认转场";
     private string _currentBackgroundValue = "无";
-    private string _currentBgmValue = "无";
-    private string _currentSceneValue = "无";
     private string _currentBgmRowValue = "无";
     private string _currentSceneRowValue = "无";
-    private string _currentBgmStatusText = "播放中";
-    private string _currentBgmStatusTip = string.Empty;
     private string _currentVoiceStatusText = "无";
     private string _currentAssetWarningText = string.Empty;
     private bool _hasCurrentAssetWarning;
@@ -52,8 +47,6 @@ internal sealed class StoryEditorViewModel : ObservableObject
     private string _currentPersistingFunctionCountText = "0 项";
     private string _currentChoiceCountText = "0 项";
     private bool _hasCurrentChoiceItems;
-    private bool _hasCurrentTransitionFunction;
-    private bool _hasCurrentBranch;
     private string _assetStatusText = string.Empty;
     private string _todoText = string.Empty;
     private bool _isLoadingTodo;
@@ -110,8 +103,6 @@ internal sealed class StoryEditorViewModel : ObservableObject
     public Dictionary<int, string> CharacterPreviewKeys { get; } = [];
 
     public ObservableCollection<StoryFunctionRow> CurrentFunctionItems { get; } = [];
-
-    public ObservableCollection<StoryBranchInspectorItem> CurrentBranchItems { get; } = [];
 
     /// <summary>本句触发的选项（「选项」那一组的一行行；没有选项时是空表）。</summary>
     public ObservableCollection<StoryChoiceInspectorItem> CurrentChoiceItems { get; } = [];
@@ -329,12 +320,6 @@ internal sealed class StoryEditorViewModel : ObservableObject
         set => SetProperty(ref _currentSceneText, value);
     }
 
-    public string CurrentFunctionText
-    {
-        get => _currentFunctionText;
-        set => SetProperty(ref _currentFunctionText, value);
-    }
-
     public string CurrentTransitionText
     {
         get => _currentTransitionText;
@@ -347,37 +332,6 @@ internal sealed class StoryEditorViewModel : ObservableObject
         set => SetProperty(ref _currentBackgroundValue, value);
     }
 
-    public string CurrentBgmValue
-    {
-        get => _currentBgmValue;
-        set => SetProperty(ref _currentBgmValue, value);
-    }
-
-    public string CurrentSceneValue
-    {
-        get => _currentSceneValue;
-        set => SetProperty(ref _currentSceneValue, value);
-    }
-
-    /// <summary>
-    /// BGM 的**持续状态**：播放中 / 暂停中（前面有 BGM_Stop、还没遇到 BGM_Start）。
-    ///
-    /// 和 <see cref="CurrentBgmValue"/> 是两件事：值说"这一句指向哪首"，
-    /// 状态说"到这一句为止它到底响不响" —— 用户 2026-11-24 要的就是后者。
-    /// </summary>
-    public string CurrentBgmStatusText
-    {
-        get => _currentBgmStatusText;
-        set => SetProperty(ref _currentBgmStatusText, value);
-    }
-
-    public string CurrentBgmStatusTip
-    {
-        get => _currentBgmStatusTip;
-        set => SetProperty(ref _currentBgmStatusTip, value);
-    }
-
-    /// <summary>这一句的语音映射状态：已映射 / 已映射（文件缺失）/ 无。</summary>
     /// <summary>环境音行的显示值：SoundAir 表示"没有环境音"，显示成「无音效」。</summary>
     public string CurrentSceneRowValue
     {
@@ -385,13 +339,14 @@ internal sealed class StoryEditorViewModel : ObservableObject
         set => SetProperty(ref _currentSceneRowValue, value);
     }
 
-    /// <summary>BGM 行的显示值：暂停中就直接显示「暂停中」，不显示曲名。</summary>
+    /// <summary>BGM 行的显示值：暂停中显示「暂停中 · 曲子」，否则显示曲子。</summary>
     public string CurrentBgmRowValue
     {
         get => _currentBgmRowValue;
         set => SetProperty(ref _currentBgmRowValue, value);
     }
 
+    /// <summary>这一句的语音映射状态：有 / 有（文件缺失）/ 无。</summary>
     public string CurrentVoiceStatusText
     {
         get => _currentVoiceStatusText;
@@ -424,7 +379,7 @@ internal sealed class StoryEditorViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 「本句 → 说话人」分区的四行：角色 / 服装 / 表情 / 滤镜（2026-12-04）。
+    /// 「本句 → 说话人」分区的四行：角色 / 服装 / 表情 / 滤镜。
     ///
     /// <para>和 <see cref="CurrentFunctionItems"/> 同一套喂法 —— 内容由窗口算好，
     /// 这里只负责装。分区的意思是"这一位现在怎么配的"，不是"一个名字"。</para>
@@ -432,7 +387,7 @@ internal sealed class StoryEditorViewModel : ObservableObject
     public ObservableCollection<StorySpeakerInspectorItem> CurrentSpeakerItems { get; } = [];
 
     /// <summary>
-    /// 这一句有没有说话人（2026-12-13）：旁白时整个「说话人」分区收起。
+    /// 这一句有没有说话人：旁白时整个「说话人」分区收起。
     ///
     /// <para>旁白没有角色，下面四行全是「—」，白占一大块版面。</para>
     /// </summary>
@@ -450,7 +405,7 @@ internal sealed class StoryEditorViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 「语音」那一行的悬停提示（2026-12-04）。
+    /// 「语音」那一行的悬停提示。
     ///
     /// <para>状态文字只说「有 / 无」，文件名太长塞不进去 ——
     /// 但"到底是哪个文件"是排错时最先要看的信息，所以放 tooltip。</para>
@@ -462,7 +417,7 @@ internal sealed class StoryEditorViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 「本句 → 持续中函数」分区（2026-12-13）：现在仍然生效、等着被关掉的东西
+    /// 「本句 → 持续中函数」分区：现在仍然生效、等着被关掉的东西
     /// （开了还没关的特效、正在显示的道具图）。
     /// </summary>
     public ObservableCollection<StoryPersistingFunctionItem> CurrentPersistingFunctionItems { get; } = [];
@@ -516,12 +471,6 @@ internal sealed class StoryEditorViewModel : ObservableObject
     {
         get => _hasCurrentChoiceItems;
         private set => SetProperty(ref _hasCurrentChoiceItems, value);
-    }
-
-    public bool HasCurrentTransitionFunction
-    {
-        get => _hasCurrentTransitionFunction;
-        set => SetProperty(ref _hasCurrentTransitionFunction, value);
     }
 
     public string AssetStatusText
@@ -628,12 +577,6 @@ internal sealed class StoryEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(CurrentRowNumber));
     }
 
-    public bool HasCurrentBranch
-    {
-        get => _hasCurrentBranch;
-        set => SetProperty(ref _hasCurrentBranch, value);
-    }
-
     public void SetCurrentFunctionItems(IReadOnlyList<StoryFunctionRow> values)
     {
         CurrentFunctionItems.Clear();
@@ -662,18 +605,6 @@ internal sealed class StoryEditorViewModel : ObservableObject
         HasCurrentChoiceItems = values.Count > 0;
         CurrentChoiceCountText = $"{values.Count} 项";
         OnPropertyChanged(nameof(CurrentChoiceItems));
-    }
-
-    public void SetCurrentBranchItems(IReadOnlyList<StoryBranchInspectorItem> values)
-    {
-        CurrentBranchItems.Clear();
-        foreach (var value in values)
-        {
-            CurrentBranchItems.Add(value);
-        }
-
-        HasCurrentBranch = values.Count > 0;
-        OnPropertyChanged(nameof(CurrentBranchItems));
     }
 
     public void RefreshUndoState()

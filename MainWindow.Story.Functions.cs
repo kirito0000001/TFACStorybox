@@ -44,7 +44,7 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 道具图候选（2026-12-05）：编号和 <see cref="ChooseStoryItemIndexAsync"/> 完全同一套。
+        /// 道具图候选，编号和 <see cref="ChooseStoryItemIndexAsync"/> 使用同一套顺序。
         /// 检查器里「显示道具」那一行靠它把下标翻译成道具名。
         ///
         /// <para>下标 = <see cref="ImageSetService.GetFilePaths"/> 的顺序，和素材库里
@@ -94,7 +94,7 @@ namespace GalExcleTools
         /// 判定与文案都在 <see cref="StoryRowInspectorService"/>（号越界 = 无、未登记函数要标、
         /// 转场是"本句先应用"还是"沿用"），这里只负责把结果赋给 ViewModel。
         /// </summary>
-        private void UpdateStoryToolbarCurrentInfo()
+        private void UpdateStoryToolbarCurrentInfo(IReadOnlyList<FunctionEntry>? functions = null)
         {
             if (_storyRows.Count == 0)
             {
@@ -104,8 +104,8 @@ namespace GalExcleTools
             // 持续状态（到这一句为止）：BGM 有没有被前面的 BGM_Stop 关掉。
             // 直接从前缀状态表查，和播放器走的是同一份口径。
             // 代号可改 → 先刷新语义取值（BGM 开始/停止、转场代号），再查。
-            var functions = GetStoryFunctions();
-            _storyPersistentState.Semantics = StoryFunctionService.ResolveSemantics(functions);
+            var functionCatalog = functions ?? GetStoryFunctions();
+            _storyPersistentState.Semantics = StoryFunctionService.ResolveSemantics(functionCatalog);
             var bgmSuppressed = _storyPersistentState.IsBgmSuppressed(_storyRows, _currentStoryRowIndex);
             var itemChoices = GetStoryItemChoices();
             var snapshot = StoryRowInspectorService.Build(
@@ -113,10 +113,9 @@ namespace GalExcleTools
                 GetStoryBackgroundChoices(),
                 GetStoryBgmChoices(),
                 GetStorySceneChoices(),
-                functions,
+                functionCatalog,
                 GetCurrentStoryChoiceValues(),
                 _storyEditorViewModel.Document,
-                GetCurrentStorySection(),
                 _storyBackgroundTransitionMode,
                 bgmSuppressed,
                 _storyPersistentState.Semantics.TransitionIndicator,
@@ -130,36 +129,22 @@ namespace GalExcleTools
             _storyEditorViewModel.CurrentBgmText = snapshot.BgmText;
             _storyEditorViewModel.CurrentSceneText = snapshot.SceneText;
             _storyEditorViewModel.CurrentBackgroundValue = snapshot.BackgroundValue;
-            _storyEditorViewModel.CurrentBgmValue = snapshot.BgmValue;
-            _storyEditorViewModel.CurrentSceneValue = snapshot.SceneValue;
             _storyEditorViewModel.CurrentBgmRowValue = snapshot.BgmRowValue;
             _storyEditorViewModel.CurrentSceneRowValue = snapshot.SceneRowValue;
-            _storyEditorViewModel.CurrentBgmStatusText = snapshot.BgmStatusText;
-            _storyEditorViewModel.CurrentBgmStatusTip = snapshot.BgmStatusTip;
             _storyEditorViewModel.CurrentAssetWarningText = snapshot.AssetWarningText;
             _storyEditorViewModel.CurrentVoiceStatusText = BuildCurrentStoryVoiceStatusText();
             _storyEditorViewModel.CurrentVoiceStatusTip = BuildCurrentStoryVoiceStatusTip();
-            _storyEditorViewModel.CurrentFunctionText = snapshot.FunctionText;
             _storyEditorViewModel.HasCurrentFunction = snapshot.HasFunction;
             _storyEditorViewModel.HasMultipleCurrentFunctions = snapshot.HasMultipleFunctions;
             _storyEditorViewModel.HasCurrentChoices = snapshot.HasChoices;
-            _storyEditorViewModel.SetCurrentBranchItems(snapshot.BranchItems);
             _storyEditorViewModel.SetCurrentChoiceItems(snapshot.ChoiceItems);
             _storyEditorViewModel.CurrentTransitionText = snapshot.TransitionText;
-            _storyEditorViewModel.HasCurrentTransitionFunction = snapshot.HasTransitionFunction;
             _storyEditorViewModel.SetCurrentFunctionItems(snapshot.FunctionRows);
 
-            // 「说话人」分区（角色 / 服装 / 表情 / 滤镜）**挂在这里刷**，2026-12-04 修。
-            //
-            // ⚠️ 为什么必须挂在这个函数里：它是"本句检查器"的**唯一出口** ——
-            // 换句、撤销、换图层、换素材、连续更换、函数增删全都走它。
-            // 之前分区只在 UpdateStorySpeakerButton 里刷，而那条路径只有"换说话人"会走到，
-            // 于是改服装/表情/滤镜之后右栏一直是旧值（用户报的「改了参数右栏不刷新」）。
-            //
-            // 挂在这儿的好处是**不用去十几个编辑入口各加一行** ——
-            // 那种做法漏一处就是一个新的"不刷新"。
+            // 本函数是所有检查器更新的统一出口；说话人分区也在这里刷新，
+            // 避免改服装/表情/滤镜等十余条路径各自遗漏刷新。
             UpdateStorySpeakerInspector();
-            UpdateStoryPersistingFunctionsInspector(itemChoices, functions);
+            UpdateStoryPersistingFunctionsInspector(itemChoices, functionCatalog);
         }
 
         /// <summary>
@@ -182,9 +167,7 @@ namespace GalExcleTools
                 return "无";
             }
 
-            // 2026-12-04：文案改成「有 / 缺文件」。原来写「已映射」——
-            // 那是**实现层**的说法（映射表里有这条），坐在编辑器前的人看不出"到底有没有语音"。
-            // 现在直接说结果，文件名放 tooltip（太长，塞进这一行会被截）。
+            // 直接显示映射结果，具体文件名放入 tooltip。
             return File.Exists(voicePath) ? "有" : "有（文件缺失）";
         }
 
@@ -216,17 +199,8 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 函数列被改过之后**唯一的收尾出口**（增 / 删 / 改取值 / 清空都走它）。
-        ///
-        /// <para>⚠️ <b>必须连预览一起刷</b>（2026-12-05 用户：「顾头不顾尾，关闭怎么没做」）。
-        ///
-        /// 原来这里只有"重算前缀状态 + 刷右栏"，不刷预览 —— 因为在此之前，
-        /// 改函数从来不影响预览区（BGM / 音效 / 视频都是"播一下"，背景和立绘另有入口）。
-        /// 但道具图是**画在预览区**的：加了 <c>ItemOFF</c> 之后右栏立刻变成
-        /// 「关闭道具图显示」，屏幕上那张道具图却一直挂着，要切到别的句子再切回来才消失。
-        ///
-        /// 所以把预览刷新挂到这个公共出口上，不再去"增 / 删 / 改"三条路径各加一行 ——
-        /// 那正是本项目反复踩过的坑（漏一处就是一个新的"不刷新"）。</para>
+        /// 函数列被改过后的统一收尾：重算前缀状态、刷新检查器，并重刷预览
+        /// （道具图可见性由自定义函数决定，函数变化会影响预览）。
         /// </summary>
         private void RefreshCurrentStoryFunctionStateAfterEdit()
         {
@@ -479,8 +453,7 @@ namespace GalExcleTools
             CaptureStoryUndoState("更换函数取值");
             var oldValue = values[index];
             values[index] = newValue;
-            // 道具图开关互斥：原来写的是 ItemShow_3，换成 ItemShow_5 或 ItemOFF 时，
-            // 同一句里不该同时留着两条（见 ApplyStoryItemToggleExclusion）。
+            // 道具图开关互斥，同一句里不能同时留下显示和关闭两条（见 ApplyStoryItemToggleExclusion）。
             row.Set("Custom", ApplyStoryItemToggleExclusion(string.Join("/", values), newValue, functions));
             var migratedChoiceNotes = RemoveUnusedStoryChoiceNotes([oldValue]);
             QueueCurrentStoryDocumentSave(choiceNotes: migratedChoiceNotes);
@@ -494,9 +467,7 @@ namespace GalExcleTools
         {
             var function = FindStoryFunctionForValue(GetStoryFunctions(), rowValue.Value);
 
-            // 「本句取值」不能直接甩原始值（2026-12-06 用户：「不应该写死，要按自己写的分支显示」）。
-            //
-            // ChapterShow_2 这种在表里存的是「代号_分支码」，但那只是**存储格式**。
+            // ChapterShow_2 这类存储格式是「代号_分支码」，显示时要按函数的取值规则翻译；
             // 分支上写了备注就该显示备注，没写才退回分支码 —— 翻译规则在
             // StoryFunctionService.DescribeFunctionValue，和检查器里那一栏同一份，
             // 别在这儿再写一套。
@@ -554,11 +525,7 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 剧情编辑器用的函数表：**顺序就是素材库「函数」里调好的那个顺序**（<c>Order</c> 1..N）。
-        ///
-        /// 这里原来还过一遍"按使用频率重排"（BGM 永远第一、然后特效…），结果是：
-        /// 用户在素材库里把 播放音效 拖到第一张卡，剧情编辑器「填写函数」的列表仍然把 BGM 顶在最前
-        ///（用户 2026-11-25 报的）。排序权只该有一处 —— 素材库那边，这里原样用。
+        /// 剧情编辑器使用的函数表，顺序遵循素材库配置的 <c>Order</c>（1..N）。
         /// </summary>
         private List<FunctionEntry> GetStoryFunctions()
         {

@@ -1335,9 +1335,17 @@
                             VerticalAlignment="Center" />
                     </Grid>
 
-                    <Grid
-                        x:Name="StoryEditorBodyGrid"
-                        Grid.Row="1">
+                    <ScrollViewer
+                        x:Name="StoryEditorBodyScrollViewer"
+                        Grid.Row="1"
+                        HorizontalScrollMode="Enabled"
+                        HorizontalScrollBarVisibility="Auto"
+                        VerticalScrollMode="Disabled"
+                        VerticalScrollBarVisibility="Disabled"
+                        SizeChanged="StoryEditorBodyScrollViewer_SizeChanged">
+                        <Grid
+                            x:Name="StoryEditorBodyGrid"
+                            MinWidth="1000">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="360" />
@@ -1964,7 +1972,8 @@
                     </Border>
                         </Grid>
                     </Grid>
-	                </Grid>
+                    </ScrollViewer>
+                </Grid>
 
                 <Grid x:Name="AssetLibraryPage" Visibility="Collapsed" RowSpacing="16">
                     <Grid.RowDefinitions>
@@ -4276,6 +4285,7 @@
             Canvas.ZIndex="500"
             IsTabStop="True"
             KeyDown="StoryChoiceEditorHost_KeyDown"
+            PreviewKeyDown="StoryChoiceEditorHost_PreviewKeyDown"
             RightTapped="StoryChoiceEditorHost_RightTapped"
             Tapped="StoryChoiceEditorHost_Tapped"
             Visibility="Collapsed">
@@ -4283,6 +4293,9 @@
                 x:Name="StoryChoiceEditorCard"
                 Width="920"
                 Height="620"
+                MaxWidth="{Binding ActualWidth, ElementName=RootGrid}"
+                MaxHeight="{Binding ActualHeight, ElementName=RootGrid}"
+                Margin="36"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
                 Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
