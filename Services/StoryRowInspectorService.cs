@@ -8,7 +8,7 @@ namespace GalExcleTools.Services;
 /// 有没有未注册函数、当前小节的分支去向、以及转场模式。
 ///
 /// 【为什么单独一个 Service】
-/// 原来这一坨写在 <c>MainWindow.UpdateStoryToolbarCurrentInfo</c> + <c>UpdateStoryFunctionInspector</c> 里，
+/// 原来这一坨写在窗口的检查器刷新代码里，
 /// 它做的是"这一句到底算什么意思"（号越界 = 无、函数没登记要标出来、
 /// 转场函数是"本句先应用"还是"沿用"），不是"控件怎么摆"。
 /// 这些规则离了编辑器就没法单独跑，一个字符串拼错只能靠肉眼比对。
@@ -43,7 +43,7 @@ internal sealed record StoryRowInspectorSnapshot(
     /// <summary>这一句的素材号有问题时的提示（越界 / 素材库为空）；没问题就是空串。</summary>
     string AssetWarningText);
 
-/// <summary>只要"函数 + 转场"那一块（媒体播放那条路只关心这个，不用去枚举素材目录）。</summary>
+/// <summary>只要"函数 + 转场"那一块的纯计算结果。</summary>
 internal sealed record StoryFunctionInspector(
     IReadOnlyList<StoryFunctionRow> FunctionRows,
     string TransitionText,

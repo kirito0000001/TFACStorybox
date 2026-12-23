@@ -190,14 +190,16 @@ namespace GalExcleTools
         /// 「播放视频」函数：取值 <c>MedPlay_n</c>，n 是**视频分类的顺序下标**。
         /// 触发时把视频盖在预览区播一次；换句 / 离开编辑器时由 <see cref="StopStoryVideoPlayback"/> 收掉。
         /// </summary>
-        private async Task PlayStoryVideoFunctionsAsync(string functionValue)
+        private async Task PlayStoryVideoFunctionsAsync(
+            string functionValue,
+            IReadOnlyList<FunctionEntry> functions)
         {
             if (_currentStoryAssetLibrary is null)
             {
                 return;
             }
 
-            var indicator = StoryFunctionService.ResolveVideoIndicator(GetStoryFunctions());
+            var indicator = StoryFunctionService.ResolveVideoIndicator(functions);
             foreach (var function in StoryFunctionService.SplitFunctionValues(functionValue))
             {
                 if (!StoryFunctionService.TryParseVideoIndex(function, out var index, indicator))
@@ -432,16 +434,18 @@ namespace GalExcleTools
             }
 
             _storySoundEffectPlayback.Stop();
-            await PlayStorySoundEffectFunctionsAsync(functionValue);
+            IReadOnlyList<FunctionEntry> functions = string.IsNullOrWhiteSpace(functionValue)
+                ? Array.Empty<FunctionEntry>()
+                : GetStoryFunctions();
+            await PlayStorySoundEffectFunctionsAsync(functionValue, functions);
 
             // 视频和"停 BGM"互不影响：先播视频，再走 BGM 分支（否则带 BGM_Stop 的句子会把视频吞掉）。
-            await PlayStoryVideoFunctionsAsync(functionValue);
+            await PlayStoryVideoFunctionsAsync(functionValue, functions);
 
             if (StoryFunctionService.ContainsExactFunction(functionValue, StoryBgmStopValue))
             {
                 _storyBgmPlaybackSuppressed = true;
                 PauseStoryBgm();
-                ShowStoryFunctionTriggeredStatus(functionValue);
                 await PlayCurrentStorySceneFromUiAsync();
                 return;
             }
@@ -450,20 +454,22 @@ namespace GalExcleTools
             await PlayCurrentStorySceneFromUiAsync();
             if (!string.IsNullOrWhiteSpace(functionValue))
             {
-                await PreviewStoryFunctionAsync(functionValue);
+                await ApplyStoryBgmStartFunctionAsync(functionValue);
             }
         }
 
-        private async Task PlayStorySoundEffectFunctionsAsync(string functionValue)
+        private async Task PlayStorySoundEffectFunctionsAsync(
+            string functionValue,
+            IReadOnlyList<FunctionEntry> functions)
         {
             if (_currentStoryAssetLibrary is null)
             {
                 return;
             }
 
-            var soundEffectPaths = AudioAssetService.GetFilePaths(GetSoundEffectFolderPath(_currentStoryAssetLibrary));
             // 特殊音效函数的主代号可以改：从函数表里拿当前代号。
-            var soundEffectIndicator = StoryFunctionService.ResolveSoundEffectIndicator(GetStoryFunctions());
+            var soundEffectIndicator = StoryFunctionService.ResolveSoundEffectIndicator(functions);
+            List<string>? soundEffectPaths = null;
             foreach (var function in StoryFunctionService.SplitFunctionValues(functionValue))
             {
                 if (!StoryFunctionService.TryParseSoundEffectIndex(function, out var index, soundEffectIndicator))
@@ -471,6 +477,8 @@ namespace GalExcleTools
                     continue;
                 }
 
+                soundEffectPaths ??= AudioAssetService.GetFilePaths(
+                    GetSoundEffectFolderPath(_currentStoryAssetLibrary));
                 if (index < 0 || index >= soundEffectPaths.Count)
                 {
                     ShowStoryStatus(
@@ -496,9 +504,9 @@ namespace GalExcleTools
             }
         }
 
-        private async Task PreviewStoryFunctionAsync(string functionValue)
+        /// <summary>本句带 BGM 开始函数时，解除上一句的暂停并重新起播。</summary>
+        private async Task ApplyStoryBgmStartFunctionAsync(string functionValue)
         {
-            ShowStoryFunctionTriggeredStatus(functionValue);
             if (StoryFunctionService.ContainsExactFunction(functionValue, StoryBgmStartValue))
             {
                 _storyBgmPlaybackSuppressed = false;
@@ -512,42 +520,12 @@ namespace GalExcleTools
                 StoryFunctionService.ContainsExactFunction(_storyRows[_currentStoryRowIndex].Get("Custom"), functionName);
         }
 
-        private void ShowStoryFunctionTriggeredStatus(string functionValue)
-        {
-            UpdateStoryFunctionInspector(functionValue);
-        }
-
         private void ClearStoryFunctionTips()
         {
             _storyEditorViewModel.SetCurrentFunctionItems([]);
             _storyEditorViewModel.HasCurrentTransitionFunction = false;
             _storyEditorViewModel.CurrentTransitionText =
                 StoryFunctionService.GetBackgroundTransitionModeDisplay(_storyBackgroundTransitionMode);
-        }
-
-        /// <summary>
-        /// 刷新"函数列 + 转场"这一块（媒体播放那条路只调这个，不枚举素材目录）。
-        ///
-        /// 判定与文案在 <see cref="StoryRowInspectorService.BuildFunctionInspector"/>：
-        /// 转场函数不展开、算"本句先应用"；没登记的函数要标出来。
-        /// 这里只负责把模式落回窗口状态、把文字赋给 ViewModel。
-        /// </summary>
-        private void UpdateStoryFunctionInspector(string functionValue)
-        {
-            var functions = GetStoryFunctions();
-            _storyPersistentState.Semantics = StoryFunctionService.ResolveSemantics(functions);
-            var inspector = StoryRowInspectorService.BuildFunctionInspector(
-                functionValue,
-                functions,
-                _storyBackgroundTransitionMode,
-                _storyPersistentState.Semantics.TransitionIndicator,
-                GetStorySoundEffectChoices(),
-                GetStoryVideoChoices(),
-                GetStoryItemChoices());
-            _storyBackgroundTransitionMode = inspector.TransitionMode;
-            _storyEditorViewModel.CurrentTransitionText = inspector.TransitionText;
-            _storyEditorViewModel.HasCurrentTransitionFunction = inspector.HasTransitionFunction;
-            _storyEditorViewModel.SetCurrentFunctionItems(inspector.FunctionRows);
         }
 
         /// <summary>

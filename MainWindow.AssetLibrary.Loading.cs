@@ -146,12 +146,7 @@ namespace GalExcleTools
                 return;
             }
 
-            var functions = StoryFunctionService.ReadFunctions(_currentAssetLibrary, _jsonOptions)
-                .Where(entry => entry.Id != function.Id)
-                .ToList();
-            StoryFunctionService.WriteFunctions(_currentAssetLibrary, functions, _jsonOptions);
-            AppendLog(LogKind.User, $"删除函数：{function.Name}（{function.Indicator}）");
-            TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
+            DeleteFunctionEntry(function);
             RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
             RequestDelayedRefresh();
         }

@@ -213,18 +213,25 @@ public sealed partial class MainWindow
                             ? new AssetLibraryLayerEntry(kind, VideoPath: absolutePath)
                             : null;
 
-                    case AssetLibraryLayerKind.FunctionDetail:
-                        return state.FunctionId is { } functionId
-                            ? new AssetLibraryLayerEntry(
-                                kind,
-                                FunctionId: functionId,
-                                IsNewFunction: state.IsNewFunction)
+                    case AssetLibraryLayerKind.FunctionDetail
+                        when state.FunctionId is { } functionId:
+                        return FunctionExists(functionId)
+                            ? new AssetLibraryLayerEntry(kind, FunctionId: functionId)
                             : null;
 
                     default:
                         return null;
                 }
         }
+    }
+
+    /// <summary>目录里是否还有这条函数。层栈恢复前用它拦掉已被删除的函数层。</summary>
+    private bool FunctionExists(string? functionId)
+    {
+        return !string.IsNullOrWhiteSpace(functionId) &&
+            _currentAssetLibrary is not null &&
+            StoryFunctionService.ReadFunctions(_currentAssetLibrary, _jsonOptions)
+                .Any(function => string.Equals(function.Id, functionId, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>绝对路径 → 相对项目根（`/` 分隔）。已经在项目外或为空时返回 null。</summary>
@@ -402,6 +409,18 @@ public sealed partial class MainWindow
         {
             // 复用正常打开路径做目录/默认素材/页面可见性，但不铺分类首页、不跑规范化。
             ShowAssetLibraryDetailPage(library, restoreSession: true);
+            while (stack.Count > 0 &&
+                   stack[^1].Kind == AssetLibraryLayerKind.FunctionDetail &&
+                   (stack[^1].FunctionId is not { } rememberedFunctionId ||
+                    !FunctionExists(rememberedFunctionId)))
+            {
+                stack.RemoveAt(stack.Count - 1);
+            }
+            if (stack.Count > 0 && stack[^1].Kind == AssetLibraryLayerKind.FunctionDetail)
+            {
+                stack[^1] = stack[^1] with { IsNewFunction = false };
+            }
+
             _assetLayerStack.Clear();
             _assetLayerStack.AddRange(stack);
             _currentAssetCategoryKey = categoryKey;
@@ -568,6 +587,17 @@ public sealed partial class MainWindow
         _suppressAssetLayerPush = true;
         try
         {
+            if (entry.Kind != AssetLibraryLayerKind.FunctionDetail)
+            {
+                if (_isCreatingFunction)
+                {
+                    AppendLog(LogKind.User, "放弃未保存的新函数草稿。");
+                }
+
+                _currentFunctionEntry = null;
+                _isCreatingFunction = false;
+            }
+
             // 先收起上一层的详情/查看器，再由目标层决定显示内容。
             // 目标是分类层时延后到卡片铺完再收详情：收起 BGM 详情会同步释放 MediaPlayer，
             // 先收可能在慢释放期间留下空白。

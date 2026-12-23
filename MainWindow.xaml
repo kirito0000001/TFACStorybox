@@ -2385,100 +2385,85 @@
                     </Grid>
 
                     <!-- 函数详情：和 BGM/视频同一种「层」，没有媒体，左编辑区、右信息/删除。 -->
-                    <Grid
-                        x:Name="FunctionDetailPage"
-                        Visibility="Collapsed"
-                        RowSpacing="14">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
+                    <Grid x:Name="FunctionDetailPage" Visibility="Collapsed" ColumnSpacing="14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="420" />
+                        </Grid.ColumnDefinitions>
 
-                        <InfoBar
-                            x:Name="FunctionDetailInfoBar"
-                            IsOpen="False"
-                            IsClosable="True" />
+                        <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                            <StackPanel Spacing="12">
+                                <!-- 基础信息 -->
+                                <Border Style="{StaticResource PanelBorderStyle}">
+                                    <StackPanel Padding="24" Spacing="12">
+                                        <TextBlock
+                                            x:Name="FunctionDetailTitleText"
+                                            FontSize="22"
+                                            FontWeight="SemiBold"
+                                            TextWrapping="Wrap" />
+                                        <StackPanel
+                                            x:Name="FunctionEditorHost"
+                                            Spacing="8" />
+                                    </StackPanel>
+                                </Border>
 
-                        <Grid Grid.Row="1" ColumnSpacing="14">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="420" />
-                            </Grid.ColumnDefinitions>
+                                <!-- 分支：标题 + 一行说明 + 创建分支 + 各分支 -->
+                                <Border x:Name="FunctionBranchCard" Style="{StaticResource PanelBorderStyle}">
+                                    <StackPanel Padding="24" Spacing="10">
+                                        <TextBlock Text="分支" Style="{StaticResource SectionTitleStyle}" />
+                                        <TextBlock
+                                            Text="可自行添加分支，添加后需要制作对应功能"
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            TextWrapping="Wrap" />
+                                        <!-- 分支多了（运镜一章十几条）靠搜索找；只过滤显示，不动数据。 -->
+                                        <TextBox
+                                            x:Name="FunctionBranchSearchBox"
+                                            PlaceholderText="搜索分支（代号 / 备注）"
+                                            TextChanged="FunctionBranchSearchBox_TextChanged" />
+                                        <StackPanel
+                                            x:Name="FunctionBranchHost"
+                                            Spacing="8" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
 
-                            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
-                                <StackPanel Spacing="12">
-                                    <!-- 基础信息 -->
-                                    <Border Style="{StaticResource PanelBorderStyle}">
-                                        <StackPanel Padding="24" Spacing="12">
-                                            <TextBlock
-                                                x:Name="FunctionDetailTitleText"
-                                                FontSize="22"
-                                                FontWeight="SemiBold"
-                                                TextWrapping="Wrap" />
-                                            <StackPanel
-                                                x:Name="FunctionEditorHost"
-                                                Spacing="8" />
-                                        </StackPanel>
-                                    </Border>
+                        <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                            <StackPanel Spacing="10">
+                                <Border Style="{StaticResource PanelBorderStyle}">
+                                    <StackPanel Padding="12" Spacing="8">
+                                        <TextBlock Text="函数" Style="{StaticResource SectionTitleStyle}" />
+                                        <controls:SettingRowButton x:Name="FunctionInfoType" Label="种类" IsReadOnly="True" />
+                                        <controls:SettingRowButton x:Name="FunctionInfoOrder" Label="顺序" IsReadOnly="True" />
+                                        <controls:SettingRowButton x:Name="FunctionInfoBranches" Label="分支数" IsReadOnly="True" />
+                                        <controls:SettingRowButton x:Name="FunctionInfoId" Label="编号" IsReadOnly="True" />
+                                    </StackPanel>
+                                </Border>
 
-                                    <!-- 分支：标题 + 一行说明 + 创建分支 + 各分支 -->
-                                    <Border x:Name="FunctionBranchCard" Style="{StaticResource PanelBorderStyle}">
-                                        <StackPanel Padding="24" Spacing="10">
-                                            <TextBlock Text="分支" Style="{StaticResource SectionTitleStyle}" />
-                                            <TextBlock
-                                                Text="可自行添加分支，添加后需要制作对应功能"
-                                                Style="{StaticResource SubtleTextStyle}"
-                                                TextWrapping="Wrap" />
-                                            <!-- 分支多了（运镜一章十几条）靠搜索找；只过滤显示，不动数据。 -->
-                                            <TextBox
-                                                x:Name="FunctionBranchSearchBox"
-                                                PlaceholderText="搜索分支（代号 / 备注）"
-                                                TextChanged="FunctionBranchSearchBox_TextChanged" />
-                                            <StackPanel
-                                                x:Name="FunctionBranchHost"
-                                                Spacing="8" />
-                                        </StackPanel>
-                                    </Border>
-                                </StackPanel>
-                            </ScrollViewer>
+                                <Border Style="{StaticResource PanelBorderStyle}">
+                                    <StackPanel Padding="12" Spacing="8">
+                                        <TextBlock Text="取值设置" Style="{StaticResource SectionTitleStyle}" />
+                                        <controls:SettingRowButton
+                                            x:Name="FunctionStyleRow"
+                                            Label="取值方式"
+                                            Click="FunctionStyleRow_Click"
+                                            ToolTipService.ToolTip="分支列表 / 数值 / 文本 / 开关 / 无。切换时各种方式的数据都会保留，切回来自动还原；内置语义函数由程序约定，不可切换。" />
+                                    </StackPanel>
+                                </Border>
 
-                            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
-                                <StackPanel Spacing="10">
-                                    <Border Style="{StaticResource PanelBorderStyle}">
-                                        <StackPanel Padding="12" Spacing="8">
-                                            <TextBlock Text="函数" Style="{StaticResource SectionTitleStyle}" />
-                                            <controls:SettingRowButton x:Name="FunctionInfoType" Label="种类" IsReadOnly="True" />
-                                            <controls:SettingRowButton x:Name="FunctionInfoOrder" Label="顺序" IsReadOnly="True" />
-                                            <controls:SettingRowButton x:Name="FunctionInfoBranches" Label="分支数" IsReadOnly="True" />
-                                            <controls:SettingRowButton x:Name="FunctionInfoId" Label="编号" IsReadOnly="True" />
-                                        </StackPanel>
-                                    </Border>
-
-                                    <Border Style="{StaticResource PanelBorderStyle}">
-                                        <StackPanel Padding="12" Spacing="8">
-                                            <TextBlock Text="取值设置" Style="{StaticResource SectionTitleStyle}" />
-                                            <controls:SettingRowButton
-                                                x:Name="FunctionStyleRow"
-                                                Label="取值方式"
-                                                Click="FunctionStyleRow_Click"
-                                                ToolTipService.ToolTip="分支列表 / 数值 / 文本 / 开关 / 无。切换时各种方式的数据都会保留，切回来自动还原；内置语义函数由程序约定，不可切换。" />
-                                        </StackPanel>
-                                    </Border>
-
-                                    <Border Style="{StaticResource PanelBorderStyle}">
-                                        <StackPanel Padding="12" Spacing="8">
-                                            <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
-                                            <controls:SettingRowButton
-                                                x:Name="FunctionDeleteButton"
-                                                Label="删除"
-                                                Value="不可撤销"
-                                                Click="FunctionDeleteButton_Click"
-                                                ToolTipService.ToolTip="删除这个函数；已经填进剧情 Custom 字段的取值不会自动清空。" />
-                                        </StackPanel>
-                                    </Border>
-                                </StackPanel>
-                            </ScrollViewer>
-                        </Grid>
+                                <Border Style="{StaticResource PanelBorderStyle}">
+                                    <StackPanel Padding="12" Spacing="8">
+                                        <TextBlock Text="操作" Style="{StaticResource SectionTitleStyle}" />
+                                        <controls:SettingRowButton
+                                            x:Name="FunctionDeleteButton"
+                                            Label="删除"
+                                            Value="不可撤销"
+                                            Click="FunctionDeleteButton_Click"
+                                            ToolTipService.ToolTip="删除这个函数；已经填进剧情 Custom 字段的取值不会自动清空。" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
                     </Grid>
 
                     <Grid

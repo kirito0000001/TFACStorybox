@@ -350,7 +350,7 @@ internal static partial class StoryFunctionService
     /// 同一语义只允许一张函数卡（BGM / 特效开关 / 道具开关 / 运镜 / 音效 / 视频 / 选项 / 跳转）。
     /// 主代号可改后，旧代号会空出来；新建函数时靠这个键阻止出现第二张同类卡。
     /// </summary>
-    public static string? GetExclusiveFunctionRole(FunctionEntry function)
+    public static string? GetExclusiveSemanticKey(FunctionEntry function)
     {
         if (IsChoiceFunctionTemplate(function)) return FunctionTypeIds.Choice;
         if (IsChapterJumpFunctionTemplate(function)) return FunctionTypeIds.ChapterJump;

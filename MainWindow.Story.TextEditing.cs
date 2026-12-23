@@ -302,7 +302,12 @@ public sealed partial class MainWindow
     // 两种都是**前缀状态**，所以从 StoryPersistentStateService 查"到这一句为止还挂着哪些"，
     // 而不是只看本句的 Custom —— 第 5 句开的特效，第 50 句仍然算持续中。
 
-    private void UpdateStoryPersistingFunctionsInspector()
+    /// <summary>刷新「持续中函数」检查器；传入本轮已算好的候选 / 函数表时直接复用。</summary>
+    /// <param name="itemChoices">当前句检查器刚算好的道具候选；没有时再取一次。</param>
+    /// <param name="functions">当前句检查器刚读好的函数表；没有时再读一次。</param>
+    private void UpdateStoryPersistingFunctionsInspector(
+        IReadOnlyList<StoryAssetChoice>? itemChoices = null,
+        IReadOnlyList<FunctionEntry>? functions = null)
     {
         if (_storyEditorViewModel is null)
         {
@@ -321,7 +326,7 @@ public sealed partial class MainWindow
         var visibleItem = _storyPersistentState.GetVisibleItemIndex(_storyRows, _currentStoryRowIndex);
         if (visibleItem >= 0)
         {
-            var itemName = GetStoryItemChoices()
+            var itemName = (itemChoices ?? GetStoryItemChoices())
                 .FirstOrDefault(choice => choice.Index == visibleItem)?.Name
                 ?? $"道具 #{visibleItem}";
             items.Add(new StoryPersistingFunctionItem(
@@ -333,7 +338,7 @@ public sealed partial class MainWindow
         }
 
         // 特效：现在还有哪几个开着。
-        var vfxFunctions = GetStoryFunctions();
+        var vfxFunctions = functions ?? GetStoryFunctions();
         var vfxOn = vfxFunctions.FirstOrDefault(StoryFunctionService.IsVfxOnFunctionTemplate);
         var vfxOff = vfxFunctions.FirstOrDefault(StoryFunctionService.IsVfxOffFunctionTemplate);
         foreach (var code in _storyPersistentState.GetActiveVfxCodes(_storyRows, _currentStoryRowIndex))
