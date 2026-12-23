@@ -414,6 +414,8 @@ namespace GalExcleTools
         private CancellationTokenSource? _storyPreviewRefreshCancellation;
         private CancellationTokenSource? _storyPreviewPreloadCancellation;
         private readonly Queue<string> _storyPreviewImageCacheOrder = new();
+        private readonly Dictionary<string, Task<BitmapImage>> _storyPreviewImageLoadTasks =
+            new(StringComparer.OrdinalIgnoreCase);
         private const int MaxStoryPreviewImageCacheCount = 48;
 
         /// <summary>

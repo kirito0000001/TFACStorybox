@@ -1085,11 +1085,13 @@ namespace GalExcleTools
             CancellationToken cancellationToken = default)
         {
             var hotPath = Stopwatch.StartNew();
+            var joinedExistingLoad = false;
             try
             {
-                var bitmap = await GetCachedStoryPreviewImageAsync(imagePath, decodePixelWidth, cancellationToken);
+                var loaded = await GetCachedStoryPreviewImageAsync(imagePath, decodePixelWidth, cancellationToken);
+                joinedExistingLoad = loaded.JoinedExistingLoad;
                 cancellationToken.ThrowIfCancellationRequested();
-                image.Source = bitmap;
+                image.Source = loaded.Bitmap;
             }
             catch (OperationCanceledException)
             {
@@ -1101,9 +1103,12 @@ namespace GalExcleTools
             }
             finally
             {
-                // 实测（2026-11-24 日志）：单张首次解码 60–425 ms，冷启动的背景能到 1.8 s ——
-                // 是这套预览里**单价最贵**的一步，每次解码都过一眼阈值，日志里就能看出卡在哪张图上。
-                LogStoryHotPath($"解码 {System.IO.Path.GetFileName(imagePath)}", hotPath);
+                // 同图并发时只有起头的那位真的在解码（实际耗时由加载任务记）；
+                // 后来的是"等已有解码"，单独记一行，免得看起来像同一张图被反复解了。
+                if (joinedExistingLoad)
+                {
+                    LogStoryHotPath($"预览等待 {System.IO.Path.GetFileName(imagePath)}", hotPath);
+                }
             }
         }
 
@@ -1118,7 +1123,7 @@ namespace GalExcleTools
             return $"{imagePath}|{decodePixelWidth}";
         }
 
-        private async Task<BitmapImage> GetCachedStoryPreviewImageAsync(
+        private async Task<(BitmapImage Bitmap, bool JoinedExistingLoad)> GetCachedStoryPreviewImageAsync(
             string imagePath,
             int decodePixelWidth,
             CancellationToken cancellationToken = default)
@@ -1127,26 +1132,56 @@ namespace GalExcleTools
             var cacheKey = GetStoryPreviewImageCacheKey(imagePath, decodePixelWidth);
             if (_storyPreviewImageCache.TryGetValue(cacheKey, out var cached))
             {
-                return cached;
+                return (cached, false);
             }
 
-            var file = await StorageFile.GetFileFromPathAsync(imagePath);
-            using var stream = await file.OpenReadAsync();
-            var bitmap = new BitmapImage
+            if (_storyPreviewImageLoadTasks.TryGetValue(cacheKey, out var pending))
             {
-                DecodePixelWidth = decodePixelWidth
-            };
-            await bitmap.SetSourceAsync(stream);
+                var joined = await pending;
+                cancellationToken.ThrowIfCancellationRequested();
+                return (joined, true);
+            }
+
+            var loadTask = LoadAndCacheStoryPreviewImageAsync(imagePath, decodePixelWidth, cacheKey);
+            _storyPreviewImageLoadTasks[cacheKey] = loadTask;
+            var bitmap = await loadTask;
             cancellationToken.ThrowIfCancellationRequested();
-            while (_storyPreviewImageCache.Count >= MaxStoryPreviewImageCacheCount &&
-                   _storyPreviewImageCacheOrder.TryDequeue(out var oldestPath))
-            {
-                _storyPreviewImageCache.Remove(oldestPath);
-            }
+            return (bitmap, false);
+        }
 
-            _storyPreviewImageCache[cacheKey] = bitmap;
-            _storyPreviewImageCacheOrder.Enqueue(cacheKey);
-            return bitmap;
+        private async Task<BitmapImage> LoadAndCacheStoryPreviewImageAsync(
+            string imagePath,
+            int decodePixelWidth,
+            string cacheKey)
+        {
+            var hotPath = Stopwatch.StartNew();
+            try
+            {
+                var file = await StorageFile.GetFileFromPathAsync(imagePath);
+                using var stream = await file.OpenReadAsync();
+                var bitmap = new BitmapImage
+                {
+                    DecodePixelWidth = decodePixelWidth
+                };
+                await bitmap.SetSourceAsync(stream);
+                while (_storyPreviewImageCache.Count >= MaxStoryPreviewImageCacheCount &&
+                       _storyPreviewImageCacheOrder.TryDequeue(out var oldestPath))
+                {
+                    _storyPreviewImageCache.Remove(oldestPath);
+                }
+
+                _storyPreviewImageCache[cacheKey] = bitmap;
+                _storyPreviewImageCacheOrder.Enqueue(cacheKey);
+                return bitmap;
+            }
+            finally
+            {
+                // 起的任务结束后再把占位摘掉，后续请求才能接手新一轮加载。
+                _storyPreviewImageLoadTasks.Remove(cacheKey);
+                // 实测（2026-11-24 日志）：单张首次解码 60–425 ms，冷启动的背景能到 1.8 s ——
+                // 是这套预览里**单价最贵**的一步，实际解码只在这里记一次。
+                LogStoryHotPath($"解码 {System.IO.Path.GetFileName(imagePath)}", hotPath);
+            }
         }
 
         private void AddAssetLibraryCard_Tapped(object sender, TappedRoutedEventArgs e)

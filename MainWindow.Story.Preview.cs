@@ -394,7 +394,7 @@ namespace GalExcleTools
                         continue;
                     }
 
-                    await GetCachedStoryPreviewImageAsync(path, StoryCharacterPreviewDecodeWidth, cancellationToken);
+                    _ = await GetCachedStoryPreviewImageAsync(path, StoryCharacterPreviewDecodeWidth, cancellationToken);
                 }
             }
             catch (OperationCanceledException)
