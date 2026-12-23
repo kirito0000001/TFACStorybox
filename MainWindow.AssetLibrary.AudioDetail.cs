@@ -62,15 +62,17 @@ namespace GalExcleTools
         private void StopAssetLibraryBgmBeforeStoryEditor() => ReleaseBgmPlayerSource();
 
         /// <summary>打开音频详情层：播放源加载成功后再切换视图、路径与返回栈。</summary>
-        private async Task ShowBgmDetailPageAsync(string path, AudioAssetKind kind)
+        private async Task ShowBgmDetailPageAsync(string path, AudioAssetKind kind, bool fromReplay = false)
         {
-            if (_currentAssetLibrary is null || !File.Exists(path))
+            if (_currentAssetLibrary is not { } library || !File.Exists(path))
             {
                 return;
             }
 
             var openWatch = Stopwatch.StartNew();
-            var navigationVersion = _assetLibraryNavigationVersion;
+            var navigationVersion = fromReplay
+                ? _assetLibraryNavigationVersion
+                : BeginAssetLibraryNavigation();
             var openAttempt = ++_audioDetailOpenAttempt;
             var displayName = AudioAssetService.GetDisplayName(kind);
             var fileName = Path.GetFileName(path);
@@ -78,6 +80,7 @@ namespace GalExcleTools
             bool IsCurrentRequest() =>
                 openAttempt == _audioDetailOpenAttempt &&
                 navigationVersion == _assetLibraryNavigationVersion &&
+                IsCurrentAssetLibrary(library) &&
                 AssetLibraryDetailPage.Visibility == Visibility.Visible;
 
             var sourceWatch = Stopwatch.StartNew();
@@ -131,15 +134,18 @@ namespace GalExcleTools
             // 路径栏定位到文件；「在资源管理器打开」会在父目录里选中这一条。
             SetAssetLibraryPath(path);
             // 上一曲/下一曲只替换栈顶：连点之后「上一层」直接回列表，而不是一首首退。
-            PushAssetLayerEntry(new AssetLibraryLayerEntry(
-                AssetLibraryLayerKind.AudioDetail,
-                AudioPath: path,
-                AudioKind: kind),
-                replaceSameKind: true);
+            if (!fromReplay)
+            {
+                PushAssetLayerEntry(new AssetLibraryLayerEntry(
+                    AssetLibraryLayerKind.AudioDetail,
+                    AudioPath: path,
+                    AudioKind: kind),
+                    replaceSameKind: true);
+            }
 
             BgmDetailPage.Visibility = Visibility.Visible;
             UpdateAssetLibraryImportAvailability();
-            if (!_suppressAssetLayerPush)
+            if (!_suppressAssetLayerPush && !fromReplay)
             {
                 PlayLayerSlide(BgmDetailPage, forward: true);
             }
@@ -376,6 +382,18 @@ namespace GalExcleTools
             var deleted = await DeleteAudioAsync(kind, path);
             if (!deleted)
             {
+                // 删除可能在释放播放器后失败（例如文件仍被占用）；文件还在时重开详情，
+                // 避免留在已没有播放源、仍挂旧路径的页面。
+                if (_playingMusicPath is null &&
+                    File.Exists(path) &&
+                    navigationVersion == _assetLibraryNavigationVersion &&
+                    detailRequest == _bgmDetailRequest &&
+                    _currentAssetLibrary is not null &&
+                    PathsEqual(_currentAssetLibrary.Path, library.Path))
+                {
+                    await ShowBgmDetailPageAsync(path, kind);
+                }
+
                 return;
             }
 

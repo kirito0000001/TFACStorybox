@@ -40,6 +40,7 @@ public sealed partial class MainWindow
     {
         if (!ReferenceEquals(page, AssetLibraryDetailPage))
         {
+            _assetLibraryNavigationVersion++;
             InvalidateBackgroundUsageCache();
         }
 
@@ -48,6 +49,11 @@ public sealed partial class MainWindow
             host.Visibility = ReferenceEquals(host, page)
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+        }
+
+        if (!ReferenceEquals(page, AssetLibraryDetailPage))
+        {
+            LeaveSourceFilesPartition();
         }
 
         SelectShellNavigationItem(navItem);
@@ -64,6 +70,7 @@ public sealed partial class MainWindow
     /// </summary>
     private void EnterAssetDetailShell(NavigationViewItem navItem)
     {
+        _assetLibraryNavigationVersion++;
         ShowShellPage(AssetLibraryDetailPage, navItem);
         CollapseAssetDetailLayers();
 

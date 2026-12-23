@@ -77,12 +77,7 @@ namespace GalExcleTools
                     : null;
         }
 
-        /// <summary>
-        /// 按图片所在的分类，刷新对应的卡片列表。
-        ///
-        /// 为什么不用一个统一的 RefreshImageSetCards：两个分类的 GridView 是两个控件，
-        /// 各自有自己的懒加载状态（没展开就不铺卡片），刷错那个等于白刷。
-        /// </summary>
+        /// <summary>按图片所在的分类刷新当前卡片列表；不属于图集分类时不刷新。</summary>
         private void RefreshImageSetCardsFor(string imagePath)
         {
             if (GetImageSetCategoryKey(imagePath) is null)
@@ -94,6 +89,24 @@ namespace GalExcleTools
         }
 
         private async Task<string?> RenameImageSetAssetAsync(string imagePath)
+        {
+            try
+            {
+                return await RenameImageSetAssetCoreAsync(imagePath);
+            }
+            catch (Exception error)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    "重命名素材失败",
+                    "错误详情已复制到剪贴板，并写入 Log。",
+                    error,
+                    $"重命名素材失败：{Path.GetFileName(imagePath)}");
+                return null;
+            }
+        }
+
+        private async Task<string?> RenameImageSetAssetCoreAsync(string imagePath)
         {
             if (_currentAssetLibrary is null || !File.Exists(imagePath))
             {
@@ -188,6 +201,24 @@ namespace GalExcleTools
         }
 
         private async Task<bool> DeleteImageSetAssetAsync(string imagePath)
+        {
+            try
+            {
+                return await DeleteImageSetAssetCoreAsync(imagePath);
+            }
+            catch (Exception error)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    "删除素材失败",
+                    "错误详情已复制到剪贴板，并写入 Log。",
+                    error,
+                    $"删除素材失败：{Path.GetFileName(imagePath)}");
+                return !File.Exists(imagePath);
+            }
+        }
+
+        private async Task<bool> DeleteImageSetAssetCoreAsync(string imagePath)
         {
             if (_currentAssetLibrary is null || !File.Exists(imagePath))
             {
@@ -365,6 +396,15 @@ namespace GalExcleTools
                     return false;
                 }
 
+                if (PathsEqual(sourcePath, imagePath))
+                {
+                    ShowFloatingTip(
+                        InfoBarSeverity.Informational,
+                        "没有替换",
+                        "选择的是当前文件本身。");
+                    return false;
+                }
+
                 // 替换会覆盖文件：先存初始文件（已有就不覆盖）。
                 // 和规整共用同一份 —— 「还原初始文件」永远回到第一次被工具改动前的那一版。
                 if (!BackupImageAssetOriginal(imagePath))
@@ -391,7 +431,11 @@ namespace GalExcleTools
                 RequestDelayedRefresh();
                 if (_viewingBackgroundImagePath is not null && PathsEqual(_viewingBackgroundImagePath, imagePath))
                 {
-                    await ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, imagePath);
+                    await ThumbnailFactory.LoadThumbnailFromFileAsync(
+                        BackgroundImageViewerImage,
+                        imagePath,
+                        shouldApply: () => _viewingBackgroundImagePath is { } current &&
+                            PathsEqual(current, imagePath));
                 }
 
                 var logMessage = $"已替换{displayName}素材：{Path.GetFileName(imagePath)} <- {Path.GetFileName(sourcePath)}";
@@ -424,12 +468,11 @@ namespace GalExcleTools
             CharacterLayerKind layerKind,
             string layerPath)
         {
-            if (_currentCharacter is null || !File.Exists(layerPath))
+            if (_currentCharacter is not { } character || !File.Exists(layerPath))
             {
                 return null;
             }
 
-            var character = _currentCharacter;
             var displayName = GetCharacterLayerDisplayName(layerKind);
             var parsed = CharacterLayerAssetService.ParseFileName(layerPath, layerKind, string.Empty);
 
@@ -475,14 +518,25 @@ namespace GalExcleTools
                 return null;
             }
 
-            // 服装/表情/装饰共用同一份实现。
-            return await SetCharacterLayerRemarkAsync(layerKind, layerPath, remarkInput);
+            try
+            {
+                // 服装/表情/装饰共用同一份实现。
+                return await SetCharacterLayerRemarkAsync(layerKind, layerPath, remarkInput);
+            }
+            catch (Exception error)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    $"{displayName}重命名失败",
+                    "错误详情已复制到剪贴板，并写入 Log。",
+                    error,
+                    $"重命名{displayName}失败：{Path.GetFileName(layerPath)}");
+                return null;
+            }
         }
 
         /// <summary>
         /// 立绘图层改备注 —— **服装 / 表情 / 装饰共用这一份**。
-        ///
-        /// 服装/表情/装饰共用这一份实现，避免三份逻辑不一致。
         ///
         /// 服装走 <see cref="CharacterLayerAssetService.RenameEntries"/>，
         /// 表情/装饰走 <c>RenameEntriesAndPreviewMeta</c>；范围数据只写 asset-map.json，
@@ -493,7 +547,7 @@ namespace GalExcleTools
         private async Task<string?> SetCharacterLayerRemarkAsync(
             CharacterLayerKind layerKind,
             string layerPath,
-            string? remarkOverride = null)
+            string remark)
         {
             if (_currentCharacter is null || !File.Exists(layerPath))
             {
@@ -504,15 +558,7 @@ namespace GalExcleTools
             var displayName = GetCharacterLayerDisplayName(layerKind);
             var restoreHorizontalOffset = CharacterDetailScrollViewer.HorizontalOffset;
             var restoreVerticalOffset = CharacterDetailScrollViewer.VerticalOffset;
-            var parsed = CharacterLayerAssetService.ParseFileName(layerPath, layerKind, string.Empty);
 
-            // 重命名弹窗统一走两段式（英文 / 中文），调用方已经填好 remarkOverride。
-            if (remarkOverride is null)
-            {
-                return null;
-            }
-
-            var remark = remarkOverride;
             var folderPath = CharacterLayerAssetService.GetCharacterFolderPath(character, layerKind);
             var updatedEntries = _characterLayerAssetService.CreateRemarkEntries(
                 folderPath,
@@ -526,16 +572,18 @@ namespace GalExcleTools
             try
             {
                 _characterLayerAssetService.EnsureAssetMap(character);
-
-                // 服装只改文件名；表情/装饰还要同步迁移小预览元数据。
-                if (layerKind == CharacterLayerKind.Cloth)
+                await Task.Run(() =>
                 {
-                    _characterLayerAssetService.RenameEntries(updatedEntries, layerKind, character.Code);
-                }
-                else
-                {
-                    _characterLayerAssetService.RenameEntriesAndPreviewMeta(updatedEntries, layerKind);
-                }
+                    // 服装只改文件名；表情/装饰还要同步迁移小预览元数据。
+                    if (layerKind == CharacterLayerKind.Cloth)
+                    {
+                        _characterLayerAssetService.RenameEntries(updatedEntries, layerKind, character.Code);
+                    }
+                    else
+                    {
+                        _characterLayerAssetService.RenameEntriesAndPreviewMeta(updatedEntries, layerKind);
+                    }
+                });
             }
             finally
             {
@@ -592,7 +640,7 @@ namespace GalExcleTools
                 InfoBarSeverity.Success,
                 $"{displayName}已重命名",
                 Path.GetFileName(updatedPath ?? layerPath),
-                logMessage: $"已重命名{displayName}：{Path.GetFileName(layerPath)}");
+                logMessage: $"已重命名{displayName}：{Path.GetFileName(layerPath)} → {Path.GetFileName(updatedPath ?? layerPath)}");
             return updatedPath;
         }
 
@@ -613,7 +661,7 @@ namespace GalExcleTools
 
         private async Task<bool> ReplaceCharacterLayerAsync(CharacterLayerKind layerKind, string layerPath)
         {
-            if (_currentCharacter is null || !File.Exists(layerPath))
+            if (_currentCharacter is not { } character || !File.Exists(layerPath))
             {
                 return false;
             }
@@ -648,7 +696,7 @@ namespace GalExcleTools
 
                 var restoreHorizontalOffset = CharacterDetailScrollViewer.HorizontalOffset;
                 var restoreVerticalOffset = CharacterDetailScrollViewer.VerticalOffset;
-                File.Copy(sourcePath, layerPath, overwrite: true);
+                await Task.Run(() => File.Copy(sourcePath, layerPath, overwrite: true));
                 // 替换不是“处理”：新文件就是新的初版。旧的初始文件必须丢掉，
                 // 否则「还原初始文件」会把刚换进来的素材又覆盖回旧版。
                 DeleteCharacterLayerOriginal(layerKind, layerPath);
@@ -658,10 +706,7 @@ namespace GalExcleTools
                     TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
                 }
 
-                if (_currentCharacter is not null)
-                {
-                    _characterWorkspaceService.ClearPortraitCheckpoints(_currentCharacter, [layerPath]);
-                }
+                _characterWorkspaceService.ClearPortraitCheckpoints(character, [layerPath]);
 
                 SetSelectedCharacterLayer(layerKind, layerPath);
                 ReloadCharacterDetailLayersPreservingScroll(restoreHorizontalOffset, restoreVerticalOffset);
@@ -676,12 +721,20 @@ namespace GalExcleTools
                     viewingLayer.Kind == layerKind &&
                     PathsEqual(viewingLayer.Path, layerPath))
                 {
-                    await LoadCharacterLayerViewerImageAsync(layerPath, layerKind);
+                    await LoadCharacterLayerViewerImageAsync(
+                        layerPath,
+                        layerKind,
+                        () => _viewingCharacterLayer is { } current &&
+                            current.Kind == layerKind &&
+                            PathsEqual(current.Path, layerPath));
                 }
 
                 if (_isViewingCharacterComposite)
                 {
-                    await LoadCharacterCompositeViewerImagesAsync();
+                    await LoadCharacterCompositeViewerImagesAsync(
+                        () => _isViewingCharacterComposite &&
+                            _currentCharacter is not null &&
+                            PathsEqual(_currentCharacter.Path, character.Path));
                 }
 
                 var logMessage = $"已替换{displayName}素材：{Path.GetFileName(layerPath)} <- {Path.GetFileName(sourcePath)}";
@@ -724,20 +777,30 @@ namespace GalExcleTools
             }
 
             var character = _currentCharacter;
-            await Task.Run(() => _characterLayerAssetService.SetPortraitPreview(
-                character,
-                Path.GetFileName(layerPath),
-                sourcePath));
+            try
+            {
+                await Task.Run(() => _characterLayerAssetService.SetPortraitPreview(
+                    character,
+                    Path.GetFileName(layerPath),
+                    sourcePath));
+            }
+            catch (Exception error)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    "小预览设置失败",
+                    "错误详情已复制到剪贴板，并写入 Log。",
+                    error,
+                    $"设置{GetCharacterLayerDisplayName(layerKind)}小预览失败：{Path.GetFileName(layerPath)}");
+                return;
+            }
             if (_currentAssetLibrary is not null)
             {
                 TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
             }
 
             ReloadCharacterDetailLayersPreservingScroll();
-            if (_currentAssetLibrary is not null)
-            {
-                RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
-            }
+            RefreshCharacterLayerBrowseIfActive(layerKind);
 
             RequestDelayedRefresh();
             var displayName = GetCharacterLayerDisplayName(layerKind);

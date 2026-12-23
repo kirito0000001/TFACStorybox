@@ -9,6 +9,10 @@ namespace GalExcleTools.Services;
 
 internal sealed class AudioAssetService
 {
+    /// <summary>导入和改名使用的中转文件前缀；<see cref="GetFilePaths"/> 不把它们当素材。</summary>
+    private static readonly string[] TemporaryPrefixes =
+        ["__audio_", "__bgm_", "__sc_", "__se_"];
+
     /// <summary>素材库里实际存放的格式：一律 PCM WAV。</summary>
     public static readonly string[] Extensions = [".wav"];
 
@@ -58,20 +62,35 @@ internal sealed class AudioAssetService
         Directory.CreateDirectory(folderPath);
         var existingOrderedPaths = GetFilePaths(folderPath);
         var importedEntries = new List<MusicEntry>();
-
-        foreach (var sourcePath in validSourcePaths)
+        var stagedPaths = new List<string>();
+        try
         {
-            var tempWavPath = Path.Combine(folderPath, $"__{GetPrefix(kind).ToLowerInvariant()}_import_{Guid.NewGuid():N}.wav");
-            File.Copy(sourcePath, tempWavPath, overwrite: true);
-            importedEntries.Add(new MusicEntry(tempWavPath, TextUtility.SanitizeRemark(Path.GetFileNameWithoutExtension(sourcePath))));
-        }
+            foreach (var sourcePath in validSourcePaths)
+            {
+                var tempWavPath = Path.Combine(folderPath, $"__audio_import_{Guid.NewGuid():N}.tmp");
+                stagedPaths.Add(tempWavPath);
+                File.Copy(sourcePath, tempWavPath, overwrite: true);
+                importedEntries.Add(new MusicEntry(
+                    tempWavPath,
+                    TextUtility.SanitizeRemark(Path.GetFileNameWithoutExtension(sourcePath))));
+            }
 
-        var entries = existingOrderedPaths
-            .Select(path => ParseFileName(kind, path))
-            .Concat(importedEntries)
-            .ToList();
-        RenameEntries(kind, entries);
-        return validSourcePaths.Count;
+            var entries = existingOrderedPaths
+                .Select(path => ParseFileName(kind, path))
+                .Concat(importedEntries)
+                .ToList();
+            RenameEntries(kind, entries);
+            return validSourcePaths.Count;
+        }
+        catch
+        {
+            foreach (var stagedPath in stagedPaths)
+            {
+                TryDeleteFile(stagedPath);
+            }
+
+            throw;
+        }
     }
 
     public void NormalizeFiles(AudioAssetKind kind, string folderPath, IReadOnlyList<string>? orderedPaths = null)
@@ -124,8 +143,28 @@ internal sealed class AudioAssetService
 
         return Directory
             .EnumerateFiles(folderPath, "*.wav")
+            .Where(path => !IsTemporaryFile(Path.GetFileName(path)))
             .OrderBy(Path.GetFileName)
             .ToList();
+    }
+
+    private static bool IsTemporaryFile(string fileName)
+        => TemporaryPrefixes.Any(
+            prefix => fileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ToolboxLog.Warn($"清理音频中转文件失败：{path}", error);
+        }
     }
 
     public static MusicEntry ParseFileName(AudioAssetKind kind, string audioPath)
@@ -304,25 +343,86 @@ internal sealed class AudioAssetService
                     : $"{baseName}_{entry.Remark}.wav";
                 return new MusicRename(entry, Path.Combine(folderPath, fileName));
             })
+            .Where(move => !FileSystemUtility.PathsExactlyEqual(move.Entry.Path, move.TargetPath))
             .ToList();
 
-        if (plannedMoves.All(move => FileSystemUtility.PathsExactlyEqual(move.Entry.Path, move.TargetPath)))
+        if (plannedMoves.Count == 0)
         {
             return;
         }
 
-        var tempMoves = plannedMoves
-            .Select(move =>
-            {
-                var tempPath = Path.Combine(Path.GetDirectoryName(move.Entry.Path)!, $"__{GetPrefix(kind).ToLowerInvariant()}_rename_{Guid.NewGuid():N}.wav");
-                File.Move(move.Entry.Path, tempPath, overwrite: true);
-                return move with { Entry = move.Entry with { Path = tempPath } };
-            })
-            .ToList();
-
-        foreach (var move in tempMoves)
+        var staged = new List<(string Source, string Target, string Temp)>();
+        try
         {
-            File.Move(move.Entry.Path, move.TargetPath, overwrite: true);
+            foreach (var move in plannedMoves)
+            {
+                if (!File.Exists(move.Entry.Path))
+                {
+                    throw new FileNotFoundException("待改名的音频不存在。", move.Entry.Path);
+                }
+
+                var tempPath = Path.Combine(
+                    Path.GetDirectoryName(move.Entry.Path)!,
+                    $"__audio_rename_{Guid.NewGuid():N}.tmp");
+                File.Move(move.Entry.Path, tempPath);
+                staged.Add((move.Entry.Path, move.TargetPath, tempPath));
+            }
+
+            foreach (var (_, target, _) in staged)
+            {
+                if (File.Exists(target))
+                {
+                    throw new IOException($"目标音频已存在：{target}");
+                }
+            }
+
+            foreach (var (_, target, tempPath) in staged)
+            {
+                File.Move(tempPath, target);
+            }
+        }
+        catch
+        {
+            RollbackMoves(staged);
+            throw;
+        }
+    }
+
+    private static void RollbackMoves(List<(string Source, string Target, string Temp)> staged)
+    {
+        foreach (var (_, target, tempPath) in staged)
+        {
+            try
+            {
+                if (File.Exists(tempPath))
+                {
+                    continue;
+                }
+
+                if (File.Exists(target))
+                {
+                    File.Move(target, tempPath);
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                ToolboxLog.Warn($"回滚音频改名失败：{target} → {tempPath}", error);
+            }
+        }
+
+        foreach (var (source, _, tempPath) in staged)
+        {
+            try
+            {
+                if (File.Exists(tempPath) && !File.Exists(source))
+                {
+                    File.Move(tempPath, source);
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                ToolboxLog.Warn($"回滚音频改名失败：{tempPath} → {source}", error);
+            }
         }
     }
 

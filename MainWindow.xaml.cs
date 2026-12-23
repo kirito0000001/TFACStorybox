@@ -316,14 +316,6 @@ namespace GalExcleTools
             get => UnrealSyncState.IsLoadingProjects;
             set => UnrealSyncState.IsLoadingProjects = value;
         }
-        // 旧拖拽状态字段已删（素材页旧网格与拖放区退休后全部归零）：
-        // _draggingBackgroundImageItem 与音频三个（_draggingMusicItem / _draggingAmbientSoundItem /
-        // _draggingSoundEffectItem）。素材页排序现在走「移动素材」，不再需要"当前拖拽项"。
-        // ⚠️ 角色详情页的三个图层字段（_draggingCharacterClothItem / Face / Adorn）仍在用，保留。
-        // _draggingCharacterFilterItem 已删：滤镜旧网格的拖拽项字段（处理器删完后归零）。
-        private FrameworkElement? _draggingCharacterClothItem;
-        private FrameworkElement? _draggingCharacterFaceItem;
-        private FrameworkElement? _draggingCharacterAdornItem;
         private string? _viewingBackgroundImagePath
         {
             get => AssetLibraryState.ViewingBackgroundImagePath;
@@ -485,9 +477,6 @@ namespace GalExcleTools
                 EmbeddedSourceBrowser.HostWindow = this;
                 EmbeddedSourceBrowser.LogAction = (kind, message) => AppendLog(kind, message);
             }
-
-            // 状态条垫片：把旧代码里的 .Text 赋值转成轻提示（TextBlock 没有 TextChanged 事件）。
-            HookAssetLibraryStatusShim();
 
             // 离开 BGM 详情/素材库页时停播：挂 Visibility 的变化比在每个切页方法里各写一次可靠。
             RegisterBgmPlaybackLeaveHandlers();
@@ -703,7 +692,6 @@ namespace GalExcleTools
             // 改由 _voiceProgressTimer 驱动；「真正出声了没有」靠状态变化判断。
             _projectVoicePreviewPlayer.PlaybackSession.PlaybackStateChanged += (_, _) =>
                 DispatcherQueue.TryEnqueue(HandleVoicePlaybackStateChanged);
-            RegisterCharacterDetailExpanderLazyLoading();
             // 参考层（F1/F2）：加速器挂在 RootGrid 上，所以任何页面都按得动。
             RegisterReferenceOverlayShortcuts();
 
@@ -758,21 +746,12 @@ namespace GalExcleTools
 
         private void DisableListItemEntranceTransitions()
         {
-            // 只列**还活着**的网格：素材页旧网格（背景图 / 立绘 / 音频三类 / 函数 / 滤镜）
-            // 已随整段 Expander 删除；项目详情页的章节网格也随详情占位一起删了
-            // （章节卡归「剧情」分区的章节卡页）。列在这里会编译失败。
-            //
-            // ⚠️ 卡片浏览器（AssetBrowserHost.CardsHost）**不在这里**：
-            // GridView 默认的新项入场动画现在关在 Controls/AssetBrowser 的构造里 ——
-            // 那样源文件视图、独立窗口、以后新开的浏览器都不会再漏（2026-12-02）。
+            // 卡片浏览器的新项入场动画关在 Controls/AssetBrowser 的构造里，
+            // 这里只处理两个独立的项目/素材库网格。
             GridView[] gridViews =
             [
                 ProjectsGridView,
-                AssetLibrariesGridView,
-                CharacterClothGridView,
-                CharacterFaceGridView,
-                CharacterAdornGridView,
-                CharacterVfxGridView
+                AssetLibrariesGridView
             ];
 
             foreach (var gridView in gridViews)
@@ -981,27 +960,6 @@ namespace GalExcleTools
             return _characterDetailLoadCancellation?.Token ?? ResetCharacterDetailLoadCancellation();
         }
 
-        private async Task AddGridViewItemsInBatchesAsync<T>(
-            GridView gridView,
-            IReadOnlyList<T> items,
-            // 卡片容器不再限定 GridViewItem：新卡片外壳是 Button（照零境口径），
-            // 放宽到 UIElement 后两种都能传（GridViewItem 本身也是 UIElement），旧调用点不受影响。
-            Func<T, UIElement> createItem,
-            CancellationToken cancellationToken,
-            int batchSize = 12)
-        {
-            for (var index = 0; index < items.Count; index++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                gridView.Items.Add(createItem(items[index]));
-
-                if ((index + 1) % batchSize == 0)
-                {
-                    await Task.Yield();
-                }
-            }
-        }
-
         private void RunAssetLibraryLoad(Task task)
         {
             _ = ObserveAssetLibraryLoadAsync(task);
@@ -1019,11 +977,12 @@ namespace GalExcleTools
             }
             catch (Exception ex)
             {
-                AppendLog(LogKind.Error, "素材库内容加载失败。", ex);
-                if (AssetLibraryDetailStatusText is not null)
-                {
-                    AssetLibraryDetailStatusText.Text = $"素材库内容加载失败：{ex.Message}";
-                }
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    "素材库内容加载失败",
+                    ex.Message,
+                    ex,
+                    "素材库内容加载失败。");
             }
         }
 

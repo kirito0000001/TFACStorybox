@@ -50,6 +50,7 @@ namespace GalExcleTools
         /// </summary>
         private void OpenCharacterLayerBrowse(CharacterLayerKind layerKind)
         {
+            BeginAssetLibraryNavigation();
             ShowCharacterLayerBrowse(layerKind, pushLayer: true);
         }
 
@@ -352,7 +353,17 @@ namespace GalExcleTools
                 {
                     PlaySelectionSound();
                     SetSelectedCharacterLayer(layerKind, imagePath);
-                    await UpdateCharacterLayerPreviewAsync();
+                    var index = _currentCharacter is { } character
+                        ? CharacterLayerAssetService.GetLayerPaths(character, layerKind)
+                            .FindIndex(path => PathsEqual(path, imagePath))
+                        : -1;
+                    ShowCharacterDetailLayerChangedStatus(layerKind, index, imagePath);
+                    // 只读图层（滤镜）在角色详情里才能看到预览，选完直接回到详情。
+                    if (_currentAssetLayerStackTop is { Kind: AssetLibraryLayerKind.LayerBrowse })
+                    {
+                        await GoBackOneAssetLayerAsync();
+                    }
+
                     args.Handled = true;
                 };
             }
@@ -425,54 +436,6 @@ namespace GalExcleTools
             menuItems.Add(GridViewItemFactory.CreateMenuItem("删除", async (_, _) =>
                 await DeleteCharacterLayerAsync(layerKind, imagePath)));
             return GridViewItemFactory.CreateMenu(menuItems.ToArray());
-        }
-
-        private async Task LoadCharacterVfxLayerAsync(
-            string folderPath,
-            CancellationToken cancellationToken,
-            bool forcePopulateCards = false,
-            IReadOnlyList<string>? knownPaths = null)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            Directory.CreateDirectory(folderPath);
-            CharacterVfxGridView.Items.Clear();
-
-            IReadOnlyList<string> vfxPaths = knownPaths ?? CharacterLayerAssetService.GetLayerPaths(folderPath, CharacterLayerKind.Vfx);
-            cancellationToken.ThrowIfCancellationRequested();
-
-            if (forcePopulateCards || CharacterVfxExpander.IsExpanded)
-            {
-                await AddGridViewItemsInBatchesAsync(
-                    CharacterVfxGridView,
-                    vfxPaths,
-                    CreateCharacterVfxIndexCard,
-                    cancellationToken);
-            }
-
-            cancellationToken.ThrowIfCancellationRequested();
-            UpdateCharacterLayerExpanderHeader(CharacterLayerKind.Vfx, vfxPaths.Count);
-        }
-
-        private void LoadCharacterVfxLayer(string folderPath)
-        {
-            RunCharacterDetailLoad(LoadCharacterVfxLayerAsync(folderPath, GetCharacterDetailLoadToken()));
-        }
-
-        private GridViewItem CreateCharacterVfxIndexCard(string vfxPath)
-        {
-            return AssetCardFactory.CreateCard(
-                220,
-                92,
-                AssetCardContentFactory.CreateIconAssetCardContent(
-                    Symbol.Filter,
-                    CharacterLayerAssetService.GetDisplayFileName(vfxPath, CharacterLayerKind.Vfx)),
-                vfxPath,
-                async (_, _) =>
-                {
-                    _selectedCharacterVfxPath = vfxPath;
-                    UpdateCharacterLayerButtonValue(CharacterLayerKind.Vfx);
-                    await UpdateCharacterLayerPreviewAsync();
-                });
         }
 
     }

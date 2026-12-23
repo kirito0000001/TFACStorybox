@@ -172,6 +172,9 @@ public sealed partial class MainWindow
             ? "没有引用"
             : $"{references.Count} 处";
         BackgroundImageViewerFindReferencesButton.IsReadOnly = false;
+        AppendLog(
+            LogKind.User,
+            $"查找{GetCharacterLayerDisplayName(viewingLayer.Kind)}引用：{Path.GetFileName(viewingLayer.Path)}，{references.Count} 处");
 
         const int maxReferenceButtons = 50;
         foreach (var reference in references.Take(maxReferenceButtons))
@@ -306,12 +309,12 @@ public sealed partial class MainWindow
             Padding = new Thickness(10, 6, 10, 6),
             CornerRadius = new CornerRadius(6)
         };
-        button.Click += async (_, _) => await JumpToBackgroundImageReferenceAsync(reference);
+        button.Click += async (_, _) => await JumpToStoryAssetReferenceAsync(reference);
         return button;
     }
 
     /// <summary>点引用条目 → 打开那一章并定位到那一句（跨项目时先切项目）。</summary>
-    private async Task JumpToBackgroundImageReferenceAsync(StoryAssetReference reference)
+    private async Task JumpToStoryAssetReferenceAsync(StoryAssetReference reference)
     {
         try
         {
@@ -323,7 +326,7 @@ public sealed partial class MainWindow
             await ShowStoryEditorPageAsync(reference.Chapter);
             var targetIndex = Math.Clamp(reference.RowIndex, 0, Math.Max(0, _storyRows.Count - 1));
             NavigateToStoryRow(targetIndex, rebuildPersistentState: true);
-            AppendLog(LogKind.User, $"从背景图引用跳转：{reference.ChapterCode} 第 {reference.RowIndex + 1} 句");
+            AppendLog(LogKind.User, $"从素材引用跳转：{reference.ChapterCode} 第 {reference.RowIndex + 1} 句");
         }
         catch (Exception ex)
         {
@@ -332,7 +335,7 @@ public sealed partial class MainWindow
                 "跳转失败",
                 "错误详情已复制到剪贴板，并写入 Log。",
                 ex,
-                "从背景图引用跳转到剧情编辑器失败");
+                "从素材引用跳转到剧情编辑器失败");
         }
     }
 }

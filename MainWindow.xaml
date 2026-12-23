@@ -1791,19 +1791,14 @@
                 </Grid>
 
                 <!--
-                    IsTabStop：源文件分区的移动模式要靠 KeyDown 收 Esc 取消。
-                    Grid 默认不是 tab 停靠点，拿不到键盘焦点，KeyDown 永远不会触发
-                    （2026-12-01 用户报「取消移动失效」就是这个）。
-                    进移动模式时会主动 Focus 到这里，见 BeginSourceMove。
+                    IsTabStop：源文件移动模式用 KeyDown 接收 Esc，Grid 必须能获得键盘焦点。
+                    进入移动模式时会主动 Focus 到这里，见 BeginSourceMove。
+                    页面级 Esc 加速器负责焦点不在本页时的移动/多选取消。
                 -->
                 <Grid x:Name="AssetLibraryDetailPage" Visibility="Collapsed" RowSpacing="12" IsTabStop="True" KeyDown="AssetLibraryDetailPage_KeyDown">
                     <!--
-                        Esc 用 KeyboardAccelerator 兜底，不只靠 KeyDown。
-                        KeyDown 要焦点在本页才收得到，而从别的分区切回来时
-                        焦点是丢的（2026-12-01 用户报「从其他界面回来后就无法按 esc 取消了」）。
-                        Accelerator 只要元素在可视化树里且可见就生效，不看焦点。
-                        页面 Collapsed（切到别的分区）时它自然不触发，不会和
-                        剧情编辑器 / 素材查看器的 Esc 抢。
+                        KeyDown 依赖焦点在本页；KeyboardAccelerator 只要求元素可见，
+                        可从路径栏等控件接住 Esc。页面 Collapsed 时不触发，不会抢其他页的 Esc。
                     -->
                     <Grid.KeyboardAccelerators>
                         <KeyboardAccelerator Key="Escape" Invoked="AssetLibraryDetailPage_EscapeInvoked" />
@@ -1815,27 +1810,17 @@
 
                     <!--
                         全页唯一固定的一行 = 路径栏（← 回根 / ↑ 上一层 / 路径 / 打开资源管理器 / 页面功能 / ⚙）。
-                        原则（用户 2026-11-06）：顶部永远不动，底下所有内容在这行下面切换，两者互不影响。
-                        这一整行现在归 Controls/PathBar：外框、间距、按钮顺序都在控件里，
-                        主窗口和源文件独立窗口用的是同一份（用户 2026-12-01：统一管理）。
+                        顶部固定，下方内容在其下切换。外框、间距与按钮顺序由 Controls/PathBar 负责，
+                        主窗口与源文件独立窗口共用同一控件。
                     -->
                     <controls:PathBar x:Name="AssetLibraryPathBar">
                         <!--
                             页面自己的功能按钮：排在「在资源管理器中打开」之后、⚙ 之前。
                             ⚠️ 每个按钮自己带左边距（不带 ColumnSpacing）：藏起来时连边距一起消失，
-                            不然筛选按钮一 Collapsed，右边就多出一段莫名其妙的空隙（2026-12-01 用户报过两次）。
+                            否则筛选按钮 Collapsed 后右侧会留下空隙。
                         -->
                         <controls:PathBar.Commands>
                             <StackPanel Orientation="Horizontal">
-                                <!--
-                                    兼容垫片：原来页面底部有一条常驻状态条，现在按用户要求去掉了。
-                                    但代码里有十几处 `AssetLibraryDetailStatusText.Text = ...`，
-                                    与其全部改签名，不如留一个**隐藏**的文本，赋值时转成轻提示。
-                                -->
-                                <TextBlock
-                                    x:Name="AssetLibraryDetailStatusText"
-                                    Visibility="Collapsed" />
-
                                 <Button
                                     x:Name="AssetLibraryFilterButton"
                                     Margin="8,0,0,0"
@@ -1884,8 +1869,7 @@
                         </controls:PathBar.Commands>
 
                         <!--
-                            ⚙ 的内容：以前齿轮和它的弹窗都写在这一行里；现在齿轮归路径栏，
-                            面板从这儿递进去（用户 2026-12-01：设置也会根据当前页面改变）。
+                            ⚙ 的内容由路径栏控件承载，页面把当前位置该显示的设置面板递进去。
                         -->
                         <controls:PathBar.SettingsContent>
                             <StackPanel Spacing="12" MaxWidth="420">
@@ -1895,7 +1879,7 @@
                                     Style="{StaticResource SectionTitleStyle}" />
 
                                 <!--
-                                    设置按**当前位置**显示（用户 2026-11-26）：
+                                    设置按**当前位置**显示：
                                     · 素材库第一层（分类卡）：小预览；
                                     · 可折叠分类的网格：只有「展开所有差分」；
                                     · 立绘图层网格：批量还原初版；
@@ -1938,7 +1922,6 @@
 
                                 <!--
                                     图集（背景图 / 道具图片）的清晰度规整：
-                                    用户 2026-12-06：「详情页里有，然后可以给专属设置里加上一键规整」。
                                     只限宽度 1920，等比缩、不裁切、不放大 —— 目的是省占用，不是统一构图。
                                     备份走「源文件/规整前原件/<分类>」，还原按钮在同一段里。
                                 -->
@@ -1989,7 +1972,7 @@
                                 </StackPanel>
 
                                 <!--
-                                    语音章节卡页（2026-12-12）：一键规整所有章节 × 所有语种。
+                                    语音章节卡页：一键规整所有章节 × 所有语种。
                                     只在「语音」分区的章节卡页显示；其它位置隐藏。
                                 -->
                                 <StackPanel
@@ -2019,12 +2002,12 @@
                         </controls:PathBar.SettingsContent>
                     </controls:PathBar>
 
-                    <!-- 内容区：分类卡 / 素材卡 / 角色详情都在这一格里切换，顶部那行不受影响 -->
+                    <!-- 内容区：分类卡 / 素材卡 / 详情层都在这一格里切换，路径栏保持固定 -->
                     <Grid Grid.Row="1">
                         <controls:AssetBrowser x:Name="AssetBrowserHost" />
 
                         <!--
-                            源文件区自己的浏览视图（用户 2026-12-01：每一分区都能独立拆出来）。
+                            源文件区自己的浏览视图。
                             内嵌时它自带路径栏，所以顶部那行共用路径栏要让位（见 SetSourceBrowserChromeVisible）。
                             独立窗口里用的也是这同一个控件。
                         -->
@@ -2476,13 +2459,7 @@
                             </Grid.ColumnDefinitions>
 
                             <!--
-                                左：立绘直接铺满左半边。
-                                原来外面还套了一层 PanelBorderStyle 面板 + 20 内边距，
-                                再加一行"分层预览"，纯属为了放那行字 —— 结果是立绘被挤到
-                                只有一半大小（用户 2026-11-06）。现在这些全部去掉。
-                            -->
-                            <!--
-                                左：立绘。**不是按钮**，也没有描边/悬停态（用户 2026-11-06）：
+                                左：立绘直接铺满左半边。**不是按钮**，也没有描边/悬停态：
                                 滚轮缩放、左键拖动、双击复原，就这三件事。
                                 内容套一层带变换的 Grid —— 变换要作用在图层上，
                                 不能作用在 Border 本身，否则背景也会跟着缩放。
@@ -2534,7 +2511,7 @@
                                     <!--
                                         名称 / 英文代号 / 代表色做成**只读按钮行**：
                                         点开弹窗才能改，确认即保存 —— 省掉"保存设置"按钮，
-                                        也不会"改了一半忘保存"或误触改坏（用户 2026-11-06）。
+                                        也不会"改了一半忘保存"或误触改坏。
                                     -->
                                     <Border Style="{StaticResource PanelBorderStyle}">
                                         <StackPanel Padding="12" Spacing="8">
@@ -2567,141 +2544,28 @@
                                         </StackPanel>
                                     </Border>
 
-                                <!--
-                                    四个图层改成**按钮式**：点击进入该图层的浏览层（复用卡片网格）。
-                                    原来的 Expander 先折叠保留 —— 里面的 GridView 还被加载逻辑引用着，
-                                    等浏览层的拖入导入补齐后再整段删除（2026-11-06）。
-                                -->
-                                <!--
-                                    四个图层按钮原来散在 Expander 上面、各占一行，没有卡片托底，
-                                    和上面"名称/代号/代表色"那一组不在一个视觉层级里
-                                    （2026-11-09 用户：后面加的按钮都没进框）。
-                                    现在收进同一个 PanelBorderStyle 卡片，间距与上一组一致。
-                                -->
+                                <!-- 四个图层入口：点击进入对应图层的浏览层，卡片网格复用。 -->
                                 <Border Style="{StaticResource PanelBorderStyle}">
                                     <StackPanel Padding="12" Spacing="8">
                                         <TextBlock Text="图层" Style="{StaticResource SectionTitleStyle}" />
                                         <controls:SettingRowButton
                                             x:Name="CharacterClothButton"
+                                            Label="服装 DN_Cloth"
                                             Click="CharacterClothButton_Click" />
                                         <controls:SettingRowButton
                                             x:Name="CharacterFaceButton"
+                                            Label="表情 FC_Face"
                                             Click="CharacterFaceButton_Click" />
                                         <controls:SettingRowButton
                                             x:Name="CharacterAdornButton"
+                                            Label="装饰 AD_Adorn"
                                             Click="CharacterAdornButton_Click" />
                                         <controls:SettingRowButton
                                             x:Name="CharacterVfxButton"
+                                            Label="VFX 滤镜"
                                             Click="CharacterVfxButton_Click" />
                                     </StackPanel>
                                 </Border>
-
-                                <Expander x:Name="CharacterClothExpander" Visibility="Collapsed" Header="服装 DN_Cloth">
-                                    <StackPanel
-                                        x:Name="CharacterClothDropZone"
-                                        Spacing="8"
-                                        AllowDrop="True"
-                                        Background="Transparent"
-                                        DragEnter="CharacterClothDropZone_DragEnter"
-                                        DragOver="CharacterClothDropZone_DragOver"
-                                        Drop="CharacterClothDropZone_Drop">
-                                        <Grid ColumnSpacing="10">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="服装是最底层。表情和装饰需要声明适用的服装范围，例如 DN00-02。" Style="{StaticResource SubtleTextStyle}" />
-                                            <Button Grid.Column="1" Content="导入服装" Click="AddCharacterClothesButton_Click" />
-                                        </Grid>
-                                        <GridView
-                                            x:Name="CharacterClothGridView"
-                                            AllowDrop="True"
-                                            CanDragItems="True"
-                                            CanReorderItems="True"
-                                            IsItemClickEnabled="True"
-                                            ReorderMode="Enabled"
-                                            DragItemsStarting="CharacterClothGridView_DragItemsStarting"
-                                            DragOver="CharacterClothGridView_DragOver"
-                                            DragItemsCompleted="CharacterClothGridView_DragItemsCompleted"
-                                            ItemClick="CharacterLayerGridView_ItemClick"
-                                            Padding="14,8,24,16"
-                                            HorizontalAlignment="Stretch"
-                                            SelectionMode="None" />
-                                    </StackPanel>
-                                </Expander>
-                                <Expander x:Name="CharacterFaceExpander" Visibility="Collapsed" Header="表情 FC_Face">
-                                    <StackPanel
-                                        x:Name="CharacterFaceDropZone"
-                                        Spacing="8"
-                                        AllowDrop="True"
-                                        Background="Transparent"
-                                        DragEnter="CharacterFaceDropZone_DragEnter"
-                                        DragOver="CharacterFaceDropZone_DragOver"
-                                        Drop="CharacterFaceDropZone_Drop">
-                                        <Grid ColumnSpacing="10">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="表情命名为 FC00_备注；适用服装范围写入元数据，不再塞进文件名。" Style="{StaticResource SubtleTextStyle}" />
-                                            <Button Grid.Column="1" Content="导入表情" Click="AddCharacterFacesButton_Click" />
-                                        </Grid>
-                                        <GridView
-                                            x:Name="CharacterFaceGridView"
-                                            AllowDrop="True"
-                                            CanDragItems="True"
-                                            CanReorderItems="True"
-                                            IsItemClickEnabled="True"
-                                            ReorderMode="Enabled"
-                                            DragItemsStarting="CharacterFaceGridView_DragItemsStarting"
-                                            DragOver="CharacterFaceGridView_DragOver"
-                                            DragItemsCompleted="CharacterFaceGridView_DragItemsCompleted"
-                                            ItemClick="CharacterLayerGridView_ItemClick"
-                                            Padding="14,8,24,16"
-                                            HorizontalAlignment="Stretch"
-                                            SelectionMode="None" />
-                                    </StackPanel>
-                                </Expander>
-                                <Expander x:Name="CharacterAdornExpander" Visibility="Collapsed" Header="装饰 AD_Adorn">
-                                    <StackPanel
-                                        x:Name="CharacterAdornDropZone"
-                                        Spacing="8"
-                                        AllowDrop="True"
-                                        Background="Transparent"
-                                        DragEnter="CharacterAdornDropZone_DragEnter"
-                                        DragOver="CharacterAdornDropZone_DragOver"
-                                        Drop="CharacterAdornDropZone_Drop">
-                                        <Grid ColumnSpacing="10">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="装饰命名为 AD00_备注；适用服装范围写入元数据，不再塞进文件名。" Style="{StaticResource SubtleTextStyle}" />
-                                            <Button Grid.Column="1" Content="导入装饰" Click="AddCharacterAdornsButton_Click" />
-                                        </Grid>
-                                        <GridView
-                                            x:Name="CharacterAdornGridView"
-                                            AllowDrop="True"
-                                            CanDragItems="True"
-                                            CanReorderItems="True"
-                                            IsItemClickEnabled="True"
-                                            ReorderMode="Enabled"
-                                            DragItemsStarting="CharacterAdornGridView_DragItemsStarting"
-                                            DragOver="CharacterAdornGridView_DragOver"
-                                            DragItemsCompleted="CharacterAdornGridView_DragItemsCompleted"
-                                            ItemClick="CharacterLayerGridView_ItemClick"
-                                            Padding="14,8,24,16"
-                                            HorizontalAlignment="Stretch"
-                                            SelectionMode="None" />
-                                    </StackPanel>
-                                </Expander>
-                                <Expander x:Name="CharacterVfxExpander" Visibility="Collapsed" Header="VFX 滤镜">
-                                    <StackPanel Spacing="8">
-                                        <TextBlock Text="滤镜默认全服装可用。这里作为索引显示，不打开详情页。" Style="{StaticResource SubtleTextStyle}" />
-                                        <GridView x:Name="CharacterVfxGridView" Padding="14,8,24,16" HorizontalAlignment="Stretch" SelectionMode="None" />
-                                    </StackPanel>
-                                </Expander>
-                            
                                 </StackPanel>
                             </ScrollViewer>
                         </Grid>
@@ -2710,7 +2574,7 @@
 
                     <!--
                         图片查看：和角色详情同一种「层」——盖在卡片区上，共用顶部路径栏，
-                        不另开整页（用户 2026-11-24：按立绘的规范来）。
+                        不另开整页。
                         左：画布；右：文件信息 / 操作 / 引用；底：上一张/下一张 + 差分组胶片条 + 缩放。
                     -->
                     <Grid
@@ -2718,6 +2582,9 @@
                         Visibility="Collapsed"
                         RowSpacing="10"
                         KeyDown="BackgroundImageViewerPage_KeyDown">
+                        <Grid.KeyboardAccelerators>
+                            <KeyboardAccelerator Key="Escape" Invoked="BackgroundImageViewerPage_EscapeInvoked" />
+                        </Grid.KeyboardAccelerators>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
@@ -2884,7 +2751,7 @@
                                     <!--
                                         编辑：会改动这张图本身的动手活（规整、换软件去画）。
                                         和上面那张【操作】分开 —— 那边是文件层面的增删改查（改名/替换/还原/删除），
-                                        这边是"拿这张图去做什么"。以后往这里加"重新导出尺寸""生成缩略图"之类也顺手。
+                                        这边是"拿这张图去做什么"。
                                     -->
                                     <Border
                                         x:Name="BackgroundImageViewerEditCard"

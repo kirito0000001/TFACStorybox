@@ -247,8 +247,8 @@ public sealed partial class MainWindow
             return;
         }
 
-        var total = AssetBrowserHost?.TotalCardCount ?? 0;
-        var visible = AssetBrowserHost?.VisibleCardCount ?? 0;
+        var total = AssetBrowserHost?.AssetCardCount ?? 0;
+        var visible = AssetBrowserHost?.VisibleAssetCardCount ?? 0;
         AssetLibraryFilterCountText.Text = total == 0
             ? "没有素材"
             : HasActiveAssetFilter
@@ -752,6 +752,26 @@ public sealed partial class MainWindow
                 "取消"));
         if (usages.Count == 0 || result != DialogResultKind.Primary)
         {
+            return;
+        }
+
+        var changedRows = rows
+            .Select(row => new
+            {
+                row.OldTag,
+                NewName = AssetMetadataService.NormalizeTagName(
+                    string.IsNullOrWhiteSpace(row.NameBox.Text) ? row.OldTag : row.NameBox.Text)
+            })
+            .Where(row => !string.Equals(row.OldTag, row.NewName, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (changedRows.Any(row => changedRows.Any(other =>
+                !string.Equals(other.OldTag, row.OldTag, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(other.OldTag, row.NewName, StringComparison.OrdinalIgnoreCase))))
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "同一批改名冲突",
+                "新标签名与另一个正在改名的旧标签重名。请分批保存，避免交换或链式改名错位。");
             return;
         }
 

@@ -42,14 +42,6 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
-        private void RegisterCharacterDetailExpanderLazyLoading()
-        {
-            CharacterClothExpander.Expanding += CharacterClothExpander_Expanding;
-            CharacterFaceExpander.Expanding += CharacterFaceExpander_Expanding;
-            CharacterAdornExpander.Expanding += CharacterAdornExpander_Expanding;
-            CharacterVfxExpander.Expanding += CharacterVfxExpander_Expanding;
-        }
-
         private void RefreshAssetLibraryDetailSections(AssetLibraryInfo assetLibrary)
         {
             // 打开素材库时只做后台规范化：背景图重新编号并同步 BGindex，音频三类建目录并规范化。
@@ -57,36 +49,6 @@ namespace GalExcleTools
             RunAssetLibraryLoad(NormalizeAudioKindAsync(assetLibrary, AudioAssetKind.Music));
             RunAssetLibraryLoad(NormalizeAudioKindAsync(assetLibrary, AudioAssetKind.Ambient));
             RunAssetLibraryLoad(NormalizeAudioKindAsync(assetLibrary, AudioAssetKind.SoundEffect));
-        }
-
-        private void CharacterClothExpander_Expanding(Expander sender, ExpanderExpandingEventArgs e)
-        {
-            LoadCharacterDetailLayerOnExpand(CharacterLayerKind.Cloth);
-        }
-
-        private void CharacterFaceExpander_Expanding(Expander sender, ExpanderExpandingEventArgs e)
-        {
-            LoadCharacterDetailLayerOnExpand(CharacterLayerKind.Face);
-        }
-
-        private void CharacterAdornExpander_Expanding(Expander sender, ExpanderExpandingEventArgs e)
-        {
-            LoadCharacterDetailLayerOnExpand(CharacterLayerKind.Adorn);
-        }
-
-        private void CharacterVfxExpander_Expanding(Expander sender, ExpanderExpandingEventArgs e)
-        {
-            LoadCharacterDetailLayerOnExpand(CharacterLayerKind.Vfx);
-        }
-
-        private void LoadCharacterDetailLayerOnExpand(CharacterLayerKind layerKind)
-        {
-            if (_currentCharacter is null)
-            {
-                return;
-            }
-
-            RunCharacterDetailLoad(LoadCharacterDetailLayerAsync(_currentCharacter, layerKind, GetCharacterDetailLoadToken(), true));
         }
 
         private async Task NormalizeBackgroundImagesOnOpenAsync(AssetLibraryInfo assetLibrary)
@@ -146,14 +108,14 @@ namespace GalExcleTools
                 return;
             }
 
-            DeleteFunctionEntry(function);
+            if (!DeleteFunctionEntry(function))
+            {
+                return;
+            }
+
             RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
             RequestDelayedRefresh();
         }
-
-        // LoadCharacterFiltersAsync 与 LoadCharacterFilters 已删：旧滤镜网格的填充与同步包装。
-        // 日志「已加载角色滤镜：N 个」与末尾的「回写修复」都已搬到新骨架的
-        // FillAssetBrowserWithCharacterFilters（见 b90c900）。
 
         private void ApplyAssetLibraryMetadataToUi(AssetLibraryInfo assetLibrary)
         {
@@ -175,33 +137,6 @@ namespace GalExcleTools
             SyncVariantToggle();
         }
 
-        /// <summary>
-        /// 旧的"底部状态条"已删除（用户要求底部不再有任何固定 UI）。
-        /// 代码里还有十几处直接赋 Text 的地方，这里用**属性回调**把赋值转成轻提示，
-        /// 保证信息不丢、又不用改所有调用点。
-        ///
-        /// 注意：TextBlock 没有 TextChanged 事件（那是 TextBox 的），
-        /// 只能走 RegisterPropertyChangedCallback —— 之前写在 XAML 里直接编译不过。
-        /// </summary>
-        private void HookAssetLibraryStatusShim()
-        {
-            if (AssetLibraryDetailStatusText is null)
-            {
-                return;
-            }
-
-            AssetLibraryDetailStatusText.RegisterPropertyChangedCallback(
-                TextBlock.TextProperty,
-                (_, _) =>
-                {
-                    var text = AssetLibraryDetailStatusText.Text;
-                    if (!string.IsNullOrWhiteSpace(text))
-                    {
-                        ShowFloatingTip(InfoBarSeverity.Informational, "素材库", text);
-                    }
-                });
-        }
-
         private void AssetLibraryPortraitPreviewEnabledCheckBox_Changed(object sender, RoutedEventArgs e)
         {
             if (_isApplyingAssetLibraryMetadata || _currentAssetLibrary is null)
@@ -211,12 +146,15 @@ namespace GalExcleTools
 
             var isEnabled = AssetLibraryPortraitPreviewEnabledCheckBox.IsChecked == true;
             _currentAssetLibrary = _projectWorkspaceService.SetAssetLibraryPortraitPreviewEnabled(_currentAssetLibrary, isEnabled);
-            AssetLibraryDetailStatusText.Text = isEnabled
-                ? "已启用小预览；未设置的小预览会在虚幻同步前提示。"
-                : "已关闭小预览；虚幻同步不会写入 DA_Portraits。";
+            ShowFloatingTip(
+                InfoBarSeverity.Informational,
+                "素材库",
+                isEnabled
+                    ? "已启用小预览；未设置的小预览会在虚幻同步前提示。"
+                    : "已关闭小预览；虚幻同步不会写入 DA_Portraits。",
+                logMessage: isEnabled ? "已启用素材库小预览。" : "已关闭素材库小预览。");
             RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
             ReloadCharacterDetailLayersPreservingScroll();
-            AppendLog(LogKind.User, isEnabled ? "已启用素材库小预览。" : "已关闭素材库小预览。");
         }
 
         private async Task RepairStoredCharacterFiltersAsync(
@@ -310,40 +248,6 @@ namespace GalExcleTools
             AppendLog(LogKind.User, $"已新增角色滤镜：{remark}");
         }
 
-        private async Task RenameCharacterFilterAsync(CharacterFilterEntry filter)
-        {
-            if (_currentAssetLibrary is null)
-            {
-                return;
-            }
-
-            if (CharacterFilterService.IsEmpty(filter))
-            {
-                return;
-            }
-
-            var filtersBefore = _characterFilterService.Read(_currentAssetLibrary);
-            var filterIndex = filtersBefore.FindIndex(entry => entry.Id == filter.Id);
-            var remark = await ShowCharacterFilterRemarkDialogAsync(
-                "重命名滤镜",
-                filter.Remark,
-                Math.Max(0, filterIndex));
-            if (remark is null)
-            {
-                return;
-            }
-
-            var oldRemark = filter.Remark;
-            var filters = filtersBefore
-                .Select(entry => entry.Id == filter.Id ? entry with { Remark = remark } : entry)
-                .ToList();
-            _characterFilterService.Write(_currentAssetLibrary, CharacterFilterService.Normalize(filters));
-            TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
-            RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
-            RequestDelayedRefresh();
-            AppendLog(LogKind.User, $"已修改角色滤镜：{oldRemark} -> {remark}");
-        }
-
         private async Task DeleteCharacterFilterAsync(CharacterFilterEntry filter)
         {
             if (_currentAssetLibrary is null)
@@ -401,11 +305,6 @@ namespace GalExcleTools
                 "滤镜名");
             return string.IsNullOrWhiteSpace(input) ? null : input;
         }
-
-        // CreateAddCharacterCard 与 CreateCharacterCard 已删：旧立绘网格的卡片工厂
-        //（150×220 的 AssetCardFactory 版本，调用者 LoadCharactersAsync 已随旧网格删除）。
-        // 新骨架的立绘卡是 CardShell 扁平小卡（中文名 + 英文代号，点开进角色详情页）。
-
 
         private string? GetCharacterLayerPortraitPreviewWarningMessage(string imagePath, CharacterLayerKind layerKind)
         {
@@ -478,14 +377,7 @@ namespace GalExcleTools
                 CloseSound: DialogSoundIntent.Selection));
         }
 
-        /// <summary>
-        /// 函数卡 —— **第一批换成新卡片外壳的样板**（用户 2026-10-17：先做函数卡看观感）。
-        ///
-        /// 口径照隔壁零境工具箱：卡片就是 Button 自己、280×76 扁平、圆角 8、1px 主题描边、
-        /// **不设底色**（悬停/按下交给系统状态色）。原来那张 260×126 的卡里挤了三行字
-        /// （名称 / 目录摘要 / 介绍），正是"样式很花"的来源之一 —— 现在卡面只留
-        /// 一行标题 + 一行副标题，介绍和选项备注都挪进 ToolTip。
-        /// </summary>
+        /// <summary>函数卡：标题、摘要，介绍与选项备注放进 ToolTip。</summary>
         private Button CreateFunctionCard(FunctionEntry function)
         {
             var choiceNotes = function.ChoiceNotes ?? [];
@@ -538,9 +430,7 @@ namespace GalExcleTools
 
         private Button CreateAddFunctionCard()
         {
-            // 照零境那张新建卡**抄全**（用户 2026-10-17 指着零境的卡确认）：
-            // 一枚居中加号、**不带文字**，用途靠 ToolTip 说 —— 零境那边也是
-            // ToolTipService.ToolTip 写「新建文件夹」，卡面只有一个 +。
+            // 新建卡只显示居中加号，用途由 ToolTip 说明。
             var content = new FontIcon
             {
                 FontSize = 20,
@@ -552,16 +442,23 @@ namespace GalExcleTools
             var card = CardShell.CreateFlatCard(null, content);
             card.HorizontalContentAlignment = HorizontalAlignment.Center;
             ToolTipService.SetToolTip(card, "新建函数");
-            card.Click += async (_, _) => await ShowFunctionDetailPageAsync(null, isNew: true);
+            card.Click += async (_, _) =>
+            {
+                if (IsMovingAsset)
+                {
+                    CancelMoveAsset();
+                    return;
+                }
+
+                await ShowFunctionDetailPageAsync(null, isNew: true);
+            };
             return card;
         }
 
         private Button CreateCharacterFilterCard(CharacterFilterEntry filter, int index)
         {
             var canEdit = !CharacterFilterService.IsEmpty(filter);
-            // 换到新卡片外壳（用户 2026-10-17 看到的那排"白框"就是这张旧卡：
-            // 220x92 的旧工厂 + 自绘内容）。现在 = 扁平卡 280x76：VFX 编号 + 备注。
-            // Tag 仍然是 filter 本身 —— 旧拖拽处理器与新的「移动素材」都按它认卡片。
+            // Tag 是 filter 本身：移动素材按它识别条目。
             var content = new StackPanel
             {
                 Spacing = 2,
@@ -585,7 +482,7 @@ namespace GalExcleTools
 
         private Button CreateAddCharacterFilterCard()
         {
-            // 和新建函数卡同一条口径（用户 2026-10-17 确认过）：一枚居中加号、不带文字、用途走 ToolTip。
+            // 和新建函数卡一致：只显示居中加号，用途走 ToolTip。
             var card = CardShell.CreateFlatCard(null, new FontIcon
             {
                 FontSize = 20,
@@ -595,28 +492,17 @@ namespace GalExcleTools
             });
             card.HorizontalContentAlignment = HorizontalAlignment.Center;
             ToolTipService.SetToolTip(card, "新建角色滤镜");
-            card.Click += async (_, _) => await AddCharacterFilterAsync();
-            return card;
-        }
-
-        private GridViewItem CreateAudioCard(AudioAssetKind kind, string musicPath)
-        {
-            return AssetCardFactory.CreateCard(
-                220,
-                92,
-                AssetCardContentFactory.CreateIconAssetCardContent(
-                    Symbol.Audio,
-                    Path.GetFileNameWithoutExtension(musicPath)),
-                musicPath,
-                (_, _) =>
+            card.Click += async (_, _) =>
+            {
+                if (IsMovingAsset)
                 {
-                    PlaySelectionSound();
-                    _ = ShowBgmDetailPageAsync(musicPath, kind);
-                },
-                GridViewItemFactory.CreateMenu(
-                    GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameAudioAsync(kind, musicPath)),
-                    GridViewItemFactory.CreateMenuItem("替换素材", async (_, _) => await ReplaceAudioAsync(kind, musicPath)),
-                    GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteAudioAsync(kind, musicPath))));
+                    CancelMoveAsset();
+                    return;
+                }
+
+                await AddCharacterFilterAsync();
+            };
+            return card;
         }
 
     }

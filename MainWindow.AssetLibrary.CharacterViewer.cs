@@ -43,22 +43,38 @@ namespace GalExcleTools
     /// <summary>立绘图层与组合预览的查看器操作。</summary>
     public sealed partial class MainWindow
     {
-        private void ShowCharacterLayerViewerPage(string layerPath, CharacterLayerKind layerKind)
+        private void ShowCharacterLayerViewerPage(
+            string layerPath,
+            CharacterLayerKind layerKind,
+            bool fromReplay = false)
         {
             if (_currentCharacter is null || !File.Exists(layerPath))
             {
                 return;
             }
 
+            if (!fromReplay)
+            {
+                BeginAssetLibraryNavigation();
+            }
+
             var openWatch = Stopwatch.StartNew();
             _viewingBackgroundImagePath = null;
             _viewingCharacterLayer = new CharacterLayerViewerState(layerKind, layerPath);
             _isViewingCharacterComposite = false;
+            var editable = IsCharacterLayerAssetEditable(layerKind);
             BackgroundImageViewerTagCard.Visibility = Visibility.Collapsed;
-            ResetBackgroundReferencesUi(IsCharacterLayerAssetEditable(layerKind));
+            BackgroundImageViewerTagStrip.Visibility = Visibility.Collapsed;
+            BackgroundImageViewerReplaceButton.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
+            BackgroundImageViewerRenameButton.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
+            BackgroundImageViewerDeleteButton.Visibility = editable ? Visibility.Visible : Visibility.Collapsed;
+            BackgroundImageViewerPreviousButton.Visibility = Visibility.Visible;
+            BackgroundImageViewerNextButton.Visibility = Visibility.Visible;
+            BackgroundImageViewerPositionText.Visibility = Visibility.Visible;
+            ResetBackgroundReferencesUi(editable);
             SetSelectedCharacterLayerPath(layerKind, layerPath);
             UpdateCharacterLayerViewerTitle(layerKind, layerPath);
-            SetBackgroundImageViewerEditingEnabled(true);
+            SetBackgroundImageViewerEditingEnabled(editable);
             UpdateCharacterLayerRestoreButton();
             UpdateCharacterRangeMappingButton();
             // 《编辑》卡片（规整 + 三个打开）和规整那行同一个判据，先算显隐再填值。
@@ -75,12 +91,15 @@ namespace GalExcleTools
             ShowBackgroundImageViewerLayer();
             SetAssetLibraryPath(layerPath);
             // 查看器也是返回栈的一层：关闭/上一层统一走弹栈，不再靠 Close 里猜来源。
-            PushAssetLayerEntry(new AssetLibraryLayerEntry(
-                AssetLibraryLayerKind.CharacterLayerDetail,
-                Character: _currentCharacter,
-                LayerKind: layerKind,
-                ImagePath: layerPath),
-                replaceSameKind: true);
+            if (!fromReplay)
+            {
+                PushAssetLayerEntry(new AssetLibraryLayerEntry(
+                    AssetLibraryLayerKind.CharacterLayerDetail,
+                    Character: _currentCharacter,
+                    LayerKind: layerKind,
+                    ImagePath: layerPath),
+                    replaceSameKind: true);
+            }
             UpdateBackgroundImageViewerNavigation();
             UpdateImageViewerFilmstrip(layerPath);
             BackgroundImageViewerInfoPanel.Visibility = Visibility.Visible;
@@ -192,9 +211,9 @@ namespace GalExcleTools
             }
         }
 
-        private async Task ShowCharacterCompositeViewerPageAsync()
+        private async Task ShowCharacterCompositeViewerPageAsync(bool fromReplay = false)
         {
-            if (_currentCharacter is null ||
+            if (_currentCharacter is not { } character ||
                 string.IsNullOrWhiteSpace(_selectedCharacterClothPath) ||
                 !File.Exists(_selectedCharacterClothPath))
             {
@@ -205,6 +224,9 @@ namespace GalExcleTools
                 return;
             }
 
+            var navigationVersion = fromReplay
+                ? _assetLibraryNavigationVersion
+                : BeginAssetLibraryNavigation();
             _viewingBackgroundImagePath = null;
             _viewingCharacterLayer = null;
             _isViewingCharacterComposite = true;
@@ -220,41 +242,61 @@ namespace GalExcleTools
             // 合成预览不是"一个文件"（上面已把 _viewingCharacterLayer 置空），《编辑》整张卡片自然收起。
             UpdateBackgroundImageViewerEditCard();
 
-            BackgroundImageViewerTabTitleText.Text = $"{_currentCharacter.Name} / 分层预览";
+            BackgroundImageViewerTabTitleText.Text = $"{character.Name} / 分层预览";
             SetBackgroundImageViewerEditingEnabled(false);
             ResetBackgroundImageViewerTransform();
-            await LoadCharacterCompositeViewerImagesAsync();
+            await LoadCharacterCompositeViewerImagesAsync(
+                () => navigationVersion == _assetLibraryNavigationVersion &&
+                    _currentCharacter is not null &&
+                    PathsEqual(_currentCharacter.Path, character.Path));
+            if (navigationVersion != _assetLibraryNavigationVersion ||
+                _currentCharacter is null ||
+                !PathsEqual(_currentCharacter.Path, character.Path))
+            {
+                return;
+            }
 
             ShowBackgroundImageViewerLayer();
-            SetAssetLibraryPath(_currentCharacter.Path);
-            PushAssetLayerEntry(new AssetLibraryLayerEntry(
-                AssetLibraryLayerKind.CharacterCompositeDetail,
-                Character: _currentCharacter),
-                replaceSameKind: true);
+            SetAssetLibraryPath(character.Path);
+            if (!fromReplay)
+            {
+                PushAssetLayerEntry(new AssetLibraryLayerEntry(
+                    AssetLibraryLayerKind.CharacterCompositeDetail,
+                    Character: character),
+                    replaceSameKind: true);
+            }
             UpdateBackgroundImageViewerNavigation();
             // 合成预览不是"一个文件"，右栏没有可显示的信息与引用。
             BackgroundImageViewerInfoPanel.Visibility = Visibility.Collapsed;
             BackgroundImageViewerReferencesCard.Visibility = Visibility.Collapsed;
             BackgroundImageViewerPage.Focus(FocusState.Programmatic);
-            AppendLog(LogKind.User, $"打开组合立绘查看：{_currentCharacter.Name}");
+            AppendLog(LogKind.User, $"打开组合立绘查看：{character.Name}");
         }
 
-        private async Task LoadCharacterCompositeViewerImagesAsync()
+        private async Task LoadCharacterCompositeViewerImagesAsync(Func<bool>? shouldApply = null)
         {
-            await SetViewerLayerImageAsync(BackgroundImageViewerImage, _selectedCharacterClothPath);
+            await SetViewerLayerImageAsync(BackgroundImageViewerImage, _selectedCharacterClothPath, shouldApply);
             await SetViewerLayerImageAsync(
                 BackgroundImageViewerFaceImage,
-                IsCharacterLayerCompatibleWithSelectedCloth(_selectedCharacterFacePath) ? _selectedCharacterFacePath : null);
+                IsCharacterLayerCompatibleWithSelectedCloth(_selectedCharacterFacePath) ? _selectedCharacterFacePath : null,
+                shouldApply);
             await SetViewerLayerImageAsync(
                 BackgroundImageViewerAdornImage,
-                IsCharacterLayerCompatibleWithSelectedCloth(_selectedCharacterAdornPath) ? _selectedCharacterAdornPath : null);
+                IsCharacterLayerCompatibleWithSelectedCloth(_selectedCharacterAdornPath) ? _selectedCharacterAdornPath : null,
+                shouldApply);
             await SetViewerLayerImageAsync(
                 BackgroundImageViewerVfxImage,
-                IsCharacterLayerCompatibleWithSelectedCloth(_selectedCharacterVfxPath) ? _selectedCharacterVfxPath : null);
+                IsCharacterLayerCompatibleWithSelectedCloth(_selectedCharacterVfxPath) ? _selectedCharacterVfxPath : null,
+                shouldApply);
         }
 
-        private async Task SetViewerLayerImageAsync(Image image, string? path)
+        private async Task SetViewerLayerImageAsync(Image image, string? path, Func<bool>? shouldApply = null)
         {
+            if (shouldApply is not null && !shouldApply())
+            {
+                return;
+            }
+
             image.RenderTransform = BackgroundImageViewerTransform;
             if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
             {
@@ -263,7 +305,12 @@ namespace GalExcleTools
                 return;
             }
 
-            await ThumbnailFactory.LoadThumbnailFromFileAsync(image, path);
+            await ThumbnailFactory.LoadThumbnailFromFileAsync(image, path, shouldApply: shouldApply);
+            if (shouldApply is not null && !shouldApply())
+            {
+                return;
+            }
+
             image.Visibility = Visibility.Visible;
         }
 
@@ -425,12 +472,17 @@ namespace GalExcleTools
             }
 
             _viewingCharacterLayer = new CharacterLayerViewerState(layerKind, updatedPath);
+            UpdateCurrentImageDetailLayerPath(layerPath, updatedPath);
             SetSelectedCharacterLayerPath(layerKind, updatedPath);
             SetAssetLibraryPath(updatedPath);
             UpdateCharacterLayerViewerTitle(layerKind, updatedPath);
             UpdateBackgroundImageViewerNavigation();
             UpdateImageViewerFilmstrip(updatedPath, refreshThumbnails: true);
-            await LoadCharacterLayerViewerImageAsync(updatedPath, layerKind);
+            await LoadCharacterLayerViewerImageAsync(
+                updatedPath,
+                layerKind,
+                () => _viewingCharacterLayer is { } current &&
+                    PathsEqual(current.Path, updatedPath));
             _ = RefreshBackgroundImageViewerInfoAsync();
         }
 

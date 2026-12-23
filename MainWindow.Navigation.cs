@@ -130,12 +130,8 @@ namespace GalExcleTools
             if (_currentProject is not null &&
                 Directory.Exists(WorkspacePathUtility.GetProjectAssetsFolderPath(_currentProject)))
             {
-                // ⚠️ 打开库这一下要压制"写记忆"：
-                // ShowAssetLibraryDetailPage → FillAssetBrowserWithCategories → ResetAssetLayerStack
-                // 会把栈重置成分类层，那时若照常写盘，**刚读出来的记录立刻被自己覆盖掉**
-                //（读和写踩同一份文件）。所以压制只包这一下同步调用 ——
-                // 恢复本身是异步的（RunAssetLibraryLoad 不 await），
-                // 它内部自己会再压制一次，这里包住它没有意义。
+                // 打开库这一下压制“写浏览记忆”：随后会读取 last-view 并恢复，
+                // 不能在这之前用分类层覆盖掉刚读出的层栈。
                 _suppressAssetLayerPush = true;
                 try
                 {
@@ -177,7 +173,7 @@ namespace GalExcleTools
             var prepareMilliseconds = openWatch.ElapsedMilliseconds;
             // ⚠️ 传**整个 AssetLibraryInfo**而不是 .Path：项目自包含之后 Path 是项目根，
             // 传路径会在项目根下建出九个分类文件夹（位置全错）。
-            EnsureAssetLibraryCategoryFolders(assetLibrary);
+            ProjectWorkspaceService.EnsureAssetLibraryCategoryFolders(assetLibrary);
             // 默认素材（黑白透明三张背景 + BGM/环境音的 SoundAir）缺了就在这里补齐。
             // 幂等：已有就一个字节都不动，所以每次打开都调也没关系。
             DefaultAssetService.EnsureDefaults(assetLibrary);
@@ -202,6 +198,7 @@ namespace GalExcleTools
             // 打开素材库时不再刷新旧角色网格（同上）。
             // 打开素材库时不再刷新旧滤镜网格（浏览器由分类卡点击时填充）。
             ApplyAssetLibraryMetadataToUi(assetLibrary);
+            AppendLog(LogKind.User, $"进入素材：{assetLibrary.Name}");
             if (!restoreSession)
             {
                 // 占用统计不在打开页面时跑：Flyout 打开时才后台递归统计（见 OnAssetLibrarySettingsOpened）。

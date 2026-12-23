@@ -10,7 +10,7 @@ using Microsoft.UI.Xaml.Media;
 namespace GalExcleTools.Controls;
 
 /// <summary>
-/// 详情页的标签条：只显示**彩色文字**，不铺彩色背景（用户 2026-11-26）。
+/// 详情页的标签条：只显示**彩色文字**，不铺彩色背景。
 /// 颜色按当前主题把文字调亮/调暗，存储的标签色不变。
 /// </summary>
 public sealed partial class AssetTagStrip : UserControl

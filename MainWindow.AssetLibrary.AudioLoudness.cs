@@ -433,6 +433,11 @@ namespace GalExcleTools
             UpdateGlobalProgress("读取文件信息", 0, fileName);
             var progressToken = _globalProgressCancellation?.Token ?? CancellationToken.None;
             var completed = false;
+            var previousCheckLabel = BgmCheckButton.Label;
+            var previousCheckValue = BgmCheckButton.Value;
+            var previousNormalizeLabel = BgmNormalizeButton.Label;
+            var previousNormalizeValue = BgmNormalizeButton.Value;
+            var previousNormalizeIsReadOnly = BgmNormalizeButton.IsReadOnly;
             BgmCheckButton.IsReadOnly = true;
             BgmNormalizeButton.IsReadOnly = true;
             BgmCheckButton.Label = BgmCheckRowLabel(profile);
@@ -500,6 +505,7 @@ namespace GalExcleTools
             }
             catch (OperationCanceledException)
             {
+                AppendLog(LogKind.User, $"已取消检查{displayName}响度：{fileName}");
                 if (IsSameBgmDetail(library, kind, path, detailRequest))
                 {
                     SetBgmText(BgmStatusText, "已取消检查（文件未改动）。");
@@ -519,6 +525,14 @@ namespace GalExcleTools
                 if (IsSameBgmDetail(library, kind, path, detailRequest))
                 {
                     BgmCheckButton.IsReadOnly = false;
+                    if (!completed)
+                    {
+                        BgmCheckButton.Label = previousCheckLabel;
+                        BgmCheckButton.Value = previousCheckValue;
+                        BgmNormalizeButton.Label = previousNormalizeLabel;
+                        BgmNormalizeButton.Value = previousNormalizeValue;
+                        BgmNormalizeButton.IsReadOnly = previousNormalizeIsReadOnly;
+                    }
                 }
 
                 SetBgmBusy(false);
@@ -729,6 +743,12 @@ namespace GalExcleTools
             UpdateGlobalProgress("读取文件信息", 0, fileName);
             var progressToken = _globalProgressCancellation?.Token ?? CancellationToken.None;
             var completed = false;
+            var contentWritten = false;
+            var previousCheckLabel = BgmCheckButton.Label;
+            var previousCheckValue = BgmCheckButton.Value;
+            var previousNormalizeLabel = BgmNormalizeButton.Label;
+            var previousNormalizeValue = BgmNormalizeButton.Value;
+            var previousNormalizeIsReadOnly = BgmNormalizeButton.IsReadOnly;
             BgmCheckButton.IsReadOnly = true;
             BgmNormalizeButton.IsReadOnly = true;
             BgmNormalizeButton.Label = "规整这一条";
@@ -833,6 +853,8 @@ namespace GalExcleTools
 
                 // 临时目录在系统盘、素材库可能在别的盘：Copy + Delete 比 File.Move 稳。
                 await Task.Run(() => File.Copy(tempPath, path, overwrite: true));
+                contentWritten = true;
+                new BgmLoudnessCacheService().Remove(library.Path, displayName, fileName);
                 TryDeleteFile(tempPath);
                 AppendLog(LogKind.Info,
                     $"{displayName}规整：{fileName} "
@@ -894,16 +916,29 @@ namespace GalExcleTools
             }
             catch (OperationCanceledException)
             {
+                AppendLog(
+                    LogKind.User,
+                    contentWritten
+                        ? $"已取消规整{displayName}：{fileName}（新文件已写入，尚未复测）"
+                        : $"已取消规整{displayName}：{fileName}（原文件未改动）");
                 if (IsSameBgmDetail(library, kind, path, detailRequest))
                 {
-                    SetBgmText(BgmStatusText, "已取消规整（原文件未改动）。");
+                    SetBgmText(
+                        BgmStatusText,
+                        contentWritten
+                            ? "已取消规整：新文件已写入，但复测未完成，请重新检查。"
+                            : "已取消规整（原文件未改动）。");
                 }
             }
             catch (Exception error)
             {
                 if (IsSameBgmDetail(library, kind, path, detailRequest))
                 {
-                    SetBgmText(BgmStatusText, $"规整失败：{error.Message}");
+                    SetBgmText(
+                        BgmStatusText,
+                        contentWritten
+                            ? $"规整已写入，但后续步骤失败：{error.Message}"
+                            : $"规整失败：{error.Message}");
                 }
 
                 AppendLog(LogKind.Warning, $"规整{displayName}失败：{fileName}", error);
@@ -913,7 +948,25 @@ namespace GalExcleTools
                 if (IsSameBgmDetail(library, kind, path, detailRequest))
                 {
                     BgmCheckButton.IsReadOnly = false;
-                    BgmNormalizeButton.IsReadOnly = false;
+                    if (!completed)
+                    {
+                        if (contentWritten)
+                        {
+                            BgmCheckButton.Label = BgmCheckRowLabel(profile);
+                            BgmCheckButton.Value = "需重新检查";
+                            BgmNormalizeButton.Label = "规整这一条";
+                            BgmNormalizeButton.Value = "先检查";
+                            BgmNormalizeButton.IsReadOnly = true;
+                        }
+                        else
+                        {
+                            BgmCheckButton.Label = previousCheckLabel;
+                            BgmCheckButton.Value = previousCheckValue;
+                            BgmNormalizeButton.Label = previousNormalizeLabel;
+                            BgmNormalizeButton.Value = previousNormalizeValue;
+                            BgmNormalizeButton.IsReadOnly = previousNormalizeIsReadOnly;
+                        }
+                    }
                 }
 
                 SetBgmBusy(false);

@@ -509,6 +509,24 @@ public sealed partial class MainWindow
 
     private async Task<bool> DeleteCharacterLayerAsync(CharacterLayerKind layerKind, string layerPath)
     {
+        try
+        {
+            return await DeleteCharacterLayerCoreAsync(layerKind, layerPath);
+        }
+        catch (Exception error)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Error,
+                $"{GetCharacterLayerDisplayName(layerKind)}删除失败",
+                "错误详情已复制到剪贴板，并写入 Log。",
+                error,
+                $"删除{GetCharacterLayerDisplayName(layerKind)}失败：{Path.GetFileName(layerPath)}");
+            return !File.Exists(layerPath);
+        }
+    }
+
+    private async Task<bool> DeleteCharacterLayerCoreAsync(CharacterLayerKind layerKind, string layerPath)
+    {
         if (_currentAssetLibrary is null ||
             _currentCharacter is null ||
             !IsCharacterLayerAssetEditable(layerKind) ||
@@ -675,6 +693,12 @@ public sealed partial class MainWindow
         }
 
         if (_viewingCharacterLayer is not { } layer)
+        {
+            BackgroundImageViewerRestoreButton.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        if (!IsCharacterLayerAssetEditable(layer.Kind))
         {
             BackgroundImageViewerRestoreButton.Visibility = Visibility.Collapsed;
             return;

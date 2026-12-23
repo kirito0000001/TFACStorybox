@@ -11,7 +11,7 @@ namespace GalExcleTools.Controls;
 /// 条带里的一项。<see cref="ImagePath"/> 为空时这一格退化成文字块。
 ///
 /// ⚠️ 必须 public：<see cref="ImageStripPicker"/> 是 public（XAML 控件那半边要求），
-/// 而 public 方法不能拿 internal 类型当参数（CS0051，2026-10-16 编译时踩到）。
+/// 而 public 方法不能拿 internal 类型当参数（CS0051）。
 /// 这边的口径和 DialogContracts 里的 SelectionDialogItem 一致 —— 对话框契约类是 public。
 /// </summary>
 public sealed record ImageStripPickerItem(string Label, string? ImagePath, object? Value);
@@ -19,11 +19,8 @@ public sealed record ImageStripPickerItem(string Label, string? ImagePath, objec
 /// <summary>
 /// 图片条带选择器：上面大图看细节，下面横向条带一眼看全部。
 ///
-/// 【为什么要抽成控件】原来这类选择框走的是通用对话框里的一个 ListView（文字列表 +
-/// 每个候选项挂一个 ToolTip 当预览）。ToolTip 是系统弹层，会画在对话框**外面**，
-/// 而且一次只能看一个 —— 用户 2026-10-16 报的就是"悬停那张图飘在卡片外面、看不清能选什么"。
-/// 现在形态收在这一个文件里：以后要改条带（换尺寸、按图层分组、双击直接确定…）只动这里，
-/// 调用方一个都不用碰。
+/// 上面的大图与下方条带由本控件统一维护；ToolTip 作为系统弹层会画在对话框外，
+/// 且一次只能显示一项，因此不作为图片预览。
 ///
 /// 【谁用它】所有**带预览图**的候选（背景图 / 道具图片 / 立绘各图层 / 小预览…）。
 /// 判断在 WinUiDialogService 里：任意一项带了图就走条带；纯文字的选择（函数、说话人…）
@@ -35,6 +32,7 @@ public sealed partial class ImageStripPicker : UserControl
     private const int ThumbnailHeight = 150;
 
     private readonly List<string?> _imagePaths = [];
+    private int _previewRequest;
 
     public ImageStripPicker()
     {
@@ -136,6 +134,7 @@ public sealed partial class ImageStripPicker : UserControl
     /// <summary>把大图与标题换成当前选中项。</summary>
     private void RefreshPreview()
     {
+        var request = ++_previewRequest;
         var index = StripGridView.SelectedIndex;
         if (index < 0 || index >= _imagePaths.Count)
         {
@@ -165,6 +164,9 @@ public sealed partial class ImageStripPicker : UserControl
         PreviewHintText.Visibility = Visibility.Collapsed;
         // 先上占位图，再异步换成真图：素材在别的盘上时这一步会有可感的等待。
         PreviewImage.Source = ThumbnailFactory.CreateDefaultBitmap();
-        _ = ThumbnailFactory.LoadThumbnailFromFileAsync(PreviewImage, imagePath);
+        _ = ThumbnailFactory.LoadThumbnailFromFileAsync(
+            PreviewImage,
+            imagePath,
+            shouldApply: () => request == _previewRequest);
     }
 }

@@ -79,7 +79,7 @@ public sealed partial class MainWindow
         // 移动模式里右键只有一个意思：取消。把卡片的右键菜单先摘掉，免得又弹出来。
         SuppressCardFlyoutsForMove();
 
-        // 被移动的那张自己也变样：只靠状态条一行字反馈太弱，所以加描边和半透明。
+        // 被移动的那张自己也变样：只靠提示一行字反馈太弱，所以加描边和半透明。
         if (sourceCard is Control source)
         {
             source.BorderThickness = new Thickness(3);
@@ -87,15 +87,14 @@ public sealed partial class MainWindow
         }
 
         var name = DescribeMoveItem(item);
-        // 写的是详情页的状态条（AssetLibraryDetailStatusText，Grid.Row=2，看得见）；
-        // 外层素材库列表页的状态条此刻是隐藏的。
-        AssetLibraryDetailStatusText.Text =
-            $"移动素材：鼠标压到目标卡片上、左键点它，素材会放到它后面；右键取消。（{name}）";
-        // 日志也留一行：状态条不一定被看到，日志是这套工具里最稳的反馈通道。
-        AppendLog(LogKind.User, $"移动素材：已选中 {name}，点目标卡片把它放到后面（右键取消）。");
+        ShowFloatingTip(
+            InfoBarSeverity.Informational,
+            "移动素材",
+            $"鼠标压到目标卡片上、左键点它，素材会放到它后面；右键取消。（{name}）",
+            logMessage: $"移动素材：已选中 {name}，点目标卡片把它放到后面（右键取消）。");
     }
 
-    /// <summary>鼠标压在卡片上：移动模式下高亮它（用户要的"像拖动那样"）。</summary>
+    /// <summary>鼠标压在卡片上：移动模式下高亮目标卡片。</summary>
     private void Card_PointerMoved(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
     {
         if (!IsMovingAsset || sender is not FrameworkElement card)
@@ -113,7 +112,7 @@ public sealed partial class MainWindow
         if (card is Control control)
         {
             // 和拖动那版同一个手法：只加粗描边，不换底色（免得和主题悬停色打架）。
-            // 3px 而不是 2px：1px→2px 在深色主题下几乎看不出来（用户反馈"没反应"）。
+            // 3px 而不是 2px：1px→2px 在深色主题下几乎看不出来。
             control.BorderThickness = new Thickness(3);
         }
     }
@@ -138,7 +137,7 @@ public sealed partial class MainWindow
 
         if (Equals(movingItem, targetItem))
         {
-            AssetLibraryDetailStatusText.Text = "移动素材：已取消（点的是它自己）。";
+            ShowFloatingTip(InfoBarSeverity.Informational, "移动素材", "已取消（点的是它自己）。");
             return true;
         }
 
@@ -146,7 +145,7 @@ public sealed partial class MainWindow
         var targetIndex = items.FindIndex(item => Equals(item, targetItem));
         if (movingIndex < 0 || targetIndex < 0)
         {
-            AssetLibraryDetailStatusText.Text = "移动素材：找不到那张素材，已取消。";
+            ShowFloatingTip(InfoBarSeverity.Warning, "移动素材", "找不到那张素材，已取消。");
             return true;
         }
 
@@ -160,9 +159,24 @@ public sealed partial class MainWindow
         // 默认素材（黑白透明背景 / 两个"无声音"）固定在列表最前面 —— 不许把东西插到它们前面。
         var minimumInsertIndex = DefaultAssetService.GetLeadingDefaultCount(items);
         items.Insert(Math.Clamp(targetIndex + 1, minimumInsertIndex, items.Count), movingItem);
-        AssetLibraryDetailStatusText.Text =
-            $"移动素材：已把 {DescribeMoveItem(movingItem)} 放到 {DescribeMoveItem(targetItem)} 后面。";
-        await _moveOrderApplier(items);
+        ShowFloatingTip(
+            InfoBarSeverity.Informational,
+            "移动素材",
+            $"已把 {DescribeMoveItem(movingItem)} 放到 {DescribeMoveItem(targetItem)} 后面。");
+        try
+        {
+            await _moveOrderApplier(items);
+        }
+        catch (Exception error)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Error,
+                "移动素材失败",
+                "错误详情已复制到剪贴板，并写入 Log。",
+                error,
+                $"移动素材失败：{DescribeMoveItem(movingItem)} → {DescribeMoveItem(targetItem)}");
+        }
+
         return true;
     }
 
@@ -211,8 +225,7 @@ public sealed partial class MainWindow
         RestoreMoveSourceCard();
         _movingAssetItem = null;
         RestoreCardFlyoutsAfterMove();
-        AssetLibraryDetailStatusText.Text = "移动素材：已取消。";
-        AppendLog(LogKind.User, "移动素材：已取消。");
+        ShowFloatingTip(InfoBarSeverity.Informational, "移动素材", "已取消。");
     }
 
     /// <summary>

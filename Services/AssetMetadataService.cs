@@ -31,7 +31,7 @@ internal sealed class AssetTagDefinition
 internal sealed record AssetTagUsage(string Tag, string Color, int AssetCount);
 
 /// <summary>
-/// 素材库的扁平标签元数据（用户 2026-11-26 定）：
+/// 素材库的扁平标签元数据：
 /// 一份 <c>Tools/asset-metadata.json</c>，键是相对素材库根的路径，不是索引。
 ///
 /// 差分不在这里 —— 差分按文件名的 <c>-</c> 现算，不落元数据。
@@ -476,7 +476,7 @@ internal sealed class AssetMetadataService
         return value;
     }
 
-    private static string NormalizeTagName(string? tag)
+    internal static string NormalizeTagName(string? tag)
     {
         return string.Join(
             " ",

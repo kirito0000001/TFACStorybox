@@ -8,15 +8,14 @@ using Microsoft.UI.Xaml.Media;
 namespace GalExcleTools.Controls;
 
 /// <summary>
-/// 素材浏览器骨架（照隔壁零境工具箱的 Controls/AssetLibraryBrowser）：
-/// 路径栏 + 卡片网格。这里**只管壳**：
+/// 素材浏览器骨架：卡片网格 + 框选层。这里**只管壳**：
 ///   · 卡片集合由外面塞（<see cref="SetCards"/>）—— 因为每类素材的卡片内容与尺寸都不同
 ///     （背景图 16:9、音频扁平、立绘带缩略图），统一模板反而绕；
 ///   · 拖拽重排的接线（CanDragItems / DragItemsStarting / DragItemsCompleted）由外面挂到
 ///     <see cref="CardGrid"/> 上 —— 那套还要和"改索引 → 同步剧情"绑在一起，属于页面的事。
 ///
-/// ⚠️ 卡片用 <c>CardGrid.Items</c> 直接放，**不绑 ItemsSource**：外面的拖拽代码会
-/// <c>Items.Remove/Add</c> 来挪卡片（MoveGridViewItemToEnd），绑了 ItemsSource 就会抛。
+/// ⚠️ 卡片用 <c>CardGrid.Items</c> 直接放，**不绑 ItemsSource**：宿主会通过
+/// <c>Items.Remove/Add</c> 增删卡片，绑定 ItemsSource 后会抛。
 /// </summary>
 public sealed partial class AssetBrowser : UserControl
 {
@@ -27,29 +26,24 @@ public sealed partial class AssetBrowser : UserControl
     {
         InitializeComponent();
 
-        // ⚠️ GridView 默认给每一项挂 ItemContainerTransitions —— 新加的卡片会从**下方**淡入。
-        // 我们整片内容本来就有自己的横滑（PlayLayerSlide / PlayPageEntrance），
-        // 两个叠在一起就是"进页面时又横移又上下"（用户 2026-12-02 报的"动画叠了两份"）。
-        //
-        // 【为什么关在控件里】主窗口以前是逐个 GridView 手写这句的
-        //（MainWindow.DisableListItemEntranceTransitions），源文件视图那份网格漏了 ——
-        // 于是只有源文件分区多出一份上下动画，素材库那边是正常的。
-        // 关在壳里，以后谁再开一个浏览器都不会漏。
+        // GridView 默认给每一项挂 ItemContainerTransitions，新卡片会从下方淡入；
+        // 整片内容另有横滑入场动画（PlayLayerSlide / PlayPageEntrance），
+        // 两项叠加会同时横移和上下移动。
         CardGrid.ItemContainerTransitions = null;
     }
 
     /// <summary>当前分类的全部卡片（未筛选），筛选只改 GridView.Items，不销毁卡片。</summary>
     public int TotalCardCount => _allCards.Count;
 
-    /// <summary>当前筛选后仍显示的卡片数。</summary>
-    public int VisibleCardCount => CardGrid.Items.Count;
+    /// <summary>全部素材卡数量，不包含新建/空状态等 Tag 为空的占位卡。</summary>
+    public int AssetCardCount => _allCards
+        .OfType<FrameworkElement>()
+        .Count(card => card.Tag is not null);
 
-    /// <summary>
-    /// 详情宿主：路径栏下方那一片，和卡片区重叠。
-    /// 页面把"角色详情"这类子面板塞进来，就不用自己算"路径栏多高"。
-    /// </summary>
-    // 名字不能叫 DetailHost：x:Name="DetailHost" 生成的字段已经占用了这个名字。
-    public Grid DetailHostPanel => DetailHost;
+    /// <summary>当前筛选后仍显示的素材卡数量，不包含占位卡。</summary>
+    public int VisibleAssetCardCount => CardGrid.Items
+        .OfType<FrameworkElement>()
+        .Count(card => card.Tag is not null);
 
     /// <summary>拖拽重排的接线处（CanDragItems / DragItemsStarting / DragItemsCompleted 都挂它）。</summary>
     public GridView CardsHost => CardGrid;
@@ -59,7 +53,7 @@ public sealed partial class AssetBrowser : UserControl
     /// 换卡片集合。
     ///
     /// 默认**保留纵向滚动位置**：改备注 / 替换 / 删除 / 移动素材 / 从查看器返回都会重铺，
-    /// 每次甩回顶部的话，图多的分类根本没法用（用户 2026-11-24）。
+    /// 每次甩回顶部的话，图多的分类很难继续操作。
     /// 切到"分类层"这种新上下文时传 <paramref name="preserveScroll"/>: false。
     /// </summary>
     public void SetCards(IEnumerable<object> cards, bool preserveScroll = true)
@@ -72,7 +66,7 @@ public sealed partial class AssetBrowser : UserControl
     /// 按新的卡宽/卡高重排现有卡片（不重建、不重新解码缩略图）。
     ///
     /// 背景图卡宽要按可用宽度算 5 列；首次填充时网格还没量出最终宽度，
-    /// 先按旧宽度造出来的卡会在网格展开后塞成 6 列（2026-12-02 用户报的间歇问题）。
+    /// 先按旧宽度造出来的卡会在网格展开后多出一列。
     /// 布局稳定后只改尺寸，比整批重造卡轻，也不会把缩略图重新加载一遍。
     /// </summary>
     public void ResizeCards(double width, double height)
@@ -95,15 +89,9 @@ public sealed partial class AssetBrowser : UserControl
         ApplyCardFilter(preserveScroll);
     }
 
-    public void ClearCardFilter(bool preserveScroll = true)
-    {
-        SetCardFilter(null, preserveScroll);
-    }
-
     private void ApplyCardFilter(bool preserveScroll)
     {
         var offset = preserveScroll ? GetVerticalScrollOffset() : 0;
-        var selected = CardGrid.SelectedItem;
 
         CardGrid.Items.Clear();
         foreach (var card in _allCards)
@@ -112,11 +100,6 @@ public sealed partial class AssetBrowser : UserControl
             {
                 CardGrid.Items.Add(card);
             }
-        }
-
-        if (selected is not null && CardGrid.Items.Contains(selected))
-        {
-            CardGrid.SelectedItem = selected;
         }
 
         if (offset > 0)
@@ -219,15 +202,10 @@ public sealed partial class AssetBrowser : UserControl
     /// 但**路径栏必须留着** —— 所以不能整个控件藏掉，只藏网格。
     /// </summary>
     public void SetCardsVisible(bool visible)
-    {
-        if (CardGrid is not null)
-        {
-            CardGrid.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        }
-    }
+        => CardGrid.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
 
     // ------------------------------------------------------------------
-    // 框选（2026-12-01，源文件分区用；素材页不调这些方法就完全没有存在感）
+    // 框选（源文件分区使用；素材页不调用这些方法）
     // ------------------------------------------------------------------
 
     /// <summary>开始画框选矩形。<paramref name="origin"/> 是相对 CardGrid 的坐标。</summary>
@@ -325,7 +303,7 @@ public sealed partial class AssetBrowser : UserControl
     ///
     /// 【为什么要这一步】XAML 里只写了 BorderThickness，没给 BorderBrush / Background ——
     /// 画笔是 null 时整个矩形完全透明，拖框时什么都看不见
-    /// （2026-12-01 用户报「框选没有任何显示」）。颜色和移动强调色保持一致。
+    /// 颜色和移动强调色保持一致。
     /// </summary>
     private void EnsureSelectionVisual()
     {

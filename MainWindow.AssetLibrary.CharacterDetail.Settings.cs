@@ -462,14 +462,6 @@ namespace GalExcleTools
             PlayLayerSlide(CharacterDetailPage, forward: true);
         }
 
-        private async void CharacterDetailRenameButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (_currentCharacter is not null)
-            {
-                await RenameCharacterAsync(_currentCharacter);
-            }
-        }
-
         /// <summary>把三项当前值刷到右侧的只读按钮上。</summary>
         private void RefreshCharacterSettingButtons(string name, string code, string colorHex)
         {
@@ -509,13 +501,12 @@ namespace GalExcleTools
                 }
 
                 button.IsReadOnly = linked;
-            }
-
-            if (linked)
-            {
-                ToolTipService.SetToolTip(
-                    CharacterClothButton,
-                    $"别名角色：素材共用 {character.LinkedToCode}，只读。");
+                if (linked)
+                {
+                    ToolTipService.SetToolTip(
+                        button,
+                        $"别名角色：素材共用 {character.LinkedToCode}，只读。");
+                }
             }
 
             // 合规状态那一行点下去是"整角色还原原件" —— 对别名来说就是在改本体的素材，

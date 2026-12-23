@@ -44,8 +44,16 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
-        private void ShowCharacterDetailPage(CharacterInfo character, bool replaceCurrentLayer = false)
+        private void ShowCharacterDetailPage(
+            CharacterInfo character,
+            bool replaceCurrentLayer = false,
+            bool fromReplay = false)
         {
+            if (!fromReplay)
+            {
+                BeginAssetLibraryNavigation();
+            }
+
             _currentCharacter = character;
             EnsureCharacterPreviewRangeMenu();
             var cancellationToken = ResetCharacterDetailLoadCancellation();
@@ -54,17 +62,20 @@ namespace GalExcleTools
             ApplyCharacterLinkedState(character);
             RunCharacterDetailLoad(LoadCharacterDetailLayersAsync(character, cancellationToken));
 
-            // 不再切页面：详情作为子面板盖在卡片区上，外层（元数据条 / 路径栏 / 状态栏）不动。
+            // 详情作为子面板盖在卡片区上，外层路径栏与设置不动。
             // 这样从分类 → 立绘 → 角色 一路点下去是连续的，不会像换了个软件。
             AssetBrowserHost?.SetCardsVisible(false);
             // 路径栏指向真实角色目录（不是“名字（代号）”的展示串），
             // 否则「在资源管理器打开」会指向一个不存在的路径。
             SetAssetLibraryPath(character.Path);
             // 压栈（回放上一层时不压）。
-            PushAssetLayerEntry(new AssetLibraryLayerEntry(
-                AssetLibraryLayerKind.CharacterDetail,
-                Character: character),
-                replaceSameKind: replaceCurrentLayer);
+            if (!fromReplay)
+            {
+                PushAssetLayerEntry(new AssetLibraryLayerEntry(
+                    AssetLibraryLayerKind.CharacterDetail,
+                    Character: character),
+                    replaceSameKind: replaceCurrentLayer);
+            }
 
             CharacterDetailPage.Visibility = Visibility.Visible;
             PortraitNormalizePage.Visibility = Visibility.Collapsed;
@@ -73,7 +84,7 @@ namespace GalExcleTools
             _viewingBackgroundImagePath = null;
             _isViewingCharacterComposite = false;
             UpdateAssetLibraryImportAvailability();
-            if (!_suppressAssetLayerPush)
+            if (!_suppressAssetLayerPush && !fromReplay)
             {
                 PlayCharacterDetailEntrance();
             }
@@ -135,10 +146,7 @@ namespace GalExcleTools
             _selectedCharacterAdornPath = ResolveSelectedCharacterLayerPath(_selectedCharacterAdornPath, adornPaths);
             _selectedCharacterVfxPath = ResolveSelectedCharacterLayerPath(_selectedCharacterVfxPath, vfxPaths);
 
-            await LoadCharacterDetailLayerAsync(character, CharacterLayerKind.Cloth, cancellationToken, knownPaths: clothPaths);
-            await LoadCharacterDetailLayerAsync(character, CharacterLayerKind.Face, cancellationToken, knownPaths: facePaths);
-            await LoadCharacterDetailLayerAsync(character, CharacterLayerKind.Adorn, cancellationToken, knownPaths: adornPaths);
-            await LoadCharacterDetailLayerAsync(character, CharacterLayerKind.Vfx, cancellationToken, knownPaths: vfxPaths);
+            UpdateCharacterLayerButtonValues();
             cancellationToken.ThrowIfCancellationRequested();
             var layersMilliseconds = watch.ElapsedMilliseconds - prepareMilliseconds;
             await UpdateCharacterLayerPreviewAsync();
@@ -258,8 +266,9 @@ namespace GalExcleTools
                 ? "已全部合规"
                 : $"{needNormalize} 张未合规";
 
-            // 没有初版就没得还原：压暗且点不动，别让人点了才看到"没有可还原的"。
-            CharacterPortraitComplianceRow.IsReadOnly = restorable == 0;
+            // 别名共享本体素材，不能在这里还原；独立角色没有初版时也不给点。
+            var cannotRestore = character.IsLinked || restorable == 0;
+            CharacterPortraitComplianceRow.IsReadOnly = cannotRestore;
 
             var sizeNote = unreadable == 0
                 ? $"共 {total} 张，已合规 {compliant} 张"
@@ -267,14 +276,11 @@ namespace GalExcleTools
             var criteria = $"判据为 {PortraitCanvasSpec.Width}×{PortraitCanvasSpec.Height}。";
             ToolTipService.SetToolTip(
                 CharacterPortraitComplianceRow,
-                restorable == 0
-                    ? $"{sizeNote}；{criteria}当前没有带初始文件的图层，没有可还原的内容。"
-                    : $"{sizeNote}；{criteria}点这一行可把 {restorable} 张还原成规整前的初版。");
-        }
-
-        private void LoadCharacterDetailLayers(CharacterInfo character)
-        {
-            RunCharacterDetailLoad(LoadCharacterDetailLayersAsync(character, GetCharacterDetailLoadToken()));
+                character.IsLinked
+                    ? $"{sizeNote}；{criteria}别名角色共享本体素材，不能在这里还原。"
+                    : restorable == 0
+                        ? $"{sizeNote}；{criteria}当前没有带初始文件的图层，没有可还原的内容。"
+                        : $"{sizeNote}；{criteria}点这一行可把 {restorable} 张还原成规整前的初版。");
         }
 
         private static string? ResolveSelectedCharacterLayerPath(string? selectedPath, IReadOnlyList<string> paths)
@@ -343,85 +349,6 @@ namespace GalExcleTools
             CharacterDetailScrollViewer.ChangeView(horizontalOffset, verticalOffset, null, true);
         }
 
-        private async Task LoadCharacterDetailLayerAsync(
-            CharacterInfo character,
-            CharacterLayerKind layerKind,
-            CancellationToken cancellationToken,
-            bool forcePopulateCards = false,
-            IReadOnlyList<string>? knownPaths = null)
-        {
-            var folderPath = CharacterLayerAssetService.GetCharacterFolderPath(character, layerKind);
-            if (layerKind == CharacterLayerKind.Vfx)
-            {
-                await LoadCharacterVfxLayerAsync(folderPath, cancellationToken, forcePopulateCards, knownPaths);
-            }
-            else
-            {
-                await LoadCharacterImageLayerAsync(
-                    GetCharacterLayerGridView(layerKind),
-                    folderPath,
-                    layerKind,
-                    cancellationToken,
-                    forcePopulateCards,
-                    knownPaths);
-            }
-        }
-
-        private async Task LoadCharacterImageLayerAsync(
-            GridView gridView,
-            string folderPath,
-            CharacterLayerKind layerKind,
-            CancellationToken cancellationToken,
-            bool forcePopulateCards = false,
-            IReadOnlyList<string>? knownPaths = null)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            Directory.CreateDirectory(folderPath);
-            gridView.Items.Clear();
-
-            IReadOnlyList<string> imagePaths = knownPaths ?? CharacterLayerAssetService.GetImagePaths(folderPath);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (forcePopulateCards || IsCharacterLayerExpanderExpanded(layerKind))
-            {
-                await AddGridViewItemsInBatchesAsync(
-                    gridView,
-                    imagePaths,
-                    imagePath => CreateCharacterImageLayerCard(imagePath, layerKind),
-                    cancellationToken,
-                    batchSize: 8);
-            }
-
-            cancellationToken.ThrowIfCancellationRequested();
-            UpdateCharacterLayerExpanderHeader(layerKind, imagePaths.Count);
-        }
-
-        private void LoadCharacterImageLayer(GridView gridView, string folderPath, CharacterLayerKind layerKind)
-        {
-            RunCharacterDetailLoad(LoadCharacterImageLayerAsync(gridView, folderPath, layerKind, GetCharacterDetailLoadToken()));
-        }
-
-        private void UpdateCharacterLayerExpanderHeader(CharacterLayerKind layerKind, int count)
-        {
-            // 展开器已折叠（下一轮删），这里同步更新的是**按钮**上的文字。
-            switch (layerKind)
-            {
-                case CharacterLayerKind.Cloth:
-                    CharacterClothButton.Label = "服装 DN_Cloth";
-                    break;
-                case CharacterLayerKind.Face:
-                    CharacterFaceButton.Label = "表情 FC_Face";
-                    break;
-                case CharacterLayerKind.Adorn:
-                    CharacterAdornButton.Label = "装饰 AD_Adorn";
-                    break;
-                case CharacterLayerKind.Vfx:
-                    CharacterVfxButton.Label = "VFX 滤镜";
-                    break;
-            }
-
-            UpdateCharacterLayerButtonValue(layerKind);
-        }
-
         /// <summary>
         /// 四个图层行都显示当前选中的值，而不是目录数量。
         /// </summary>
@@ -441,16 +368,19 @@ namespace GalExcleTools
             }
 
             var path = GetSelectedCharacterLayerPath(layerKind);
+            var aliasToolTip = _currentCharacter is { IsLinked: true } linked
+                ? $"别名角色：素材共用 {linked.LinkedToCode}，只读。"
+                : null;
             if (string.IsNullOrWhiteSpace(path))
             {
                 button.Value = "未选择";
-                ToolTipService.SetToolTip(button, "当前没有选中的图层。");
+                ToolTipService.SetToolTip(button, aliasToolTip ?? "当前没有选中的图层。");
                 return;
             }
 
             var fileName = CharacterLayerAssetService.GetDisplayFileName(path, layerKind);
             button.Value = fileName;
-            ToolTipService.SetToolTip(button, fileName);
+            ToolTipService.SetToolTip(button, aliasToolTip ?? fileName);
         }
 
         private void UpdateCharacterLayerButtonValues()
@@ -459,30 +389,6 @@ namespace GalExcleTools
             UpdateCharacterLayerButtonValue(CharacterLayerKind.Face);
             UpdateCharacterLayerButtonValue(CharacterLayerKind.Adorn);
             UpdateCharacterLayerButtonValue(CharacterLayerKind.Vfx);
-        }
-
-        private GridView GetCharacterLayerGridView(CharacterLayerKind layerKind)
-        {
-            return layerKind switch
-            {
-                CharacterLayerKind.Cloth => CharacterClothGridView,
-                CharacterLayerKind.Face => CharacterFaceGridView,
-                CharacterLayerKind.Adorn => CharacterAdornGridView,
-                CharacterLayerKind.Vfx => CharacterVfxGridView,
-                _ => CharacterClothGridView
-            };
-        }
-
-        private bool IsCharacterLayerExpanderExpanded(CharacterLayerKind layerKind)
-        {
-            return layerKind switch
-            {
-                CharacterLayerKind.Cloth => CharacterClothExpander.IsExpanded,
-                CharacterLayerKind.Face => CharacterFaceExpander.IsExpanded,
-                CharacterLayerKind.Adorn => CharacterAdornExpander.IsExpanded,
-                CharacterLayerKind.Vfx => CharacterVfxExpander.IsExpanded,
-                _ => false
-            };
         }
 
         private void CharacterClothButton_Click(object sender, RoutedEventArgs e) => OpenCharacterLayerBrowse(CharacterLayerKind.Cloth);

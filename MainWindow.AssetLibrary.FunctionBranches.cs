@@ -25,7 +25,7 @@ public sealed partial class MainWindow
     {
         FunctionBranchHost.Children.Clear();
 
-        // 第一行永远是「创建分支」，分支都在它下面（用户 2026-11-25 指定的顺序）。
+        // 第一行是「创建分支」，各分支排在它下面。
         // 「有没有对应的关闭」只问**成对的特效开关**（VFXON ↔ VFXOFF）：
         // 别的分支（BGM 开始/停止、章节号……）谈不上"关掉对方"，给了开关反而误导。
         var askHasClose = StoryFunctionService.IsVfxOnFunctionTemplate(entry);
@@ -38,7 +38,7 @@ public sealed partial class MainWindow
             };
             addRow.Click += async (_, _) =>
             {
-                // 运镜走"选章节 + 自动序号"的专用弹窗（2026-12-15）：
+                // 运镜走"选章节 + 自动序号"的专用弹窗：
                 // 手打 M1c7 迟早重名或跳号。
                 var added = StoryFunctionService.IsCameraFunctionTemplate(entry)
                     ? await CreateCameraFunctionBranchAsync(entry)
@@ -128,7 +128,7 @@ public sealed partial class MainWindow
         string title = "编辑分支")
     {
         // ⚠️ 这两个输入框**不要再设 Header**：BuildField 已经画了字段名，
-        // 再给 TextBox 一个 Header 就成了「实际代号」写两遍（用户 2026-11-25 指出的重复）。
+        // 再给 TextBox 一个 Header 会让「实际代号」写两遍。
         // 框里的灰字是 PlaceholderText，写的是例子，不是字段名。
         var codeBox = new TextBox
         {
@@ -143,7 +143,7 @@ public sealed partial class MainWindow
             MinWidth = 420
         };
 
-        // 「有没有对应的关闭」（2026-12-13）：只对**成对的特效开关**有意义（VFXON ↔ VFXOFF）。
+        // 「有没有对应的关闭」：只对**成对的特效开关**有意义（VFXON ↔ VFXOFF）。
         // 像 WaterOnce 这种一次性特效，开了就播完，没有 VFXOFF_WaterOnce 可写 ——
         // 勾掉之后：VFXOFF 的分支表不同步它，「持续中函数」也不再列出它。
         var hasCloseBox = new CheckBox
@@ -214,7 +214,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 分支的「创建副本」（2026-12-15 用户要求）：预填一条一模一样的分支、代号自动避重，给你改名。
+    /// 分支的「创建副本」：预填一条相同的分支，代号自动避重后交给调用方改名。
     ///
     /// <para>为什么不直接插一条就完事：分支代号是写进剧情 Custom 的取值，重名会被
     /// <see cref="SaveFunctionEntryAsync"/> 挡下来；插一条叫 <c>KeyTime2</c> 又不知道你要叫什么。
@@ -292,12 +292,12 @@ public sealed partial class MainWindow
             }
         }
 
-        // 一千个候选都被占了：退回"原代号 + 副本"，让用户在弹窗里自己改。
+        // 一千个候选都被占了：退回"原代号 + 副本"，留给调用方在弹窗里修改。
         return $"{code}副本";
     }
 
     /// <summary>
-    /// 「创建分支」的运镜专用弹窗（2026-12-15）：**选章节 + 自动序号**，通用运镜自己填代号。
+    /// 「创建分支」的运镜专用弹窗：**选章节 + 自动序号**，通用运镜自己填代号。
     ///
     /// <para>代号前缀 = 章节短码（<c>WHK-M1-00 → M1</c>），序号取该章已有最大 + 1、不复用空号
     /// （老剧情里可能还写着被删掉的那个号）。不选章节 = 通用运镜（KeyTime / NoCM 这类跨章控制），
@@ -332,7 +332,7 @@ public sealed partial class MainWindow
         };
 
         // 有章节时代号是自动编号、只读；通用可手填。切换时只清掉"上一次自动填进去的"，
-        // 不碰用户自己敲的内容。
+        // 不碰调用方已输入的内容。
         var autoFilled = false;
         void ApplyChapterSelection()
         {

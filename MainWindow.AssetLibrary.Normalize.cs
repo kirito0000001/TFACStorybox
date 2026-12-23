@@ -49,6 +49,7 @@ public sealed partial class MainWindow
     private readonly PortraitCanvasNormalizationService _portraitCanvasNormalizationService = new();
     private readonly PhotoshopPortraitNormalizationService _photoshopPortraitNormalizationService = new();
     private int _portraitNormalizeRequest;
+    private int _portraitNormalizeOpenRequest;
     private CharacterInfo? _portraitNormalizeCharacter;
     private CharacterLayerKind _portraitNormalizeLayerKind;
     private string? _portraitNormalizePath;
@@ -246,21 +247,48 @@ public sealed partial class MainWindow
         ShowFloatingTip(InfoBarSeverity.Warning, $"打开失败：{name}", "详情已写入 Log。");
     }
 
-    private async Task ShowPortraitNormalizePageAsync(string imagePath, CharacterLayerKind layerKind)
+    private async Task ShowPortraitNormalizePageAsync(
+        string imagePath,
+        CharacterLayerKind layerKind,
+        bool fromReplay = false)
     {
-        if (_currentCharacter is null || _currentAssetLibrary is null || !File.Exists(imagePath))
+        if (_currentCharacter is not { } character ||
+            _currentAssetLibrary is not { } library ||
+            !File.Exists(imagePath))
         {
             return;
         }
 
+        var navigationVersion = fromReplay
+            ? _assetLibraryNavigationVersion
+            : BeginAssetLibraryNavigation();
+        var openRequest = ++_portraitNormalizeOpenRequest;
+        bool IsCurrent() =>
+            openRequest == _portraitNormalizeOpenRequest &&
+            navigationVersion == _assetLibraryNavigationVersion &&
+            _currentAssetLibrary is not null &&
+            PathsEqual(_currentAssetLibrary.Path, library.Path) &&
+            _currentCharacter is not null &&
+            PathsEqual(_currentCharacter.Path, character.Path);
+
+        // 先摘掉处理器：载入期的默认预设不应按“切换体型”写盘。
+        PortraitNormalizePage.PresetChanged -= PortraitNormalizePage_PresetChanged;
         var size = await AssetImageNormalizationService.TryReadSizeAsync(imagePath);
         if (size is null)
         {
-            ShowFloatingTip(InfoBarSeverity.Warning, "无法读取图片", Path.GetFileName(imagePath));
+            if (IsCurrent())
+            {
+                ShowFloatingTip(InfoBarSeverity.Warning, "无法读取图片", Path.GetFileName(imagePath));
+            }
+
             return;
         }
 
-        var character = _currentCharacter;
+        if (!IsCurrent())
+        {
+            return;
+        }
+
         var checkpoint = _characterWorkspaceService.GetPortraitCheckpoint(character, imagePath);
         var profile = _characterWorkspaceService.GetPortraitCanvasProfile(character);
         if (checkpoint is not null)
@@ -288,15 +316,6 @@ public sealed partial class MainWindow
             };
         }
 
-        _portraitNormalizeCharacter = character;
-        _portraitNormalizeLayerKind = layerKind;
-        _portraitNormalizePath = imagePath;
-
-        // 切换体型后立即写入 character.json。
-        // 先摘再挂，保证只有一个处理器 —— 这个入口每次打开都会走一遍。
-        PortraitNormalizePage.PresetChanged -= PortraitNormalizePage_PresetChanged;
-        PortraitNormalizePage.PresetChanged += PortraitNormalizePage_PresetChanged;
-
         await PortraitNormalizePage.LoadAsync(
             imagePath,
             size.Value.Width,
@@ -306,19 +325,32 @@ public sealed partial class MainWindow
             CollectPortraitReferenceOptions(character, imagePath),
             checkpoint is not null,
             checkpoint?.SavedAt);
+        if (!IsCurrent())
+        {
+            return;
+        }
+
+        _portraitNormalizeCharacter = character;
+        _portraitNormalizeLayerKind = layerKind;
+        _portraitNormalizePath = imagePath;
+        // 载入完成后再接收体型切换，界面操作时立即写盘。
+        PortraitNormalizePage.PresetChanged += PortraitNormalizePage_PresetChanged;
 
         CollapseAssetDetailLayers();
         AssetBrowserHost?.SetCardsVisible(false);
         PortraitNormalizePage.Visibility = Visibility.Visible;
         SetAssetLibraryPath(imagePath);
-        PushAssetLayerEntry(new AssetLibraryLayerEntry(
-            AssetLibraryLayerKind.PortraitNormalize,
-            Character: character,
-            LayerKind: layerKind,
-            ImagePath: imagePath),
-            replaceSameKind: true);
+        if (!fromReplay)
+        {
+            PushAssetLayerEntry(new AssetLibraryLayerEntry(
+                AssetLibraryLayerKind.PortraitNormalize,
+                Character: character,
+                LayerKind: layerKind,
+                ImagePath: imagePath),
+                replaceSameKind: true);
+        }
         UpdateAssetLibraryImportAvailability();
-        if (!_suppressAssetLayerPush)
+        if (!_suppressAssetLayerPush && !fromReplay)
         {
             PlayLayerSlide(PortraitNormalizePage, forward: true);
         }
@@ -404,6 +436,7 @@ public sealed partial class MainWindow
 
     private async void PortraitNormalizePage_CancelRequested(object? sender, EventArgs e)
     {
+        AppendLog(LogKind.User, "取消立绘规整。");
         await GoBackOneAssetLayerAsync();
     }
 
@@ -958,7 +991,7 @@ public sealed partial class MainWindow
 
     private async void CharacterPortraitComplianceRow_Click(object sender, RoutedEventArgs e)
     {
-        if (_currentAssetLibrary is null || _currentCharacter is null)
+        if (_currentAssetLibrary is null || _currentCharacter is null || _currentCharacter.IsLinked)
         {
             return;
         }

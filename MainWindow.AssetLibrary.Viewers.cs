@@ -60,12 +60,44 @@ namespace GalExcleTools
             UpdateAssetLibraryImportAvailability();
         }
 
-        private void CloseBackgroundImageViewer()
+        private async void CloseBackgroundImageViewer()
         {
-            _ = CloseBackgroundImageViewerAsync();
+            try
+            {
+                await CloseBackgroundImageViewerAsync();
+            }
+            catch (Exception error)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    "关闭图片查看失败",
+                    "错误详情已复制到剪贴板，并写入 Log。",
+                    error,
+                    "关闭图片查看失败。");
+            }
         }
 
+        private bool _isClosingBackgroundImageViewer;
+
         private async Task CloseBackgroundImageViewerAsync()
+        {
+            if (_isClosingBackgroundImageViewer)
+            {
+                return;
+            }
+
+            _isClosingBackgroundImageViewer = true;
+            try
+            {
+                await CloseBackgroundImageViewerCoreAsync();
+            }
+            finally
+            {
+                _isClosingBackgroundImageViewer = false;
+            }
+        }
+
+        private async Task CloseBackgroundImageViewerCoreAsync()
         {
             CancelMoveAsset();
             _isPanningBackgroundImage = false;
@@ -75,10 +107,16 @@ namespace GalExcleTools
             var closingLayer = _viewingCharacterLayer;
             var closingComposite = _isViewingCharacterComposite;
             var lastImagePath = _viewingBackgroundImagePath ?? closingLayer?.Path;
+            var closingLabel = closingComposite
+                ? "分层预览"
+                : string.IsNullOrWhiteSpace(lastImagePath)
+                    ? "图片"
+                    : Path.GetFileName(lastImagePath);
             var closingViewerLayer = _currentAssetLayerStackTop?.Kind is
                 AssetLibraryLayerKind.BackgroundDetail or
                 AssetLibraryLayerKind.CharacterLayerDetail or
                 AssetLibraryLayerKind.CharacterCompositeDetail;
+            AppendLog(LogKind.User, $"关闭图片查看：{closingLabel}");
             _viewingBackgroundImagePath = null;
             _viewingCharacterLayer = null;
             _isViewingCharacterComposite = false;
@@ -93,6 +131,8 @@ namespace GalExcleTools
             {
                 AssetBrowserHost?.SetCardsVisible(true);
                 FillSourceFileFolder();
+                UpdateSourceBrowserPathBar();
+                UpdateAssetLibraryImportAvailability();
                 return;
             }
 
@@ -192,6 +232,14 @@ namespace GalExcleTools
                 ShowAdjacentViewerImage(1);
                 e.Handled = true;
             }
+        }
+
+        private void BackgroundImageViewerPage_EscapeInvoked(
+            KeyboardAccelerator sender,
+            KeyboardAcceleratorInvokedEventArgs args)
+        {
+            args.Handled = true;
+            CloseBackgroundImageViewer();
         }
 
         private void BackgroundImageViewerPage_RightTapped(object sender, RightTappedRoutedEventArgs e)
@@ -442,8 +490,11 @@ namespace GalExcleTools
             // 改完关掉查看器 —— 文件名变了，查看器标题和卡片都要重来一遍。
             if (_browsingSourceFiles && _viewingBackgroundImagePath is { } sourceRenamePath)
             {
-                await RenameSourceFileAsync(sourceRenamePath);
-                CloseBackgroundImageViewer();
+                if (await RenameSourceFileAsync(sourceRenamePath))
+                {
+                    CloseBackgroundImageViewer();
+                }
+
                 return;
             }
 
@@ -454,22 +505,27 @@ namespace GalExcleTools
                 return;
             }
 
-            if (_viewingBackgroundImagePath is null)
+            if (_viewingBackgroundImagePath is not { } previousPath)
             {
                 return;
             }
 
-            var updatedPath = await RenameImageSetAssetAsync(_viewingBackgroundImagePath);
+            var updatedPath = await RenameImageSetAssetAsync(previousPath);
             if (string.IsNullOrWhiteSpace(updatedPath) || !File.Exists(updatedPath))
             {
                 return;
             }
 
             _viewingBackgroundImagePath = updatedPath;
+            UpdateCurrentImageDetailLayerPath(previousPath, updatedPath);
             SetAssetLibraryPath(updatedPath);
             BackgroundImageViewerTabTitleText.Text = Path.GetFileNameWithoutExtension(updatedPath);
             RefreshAssetTagStrip(BackgroundImageViewerTagStrip, updatedPath);
-            await ThumbnailFactory.LoadThumbnailFromFileAsync(BackgroundImageViewerImage, updatedPath);
+            await ThumbnailFactory.LoadThumbnailFromFileAsync(
+                BackgroundImageViewerImage,
+                updatedPath,
+                shouldApply: () => _viewingBackgroundImagePath is { } current &&
+                    PathsEqual(current, updatedPath));
             // 改备注可能把这张图拆出组/并进别的组：底栏的组名与 1/N 必须立刻重算，
             // 否则会继续显示改名前的组，上一张/下一张也会按旧范围走。
             UpdateBackgroundImageViewerNavigation();
@@ -512,8 +568,11 @@ namespace GalExcleTools
             // 源文件区：走自己的删除（直接删磁盘文件，不重新编号、不同步剧情索引）。
             if (_browsingSourceFiles && _viewingBackgroundImagePath is { } sourceDeletePath)
             {
-                await DeleteSourceFileAsync(sourceDeletePath);
-                CloseBackgroundImageViewer();
+                if (await DeleteSourceFileAsync(sourceDeletePath))
+                {
+                    CloseBackgroundImageViewer();
+                }
+
                 return;
             }
 

@@ -5,10 +5,10 @@ using Microsoft.UI.Xaml;
 namespace GalExcleTools;
 
 /// <summary>
-/// 素材库的「差分折叠」会话状态（用户 2026-11-26 定）。
+/// 素材库的「差分折叠」会话状态。
 ///
 /// 分组规则不在元数据里：各分类按备注里的 <c>-</c> 现算（见 <c>AssetVariantGroupingService</c>）。
-/// 这里只记“哪个分类当前被用户展开成逐张显示”：
+/// 这里只记“哪个分类当前被展开成逐张显示”：
 /// · 默认全折叠；
 /// · 程序运行期间切分类/项目/模块都记住；
 /// · 重启后恢复默认折叠；
@@ -188,7 +188,7 @@ public sealed partial class MainWindow
         // 图集（背景图 / 道具图片）的清晰度规整：只在它们的网格层出现。
         UpdateImageSetNormalizeSettingsSection(hasAssetContext);
         UpdateBackgroundOrderSettingsSection(hasAssetContext);
-        // 语音章节卡页（2026-12-12）：齿轮里放「一键规整全部语音」。
+        // 语音章节卡页：齿轮里放「一键规整全部语音」。
         var isVoiceChapterBrowser = _chapterBrowserMode == ChapterBrowserMode.Voice;
         VoiceBatchNormalizeSettingsSection.Visibility =
             isVoiceChapterBrowser ? Visibility.Visible : Visibility.Collapsed;

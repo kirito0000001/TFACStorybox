@@ -93,9 +93,14 @@ public sealed partial class MainWindow
         }
 
         TouchAssetLibraryLastEditedAt(library);
-        if (AssetBrowserHost is not null)
+            var shouldRefreshBrowser =
+                AssetBrowserHost is not null &&
+                IsCurrentAssetLibrary(library) &&
+                IsCurrentAudioCategory(kind) &&
+                !IsAssetDetailLayerOnTop;
+        if (shouldRefreshBrowser)
         {
-            FillAssetBrowserWithAudio(AssetBrowserHost, kind, library);
+            FillAssetBrowserWithAudio(AssetBrowserHost!, kind, library);
         }
 
         RequestDelayedRefresh();
@@ -126,7 +131,7 @@ public sealed partial class MainWindow
         SetAudioNormalizing(kind, true);
         try
         {
-            _audioAssetService.NormalizeFiles(kind, folderPath);
+            await Task.Run(() => _audioAssetService.NormalizeFiles(kind, folderPath));
         }
         finally
         {
@@ -141,6 +146,5 @@ public sealed partial class MainWindow
         AppendLog(
             LogKind.Info,
             $"[性能] 音频规整 {AudioAssetService.GetDisplayName(kind)}：规范化 {normalizeMilliseconds} ms / 元数据迁移 {migrateWatch.ElapsedMilliseconds} ms（{beforeTagPaths.Count} → {afterTagPaths.Count} 个文件）");
-        await Task.CompletedTask;
     }
 }

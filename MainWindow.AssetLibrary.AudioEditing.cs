@@ -115,10 +115,23 @@ namespace GalExcleTools
                 return null;
             }
 
-            return await ApplyAudioRenameAsync(kind, audioPath, remarkInput);
+            try
+            {
+                return await ApplyAudioRenameCoreAsync(kind, audioPath, remarkInput);
+            }
+            catch (Exception error)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    $"{displayName}重命名失败",
+                    "错误详情已复制到剪贴板，并写入 Log。",
+                    error,
+                    $"重命名{displayName}失败：{Path.GetFileName(audioPath)}");
+                return null;
+            }
         }
 
-        private async Task<string?> ApplyAudioRenameAsync(AudioAssetKind kind, string audioPath, string remarkInput)
+        private async Task<string?> ApplyAudioRenameCoreAsync(AudioAssetKind kind, string audioPath, string remarkInput)
         {
             if (_currentAssetLibrary is null || !File.Exists(audioPath))
             {
@@ -190,6 +203,24 @@ namespace GalExcleTools
         }
 
         private async Task<bool> DeleteAudioAsync(AudioAssetKind kind, string audioPath)
+        {
+            try
+            {
+                return await DeleteAudioCoreAsync(kind, audioPath);
+            }
+            catch (Exception error)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    $"{AudioAssetService.GetDisplayName(kind)}删除失败",
+                    "错误详情已复制到剪贴板，并写入 Log。",
+                    error,
+                    $"删除{AudioAssetService.GetDisplayName(kind)}失败：{Path.GetFileName(audioPath)}");
+                return !File.Exists(audioPath);
+            }
+        }
+
+        private async Task<bool> DeleteAudioCoreAsync(AudioAssetKind kind, string audioPath)
         {
             if (_currentAssetLibrary is null || !File.Exists(audioPath))
             {
@@ -399,6 +430,10 @@ namespace GalExcleTools
                     AudioAssetService.DeleteIgnoredSidecarFiles(kind, GetAudioFolderPath(library, kind));
                     // 内容换了：上一版留下的"初始文件"已经没意义，留着会让还原覆盖掉新内容。
                     DeleteBgmOriginal(library, kind, audioPath);
+                    new BgmLoudnessCacheService().Remove(
+                        library.Path,
+                        displayName,
+                        Path.GetFileName(audioPath));
                 }
                 finally
                 {
@@ -520,6 +555,13 @@ namespace GalExcleTools
                 return;
             }
 
+            if (_currentAssetLibrary is null ||
+                !PathsEqual(_currentAssetLibrary.Path, library.Path) ||
+                !IsCurrentAudioCategory(kind))
+            {
+                return;
+            }
+
             var folderPath = GetAudioFolderPath(library, kind);
             Directory.CreateDirectory(folderPath);
             var prefix = AudioAssetService.GetPrefix(kind);
@@ -529,11 +571,13 @@ namespace GalExcleTools
                 safeRemark = "占位";
             }
 
+            var beforeOrderedPaths = AudioAssetService.GetFilePaths(folderPath);
             string? targetPath = null;
             for (var index = 99; index < 1000; index++)
             {
                 var candidate = Path.Combine(folderPath, $"{prefix}{index}_{safeRemark}.wav");
-                if (!File.Exists(candidate))
+                if (!File.Exists(candidate) &&
+                    !beforeOrderedPaths.Contains(candidate, StringComparer.OrdinalIgnoreCase))
                 {
                     targetPath = candidate;
                     break;
@@ -559,13 +603,19 @@ namespace GalExcleTools
                     {
                         File.WriteAllBytes(targetPath, DefaultAssetService.CreateSilenceWavBytes());
                     }
-
-                    // 按正常顺序重编号：现有条目的位置基本不变，占位落在最后。
-                    _audioAssetService.NormalizeFiles(kind, folderPath);
                 });
-                TouchAssetLibraryLastEditedAt(library);
-                RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
-                RequestDelayedRefresh();
+
+                if (_currentAssetLibrary is null ||
+                    !PathsEqual(_currentAssetLibrary.Path, library.Path) ||
+                    !IsCurrentAudioCategory(kind))
+                {
+                    TryDeleteFileToRecycleBin(targetPath);
+                    return;
+                }
+
+                var orderedPaths = beforeOrderedPaths.ToList();
+                orderedPaths.Add(targetPath);
+                await ApplyAudioOrderAsync(kind, orderedPaths, beforeOrderedPaths);
                 ShowFloatingTip(
                     InfoBarSeverity.Success,
                     "已创建占位音频",
@@ -574,6 +624,7 @@ namespace GalExcleTools
             }
             catch (Exception error)
             {
+                TryDeleteFileToRecycleBin(targetPath);
                 ShowFloatingTip(InfoBarSeverity.Error, "创建占位失败", safeRemark, error);
             }
         }

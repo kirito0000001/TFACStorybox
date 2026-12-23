@@ -15,14 +15,12 @@ namespace GalExcleTools;
 ///   · 先 <c>Write</c> 清单（带 <c>_isReorderingCharacterFilters</c> 守卫）；
 ///   · 同步走 <c>SyncStoryCharacterFilterIndexesWithProgressAsync</c>。
 ///
-/// 旧拖拽处理器（CharacterFilterGridView_DragItemsCompleted）里那份逻辑暂时还在，
-/// 等旧网格按文档第二节退休时删掉，届时这个方法就是唯一入口。
 /// </summary>
 public sealed partial class MainWindow
 {
     private async Task ApplyCharacterFilterOrderAsync(IReadOnlyList<CharacterFilterEntry> orderedFilters)
     {
-        if (_currentAssetLibrary is null)
+        if (_currentAssetLibrary is not { } library)
         {
             return;
         }
@@ -33,9 +31,9 @@ public sealed partial class MainWindow
             return;
         }
 
-        var oldFilters = _characterFilterService.Read(_currentAssetLibrary);
+        var oldFilters = _characterFilterService.Read(library);
         var indexRemap = CharacterFilterService.BuildIndexRemap(oldFilters, filters);
-        // 标签字典按"位置 → 备注"取：同步链要靠它把新旧名字对上（和旧拖拽处理器同一口径）。
+        // 标签字典按"位置 → 备注"取，同步链据此把新旧名字对上。
         var oldLabels = oldFilters
             .Select((filter, index) => (filter, index))
             .ToDictionary(item => item.index, item => item.filter.Remark);
@@ -46,7 +44,7 @@ public sealed partial class MainWindow
         _isReorderingCharacterFilters = true;
         try
         {
-            _characterFilterService.Write(_currentAssetLibrary, filters);
+            _characterFilterService.Write(library, filters);
         }
         finally
         {
@@ -54,17 +52,21 @@ public sealed partial class MainWindow
         }
 
         var syncResult = await SyncStoryCharacterFilterIndexesWithProgressAsync(
-            _currentAssetLibrary,
+            library,
             indexRemap,
             oldLabels,
             newLabels,
             filters.Count);
 
-        TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
-        // 只重铺新骨架那一份：旧的滤镜网格正在按文档第二节退休。
-        if (AssetBrowserHost is not null)
+        TouchAssetLibraryLastEditedAt(library);
+        var shouldRefreshBrowser =
+            AssetBrowserHost is not null &&
+            IsCurrentAssetLibrary(library) &&
+            string.Equals(_currentAssetCategoryKey, "filters", StringComparison.OrdinalIgnoreCase) &&
+            !IsAssetDetailLayerOnTop;
+        if (shouldRefreshBrowser)
         {
-            FillAssetBrowserWithCharacterFilters(AssetBrowserHost, _currentAssetLibrary);
+            FillAssetBrowserWithCharacterFilters(AssetBrowserHost!, library);
         }
 
         RequestDelayedRefresh();

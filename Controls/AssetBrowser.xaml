@@ -6,24 +6,12 @@
     xmlns:local="using:GalExcleTools.Controls">
 
     <!--
-        素材浏览器骨架，照隔壁零境工具箱（Controls/AssetLibraryBrowser.xaml）：
-        **只有一条路径栏 + 一片卡片网格** —— 零境那页没有大标题，
-        页名/库名在外层（素材库列表页）已经有了，这里再来一遍就是重复（用户 2026-10-17）。
-
-        和零境的两处不同（都是我们这边的实情）：
-        · 卡片用 GridView 而不是 ItemsControl —— 我们的素材卡要**拖拽重排**
-          （拖完 → 改索引 → 同步剧情），GridView 的 CanDragItems / DragItemsCompleted
-          是现成的，ItemsControl 没有这层；
-        · 卡片由代码造（CardShell，尺寸随分类变：背景图 16:9、音频扁平…），
-          不用 DataTemplate —— 我们不是"一种模板三态"，是每种素材一套内容。
-        所以这里只放壳和网格，卡片集合由外面塞（SetCards）。
+        素材浏览器骨架：只提供卡片网格和框选层，路径栏与页面标题由外层提供。
+        卡片用 GridView 以复用其拖拽与重排接口；各类素材的卡片由代码创建
+        （CardShell，尺寸随分类变化），通过 SetCards 交给网格。
     -->
     <Grid RowSpacing="12">
-        <!--
-            卡片网格 + 详情宿主。
-            详情宿主和卡片区**同一个格子**：外面的"角色详情"这类子面板挂进来，
-            物理上就位于路径栏下面，不会再盖住路径栏（2026-11-06 用户报的重叠）。
-        -->
+        <!-- 卡片网格与框选层叠放在同一个格子内。 -->
         <Grid>
             <GridView
                 x:Name="CardGrid"
@@ -34,14 +22,9 @@
                 框选矩形（源文件分区用，素材页不用）。
                 · IsHitTestVisible=False：它只是"画"，指针事件仍由 CardGrid 收；
                 · 默认 Collapsed，没人开框选时它完全不存在感。
-            -->
-            <!--
-                框选矩形（源文件分区用，素材页不用）。
-                · IsHitTestVisible=False：它只是"画"，指针事件仍由 CardGrid 收；
-                · 默认 Collapsed，没人开框选时它完全不存在感。
                 · ⚠️ BorderBrush / Background 必须给值 —— 只写 BorderThickness 的话
-                  画笔是 null，画出来完全透明，看起来就是"框选没有任何显示"
-                  （2026-12-01 用户报的第一个问题）。具体颜色在代码里设（跟强调色走）。
+                  画笔是 null，画出来完全透明，看起来就是"框选没有任何显示"。
+                  具体颜色在代码里设（跟强调色走）。
             -->
             <Canvas x:Name="SelectionOverlay" IsHitTestVisible="False" Visibility="Collapsed">
                 <Border
@@ -50,8 +33,6 @@
                     CornerRadius="2"
                     Visibility="Collapsed" />
             </Canvas>
-
-            <Grid x:Name="DetailHost" />
         </Grid>
     </Grid>
 </UserControl>

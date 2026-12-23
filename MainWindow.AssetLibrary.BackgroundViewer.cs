@@ -20,11 +20,16 @@ namespace GalExcleTools;
 /// </summary>
 public sealed partial class MainWindow
 {
-    private void ShowBackgroundImageViewerPage(string imagePath)
+    private void ShowBackgroundImageViewerPage(string imagePath, bool fromReplay = false)
     {
         if (_currentAssetLibrary is null || !File.Exists(imagePath))
         {
             return;
+        }
+
+        if (!fromReplay)
+        {
+            BeginAssetLibraryNavigation();
         }
 
         var openWatch = Stopwatch.StartNew();
@@ -87,7 +92,7 @@ public sealed partial class MainWindow
         // 前后翻图不重复压栈，只把栈顶那条换成新的。
         // ⚠️ 源文件区**不压栈**：它的层级自己管，关闭时走 FillSourceFileFolder，
         // 压进去反而会在栈里留一条永远弹不掉的记录。
-        if (!isSourceFile)
+        if (!isSourceFile && !fromReplay)
         {
             PushAssetLayerEntry(
                 new AssetLibraryLayerEntry(
@@ -102,6 +107,7 @@ public sealed partial class MainWindow
         BackgroundImageViewerInfoPanel.Visibility = Visibility.Visible;
         _ = RefreshBackgroundImageViewerInfoAsync();
         BackgroundImageViewerPage.Focus(FocusState.Programmatic);
+        UpdateAssetLibraryImportAvailability();
         AppendLog(LogKind.User, $"打开图片查看：{Path.GetFileName(imagePath)}");
         AppendLog(
             LogKind.Info,

@@ -22,11 +22,16 @@ public sealed partial class MainWindow
         public override string ToString() => Name;
     }
 
-    private async Task ShowFunctionDetailPageAsync(string? functionId, bool isNew = false)
+    private async Task ShowFunctionDetailPageAsync(string? functionId, bool isNew = false, bool fromReplay = false)
     {
         if (_currentAssetLibrary is null)
         {
             return;
+        }
+
+        if (!fromReplay)
+        {
+            BeginAssetLibraryNavigation();
         }
 
         FunctionEntry entry;
@@ -73,16 +78,19 @@ public sealed partial class MainWindow
             functionFilePath.Length > 0 && File.Exists(functionFilePath)
                 ? functionFilePath
                 : GetFunctionFolderPath(_currentAssetLibrary));
-        PushAssetLayerEntry(
-            new AssetLibraryLayerEntry(
-                AssetLibraryLayerKind.FunctionDetail,
-                FunctionId: isNew ? null : entry.Id,
-                IsNewFunction: isNew),
-            replaceSameKind: true);
+        if (!fromReplay)
+        {
+            PushAssetLayerEntry(
+                new AssetLibraryLayerEntry(
+                    AssetLibraryLayerKind.FunctionDetail,
+                    FunctionId: isNew ? null : entry.Id,
+                    IsNewFunction: isNew),
+                replaceSameKind: true);
+        }
 
         FunctionDetailPage.Visibility = Visibility.Visible;
         UpdateAssetLibraryImportAvailability();
-        if (!_suppressAssetLayerPush)
+        if (!_suppressAssetLayerPush && !fromReplay)
         {
             PlayLayerSlide(FunctionDetailPage, forward: true);
         }
@@ -106,7 +114,7 @@ public sealed partial class MainWindow
         FunctionInfoBranches.Value = entry.Branches.Count == 0 ? "无分支" : $"{entry.Branches.Count} 个";
         FunctionInfoId.Value = _isCreatingFunction ? "保存后生成" : entry.Id;
 
-        // 取值方式（2026-12-12）：分支列表 / 数值 / 文本 / 开关 / 无。
+        // 取值方式：分支列表 / 数值 / 文本 / 开关 / 无。
         // 切换不会丢数据 —— 每种方式各自的配套数据存在函数元数据的 StylePayloads 里。
         FunctionStyleRow.Value = DescribeFunctionValueStyle(entry.BranchMode);
         // 内置语义函数的取值形态由程序约定，统一由服务判断；页面不再逐个判 Kind。
@@ -189,8 +197,7 @@ public sealed partial class MainWindow
             });
 
         // 分支单独一张卡：标题 + 一行说明 + 「创建分支」+ 各分支。
-        // ⚠️ 不再往基础卡里塞"按类型不同"的说明文字 —— 那会让每个函数的页面长得不一样
-        //（用户 2026-11-25 指出：排版要统一，提示只保留分支卡里那一行通用说明）。
+        // 基础卡不按类型塞说明文字；提示只保留分支卡里那一行通用说明。
         FunctionBranchCard.Visibility = definition.BranchesVisible
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -213,11 +220,11 @@ public sealed partial class MainWindow
         var definition = FunctionDefinitionRegistry.For(FunctionTypeIds.Resolve(entry));
         if (StoryFunctionService.IsVfxOffFunctionTemplate(entry))
         {
-            // 「关闭指定特效」的分支表只读（2026-12-06）：它由 VFXON 同步过来。
+            // 「关闭指定特效」的分支表只读：它由 VFXON 同步过来。
             definition = definition with { BranchesEditable = false };
         }
 
-        // 数值 / 文本 / 开关取值都没有分支表，分支卡整块收起来（2026-12-12）。
+        // 数值 / 文本 / 开关取值都没有分支表，分支卡整块收起来。
         if (entry.BranchMode is FunctionBranchMode.Numeric
             or FunctionBranchMode.Text
             or FunctionBranchMode.Toggle)
@@ -276,7 +283,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 点「取值方式」：列出五种可选样式（2026-12-12）。
+    /// 点「取值方式」：列出五种可选样式。
     ///
     /// 切换走 <see cref="StoryFunctionService.SwitchValueStyle"/>：离开分支列表时把分支表
     /// 存进函数元数据的 <c>StylePayloads</c>，切回来自动取回 —— 切多少次都不丢。
@@ -354,7 +361,11 @@ public sealed partial class MainWindow
             return;
         }
 
-        DeleteFunctionEntry(_currentFunctionEntry);
+        if (!DeleteFunctionEntry(_currentFunctionEntry))
+        {
+            return;
+        }
+
         _currentFunctionEntry = null;
         await GoBackOneAssetLayerAsync();
     }

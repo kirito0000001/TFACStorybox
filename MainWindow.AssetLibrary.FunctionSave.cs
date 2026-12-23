@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using GalExcleTools.Services;
 using Microsoft.UI.Xaml.Controls;
+using static GalExcleTools.Services.FileSystemUtility;
 
 namespace GalExcleTools;
 
@@ -11,7 +12,7 @@ public sealed partial class MainWindow
 {
     private async Task<bool> SaveFunctionEntryAsync(FunctionEntry updated)
     {
-        if (_currentAssetLibrary is null)
+        if (_currentAssetLibrary is not { } library)
         {
             return false;
         }
@@ -19,13 +20,8 @@ public sealed partial class MainWindow
         var indicator = updated.Indicator.Trim();
         var name = updated.Name.Trim();
 
-        // 新建时只差「主函数代号」才留在草稿里 —— 代号是写进剧情 CSV 的取值，必须由人给。
-        //
-        // 【名称为什么不再是必需项】读取那边（StoryFunctionService.ReadFunctions）
-        // 本来就把空名称显示成代号，保存这边却要求先填名称，于是"填了代号、名字还没想好"
-        // 就一直挂着不落盘；用户以为建好了，一返回列表什么都没有，
-        // 再回来草稿也没了（2026-12-08 报的「无法创建代号为 END 的函数」就是这个）。
-        // 现在名称留空就退成代号，和读取同一口径。
+        // 新建时必须先给主函数代号：它要写进剧情 CSV。名称留空时以代号保存，
+        // 与读取端的显示规则一致。
         if (_isCreatingFunction && string.IsNullOrWhiteSpace(indicator))
         {
             var draft = updated with
@@ -81,7 +77,7 @@ public sealed partial class MainWindow
         }
 
         // 运镜的 B 收尾是「反向播放」的标记（CM_M1c1B），分支本身不能叫这个名字，
-        // 否则值会有两种读法（2026-12-15）。老数据里已经存在的 *B 分支先保留，
+        // 否则值会有两种读法。老数据里已经存在的 *B 分支先保留，
         // 不因为改备注/改主代号就把整张卡拦在保存外面。
         var previousBranchCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (!_isCreatingFunction && _currentFunctionEntry is { } previousEntry)
@@ -122,7 +118,7 @@ public sealed partial class MainWindow
             return false;
         }
 
-        var functions = StoryFunctionService.ReadFunctions(_currentAssetLibrary, _jsonOptions);
+        var functions = StoryFunctionService.ReadFunctions(library, _jsonOptions);
         if (functions.Any(function =>
                 !string.Equals(function.Id, updated.Id, StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(function.Indicator, indicator, StringComparison.OrdinalIgnoreCase)))
@@ -155,12 +151,12 @@ public sealed partial class MainWindow
         // 文件名会把 Windows 不允许的字符去掉、代号截到 40 字、Id 只取前 8 位。
         // 光比 Indicator 挡不住“VFX:ON → VFXON”这种清洗后撞到另一张卡的情况。
         var targetPath = StoryFunctionService.GetFunctionFilePath(
-            _currentAssetLibrary,
+            library,
             updated with { Indicator = indicator });
         var conflictingFunction = functions.FirstOrDefault(function =>
             !string.Equals(function.Id, updated.Id, StringComparison.OrdinalIgnoreCase) &&
             string.Equals(
-                StoryFunctionService.GetFunctionFilePath(_currentAssetLibrary, function),
+                StoryFunctionService.GetFunctionFilePath(library, function),
                 targetPath,
                 StringComparison.OrdinalIgnoreCase));
         if (conflictingFunction is not null)
@@ -173,8 +169,8 @@ public sealed partial class MainWindow
         }
 
         // 改名迁移：主代号或分支代号变了，就把所有章节里写死的旧取值一起改掉
-        //（用户 2026-11-25 定的口径：手动迁移、不做旧版兼容）。
-        // 先只读收集成"计划"，用户确认后再写盘 —— 取消时一个字都不动。
+        // 采用手动迁移，不保留旧写法的兼容路径。
+        // 先只读收集成"计划"，确认后再写盘 —— 取消时一个字都不动。
         var previous = _currentFunctionEntry;
         var previousIndicator = previous?.Indicator?.Trim() ?? string.Empty;
         var indicatorChanged = !_isCreatingFunction &&
@@ -225,6 +221,17 @@ public sealed partial class MainWindow
                     return false;
                 }
 
+                if (_currentAssetLibrary is null ||
+                    !PathsEqual(_currentAssetLibrary.Path, library.Path) ||
+                    !ReferenceEquals(_currentFunctionEntry, previous))
+                {
+                    ShowFloatingTip(
+                        InfoBarSeverity.Informational,
+                        "已离开函数详情",
+                        "这次保存已取消。");
+                    return false;
+                }
+
                 // 章节文件可能较多，扫描放后台，确认框出来之前界面不至于卡住。
                 renamePlan = await Task.Run(() => BuildFunctionRenamePlan(
                     project,
@@ -234,6 +241,17 @@ public sealed partial class MainWindow
                     // 运镜的分支改名要把反向值（_M1c1B）一起搬。
                     includeReverseSuffix,
                     additionalExactRenames: pairedVfxRenames));
+                if (_currentAssetLibrary is null ||
+                    !PathsEqual(_currentAssetLibrary.Path, library.Path) ||
+                    !ReferenceEquals(_currentFunctionEntry, previous))
+                {
+                    ShowFloatingTip(
+                        InfoBarSeverity.Informational,
+                        "已离开函数详情",
+                        "这次保存已取消。");
+                    return false;
+                }
+
                 if (renamePlan is { Changed: true })
                 {
                     var summary = branchRename is { } rename
@@ -283,10 +301,32 @@ public sealed partial class MainWindow
                 .ToList()
         };
 
-        StoryFunctionService.WriteFunction(_currentAssetLibrary, normalized, _jsonOptions);
+        try
+        {
+            StoryFunctionService.WriteFunction(library, normalized, _jsonOptions);
+        }
+        catch (Exception error)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Error,
+                "保存函数失败",
+                "函数文件没有改动，错误详情已写入 Log。",
+                error,
+                $"保存函数失败：{normalized.Name}（{normalized.Indicator}）");
+            return false;
+        }
+
+        Exception? migrationError = null;
         if (renamePlan is { Changed: true })
         {
-            ApplyFunctionRenamePlan(renamePlan, branchRename is not null ? "分支改名" : "主代号改名");
+            try
+            {
+                ApplyFunctionRenamePlan(renamePlan, branchRename is not null ? "分支改名" : "主代号改名");
+            }
+            catch (Exception error)
+            {
+                migrationError = error;
+            }
         }
 
         _currentFunctionEntry = normalized;
@@ -296,14 +336,24 @@ public sealed partial class MainWindow
             UpdateFunctionLayerEntry(normalized.Id);
         }
 
-        TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
+        TouchAssetLibraryLastEditedAt(library);
         // 新建/改名之后文件名会变（<代号>__<Id前8>.json）：路径栏跟着更新，
         // 否则「在资源管理器里打开」还停在上一个名字上。底层卡片不在这里重铺：
         // 详情页还盖着它，返回分类时 ReplayAssetLayerAsync 会统一重铺。
-        SetAssetLibraryPath(StoryFunctionService.GetFunctionFilePath(_currentAssetLibrary, normalized));
+        SetAssetLibraryPath(StoryFunctionService.GetFunctionFilePath(library, normalized));
 
         RenderFunctionDetail(normalized);
         RequestDelayedRefresh();
+        if (migrationError is not null)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Error,
+                "函数已保存，但剧情取值未完全迁移",
+                "函数文件已经是新代号；章节里可能还有旧取值，详情已写入 Log。",
+                migrationError,
+                $"函数已保存，但改名迁移失败：{normalized.Name}（{normalized.Indicator}）");
+        }
+
         AppendLog(LogKind.Info, $"函数已保存：{normalized.Name}（{normalized.Indicator}）");
         return true;
     }
@@ -425,19 +475,34 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>写盘、记日志和时间。列表和详情两条删除入口共用；界面怎么退场由调用方决定。</summary>
-    private void DeleteFunctionEntry(FunctionEntry function)
+    /// <summary>写盘、记日志和时间。列表和详情两条删除入口共用；失败时返回 false，界面怎么退场由调用方决定。</summary>
+    private bool DeleteFunctionEntry(FunctionEntry function)
     {
         if (_currentAssetLibrary is null)
         {
-            return;
+            return false;
         }
 
-        var functions = StoryFunctionService.ReadFunctions(_currentAssetLibrary, _jsonOptions)
-            .Where(entry => !string.Equals(entry.Id, function.Id, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        StoryFunctionService.WriteFunctions(_currentAssetLibrary, functions, _jsonOptions);
+        try
+        {
+            var functions = StoryFunctionService.ReadFunctions(_currentAssetLibrary, _jsonOptions)
+                .Where(entry => !string.Equals(entry.Id, function.Id, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            StoryFunctionService.WriteFunctions(_currentAssetLibrary, functions, _jsonOptions);
+        }
+        catch (Exception error)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Error,
+                "删除函数失败",
+                "函数文件未全部写入，请检查函数目录；错误详情已写入 Log。",
+                error,
+                $"删除函数失败：{function.Name}（{function.Indicator}）");
+            return false;
+        }
+
         AppendLog(LogKind.User, $"删除函数：{function.Name}（{function.Indicator}）");
         TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
+        return true;
     }
 }

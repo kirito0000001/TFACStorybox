@@ -112,10 +112,10 @@ public sealed partial class PathBar : UserControl
         bar.SettingsEmptyText.Visibility = hasContent ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    /// <summary>路径栏上那行字（面包屑）。</summary>
     /// <summary>关掉齿轮弹窗（页面里的按钮点完要收起来，别挡着进度条）。</summary>
     public void HideSettings() => SettingsFlyout?.Hide();
 
+    /// <summary>路径栏上那行路径文字（文件或目录）。</summary>
     public void SetPath(string path)
     {
         PathText.Text = path ?? string.Empty;
@@ -127,8 +127,6 @@ public sealed partial class PathBar : UserControl
 
     /// <summary>↑ 上一层：在第一层置灰。</summary>
     public void SetBackEnabled(bool enabled) => BackButton.IsEnabled = enabled;
-
-    public void SetRootToolTip(string toolTip) => ToolTipService.SetToolTip(RootButton, toolTip);
 
     public void SetOpenFolderToolTip(string toolTip) => ToolTipService.SetToolTip(OpenFolderButton, toolTip);
 

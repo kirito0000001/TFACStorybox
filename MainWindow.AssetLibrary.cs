@@ -118,6 +118,22 @@ namespace GalExcleTools
             return selectedFile?.Path;
         }
 
+        private async Task<IReadOnlyList<string>> PickImageFilesAsync()
+        {
+            var picker = new FileOpenPicker
+            {
+                SuggestedStartLocation = PickerLocationId.PicturesLibrary
+            };
+            foreach (var extension in ImageSetService.Extensions)
+            {
+                picker.FileTypeFilter.Add(extension);
+            }
+
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+            var selectedFiles = await picker.PickMultipleFilesAsync();
+            return selectedFiles.Select(file => file.Path).ToList();
+        }
+
         private void CreateAssetLibraryButton_Click(object sender, RoutedEventArgs e)
         {
             PlayPositiveSound();
@@ -142,23 +158,6 @@ namespace GalExcleTools
             AppendLog(LogKind.User, $"创建素材库：{assetLibraryName}");
         }
 
-        private static void EnsureAssetLibraryCategoryFolders(string assetLibraryPath)
-        {
-            ProjectWorkspaceService.EnsureAssetLibraryCategoryFolders(assetLibraryPath);
-        }
-
-        /// <summary>
-        /// 补齐分类目录（认新结构）。
-        ///
-        /// 两个重载并存是刻意的：新建素材库那条路手上只有路径；
-        /// 打开素材页那条路有完整的 <see cref="AssetLibraryInfo"/>，
-        /// 必须用它才能判断素材在项目里还是在老素材库目录下。
-        /// </summary>
-        private static void EnsureAssetLibraryCategoryFolders(AssetLibraryInfo assetLibrary)
-        {
-            ProjectWorkspaceService.EnsureAssetLibraryCategoryFolders(assetLibrary);
-        }
-
         private void ShowCreateAssetLibraryError(string message)
         {
             CreateAssetLibraryInfoBar.Title = "无法创建素材库";
@@ -178,70 +177,16 @@ namespace GalExcleTools
             CreateAssetLibraryDefaultThumbnail.Visibility = Visibility.Visible;
         }
 
-        private void BackToAssetLibraryPageButton_Click(object sender, RoutedEventArgs e)
-        {
-            PlayNegativeSound();
-            ShowAssetLibraryPage();
-        }
+        private Task ImportBackgroundImagesFromPickerAsync()
+            => ImportImageSetFilesFromPickerAsync(ImportBackgroundImagesAsync, "背景图");
 
-        private async void AddBackgroundImagesButton_Click(object sender, RoutedEventArgs e) => await ImportBackgroundImagesFromPickerAsync();
+        private Task ImportPropImagesFromPickerAsync()
+            => ImportImageSetFilesFromPickerAsync(ImportPropImagesAsync, "道具图片");
 
-        /// <summary>「导入背景图」：路径栏导入按钮与拖入共用入口。</summary>
-        private async Task ImportBackgroundImagesFromPickerAsync()
-        {
-            if (_currentAssetLibrary is null)
-            {
-                return;
-            }
-
-            PlayPositiveSound();
-            var picker = new FileOpenPicker
-            {
-                SuggestedStartLocation = PickerLocationId.PicturesLibrary
-            };
-            foreach (var extension in ImageSetService.Extensions)
-            {
-                picker.FileTypeFilter.Add(extension);
-            }
-
-            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-
-            var selectedFiles = await picker.PickMultipleFilesAsync();
-            if (selectedFiles.Count == 0)
-            {
-                return;
-            }
-
-            try
-            {
-                var importedCount = await ImportBackgroundImagesAsync(selectedFiles.Select(file => file.Path));
-                ShowFloatingTip(
-                    importedCount > 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
-                    importedCount > 0 ? "背景图已导入" : "没有导入背景图",
-                    importedCount > 0 ? $"已导入 {importedCount} 个文件。" : "选择的文件没有可导入内容。",
-                    logMessage: $"导入背景图：{importedCount} 个文件。");
-            }
-            catch (Exception ex)
-            {
-                ShowFloatingTip(InfoBarSeverity.Error, "导入背景图失败", ex.Message);
-                ShowFloatingTip(
-                    InfoBarSeverity.Error,
-                    "背景图导入失败",
-                    "错误详情已复制到剪贴板，并写入 Log。",
-                    ex,
-                    "导入背景图失败。");
-            }
-        }
-
-        /// <summary>
-        /// 导入道具图片。和背景图是**同一套流程**，差别只有两处：
-        /// 文件夹换成本地素材库的「道具图片」，文件名前缀换成 <see cref="ImageSetPrefix.Prop"/>。
-        /// 所以 png 转换那一步（<c>ImportBackgroundImageAsPngAsync</c>）直接复用。
-        /// </summary>
-        private async void AddPropImagesButton_Click(object sender, RoutedEventArgs e) => await ImportPropImagesFromPickerAsync();
-
-        /// <summary>「导入道具图片」：路径栏的导入按钮与拖入都走这里（和背景图同一套流程）。</summary>
-        private async Task ImportPropImagesFromPickerAsync()
+        /// <summary>图集分类共用的选文件导入入口与结果提示。</summary>
+        private async Task ImportImageSetFilesFromPickerAsync(
+            Func<IEnumerable<string>, Task<int>> importAsync,
+            string displayName)
         {
             if (_currentAssetLibrary is null)
             {
@@ -249,61 +194,59 @@ namespace GalExcleTools
             }
 
             PlayPositiveSound();
-            var picker = new FileOpenPicker
-            {
-                SuggestedStartLocation = PickerLocationId.PicturesLibrary
-            };
-            foreach (var extension in ImageSetService.Extensions)
-            {
-                picker.FileTypeFilter.Add(extension);
-            }
-
-            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-
-            var selectedFiles = await picker.PickMultipleFilesAsync();
-            if (selectedFiles.Count == 0)
+            var sourcePaths = await PickImageFilesAsync();
+            if (sourcePaths.Count == 0)
             {
                 return;
             }
 
             try
             {
-                var importedCount = await ImportPropImagesAsync(selectedFiles.Select(file => file.Path));
+                var importedCount = await importAsync(sourcePaths);
                 ShowFloatingTip(
                     importedCount > 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
-                    importedCount > 0 ? "道具图片已导入" : "没有导入道具图片",
+                    importedCount > 0 ? $"{displayName}已导入" : $"没有导入{displayName}",
                     importedCount > 0 ? $"已导入 {importedCount} 个文件。" : "选择的文件没有可导入内容。",
-                    logMessage: $"导入道具图片：{importedCount} 个文件。");
+                    logMessage: $"导入{displayName}：{importedCount} 个文件。");
             }
             catch (Exception ex)
             {
-                AssetLibraryDetailStatusText.Text = $"导入道具图片失败：{ex.Message}";
                 ShowFloatingTip(
                     InfoBarSeverity.Error,
-                    "道具图片导入失败",
+                    $"{displayName}导入失败",
                     "错误详情已复制到剪贴板，并写入 Log。",
                     ex,
-                    "导入道具图片失败。");
+                    $"导入{displayName}失败。");
             }
         }
 
-        private async Task<int> ImportPropImagesAsync(IEnumerable<string> sourcePaths)
+        private Task<int> ImportPropImagesAsync(IEnumerable<string> sourcePaths)
+            => ImportImageSetFilesAsync(ImageSetPrefix.Prop, sourcePaths);
+
+        private Task<int> ImportBackgroundImagesAsync(IEnumerable<string> sourcePaths)
+            => ImportImageSetFilesAsync(ImageSetPrefix.Background, sourcePaths);
+
+        private async Task<int> ImportImageSetFilesAsync(
+            string prefix,
+            IEnumerable<string> sourcePaths)
         {
-            if (_currentAssetLibrary is null)
+            if (_currentAssetLibrary is not { } library)
             {
                 return 0;
             }
 
-            var propFolderPath = GetPropImageFolderPath(_currentAssetLibrary);
+            var folderPath = prefix == ImageSetPrefix.Prop
+                ? GetPropImageFolderPath(library)
+                : GetBackgroundFolderPath(library);
             _isNormalizingBackgroundImages = true;
             var importedCount = 0;
             try
             {
                 importedCount = await _imageSetService.ImportFilesAsync(
-                    propFolderPath,
+                    folderPath,
                     sourcePaths,
                     ImportBackgroundImageAsPngAsync,
-                    ImageSetPrefix.Prop);
+                    prefix);
             }
             finally
             {
@@ -315,48 +258,15 @@ namespace GalExcleTools
                 return 0;
             }
 
-            TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
-            RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
+            TouchAssetLibraryLastEditedAt(library);
+            if (_currentAssetLibrary is { } current &&
+                PathsEqual(current.Path, library.Path))
+            {
+                RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
+            }
+
             RequestDelayedRefresh();
             return importedCount;
-        }
-
-        private async Task<int> ImportBackgroundImagesAsync(IEnumerable<string> sourcePaths)
-        {
-            if (_currentAssetLibrary is null)
-            {
-                return 0;
-            }
-
-            var backgroundFolderPath = GetBackgroundFolderPath(_currentAssetLibrary);
-            _isNormalizingBackgroundImages = true;
-            var importedCount = 0;
-            try
-            {
-                importedCount = await _imageSetService.ImportFilesAsync(
-                    backgroundFolderPath,
-                    sourcePaths,
-                    ImportBackgroundImageAsPngAsync);
-            }
-            finally
-            {
-                _isNormalizingBackgroundImages = false;
-            }
-
-            if (importedCount == 0)
-            {
-                return 0;
-            }
-
-            TouchAssetLibraryLastEditedAt(_currentAssetLibrary);
-            RunAssetLibraryLoad(RefreshCurrentAssetCategoryAsync());
-            RequestDelayedRefresh();
-            return importedCount;
-        }
-
-        private async void AddCharacterClothesButton_Click(object sender, RoutedEventArgs e)
-        {
-            await PickAndImportCharacterLayerAsync(ImportCharacterClothesAsync, "服装", "导入服装失败。");
         }
 
         private Task<int> ImportCharacterClothesAsync(IEnumerable<string> sourcePaths)
@@ -371,7 +281,7 @@ namespace GalExcleTools
         }
 
         /// <summary>图层浏览层的导入入口（路径栏 / 加号卡 / 拖入共用）。</summary>
-        private async Task PickAndImportCharacterLayerAsync(CharacterLayerKind layerKind, string errorMessage)
+        private async Task PickAndImportCharacterLayerAsync(CharacterLayerKind layerKind)
         {
             if (_currentCharacter is null)
             {
@@ -379,33 +289,19 @@ namespace GalExcleTools
             }
 
             PlayPositiveSound();
-            var picker = new FileOpenPicker
-            {
-                SuggestedStartLocation = PickerLocationId.PicturesLibrary
-            };
-            foreach (var extension in ImageSetService.Extensions)
-            {
-                picker.FileTypeFilter.Add(extension);
-            }
-
-            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-            var selectedFiles = await picker.PickMultipleFilesAsync();
-            if (selectedFiles.Count == 0)
+            var sourcePaths = await PickImageFilesAsync();
+            if (sourcePaths.Count == 0)
             {
                 return;
             }
 
-            await ImportCharacterLayerFilesAsync(
-                layerKind,
-                selectedFiles.Select(file => file.Path),
-                errorMessage);
+            await ImportCharacterLayerFilesAsync(layerKind, sourcePaths);
         }
 
         /// <summary>把文件导入指定图层；调用方只负责选路径，这套分发和提示只写一份。</summary>
         private async Task<int> ImportCharacterLayerFilesAsync(
             CharacterLayerKind layerKind,
-            IEnumerable<string> sourcePaths,
-            string errorMessage)
+            IEnumerable<string> sourcePaths)
         {
             var displayName = GetCharacterLayerDisplayName(layerKind);
             try
@@ -431,14 +327,9 @@ namespace GalExcleTools
                     $"{displayName}导入失败",
                     "错误详情已复制到剪贴板，并写入 Log。",
                     ex,
-                    errorMessage);
+                    $"导入{displayName}失败。");
                 return 0;
             }
-        }
-
-        private async void AddCharacterFacesButton_Click(object sender, RoutedEventArgs e)
-        {
-            await PickAndImportCharacterLayerAsync(ImportCharacterFacesAsync, "表情", "导入表情失败。");
         }
 
         private Task<int> ImportCharacterFacesAsync(IEnumerable<string> sourcePaths)
@@ -449,58 +340,6 @@ namespace GalExcleTools
                 string.Empty,
                 () => _isNormalizingCharacterFaces = true,
                 () => _isNormalizingCharacterFaces = false);
-        }
-
-        private async void AddCharacterAdornsButton_Click(object sender, RoutedEventArgs e)
-        {
-            await PickAndImportCharacterLayerAsync(ImportCharacterAdornsAsync, "装饰", "导入装饰失败。");
-        }
-
-        private async Task PickAndImportCharacterLayerAsync(
-            Func<IEnumerable<string>, Task<int>> importAsync,
-            string logLabel,
-            string errorMessage)
-        {
-            if (_currentCharacter is null)
-            {
-                return;
-            }
-
-            PlayPositiveSound();
-            var picker = new FileOpenPicker
-            {
-                SuggestedStartLocation = PickerLocationId.PicturesLibrary
-            };
-            foreach (var extension in ImageSetService.Extensions)
-            {
-                picker.FileTypeFilter.Add(extension);
-            }
-
-            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-            var selectedFiles = await picker.PickMultipleFilesAsync();
-            if (selectedFiles.Count == 0)
-            {
-                return;
-            }
-
-            try
-            {
-                var importedCount = await importAsync(selectedFiles.Select(file => file.Path));
-                ShowFloatingTip(
-                    importedCount > 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
-                    importedCount > 0 ? $"{logLabel}已导入" : $"没有导入{logLabel}",
-                    importedCount > 0 ? $"已导入 {importedCount} 个文件。" : "选择的文件没有可导入内容。",
-                    logMessage: $"导入{logLabel}：{importedCount} 个文件。");
-            }
-            catch (Exception ex)
-            {
-                ShowFloatingTip(
-                    InfoBarSeverity.Error,
-                    $"{logLabel}导入失败",
-                    "错误详情已复制到剪贴板，并写入 Log。",
-                    ex,
-                    errorMessage);
-            }
         }
 
         private Task<int> ImportCharacterAdornsAsync(IEnumerable<string> sourcePaths)

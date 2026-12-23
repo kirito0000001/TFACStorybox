@@ -111,7 +111,7 @@ internal enum FunctionBranchMode
     System,
 
     /// <summary>
-    /// 数值取值：值 = <c>代号_数字</c>，数字由用户在剧情编辑器里**直接输入**（2026-12-12）。
+    /// 数值取值：值 = <c>代号_数字</c>，数字在剧情编辑器里**直接输入**。
     ///
     /// <para>存在的理由：像「解锁图鉴」这种函数的合法值本身就是一串编号（1、2、3…），
     /// 在素材库里给每个编号建一条分支纯属白做 —— 用的时候还得跑回来加一条、再回剧情填。
@@ -123,7 +123,7 @@ internal enum FunctionBranchMode
     Numeric,
 
     /// <summary>
-    /// 文本取值：值 = <c>代号_文本</c>，文本由用户在剧情编辑器里直接输入（2026-12-12）。
+    /// 文本取值：值 = <c>代号_文本</c>，文本在剧情编辑器里直接输入。
     ///
     /// <para>给"值是一串英文/编号"的函数用（<c>Flag_QuestStarted</c> 这种）。
     /// 和 <see cref="Numeric"/> 一样不校验内容，只禁止斜杠和空白 —— 斜杠是
@@ -132,7 +132,7 @@ internal enum FunctionBranchMode
     Text,
 
     /// <summary>
-    /// 开关取值：值 = <c>代号_ON</c> / <c>代号_OFF</c>（2026-12-12）。
+    /// 开关取值：值 = <c>代号_ON</c> / <c>代号_OFF</c>。
     ///
     /// <para>给"开/关"这类二值函数用。和 <see cref="None"/> 的区别：
     /// <see cref="None"/> 的值就是代号本身（写了 = 开，不写 = 不做），
@@ -147,7 +147,7 @@ internal enum FunctionBranchMode
 /// 【为什么要它】BGM 的「开始 / 停止」这两个分支是**程序语义**（决定 BGM 开没开），
 /// 以前靠代号字面量 <c>BGM_Start</c> / <c>BGM_Stop</c> 认。主代号和分支代号都允许改了之后，
 /// 字面量认不出来，就必须有一个跟"名字"解耦的标记 —— 就是这里。
-/// 自定义分支没有角色（空串），它们的行为由用户在游戏侧自己实现。
+/// 自定义分支没有角色（空串），它们的行为由项目侧实现。
 /// </summary>
 internal static class FunctionBranchRoles
 {
@@ -161,8 +161,8 @@ internal sealed record FunctionBranch(string Code, string Remark, string Role = 
     /// <summary>
     /// 这条分支**有没有对应的关闭**（默认有）。
     ///
-    /// <para>用户 2026-12-13：「特效的 WaterOnce 是一次性特效，没有 VFXOFF 的对应触发，
-    /// 所以函数的列表分支要加一个开关，用来判断是否有对应的关闭」。</para>
+    /// <para>一次性特效（如 WaterOnce）没有 VFXOFF 的对应触发，
+    /// 因此分支需要一个开关标记是否有关闭动作。</para>
     ///
     /// <para>影响两处：<c>VFXOFF</c> 的分支表只同步 <c>HasClose</c> 的那些；
     /// 「持续中函数」不列一次性的特效（它们没有"等着被关掉"这一说）。
@@ -173,7 +173,7 @@ internal sealed record FunctionBranch(string Code, string Remark, string Role = 
 }
 
 /// <summary>
-/// 某一种**取值样式**的配套数据（2026-12-12）。
+/// 某一种**取值样式**的配套数据。
 ///
 /// <para><see cref="Style"/> 存的是 <see cref="FunctionBranchMode"/> 的名字
 /// （<c>"Fixed"</c> / <c>"Numeric"</c> …），存字符串而不是枚举数字 —— 以后调整枚举顺序
@@ -260,7 +260,7 @@ internal sealed record FunctionEntry(
     public List<FunctionBranch> Branches { get; init; } = [];
 
     /// <summary>
-    /// **各种取值样式各自的数据**（2026-12-12）。切换取值方式时互不覆盖，切回来原样还原。
+    /// **各种取值样式各自的数据**。切换取值方式时互不覆盖，切回来原样还原。
     ///
     /// <para>为什么要有它：一条函数的取值方式可以在「分支列表 / 数值 / 文本 / 无」之间来回切，
     /// 而每种方式需要的配套数据不一样 —— 目前只有分支列表需要（枚举分支），其余没有负载。
@@ -272,7 +272,7 @@ internal sealed record FunctionEntry(
     public List<FunctionStylePayload> StylePayloads { get; init; } = [];
 
     /// <summary>
-    /// 旧的单份暂存（2026-12-12 加、当天被 <see cref="StylePayloads"/> 取代）。
+    /// 旧的单份暂存，已被 <see cref="StylePayloads"/> 取代。
     /// 只为读回已经写出去的旧数据；归一化时会被搬进 <see cref="StylePayloads"/> 并清空。
     /// </summary>
     public List<FunctionBranch>? StashedBranches { get; init; }
@@ -286,16 +286,9 @@ internal sealed record FunctionEntry(
     /// </summary>
     public string Type { get; init; } = string.Empty;
 
-    /// <summary>函数卡的手动顺序（越小越前）；用户自己把常用函数排在前面。</summary>
+    /// <summary>函数卡的手动顺序（越小越前）。</summary>
     public int Order { get; init; }
 }
-
-internal sealed record FunctionEditorInput(
-    string Name,
-    string MainCode,
-    string Description,
-    FunctionBranchMode BranchMode,
-    List<FunctionBranch> Branches);
 
 internal sealed class CharacterFilterIndex
 {
@@ -403,8 +396,7 @@ internal sealed class CharacterMeta
     /// <summary>
     /// 绑定的角色代号（英文名）。非空 = 这个角色是"别名"，共用被绑定角色的全部素材。
     ///
-    /// 【为什么要有这个】用户 2026-12-03：「有些角色是有两个名字的」——
-    /// 同一个人的两个名字（本名 / 化名、真名 / 假名）在剧情里是不同的 TalkChar 值，
+    /// 【为什么要有这个】同一角色可能在剧情里使用两个 TalkChar 值（本名 / 化名），
     /// 但立绘、表情、装饰完全是同一套。复制一份素材既占空间又要同步两处，
     /// 所以别名只存自己的名字/代号/代表色，素材一律指向被绑定的那个角色。
     ///

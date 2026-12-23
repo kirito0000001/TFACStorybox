@@ -134,6 +134,10 @@ public sealed partial class MainWindow
             RememberSourceFolder(EmbeddedSourceBrowser is { Visibility: Visibility.Visible }
                 ? EmbeddedSourceBrowser.RelativePath
                 : _sourceRelativePath);
+            if (BackgroundImageViewerPage.Visibility == Visibility.Visible)
+            {
+                CloseBackgroundImageViewer();
+            }
         }
 
         // 移动模式必须在这里收掉：常驻提示是全局的，人走了它还挂在屏幕上，
@@ -946,8 +950,8 @@ public sealed partial class MainWindow
                 GridViewItemFactory.CreateMenuItem("打开", async (_, _) => await OpenSourceFileAsync(path)),
                 GridViewItemFactory.CreateMenuItem("移动到…", async (_, _) => await MoveSourceEntryAsync(path, isDirectory: false)),
                 GridViewItemFactory.CreateMenuItem("在资源管理器里显示", (_, _) => RevealInExplorer(path)),
-                GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameSourceFileAsync(path)),
-                GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteSourceFileAsync(path)));
+                GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => { await RenameSourceFileAsync(path); }),
+                GridViewItemFactory.CreateMenuItem("删除", async (_, _) => { await DeleteSourceFileAsync(path); }));
 
         // 悬停只给文件名（含扩展名）：用户 2026-12-01「只显示文件名吧，
         // 格式都不用显示，只是为了看清名字」—— 卡片上已经把扩展名做成角标了，
@@ -1193,7 +1197,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private async Task RenameSourceFileAsync(string path)
+    private async Task<bool> RenameSourceFileAsync(string path)
     {
         var currentName = Path.GetFileNameWithoutExtension(path);
         var input = await _dialogService.PromptTextAsync(new TextInputDialogRequest(
@@ -1202,12 +1206,12 @@ public sealed partial class MainWindow
             currentName));
         if (string.IsNullOrWhiteSpace(input) || string.Equals(input, currentName, StringComparison.Ordinal))
         {
-            return;
+            return false;
         }
 
         if (!ValidateCardName(input, "文件名"))
         {
-            return;
+            return false;
         }
 
         try
@@ -1216,27 +1220,29 @@ public sealed partial class MainWindow
             if (File.Exists(target))
             {
                 ShowFloatingTip(InfoBarSeverity.Warning, "同名文件已存在", Path.GetFileName(target));
-                return;
+                return false;
             }
 
             File.Move(path, target);
             RefreshCurrentSourceFileFolder();
             ShowFloatingTip(InfoBarSeverity.Success, "已重命名", Path.GetFileName(target));
+            return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             ShowFloatingTip(InfoBarSeverity.Error, "重命名失败", "详情已写入 Log。", error, "重命名源文件失败");
+            return false;
         }
     }
 
-    private async Task DeleteSourceFileAsync(string path)
+    private async Task<bool> DeleteSourceFileAsync(string path)
     {
         var confirmed = await ShowDeleteConfirmDialogAsync(
             "删除源文件",
             $"确定删除 {Path.GetFileName(path)} 吗？会移到回收站，需要的话还能捞回来。");
         if (!confirmed)
         {
-            return;
+            return false;
         }
 
         try
@@ -1244,10 +1250,12 @@ public sealed partial class MainWindow
             RecycleBinUtility.DeleteFile(path);
             RefreshCurrentSourceFileFolder();
             ShowFloatingTip(InfoBarSeverity.Success, "源文件已删除", Path.GetFileName(path));
+            return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             ShowFloatingTip(InfoBarSeverity.Error, "删除失败", "详情已写入 Log。", error, "删除源文件失败");
+            return false;
         }
     }
 

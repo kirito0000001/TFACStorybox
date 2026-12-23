@@ -152,6 +152,12 @@ namespace GalExcleTools
             _ => "soundeffects"
         };
 
+        private bool IsCurrentAudioCategory(AudioAssetKind kind)
+            => string.Equals(
+                _currentAssetCategoryKey,
+                GetAudioCategoryKey(kind),
+                StringComparison.OrdinalIgnoreCase);
+
         private async Task ReconcileAudioCacheAsync(
             AssetLibraryInfo assetLibrary,
             AudioAssetKind kind,
@@ -160,19 +166,26 @@ namespace GalExcleTools
         {
             var displayName = AudioAssetService.GetDisplayName(kind);
             var watch = Stopwatch.StartNew();
-            var recovered = await Task.Run(() => BgmLoudnessCacheService.ReconcileFolder(
-                assetLibrary.Path,
-                displayName,
-                folderPath,
-                filePaths));
-            if (recovered > 0)
+            try
             {
-                AppendLog(LogKind.Info, $"响度缓存按指纹找回 {recovered} 条（{displayName}）。");
-            }
+                var recovered = await Task.Run(() => BgmLoudnessCacheService.ReconcileFolder(
+                    assetLibrary.Path,
+                    displayName,
+                    folderPath,
+                    filePaths));
+                if (recovered > 0)
+                {
+                    AppendLog(LogKind.Info, $"响度缓存按指纹找回 {recovered} 条（{displayName}）。");
+                }
 
-            AppendLog(
-                LogKind.Info,
-                $"[性能] 音频缓存对账：{displayName} {watch.ElapsedMilliseconds} ms（{recovered} 条）");
+                AppendLog(
+                    LogKind.Info,
+                    $"[性能] 音频缓存对账：{displayName} {watch.ElapsedMilliseconds} ms（{recovered} 条）");
+            }
+            catch (Exception error)
+            {
+                ToolboxLog.Warn($"音频缓存对账失败：{displayName}", error);
+            }
         }
 
         /// <summary>
@@ -247,7 +260,16 @@ namespace GalExcleTools
             Microsoft.UI.Xaml.Controls.ToolTipService.SetToolTip(
                 card,
                 $"新建{AudioAssetService.GetDisplayName(kind)}占位（复制 SoundAir 静音音频，之后用替换素材实装）");
-            card.Click += async (_, _) => await AddAudioPlaceholderAsync(kind);
+            card.Click += async (_, _) =>
+            {
+                if (IsMovingAsset)
+                {
+                    CancelMoveAsset();
+                    return;
+                }
+
+                await AddAudioPlaceholderAsync(kind);
+            };
             return card;
         }
     }

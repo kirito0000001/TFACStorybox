@@ -24,7 +24,7 @@ public sealed partial class MainWindow
     private readonly Dictionary<string, VideoProbeCacheEntry> _videoProbeCache = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>打开视频详情层；打开失败时保持层栈不变，晚到的旧结果由尝试号和导航版本丢弃。</summary>
-    private async Task ShowVideoDetailPageAsync(string videoPath)
+    private async Task ShowVideoDetailPageAsync(string videoPath, bool fromReplay = false)
     {
         if (_currentAssetLibrary is not { } library || !File.Exists(videoPath))
         {
@@ -34,7 +34,9 @@ public sealed partial class MainWindow
         var openWatch = Stopwatch.StartNew();
         var prepareWatch = Stopwatch.StartNew();
         StopVideoPlayback();
-        var navigationVersion = _assetLibraryNavigationVersion;
+        var navigationVersion = fromReplay
+            ? _assetLibraryNavigationVersion
+            : BeginAssetLibraryNavigation();
         var openAttempt = ++_videoDetailOpenAttempt;
         var fileName = Path.GetFileName(videoPath);
         bool IsCurrent() =>
@@ -106,12 +108,15 @@ public sealed partial class MainWindow
         var navigationWatch = Stopwatch.StartNew();
         AssetBrowserHost?.SetCardsVisible(false);
         SetAssetLibraryPath(videoPath);
-        PushAssetLayerEntry(
-            new AssetLibraryLayerEntry(AssetLibraryLayerKind.VideoDetail, VideoPath: videoPath),
-            replaceSameKind: true);
+        if (!fromReplay)
+        {
+            PushAssetLayerEntry(
+                new AssetLibraryLayerEntry(AssetLibraryLayerKind.VideoDetail, VideoPath: videoPath),
+                replaceSameKind: true);
+        }
         VideoDetailPage.Visibility = Visibility.Visible;
         UpdateAssetLibraryImportAvailability();
-        if (!_suppressAssetLayerPush)
+        if (!_suppressAssetLayerPush && !fromReplay)
         {
             PlayLayerSlide(VideoDetailPage, forward: true);
         }

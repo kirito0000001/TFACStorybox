@@ -390,21 +390,6 @@ namespace GalExcleTools
             }
         }
 
-        private async void CharacterPreviewChooseCloth_Click(object sender, RoutedEventArgs e)
-        {
-            await ChooseCharacterDetailLayerAsync(CharacterLayerKind.Cloth);
-        }
-
-        private async void CharacterPreviewChooseFace_Click(object sender, RoutedEventArgs e)
-        {
-            await ChooseCharacterDetailLayerAsync(CharacterLayerKind.Face);
-        }
-
-        private async void CharacterPreviewChooseAdorn_Click(object sender, RoutedEventArgs e)
-        {
-            await ChooseCharacterDetailLayerAsync(CharacterLayerKind.Adorn);
-        }
-
         private async Task ChooseCharacterDetailLayerAsync(CharacterLayerKind layerKind)
         {
             var paths = GetCharacterDetailLayerPaths(layerKind);
@@ -476,28 +461,6 @@ namespace GalExcleTools
                 $"已更换{GetCharacterLayerDisplayName(layerKind)}",
                 $"{Path.GetFileNameWithoutExtension(path)}（索引 {Math.Max(0, index)}）",
                 logMessage: $"更换{GetCharacterLayerDisplayName(layerKind)}：{Path.GetFileNameWithoutExtension(path)}（索引 {Math.Max(0, index)}）");
-        }
-
-        private void CycleCharacterDetailCharacter(int direction)
-        {
-            if (_currentAssetLibrary is null || _currentCharacter is null)
-            {
-                return;
-            }
-
-            var characters = GetCharactersForAssetLibrary(_currentAssetLibrary)
-                .OrderBy(character => character.Code, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-            if (characters.Count == 0)
-            {
-                return;
-            }
-
-            var currentIndex = characters.FindIndex(character => PathsEqual(character.Path, _currentCharacter.Path));
-            var nextIndex = currentIndex < 0
-                ? 0
-                : (currentIndex + direction + characters.Count) % characters.Count;
-            ShowCharacterDetailPage(characters[nextIndex], replaceCurrentLayer: true);
         }
 
         private void ClearCharacterDetailPreview()

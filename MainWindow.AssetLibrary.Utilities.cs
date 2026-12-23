@@ -70,7 +70,19 @@ namespace GalExcleTools
             var extension = Path.GetExtension(sourcePath);
             if (string.Equals(extension, ".png", StringComparison.OrdinalIgnoreCase))
             {
-                return Task.Run(() => File.Copy(sourcePath, targetPngPath, overwrite: true));
+                return Task.Run(() =>
+                {
+                    var stagingPath = CreateStagingPath(targetPngPath);
+                    try
+                    {
+                        File.Copy(sourcePath, stagingPath, overwrite: true);
+                        File.Move(stagingPath, targetPngPath, overwrite: true);
+                    }
+                    finally
+                    {
+                        TryDeleteFile(stagingPath);
+                    }
+                });
             }
 
             return ConvertImageToPngAsync(sourcePath, targetPngPath);
@@ -88,19 +100,38 @@ namespace GalExcleTools
                 ExifOrientationMode.RespectExifOrientation,
                 ColorManagementMode.ColorManageToSRgb);
 
-            File.Create(targetPngPath).Dispose();
-            var targetFile = await StorageFile.GetFileFromPathAsync(targetPngPath);
-            using var targetStream = await targetFile.OpenAsync(FileAccessMode.ReadWrite);
-            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, targetStream);
-            encoder.SetPixelData(
-                BitmapPixelFormat.Rgba8,
-                BitmapAlphaMode.Premultiplied,
-                decoder.PixelWidth,
-                decoder.PixelHeight,
-                decoder.DpiX,
-                decoder.DpiY,
-                pixelData.DetachPixelData());
-            await encoder.FlushAsync();
+            var stagingPath = CreateStagingPath(targetPngPath);
+            try
+            {
+                File.Create(stagingPath).Dispose();
+                var targetFile = await StorageFile.GetFileFromPathAsync(stagingPath);
+                using (var targetStream = await targetFile.OpenAsync(FileAccessMode.ReadWrite))
+                {
+                    var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, targetStream);
+                    encoder.SetPixelData(
+                        BitmapPixelFormat.Rgba8,
+                        BitmapAlphaMode.Premultiplied,
+                        decoder.PixelWidth,
+                        decoder.PixelHeight,
+                        decoder.DpiX,
+                        decoder.DpiY,
+                        pixelData.DetachPixelData());
+                    await encoder.FlushAsync();
+                }
+
+                File.Move(stagingPath, targetPngPath, overwrite: true);
+            }
+            finally
+            {
+                TryDeleteFile(stagingPath);
+            }
+        }
+
+        private static string CreateStagingPath(string targetPath)
+        {
+            var folderPath = Path.GetDirectoryName(targetPath)!;
+            var extension = Path.GetExtension(targetPath);
+            return Path.Combine(folderPath, $".staging-{Guid.NewGuid():N}{extension}.tmp");
         }
 
         // ---------------- 背景图卡的尺寸与缩略图 ----------------
@@ -364,7 +395,7 @@ namespace GalExcleTools
         {
             card.Click += async (_, _) =>
             {
-                // 移动模式下：点哪张就放到哪张后面（用户口径），点完自动退出；否则照旧打开看图页。
+                // 移动模式下：点哪张就放到哪张后面，点完自动退出；否则打开看图页。
                 if (await TryCompleteMoveAssetAsync(path))
                 {
                     return;
@@ -590,6 +621,12 @@ namespace GalExcleTools
         {
             card.Click += (_, _) =>
             {
+                if (IsMovingAsset)
+                {
+                    CancelMoveAsset();
+                    return;
+                }
+
                 PlaySelectionSound();
                 openCover(group.CoverPath);
             };

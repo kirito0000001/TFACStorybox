@@ -79,15 +79,15 @@ public sealed partial class MainWindow
 
         var entries = new List<AssetCategoryEntry>
         {
-            new("backgrounds", "背景图", $"{backgroundCount} 张", SupportsTags: true),
-            new("props", "道具图片", $"{propCount} 张", SupportsTags: true),
-            new("portraits", "立绘", $"{characterCount} 个角色"),
-            new("music", "音乐", $"{musicCount} 首", SupportsTags: true),
-            new("ambient", "环境音", $"{ambientCount} 个", SupportsTags: true),
-            new("soundeffects", "特殊音效", $"{soundEffectCount} 个", SupportsTags: true),
-            new("videos", "视频", $"{videoCount} 个", SupportsTags: true),
-            new("functions", "函数", $"{functionCount} 个"),
-            new("filters", "角色滤镜", $"{filterCount} 个")
+            new("backgrounds", GetAssetCategoryTitle("backgrounds"), $"{backgroundCount} 张", SupportsTags: true),
+            new("props", GetAssetCategoryTitle("props"), $"{propCount} 张", SupportsTags: true),
+            new("portraits", GetAssetCategoryTitle("portraits"), $"{characterCount} 个角色"),
+            new("music", GetAssetCategoryTitle("music"), $"{musicCount} 首", SupportsTags: true),
+            new("ambient", GetAssetCategoryTitle("ambient"), $"{ambientCount} 个", SupportsTags: true),
+            new("soundeffects", GetAssetCategoryTitle("soundeffects"), $"{soundEffectCount} 个", SupportsTags: true),
+            new("videos", GetAssetCategoryTitle("videos"), $"{videoCount} 个", SupportsTags: true),
+            new("functions", GetAssetCategoryTitle("functions"), $"{functionCount} 个"),
+            new("filters", GetAssetCategoryTitle("filters"), $"{filterCount} 个")
         };
 
         AppendLog(
@@ -96,7 +96,6 @@ public sealed partial class MainWindow
         return entries;
     }
 
-    /// <summary>把分类卡造出来（280×76 扁平卡：标题 + 数量）。</summary>
     /// <summary>
     /// 角色主题色。取不到就返回 null（继承主题前景色），
     /// **绝不**塞一个默认灰 —— 那会在夜间模式下变成看不清的深色。
@@ -180,6 +179,21 @@ public sealed partial class MainWindow
                KnownAssetCategoryKeys.Contains(key, StringComparer.OrdinalIgnoreCase);
     }
 
+    private static string GetAssetCategoryTitle(string? key) => key switch
+    {
+        "backgrounds" => "背景图",
+        "props" => "道具图片",
+        "portraits" => "立绘",
+        "music" => "音乐",
+        "ambient" => "环境音",
+        "soundeffects" => "特殊音效",
+        "videos" => "视频",
+        "functions" => "函数",
+        "filters" => "角色滤镜",
+        "projecticons" => "项目图标",
+        _ => key ?? string.Empty
+    };
+
     /// <summary>
     /// 进入分类第二层：**唯一**压 <see cref="AssetLibraryLayerKind.CategoryItems"/> 的地方。
     ///
@@ -193,17 +207,30 @@ public sealed partial class MainWindow
     /// 5. Fill 里**不许**改卡片区可见性（`SetCardsVisible`）：可见性只归导航层
     ///    （`ShowAssetBrowserLayer` / 分类页）决定，否则详情页刷新时会把底层卡片区翻出来。
     /// </summary>
-    private async Task OpenAssetCategoryAsync(string key)
+    private async Task OpenAssetCategoryAsync(string key, bool fromReplay = false)
     {
         if (_currentAssetLibrary is null)
         {
             return;
         }
 
+        if (!fromReplay)
+        {
+            // 分类卡只属于分类根层。恢复期间用户打断旧详情回放时，
+            // 先收拢到分类根，避免把新分类叠在尚未显示的旧详情之上。
+            if (_assetLayerStack.Count == 0 ||
+                _assetLayerStack[^1].Kind != AssetLibraryLayerKind.Categories)
+            {
+                ResetAssetLayerStack();
+            }
+
+            BeginAssetLibraryNavigation();
+        }
+
         var openWatch = Stopwatch.StartNew();
         var prepareWatch = Stopwatch.StartNew();
         // 新进一个分类：从顶部开始；回放上一层（从查看器/详情返回）时保留原位。
-        if (!_suppressAssetLayerPush)
+        if (!_suppressAssetLayerPush && !fromReplay)
         {
             AssetBrowserHost?.ResetScroll();
         }
@@ -218,7 +245,10 @@ public sealed partial class MainWindow
         PrepareAssetFilterForCategory(key);
         // 分类位置**只**由这次压栈写进记忆（CategoryItems 这一层带着 key）——
         // 不再单独存一个 AssetCategoryKey，避免"栈说在根、key 说在分类"的分裂。
-        PushAssetLayerEntry(new AssetLibraryLayerEntry(AssetLibraryLayerKind.CategoryItems, CategoryKey: key));
+        if (!fromReplay)
+        {
+            PushAssetLayerEntry(new AssetLibraryLayerEntry(AssetLibraryLayerKind.CategoryItems, CategoryKey: key));
+        }
         var prepareMilliseconds = prepareWatch.ElapsedMilliseconds;
         var fillWatch = Stopwatch.StartNew();
 
@@ -274,6 +304,10 @@ public sealed partial class MainWindow
 
         // 卡片已经铺好，再收掉上层详情（BGM 释放播放器可能慢，不能挡在铺卡之前）。
         CollapseAssetDetailLayers();
+        if (!fromReplay)
+        {
+            AppendLog(LogKind.User, $"打开素材分类：{GetAssetCategoryTitle(key)}");
+        }
 
         // 进入分类后决定路径栏的「导入」要不要露出来（立绘要再进具体图层才露）。
         UpdateAssetLibraryImportAvailability();
@@ -287,7 +321,7 @@ public sealed partial class MainWindow
 
         // 前进一层：整片内容从右侧滑入。放在 switch 之后 ——
         // 在填充之前播的话，动画跑的是空卡片。
-        if (!_suppressAssetLayerPush)
+        if (!_suppressAssetLayerPush && !fromReplay)
         {
             PlayLayerSlide(AssetBrowserHost, forward: true);
         }
@@ -314,9 +348,16 @@ public sealed partial class MainWindow
             return;
         }
 
+        // 详情层盖在上面时不重铺底层卡片：既避免把路径栏改回目录，也省掉不可见的整批建卡。
+        // 返回/关闭详情时由层栈回放重新填充。
+        if (IsAssetDetailLayerOnTop)
+        {
+            return;
+        }
+
         // 分类网格的刷新（导入/标签/重排后的延迟刷新）也必须保证卡片区是露出来的；
         // 详情/查看器还盖在上面时不能抢显示，否则会重叠。
-        if (!_isAssetCategoryLayerOpen && !IsAssetDetailLayerOnTop)
+        if (!_isAssetCategoryLayerOpen)
         {
             ShowAssetBrowserLayer();
         }
@@ -357,6 +398,9 @@ public sealed partial class MainWindow
                 break;
             case "filters":
                 FillAssetBrowserWithCharacterFilters(AssetBrowserHost, _currentAssetLibrary);
+                break;
+            case "projecticons":
+                FillAssetBrowserWithProjectIcons(AssetBrowserHost, _currentAssetLibrary);
                 break;
         }
     }
@@ -714,7 +758,7 @@ public sealed partial class MainWindow
     /// <summary>
     /// 打开素材库时铺分类入口卡（标题 + 数量），路径栏显示素材库根目录。
     /// </summary>
-    private void FillAssetBrowserWithCategories(AssetLibraryInfo assetLibrary)
+    private void FillAssetBrowserWithCategories(AssetLibraryInfo assetLibrary, bool fromReplay = false)
     {
         // 回到分类层 = 离开素材网格：未落地的移动取消，搜索/标签筛选也收起。
         CancelMoveAsset();
@@ -729,7 +773,8 @@ public sealed partial class MainWindow
         EnsureAssetBrowserHandlers();
 
         // 分类层就是栈底。回放它时栈已经在正确状态，不要重置（否则会把上面的层清掉）。
-        if (!_suppressAssetLayerPush)
+        // 打开项目时即使正在压制“写浏览记忆”，这里的运行时栈仍要归位。
+        if (!fromReplay)
         {
             ResetAssetLayerStack();
         }
@@ -770,16 +815,11 @@ public sealed partial class MainWindow
         {
             if (filePaths is null)
             {
-                await PickAndImportCharacterLayerAsync(
-                    layerBrowseKind,
-                    $"导入{GetCharacterLayerDisplayName(layerBrowseKind)}失败。");
+                await PickAndImportCharacterLayerAsync(layerBrowseKind);
             }
             else
             {
-                await ImportCharacterLayerFilesAsync(
-                    layerBrowseKind,
-                    filePaths,
-                    $"导入{GetCharacterLayerDisplayName(layerBrowseKind)}失败。");
+                await ImportCharacterLayerFilesAsync(layerBrowseKind, filePaths);
             }
 
             return;

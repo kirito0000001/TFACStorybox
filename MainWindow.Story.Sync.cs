@@ -346,45 +346,6 @@ namespace GalExcleTools
                 $"{assetLabel}重排映射（共 {moved.Count} 项，旧位置 → 新位置）：{string.Join("；", moved)}");
         }
 
-        private static List<string> GetOrderedExistingTaggedPaths(GridView gridView)
-        {
-            return gridView.Items
-                .OfType<FrameworkElement>()
-                .Select(item => item.Tag as string)
-                .Where(path => !string.IsNullOrWhiteSpace(path) && File.Exists(path))
-                .Cast<string>()
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-        }
-
-        private static FrameworkElement? ResolveDraggedGridViewItem(GridView gridView, DragItemsStartingEventArgs e)
-        {
-            var draggedObject = e.Items.FirstOrDefault();
-            return draggedObject as FrameworkElement ??
-                   (draggedObject is null ? null : gridView.ContainerFromItem(draggedObject) as FrameworkElement) ??
-                   gridView.Items
-                       .OfType<FrameworkElement>()
-                       .FirstOrDefault(item => ReferenceEquals((item as ContentControl)?.Content, draggedObject));
-        }
-
-        private static void MoveGridViewItemToEnd(GridView gridView, FrameworkElement? item)
-        {
-            if (item is null)
-            {
-                return;
-            }
-
-            var currentIndex = gridView.Items.IndexOf(item);
-            var lastIndex = gridView.Items.Count - 1;
-            if (currentIndex < 0 || currentIndex == lastIndex)
-            {
-                return;
-            }
-
-            gridView.Items.Remove(item);
-            gridView.Items.Add(item);
-        }
-
         private void ShowStoryStatus(
             InfoBarSeverity severity,
             string title,

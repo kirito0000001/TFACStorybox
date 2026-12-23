@@ -602,6 +602,7 @@ public sealed partial class MainWindow
             return;
         }
 
+        var library = _currentAssetLibrary;
         var categoryName = GetImageSetCategoryName(_currentAssetCategoryKey);
         var folderPath = categoryName is null ? null : GetImageSetFolderPath(categoryName);
         if (categoryName is null || folderPath is null)
@@ -610,6 +611,13 @@ public sealed partial class MainWindow
         }
 
         var (pending, total) = await CountPendingImageAssetsAsync(folderPath);
+        if (_currentAssetLibrary is null ||
+            !PathsEqual(_currentAssetLibrary.Path, library.Path) ||
+            !string.Equals(GetImageSetCategoryName(_currentAssetCategoryKey), categoryName, StringComparison.Ordinal))
+        {
+            return;
+        }
+
         if (pending == 0)
         {
             ShowFloatingTip(
@@ -633,12 +641,14 @@ public sealed partial class MainWindow
 
         // 确认框期间可能换了分类/项目：位置一变，这批目标就不再是"当前分类"了，别继续。
         if (_currentAssetLibrary is null ||
+            !PathsEqual(_currentAssetLibrary.Path, library.Path) ||
             !string.Equals(GetImageSetCategoryName(_currentAssetCategoryKey), categoryName, StringComparison.Ordinal))
         {
             return;
         }
 
         _imageAssetNormalizeRunning = true;
+        AppendLog(LogKind.User, $"开始规整{categoryName}：待处理 {pending} 张");
         var succeeded = 0;
         var failed = 0;
         var processed = 0;
@@ -696,12 +706,21 @@ public sealed partial class MainWindow
                 $"已规整{categoryName}",
                 $"成功 {succeeded} 张" + (failed > 0 ? $"，失败 {failed} 张（见 Log）" : string.Empty));
             _ = HideGlobalProgressAfterDelayAsync();
-            TouchAssetLibraryLastEditedAtIfAvailable();
+            if (_currentAssetLibrary is not null && PathsEqual(_currentAssetLibrary.Path, library.Path))
+            {
+                TouchAssetLibraryLastEditedAt(library);
+            }
+
+            AppendLog(
+                LogKind.User,
+                $"完成规整{categoryName}：成功 {succeeded} 张" +
+                (failed > 0 ? $"，失败 {failed} 张。" : "。"));
         }
         catch (OperationCanceledException)
         {
             CompleteGlobalProgress("已取消规整", $"已处理 {succeeded} 张");
             _ = HideGlobalProgressAfterDelayAsync();
+            AppendLog(LogKind.User, $"已取消规整{categoryName}：已处理 {succeeded} 张。");
         }
         finally
         {
@@ -719,6 +738,7 @@ public sealed partial class MainWindow
             return;
         }
 
+        var library = _currentAssetLibrary;
         var categoryName = GetImageSetCategoryName(_currentAssetCategoryKey);
         var folderPath = categoryName is null ? null : GetImageSetFolderPath(categoryName);
         if (categoryName is null || folderPath is null)
@@ -749,12 +769,14 @@ public sealed partial class MainWindow
         }
 
         if (_currentAssetLibrary is null ||
+            !PathsEqual(_currentAssetLibrary.Path, library.Path) ||
             !string.Equals(GetImageSetCategoryName(_currentAssetCategoryKey), categoryName, StringComparison.Ordinal))
         {
             return;
         }
 
         _imageAssetNormalizeRunning = true;
+        AppendLog(LogKind.User, $"开始还原{categoryName}初始文件：{targets.Count} 张");
         var succeeded = 0;
         var failed = 0;
         try
@@ -785,12 +807,21 @@ public sealed partial class MainWindow
                 $"已还原{categoryName}",
                 $"成功 {succeeded} 张" + (failed > 0 ? $"，失败 {failed} 张（见 Log）" : string.Empty));
             _ = HideGlobalProgressAfterDelayAsync();
-            TouchAssetLibraryLastEditedAtIfAvailable();
+            if (_currentAssetLibrary is not null && PathsEqual(_currentAssetLibrary.Path, library.Path))
+            {
+                TouchAssetLibraryLastEditedAt(library);
+            }
+
+            AppendLog(
+                LogKind.User,
+                $"完成还原{categoryName}初始文件：成功 {succeeded} 张" +
+                (failed > 0 ? $"，失败 {failed} 张。" : "。"));
         }
         catch (OperationCanceledException)
         {
             CompleteGlobalProgress("已取消还原", $"已处理 {succeeded} 张");
             _ = HideGlobalProgressAfterDelayAsync();
+            AppendLog(LogKind.User, $"已取消还原{categoryName}初始文件：已处理 {succeeded} 张。");
         }
         finally
         {
@@ -884,6 +915,11 @@ public sealed partial class MainWindow
             return;
         }
 
+        if (_currentAssetLibrary is not { } library)
+        {
+            return;
+        }
+
         var categoryName = GetImageSetCategoryName(_currentAssetCategoryKey);
         var folderPath = categoryName is null ? null : GetImageSetFolderPath(categoryName);
         if (categoryName is null || folderPath is null || ImageSetNormalizeSettingsTitle is null)
@@ -901,8 +937,10 @@ public sealed partial class MainWindow
         var (pending, total) = await CountPendingImageAssetsAsync(folderPath);
         var withOriginal = ImageSetService.GetFilePaths(folderPath).Count(HasImageAssetOriginal);
 
-        // 检查过程中用户可能已经进了详情页/别的分类：位置变了就别再把旧结论写上去。
+        // 检查过程中可能已经进了详情页/别的分类：位置变了就别再把旧结论写上去。
         if (ImageSetNormalizeSettingsSection.Visibility != Visibility.Visible ||
+            _currentAssetLibrary is null ||
+            !PathsEqual(_currentAssetLibrary.Path, library.Path) ||
             !string.Equals(GetImageSetCategoryName(_currentAssetCategoryKey), categoryName, StringComparison.Ordinal))
         {
             return;
