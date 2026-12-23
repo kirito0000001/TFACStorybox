@@ -276,7 +276,12 @@ internal sealed class ProjectWorkspaceService
             : library;
     }
 
-    public ChapterInfo ReadChapterInfo(string chapterPath, string? projectCode = null)
+    public ChapterInfo ReadChapterInfo(string chapterPath)
+    {
+        return ReadChapterInfo(chapterPath, null);
+    }
+
+    public ChapterInfo ReadChapterInfo(string chapterPath, string? projectCode)
     {
         var metaPath = Path.Combine(chapterPath, ChapterMetaFileName);
         var meta = ReadJson<ChapterMeta>(metaPath) ?? new ChapterMeta();
