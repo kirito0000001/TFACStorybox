@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace GalExcleTools.Services;
@@ -76,6 +77,38 @@ internal sealed class TextTableService
         }
 
         return rows;
+    }
+
+    /// <summary>
+    /// 全项目行的缓存指纹：章节列表 + 各章 story 文档的 mtime/长度 + TODO 文件 mtime/长度。
+    /// 只读文件元数据，不读 JSON 内容；文本分区页面用它判断上次缓存的全项目行还能不能复用。
+    /// </summary>
+    public string BuildCacheFingerprint(ProjectInfo project, IEnumerable<ChapterInfo> chapters)
+    {
+        var builder = new StringBuilder(project.Path);
+        foreach (var chapter in chapters)
+        {
+            builder.Append('|')
+                .Append(chapter.Path)
+                .Append('|')
+                .Append(chapter.Code)
+                .Append('=')
+                .Append(chapter.Name);
+            var path = _repository.GetDocumentPath(chapter);
+            var info = new FileInfo(path);
+            builder.Append(':')
+                .Append(info.Exists ? info.LastWriteTimeUtc.Ticks : 0)
+                .Append(':')
+                .Append(info.Exists ? info.Length : 0);
+        }
+
+        var todoPath = StoryTodoStore.ResolvePath(project.Path);
+        var todoInfo = new FileInfo(todoPath);
+        builder.Append("|todo=")
+            .Append(todoInfo.Exists ? todoInfo.LastWriteTimeUtc.Ticks : 0)
+            .Append(':')
+            .Append(todoInfo.Exists ? todoInfo.Length : 0);
+        return builder.ToString();
     }
 
     /// <summary>

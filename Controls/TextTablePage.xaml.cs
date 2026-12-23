@@ -65,8 +65,14 @@ public sealed partial class TextTablePage : UserControl
     private List<TextTableRow> _displayRows = [];
     private TextTableRow? _selectedRow;
 
-    /// <summary>全项目行的缓存，只给搜索用（懒加载；改过文本就作废）。</summary>
+    /// <summary>全项目行的缓存，只给搜索用（懒加载；按文档 / TODO 指纹失效）。</summary>
     private List<TextTableRow>? _allRows;
+
+    /// <summary>全项目行缓存建立时，数据源（章节文档 + TODO）的指纹。</summary>
+    private string? _allRowsFingerprint;
+
+    /// <summary>这次页面停留里是否已经写过一次"复用全项目缓存"的性能日志。</summary>
+    private bool _allRowsReuseLogged;
 
     private readonly Dictionary<string, TextTableRowFactory.RowVisual> _visuals =
         new(StringComparer.OrdinalIgnoreCase);
@@ -91,6 +97,9 @@ public sealed partial class TextTablePage : UserControl
 
     /// <summary>分帧铺表的总计时（含同步段）。</summary>
     private readonly Stopwatch _renderWatch = new();
+
+    /// <summary>分帧铺表里真正花在"造行"上的时间（不含等待 UI 线程空闲/下一批的时间）。</summary>
+    private double _renderBuildMilliseconds;
 
     /// <summary>同步段（清表 + 算行 + 统计）的耗时，和分帧那段分开记。</summary>
     private long _renderSyncMilliseconds;
@@ -266,7 +275,22 @@ public sealed partial class TextTablePage : UserControl
         BuildVoiceIndicatorMenu();
 
         _chapterCode = ResolveChapterCode(chapterCode);
-        _allRows = null;
+        // 全项目行缓存可以跨页面停留复用：文本页经常"进来搜一次、出去改一句、再回来搜"。
+        // 用文档 + TODO 的元数据指纹兜底；外部只要动过其中任何一份文件就作废重读。
+        var fingerprint = BuildAllRowsFingerprint();
+        if (!string.Equals(_allRowsFingerprint, fingerprint, StringComparison.Ordinal))
+        {
+            _allRows = null;
+            _allRowsReuseLogged = false;
+        }
+        else if (_allRows is not null)
+        {
+            // 旧页面停留里的检查结果不带过来：重新进页面后先当"还没检查"，
+            // 和以前"每次进页面重读、检查标记自然清掉"的表现保持一致。
+            _allRows = _allRows.Select(row => row with { Issues = null }).ToList();
+            _allRowsReuseLogged = false;
+        }
+        _allRowsFingerprint = fingerprint;
         _selectedRow = null;
         BuildChapterMenu();
         LoadChapterRows();
@@ -278,6 +302,8 @@ public sealed partial class TextTablePage : UserControl
     {
         CancelEdit(commit: true);
         _allRows = null;
+        _allRowsReuseLogged = false;
+        _allRowsFingerprint = BuildAllRowsFingerprint();
         // 检查结果跟着数据走：重新读了盘，旧的"问题"标记可能已经不成立了，
         // 留着会让人对着一行已经改好的文本继续看到 ⚠。
         ClearIssues();
@@ -628,6 +654,7 @@ public sealed partial class TextTablePage : UserControl
         _renderQueue = rows;
         _renderCursor = 0;
         _renderSyncMilliseconds = syncWatch.ElapsedMilliseconds;
+        _renderBuildMilliseconds = 0;
         _renderWatch.Restart();
         QueueRenderBatch(_renderGeneration);
     }
@@ -647,10 +674,12 @@ public sealed partial class TextTablePage : UserControl
         }
 
         var end = Math.Min(rows.Count, _renderCursor + RenderRowsPerBatch);
+        var batchWatch = Stopwatch.StartNew();
         for (; _renderCursor < end; _renderCursor++)
         {
             AddRowVisual(rows[_renderCursor]);
         }
+        _renderBuildMilliseconds += batchWatch.Elapsed.TotalMilliseconds;
 
         if (_renderCursor < rows.Count)
         {
@@ -660,7 +689,7 @@ public sealed partial class TextTablePage : UserControl
 
         _renderQueue = null;
         ToolboxLog.Info(
-            $"[性能] 文本分区：铺表 {rows.Count} 行（同步 {_renderSyncMilliseconds} ms / 分帧共 {_renderWatch.ElapsedMilliseconds} ms）");
+            $"[性能] 文本分区：铺表 {rows.Count} 行（同步 {_renderSyncMilliseconds} ms / 造行 {_renderBuildMilliseconds:F1} ms / 分帧共 {_renderWatch.ElapsedMilliseconds} ms）");
 
         // 这一轮铺完，整表的可滚高度才准：这时候才是"定位到这句"能真滚过去的时机。
         ScrollPendingRowIntoView();
@@ -685,7 +714,22 @@ public sealed partial class TextTablePage : UserControl
         visual.TextCell.DoubleTapped += TextCell_DoubleTapped;
         visual.SpeakerCell.Tag = key;
         visual.SpeakerCell.DoubleTapped += SpeakerCell_DoubleTapped;
-        visual.Root.ContextFlyout = BuildRowMenu(row);
+        // 行菜单等到鼠标移上来 / 获得焦点 / 真的右键时再建。以前每行都提前造好 4~5 个菜单项
+        //（含子菜单和闭包），648 行就是几千个一次性对象，铺表慢得最冤的一截就在这里。
+        // 和素材库卡片同一套延迟建菜单写法（见 MainWindow.AssetLibrary.Utilities）。
+        void EnsureContextMenu()
+        {
+            if (visual.Root.ContextFlyout is not null)
+            {
+                return;
+            }
+
+            visual.Root.ContextFlyout = BuildRowMenu(row);
+        }
+
+        visual.Root.PointerEntered += (_, _) => EnsureContextMenu();
+        visual.Root.GotFocus += (_, _) => EnsureContextMenu();
+        visual.Root.ContextRequested += (_, _) => EnsureContextMenu();
 
         if (_highlightKeys?.Contains(key) == true)
         {
@@ -1339,6 +1383,7 @@ public sealed partial class TextTablePage : UserControl
         if (_allRows is not null)
         {
             ReplaceRow(_allRows, row, newText);
+            _allRowsFingerprint = BuildAllRowsFingerprint();
         }
 
         if (_selectedRow is not null &&
@@ -1423,6 +1468,7 @@ public sealed partial class TextTablePage : UserControl
         if (_allRows is not null)
         {
             ReplaceSpeakerRow(_allRows, row, storageValue);
+            _allRowsFingerprint = BuildAllRowsFingerprint();
         }
 
         var updated = _displayRows.FirstOrDefault(item =>
@@ -1541,7 +1587,6 @@ public sealed partial class TextTablePage : UserControl
             // 把待滚行清掉、表格重铺回顶部。表现就是"只选中、没滚过去"。
             var wasSearching = _isSearching;
             _isSearching = false;
-            _allRows = null;
             _highlightKeys = null;
             if (wasSearching)
             {
@@ -1573,8 +1618,16 @@ public sealed partial class TextTablePage : UserControl
             }
 
             _allRows = loaded;
+            _allRowsFingerprint = BuildAllRowsFingerprint();
+            _allRowsReuseLogged = false;
             ToolboxLog.Info(
                 $"[性能] 文本分区：搜索「{ShortenQuery(query)}」读全项目 {loadMilliseconds} ms（{loaded.Count} 行）");
+        }
+        else if (!_allRowsReuseLogged)
+        {
+            _allRowsReuseLogged = true;
+            ToolboxLog.Info(
+                $"[性能] 文本分区：搜索「{ShortenQuery(query)}」复用全项目缓存（{_allRows.Count} 行）");
         }
 
         var options = BuildSearchOptions();
@@ -1601,6 +1654,13 @@ public sealed partial class TextTablePage : UserControl
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         _displayRows = hits.Select(hit => hit.Row).ToList();
         RenderRows();
+    }
+
+    private string BuildAllRowsFingerprint()
+    {
+        return _project is null || _service is null
+            ? string.Empty
+            : _service.BuildCacheFingerprint(_project, _chapters);
     }
 
     /// <summary>
@@ -1646,6 +1706,8 @@ public sealed partial class TextTablePage : UserControl
             var service = _service;
             var todoCounts = TextTableService.LoadTodoCounts(project);
             _allRows = await Task.Run(() => service.LoadAllRows(chapters, todoCounts));
+            _allRowsFingerprint = BuildAllRowsFingerprint();
+            _allRowsReuseLogged = false;
         }
 
         _issues.Clear();
@@ -1817,6 +1879,8 @@ public sealed partial class TextTablePage : UserControl
                 var service = _service!;
                 var todoCounts = TextTableService.LoadTodoCounts(project);
                 _allRows = await Task.Run(() => service.LoadAllRows(chapters, todoCounts));
+                _allRowsFingerprint = BuildAllRowsFingerprint();
+                _allRowsReuseLogged = false;
             }
 
             var source = allChapters ? (_allRows ?? []) : _chapterRows;
@@ -2123,7 +2187,7 @@ public sealed partial class TextTablePage : UserControl
 
     /// <summary>
     /// 页面隐藏时收尾：行内编辑要提交（不提交等于用户输入白丢了），
-    /// 搜索缓存要丢（下次进来重新读，免得显示陈旧数据）。
+    /// 搜索缓存保留，下次进来按文档 / TODO 指纹决定能否复用。
     /// </summary>
     public void CloseTransientState()
     {
@@ -2134,7 +2198,5 @@ public sealed partial class TextTablePage : UserControl
         _renderGeneration++;
         _renderQueue = null;
         _renderCursor = 0;
-
-        _allRows = null;
     }
 }
