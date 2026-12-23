@@ -221,4 +221,7 @@ internal sealed class ChapterMeta
 
     /// <summary>章节海报封面的文件名（存在章节文件夹里）；没设置时为空。</summary>
     public string? CoverFileName { get; set; }
+
+    /// <summary>记住的自定义代号；代号里关掉自定义代号时这里仍保留，方便下次重新打开。</summary>
+    public string? CustomCode { get; set; }
 }

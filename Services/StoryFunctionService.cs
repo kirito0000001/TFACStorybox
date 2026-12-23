@@ -166,7 +166,7 @@ internal static partial class StoryFunctionService
 
     public static string BuildChapterJumpFunctionValue(ChapterInfo chapter, string? projectCode)
     {
-        var chapterCode = RemoveProjectCodePrefix(StoryCsvService.RemoveChapterSectionSuffix(chapter.Code), projectCode);
+        var chapterCode = ChapterCodeService.GetShortCode(chapter, projectCode);
         return $"IntoChapter_{chapterCode}";
     }
 

@@ -541,18 +541,13 @@ internal static partial class StoryFunctionService
     }
 
     /// <summary>
-    /// 章节短码：<c>WHK-M1-00 → M1</c>（去掉项目代号和末尾小节号）。
+    /// 章节短码：去掉项目代号前缀后的完整章节代号（如 <c>WHK-M1 → M1</c>、
+    /// <c>WHK-I4.5-CustomTest → I4.5-CustomTest</c>）。章节代号本身已不再带小节号。
     /// 运镜分支的代号前缀用它，别让用户手打 —— 手打迟早和章节对不上。
     /// </summary>
     public static string GetChapterShortCode(ChapterInfo chapter, string? projectCode)
     {
-        var baseCode = RemoveProjectCodePrefix(
-            StoryCsvService.RemoveChapterSectionSuffix(chapter.Code),
-            projectCode);
-        // 项目代号没配置时 RemoveProjectCodePrefix 会原样返回（WHK-M1）：取最后一段，
-        // 免得生成 WHK-M1c1 这种带项目名的代号。
-        var separator = baseCode.LastIndexOf('-');
-        return separator >= 0 && separator < baseCode.Length - 1 ? baseCode[(separator + 1)..] : baseCode;
+        return ChapterCodeService.GetShortCode(chapter, projectCode);
     }
 
     /// <summary>

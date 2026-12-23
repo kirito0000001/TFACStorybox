@@ -240,14 +240,10 @@ internal sealed class StoryCsvService
 
     public static string BuildSectionCsvBaseName(string chapterCode)
     {
-        var sanitized = TextUtility.SanitizeUnrealAssetName(chapterCode);
-        var suffixMatch = Regex.Match(sanitized, @"^(?<base>.+?)[-_](?<section>\d+)$");
-        if (suffixMatch.Success)
-        {
-            return suffixMatch.Groups["base"].Value;
-        }
-
-        return sanitized;
+        // 先按原代号剥掉小节后缀，再清洗成资源名。
+        // 顺序不能反：非主线顺序号带小数点（WHK-I4.5），先清洗成 WHK-I4_5
+        // 就会被末尾的 _5 误当成小节号剥掉。
+        return TextUtility.SanitizeUnrealAssetName(RemoveChapterSectionSuffix(chapterCode));
     }
 
     public static string BuildSectionCsvChapterBaseName(string chapterCode)

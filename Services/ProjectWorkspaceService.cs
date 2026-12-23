@@ -276,12 +276,12 @@ internal sealed class ProjectWorkspaceService
             : library;
     }
 
-    public ChapterInfo ReadChapterInfo(string chapterPath)
+    public ChapterInfo ReadChapterInfo(string chapterPath, string? projectCode = null)
     {
         var metaPath = Path.Combine(chapterPath, ChapterMetaFileName);
         var meta = ReadJson<ChapterMeta>(metaPath) ?? new ChapterMeta();
         var fallbackCode = Path.GetFileName(chapterPath);
-        return new ChapterInfo(
+        var chapter = new ChapterInfo(
             string.IsNullOrWhiteSpace(meta.ChapterName) ? fallbackCode : meta.ChapterName,
             string.IsNullOrWhiteSpace(meta.ChapterCode) ? fallbackCode : meta.ChapterCode,
             string.IsNullOrWhiteSpace(meta.ChapterType) ? ChapterKind.MainThread : meta.ChapterType,
@@ -289,10 +289,23 @@ internal sealed class ProjectWorkspaceService
             meta.LastEditedAt == default ? Directory.GetLastWriteTime(chapterPath) : meta.LastEditedAt,
             Math.Max(0, meta.LastEditedRowIndex))
         {
-            CoverPath = ResolveChapterCoverPath(chapterPath, meta.CoverFileName)
+            CoverPath = ResolveChapterCoverPath(chapterPath, meta.CoverFileName),
+            CustomCode = meta.CustomCode
         };
+
+        // 旧 meta 没记住自定义代号、但代号里还带着时，从代号里补出来；
+        // 代号弹窗关掉自定义代号后 meta 会保留原值，这里就不会丢。
+        if (string.IsNullOrWhiteSpace(chapter.CustomCode) &&
+            !string.IsNullOrWhiteSpace(projectCode) &&
+            ChapterCodeService.TryParse(chapter, projectCode, out var parts))
+        {
+            chapter = chapter with { CustomCode = parts.CustomCode };
+        }
+
+        return chapter;
     }
 
+    /// <summary>读项目全部章节；统一按顺序号（主线整数 / 非主线小数）升序返回。</summary>
     public List<ChapterInfo> GetChapters(ProjectInfo project)
     {
         var chaptersFolderPath = WorkspacePathUtility.GetChaptersFolderPath(project);
@@ -301,11 +314,12 @@ internal sealed class ProjectWorkspaceService
             return [];
         }
 
-        return Directory
+        var chapters = Directory
             .EnumerateDirectories(chaptersFolderPath)
-            .Select(ReadChapterInfo)
-            .OrderByDescending(chapter => chapter.LastEditedAt)
+            .Select(path => ReadChapterInfo(path, project.Code))
             .ToList();
+        chapters.Sort((left, right) => ChapterCodeService.Compare(left, right, project.Code));
+        return chapters;
     }
 
     public ChapterInfo CreateChapter(ProjectInfo project, ChapterEditorInput input)
@@ -319,7 +333,7 @@ internal sealed class ProjectWorkspaceService
 
         Directory.CreateDirectory(chapterPath);
         WriteChapterMeta(chapterPath, input);
-        return ReadChapterInfo(chapterPath);
+        return ReadChapterInfo(chapterPath, project.Code);
     }
 
     public ChapterInfo UpdateChapter(ProjectInfo project, ChapterInfo chapter, ChapterEditorInput input)
@@ -336,7 +350,7 @@ internal sealed class ProjectWorkspaceService
         }
 
         WriteChapterMeta(targetPath, input);
-        return ReadChapterInfo(targetPath);
+        return ReadChapterInfo(targetPath, project.Code);
     }
 
     /// <summary>只改章节显示名称；不碰代号、类型和文件夹。</summary>
@@ -350,13 +364,12 @@ internal sealed class ProjectWorkspaceService
         return ReadChapterInfo(chapter.Path);
     }
 
-    /// <summary>只改章节类型；不碰名称、代号和文件夹。</summary>
-    public ChapterInfo UpdateChapterType(ChapterInfo chapter, string type)
+    /// <summary>只更新“记住的自定义代号”，不碰代号和文件夹。</summary>
+    public ChapterInfo UpdateChapterCustomCodeMemory(ChapterInfo chapter, string? customCode)
     {
         WriteChapterMeta(chapter.Path, meta =>
         {
-            meta.ChapterType = type;
-            meta.LastEditedAt = DateTime.Now;
+            meta.CustomCode = string.IsNullOrWhiteSpace(customCode) ? null : customCode.Trim();
         });
         return ReadChapterInfo(chapter.Path);
     }
@@ -454,7 +467,7 @@ internal sealed class ProjectWorkspaceService
 
             WriteChapterInfo(
                 plan.NewPath,
-                new ChapterEditorInput(plan.Chapter.Name, plan.NewCode, plan.Chapter.Type));
+                new ChapterEditorInput(plan.Chapter.Name, plan.NewCode, plan.Chapter.Type, plan.Chapter.CustomCode));
         }
 
         return renamePlans.Count;
@@ -464,18 +477,6 @@ internal sealed class ProjectWorkspaceService
     {
         Directory.CreateDirectory(chapterPath);
         WriteChapterMeta(chapterPath, input);
-    }
-
-    public static string GetChapterCodeSegment(string chapterCode, string projectCode)
-    {
-        var prefix = $"{projectCode}-";
-        if (chapterCode.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-        {
-            return chapterCode[prefix.Length..];
-        }
-
-        var separatorIndex = chapterCode.IndexOf('-');
-        return separatorIndex >= 0 ? chapterCode[(separatorIndex + 1)..] : chapterCode;
     }
 
     public void SaveChapterProgress(ChapterInfo chapter, int rowIndex)
@@ -774,19 +775,10 @@ internal sealed class ProjectWorkspaceService
         return Path.Combine(projectRootPath, TextUtility.BuildPrefixedFolderName(assetLibraryName, AssetLibraryFolderPrefix));
     }
 
-    /// <summary>把章节代号里的项目代号前缀换成新代号（不在旧前缀里的也按第一个分隔符前的段替换）。</summary>
+    /// <summary>只替换原本带项目代号前缀的章节代号；不带前缀的保持不带前缀。</summary>
     public static string ReplaceChapterProjectCode(string chapterCode, string oldProjectCode, string newProjectCode)
     {
-        var oldPrefix = $"{oldProjectCode}-";
-        if (chapterCode.StartsWith(oldPrefix, StringComparison.OrdinalIgnoreCase))
-        {
-            return $"{newProjectCode}-{chapterCode[oldPrefix.Length..]}";
-        }
-
-        var separatorIndex = chapterCode.IndexOf('-');
-        return separatorIndex >= 0
-            ? $"{newProjectCode}{chapterCode[separatorIndex..]}"
-            : $"{newProjectCode}-{chapterCode}";
+        return ChapterCodeService.ReplaceProjectPrefix(chapterCode, oldProjectCode, newProjectCode);
     }
 
     public static void ValidateFolderName(string value, string label)
@@ -889,6 +881,7 @@ internal sealed class ProjectWorkspaceService
             meta.ChapterName = input.Name;
             meta.ChapterCode = input.Code;
             meta.ChapterType = input.Type;
+            meta.CustomCode = string.IsNullOrWhiteSpace(input.CustomCode) ? null : input.CustomCode.Trim();
             meta.LastEditedAt = DateTime.Now;
         });
     }

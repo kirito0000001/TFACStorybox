@@ -130,21 +130,54 @@ namespace GalExcleTools
 
         private async Task CreateChapterAsync()
         {
-            if (_currentProject is null)
+            if (_currentProject is not { } project)
             {
                 ShowChapterStatus(InfoBarSeverity.Warning, "无法创建章节", "请先打开一个项目。");
                 return;
             }
 
-            var input = await ShowChapterEditorDialogAsync("创建章节", null);
-            if (input is null)
+            var chapters = _projectWorkspaceService.GetChapters(project);
+            var selectedType = await ShowChapterTypePickerAsync("新建章节 · 选择类型", ChapterKind.MainThread);
+            if (selectedType is null)
             {
                 return;
             }
 
+            var initialSequence = ChapterCodeService.GetNextAutoSequence(project, selectedType.Kind, chapters, excludeChapter: null);
+            if (initialSequence is null)
+            {
+                ShowChapterStatus(
+                    InfoBarSeverity.Warning,
+                    "无法创建章节",
+                    "非主线章节必须是主线号后的小数；请先创建主线章节。");
+                return;
+            }
+
+            var codeResult = await ShowChapterCodeDialogAsync(
+                project,
+                chapters,
+                null,
+                selectedType.Kind,
+                initialSequence,
+                true,
+                false,
+                null,
+                "新建章节 · 选择章节代号");
+            if (codeResult is null)
+            {
+                return;
+            }
+
+            ChapterInfo chapter;
             try
             {
-                var chapter = _projectWorkspaceService.CreateChapter(_currentProject, input);
+                chapter = _projectWorkspaceService.CreateChapter(
+                    project,
+                    new ChapterEditorInput(
+                        ChapterCodeService.DefaultNewChapterName,
+                        codeResult.Code,
+                        selectedType.Kind,
+                        codeResult.RememberedCustomCode));
                 _storyDocumentRepository.Save(chapter, StoryDocument.CreateEmpty());
             }
             catch (IOException ex)
@@ -154,63 +187,12 @@ namespace GalExcleTools
                 return;
             }
 
-            LoadChapters(_currentProject);
-            ShowChapterStatus(InfoBarSeverity.Success, "章节已创建", $"{input.Name}（{input.Code}）");
-            AppendLog(LogKind.User, $"创建章节：{input.Name}（{input.Code}）");
-        }
-
-        private async Task<ChapterInfo?> EditChapterFromUiAsync(ChapterInfo chapter)
-        {
-            try
-            {
-                return await EditChapterAsync(chapter);
-            }
-            catch (Exception ex)
-            {
-                ShowChapterStatus(InfoBarSeverity.Error, "修改章节失败", ex.Message);
-                AppendLog(LogKind.Error, "修改章节失败。", ex);
-                return null;
-            }
-        }
-
-        private async Task<ChapterInfo?> EditChapterAsync(ChapterInfo chapter)
-        {
-            if (_currentProject is null)
-            {
-                ShowChapterStatus(InfoBarSeverity.Warning, "无法修改章节", "请先打开一个项目。");
-                return null;
-            }
-
-            var input = await ShowChapterEditorDialogAsync("修改章节", chapter);
-            if (input is null)
-            {
-                return null;
-            }
-
-            ChapterInfo updatedChapter;
-            try
-            {
-                var oldExportNames = _storyCsvService.GetLocalSectionCsvPaths(chapter)
-                    .Select(file => Path.GetFileName(file.Path))
-                    .ToList();
-                updatedChapter = _projectWorkspaceService.UpdateChapter(_currentProject, chapter, input);
-                _storyDocumentRepository.UpdateChapterCode(updatedChapter);
-                foreach (var oldExportName in oldExportNames)
-                {
-                    RecycleBinUtility.DeleteFile(Path.Combine(updatedChapter.Path, oldExportName));
-                }
-            }
-            catch (IOException ex)
-            {
-                ShowChapterStatus(InfoBarSeverity.Warning, "无法修改章节", ex.Message);
-                AppendLog(LogKind.Warning, $"无法修改章节：{ex.Message}");
-                return null;
-            }
-
-            LoadChapters(_currentProject);
-            ShowChapterStatus(InfoBarSeverity.Success, "章节已修改", $"{input.Name}（{input.Code}）");
-            AppendLog(LogKind.User, $"修改章节：{chapter.Code} -> {input.Code}");
-            return updatedChapter;
+            AppendLog(LogKind.User, $"创建章节：{ChapterCodeService.DefaultNewChapterName}（{chapter.Code}）");
+            ShowChapterDetail(chapter, ChapterBrowserMode.Story);
+            ShowChapterStatus(
+                InfoBarSeverity.Success,
+                "章节已创建",
+                $"{ChapterCodeService.DefaultNewChapterName}（{chapter.Code}）");
         }
 
         private async Task<bool> DeleteChapterFromUiAsync(ChapterInfo chapter)
@@ -233,6 +215,37 @@ namespace GalExcleTools
             {
                 ShowChapterStatus(InfoBarSeverity.Warning, "无法删除章节", "请先打开一个项目。");
                 return false;
+            }
+
+            if (ChapterCodeService.TryParse(chapter, _currentProject.Code, out var chapterParts) &&
+                chapterParts.Minor is null)
+            {
+                var dependents = new List<ChapterInfo>();
+                foreach (var other in _projectWorkspaceService.GetChapters(_currentProject))
+                {
+                    if (string.Equals(other.Code, chapter.Code, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (ChapterCodeService.TryParse(other, _currentProject.Code, out var otherParts) &&
+                        otherParts.Minor.HasValue &&
+                        otherParts.Major == chapterParts.Major)
+                    {
+                        dependents.Add(other);
+                    }
+                }
+
+                if (dependents.Count > 0)
+                {
+                    var names = string.Join("、", dependents.Take(3).Select(item => $"{item.Name}（{item.Code}）"));
+                    ShowChapterStatus(
+                        InfoBarSeverity.Warning,
+                        "无法删除章节",
+                        $"还有 {dependents.Count} 个非主线章节挂在这条主线后（{names}{(dependents.Count > 3 ? " 等" : string.Empty)}）；请先处理它们。");
+                    AppendLog(LogKind.Warning, $"无法删除章节：{chapter.Name}（{chapter.Code}）后面还有非主线章节。");
+                    return false;
+                }
             }
 
             var confirmed = await ShowDeleteConfirmDialogAsync("删除章节", $"确定删除章节 {chapter.Name}（{chapter.Code}）吗？这会删除整个章节文件夹。");

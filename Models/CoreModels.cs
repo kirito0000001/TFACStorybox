@@ -53,9 +53,12 @@ internal sealed record ChapterInfo(
 {
     /// <summary>章节海报封面的绝对路径；没设过（或文件不在）时为空。章节卡按 16:9 铺满裁切。</summary>
     public string? CoverPath { get; init; }
+
+    /// <summary>记住的自定义代号（即使代号弹窗里把自定义代号开关关掉也保留）。</summary>
+    public string? CustomCode { get; init; }
 }
 
-internal sealed record ChapterEditorInput(string Name, string Code, string Type);
+internal sealed record ChapterEditorInput(string Name, string Code, string Type, string? CustomCode = null);
 
 internal sealed record ChapterRenamePlan(ChapterInfo Chapter, string NewCode, string NewPath);
 

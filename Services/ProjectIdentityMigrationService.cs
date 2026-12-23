@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace GalExcleTools.Services;
 
@@ -19,6 +21,11 @@ namespace GalExcleTools.Services;
 /// </summary>
 internal sealed class ProjectIdentityMigrationService
 {
+    private static readonly JsonSerializerOptions FunctionJsonOptions = new()
+    {
+        WriteIndented = true
+    };
+
     private readonly ProjectWorkspaceService _projectWorkspaceService;
     private readonly StoryDocumentRepository _storyDocumentRepository;
     private readonly ProjectTextDataService _projectTextDataService;
@@ -73,7 +80,6 @@ internal sealed class ProjectIdentityMigrationService
         }
 
         var oldChapters = _projectWorkspaceService.GetChapters(project)
-            .OrderBy(chapter => chapter.Code, NaturalSortComparer.Instance)
             .ToList();
         var chapterCodeMap = BuildChapterCodeMap(oldChapters, project.Code, targetCode);
         ValidateChapterCodeTargets(project, oldChapters, chapterCodeMap);
@@ -101,7 +107,6 @@ internal sealed class ProjectIdentityMigrationService
             _projectWorkspaceService.UpdateChapterProjectCodePrefix(updatedProject.Path, project.Code, targetCode);
 
             var newChapters = _projectWorkspaceService.GetChapters(updatedProject)
-                .OrderBy(chapter => chapter.Code, NaturalSortComparer.Instance)
                 .ToList();
             var newCodeToOldCode = chapterCodeMap.ToDictionary(
                 pair => pair.Value,
@@ -115,6 +120,7 @@ internal sealed class ProjectIdentityMigrationService
                 }
 
                 if (newCodeToOldCode.TryGetValue(chapter.Code, out var oldCode) &&
+                    !string.Equals(oldCode, chapter.Code, StringComparison.OrdinalIgnoreCase) &&
                     oldExportNames.TryGetValue(oldCode, out var exportNames))
                 {
                     foreach (var exportName in exportNames)
@@ -163,6 +169,438 @@ internal sealed class ProjectIdentityMigrationService
         }
     }
 
+    /// <summary>
+    /// 改单个章节的类型 / 代号。章节文件夹、meta、story.document、旧 CSV、
+    /// 语音目录、派生缓存、语音/本地化映射、语音设置、TODO、认领、浏览位置、
+    /// 完成度阶段、章节短码相关的跳转/选项/运镜函数值都跟着一起迁；失败时整体回滚。
+    /// </summary>
+    public ChapterInfo ChangeChapterIdentity(
+        ProjectInfo project,
+        ChapterInfo chapter,
+        string newCode,
+        string newType,
+        string? customCode)
+    {
+        var targetCode = newCode.Trim();
+        var targetType = newType.Trim();
+        if (string.Equals(chapter.Code, targetCode, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(chapter.Type, targetType, StringComparison.OrdinalIgnoreCase))
+        {
+            if (string.Equals(chapter.CustomCode ?? string.Empty, customCode ?? string.Empty, StringComparison.Ordinal))
+            {
+                return chapter;
+            }
+
+            return _projectWorkspaceService.UpdateChapterCustomCodeMemory(chapter, customCode);
+        }
+
+        var chapters = _projectWorkspaceService.GetChapters(project);
+        var validationError = ChapterCodeService.ValidateFinalCode(
+            project,
+            chapters,
+            chapter,
+            targetType,
+            targetCode);
+        if (validationError is not null)
+        {
+            throw new InvalidOperationException(validationError);
+        }
+
+        if (customCode is null &&
+            ChapterCodeService.TryParse(targetCode, targetType, project.Code, out var targetParts))
+        {
+            customCode = targetParts.CustomCode ?? chapter.CustomCode;
+        }
+
+        var chapterCodeMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            [chapter.Code] = targetCode
+        };
+        ValidateChapterCodeTargets(project, [chapter], chapterCodeMap);
+
+        var oldShortCode = ChapterCodeService.GetShortCode(chapter, project.Code);
+        var newShortCode = ChapterCodeService.GetShortCode(targetCode, project.Code);
+        var remapFunctionReferences = !string.Equals(oldShortCode, newShortCode, StringComparison.OrdinalIgnoreCase);
+        (AssetLibraryInfo Library, string FolderPath)? functionCatalog = null;
+        var identityBackupPaths = IdentityMetadataRelativePaths.ToList();
+        if (remapFunctionReferences)
+        {
+            functionCatalog = ResolveProjectFunctionCatalog(project);
+            if (functionCatalog is { } catalog)
+            {
+                foreach (var functionFile in Directory.EnumerateFiles(catalog.FolderPath, "*.json", SearchOption.TopDirectoryOnly))
+                {
+                    var relativePath = Path.GetRelativePath(project.Path, functionFile).Replace('\\', '/');
+                    identityBackupPaths.Add(relativePath);
+                }
+            }
+        }
+
+        IdentityMigrationRollbackBackup? backup = null;
+        var moves = new List<IdentityPathMove>();
+        try
+        {
+            backup = IdentityMigrationRollbackBackup.Create(project.Path, identityBackupPaths);
+            var oldExportNames = _storyCsvService.GetLocalSectionCsvPaths(chapter)
+                .Select(file => Path.GetFileName(file.Path))
+                .ToList();
+
+            var updatedChapter = _projectWorkspaceService.UpdateChapter(
+                project,
+                chapter,
+                new ChapterEditorInput(chapter.Name, targetCode, targetType, customCode));
+            if (_storyDocumentRepository.Exists(updatedChapter))
+            {
+                _storyDocumentRepository.UpdateChapterCode(updatedChapter);
+            }
+
+            foreach (var exportName in oldExportNames)
+            {
+                var stalePath = Path.Combine(updatedChapter.Path, exportName);
+                if (File.Exists(stalePath))
+                {
+                    RecycleBinUtility.DeleteFile(stalePath);
+                }
+            }
+
+            MoveChapterVoiceFolders(project, [chapter], chapterCodeMap, moves);
+            RenameDerivedCacheFiles(project, [chapter], chapterCodeMap, moves);
+            RemapVoiceMap(project, chapterCodeMap);
+            RemapLocalization(project, chapterCodeMap);
+            RemapVoiceSettings(project, chapterCodeMap);
+            RemapStoryTodos(project, chapterCodeMap);
+            _chapterClaimService.RemapChapterCodes(project.Path, chapterCodeMap);
+            RemapProjectViewState(project, chapterCodeMap);
+            RemapCompletionChapterCodes(project, chapterCodeMap);
+            if (remapFunctionReferences)
+            {
+                var branchCodeMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                if (functionCatalog is { } catalog)
+                {
+                    branchCodeMap = RemapFunctionCatalogChapterCodes(catalog.Library, oldShortCode, newShortCode);
+                }
+
+                RemapStoryDocumentChapterFunctionReferences(project, oldShortCode, newShortCode, branchCodeMap);
+            }
+
+            return _projectWorkspaceService.ReadChapterInfo(updatedChapter.Path, project.Code);
+        }
+        catch (Exception error)
+        {
+            if (backup is null)
+            {
+                throw;
+            }
+
+            var restoreError = backup.Restore(moves, _projectViewStateService.Invalidate);
+            if (restoreError is not null)
+            {
+                ToolboxLog.Error($"章节代号迁移失败且回滚不完整：{restoreError}", error);
+                throw new IOException($"{error.Message}\n{restoreError}", error);
+            }
+
+            ToolboxLog.Warn($"章节代号迁移失败，已回滚到修改前：{error.Message}", error);
+            throw;
+        }
+        finally
+        {
+            backup?.Dispose();
+        }
+    }
+
+    /// <summary>项目自己 Assets/函数 目录（老外部素材库不在这里改）。</summary>
+    private (AssetLibraryInfo Library, string FolderPath)? ResolveProjectFunctionCatalog(ProjectInfo project)
+    {
+        var projectRootPath = Path.GetDirectoryName(
+            project.Path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) ?? string.Empty;
+        var library = _projectWorkspaceService.ResolveProjectAssetLibrary(projectRootPath, project);
+        if (library is null)
+        {
+            return null;
+        }
+
+        var folderPath = WorkspacePathUtility.GetFunctionFolderPath(library);
+        if (!Directory.Exists(folderPath))
+        {
+            return null;
+        }
+
+        var relativePath = Path.GetRelativePath(project.Path, folderPath);
+        if (Path.IsPathRooted(relativePath) ||
+            relativePath == ".." ||
+            relativePath.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+            relativePath.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return (library, folderPath);
+    }
+
+    /// <summary>
+    /// 章序/类型/自定义代号变化会改变章节短码；运镜分支代号里嵌着短码，这里连同
+    /// 函数表（含暂存分支）一起改掉。返回“旧分支码 → 新分支码”映射，供剧情行同步替换。
+    /// </summary>
+    private static Dictionary<string, string> RemapFunctionCatalogChapterCodes(
+        AssetLibraryInfo assetLibrary,
+        string oldShortCode,
+        string newShortCode)
+    {
+        var branchCodeMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var branchPattern = new Regex(
+            $"^{Regex.Escape(oldShortCode)}c(?<index>[0-9]+)$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        var functions = StoryFunctionService.ReadFunctions(assetLibrary, FunctionJsonOptions);
+        foreach (var function in functions)
+        {
+            var branches = RemapFunctionBranches(
+                function.Branches,
+                branchPattern,
+                newShortCode,
+                branchCodeMap,
+                out var branchesChanged);
+            var payloadsChanged = false;
+            var payloads = new List<FunctionStylePayload>(function.StylePayloads.Count);
+            foreach (var payload in function.StylePayloads)
+            {
+                var remapped = RemapFunctionBranches(
+                    payload.Branches,
+                    branchPattern,
+                    newShortCode,
+                    branchCodeMap,
+                    out var payloadChanged);
+                if (payloadChanged)
+                {
+                    payloads.Add(payload with { Branches = remapped });
+                    payloadsChanged = true;
+                }
+                else
+                {
+                    payloads.Add(payload);
+                }
+            }
+
+            var stashed = function.StashedBranches;
+            var stashedChanged = false;
+            if (stashed is not null)
+            {
+                var remappedStash = RemapFunctionBranches(
+                    stashed,
+                    branchPattern,
+                    newShortCode,
+                    branchCodeMap,
+                    out stashedChanged);
+                if (stashedChanged)
+                {
+                    stashed = remappedStash;
+                }
+            }
+
+            if (!branchesChanged && !payloadsChanged && !stashedChanged)
+            {
+                continue;
+            }
+
+            var updated = function with
+            {
+                Branches = branches,
+                StylePayloads = payloads,
+                StashedBranches = stashed
+            };
+            StoryFunctionService.WriteFunction(assetLibrary, updated, FunctionJsonOptions);
+        }
+
+        return branchCodeMap;
+    }
+
+    private static List<FunctionBranch> RemapFunctionBranches(
+        IReadOnlyList<FunctionBranch> branches,
+        Regex branchPattern,
+        string newShortCode,
+        Dictionary<string, string> branchCodeMap,
+        out bool changed)
+    {
+        changed = false;
+        var result = new List<FunctionBranch>(branches.Count);
+        foreach (var branch in branches)
+        {
+            var match = branchPattern.Match(branch.Code);
+            if (!match.Success)
+            {
+                result.Add(branch);
+                continue;
+            }
+
+            var newCode = $"{newShortCode}c{match.Groups["index"].Value}";
+            if (string.Equals(branch.Code, newCode, StringComparison.Ordinal))
+            {
+                result.Add(branch);
+                continue;
+            }
+
+            branchCodeMap[branch.Code] = newCode;
+            result.Add(branch with { Code = newCode });
+            changed = true;
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// 全项目剧情行里的章节跳转、选择项、运镜取值统一换短码；选项备注和分支路线也跟着改。
+    /// </summary>
+    private void RemapStoryDocumentChapterFunctionReferences(
+        ProjectInfo project,
+        string oldShortCode,
+        string newShortCode,
+        IReadOnlyDictionary<string, string> branchCodeMap)
+    {
+        foreach (var chapter in _projectWorkspaceService.GetChapters(project))
+        {
+            if (!_storyDocumentRepository.Exists(chapter))
+            {
+                continue;
+            }
+
+            var document = _storyDocumentRepository.Load(chapter);
+            var changed = false;
+            foreach (var row in document.Rows)
+            {
+                var custom = row.Get("Custom");
+                if (string.IsNullOrWhiteSpace(custom))
+                {
+                    continue;
+                }
+
+                var values = StoryFunctionService.SplitFunctionValues(custom).ToList();
+                var rowChanged = false;
+                for (var index = 0; index < values.Count; index++)
+                {
+                    var remapped = RemapChapterFunctionValue(values[index], oldShortCode, newShortCode, branchCodeMap);
+                    if (!string.Equals(remapped, values[index], StringComparison.Ordinal))
+                    {
+                        values[index] = remapped;
+                        rowChanged = true;
+                    }
+                }
+
+                if (rowChanged)
+                {
+                    row.Set("Custom", string.Join("/", values));
+                    changed = true;
+                }
+            }
+
+            if (document.ChoiceNotes.Choices.Count > 0)
+            {
+                var remappedNotes = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+                var notesChanged = false;
+                foreach (var pair in document.ChoiceNotes.Choices)
+                {
+                    var newKey = RemapChoiceFunctionName(pair.Key, oldShortCode, newShortCode);
+                    if (!string.Equals(newKey, pair.Key, StringComparison.Ordinal))
+                    {
+                        notesChanged = true;
+                    }
+
+                    if (remappedNotes.TryGetValue(newKey, out var existing))
+                    {
+                        foreach (var note in pair.Value)
+                        {
+                            if (!existing.Contains(note))
+                            {
+                                existing.Add(note);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        remappedNotes[newKey] = pair.Value.ToList();
+                    }
+                }
+
+                if (notesChanged)
+                {
+                    document.ChoiceNotes.Choices = remappedNotes;
+                    changed = true;
+                }
+            }
+
+            for (var index = 0; index < document.BranchRoutes.Count; index++)
+            {
+                var route = document.BranchRoutes[index];
+                var newFunction = RemapChoiceFunctionName(route.ChoiceFunction, oldShortCode, newShortCode);
+                if (!string.Equals(newFunction, route.ChoiceFunction, StringComparison.Ordinal))
+                {
+                    document.BranchRoutes[index] = route with { ChoiceFunction = newFunction };
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                _storyDocumentRepository.Save(chapter, document);
+            }
+        }
+    }
+
+    private static string RemapChapterFunctionValue(
+        string value,
+        string oldShortCode,
+        string newShortCode,
+        IReadOnlyDictionary<string, string> branchCodeMap)
+    {
+        if (value.StartsWith("IntoChapter_", StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(value["IntoChapter_".Length..], oldShortCode, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"IntoChapter_{newShortCode}";
+        }
+
+        var remappedChoice = RemapChoiceFunctionName(value, oldShortCode, newShortCode);
+        if (!string.Equals(remappedChoice, value, StringComparison.Ordinal))
+        {
+            return remappedChoice;
+        }
+
+        if (branchCodeMap.Count > 0)
+        {
+            var separator = value.LastIndexOf('_');
+            if (separator > 0 && separator < value.Length - 1)
+            {
+                var indicator = value[..separator];
+                var branchCode = value[(separator + 1)..];
+                if (branchCodeMap.TryGetValue(branchCode, out var newBranchCode))
+                {
+                    return $"{indicator}_{newBranchCode}";
+                }
+
+                if (branchCode.Length > 1 &&
+                    (branchCode[^1] is 'B' or 'b') &&
+                    branchCodeMap.TryGetValue(branchCode[..^1], out var newBaseCode))
+                {
+                    return $"{indicator}_{newBaseCode}{branchCode[^1]}";
+                }
+            }
+        }
+
+        return value;
+    }
+
+    private static string RemapChoiceFunctionName(string value, string oldShortCode, string newShortCode)
+    {
+        var prefix = $"{oldShortCode}-";
+        if (value.Length <= prefix.Length ||
+            !value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return value;
+        }
+
+        var suffix = value[prefix.Length..];
+        return Regex.IsMatch(suffix, @"^[0-9]{2}-Choice[0-9]+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            ? $"{newShortCode}-{suffix}"
+            : value;
+    }
+
     /// <summary>只做目标冲突预检（不写盘）：第二次确认前调用，避免确认完才发现章节/语音目录撞名。</summary>
     public void ValidateProjectCodeChange(ProjectInfo project, string newCode)
     {
@@ -173,7 +611,6 @@ internal sealed class ProjectIdentityMigrationService
         }
 
         var chapters = _projectWorkspaceService.GetChapters(project)
-            .OrderBy(chapter => chapter.Code, NaturalSortComparer.Instance)
             .ToList();
         var chapterCodeMap = BuildChapterCodeMap(chapters, project.Code, targetCode);
         ValidateChapterCodeTargets(project, chapters, chapterCodeMap);

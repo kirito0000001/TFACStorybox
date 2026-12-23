@@ -149,7 +149,7 @@ namespace GalExcleTools
 
             try
             {
-                var refreshed = _projectWorkspaceService.ReadChapterInfo(chapter.Path);
+                var refreshed = _projectWorkspaceService.ReadChapterInfo(chapter.Path, _currentProject?.Code);
                 _chapterDetailChapter = refreshed;
                 ApplyChapterDetailChapter(refreshed);
             }
@@ -209,39 +209,13 @@ namespace GalExcleTools
 
         private async void ChapterDetailTypeRow_Click(object sender, RoutedEventArgs e)
         {
-            if (_chapterDetailChapter is not { } chapter)
+            if (_chapterDetailChapter is not { } chapter || _currentProject is not { } project)
             {
                 return;
             }
 
-            var typeBox = new ComboBox
-            {
-                Header = "章节类型",
-                Width = 360
-            };
-            ComboBoxItem? selectedItem = null;
-            foreach (var option in ChapterTypes.Options)
-            {
-                var item = new ComboBoxItem
-                {
-                    Content = option.DisplayName,
-                    Tag = option
-                };
-                typeBox.Items.Add(item);
-                if (string.Equals(option.Kind, chapter.Type, StringComparison.OrdinalIgnoreCase))
-                {
-                    selectedItem = item;
-                }
-            }
-
-            typeBox.SelectedItem = selectedItem ?? typeBox.Items.FirstOrDefault();
-            var result = await _dialogService.ShowContentAsync(new ContentDialogRequest(
-                "修改章节类型",
-                typeBox,
-                "确定",
-                "取消"));
-            if (result != DialogResultKind.Primary ||
-                typeBox.SelectedItem is not ComboBoxItem { Tag: ChapterTypeOption selectedType })
+            var selectedType = await ShowChapterTypePickerAsync("修改章节类型", chapter.Type);
+            if (selectedType is null)
             {
                 return;
             }
@@ -254,37 +228,136 @@ namespace GalExcleTools
             var oldTypeName = ChapterTypes.Options
                 .FirstOrDefault(option => string.Equals(option.Kind, chapter.Type, StringComparison.OrdinalIgnoreCase))?.DisplayName
                 ?? chapter.Type;
-            try
+            var chapters = _projectWorkspaceService.GetChapters(project);
+            var oldIsMainline = ChapterCodeService.IsMainlineType(chapter.Type);
+            var newIsMainline = ChapterCodeService.IsMainlineType(selectedType.Kind);
+            if (!ChapterCodeService.TryParse(chapter, project.Code, out var oldParts))
             {
-                var updated = _projectWorkspaceService.UpdateChapterType(chapter, selectedType.Kind);
-                _chapterDetailChapter = updated;
-                ApplyChapterDetailChapter(updated);
-                ShowChapterStatus(InfoBarSeverity.Success, "章节类型已修改", selectedType.DisplayName);
-                AppendLog(LogKind.User, $"修改章节类型：{chapter.Name}（{chapter.Code}）{oldTypeName} -> {selectedType.DisplayName}");
-            }
-            catch (Exception ex)
-            {
-                ShowChapterStatus(InfoBarSeverity.Error, "修改章节类型失败", ex.Message);
-                AppendLog(LogKind.Error, "修改章节类型失败。", ex);
-            }
-        }
-
-        /// <summary>代号行：这一轮先沿用原来的「修改章节」弹窗，等下一轮确认代号的修改方式。</summary>
-        private async void ChapterDetailCodeRow_Click(object sender, RoutedEventArgs e)
-        {
-            if (_chapterDetailChapter is not { } chapter)
-            {
+                ShowChapterStatus(InfoBarSeverity.Error, "修改章节类型失败", "当前章节代号不符合新格式，无法自动修改类型。");
+                AppendLog(LogKind.Error, $"修改章节类型失败：章节代号格式不对（{chapter.Code}）。");
                 return;
             }
 
-            var updated = await EditChapterFromUiAsync(chapter);
+            string newCode;
+            string? customCodeMemory;
+            if (oldIsMainline == newIsMainline)
+            {
+                // 同是主线 / 同是非主线：只自动换类型字母，顺序号和小数位都不动。
+                if (!ChapterCodeService.TryBuildCode(
+                        project.Code,
+                        selectedType.Kind,
+                        oldParts.Sequence,
+                        oldParts.HasProjectCodePrefix,
+                        oldParts.CustomCode,
+                        out newCode,
+                        out var formatError))
+                {
+                    ShowChapterStatus(InfoBarSeverity.Error, "修改章节类型失败", formatError ?? "章节代号格式不对。");
+                    AppendLog(LogKind.Warning, $"修改章节类型失败：{formatError}");
+                    return;
+                }
+
+                customCodeMemory = oldParts.CustomCode ?? chapter.CustomCode;
+            }
+            else
+            {
+                // 跨主线 / 非主线：顺序号的整数/小数格式也要换，接着弹代号弹窗让用户确认。
+                var initialSequence = ChapterCodeService.GetNextAutoSequence(project, selectedType.Kind, chapters, chapter);
+                if (initialSequence is null)
+                {
+                    ShowChapterStatus(
+                        InfoBarSeverity.Warning,
+                        "无法修改章节类型",
+                        "非主线章节必须是主线号后的小数；当前没有可用的主线章节。");
+                    return;
+                }
+
+                var result = await ShowChapterCodeDialogAsync(
+                    project,
+                    chapters,
+                    chapter,
+                    selectedType.Kind,
+                    initialSequence,
+                    oldParts.HasProjectCodePrefix,
+                    oldParts.CustomCode is not null,
+                    oldParts.CustomCode ?? chapter.CustomCode,
+                    "修改章节类型 · 确认章节代号");
+                if (result is null)
+                {
+                    return;
+                }
+
+                newCode = result.Code;
+                customCodeMemory = result.RememberedCustomCode;
+            }
+
+            var updated = ApplyChapterIdentityChange(
+                chapter,
+                newCode,
+                selectedType.Kind,
+                customCodeMemory,
+                "修改章节类型失败");
             if (updated is null)
             {
                 return;
             }
 
-            _chapterDetailChapter = updated;
-            ApplyChapterDetailChapter(updated);
+            ShowChapterStatus(InfoBarSeverity.Success, "章节类型已修改", $"{selectedType.DisplayName}（{updated.Code}）");
+            AppendLog(
+                LogKind.User,
+                $"修改章节类型：{chapter.Name}（{chapter.Code}）{oldTypeName} -> {selectedType.DisplayName}，章节代号 -> {updated.Code}");
+        }
+
+        /// <summary>代号行：拼接代号弹窗，只有顺序号可直接改。</summary>
+        private async void ChapterDetailCodeRow_Click(object sender, RoutedEventArgs e)
+        {
+            if (_chapterDetailChapter is not { } chapter || _currentProject is not { } project)
+            {
+                return;
+            }
+
+            var chapters = _projectWorkspaceService.GetChapters(project);
+            if (!ChapterCodeService.TryParse(chapter, project.Code, out var parts))
+            {
+                ShowChapterStatus(InfoBarSeverity.Error, "无法修改章节代号", "当前章节代号不符合新格式，无法在这里修改。");
+                AppendLog(LogKind.Error, $"无法修改章节代号：格式不对（{chapter.Code}）。");
+                return;
+            }
+
+            var result = await ShowChapterCodeDialogAsync(
+                project,
+                chapters,
+                chapter,
+                chapter.Type,
+                parts.Sequence,
+                parts.HasProjectCodePrefix,
+                parts.CustomCode is not null,
+                parts.CustomCode ?? chapter.CustomCode,
+                "修改章节代号");
+            if (result is null)
+            {
+                return;
+            }
+
+            if (string.Equals(result.Code, chapter.Code, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(result.RememberedCustomCode ?? string.Empty, chapter.CustomCode ?? string.Empty, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            var updated = ApplyChapterIdentityChange(
+                chapter,
+                result.Code,
+                chapter.Type,
+                result.RememberedCustomCode,
+                "修改章节代号失败");
+            if (updated is null)
+            {
+                return;
+            }
+
+            ShowChapterStatus(InfoBarSeverity.Success, "章节代号已修改", updated.Code);
+            AppendLog(LogKind.User, $"修改章节代号：{chapter.Name}（{chapter.Code} -> {updated.Code}）");
         }
 
         private void ChapterDetailOpenStoryRow_Click(object sender, RoutedEventArgs e)
