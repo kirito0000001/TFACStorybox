@@ -40,6 +40,20 @@ internal static class StoryPreviewDiskCache
     private static readonly ConcurrentDictionary<string, byte> MaintenanceFolders =
         new(StringComparer.OrdinalIgnoreCase);
     private static long _lastPreviewDemandTicks;
+    private static int _activePreviewLoads;
+
+    /// <summary>剧情预览开始真正取图（内存未命中）时记一笔，写完缓存再退出空闲判断。</summary>
+    public static void NotifyPreviewLoadStarted()
+    {
+        Interlocked.Increment(ref _activePreviewLoads);
+        Interlocked.Exchange(ref _lastPreviewDemandTicks, Environment.TickCount64);
+    }
+
+    public static void NotifyPreviewLoadFinished()
+    {
+        Interlocked.Decrement(ref _activePreviewLoads);
+        Interlocked.Exchange(ref _lastPreviewDemandTicks, Environment.TickCount64);
+    }
 
     public static string? TryGetExistingCachePath(
         string cacheFolderPath,
@@ -80,7 +94,7 @@ internal static class StoryPreviewDiskCache
         try
         {
             // 等用户真的停下来再写：连续翻页时每个预览都会刷新这个时间，缓存排队但不动 CPU。
-            while (Environment.TickCount64 - Interlocked.Read(ref _lastPreviewDemandTicks) < IdleBeforeWriteMilliseconds)
+            while (!IsPreviewIdle())
             {
                 await Task.Delay(200);
             }
@@ -93,7 +107,7 @@ internal static class StoryPreviewDiskCache
                     return;
                 }
 
-                while (Environment.TickCount64 - Interlocked.Read(ref _lastPreviewDemandTicks) < IdleBeforeWriteMilliseconds)
+                while (!IsPreviewIdle())
                 {
                     await Task.Delay(200);
                 }
@@ -147,6 +161,12 @@ internal static class StoryPreviewDiskCache
         {
             return null;
         }
+    }
+
+    private static bool IsPreviewIdle()
+    {
+        return Volatile.Read(ref _activePreviewLoads) == 0 &&
+            Environment.TickCount64 - Interlocked.Read(ref _lastPreviewDemandTicks) >= IdleBeforeWriteMilliseconds;
     }
 
     private static async Task<bool> TryWriteCacheAsync(

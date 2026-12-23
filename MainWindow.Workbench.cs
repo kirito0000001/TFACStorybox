@@ -1173,6 +1173,7 @@ namespace GalExcleTools
             var cacheFolderPath = _currentProject is null
                 ? null
                 : GetProjectDerivedStoryPreviewFolderPath(_currentProject);
+            StoryPreviewDiskCache.NotifyPreviewLoadStarted();
             try
             {
                 BitmapImage? bitmap = null;
@@ -1232,6 +1233,7 @@ namespace GalExcleTools
             {
                 // 起的任务结束后再把占位摘掉，后续请求才能接手新一轮加载。
                 _storyPreviewImageLoadTasks.Remove(cacheKey);
+                StoryPreviewDiskCache.NotifyPreviewLoadFinished();
                 // 实测（2026-11-24 日志）：单张首次解码 60–425 ms，冷启动的背景能到 1.8 s ——
                 // 是这套预览里**单价最贵**的一步，实际解码只在这里记一次。
                 // 磁盘缓存命中单独记一行（即使不到 50 ms），方便看缓存有没有真的在起作用。
