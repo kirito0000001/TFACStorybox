@@ -4,6 +4,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using GalExcleTools.Services;
 using GalExcleTools.Views;
@@ -64,6 +66,7 @@ public sealed partial class TextTablePage : UserControl
     private List<TextTableRow> _chapterRows = [];
     private List<TextTableRow> _displayRows = [];
     private TextTableRow? _selectedRow;
+    private string? _chapterLoadError;
 
     /// <summary>全项目行的缓存，只给搜索用（懒加载；按文档 / TODO 指纹失效）。</summary>
     private List<TextTableRow>? _allRows;
@@ -79,6 +82,13 @@ public sealed partial class TextTablePage : UserControl
 
     private DispatcherQueueTimer? _searchTimer;
     private bool _isSearching;
+    private bool _searchTruncated;
+
+    /// <summary>
+    /// 搜索请求号：每次 ApplySearchAsync +1。后台读/后台匹配回来发现号变了就丢掉，
+    /// 防连续输入 / 切选项时旧结果盖掉新结果。
+    /// </summary>
+    private int _searchRequestVersion;
 
     // ---------------- 分帧铺表 ----------------
 
@@ -90,6 +100,15 @@ public sealed partial class TextTablePage : UserControl
     /// 换章 / 连续输入搜索时，两轮铺表最容易叠在一起（叠起来等于把旧数据塞进新表）。
     /// </summary>
     private int _renderGeneration;
+
+    /// <summary>
+    /// 数据代次：每次重进页面 / 重新读盘 +1。异步读盘回来发现代次已经变了（换项目、
+    /// 重进页面、刷新），这批结果就丢掉，不能套到新状态上。
+    /// </summary>
+    private int _dataGeneration;
+
+    /// <summary>上一次 Initialize 的项目路径：同一项目重进保留搜索词，换项目才清掉。</summary>
+    private string? _initializedProjectPath;
 
     /// <summary>这一轮要铺的行与游标。铺表那一刻定下来，批次只认它，不再看随时会变的状态。</summary>
     private List<TextTableRow>? _renderQueue;
@@ -260,6 +279,14 @@ public sealed partial class TextTablePage : UserControl
         Func<string, string?>? speakerStorageValue,
         TextVoiceIndicatorSource? voiceIndicator)
     {
+        // 上次停在这个页面时可能还开着一个编辑框；先把那笔输入提交到旧项目再换上下文。
+        CancelEdit(commit: true);
+        _dataGeneration++;
+        _searchTimer?.Stop();
+        var projectChanged = _initializedProjectPath is not null &&
+            !string.Equals(_initializedProjectPath, project.Path, StringComparison.OrdinalIgnoreCase);
+        _initializedProjectPath = project.Path;
+
         _project = project;
         _chapters = chapters;
         _service = service;
@@ -292,15 +319,82 @@ public sealed partial class TextTablePage : UserControl
         }
         _allRowsFingerprint = fingerprint;
         _selectedRow = null;
+
+        // 进页面先把上一轮的状态清干净：搜索结果 / 只看问题 / 检查标记都不能带进来
+        //（以前只清了 _allRows 上的 Issues，_isSearching / _displayRows 还停在上一轮，
+        // 换项目或外部改过文件后重进，表格会先铺出上一轮的旧行）。
+        // 搜索词同一项目内保留，最后按新数据重搜一遍；换项目才清掉。
+        _isSearching = false;
+        _searchTruncated = false;
+        _highlightKeys = null;
+        _displayRows = [];
+        _searchTimer?.Stop();
+        ClearIssues();
+        if (projectChanged && !string.IsNullOrEmpty(SearchBox.Text))
+        {
+            SearchBox.Text = string.Empty;
+        }
+        ClearSearchButton.Visibility = string.IsNullOrWhiteSpace(SearchBox.Text)
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+        _searchTimer?.Stop();
+
+        // 撤销替换只对同一个项目有效；换了项目，旧项目的备份和按钮不能还留在这里。
+        if (!string.Equals(
+                _lastReplaceProjectPath ?? string.Empty,
+                project.Path ?? string.Empty,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            _lastReplace = null;
+            _lastReplaceProjectPath = null;
+            UndoReplaceButton.Visibility = Visibility.Collapsed;
+        }
+        else if (_lastReplace is not null)
+        {
+            UndoReplaceButton.Visibility = Visibility.Visible;
+        }
+
         BuildChapterMenu();
         LoadChapterRows();
         RenderRows();
+
+        if (!string.IsNullOrWhiteSpace(SearchBox.Text))
+        {
+            // 查询词保留：按这次读到的数据重新搜一遍，旧命中结果不能直接拿来用。
+            _ = ApplySearchAsync();
+        }
     }
 
     /// <summary>重新从磁盘读（刷新按钮 / 外部改过文件）。</summary>
     public void Reload()
     {
         CancelEdit(commit: true);
+        _dataGeneration++;
+        _searchTimer?.Stop();
+
+        // 章节列表也重新枚举：页面开着期间可能新增 / 删除了章节，
+        // 只重读当前章会看不到新章、还留着已删章。
+        if (_project is not null && ProjectWorkspaceService is { } workspace)
+        {
+            try
+            {
+                _chapters = workspace.GetChapters(_project);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                ToolboxLog.Warn("[文本] 刷新章节列表失败，沿用上次的列表。", error);
+            }
+
+            var resolved = ResolveChapterCode(_chapterCode);
+            if (!string.Equals(_chapterCode, resolved, StringComparison.OrdinalIgnoreCase))
+            {
+                _chapterCode = resolved;
+                _selectedRow = null;
+            }
+
+            BuildChapterMenu();
+        }
+
         _allRows = null;
         _allRowsReuseLogged = false;
         _allRowsFingerprint = BuildAllRowsFingerprint();
@@ -315,6 +409,7 @@ public sealed partial class TextTablePage : UserControl
         else
         {
             // 刷新回"当前章"视角：上一轮的搜索高亮不能再留在新造的行上。
+            _searchTruncated = false;
             _highlightKeys = null;
             RenderRows();
         }
@@ -391,14 +486,19 @@ public sealed partial class TextTablePage : UserControl
         LoadChapterRows();
 
         // 换章等于清空搜索：留着搜索会让表格停在"别的章的命中"上，和刚选的章节对不上。
+        // ⚠️ 不能只靠 SetSearchText("") → ApplySearchAsync 的 wasSearching 分支重铺：
+        // 搜索还在读盘 / 刚失败时 _isSearching 已经是 false，那一拍不会重铺，表格就会留在
+        // 旧章的行上（章节标题已经是新章），双击编辑还会按旧行写回旧章。
         if (!string.IsNullOrWhiteSpace(SearchBox.Text))
         {
-            SetSearchText(string.Empty);
+            SearchBox.Text = string.Empty;
+            _isSearching = false;
+            _highlightKeys = null;
+            ClearSearchButton.Visibility = Visibility.Collapsed;
         }
-        else
-        {
-            RenderRows();
-        }
+        _searchTimer?.Stop();
+        _searchTruncated = false;
+        RenderRows();
 
         ChapterChanged?.Invoke(this, chapterCode);
     }
@@ -551,13 +651,19 @@ public sealed partial class TextTablePage : UserControl
             ToolboxLog.Info(
                 $"[文本] 定位：{key} → 第 {index + 1} 行，滚动 {before:F0} → {target:F0} " +
                 $"（可滚 {scrollViewer.ScrollableHeight:F0} / 视口 {scrollViewer.ViewportHeight:F0}，applied={applied}）");
-            _pendingScrollKey = null;
+            // 铺表还没完时可滚高度只到已造的行，目标偏移被夹到当前底部 —— 这时不能清掉
+            // 待滚键，否则铺完后的第二次调用直接返回，注释承诺的兜底就没了。
+            if (target >= centered || _renderQueue is null)
+            {
+                _pendingScrollKey = null;
+            }
         });
     }
 
     private void LoadChapterRows()
     {
         _chapterRows = [];
+        _chapterLoadError = null;
         _visuals.Clear();
 
         if (_service is null || _project is null || CurrentChapter is not { } chapter)
@@ -570,10 +676,24 @@ public sealed partial class TextTablePage : UserControl
         {
             _chapterRows = _service.LoadRows(chapter, TextTableService.LoadTodoCounts(_project));
         }
-        catch (Exception error) when (error is IOException or InvalidDataException or FormatException)
+        catch (Exception error) when (
+            error is IOException or InvalidDataException or FormatException
+                or UnauthorizedAccessException or JsonException)
         {
             _chapterRows = [];
+            _chapterLoadError = error.Message;
             ToolboxLog.Warn($"[文本] 读取章节失败：{chapter.Code}", error);
+        }
+
+        // 「只看问题」退出 / 换章后重新读进来的行本身不带检查结果；
+        // 但检查结果是全项目的，_issues 里还有就接着标上，不能让 ⚠ 和「只看问题」对不上。
+        if (_chapterRows.Count > 0 && _issues.Count > 0)
+        {
+            _chapterRows = _chapterRows
+                .Select(row => _issues.TryGetValue(row.Key, out var issues)
+                    ? row with { Issues = issues }
+                    : row)
+                .ToList();
         }
 
         // 读章 JSON 以前完全没量过，卡的时候分不清是"读盘"还是"造行"。
@@ -635,12 +755,23 @@ public sealed partial class TextTablePage : UserControl
 
         _displayRows = rows;
 
+        // 选中行要跟着当前视角走：搜索 / 只看问题把它筛掉了就取消选中，
+        // 别让「在编辑器中打开」还对着一行看不见的旧记录；键还在就换成这一轮的新记录。
+        if (_selectedRow is not null)
+        {
+            var selectedKey = _selectedRow.Key;
+            _selectedRow = rows.FirstOrDefault(row =>
+                string.Equals(row.Key, selectedKey, StringComparison.OrdinalIgnoreCase));
+        }
+
         UpdateStats();
         EmptyText.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyText.Text = _onlyIssues
             ? "没有发现问题行。"
             : string.IsNullOrWhiteSpace(SearchBox.Text)
-                ? (CurrentChapter is null ? "这个项目还没有章节。" : "这一章没有可显示的文本。")
+                ? (!string.IsNullOrWhiteSpace(_chapterLoadError)
+                    ? $"读取这一章失败：{_chapterLoadError}（详情见 Log）"
+                    : CurrentChapter is null ? "这个项目还没有章节。" : "这一章没有可显示的文本。")
                 : "没有命中。换个关键字试试。";
 
         OpenInEditorButton.Visibility = _selectedRow is null ? Visibility.Collapsed : Visibility.Visible;
@@ -762,10 +893,10 @@ public sealed partial class TextTablePage : UserControl
         // 原来编辑器是平铺的一项、语音藏在子菜单里，同一个问题两种摆法。
         // 以后要加本地化 / 外部工具，也往这一组里放。
         var openEditor = new MenuFlyoutItem { Text = "编辑器" };
-        openEditor.Click += (_, _) => OpenRowRequested?.Invoke(this, row);
+        openEditor.Click += (_, _) => OpenRowRequested?.Invoke(this, ResolveCurrentRow(row));
 
         var openVoice = new MenuFlyoutItem { Text = "语音" };
-        openVoice.Click += (_, _) => OpenVoiceRequested?.Invoke(this, row);
+        openVoice.Click += (_, _) => OpenVoiceRequested?.Invoke(this, ResolveCurrentRow(row));
 
         var openMenu = new MenuFlyoutSubItem { Text = "打开" };
         openMenu.Items.Add(openEditor);
@@ -779,16 +910,41 @@ public sealed partial class TextTablePage : UserControl
         // 不再对当前章置灰 —— 在命中的搜索结果里点同章的一条，
         // 也要能回到章节视图看看它前后文。
         var locate = new MenuFlyoutItem { Text = "定位到这句" };
-        locate.Click += (_, _) => LocateRowInItsChapter(row);
+        locate.Click += (_, _) => LocateRowInItsChapter(ResolveCurrentRow(row));
 
         var copyText = new MenuFlyoutItem { Text = "复制正文" };
-        copyText.Click += (_, _) => CopyToClipboard(row.Text);
+        // ⚠️ 不能抓 AddRowVisual 时的旧 row：菜单是懒建的，行内编辑之后旧的 Text 还在闭包里。
+        copyText.Click += (_, _) => CopyToClipboard(ResolveCurrentRow(row).Text);
 
         var copyLocation = new MenuFlyoutItem { Text = "复制位置" };
-        copyLocation.Click += (_, _) => CopyToClipboard(
-            $"{row.ChapterCode} / {StorySectionDisplay.FormatName(row.Section)} / 第 {row.RowName} 句");
+        copyLocation.Click += (_, _) =>
+        {
+            var current = ResolveCurrentRow(row);
+            CopyToClipboard(
+                $"{current.ChapterCode} / {StorySectionDisplay.FormatName(current.Section)} / 第 {current.RowName} 句");
+        };
 
         return new MenuFlyout { Items = { openMenu, setVoice, locate, copyText, copyLocation } };
+    }
+
+    /// <summary>
+    /// 取这一行**此刻**的记录。
+    ///
+    /// 右键菜单在行首次悬停 / 聚焦时懒建（见 <see cref="AddRowVisual"/>），闭包里抓的是当时的
+    /// <see cref="TextTableRow"/>；行内编辑会替换列表里的 record，菜单若继续用旧捕获就会
+    /// 复制到旧正文 / 传旧的说话人。这里按行键从当前列表取最新的一份，找不到才用旧捕获兜底。
+    /// </summary>
+    private TextTableRow ResolveCurrentRow(TextTableRow fallback)
+    {
+        var key = fallback.Key;
+
+        TextTableRow? Find(List<TextTableRow>? rows)
+        {
+            return rows?.FirstOrDefault(candidate =>
+                string.Equals(candidate.Key, key, StringComparison.OrdinalIgnoreCase));
+        }
+
+        return Find(_displayRows) ?? Find(_chapterRows) ?? Find(_allRows) ?? fallback;
     }
 
     /// <summary>
@@ -809,7 +965,9 @@ public sealed partial class TextTablePage : UserControl
                 var chosenLanguage = language;
                 var item = new MenuFlyoutItem { Text = chosenLanguage };
                 item.Click += (_, _) =>
-                    SetVoiceRequested?.Invoke(this, new TextVoiceSetRequest(row, chosenLanguage));
+                    SetVoiceRequested?.Invoke(
+                        this,
+                        new TextVoiceSetRequest(ResolveCurrentRow(row), chosenLanguage));
                 subMenu.Items.Add(item);
             }
 
@@ -817,15 +975,24 @@ public sealed partial class TextTablePage : UserControl
         }
 
         var single = new MenuFlyoutItem { Text = "设置语音" };
-        single.Click += (_, _) => SetVoiceRequested?.Invoke(this, new TextVoiceSetRequest(row, null));
+        single.Click += (_, _) =>
+            SetVoiceRequested?.Invoke(this, new TextVoiceSetRequest(ResolveCurrentRow(row), null));
         return single;
     }
 
-    private static void CopyToClipboard(string text)
+    private void CopyToClipboard(string text)
     {
-        var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
-        package.SetText(text ?? string.Empty);
-        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
+        try
+        {
+            var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            package.SetText(text ?? string.Empty);
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
+        }
+        catch (Exception error)
+        {
+            ToolboxLog.Warn("[文本] 复制到剪贴板失败。", error);
+            ShowTip("复制失败，详情已写入 Log。");
+        }
     }
 
     private void UpdateStats()
@@ -834,6 +1001,7 @@ public sealed partial class TextTablePage : UserControl
         // 左侧统计只放英文代号（用户 2026-12-12）：右边按钮放中文名，各占一头。
         // 两处都写"代号 + 中文名"会把工具带撑满，M5 那种长章节名直接把搜索框挤没了。
         var chapterCode = chapter?.Code ?? "—";
+        ToolTipService.SetToolTip(PageStatsText, null);
 
         if (_onlyIssues)
         {
@@ -847,7 +1015,15 @@ public sealed partial class TextTablePage : UserControl
                 .Select(row => row.ChapterCode)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Count();
-            PageStatsText.Text = $"命中 {_displayRows.Count} 句 · {hitChapters} 章{BuildVoiceStatSuffix()}";
+            var truncatedMark = _searchTruncated ? "+" : string.Empty;
+            PageStatsText.Text = $"命中 {_displayRows.Count}{truncatedMark} 句 · {hitChapters} 章{BuildVoiceStatSuffix()}";
+            if (_searchTruncated)
+            {
+                ToolTipService.SetToolTip(
+                    PageStatsText,
+                    $"命中超过 {TextTableService.MaxSearchHits} 句，只列出前 {TextTableService.MaxSearchHits} 句；请缩小搜索条件");
+            }
+
             return;
         }
 
@@ -1064,6 +1240,14 @@ public sealed partial class TextTablePage : UserControl
                     row,
                     HasVoice(row),
                     ShouldMarkMissing(row));
+                if (row.HasIssues && TextTableRowFactory.ResolveBrush("SystemFillColorCautionBrush") is { } issueBrush)
+                {
+                    visual.MarkerBlock.Foreground = issueBrush;
+                }
+                else if (!row.HasIssues)
+                {
+                    visual.MarkerBlock.ClearValue(TextBlock.ForegroundProperty);
+                }
             }
         }
 
@@ -1374,6 +1558,9 @@ public sealed partial class TextTablePage : UserControl
             return;
         }
 
+        // 这次改盘让还在后台读全项目行的搜索 / 检查作废，别把旧内容套回新表。
+        _dataGeneration++;
+
         visual.TextBlock.Text = newText;
         ToolTipService.SetToolTip(visual.TextCell, string.IsNullOrWhiteSpace(newText) ? "（空）" : newText);
 
@@ -1396,7 +1583,19 @@ public sealed partial class TextTablePage : UserControl
         // 章节"最后编辑到哪一行"要跟着更新：章节卡上那个时间戳靠它。
         ProjectWorkspaceService?.SaveChapterProgress(chapter, Math.Max(0, rowIndex));
 
-        UpdateStats();
+        // 正文变了，已经跑过的检查结果也要跟着更新（⚠ / 只看问题不能继续停留在旧结论上）。
+        var wasOnlyIssues = _onlyIssues;
+        RefreshCheckResultsAfterTextEdit();
+        if (wasOnlyIssues)
+        {
+            RenderRows();
+        }
+        else
+        {
+            // 正文变空 / 变有字会影响「该配 / 已配」和标记列的 ✅/❌，统计和标记一起刷。
+            RefreshVoiceMarkers();
+        }
+
         TextSaved?.Invoke(this, chapter.Code);
     }
 
@@ -1462,6 +1661,9 @@ public sealed partial class TextTablePage : UserControl
             return;
         }
 
+        // 同上：说话人变了，后台还在读的全项目行不能再套回来。
+        _dataGeneration++;
+
         // 行是 record：改说话人要换新实例，三份列表都跟着换（否则再搜一次会拿到旧名字）。
         ReplaceSpeakerRow(_chapterRows, row, storageValue);
         ReplaceSpeakerRow(_displayRows, row, storageValue);
@@ -1524,6 +1726,14 @@ public sealed partial class TextTablePage : UserControl
 
     // ---------------- 搜索 ----------------
 
+    /// <summary>Ctrl+F：把焦点交给搜索框并全选已有词（占位提示里写了这个快捷键）。</summary>
+    private void FocusSearchAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        SearchBox.Focus(FocusState.Programmatic);
+        SearchBox.SelectAll();
+    }
+
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         _searchTimer?.Stop();
@@ -1576,6 +1786,7 @@ public sealed partial class TextTablePage : UserControl
 
     private async Task ApplySearchAsync()
     {
+        var searchVersion = ++_searchRequestVersion;
         var query = SearchBox.Text?.Trim() ?? string.Empty;
         if (query.Length == 0)
         {
@@ -1587,6 +1798,7 @@ public sealed partial class TextTablePage : UserControl
             // 把待滚行清掉、表格重铺回顶部。表现就是"只选中、没滚过去"。
             var wasSearching = _isSearching;
             _isSearching = false;
+            _searchTruncated = false;
             _highlightKeys = null;
             if (wasSearching)
             {
@@ -1596,64 +1808,158 @@ public sealed partial class TextTablePage : UserControl
             return;
         }
 
-        // 全项目第一次搜要读 7 个 json（≈5.7MB），放后台，别卡界面。
-        if (_allRows is null)
+        var generation = _dataGeneration;
+        try
         {
-            if (_project is null || _service is null)
+            // 全项目第一次搜要读 7 个 json（≈5.7MB），放后台，别卡界面。
+            if (_allRows is null)
+            {
+                if (_project is null || _service is null)
+                {
+                    return;
+                }
+
+                var project = _project;
+                var chapters = _chapters.ToList();
+                var todoCounts = TextTableService.LoadTodoCounts(project);
+                var service = _service;
+                var loadWatch = Stopwatch.StartNew();
+                var loaded = await Task.Run(() => service.LoadAllRows(chapters, todoCounts));
+                var loadMilliseconds = loadWatch.ElapsedMilliseconds;
+
+                // 读盘期间用户可能又改了关键字 / 换项目 / 重进页面 / 离开页面：
+                // 这一批已经过时，不能把旧项目或旧会话的行套到当前表上。
+                if (searchVersion != _searchRequestVersion)
+                {
+                    return;
+                }
+
+                if (Visibility != Visibility.Visible ||
+                    !string.Equals(SearchBox.Text?.Trim(), query, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                if (generation != _dataGeneration || !ReferenceEquals(_project, project))
+                {
+                    // 读盘期间文本被改过 / 页面重进：按新数据重搜一次，
+                    // 别让搜索框里明明有词、表格却还是旧视图。
+                    _ = ApplySearchAsync();
+                    return;
+                }
+
+                _allRows = loaded;
+                _allRowsFingerprint = BuildAllRowsFingerprint();
+                _allRowsReuseLogged = false;
+                ToolboxLog.Info(
+                    $"[性能] 文本分区：搜索「{ShortenQuery(query)}」读全项目 {loadMilliseconds} ms（{loaded.Count} 行）");
+            }
+            else if (!_allRowsReuseLogged)
+            {
+                _allRowsReuseLogged = true;
+                ToolboxLog.Info(
+                    $"[性能] 文本分区：搜索「{ShortenQuery(query)}」复用全项目缓存（{_allRows.Count} 行）");
+            }
+
+            if (searchVersion != _searchRequestVersion)
             {
                 return;
             }
 
-            var chapters = _chapters.ToList();
-            var todoCounts = TextTableService.LoadTodoCounts(_project);
-            var service = _service;
-            var loadWatch = Stopwatch.StartNew();
-            var loaded = await Task.Run(() => service.LoadAllRows(chapters, todoCounts));
-            var loadMilliseconds = loadWatch.ElapsedMilliseconds;
-
-            // 读盘期间用户可能又改了关键字：这一批已经过时，丢了重来。
-            if (!string.Equals(SearchBox.Text?.Trim(), query, StringComparison.Ordinal))
+            if (Visibility != Visibility.Visible ||
+                !string.Equals(SearchBox.Text?.Trim(), query, StringComparison.Ordinal))
             {
                 return;
             }
 
-            _allRows = loaded;
-            _allRowsFingerprint = BuildAllRowsFingerprint();
-            _allRowsReuseLogged = false;
+            if (generation != _dataGeneration)
+            {
+                _ = ApplySearchAsync();
+                return;
+            }
+
+            var rowsSnapshot = _allRows;
+            if (rowsSnapshot is null)
+            {
+                return;
+            }
+
+            var options = BuildSearchOptions();
+            var matchWatch = Stopwatch.StartNew();
+            // 说话人也算命中范围：中文名和代号都认（用户 2026-12-12）。
+            // 匹配放后台：正则再慢也不把界面按死；超时直接失败提示，不逐行静默跳过。
+            var outcome = await Task.Run(() =>
+            {
+                var found = TextTableService.Search(
+                    rowsSnapshot, query, options, SpeakerDisplayName, out var wasTruncated);
+                return (Hits: found, Truncated: wasTruncated);
+            });
+            var hits = outcome.Hits;
+            var truncated = outcome.Truncated;
+
+            // 兜底：正则写坏了当普通文本搜，用户至少能看到"按文本搜的结果"而不是空表。
+            if (hits.Count == 0 && options.UseRegex && searchVersion == _searchRequestVersion)
+            {
+                outcome = await Task.Run(() =>
+                {
+                    var found = TextTableService.Search(
+                        rowsSnapshot, query, options with { UseRegex = false }, SpeakerDisplayName, out var wasTruncated);
+                    return (Hits: found, Truncated: wasTruncated);
+                });
+                hits = outcome.Hits;
+                truncated = outcome.Truncated;
+            }
+
+            if (searchVersion != _searchRequestVersion)
+            {
+                return;
+            }
+
+            if (Visibility != Visibility.Visible ||
+                !string.Equals(SearchBox.Text?.Trim(), query, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            if (generation != _dataGeneration)
+            {
+                _ = ApplySearchAsync();
+                return;
+            }
+
             ToolboxLog.Info(
-                $"[性能] 文本分区：搜索「{ShortenQuery(query)}」读全项目 {loadMilliseconds} ms（{loaded.Count} 行）");
+                $"[性能] 文本分区：匹配「{ShortenQuery(query)}」{matchWatch.ElapsedMilliseconds} ms，命中 {hits.Count} 行{(truncated ? "（已截断）" : string.Empty)}");
+
+            ResetOnlyIssues();
+            _isSearching = true;
+            _searchTruncated = truncated;
+            // 高亮跟着这一批命中走：铺表时按它标粗（以前是铺完整表再全表扫一遍视觉）。
+            // MatchIndex < 0 = 命中在说话人上，正文不该加粗（不然看到"哪里都没对上"的粗体）。
+            _highlightKeys = hits
+                .Where(hit => hit.MatchIndex >= 0)
+                .Select(hit => hit.Row.Key)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            _displayRows = hits.Select(hit => hit.Row).ToList();
+            RenderRows();
         }
-        else if (!_allRowsReuseLogged)
+        catch (RegexMatchTimeoutException error)
         {
-            _allRowsReuseLogged = true;
-            ToolboxLog.Info(
-                $"[性能] 文本分区：搜索「{ShortenQuery(query)}」复用全项目缓存（{_allRows.Count} 行）");
+            if (searchVersion == _searchRequestVersion)
+            {
+                ToolboxLog.Warn($"[文本] 正则搜索超时：{ShortenQuery(query)}", error);
+                ShowTip("正则匹配超时：表达式太复杂，已经停止搜索；请简化后再试。");
+            }
         }
-
-        var options = BuildSearchOptions();
-        var matchWatch = Stopwatch.StartNew();
-        // 说话人也算命中范围：中文名和代号都认（用户 2026-12-12）。
-        var hits = TextTableService.Search(_allRows, query, options, SpeakerDisplayName);
-
-        // 兜底：正则写坏了当普通文本搜，用户至少能看到"按文本搜的结果"而不是空表。
-        if (hits.Count == 0 && options.UseRegex)
+        catch (Exception error) when (
+            error is IOException or UnauthorizedAccessException or InvalidDataException
+                or FormatException or JsonException)
         {
-            hits = TextTableService.Search(_allRows, query, options with { UseRegex = false }, SpeakerDisplayName);
+            if (searchVersion == _searchRequestVersion)
+            {
+                ToolboxLog.Warn($"[文本] 搜索失败：{ShortenQuery(query)}", error);
+                ShowTip("搜索失败，详情已写入 Log。");
+            }
         }
-
-        ToolboxLog.Info(
-            $"[性能] 文本分区：匹配「{ShortenQuery(query)}」{matchWatch.ElapsedMilliseconds} ms，命中 {hits.Count} 行");
-
-        ResetOnlyIssues();
-        _isSearching = true;
-        // 高亮跟着这一批命中走：铺表时按它标粗（以前是铺完整表再全表扫一遍视觉）。
-        // MatchIndex < 0 = 命中在说话人上，正文不该加粗（不然看到"哪里都没对上"的粗体）。
-        _highlightKeys = hits
-            .Where(hit => hit.MatchIndex >= 0)
-            .Select(hit => hit.Row.Key)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        _displayRows = hits.Select(hit => hit.Row).ToList();
-        RenderRows();
     }
 
     private string BuildAllRowsFingerprint()
@@ -1699,13 +2005,41 @@ public sealed partial class TextTablePage : UserControl
             return;
         }
 
+        var generation = _dataGeneration;
         if (_allRows is null)
         {
             var project = _project;
             var chapters = _chapters.ToList();
             var service = _service;
             var todoCounts = TextTableService.LoadTodoCounts(project);
-            _allRows = await Task.Run(() => service.LoadAllRows(chapters, todoCounts));
+            List<TextTableRow> loaded;
+            try
+            {
+                loaded = await Task.Run(() => service.LoadAllRows(chapters, todoCounts));
+            }
+            catch (Exception error) when (
+                error is IOException or UnauthorizedAccessException or InvalidDataException
+                    or FormatException or JsonException)
+            {
+                ToolboxLog.Warn("[文本] 检查前读取全项目失败。", error);
+                ShowTip("检查失败：读取文本时出错，详情已写入 Log。");
+                return;
+            }
+
+            // 读盘期间换了项目 / 重进页面 / 离开页面：这批结果不能拿来检查当前表。
+            if (Visibility != Visibility.Visible)
+            {
+                return;
+            }
+
+            if (generation != _dataGeneration)
+            {
+                // 读盘期间行内编辑改过文本：检查结果会基于旧内容，让用户再点一次。
+                ShowTip("读盘期间文本有改动，请再点一次检查。");
+                return;
+            }
+
+            _allRows = loaded;
             _allRowsFingerprint = BuildAllRowsFingerprint();
             _allRowsReuseLogged = false;
         }
@@ -1714,6 +2048,12 @@ public sealed partial class TextTablePage : UserControl
         foreach (var pair in TextTableService.CheckAll(_allRows))
         {
             _issues[pair.Key] = pair.Value;
+        }
+
+        // 问题全部修完后再点检查：不能把「只看问题」留成禁用但勾选的空表。
+        if (_issues.Count == 0)
+        {
+            ResetOnlyIssues();
         }
 
         PatchIssues();
@@ -1725,6 +2065,32 @@ public sealed partial class TextTablePage : UserControl
             _issues.Count == 0 ? "没发现问题" : $"发现 {_issues.Count} 行有问题",
             _issues.Count == 0 ? "空文本 / 过长 / 首尾空格 / 标点 / 花括号 / 重复句 都没命中。" : "点「只看问题」把它们筛出来。",
             owner: this);
+    }
+
+    /// <summary>
+    /// 行内改完正文后，把已经跑过的检查结果重算一遍。
+    /// 检查是全项目的（重复句要算次数），只能整批重算，不能只改一行。
+    /// </summary>
+    private void RefreshCheckResultsAfterTextEdit()
+    {
+        if (_issues.Count == 0 || _allRows is null)
+        {
+            return;
+        }
+
+        _issues.Clear();
+        foreach (var pair in TextTableService.CheckAll(_allRows))
+        {
+            _issues[pair.Key] = pair.Value;
+        }
+
+        PatchIssues();
+        if (_issues.Count == 0)
+        {
+            ResetOnlyIssues();
+        }
+
+        OnlyIssuesToggle.IsEnabled = _issues.Count > 0;
     }
 
     private void OnlyIssuesToggle_Click(object sender, RoutedEventArgs e)
@@ -1777,6 +2143,9 @@ public sealed partial class TextTablePage : UserControl
     /// <summary>上一次替换的备份（撤销用）。null = 这次会话还没替换过。</summary>
     private TextReplaceResult? _lastReplace;
 
+    /// <summary>上面那次替换属于哪个项目：换项目后撤销按钮不能还指着旧项目的备份。</summary>
+    private string? _lastReplaceProjectPath;
+
     private async void ReplaceButton_Click(object sender, RoutedEventArgs e)
     {
         if (_service is null || _chapters.Count == 0)
@@ -1784,7 +2153,15 @@ public sealed partial class TextTablePage : UserControl
             return;
         }
 
-        await ShowReplaceDialogAsync();
+        try
+        {
+            await ShowReplaceDialogAsync();
+        }
+        catch (Exception error)
+        {
+            ToolboxLog.Warn("[文本] 批量替换失败。", error);
+            ShowTip("批量替换失败，详情已写入 Log。");
+        }
     }
 
     /// <summary>
@@ -1858,10 +2235,20 @@ public sealed partial class TextTablePage : UserControl
         refreshTimer.Interval = TimeSpan.FromMilliseconds(200);
         refreshTimer.IsRepeating = false;
 
+        // 预览请求版本：防抖 / 读全项目期间又输入时，旧的异步预览回来不能覆盖新的。
+        var previewVersion = 0;
+        string? previewSignature = null;
+
+        string BuildReplaceSignature(string find, string replace, TextSearchOptions options, bool allChapters) =>
+            $"{(allChapters ? 1 : 0)}|{(options.MatchCase ? 1 : 0)}{(options.WholeCell ? 1 : 0)}{(options.UseRegex ? 1 : 0)}|" +
+            $"{find.Length}:{find}|{replace.Length}:{replace}";
+
         async Task RefreshAsync()
         {
+            var version = ++previewVersion;
             checks.Clear();
             rowsPanel.Children.Clear();
+            previewSignature = null;
 
             var find = findBox.Text ?? string.Empty;
             if (find.Length == 0)
@@ -1870,66 +2257,113 @@ public sealed partial class TextTablePage : UserControl
                 return;
             }
 
+            var replace = replaceBox.Text ?? string.Empty;
+            var options = BuildOptions();
             var allChapters = scope.SelectedIndex == 1;
-            if (allChapters && _allRows is null && _project is not null)
+            var signature = BuildReplaceSignature(find, replace, options, allChapters);
+
+            try
             {
-                summaryText.Text = "正在读取全部章节…";
-                var project = _project;
-                var chapters = _chapters.ToList();
-                var service = _service!;
-                var todoCounts = TextTableService.LoadTodoCounts(project);
-                _allRows = await Task.Run(() => service.LoadAllRows(chapters, todoCounts));
-                _allRowsFingerprint = BuildAllRowsFingerprint();
-                _allRowsReuseLogged = false;
+                if (allChapters && _allRows is null && _project is not null)
+                {
+                    summaryText.Text = "正在读取全部章节…";
+                    var project = _project;
+                    var chapters = _chapters.ToList();
+                    var service = _service!;
+                    var todoCounts = TextTableService.LoadTodoCounts(project);
+                    var generation = _dataGeneration;
+                    var loaded = await Task.Run(() => service.LoadAllRows(chapters, todoCounts));
+
+                    // 期间对话框关了 / 又输入了新条件 / 页面重读了：这一批预览作废。
+                    if (version != previewVersion || generation != _dataGeneration)
+                    {
+                        return;
+                    }
+
+                    _allRows = loaded;
+                    _allRowsFingerprint = BuildAllRowsFingerprint();
+                    _allRowsReuseLogged = false;
+                }
+
+                if (version != previewVersion)
+                {
+                    return;
+                }
+
+                var source = allChapters ? (_allRows ?? []) : _chapterRows;
+                var plan = TextTableService.BuildReplacePreview(source, find, replace, options, out var truncated);
+
+                if (version != previewVersion)
+                {
+                    return;
+                }
+
+                if (plan.Count == 0)
+                {
+                    summaryText.Text = "没有会被改动的行。";
+                    previewSignature = signature;
+                    return;
+                }
+
+                var truncatedNote = truncated
+                    ? $"（只列出前 {TextTableService.MaxReplacePreview} 条，超出的这次不会改）"
+                    : string.Empty;
+                summaryText.Text = allChapters
+                    ? $"将影响 {plan.Count} 行（跨章节）。勾掉不想改的，再点「替换选中」。{truncatedNote}"
+                    : $"将影响 {plan.Count} 行。勾掉不想改的，再点「替换选中」。{truncatedNote}";
+
+                foreach (var item in plan)
+                {
+                    var box = new CheckBox
+                    {
+                        IsChecked = true,
+                        VerticalAlignment = VerticalAlignment.Top,
+                        Margin = new Thickness(0, 4, 0, 0)
+                    };
+
+                    var caption = new StackPanel { Spacing = 1 };
+                    caption.Children.Add(new TextBlock
+                    {
+                        Text = $"{item.ChapterCode} · {StorySectionDisplay.FormatName(item.Section)} · 第 {item.RowName} 句",
+                        FontSize = 11,
+                        Opacity = 0.65
+                    });
+                    caption.Children.Add(new TextBlock
+                    {
+                        Text = $"{item.BeforeText}  →  {item.AfterText}",
+                        FontSize = 12,
+                        TextWrapping = TextWrapping.Wrap,
+                        TextTrimming = TextTrimming.CharacterEllipsis,
+                        MaxLines = 2
+                    });
+
+                    var line = new Grid { ColumnSpacing = 6 };
+                    line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    line.Children.Add(box);
+                    Grid.SetColumn(caption, 1);
+                    line.Children.Add(caption);
+                    rowsPanel.Children.Add(line);
+
+                    checks.Add((item, box));
+                }
+
+                previewSignature = signature;
             }
-
-            var source = allChapters ? (_allRows ?? []) : _chapterRows;
-            var plan = TextTableService.BuildReplacePreview(source, find, replaceBox.Text ?? string.Empty, BuildOptions());
-
-            if (plan.Count == 0)
+            catch (Exception error) when (
+                error is IOException or UnauthorizedAccessException or InvalidDataException
+                    or FormatException or JsonException or RegexMatchTimeoutException)
             {
-                summaryText.Text = "没有会被改动的行。";
-                return;
-            }
-
-            summaryText.Text = allChapters
-                ? $"将影响 {plan.Count} 行（跨章节）。勾掉不想改的，再点「替换选中」。"
-                : $"将影响 {plan.Count} 行。勾掉不想改的，再点「替换选中」。";
-
-            foreach (var item in plan)
-            {
-                var box = new CheckBox
+                if (version == previewVersion)
                 {
-                    IsChecked = true,
-                    VerticalAlignment = VerticalAlignment.Top,
-                    Margin = new Thickness(0, 4, 0, 0)
-                };
-
-                var caption = new StackPanel { Spacing = 1 };
-                caption.Children.Add(new TextBlock
-                {
-                    Text = $"{item.ChapterCode} · {StorySectionDisplay.FormatName(item.Section)} · 第 {item.RowName} 句",
-                    FontSize = 11,
-                    Opacity = 0.65
-                });
-                caption.Children.Add(new TextBlock
-                {
-                    Text = $"{item.BeforeText}  →  {item.AfterText}",
-                    FontSize = 12,
-                    TextWrapping = TextWrapping.Wrap,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                    MaxLines = 2
-                });
-
-                var line = new Grid { ColumnSpacing = 6 };
-                line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                line.Children.Add(box);
-                Grid.SetColumn(caption, 1);
-                line.Children.Add(caption);
-                rowsPanel.Children.Add(line);
-
-                checks.Add((item, box));
+                    ToolboxLog.Warn("[文本] 替换预览失败。", error);
+                    checks.Clear();
+                    rowsPanel.Children.Clear();
+                    previewSignature = null;
+                    summaryText.Text = error is RegexMatchTimeoutException
+                        ? "正则匹配超时，请换一个更简单的表达式。"
+                        : $"预览失败：{error.Message}";
+                }
             }
         }
 
@@ -1958,6 +2392,8 @@ public sealed partial class TextTablePage : UserControl
             body,
             "替换选中",
             "取消");
+        refreshTimer.Stop();
+        previewVersion++;
 
         if (!confirmed)
         {
@@ -1975,12 +2411,21 @@ public sealed partial class TextTablePage : UserControl
         }
 
         var find = findBox.Text ?? string.Empty;
+        var replace = replaceBox.Text ?? string.Empty;
+        var options = BuildOptions();
+        var currentSignature = BuildReplaceSignature(find, replace, options, scope.SelectedIndex == 1);
+        if (!string.Equals(currentSignature, previewSignature, StringComparison.Ordinal))
+        {
+            ShowTip("预览还没完成或查找条件刚改过，请等预览出来后再确认。");
+            return;
+        }
+
         var result = _service.ApplyReplace(
             selected,
             _chapters,
             find,
-            replaceBox.Text ?? string.Empty,
-            BuildOptions(),
+            replace,
+            options,
             out var error);
 
         if (error is not null)
@@ -1991,6 +2436,7 @@ public sealed partial class TextTablePage : UserControl
         if (result.Replaced > 0)
         {
             _lastReplace = result;
+            _lastReplaceProjectPath = _project?.Path;
             UndoReplaceButton.Visibility = Visibility.Visible;
 
             // 改完要让编辑器知道（它内存里那份旧文档会把改动盖回去）。
@@ -2039,6 +2485,20 @@ public sealed partial class TextTablePage : UserControl
         var restored = _service.RestoreBackups(_lastReplace.Backups, out var error);
         if (error is not null)
         {
+            if (restored > 0)
+            {
+                // 前面的章已经回滚了：磁盘变了，表格 / 编辑器内存 / 缓存都得跟着刷新，
+                // 否则界面还显示替换后的内容，编辑器下一次保存又会把磁盘盖回去。
+                // 没还原的章保留在 _lastReplace 里，用户可以再点一次撤销重试。
+                foreach (var backup in _lastReplace.Backups.Take(restored))
+                {
+                    TextSaved?.Invoke(this, backup.Chapter.Code);
+                }
+
+                _allRows = null;
+                Reload();
+            }
+
             ShowTip(error);
             return;
         }
@@ -2049,6 +2509,7 @@ public sealed partial class TextTablePage : UserControl
         }
 
         _lastReplace = null;
+        _lastReplaceProjectPath = null;
         UndoReplaceButton.Visibility = Visibility.Collapsed;
         _allRows = null;
         Reload();
@@ -2097,7 +2558,7 @@ public sealed partial class TextTablePage : UserControl
             TipToast.Show(
                 TipToastSeverity.Success,
                 "已导出",
-                $"{_displayRows.Count} 行 → {Path.GetFileName(file.Path)}",
+                $"{_displayRows.Count} 行{(_isSearching && _searchTruncated ? $"（搜索结果已截断，仅前 {TextTableService.MaxSearchHits} 句）" : string.Empty)} → {Path.GetFileName(file.Path)}",
                 owner: this);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -2192,11 +2653,15 @@ public sealed partial class TextTablePage : UserControl
     public void CloseTransientState()
     {
         CancelEdit(commit: true);
+        _searchTimer?.Stop();
+        _dataGeneration++;
 
         // 离开分区：把还没跑完的铺表批次停掉。
         // 否则几十个 Low 优先级回调会继续替一个看不见的页面造行，下次进来还要再重铺一遍。
         _renderGeneration++;
         _renderQueue = null;
         _renderCursor = 0;
+        _pendingScrollKey = null;
+        _pendingSelectKey = null;
     }
 }

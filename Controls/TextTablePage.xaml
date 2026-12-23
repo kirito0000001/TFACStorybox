@@ -15,6 +15,14 @@
         而它的已知坑（Auto 列宽只测可视区、滚动跳动）一定会撞上。6 列、无横向滚动、
         固定行高 —— 这个形状手写最省事（用户 2026-12-08：「1，手写」）。
     -->
+    <UserControl.KeyboardAccelerators>
+        <!--  搜索框占位提示写了 Ctrl+F，这里补上真正的快捷键  -->
+        <KeyboardAccelerator
+            Key="F"
+            Modifiers="Control"
+            Invoked="FocusSearchAccelerator_Invoked" />
+    </UserControl.KeyboardAccelerators>
+
     <Grid RowSpacing="12" IsTabStop="True">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />

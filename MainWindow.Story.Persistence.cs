@@ -99,6 +99,8 @@ public sealed partial class MainWindow
     private void FlushStoryBeforeExit()
     {
         _storyEditSaveTimer?.Stop();
+        // 文本分区可能正开着行内编辑框：窗口关闭不会替它失焦提交，这里先落盘。
+        TextTableHost?.CloseTransientState();
         SaveCurrentStoryRow();
         Task.Run(() => _storySaveCoordinator.FlushAsync()).GetAwaiter().GetResult();
     }

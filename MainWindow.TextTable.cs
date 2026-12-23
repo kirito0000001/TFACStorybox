@@ -41,16 +41,37 @@ public sealed partial class MainWindow
             return;
         }
 
-        _ = LoadTextTableAndShowAsync();
+        // 记下这一拍属于哪次整页切换：如果等 flush 期间用户已经去了别的页，这次就不该再打开文本页。
+        _ = LoadTextTableAndShowAsync(_shellPageGeneration);
     }
 
-    private async Task LoadTextTableAndShowAsync()
+    private async Task LoadTextTableAndShowAsync(int pageGeneration)
     {
         var totalWatch = Stopwatch.StartNew();
 
         // ⚠️ 先 flush 再读盘：编辑器压着 900ms 防抖的未保存修改，
         // 不先落盘的话表格读到的是旧文本，用户在表格里改完再回编辑器会发现"改了又变回去"。
-        await _storySaveCoordinator.FlushAsync();
+        try
+        {
+            await _storySaveCoordinator.FlushAsync();
+        }
+        catch (Exception error)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Error,
+                "没能打开文本分区",
+                "当前剧情有修改没能保存成功，先看 Log 处理后再试。",
+                error,
+                "打开文本分区前保存当前剧情失败");
+            return;
+        }
+
+        // 等 flush 期间用户可能已经切到别的页：这次打开已经过期，不能再把页面抢回文本分区。
+        if (pageGeneration != _shellPageGeneration)
+        {
+            return;
+        }
+
         var flushMilliseconds = totalWatch.ElapsedMilliseconds;
 
         if (_currentProject is not { } project)
@@ -58,76 +79,98 @@ public sealed partial class MainWindow
             return;
         }
 
-        var chapters = _projectWorkspaceService.GetChapters(project);
-        var chaptersMilliseconds = totalWatch.ElapsedMilliseconds - flushMilliseconds;
-
-        // 备份服务要传进去：批量替换动手前会给每一章做一份备份（撤销靠它）。
-        _textTableService ??= new TextTableService(_storyDocumentRepository, _folderBackupService);
-
-        // 说话人染色：这份目录读一次就够（和语音页共用同一套判断）。
-        if (_speakerDirectory.Count == 0)
+        try
         {
+            var chapters = _projectWorkspaceService.GetChapters(project);
+            var chaptersMilliseconds = totalWatch.ElapsedMilliseconds - flushMilliseconds;
+
+            // 备份服务要传进去：批量替换动手前会给每一章做一份备份（撤销靠它）。
+            _textTableService ??= new TextTableService(_storyDocumentRepository, _folderBackupService);
+
+            // 说话人目录 / 画刷缓存：每次进分区重建（和语音页同一套判断）。
+            // 用户可能刚在素材页改过角色名 / 颜色；也不能把上一个项目的目录带过来 ——
+            // 旧目录会把中文名翻成旧代号写进 TalkChar（2026-12-23 复查发现）。
+            _speakerDirectoryCache = null;
+            _speakerDirectoryCacheProjectPath = null;
+            _speakerBrushCache.Clear();
             _speakerDirectory = BuildSpeakerDirectory();
+
+            var speakerMilliseconds =
+                totalWatch.ElapsedMilliseconds - flushMilliseconds - chaptersMilliseconds;
+
+            // 画刷缓存跟着目录一起换：角色改过颜色的话，这次进来要拿到新的。
+            _textTableSpeakerBrushCache.Clear();
+
+            // 语音标识 / 查账要按语种判"这一句配了没有"：
+            // 映射和语种设置每次进来读一遍（映射几十 KB、设置几行），
+            // 换来的是"语音页刚改过语种 / 刚配完音，这边马上对得上"。
+            _projectVoiceMapState = _projectTextDataService.ReadVoiceMap(project);
+            _voiceTrackSettings = _voiceTrackSettingsStore.Read(project);
+            _textTableVoiceExistsCache.Clear();
+            _textTableVoicedSpeakerCache.Clear();
+            var voiceIndicator = new TextVoiceIndicatorSource(
+                _voiceTrackSettings.Languages.ToList(),
+                _projectVoiceMapState,
+                VoiceFileExistsForTextTable,
+                IsTextTableSpeakerVoiced);
+
+            TextTableHost.ProjectWorkspaceService = _projectWorkspaceService;
+            TextTableHost.HostWindow = this;
+
+            var initializeWatch = Stopwatch.StartNew();
+            TextTableHost.Initialize(
+                project,
+                chapters,
+                _textTableService,
+                PickTextTableChapterCode(),
+                ResolveTextTableSpeakerBrush,
+                ResolveTextTableSpeakerName,
+                ResolveTextTableSpeakerStorageValue,
+                voiceIndicator);
+            var initializeMilliseconds = initializeWatch.ElapsedMilliseconds;
+
+            EnsureTextTableHandlers();
+            ShowShellPage(TextTableHost, TextNavItem);
+            PlayPageEntrance(TextTableHost);
+
+            // 「读数」= 读当前章 JSON + 起铺表（分帧那段的耗时由页面自己写一行）。
+            AppendLog(
+                LogKind.Info,
+                $"[性能] 打开文本分区：{totalWatch.ElapsedMilliseconds} ms（flush {flushMilliseconds} / 章节 {chaptersMilliseconds} / 角色目录 {speakerMilliseconds} / 读数 {initializeMilliseconds}）");
         }
-
-        var speakerMilliseconds =
-            totalWatch.ElapsedMilliseconds - flushMilliseconds - chaptersMilliseconds;
-
-        // 画刷缓存跟着目录一起换：角色改过颜色的话，这次进来要拿到新的。
-        _textTableSpeakerBrushCache.Clear();
-
-        // 语音标识 / 查账要按语种判"这一句配了没有"：
-        // 映射和语种设置每次进来读一遍（映射几十 KB、设置几行），
-        // 换来的是"语音页刚改过语种 / 刚配完音，这边马上对得上"。
-        _projectVoiceMapState = _projectTextDataService.ReadVoiceMap(project);
-        _voiceTrackSettings = _voiceTrackSettingsStore.Read(project);
-        _textTableVoiceExistsCache.Clear();
-        _textTableVoicedSpeakerCache.Clear();
-        var voiceIndicator = new TextVoiceIndicatorSource(
-            _voiceTrackSettings.Languages.ToList(),
-            _projectVoiceMapState,
-            VoiceFileExistsForTextTable,
-            IsTextTableSpeakerVoiced);
-
-        TextTableHost.ProjectWorkspaceService = _projectWorkspaceService;
-        TextTableHost.HostWindow = this;
-
-        var initializeWatch = Stopwatch.StartNew();
-        TextTableHost.Initialize(
-            project,
-            chapters,
-            _textTableService,
-            PickTextTableChapterCode(),
-            ResolveTextTableSpeakerBrush,
-            ResolveTextTableSpeakerName,
-            ResolveTextTableSpeakerStorageValue,
-            voiceIndicator);
-        var initializeMilliseconds = initializeWatch.ElapsedMilliseconds;
-
-        EnsureTextTableHandlers();
-        ShowShellPage(TextTableHost, TextNavItem);
-        PlayPageEntrance(TextTableHost);
-
-        // 「读数」= 读当前章 JSON + 起铺表（分帧那段的耗时由页面自己写一行）。
-        AppendLog(
-            LogKind.Info,
-            $"[性能] 打开文本分区：{totalWatch.ElapsedMilliseconds} ms（flush {flushMilliseconds} / 章节 {chaptersMilliseconds} / 角色目录 {speakerMilliseconds} / 读数 {initializeMilliseconds}）");
+        catch (Exception error)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Error,
+                "打开文本分区失败",
+                "读取章节或语音数据时出错，详情已写入 Log。",
+                error,
+                "打开文本分区失败");
+        }
     }
 
     /// <summary>
-    /// 这次进来该显示哪一章：**剧情编辑器当前那一章优先**，其次才是记忆。
+    /// 这次进来该显示哪一章：**共享记忆里最近选的那一章优先**，记忆里没有才用编辑器内存中的当前章。
     ///
-    /// 「优先当前章」是因为用户 2026-12-08 的要求是"和剧情编辑器章节保持一致，方便来回切换"：
-    /// 刚在编辑器里改到 M3，点「文本」就该看到 M3，而不是上次在文本页停的某一章。
+    /// 「和剧情编辑器章节保持一致」的诉求仍由这份共享记忆满足：编辑器打开 / 切章同样会写
+    /// <c>StoryChapterCode</c>，所以刚在编辑器里改到 M3，点「文本」仍会看到 M3。
+    ///
+    /// 【为什么以 last-view 记忆为先】编辑器每次打开 / 切章都会写
+    /// <c>StoryChapterCode</c>（<see cref="ShowStoryEditorPageAsync"/>），文本页换章也写同一项。
+    /// 反过来优先内存里的 <c>_currentStoryChapter</c> 会让文本页换过的章在重进时被编辑器
+    /// 还压着的旧章盖回去（2026-12-23 复查发现）。记忆里没有才退回编辑器当前章。
     /// </summary>
     private string? PickTextTableChapterCode()
     {
-        if (_currentStoryChapter is { } current && !string.IsNullOrWhiteSpace(current.Code))
+        var remembered = ReadProjectViewState().StoryChapterCode;
+        if (!string.IsNullOrWhiteSpace(remembered))
         {
-            return current.Code;
+            return remembered;
         }
 
-        return ReadProjectViewState().StoryChapterCode;
+        return _currentStoryChapter is { } current && !string.IsNullOrWhiteSpace(current.Code)
+            ? current.Code
+            : null;
     }
 
     /// <summary>
@@ -307,16 +350,16 @@ public sealed partial class MainWindow
             return;
         }
 
-        var chapter = _projectWorkspaceService.GetChapters(project)
-            .FirstOrDefault(item => string.Equals(item.Code, row.ChapterCode, StringComparison.OrdinalIgnoreCase));
-        if (chapter is null)
-        {
-            ShowFloatingTip(InfoBarSeverity.Warning, "章节已经不在了", row.ChapterCode);
-            return;
-        }
-
         try
         {
+            var chapter = _projectWorkspaceService.GetChapters(project)
+                .FirstOrDefault(item => string.Equals(item.Code, row.ChapterCode, StringComparison.OrdinalIgnoreCase));
+            if (chapter is null)
+            {
+                ShowFloatingTip(InfoBarSeverity.Warning, "章节已经不在了", row.ChapterCode);
+                return;
+            }
+
             await ShowStoryEditorPageAsync(chapter);
 
             // 左栏跟着切到「剧情」这件事由 ShowShellPage 一起做了（导航项是必填参数）。
@@ -336,9 +379,14 @@ public sealed partial class MainWindow
                     $"已打开 {chapter.Code}，可能刚被删掉或改过。");
             }
         }
-        catch (Exception error) when (error is System.IO.IOException or InvalidOperationException)
+        catch (Exception error)
         {
-            ShowFloatingTip(InfoBarSeverity.Error, "打开章节失败", error.Message);
+            ShowFloatingTip(
+                InfoBarSeverity.Error,
+                "打开章节失败",
+                error.Message,
+                error,
+                "从文本分区打开章节编辑器失败");
         }
     }
 
@@ -356,9 +404,14 @@ public sealed partial class MainWindow
         {
             await OpenVoiceToolForTextTableRowAsync(row);
         }
-        catch (Exception error) when (error is IOException or InvalidOperationException)
+        catch (Exception error)
         {
-            ShowFloatingTip(InfoBarSeverity.Error, "打开语音页失败", error.Message);
+            ShowFloatingTip(
+                InfoBarSeverity.Error,
+                "打开语音页失败",
+                error.Message,
+                error,
+                "从文本分区打开语音页失败");
         }
     }
 
@@ -369,9 +422,14 @@ public sealed partial class MainWindow
         {
             await SetVoiceForTextTableRowAsync(request.Row, request.Language);
         }
-        catch (Exception error) when (error is IOException or InvalidOperationException)
+        catch (Exception error)
         {
-            ShowFloatingTip(InfoBarSeverity.Error, "设置语音失败", error.Message);
+            ShowFloatingTip(
+                InfoBarSeverity.Error,
+                "设置语音失败",
+                error.Message,
+                error,
+                "从文本分区设置语音失败");
         }
     }
 
@@ -599,7 +657,21 @@ public sealed partial class MainWindow
             return;
         }
 
-        LoadStoryDocument(current);
+        try
+        {
+            LoadStoryDocument(current);
+        }
+        catch (Exception error)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Error,
+                "剧情编辑器同步失败",
+                "文本已经保存，但编辑器内存里的旧文档没能换新；先不要回编辑器保存这一章，先看 Log。",
+                error,
+                "文本分区修改后重载剧情编辑器文档失败");
+            return;
+        }
+
         // 撤销栈里的快照对应的是改之前的文档，文档都换了就别留着 —— 留着会撤回到对不上的状态。
         ClearStoryUndoStack();
         _storyEditorViewModel.SaveStatusText = "文本分区改过这一章，已重新载入";

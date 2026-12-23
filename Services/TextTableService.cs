@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace GalExcleTools.Services;
@@ -69,7 +70,9 @@ internal sealed class TextTableService
             {
                 rows.AddRange(LoadRows(chapter, todoCounts));
             }
-            catch (Exception error) when (error is IOException or InvalidDataException or FormatException)
+            catch (Exception error) when (
+                error is IOException or InvalidDataException or FormatException
+                    or UnauthorizedAccessException or JsonException)
             {
                 // 某一章读坏了不该让整张表空掉：跳过它，其余照常。
                 ToolboxLog.Warn($"[文本] 跳过读不了的章节：{chapter.Code}", error);
@@ -194,6 +197,21 @@ internal sealed class TextTableService
         TextSearchOptions options,
         Func<TextTableRow, string?>? speakerDisplayName = null)
     {
+        return Search(rows, query, options, speakerDisplayName, out _);
+    }
+
+    /// <param name="truncated">
+    /// 命中超过 <see cref="MaxSearchHits"/> 条时只返回前 2000 条，这个标志表示还有没列出来的
+    ///（页面必须提示，不能把截断后的数量当全量）。
+    /// </param>
+    public static List<TextSearchHit> Search(
+        IReadOnlyList<TextTableRow> rows,
+        string query,
+        TextSearchOptions options,
+        Func<TextTableRow, string?>? speakerDisplayName,
+        out bool truncated)
+    {
+        truncated = false;
         var hits = new List<TextSearchHit>();
         var keyword = query ?? string.Empty;
         if (keyword.Length == 0 || rows.Count == 0)
@@ -232,15 +250,9 @@ internal sealed class TextTableService
 
             if (regex is not null)
             {
-                Match match;
-                try
-                {
-                    match = regex.Match(candidate);
-                }
-                catch (RegexMatchTimeoutException)
-                {
-                    return false;
-                }
+                // 匹配超时不在这里吞掉：逐行各等 200ms 会把界面晾在那里好几分钟，
+                // 让 RegexMatchTimeoutException 抛给调用方，整次搜索立刻失败并提示。
+                var match = regex.Match(candidate);
 
                 if (!match.Success)
                 {
@@ -278,22 +290,25 @@ internal sealed class TextTableService
         {
             if (TryMatch(row.Text, out var matchIndex, out var matchLength))
             {
+                if (hits.Count >= MaxSearchHits)
+                {
+                    truncated = true;
+                    break;
+                }
+
                 hits.Add(new TextSearchHit(row, matchIndex, matchLength));
             }
             else if (TryMatch(row.Speaker, out _, out _) ||
                 TryMatch(speakerDisplayName?.Invoke(row), out _, out _))
             {
+                if (hits.Count >= MaxSearchHits)
+                {
+                    truncated = true;
+                    break;
+                }
+
                 // 说话人命中：不在正文里，下标给 -1（页面不高亮正文）。
                 hits.Add(new TextSearchHit(row, -1, 0));
-            }
-            else
-            {
-                continue;
-            }
-
-            if (hits.Count >= MaxSearchHits)
-            {
-                break;
             }
         }
 
@@ -341,7 +356,8 @@ internal sealed class TextTableService
             return true;
         }
         catch (Exception exception) when (
-            exception is IOException or InvalidDataException or UnauthorizedAccessException)
+            exception is IOException or InvalidDataException or UnauthorizedAccessException
+                or FormatException or JsonException)
         {
             error = exception.Message;
             ToolboxLog.Warn($"[文本] 保存正文失败：{chapter.Code} / {stableRowId}", exception);
@@ -391,7 +407,8 @@ internal sealed class TextTableService
             return true;
         }
         catch (Exception exception) when (
-            exception is IOException or InvalidDataException or UnauthorizedAccessException)
+            exception is IOException or InvalidDataException or UnauthorizedAccessException
+                or FormatException or JsonException)
         {
             error = exception.Message;
             ToolboxLog.Warn($"[文本] 保存说话人失败：{chapter.Code} / {stableRowId}", exception);
@@ -589,6 +606,21 @@ internal sealed class TextTableService
         string replacement,
         TextSearchOptions options)
     {
+        return BuildReplacePreview(rows, find, replacement, options, out _);
+    }
+
+    /// <param name="truncated">
+    /// 命中超过 <see cref="MaxReplacePreview"/> 条时只列前 200 条，这个标志表示还有没列进来的
+    /// （对话框必须提示；超出的行不会被替换）。
+    /// </param>
+    public static List<TextReplacePlanItem> BuildReplacePreview(
+        IEnumerable<TextTableRow> rows,
+        string find,
+        string replacement,
+        TextSearchOptions options,
+        out bool truncated)
+    {
+        truncated = false;
         var plan = new List<TextReplacePlanItem>();
         if (string.IsNullOrEmpty(find))
         {
@@ -603,6 +635,12 @@ internal sealed class TextTableService
                 continue;
             }
 
+            if (plan.Count >= MaxReplacePreview)
+            {
+                truncated = true;
+                break;
+            }
+
             plan.Add(new TextReplacePlanItem(
                 row.ChapterCode,
                 row.StableRowId,
@@ -612,11 +650,6 @@ internal sealed class TextTableService
                 row.Text,
                 after,
                 CountHits(row.Text, find, replacement, options)));
-
-            if (plan.Count >= MaxReplacePreview)
-            {
-                break;
-            }
         }
 
         return plan;
@@ -765,10 +798,11 @@ internal sealed class TextTableService
                 }
             }
             catch (Exception exception) when (
-                exception is IOException or InvalidDataException or UnauthorizedAccessException)
+                exception is IOException or InvalidDataException or UnauthorizedAccessException
+                    or FormatException or JsonException or RegexMatchTimeoutException)
             {
-                error = $"写入 {chapter.Code} 失败：{exception.Message}（已替换 {replaced} 行，可撤销）";
-                ToolboxLog.Warn($"[文本] 批量替换写入失败：{chapter.Code}", exception);
+                error = $"处理 {chapter.Code} 失败：{exception.Message}（已替换 {replaced} 行，可撤销）";
+                ToolboxLog.Warn($"[文本] 批量替换失败：{chapter.Code}", exception);
                 return new TextReplaceResult(replaced, backups);
             }
         }
@@ -802,7 +836,7 @@ internal sealed class TextTableService
             catch (Exception exception) when (
                 exception is IOException or UnauthorizedAccessException or FileNotFoundException or DirectoryNotFoundException)
             {
-                error = $"还原 {backup.Chapter.Code} 失败：{exception.Message}";
+                error = $"还原 {backup.Chapter.Code} 失败：{exception.Message}（已还原 {restored} 章，其余未动）";
                 ToolboxLog.Warn("[文本] 撤销替换失败。", exception);
                 break;
             }

@@ -6,6 +6,13 @@ namespace GalExcleTools;
 public sealed partial class MainWindow
 {
     /// <summary>
+    /// 整页切换代次：每次 <see cref="ShowShellPage"/> 自己 +1。
+    /// 打开文本分区前要等剧情保存队列落盘；等的时候用户可能已经切到别的页，
+    /// 回来时对不上这个代次就说明这次打开的意图过期了，不能再把页面抢回文本分区。
+    /// </summary>
+    private int _shellPageGeneration;
+
+    /// <summary>
     /// 主窗口所有互斥的「整页」宿主。**任何时刻只允许一个可见**。
     ///
     /// 新增整页只需加入这份清单，所有页面切换入口都会自动收起其他宿主。
@@ -40,6 +47,17 @@ public sealed partial class MainWindow
     /// </summary>
     private void ShowShellPage(FrameworkElement page, NavigationViewItem navItem)
     {
+        // 离开文本分区：提交还在进行中的行内编辑，停掉没跑完的铺表批次。
+        // 页面只是被隐藏，不提交就会丢正在输入的文字；不停批次就会继续替看不见的表格造行。
+        if (TextTableHost is not null &&
+            !ReferenceEquals(page, TextTableHost) &&
+            TextTableHost.Visibility == Visibility.Visible)
+        {
+            TextTableHost.CloseTransientState();
+        }
+
+        _shellPageGeneration++;
+
         if (!ReferenceEquals(page, AssetLibraryDetailPage))
         {
             _assetLibraryNavigationVersion++;
