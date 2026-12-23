@@ -18,8 +18,9 @@ namespace GalExcleTools.Services;
 /// 【为什么记"不含扩展名的文件名"】工具箱规范化时会把 jpg/webp 转成 png，
 /// 基名不变、扩展名变了 —— 不带扩展名记，转换后指纹依然对得上。
 ///
-/// 【边界】只覆盖三个全局素材列（BGindex / BGM / Scene），也就是会被拖拽重排的那三样；
-/// 角色图层（Body*/Face*/…）和特殊音效的 Scene_n 还没纳入，见提交说明。
+/// 【边界】身份指纹负责三个全局素材列（BGindex / BGM / Scene）；
+/// 角色图层（Body*/Face*/Adorn*）、角色滤镜（Vfx*）以及特殊音效 / 视频下标
+/// 走 <see cref="StoryAssetIndexSyncService"/> 的专用重排 / 删除同步，不在这里重复记一串文件指纹。
 /// </summary>
 internal static class StoryAssetIdentityService
 {
