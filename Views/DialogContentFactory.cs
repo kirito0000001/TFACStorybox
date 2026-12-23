@@ -1,5 +1,6 @@
 using System.Linq;
 using System.Text;
+using GalExcleTools.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -91,9 +92,9 @@ internal static class DialogContentFactory
     {
         var builder = new StringBuilder();
         foreach (var group in result.Changes
-            .GroupBy(change => new { change.ProjectName, change.ChapterName, change.ChapterCode })
+            .GroupBy(change => new { change.ProjectName, change.ProjectCode, change.ChapterName, change.ChapterCode })
             .OrderBy(group => group.Key.ProjectName)
-            .ThenBy(group => group.Key.ChapterCode))
+            .ThenBy(group => group.Key.ChapterCode, new ChapterCodeTextComparer(group.Key.ProjectCode)))
         {
             builder.AppendLine($"{group.Key.ChapterName}（{group.Key.ChapterCode}） · {group.Count()} 处");
             var columns = group

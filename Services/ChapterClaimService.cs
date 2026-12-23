@@ -32,10 +32,23 @@ internal sealed class ChapterClaimService
         }
 
         var threshold = DateTimeOffset.Now - ClaimTtl;
+        var projectCode = TryReadProjectCode(projectPath);
         return file.Claims
             .Where(claim => claim.StartedAt >= threshold)
-            .OrderBy(claim => claim.ChapterCode, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(claim => claim.ChapterCode, new ChapterCodeTextComparer(projectCode))
             .ToList();
+    }
+
+    private static string? TryReadProjectCode(string projectPath)
+    {
+        try
+        {
+            return new ProjectWorkspaceService().ReadProjectInfo(projectPath).Code;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     /// <summary>

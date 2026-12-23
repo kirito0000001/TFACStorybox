@@ -417,7 +417,7 @@ public sealed partial class MainWindow
         // 「你自己给备注底下新建了一个变化，你把那个去掉，我猜你是以为那个是正确的」。
         // 一个界面只该有一个"存没存上"的说法，而且必须是同一个来源。
         _storyEditorViewModel!.SaveStatusText = "等待保存...";
-        StoryTodoStore.Save(_currentProject?.Path, _storyTodoNotes);
+        StoryTodoStore.Save(_currentProject?.Path, _storyTodoNotes, _currentProject?.Code);
         _storyEditorViewModel.SaveStatusText = $"已保存 {DateTime.Now:HH:mm:ss}";
 
         // 存完刷一次列表：刚打的那条要能出现在里面（不刷就得等下次换句才看得到）。

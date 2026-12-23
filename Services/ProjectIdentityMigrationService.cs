@@ -928,7 +928,7 @@ internal sealed class ProjectIdentityMigrationService
                 ? note with { ChapterCode = newCode }
                 : note)
             .ToList();
-        StoryTodoStore.Save(project.Path, remapped);
+        StoryTodoStore.Save(project.Path, remapped, project.Code);
     }
 
     private void RemapProjectViewState(ProjectInfo project, IReadOnlyDictionary<string, string> chapterCodeMap)

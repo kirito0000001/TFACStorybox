@@ -48,13 +48,19 @@ public sealed partial class MainWindow
         }
 
         var chapters = references
-            .GroupBy(reference => (reference.ProjectName, reference.ChapterCode, reference.ChapterName))
-            .OrderBy(group => group.Key.ProjectName)
-            .ThenBy(group => group.Key.ChapterCode)
+            .GroupBy(reference => (reference.Project.Path, reference.Chapter.Path))
+            .Select(group => new
+            {
+                Project = group.First().Project,
+                Chapter = group.First().Chapter,
+                Count = group.Count()
+            })
+            .OrderBy(item => item.Project.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(item => item.Chapter, new ChapterCodeComparer(item.Project.Code))
             .ToList();
         var chapterPreview = string.Join(
             "、",
-            chapters.Take(3).Select(group => $"{group.Key.ChapterName} {group.Count()} 处"));
+            chapters.Take(3).Select(item => $"{item.Chapter.Name} {item.Count} 处"));
         if (chapters.Count > 3)
         {
             chapterPreview += " 等";

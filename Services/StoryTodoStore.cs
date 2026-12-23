@@ -67,7 +67,7 @@ internal static class StoryTodoStore
     }
 
     /// <summary>写回去。**先写临时文件再改名**，免得半截文件把上一份盖掉。</summary>
-    public static bool Save(string? projectPath, IEnumerable<StoryTodoNote> notes)
+    public static bool Save(string? projectPath, IEnumerable<StoryTodoNote> notes, string? projectCode = null)
     {
         var path = ResolvePath(projectPath);
         if (path.Length == 0)
@@ -86,7 +86,7 @@ internal static class StoryTodoStore
             var file = new StoryTodoFile
             {
                 Notes = notes
-                    .OrderBy(note => note.ChapterCode, StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(note => note.ChapterCode, new ChapterCodeTextComparer(projectCode))
                     .ThenBy(note => note.RowNumber)
                     .ToList()
             };

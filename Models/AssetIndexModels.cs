@@ -24,6 +24,7 @@ internal sealed record AssetIndexSyncResult(
     IReadOnlyList<AssetIndexWarning> Warnings);
 
 internal sealed record AssetIndexChange(
+    string ProjectCode,
     string ProjectName,
     string ChapterName,
     string ChapterCode,
@@ -37,6 +38,7 @@ internal sealed record AssetIndexChange(
     string NewValueLabel);
 
 internal sealed record AssetIndexWarning(
+    string ProjectCode,
     string ProjectName,
     string ChapterName,
     string ChapterCode,
@@ -101,6 +103,7 @@ internal sealed record StoryIndexRowContext(
         string newValueLabel)
     {
         return new AssetIndexChange(
+            CsvFile.Project.Code,
             CsvFile.ProjectName,
             CsvFile.ChapterName,
             CsvFile.ChapterCode,
@@ -117,6 +120,7 @@ internal sealed record StoryIndexRowContext(
     public AssetIndexWarning CreateWarning(string columnName, string message)
     {
         return new AssetIndexWarning(
+            CsvFile.Project.Code,
             CsvFile.ProjectName,
             CsvFile.ChapterName,
             CsvFile.ChapterCode,
