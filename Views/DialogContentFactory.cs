@@ -94,7 +94,7 @@ internal static class DialogContentFactory
         foreach (var group in result.Changes
             .GroupBy(change => new { change.ProjectName, change.ProjectCode, change.ChapterName, change.ChapterCode })
             .OrderBy(group => group.Key.ProjectName)
-            .ThenBy(group => group.Key.ChapterCode, new ChapterCodeTextComparer(group.Key.ProjectCode)))
+            .ThenBy(group => ChapterCodeService.GetSortKey(group.Key.ChapterCode, group.Key.ProjectCode)))
         {
             builder.AppendLine($"{group.Key.ChapterName}（{group.Key.ChapterCode}） · {group.Count()} 处");
             var columns = group

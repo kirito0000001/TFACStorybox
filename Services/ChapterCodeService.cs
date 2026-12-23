@@ -528,6 +528,25 @@ internal static class ChapterCodeService
         return string.Compare(left, right, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// 单值排序键：主序号、次序号、代号。可直接给 LINQ <c>ThenBy</c> 用 ——
+    /// 每行的项目代号不同时，不需要把项目代号硬塞进比较器构造参数。
+    /// </summary>
+    public static (int Major, int Minor, string Code) GetSortKey(string chapterCode, string? projectCode)
+    {
+        if (TryParseCode(chapterCode, projectCode, out var parts))
+        {
+            return (parts.Major, parts.Minor ?? -1, chapterCode);
+        }
+
+        return (int.MaxValue, int.MaxValue, chapterCode);
+    }
+
+    public static (int Major, int Minor, string Code) GetSortKey(ChapterInfo chapter, string? projectCode)
+    {
+        return GetSortKey(chapter.Code, projectCode);
+    }
+
     private static bool TryParseCode(string? code, string? projectCode, out ChapterCodeParts parts)
     {
         parts = default;

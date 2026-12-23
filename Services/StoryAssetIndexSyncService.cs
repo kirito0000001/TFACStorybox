@@ -739,7 +739,7 @@ internal sealed class StoryAssetIndexSyncService
         return result
             .OrderBy(file => file.ProjectName)
             .ThenBy(file => file.Project.Code, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(file => file.Chapter, new ChapterCodeComparer(file.Project.Code))
+            .ThenBy(file => ChapterCodeService.GetSortKey(file.Chapter, file.Project.Code))
             .ThenBy(file => file.CsvPath)
             .ToList();
     }

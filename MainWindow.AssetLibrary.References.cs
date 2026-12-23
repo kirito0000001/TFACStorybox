@@ -56,7 +56,7 @@ public sealed partial class MainWindow
                 Count = group.Count()
             })
             .OrderBy(item => item.Project.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(item => item.Chapter, new ChapterCodeComparer(item.Project.Code))
+            .ThenBy(item => ChapterCodeService.GetSortKey(item.Chapter, item.Project.Code))
             .ToList();
         var chapterPreview = string.Join(
             "、",
