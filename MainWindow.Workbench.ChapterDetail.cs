@@ -161,7 +161,116 @@ namespace GalExcleTools
 
         // ---------------- 剧情：章节信息与操作 ----------------
 
-        private async void ChapterDetailInfoRow_Click(object sender, RoutedEventArgs e)
+        private async void ChapterDetailNameRow_Click(object sender, RoutedEventArgs e)
+        {
+            if (_chapterDetailChapter is not { } chapter)
+            {
+                return;
+            }
+
+            var name = await _dialogService.PromptTextAsync(new TextInputDialogRequest(
+                "修改章节名称",
+                "章节名称",
+                chapter.Name,
+                PlaceholderText: "例如：第一章 雨夜",
+                PrimaryButtonText: "确定",
+                CloseButtonText: "取消"));
+            if (name is null)
+            {
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                ShowChapterStatus(InfoBarSeverity.Warning, "无法修改章节名称", "章节名称不能为空。");
+                AppendLog(LogKind.Warning, "章节名称不能为空。");
+                return;
+            }
+
+            if (string.Equals(name, chapter.Name, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            try
+            {
+                var updated = _projectWorkspaceService.UpdateChapterName(chapter, name);
+                _chapterDetailChapter = updated;
+                ApplyChapterDetailChapter(updated);
+                ShowChapterStatus(InfoBarSeverity.Success, "章节名称已修改", updated.Name);
+                AppendLog(LogKind.User, $"修改章节名称：{chapter.Code} {chapter.Name} -> {updated.Name}");
+            }
+            catch (Exception ex)
+            {
+                ShowChapterStatus(InfoBarSeverity.Error, "修改章节名称失败", ex.Message);
+                AppendLog(LogKind.Error, "修改章节名称失败。", ex);
+            }
+        }
+
+        private async void ChapterDetailTypeRow_Click(object sender, RoutedEventArgs e)
+        {
+            if (_chapterDetailChapter is not { } chapter)
+            {
+                return;
+            }
+
+            var typeBox = new ComboBox
+            {
+                Header = "章节类型",
+                Width = 360
+            };
+            ComboBoxItem? selectedItem = null;
+            foreach (var option in ChapterTypes.Options)
+            {
+                var item = new ComboBoxItem
+                {
+                    Content = option.DisplayName,
+                    Tag = option
+                };
+                typeBox.Items.Add(item);
+                if (string.Equals(option.Kind, chapter.Type, StringComparison.OrdinalIgnoreCase))
+                {
+                    selectedItem = item;
+                }
+            }
+
+            typeBox.SelectedItem = selectedItem ?? typeBox.Items.FirstOrDefault();
+            var result = await _dialogService.ShowContentAsync(new ContentDialogRequest(
+                "修改章节类型",
+                typeBox,
+                "确定",
+                "取消"));
+            if (result != DialogResultKind.Primary ||
+                typeBox.SelectedItem is not ComboBoxItem { Tag: ChapterTypeOption selectedType })
+            {
+                return;
+            }
+
+            if (string.Equals(selectedType.Kind, chapter.Type, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            var oldTypeName = ChapterTypes.Options
+                .FirstOrDefault(option => string.Equals(option.Kind, chapter.Type, StringComparison.OrdinalIgnoreCase))?.DisplayName
+                ?? chapter.Type;
+            try
+            {
+                var updated = _projectWorkspaceService.UpdateChapterType(chapter, selectedType.Kind);
+                _chapterDetailChapter = updated;
+                ApplyChapterDetailChapter(updated);
+                ShowChapterStatus(InfoBarSeverity.Success, "章节类型已修改", selectedType.DisplayName);
+                AppendLog(LogKind.User, $"修改章节类型：{chapter.Name}（{chapter.Code}）{oldTypeName} -> {selectedType.DisplayName}");
+            }
+            catch (Exception ex)
+            {
+                ShowChapterStatus(InfoBarSeverity.Error, "修改章节类型失败", ex.Message);
+                AppendLog(LogKind.Error, "修改章节类型失败。", ex);
+            }
+        }
+
+        /// <summary>代号行：这一轮先沿用原来的「修改章节」弹窗，等下一轮确认代号的修改方式。</summary>
+        private async void ChapterDetailCodeRow_Click(object sender, RoutedEventArgs e)
         {
             if (_chapterDetailChapter is not { } chapter)
             {

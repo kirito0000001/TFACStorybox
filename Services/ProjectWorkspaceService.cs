@@ -339,6 +339,28 @@ internal sealed class ProjectWorkspaceService
         return ReadChapterInfo(targetPath);
     }
 
+    /// <summary>只改章节显示名称；不碰代号、类型和文件夹。</summary>
+    public ChapterInfo UpdateChapterName(ChapterInfo chapter, string name)
+    {
+        WriteChapterMeta(chapter.Path, meta =>
+        {
+            meta.ChapterName = name;
+            meta.LastEditedAt = DateTime.Now;
+        });
+        return ReadChapterInfo(chapter.Path);
+    }
+
+    /// <summary>只改章节类型；不碰名称、代号和文件夹。</summary>
+    public ChapterInfo UpdateChapterType(ChapterInfo chapter, string type)
+    {
+        WriteChapterMeta(chapter.Path, meta =>
+        {
+            meta.ChapterType = type;
+            meta.LastEditedAt = DateTime.Now;
+        });
+        return ReadChapterInfo(chapter.Path);
+    }
+
     /// <summary>
     /// 设置 / 更换 / 清除章节海报封面。传 null 或空串 = 清除。
     ///
