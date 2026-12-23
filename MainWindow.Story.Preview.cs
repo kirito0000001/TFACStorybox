@@ -150,7 +150,12 @@ namespace GalExcleTools
             {
             }
 
-            LogStoryHotPath("预览刷新", hotPath);
+            // 被下一次切句取消的刷新不记耗时：真实工作已经作废，记出来只会把
+            // "当前这一句到底等了多久"搅乱（同时起跑的多个旧刷新会让日志虚高）。
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                LogStoryHotPath("预览刷新", hotPath);
+            }
         }
 
         /// <summary>

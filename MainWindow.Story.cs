@@ -94,8 +94,16 @@ namespace GalExcleTools
             _storyPreviewRefreshCancellation?.Cancel();
             _storyPreviewRefreshCancellation?.Dispose();
             _storyPreviewRefreshCancellation = null;
-            _storyPreviewImageCache.Clear();
-            _storyPreviewImageCacheOrder.Clear();
+            // 预览图缓存按“项目”保留，不随换章清空：同一项目跨章经常复用同一张背景 /
+            // 角色图层，清掉就会在下一章重新解码几百毫秒。图片文件变了由缓存键里的
+            // mtime / 长度负责失效（见 GetStoryPreviewImageCacheKey）。
+            var projectPath = _currentProject.Path ?? string.Empty;
+            if (!string.Equals(_storyPreviewImageCacheProjectPath, projectPath, StringComparison.OrdinalIgnoreCase))
+            {
+                _storyPreviewImageCache.Clear();
+                _storyPreviewImageCacheOrder.Clear();
+                _storyPreviewImageCacheProjectPath = projectPath;
+            }
             ClearStoryAssetPathCache();
             _storyBgmPlaybackSuppressed = false;
             ApplyStoryTextFontSizeToUi();

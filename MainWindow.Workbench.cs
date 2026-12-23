@@ -1113,13 +1113,27 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 缓存键：路径 + 解码宽度。
+        /// 缓存键：路径 + 解码宽度 + 源文件大小 / 最后写入时间。
         ///
         /// 必须带宽度：背景按 1080 解、立绘按 1280 解，同一个字典里混着存，
         /// 不带宽度就会出现"先要 1080、后要 1280，拿到的是那张 1080 的"。
+        /// 带文件元数据是为了让内存缓存在跨章保留时能自己识别"同一个路径的图被换了"。
         /// </summary>
         private static string GetStoryPreviewImageCacheKey(string imagePath, int decodePixelWidth)
         {
+            try
+            {
+                var info = new FileInfo(imagePath);
+                if (info.Exists)
+                {
+                    return $"{imagePath}|{decodePixelWidth}|{info.LastWriteTimeUtc.Ticks}|{info.Length}";
+                }
+            }
+            catch (Exception)
+            {
+                // 图片不存在 / 路径读不到时沿用旧 key，让真正的加载路径照旧报错。
+            }
+
             return $"{imagePath}|{decodePixelWidth}";
         }
 
