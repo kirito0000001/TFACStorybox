@@ -168,7 +168,7 @@ namespace GalExcleTools
                 return;
             }
 
-            var paths = CharacterLayerAssetService.GetLayerPaths(character, layerSpec.Kind);
+            var paths = GetStoryCharacterLayerPaths(character, layerSpec.Kind);
             var choices = CreateStoryLayerChoices(layerSpec, paths, character, row, slotIndex);
             if (choices.Count == 0)
             {
@@ -419,13 +419,13 @@ namespace GalExcleTools
                 return false;
             }
 
-            var currentPath = CharacterLayerAssetService.GetStoryLayerPath(character, layerSpec.Kind, currentIndex);
+            var currentPath = GetStoryCharacterLayerPath(character, layerSpec.Kind, currentIndex);
             if (_characterLayerAssetService.IsCompatibleWithCloth(character, bodyPath, currentPath))
             {
                 return false;
             }
 
-            var paths = CharacterLayerAssetService.GetLayerPaths(character, layerSpec.Kind);
+            var paths = GetStoryCharacterLayerPaths(character, layerSpec.Kind);
             var compatible = paths
                 .Select((path, index) => new { path, index })
                 .FirstOrDefault(item => _characterLayerAssetService.IsCompatibleWithCloth(character, bodyPath, item.path));
@@ -444,7 +444,7 @@ namespace GalExcleTools
                 .ToList();
         }
 
-        private static string? GetStoryCharacterLayerPath(
+        private string? GetStoryCharacterLayerPath(
             CharacterInfo character,
             CharacterLayerKind layerKind,
             StoryRow row,
@@ -452,7 +452,7 @@ namespace GalExcleTools
         {
             var spec = GetStoryCharacterLayerSpec(layerKind);
             var index = ParseInt(row.Get(StoryCharacterSlotService.GetLayerColumn(slotIndex, spec.FieldPrefix)));
-            return CharacterLayerAssetService.GetStoryLayerPath(character, layerKind, index);
+            return GetStoryCharacterLayerPath(character, layerKind, index);
         }
 
         /// <summary>
@@ -539,7 +539,7 @@ namespace GalExcleTools
                 return [];
             }
 
-            return ImageSetService.GetFilePaths(GetBackgroundFolderPath(_currentStoryAssetLibrary))
+            return GetStoryBackgroundPaths()
                 .Select((path, index) => new StoryAssetChoice(index, GetImageSetChoiceName(path), path))
                 .ToList();
         }
@@ -551,7 +551,7 @@ namespace GalExcleTools
                 return [];
             }
 
-            return AudioAssetService.GetFilePaths(GetMusicFolderPath(_currentStoryAssetLibrary))
+            return GetStoryBgmPaths()
                 .Select((path, index) => new StoryAssetChoice(
                     index,
                     GetAudioChoiceName(AudioAssetKind.Music, path),
@@ -568,7 +568,7 @@ namespace GalExcleTools
                 return [];
             }
 
-            return AudioAssetService.GetFilePaths(GetAmbientSoundFolderPath(_currentStoryAssetLibrary))
+            return GetStoryAmbientPaths()
                 .Select((path, index) => new StoryAssetChoice(
                     index,
                     GetAudioChoiceName(AudioAssetKind.Ambient, path),

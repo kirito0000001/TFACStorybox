@@ -668,7 +668,7 @@ namespace GalExcleTools
                 return;
             }
 
-            var paths = CharacterLayerAssetService.GetLayerPaths(character, layerSpec.Kind);
+            var paths = GetStoryCharacterLayerPaths(character, layerSpec.Kind);
             var layerColumn = StoryCharacterSlotService.GetLayerColumn(slotIndex, layerSpec.FieldPrefix);
             var layerCurrentIndex = ParseInt(row.Get(layerColumn));
             var validIndexes = GetStoryCompatibleLayerIndexes(character, layerSpec, paths, row, slotIndex);

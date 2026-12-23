@@ -207,7 +207,7 @@ namespace GalExcleTools
                     continue;
                 }
 
-                var paths = VideoAssetService.GetFilePaths(GetVideoFolderPath(_currentStoryAssetLibrary));
+            var paths = GetStoryVideoPaths();
                 if (index < 0 || index >= paths.Count)
                 {
                     // 按约定不该出现（取值弹窗只列现有视频）；真要越界就安静跳过，不打扰切句。
@@ -477,8 +477,7 @@ namespace GalExcleTools
                     continue;
                 }
 
-                soundEffectPaths ??= AudioAssetService.GetFilePaths(
-                    GetSoundEffectFolderPath(_currentStoryAssetLibrary));
+                soundEffectPaths ??= GetStorySoundEffectPaths();
                 if (index < 0 || index >= soundEffectPaths.Count)
                 {
                     ShowStoryStatus(
@@ -595,7 +594,7 @@ namespace GalExcleTools
                 return;
             }
 
-            var bgmPaths = AudioAssetService.GetFilePaths(GetMusicFolderPath(_currentStoryAssetLibrary));
+            var bgmPaths = GetStoryBgmPaths();
             var rawIndex = ParseInt(_storyRows[_currentStoryRowIndex].Get("BGM"));
             var index = ResolveStoryAssetIndex(rawIndex, bgmPaths.Count);
             if (index is null)
@@ -650,7 +649,7 @@ namespace GalExcleTools
                 return;
             }
 
-            var scenePaths = AudioAssetService.GetFilePaths(GetAmbientSoundFolderPath(_currentStoryAssetLibrary));
+            var scenePaths = GetStoryAmbientPaths();
             var rawIndex = ParseInt(_storyRows[_currentStoryRowIndex].Get("Scene"));
             var index = ResolveStoryAssetIndex(rawIndex, scenePaths.Count);
             if (index is null)

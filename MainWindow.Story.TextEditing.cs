@@ -266,7 +266,7 @@ public sealed partial class MainWindow
         }
 
         // 其余三层用文件名去备注。
-        var paths = CharacterLayerAssetService.GetLayerPaths(character, layerKind);
+        var paths = GetStoryCharacterLayerPaths(character, layerKind);
         if (index < 0 || index >= paths.Count)
         {
             var tip = paths.Count == 0

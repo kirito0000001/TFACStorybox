@@ -181,7 +181,7 @@ namespace GalExcleTools
                 return;
             }
 
-            var props = ImageSetService.GetFilePaths(GetPropImageFolderPath(_currentStoryAssetLibrary));
+            var props = GetStoryPropPaths();
             if (visibleItemIndex >= props.Count)
             {
                 StoryItemImage.Visibility = Visibility.Collapsed;
@@ -221,7 +221,7 @@ namespace GalExcleTools
                 return;
             }
 
-            var backgrounds = ImageSetService.GetFilePaths(GetBackgroundFolderPath(_currentStoryAssetLibrary));
+            var backgrounds = GetStoryBackgroundPaths();
             var resolvedIndex = ResolveStoryAssetIndex(index, backgrounds.Count);
             if (resolvedIndex is null)
             {
@@ -342,7 +342,7 @@ namespace GalExcleTools
                 foreach (var delta in new[] { 1, -1 })
                 {
                     // GetStoryLayerPath 自己管装饰的偏移与越界（越界返回 null）。
-                    var path = CharacterLayerAssetService.GetStoryLayerPath(character, layerKind, currentIndex + delta);
+                    var path = GetStoryCharacterLayerPath(character, layerKind, currentIndex + delta);
                     if (IsPreviewableImagePath(path) && !paths.Contains(path!))
                     {
                         paths.Add(path!);
@@ -363,9 +363,9 @@ namespace GalExcleTools
 
             var candidates = new[]
             {
-                CharacterLayerAssetService.GetStoryLayerPath(character, CharacterLayerKind.Cloth, ParseInt(row.Get($"Body{columnSuffix}"))),
-                CharacterLayerAssetService.GetStoryLayerPath(character, CharacterLayerKind.Face, ParseInt(row.Get($"Face{columnSuffix}"))),
-                CharacterLayerAssetService.GetStoryLayerPath(character, CharacterLayerKind.Adorn, ParseInt(row.Get($"Adorn{columnSuffix}")))
+                GetStoryCharacterLayerPath(character, CharacterLayerKind.Cloth, ParseInt(row.Get($"Body{columnSuffix}"))),
+                GetStoryCharacterLayerPath(character, CharacterLayerKind.Face, ParseInt(row.Get($"Face{columnSuffix}"))),
+                GetStoryCharacterLayerPath(character, CharacterLayerKind.Adorn, ParseInt(row.Get($"Adorn{columnSuffix}")))
             };
 
             foreach (var path in candidates)
@@ -556,8 +556,8 @@ namespace GalExcleTools
             var filterName = character is null ? null : ResolveStoryCharacterFilterName(vfxIndex);
             // 表情 / 装饰的路径列表在这里就取好：标签要显示它们的**名字**，画图要它们的**路径**，
             // 分开调会把同一个目录枚举两遍 —— 而这是每次编辑、每次切句都要走的路。
-            List<string> facePaths = character is null ? [] : CharacterLayerAssetService.GetLayerPaths(character, CharacterLayerKind.Face);
-            List<string> adornPaths = character is null ? [] : CharacterLayerAssetService.GetLayerPaths(character, CharacterLayerKind.Adorn);
+            List<string> facePaths = character is null ? [] : GetStoryCharacterLayerPaths(character, CharacterLayerKind.Face);
+            List<string> adornPaths = character is null ? [] : GetStoryCharacterLayerPaths(character, CharacterLayerKind.Adorn);
             // 别名绑不上目标（主角色被删/改了代号）时，预览里就是一片空白 ——
             // 必须和"这位本来就没填角色"区分开，否则用户以为是自己填错了。
             var brokenLink = character is null ? null : DescribeStoryCharacterBrokenLink(character);
@@ -587,7 +587,7 @@ namespace GalExcleTools
                 return;
             }
 
-            var bodyPath = CharacterLayerAssetService.GetStoryLayerPath(character, CharacterLayerKind.Cloth, bodyIndex);
+            var bodyPath = GetStoryCharacterLayerPath(character, CharacterLayerKind.Cloth, bodyIndex);
             var facePath = CharacterLayerAssetService.GetStoryLayerPath(facePaths, CharacterLayerKind.Face, faceIndex);
             var adornPath = CharacterLayerAssetService.GetStoryLayerPath(adornPaths, CharacterLayerKind.Adorn, adornIndex);
             var imagePaths = new[]

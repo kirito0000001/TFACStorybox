@@ -311,7 +311,7 @@ namespace GalExcleTools
                 return null;
             }
 
-            var choices = VideoAssetService.GetFilePaths(GetVideoFolderPath(_currentStoryAssetLibrary))
+            var choices = GetStoryVideoPaths()
                 .Select((path, index) =>
                 {
                     var (cardTitle, cardSubtitle) = VideoAssetService.BuildCardText(path);
@@ -548,7 +548,7 @@ namespace GalExcleTools
                 return null;
             }
 
-            var choices = AudioAssetService.GetFilePaths(GetSoundEffectFolderPath(_currentStoryAssetLibrary))
+            var choices = GetStorySoundEffectPaths()
                 .Select((path, index) =>
                 {
                     var (cardTitle, cardSubtitle) = AudioAssetService.BuildCardText(AudioAssetKind.SoundEffect, path);

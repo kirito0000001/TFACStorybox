@@ -33,7 +33,7 @@ namespace GalExcleTools
                 return [];
             }
 
-            return AudioAssetService.GetFilePaths(GetSoundEffectFolderPath(_currentStoryAssetLibrary))
+            return GetStorySoundEffectPaths()
                 .Select((path, index) =>
                 {
                     var (cardTitle, cardSubtitle) = AudioAssetService.BuildCardText(AudioAssetKind.SoundEffect, path);
@@ -57,7 +57,7 @@ namespace GalExcleTools
                 return [];
             }
 
-            return ImageSetService.GetFilePaths(GetPropImageFolderPath(_currentStoryAssetLibrary))
+            return GetStoryPropPaths()
                 .Select((path, index) =>
                 {
                     // 备注可能是空的 —— 退回文件名，别只给一个号。
@@ -78,7 +78,7 @@ namespace GalExcleTools
                 return [];
             }
 
-            return VideoAssetService.GetFilePaths(GetVideoFolderPath(_currentStoryAssetLibrary))
+            return GetStoryVideoPaths()
                 .Select((path, index) =>
                 {
                     var (cardTitle, cardSubtitle) = VideoAssetService.BuildCardText(path);

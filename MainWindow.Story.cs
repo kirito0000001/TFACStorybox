@@ -96,6 +96,7 @@ namespace GalExcleTools
             _storyPreviewRefreshCancellation = null;
             _storyPreviewImageCache.Clear();
             _storyPreviewImageCacheOrder.Clear();
+            ClearStoryAssetPathCache();
             _storyBgmPlaybackSuppressed = false;
             ApplyStoryTextFontSizeToUi();
             UpdateStoryEditorHeader();
