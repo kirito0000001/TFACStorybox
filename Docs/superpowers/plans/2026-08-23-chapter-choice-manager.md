@@ -102,7 +102,7 @@ Run overlay, source-health, flow, and manager tests; compile Debug x64 with zero
 
 - [ ] **Step 1: Verify M2 read model**
 
-Load the real `WHK-M2-00` StoryDocument read-only. Assert four Choice groups are shown with chapter-wide numbering and M2-07 displays A -> section 9, B -> common section 10, section 9 -> section 10.
+Load the real `WHK-M2` StoryDocument read-only. Assert four Choice groups are shown with chapter-wide numbering and M2-07 displays A -> section 9, B -> common section 10, section 9 -> section 10.
 
 - [ ] **Step 2: Verify custom and terminal states**
 

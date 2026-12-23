@@ -175,12 +175,12 @@ GalExcelProject/
     Tools/story.localization.json
     Tools/package-selection.json
     Chapters/
-      WHK-M2-00/
+      WHK-M2/
         chapter.meta.json
         story.document.json
-        WHK-M2-00.csv          # Unreal 同步/显式导出时生成
+        WHK-M2.csv             # Unreal 同步/显式导出时生成
     Voice/
-      WHK-M2-00/
+      WHK-M2/
         Vo-001-备注.wav
     Assets/                    ← 素材在自己身上（不再有外部素材库）
       背景图/ 道具图片/ 音乐/ 环境音/ 特殊音效/ 视频/ 立绘/ 函数/ 角色滤镜/ 项目图标/
@@ -193,6 +193,7 @@ GalExcelProject/
 
 ## Story 数据规则
 
+- 章节代号格式：`[项目代号-]类型字母+顺序号[-自定义代号]`；类型字母为 `M / I / S / A / W / MC`。主线顺序号是整数，非主线是 `主线号.小数`；自定义代号以英文字母开头，后面只能跟英文字母或数字。生成函数名、Choice 前缀和运镜分支码时，`.` 与 `-` 会换成 `_`。
 - `story.document.json` 是章节唯一可编辑主数据；普通编辑不会重写 CSV。
 - Story CSV 是 Unreal 派生文件，字段以 Unreal 结构体为准，并保留字段拼写 `Tesxt`。
 - 第一列为 Unreal 行名列，工具内部按 `Name` 处理，导出时写作 `---`。
@@ -202,7 +203,7 @@ GalExcelProject/
 - `Chara1` 到 `Chara5` 保存角色英文代号；`TalkChar` 可保存角色英文代号，也可保留无法识别的原始输入。
 - `Custom` 可用 `/` 分隔多个函数。
 - 选项备注、小节边界和稳定行 ID 都保存在 `story.document.json`。
-- 小节 CSV 例如 `WHK-M2-00.csv`、`WHK-M2-01.csv`，只在 Unreal 同步或显式导出时生成。
+- 主 CSV 例如 `WHK-M2.csv`，后续小节 CSV 例如 `WHK-M2-01.csv`，只在 Unreal 同步或显式导出时生成。
 
 ## Unreal 同步
 

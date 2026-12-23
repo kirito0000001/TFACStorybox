@@ -152,7 +152,7 @@ That prints the actual `XamlCompiler error WMCxxxx` with file and line.
 ## Story CSV Export Rule
 
 - Sections live inside `story.document.json`; CSV files are derived Unreal import files.
-- Section 1 uses the chapter code file, for example `WHK-M2-00.csv`.
+- Section 1 uses the chapter code file, for example `WHK-M2.csv`.
 - Later sections increment the final section segment, for example `WHK-M2-01.csv`.
 - Multi-section chapters sync to Unreal under a folder without the final section suffix, for example `WHK-M2`.
 - Blank lines and blank sections remain valid document data and must survive export.

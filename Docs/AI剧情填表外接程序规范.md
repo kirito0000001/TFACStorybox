@@ -45,7 +45,7 @@ AI 和外接程序只负责剧情文本与说话人。素材、函数、语音�
 ## 3. 任务包结构
 
 ```text
-TFAC-AI-Story-WHK-M3-00/
+ TFAC-AI-Story-WHK-M3/
 ├─ manifest.json
 ├─ speaker-catalog.json
 ├─ AI-INSTRUCTIONS.md
@@ -75,7 +75,7 @@ TFAC-AI-Story-WHK-M3-00/
   "packageType": "TFAC.AIStoryFill",
   "packageId": "唯一 GUID",
   "generatedAt": "ISO-8601 时间",
-  "chapterCode": "WHK-M3-00",
+  "chapterCode": "WHK-M3",
   "chapterName": "第三章",
   "mode": "append",
   "anchorRowId": "当前最后一句 StableId",
