@@ -63,7 +63,7 @@ public sealed partial class MainWindow
     {
         // 详情/查看器盖在卡片区上时不显示导入入口。图层浏览层仍显示卡片网格，
         // 允许导入/图集；其余详情层以层栈为准。源文件查看器不压素材层栈，额外看可见性。
-        var detailOpen = _assetLayerStackTop is
+        var detailOpen = _currentAssetLayerStackTop is
             {
                 Kind: not (AssetLibraryLayerKind.Categories
                     or AssetLibraryLayerKind.CategoryItems

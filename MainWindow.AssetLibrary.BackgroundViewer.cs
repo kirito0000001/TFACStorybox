@@ -20,7 +20,10 @@ namespace GalExcleTools;
 /// </summary>
 public sealed partial class MainWindow
 {
-    private void ShowBackgroundImageViewerPage(string imagePath, bool fromReplay = false)
+    private void ShowBackgroundImageViewerPage(string imagePath)
+        => ShowBackgroundImageViewerPage(imagePath, fromReplay: false);
+
+    private void ShowBackgroundImageViewerPage(string imagePath, bool fromReplay)
     {
         if (_currentAssetLibrary is null || !File.Exists(imagePath))
         {
