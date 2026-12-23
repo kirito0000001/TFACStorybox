@@ -469,6 +469,231 @@
                 </Grid>
 
                 <!--
+                    章节详情（2026-12-23）：章节卡右键进入，整页样式照项目概览的详情页。
+                    三个分区共用同一套页面壳（封面背景 / 左侧点封面返回 / 右栏位置），
+                    只按分区切换右栏：剧情放章节信息与剧情操作，语音 / 本地化只放各自的操作。
+                -->
+                <Grid
+                    x:Name="ChapterDetailPage"
+                    Visibility="Collapsed"
+                    Padding="0"
+                    Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0">
+                        <!-- 背景层：章节海报封面 -->
+                        <Image
+                            x:Name="ChapterDetailCoverImage"
+                            Stretch="UniformToFill" />
+
+                        <!-- 遮罩层：与项目概览同一套左淡右深的渐变。 -->
+                        <Border IsHitTestVisible="False">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Offset="0" Color="#00000000" />
+                                    <GradientStop Offset="0.45" Color="#40000000" />
+                                    <GradientStop Offset="0.62" Color="#C4000000" />
+                                    <GradientStop Offset="1" Color="#E6000000" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <!-- 左侧空白热区：点一下返回进来时的章节卡页。 -->
+                            <Grid
+                                x:Name="ChapterDetailCoverSurface"
+                                Background="Transparent"
+                                Tapped="ChapterDetailCoverSurface_Tapped"
+                                ToolTipService.ToolTip="点击返回章节列表" />
+
+                            <!-- 右：信息栏；三个分区共用同一个宿主，只按模式显示对应的卡片。 -->
+                            <ScrollViewer
+                                x:Name="ChapterDetailScrollViewer"
+                                Grid.Column="1"
+                                Width="494"
+                                Margin="0,20,20,20"
+                                VerticalScrollBarVisibility="Auto">
+                                <StackPanel Spacing="10">
+                                    <!-- 剧情：章节信息 + 剧情操作 + 章节维护 -->
+                                    <StackPanel x:Name="ChapterDetailStoryPanel" Spacing="10">
+                                        <Border Style="{StaticResource PanelBorderStyle}">
+                                            <StackPanel Padding="12" Spacing="8">
+                                                <TextBlock Text="章节信息" Style="{StaticResource SectionTitleStyle}" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailNameRow"
+                                                    Label="章节名称"
+                                                    Click="ChapterDetailInfoRow_Click"
+                                                    ToolTipService.ToolTip="点击修改章节信息（名称 / 代号 / 类型）" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailCodeRow"
+                                                    Label="章节代号"
+                                                    Click="ChapterDetailInfoRow_Click"
+                                                    ToolTipService.ToolTip="点击修改章节信息（名称 / 代号 / 类型）" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailTypeRow"
+                                                    Label="章节类型"
+                                                    Click="ChapterDetailInfoRow_Click"
+                                                    ToolTipService.ToolTip="点击修改章节信息（名称 / 代号 / 类型）" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailLastEditedRow"
+                                                    Label="上次编辑时间"
+                                                    IsReadOnly="True" />
+                                            </StackPanel>
+                                        </Border>
+
+                                        <Border Style="{StaticResource PanelBorderStyle}">
+                                            <StackPanel Padding="12" Spacing="8">
+                                                <TextBlock Text="章节操作" Style="{StaticResource SectionTitleStyle}" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailOpenStoryRow"
+                                                    Label="进入剧情编辑"
+                                                    Value="继续上次位置"
+                                                    Click="ChapterDetailOpenStoryRow_Click"
+                                                    ToolTipService.ToolTip="打开剧情编辑器，从上次编辑位置继续" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailChoiceManagerRow"
+                                                    Label="选项与分支"
+                                                    Value="编辑选项 / 分支"
+                                                    Click="ChapterDetailChoiceManagerRow_Click"
+                                                    ToolTipService.ToolTip="查看并编辑这章的选项和跳转分支" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailCheckRow"
+                                                    Label="检查本章"
+                                                    Value="检查标点 / BGM"
+                                                    Click="ChapterDetailCheckRow_Click"
+                                                    ToolTipService.ToolTip="检查本章的标点符号与 BGM" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailAiFillRow"
+                                                    Label="AI 剧情填表"
+                                                    Value="导出 / 导入任务包"
+                                                    Click="ChapterDetailAiFillRow_Click"
+                                                    ToolTipService.ToolTip="导出 AI 填表任务包，或导入填回来的结果" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailImportSectionsRow"
+                                                    Label="导入小节"
+                                                    Value="选择 CSV…"
+                                                    Click="ChapterDetailImportSectionsRow_Click"
+                                                    ToolTipService.ToolTip="从 CSV 文件导入小节" />
+                                            </StackPanel>
+                                        </Border>
+
+                                        <Border Style="{StaticResource PanelBorderStyle}">
+                                            <StackPanel Padding="12" Spacing="8">
+                                                <TextBlock Text="章节维护" Style="{StaticResource SectionTitleStyle}" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailChangeCoverRow"
+                                                    Label="更换海报封面"
+                                                    Value="选择新图片…"
+                                                    Click="ChapterDetailChangeCoverRow_Click"
+                                                    ToolTipService.ToolTip="更换章节卡和详情页背景使用的海报；图片会复制进章节文件夹。" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailClearCoverRow"
+                                                    Label="清除海报封面"
+                                                    Value="恢复默认图"
+                                                    Visibility="Collapsed"
+                                                    Click="ChapterDetailClearCoverRow_Click"
+                                                    ToolTipService.ToolTip="清除章节文件夹里的海报副本，恢复默认占位图。" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailBackupRow"
+                                                    Label="备份"
+                                                    Value="创建备份…"
+                                                    Click="ChapterDetailBackupRow_Click"
+                                                    ToolTipService.ToolTip="把整个章节目录备份到备份文件夹" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailRestoreRow"
+                                                    Label="还原"
+                                                    Value="选择备份…"
+                                                    Click="ChapterDetailRestoreRow_Click"
+                                                    ToolTipService.ToolTip="选择一个章节备份并还原整个章节目录" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailRepairRow"
+                                                    Label="修复"
+                                                    Value="扫描索引"
+                                                    Click="ChapterDetailRepairRow_Click"
+                                                    ToolTipService.ToolTip="检查并修复本章素材索引错位" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailDeleteRow"
+                                                    Label="删除章节"
+                                                    Value="不可撤销"
+                                                    IsDestructive="True"
+                                                    Click="ChapterDetailDeleteRow_Click"
+                                                    ToolTipService.ToolTip="删除整个章节文件夹，不可撤销。" />
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+
+                                    <!-- 语音：不显示章节信息，只放语音自己的操作。 -->
+                                    <StackPanel
+                                        x:Name="ChapterDetailVoicePanel"
+                                        Spacing="10"
+                                        Visibility="Collapsed">
+                                        <Border Style="{StaticResource PanelBorderStyle}">
+                                            <StackPanel Padding="12" Spacing="8">
+                                                <TextBlock Text="语音操作" Style="{StaticResource SectionTitleStyle}" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailOpenVoiceRow"
+                                                    Label="进入文本语音页"
+                                                    Value="打开语音表"
+                                                    Click="ChapterDetailOpenVoiceRow_Click"
+                                                    ToolTipService.ToolTip="打开该章的文本语音页" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailVoiceSettingsRow"
+                                                    Label="语音设置"
+                                                    Value="语种 / 处理开关"
+                                                    Click="ChapterDetailVoiceSettingsRow_Click"
+                                                    ToolTipService.ToolTip="语音设置：语种、处理开关、说话人标识" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailVoiceCheckRow"
+                                                    Label="检查DB规范"
+                                                    Value="只测量，不改文件"
+                                                    Click="ChapterDetailVoiceCheckRow_Click"
+                                                    ToolTipService.ToolTip="测量本章当前语种语音的积分响度与真峰值，按游戏语音口径给出判定；不修改文件。" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailVoiceNormalizeRow"
+                                                    Label="规整语音"
+                                                    Value="先备份原始版"
+                                                    Click="ChapterDetailVoiceNormalizeRow_Click"
+                                                    ToolTipService.ToolTip="统一本章当前语种语音的规格、文件名与响度；原始版先备份。" />
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+
+                                    <!-- 本地化：不显示章节信息，只放本地化自己的操作。 -->
+                                    <StackPanel
+                                        x:Name="ChapterDetailLocalizationPanel"
+                                        Spacing="10"
+                                        Visibility="Collapsed">
+                                        <Border Style="{StaticResource PanelBorderStyle}">
+                                            <StackPanel Padding="12" Spacing="8">
+                                                <TextBlock Text="本地化操作" Style="{StaticResource SectionTitleStyle}" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailOpenLocalizationRow"
+                                                    Label="进入文本本地化页"
+                                                    Value="打开文本表"
+                                                    Click="ChapterDetailOpenLocalizationRow_Click"
+                                                    ToolTipService.ToolTip="打开该章的文本本地化页" />
+                                                <controls:SettingRowButton
+                                                    x:Name="ChapterDetailSwitchLanguageRow"
+                                                    Label="切换语言"
+                                                    Click="ChapterDetailSwitchLanguageRow_Click"
+                                                    ToolTipService.ToolTip="选择本地化的目标语言" />
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
+                    </Grid>
+                </Grid>
+
+                <!--
                     导出项目（2026-12-08 用户：「不做弹窗，详情页里一整个页面」）。
                     页面内容在 MainWindow.PackageExport.cs 里建，这里只留宿主；
                     可见性归 PageShell 那份清单管。

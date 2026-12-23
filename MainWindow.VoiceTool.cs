@@ -2015,6 +2015,11 @@ namespace GalExcleTools
 
         private async void CheckVoiceLoudnessButton_Click(object sender, RoutedEventArgs e)
         {
+            await CheckVoiceLoudnessWithBusyOverlayAsync();
+        }
+
+        private async Task CheckVoiceLoudnessWithBusyOverlayAsync()
+        {
             if (_isVoiceLoudnessBusy)
             {
                 return;
@@ -2396,6 +2401,11 @@ namespace GalExcleTools
         }
 
         private async void NormalizeVoiceLoudnessButton_Click(object sender, RoutedEventArgs e)
+        {
+            await NormalizeVoiceLoudnessWithBusyOverlayAsync();
+        }
+
+        private async Task NormalizeVoiceLoudnessWithBusyOverlayAsync()
         {
             if (_isVoiceLoudnessBusy)
             {

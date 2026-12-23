@@ -101,93 +101,8 @@ namespace GalExcleTools
         {
             var card = CreateChapterCoverCard(chapter, cardWidth);
             card.Click += (_, _) => OpenStoryEditorFromUi(chapter);
-
-            var menuItems = new List<MenuFlyoutItemBase>
-            {
-                GridViewItemFactory.CreateMenuItem("修改", async (_, _) => await EditChapterFromUiAsync(chapter))
-            };
-            AddChapterCoverMenuItems(menuItems, chapter);
-            menuItems.Add(GridViewItemFactory.CreateMenuItem("选项与分支", async (_, _) => await ShowChapterChoiceManagerAsync(chapter)));
-            menuItems.Add(GridViewItemFactory.CreateMenuItem("检查本章", async (_, _) => await ShowChapterCheckAsync(chapter)));
-            menuItems.Add(GridViewItemFactory.CreateMenuItem("AI 剧情填表", async (_, _) => await ShowAiStoryFillWorkflowAsync(chapter)));
-            menuItems.Add(GridViewItemFactory.CreateMenuItem("导入小节", async (_, _) => await ImportStorySectionsFromUiAsync(chapter)));
-            menuItems.Add(GridViewItemFactory.CreateMenuItem("备份", async (_, _) => await BackupChapterFromUiAsync(chapter)));
-            menuItems.Add(GridViewItemFactory.CreateMenuItem("还原", async (_, _) => await RestoreChapterFromUiAsync(chapter)));
-            menuItems.Add(GridViewItemFactory.CreateMenuItem("修复", async (_, _) => await RepairChapterIndexesFromUiAsync(chapter)));
-            menuItems.Add(GridViewItemFactory.CreateMenuItem("删除", async (_, _) => await DeleteChapterFromUiAsync(chapter)));
-            card.ContextFlyout = GridViewItemFactory.CreateMenu(menuItems.ToArray());
+            AttachChapterCardDetailRequest(card, chapter, ChapterBrowserMode.Story);
             return card;
-        }
-
-        private void AddChapterCoverMenuItems(List<MenuFlyoutItemBase> menuItems, ChapterInfo chapter)
-        {
-            var hasCover = !string.IsNullOrWhiteSpace(chapter.CoverPath);
-            menuItems.Add(GridViewItemFactory.CreateMenuItem(
-                hasCover ? "更换海报封面" : "设置海报封面",
-                async (_, _) => await SetChapterCoverFromUiAsync(chapter)));
-            if (hasCover)
-            {
-                menuItems.Add(GridViewItemFactory.CreateMenuItem(
-                    "清除海报封面",
-                    async (_, _) => await ClearChapterCoverFromUiAsync(chapter)));
-            }
-        }
-
-        private async Task SetChapterCoverFromUiAsync(ChapterInfo chapter)
-        {
-            PlaySelectionSound();
-            var selectedPath = await PickThumbnailPathAsync();
-            if (selectedPath is null)
-            {
-                return;
-            }
-
-            try
-            {
-                _projectWorkspaceService.UpdateChapterCover(chapter, selectedPath);
-                if (_currentProject is not null)
-                {
-                    LoadChapters(_currentProject, preserveChapterScroll: true);
-                }
-
-                ShowChapterStatus(InfoBarSeverity.Success, "已设置章节海报封面", chapter.Name);
-                AppendLog(LogKind.User, $"已设置章节海报封面：{chapter.Name}（{chapter.Code}）<- {Path.GetFileName(selectedPath)}");
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                ShowChapterStatus(InfoBarSeverity.Error, "设置章节海报封面失败", ex.Message);
-                AppendLog(LogKind.Error, "设置章节海报封面失败。", ex);
-            }
-        }
-
-        private async Task ClearChapterCoverFromUiAsync(ChapterInfo chapter)
-        {
-            var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
-                "清除海报封面",
-                $"确定清除章节 {chapter.Name}（{chapter.Code}）的海报封面吗？章节卡会恢复默认封面。",
-                PrimaryButtonText: "清除",
-                CloseButtonText: "取消"));
-            if (!confirmed)
-            {
-                return;
-            }
-
-            try
-            {
-                _projectWorkspaceService.UpdateChapterCover(chapter, null);
-                if (_currentProject is not null)
-                {
-                    LoadChapters(_currentProject, preserveChapterScroll: true);
-                }
-
-                ShowChapterStatus(InfoBarSeverity.Success, "已清除章节海报封面", chapter.Name);
-                AppendLog(LogKind.User, $"清除章节海报封面：{chapter.Name}（{chapter.Code}）");
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                ShowChapterStatus(InfoBarSeverity.Error, "清除章节海报封面失败", ex.Message);
-                AppendLog(LogKind.Error, "清除章节海报封面失败。", ex);
-            }
         }
 
         private async Task CreateChapterFromUiAsync()
@@ -244,39 +159,41 @@ namespace GalExcleTools
             AppendLog(LogKind.User, $"创建章节：{input.Name}（{input.Code}）");
         }
 
-        private async Task EditChapterFromUiAsync(ChapterInfo chapter)
+        private async Task<ChapterInfo?> EditChapterFromUiAsync(ChapterInfo chapter)
         {
             try
             {
-                await EditChapterAsync(chapter);
+                return await EditChapterAsync(chapter);
             }
             catch (Exception ex)
             {
                 ShowChapterStatus(InfoBarSeverity.Error, "修改章节失败", ex.Message);
                 AppendLog(LogKind.Error, "修改章节失败。", ex);
+                return null;
             }
         }
 
-        private async Task EditChapterAsync(ChapterInfo chapter)
+        private async Task<ChapterInfo?> EditChapterAsync(ChapterInfo chapter)
         {
             if (_currentProject is null)
             {
                 ShowChapterStatus(InfoBarSeverity.Warning, "无法修改章节", "请先打开一个项目。");
-                return;
+                return null;
             }
 
             var input = await ShowChapterEditorDialogAsync("修改章节", chapter);
             if (input is null)
             {
-                return;
+                return null;
             }
 
+            ChapterInfo updatedChapter;
             try
             {
                 var oldExportNames = _storyCsvService.GetLocalSectionCsvPaths(chapter)
                     .Select(file => Path.GetFileName(file.Path))
                     .ToList();
-                var updatedChapter = _projectWorkspaceService.UpdateChapter(_currentProject, chapter, input);
+                updatedChapter = _projectWorkspaceService.UpdateChapter(_currentProject, chapter, input);
                 _storyDocumentRepository.UpdateChapterCode(updatedChapter);
                 foreach (var oldExportName in oldExportNames)
                 {
@@ -287,45 +204,48 @@ namespace GalExcleTools
             {
                 ShowChapterStatus(InfoBarSeverity.Warning, "无法修改章节", ex.Message);
                 AppendLog(LogKind.Warning, $"无法修改章节：{ex.Message}");
-                return;
+                return null;
             }
 
             LoadChapters(_currentProject);
             ShowChapterStatus(InfoBarSeverity.Success, "章节已修改", $"{input.Name}（{input.Code}）");
             AppendLog(LogKind.User, $"修改章节：{chapter.Code} -> {input.Code}");
+            return updatedChapter;
         }
 
-        private async Task DeleteChapterFromUiAsync(ChapterInfo chapter)
+        private async Task<bool> DeleteChapterFromUiAsync(ChapterInfo chapter)
         {
             try
             {
-                await DeleteChapterAsync(chapter);
+                return await DeleteChapterAsync(chapter);
             }
             catch (Exception ex)
             {
                 ShowChapterStatus(InfoBarSeverity.Error, "删除章节失败", ex.Message);
                 AppendLog(LogKind.Error, "删除章节失败。", ex);
+                return false;
             }
         }
 
-        private async Task DeleteChapterAsync(ChapterInfo chapter)
+        private async Task<bool> DeleteChapterAsync(ChapterInfo chapter)
         {
             if (_currentProject is null)
             {
                 ShowChapterStatus(InfoBarSeverity.Warning, "无法删除章节", "请先打开一个项目。");
-                return;
+                return false;
             }
 
             var confirmed = await ShowDeleteConfirmDialogAsync("删除章节", $"确定删除章节 {chapter.Name}（{chapter.Code}）吗？这会删除整个章节文件夹。");
             if (!confirmed)
             {
-                return;
+                return false;
             }
 
             _projectWorkspaceService.DeleteChapter(chapter);
             LoadChapters(_currentProject);
             ShowChapterStatus(InfoBarSeverity.Success, "章节已删除", $"{chapter.Name}（{chapter.Code}）");
             AppendLog(LogKind.User, $"删除章节：{chapter.Name}（{chapter.Code}）");
+            return true;
         }
 
         private async Task BackupChapterFromUiAsync(ChapterInfo chapter)

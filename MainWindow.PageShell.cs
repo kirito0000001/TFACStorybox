@@ -14,6 +14,8 @@ public sealed partial class MainWindow
     [
         WorkbenchPage,
         ProjectDetailPage,
+        // 章节详情：章节卡右键进入；剧情 / 语音 / 本地化共用同一套壳，右栏按模式切换。
+        ChapterDetailPage,
         // 导出项目：章节树、导出详情与加密/导出操作。
         ProjectPackagePage,
         // 协作：本机仓库状态、提交、推送与合并请求。

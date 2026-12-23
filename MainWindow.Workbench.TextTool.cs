@@ -567,6 +567,11 @@ namespace GalExcleTools
         /// <summary>「语音设置」：音轨数 + 同步播放。走统一弹窗组件（见 Controls/ToolboxDialog.cs）。</summary>
         private async void ProjectTextToolVoiceSettingsButton_Click(object sender, RoutedEventArgs e)
         {
+            await ShowProjectTextToolVoiceSettingsAsync();
+        }
+
+        private async Task ShowProjectTextToolVoiceSettingsAsync()
+        {
             if (_currentProject is null || _projectTextToolMode != ProjectTextToolMode.Voice)
             {
                 return;
@@ -1491,17 +1496,25 @@ namespace GalExcleTools
 
         private async void SwitchProjectTextToolLanguageButton_Click(object sender, RoutedEventArgs e)
         {
+            if (await SwitchProjectTextToolLanguageAsync())
+            {
+                RefreshProjectTextToolPage();
+            }
+        }
+
+        private async Task<bool> SwitchProjectTextToolLanguageAsync()
+        {
             var language = await ShowNameInputDialogAsync("切换语言", "目标语言", _selectedLocalizationLanguage);
             if (string.IsNullOrWhiteSpace(language))
             {
-                return;
+                return false;
             }
 
             PlaySelectionSound();
             _selectedLocalizationLanguage = language.Trim();
             // 语种属于项目的浏览位置：换机器/重装后还该是同一个语言。
             UpdateProjectViewState(state => state.LocalizationLanguage = _selectedLocalizationLanguage);
-            RefreshProjectTextToolPage();
+            return true;
         }
 
         private async Task<ChapterInfo?> SelectProjectChapterAsync(string title, ChapterInfo? selectedChapter)

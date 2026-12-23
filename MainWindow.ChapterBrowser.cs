@@ -30,7 +30,7 @@ public sealed partial class MainWindow
     /// <summary>
     /// 打开章节卡页。左栏「剧情 / 语音 / 本地化」三项都先来这里。
     /// </summary>
-    private void ShowChapterBrowser(ChapterBrowserMode mode)
+    private void ShowChapterBrowser(ChapterBrowserMode mode, bool preserveScroll = false)
     {
         if (_currentProject is null || AssetBrowserHost is null)
         {
@@ -68,15 +68,10 @@ public sealed partial class MainWindow
         _currentAssetLibrary = null;
 
         // 复用素材详情壳并收起素材详情层；左栏选中项随当前章节分区切换。
-        EnterAssetDetailShell(mode switch
-        {
-            ChapterBrowserMode.Story => StoryNavItem,
-            ChapterBrowserMode.Voice => VoiceNavItem,
-            _ => LocalizationNavItem
-        });
+        EnterAssetDetailShell(GetChapterBrowserNavItem(mode));
         ShowAssetBrowserLayer();
 
-        FillChapterBrowser(mode);
+        FillChapterBrowser(mode, preserveScroll);
         // 章节卡页不导入素材，刷新路径栏功能按钮的可用状态。
         UpdateAssetLibraryImportAvailability();
         PlayPageEntrance(AssetLibraryDetailPage);
@@ -245,14 +240,12 @@ public sealed partial class MainWindow
     {
         var card = CreateChapterCoverCard(chapter, cardWidth);
         card.Click += (_, _) => OpenProjectTextTool(mode, chapter);
-        var menuItems = new List<MenuFlyoutItemBase>
-        {
-            GridViewItemFactory.CreateMenuItem(
-                "打开剧情编辑",
-                (_, _) => OpenStoryEditorFromUi(chapter))
-        };
-        AddChapterCoverMenuItems(menuItems, chapter);
-        card.ContextFlyout = GridViewItemFactory.CreateMenu(menuItems.ToArray());
+        AttachChapterCardDetailRequest(
+            card,
+            chapter,
+            mode == ProjectTextToolMode.Voice
+                ? ChapterBrowserMode.Voice
+                : ChapterBrowserMode.Localization);
         return card;
     }
 
