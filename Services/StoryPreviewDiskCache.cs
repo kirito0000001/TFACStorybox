@@ -13,7 +13,8 @@ using Windows.Storage;
 namespace GalExcleTools.Services;
 
 /// <summary>
-/// 剧情编辑器预览图的磁盘缓存：把按 1080 / 1280 宽解出来的小图写到 LocalAppData，
+/// 剧情编辑器预览图的磁盘缓存：把按 1080 / 1280 宽解出来的小图写到项目
+/// <c>Derived/StoryPreviewCache</c> 里，
 /// 下次打开同一张图先读缓存，避免再从 5282×4500 的原图重新解码。
 ///
 /// <para>
@@ -23,8 +24,8 @@ namespace GalExcleTools.Services;
 /// </para>
 ///
 /// <para>
-/// 目录只放在 LocalAppData（不往项目 / 素材库里丢文件），超过 512 MB 或 30 天未用的
-/// 缓存会清掉；这是纯加速数据，删掉后下次自动重建。
+/// 放在项目的可丢弃派生区（不进素材枚举、不打包、不备份）；每个项目超过 512 MB
+/// 或 30 天未用的缓存会清掉。这是纯加速数据，删掉后下次自动重建。
 /// </para>
 /// </summary>
 internal static class StoryPreviewDiskCache
@@ -33,37 +34,36 @@ internal static class StoryPreviewDiskCache
     private const int RetentionDays = 30;
     private const int IdleBeforeWriteMilliseconds = 700;
 
-    private static readonly string CacheFolderPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "GalExcleTools",
-        "StoryPreviewCache");
-
     private static readonly SemaphoreSlim WriteGate = new(1, 1);
     private static readonly ConcurrentDictionary<string, byte> PendingWrites =
         new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, byte> MaintenanceFolders =
+        new(StringComparer.OrdinalIgnoreCase);
     private static long _lastPreviewDemandTicks;
-    private static int _maintenanceDone;
 
-    public static string? TryGetExistingCachePath(string sourcePath, int decodePixelWidth)
+    public static string? TryGetExistingCachePath(
+        string cacheFolderPath,
+        string sourcePath,
+        int decodePixelWidth)
     {
         // 预览正在取图：把后台缓存写入继续往后推，别在用户快速翻页时和前台解码抢 CPU。
         Interlocked.Exchange(ref _lastPreviewDemandTicks, Environment.TickCount64);
-        var path = TryGetCachePath(sourcePath, decodePixelWidth);
+        var path = TryGetCachePath(cacheFolderPath, sourcePath, decodePixelWidth);
         return path is not null && File.Exists(path) ? path : null;
     }
 
-    public static void QueueCreate(string sourcePath, int decodePixelWidth)
+    public static void QueueCreate(string cacheFolderPath, string sourcePath, int decodePixelWidth)
     {
         try
         {
-            var cachePath = TryGetCachePath(sourcePath, decodePixelWidth);
+            var cachePath = TryGetCachePath(cacheFolderPath, sourcePath, decodePixelWidth);
             if (cachePath is null || File.Exists(cachePath) || !PendingWrites.TryAdd(cachePath, 0))
             {
                 return;
             }
 
             Interlocked.Exchange(ref _lastPreviewDemandTicks, Environment.TickCount64);
-            _ = CreateAfterIdleAsync(sourcePath, decodePixelWidth, cachePath);
+            _ = CreateAfterIdleAsync(cacheFolderPath, sourcePath, decodePixelWidth, cachePath);
         }
         catch
         {
@@ -72,6 +72,7 @@ internal static class StoryPreviewDiskCache
     }
 
     private static async Task CreateAfterIdleAsync(
+        string cacheFolderPath,
         string sourcePath,
         int decodePixelWidth,
         string cachePath)
@@ -97,9 +98,9 @@ internal static class StoryPreviewDiskCache
                     await Task.Delay(200);
                 }
 
-                EnsureMaintenance();
+                EnsureMaintenance(cacheFolderPath);
                 var writeWatch = Stopwatch.StartNew();
-                if (!await TryWriteCacheAsync(sourcePath, decodePixelWidth, cachePath))
+                if (!await TryWriteCacheAsync(cacheFolderPath, sourcePath, decodePixelWidth, cachePath))
                 {
                     return;
                 }
@@ -125,7 +126,10 @@ internal static class StoryPreviewDiskCache
         }
     }
 
-    private static string? TryGetCachePath(string sourcePath, int decodePixelWidth)
+    private static string? TryGetCachePath(
+        string cacheFolderPath,
+        string sourcePath,
+        int decodePixelWidth)
     {
         try
         {
@@ -137,7 +141,7 @@ internal static class StoryPreviewDiskCache
 
             var key = $"{sourcePath.ToLowerInvariant()}|{decodePixelWidth}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
             var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
-            return Path.Combine(CacheFolderPath, hash[..32] + ".png");
+            return Path.Combine(cacheFolderPath, hash[..32] + ".png");
         }
         catch
         {
@@ -146,6 +150,7 @@ internal static class StoryPreviewDiskCache
     }
 
     private static async Task<bool> TryWriteCacheAsync(
+        string cacheFolderPath,
         string sourcePath,
         int decodePixelWidth,
         string cachePath)
@@ -153,7 +158,7 @@ internal static class StoryPreviewDiskCache
         var tempPath = cachePath + ".tmp";
         try
         {
-            Directory.CreateDirectory(CacheFolderPath);
+            Directory.CreateDirectory(cacheFolderPath);
             var sourceFile = await StorageFile.GetFileFromPathAsync(sourcePath);
             using var sourceStream = await sourceFile.OpenReadAsync();
             var decoder = await BitmapDecoder.CreateAsync(sourceStream);
@@ -218,16 +223,16 @@ internal static class StoryPreviewDiskCache
         }
     }
 
-    private static void EnsureMaintenance()
+    private static void EnsureMaintenance(string cacheFolderPath)
     {
-        if (Interlocked.Exchange(ref _maintenanceDone, 1) != 0)
+        if (!MaintenanceFolders.TryAdd(cacheFolderPath, 0))
         {
             return;
         }
 
         try
         {
-            var folder = new DirectoryInfo(CacheFolderPath);
+            var folder = new DirectoryInfo(cacheFolderPath);
             if (!folder.Exists)
             {
                 return;

@@ -1170,10 +1170,18 @@ namespace GalExcleTools
         {
             var hotPath = Stopwatch.StartNew();
             var loadedFromDiskCache = false;
+            var cacheFolderPath = _currentProject is null
+                ? null
+                : GetProjectDerivedStoryPreviewFolderPath(_currentProject);
             try
             {
                 BitmapImage? bitmap = null;
-                var diskCachePath = StoryPreviewDiskCache.TryGetExistingCachePath(imagePath, decodePixelWidth);
+                var diskCachePath = cacheFolderPath is null
+                    ? null
+                    : StoryPreviewDiskCache.TryGetExistingCachePath(
+                        cacheFolderPath,
+                        imagePath,
+                        decodePixelWidth);
                 if (diskCachePath is not null)
                 {
                     bitmap = await TryLoadStoryPreviewImageFromDiskCacheAsync(diskCachePath, decodePixelWidth);
@@ -1204,7 +1212,10 @@ namespace GalExcleTools
                     };
                     await bitmap.SetSourceAsync(stream);
                     // 缓存写入放到后台串行队列：当前预览先显示，不要为了写缓存多等一轮编码。
-                    StoryPreviewDiskCache.QueueCreate(imagePath, decodePixelWidth);
+                    if (cacheFolderPath is not null)
+                    {
+                        StoryPreviewDiskCache.QueueCreate(cacheFolderPath, imagePath, decodePixelWidth);
+                    }
                 }
 
                 while (_storyPreviewImageCache.Count >= MaxStoryPreviewImageCacheCount &&

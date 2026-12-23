@@ -125,6 +125,9 @@ internal static class WorkspacePathUtility
     /// <summary>图集产物。<c>Derived/Atlas</c>。</summary>
     private const string DerivedAtlasFolderName = "Atlas";
 
+    /// <summary>剧情预览图磁盘缓存。<c>Derived/StoryPreviewCache</c>。</summary>
+    private const string DerivedStoryPreviewFolderName = "StoryPreviewCache";
+
     public static string GetFolderBackupsPath(string folderPath, string backupsFolderName)
     {
         return Path.Combine(folderPath, ToolsFolderName, backupsFolderName);
@@ -644,6 +647,12 @@ internal static class WorkspacePathUtility
     public static string GetProjectDerivedAtlasFolderPath(ProjectInfo project)
     {
         return Path.Combine(GetProjectDerivedFolderPath(project), DerivedAtlasFolderName);
+    }
+
+    /// <summary><c>&lt;项目&gt;/Derived/StoryPreviewCache</c> —— 剧情编辑器预览图的磁盘缓存。</summary>
+    public static string GetProjectDerivedStoryPreviewFolderPath(ProjectInfo project)
+    {
+        return Path.Combine(GetProjectDerivedFolderPath(project), DerivedStoryPreviewFolderName);
     }
 
     /// <summary>
