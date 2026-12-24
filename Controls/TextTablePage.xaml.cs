@@ -71,6 +71,13 @@ public sealed partial class TextTablePage : UserControl
     /// <summary>全项目行的缓存，只给搜索用（懒加载；按文档 / TODO 指纹失效）。</summary>
     private List<TextTableRow>? _allRows;
 
+    /// <summary>
+    /// 建立 <see cref="_allRows"/> 时读取失败被跳过的章节代号。
+    /// 只要这份全项目缓存还在，统计就带「⚠ N 章读取失败」并在悬停里列出章节；
+    /// 搜索 / 检查 / 全部章节替换都必须把它当回事，不能把结果当全项目。
+    /// </summary>
+    private List<string> _allRowsFailedChapters = [];
+
     /// <summary>全项目行缓存建立时，数据源（章节文档 + TODO）的指纹。</summary>
     private string? _allRowsFingerprint;
 
@@ -330,6 +337,7 @@ public sealed partial class TextTablePage : UserControl
         if (!string.Equals(_allRowsFingerprint, fingerprint, StringComparison.Ordinal))
         {
             _allRows = null;
+            _allRowsFailedChapters = [];
             _allRowsReuseLogged = false;
         }
         else if (_allRows is not null)
@@ -419,6 +427,7 @@ public sealed partial class TextTablePage : UserControl
         }
 
         _allRows = null;
+        _allRowsFailedChapters = [];
         _allRowsReuseLogged = false;
         _allRowsFingerprint = BuildAllRowsFingerprint();
         // 检查结果跟着数据走：重新读了盘，旧的"问题"标记可能已经不成立了，
@@ -1026,11 +1035,14 @@ public sealed partial class TextTablePage : UserControl
         // 左侧统计只放英文代号（用户 2026-12-12）：右边按钮放中文名，各占一头。
         // 两处都写"代号 + 中文名"会把工具带撑满，M5 那种长章节名直接把搜索框挤没了。
         var chapterCode = chapter?.Code ?? "—";
-        ToolTipService.SetToolTip(PageStatsText, null);
+        var failurePrefix = _allRowsFailedChapters.Count == 0
+            ? string.Empty
+            : $"⚠ {_allRowsFailedChapters.Count} 章读取失败 · ";
 
         if (_onlyIssues)
         {
-            PageStatsText.Text = $"只看问题 · {_displayRows.Count} 行{BuildVoiceStatSuffix()}";
+            PageStatsText.Text = $"{failurePrefix}只看问题 · {_displayRows.Count} 行{BuildVoiceStatSuffix()}";
+            SetStatsToolTip(BuildAllRowsFailureToolTip());
             return;
         }
 
@@ -1041,19 +1053,52 @@ public sealed partial class TextTablePage : UserControl
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Count();
             var truncatedMark = _searchTruncated ? "+" : string.Empty;
-            PageStatsText.Text = $"命中 {_displayRows.Count}{truncatedMark} 句 · {hitChapters} 章{BuildVoiceStatSuffix()}";
-            if (_searchTruncated)
-            {
-                ToolTipService.SetToolTip(
-                    PageStatsText,
-                    $"命中超过 {TextTableService.MaxSearchHits} 句，只列出前 {TextTableService.MaxSearchHits} 句；请缩小搜索条件");
-            }
+            PageStatsText.Text =
+                $"{failurePrefix}命中 {_displayRows.Count}{truncatedMark} 句 · {hitChapters} 章{BuildVoiceStatSuffix()}";
+            SetStatsToolTip(
+                BuildAllRowsFailureToolTip(),
+                _searchTruncated
+                    ? $"命中超过 {TextTableService.MaxSearchHits} 句，只列出前 {TextTableService.MaxSearchHits} 句；请缩小搜索条件"
+                    : null);
 
             return;
         }
 
         var textCount = _chapterRows.Count(row => !string.IsNullOrWhiteSpace(row.Text));
-        PageStatsText.Text = $"{chapterCode} · {_chapterRows.Count} 行 / {textCount} 行有文本{BuildVoiceStatSuffix()}";
+        PageStatsText.Text =
+            $"{failurePrefix}{chapterCode} · {_chapterRows.Count} 行 / {textCount} 行有文本{BuildVoiceStatSuffix()}";
+        SetStatsToolTip(BuildAllRowsFailureToolTip());
+    }
+
+    private string? BuildAllRowsFailureToolTip()
+    {
+        return _allRowsFailedChapters.Count == 0
+            ? null
+            : $"以下章节读取失败，未参与全项目搜索 / 检查 / 替换：{string.Join("、", _allRowsFailedChapters)}（详情见 Log）";
+    }
+
+    private void SetStatsToolTip(params string?[] lines)
+    {
+        var meaningful = lines
+            .Where(line => !string.IsNullOrWhiteSpace(line))
+            .Select(line => line!)
+            .ToArray();
+        ToolTipService.SetToolTip(PageStatsText, meaningful.Length == 0 ? null : string.Join("\n", meaningful));
+    }
+
+    /// <summary>全项目读盘遇到读不了的章：弹一次警告，统计里也会继续带提示直到缓存刷新。</summary>
+    private void ShowAllRowsLoadFailureToast(IReadOnlyList<string> failedChapters, string action)
+    {
+        if (failedChapters.Count == 0)
+        {
+            return;
+        }
+
+        TipToast.Show(
+            TipToastSeverity.Warning,
+            "有章节读取失败",
+            $"未参与{action}：{string.Join("、", failedChapters)}（详情见 Log）",
+            owner: this);
     }
 
     /// <summary>
@@ -2062,7 +2107,11 @@ public sealed partial class TextTablePage : UserControl
                 var todoCounts = TextTableService.LoadTodoCounts(project);
                 var service = _service;
                 var loadWatch = Stopwatch.StartNew();
-                var loaded = await Task.Run(() => service.LoadAllRows(chapters, todoCounts));
+                var loaded = await Task.Run(() =>
+                {
+                    var rows = service.LoadAllRows(chapters, todoCounts, out var failedChapters);
+                    return (Rows: rows, FailedChapters: failedChapters);
+                });
                 var loadMilliseconds = loadWatch.ElapsedMilliseconds;
 
                 // 读盘期间用户可能又改了关键字 / 换项目 / 重进页面 / 离开页面：
@@ -2086,11 +2135,18 @@ public sealed partial class TextTablePage : UserControl
                     return;
                 }
 
-                _allRows = loaded;
+                _allRows = loaded.Rows;
+                _allRowsFailedChapters = loaded.FailedChapters;
                 _allRowsFingerprint = BuildAllRowsFingerprint();
                 _allRowsReuseLogged = false;
+                UpdateStats();
                 ToolboxLog.Info(
-                    $"[性能] 文本分区：搜索「{ShortenQuery(query)}」读全项目 {loadMilliseconds} ms（{loaded.Count} 行）");
+                    $"[性能] 文本分区：搜索「{ShortenQuery(query)}」读全项目 {loadMilliseconds} ms（{loaded.Rows.Count} 行" +
+                    $"{(loaded.FailedChapters.Count > 0 ? $"，{loaded.FailedChapters.Count} 章读取失败" : string.Empty)}）");
+                if (loaded.FailedChapters.Count > 0)
+                {
+                    ShowAllRowsLoadFailureToast(loaded.FailedChapters, "搜索");
+                }
             }
             else if (!_allRowsReuseLogged)
             {
@@ -2250,10 +2306,14 @@ public sealed partial class TextTablePage : UserControl
             var chapters = _chapters.ToList();
             var service = _service;
             var todoCounts = TextTableService.LoadTodoCounts(project);
-            List<TextTableRow> loaded;
+            (List<TextTableRow> Rows, List<string> FailedChapters) loaded;
             try
             {
-                loaded = await Task.Run(() => service.LoadAllRows(chapters, todoCounts));
+                loaded = await Task.Run(() =>
+                {
+                    var rows = service.LoadAllRows(chapters, todoCounts, out var failedChapters);
+                    return (Rows: rows, FailedChapters: failedChapters);
+                });
             }
             catch (Exception error) when (
                 error is IOException or UnauthorizedAccessException or InvalidDataException
@@ -2277,7 +2337,8 @@ public sealed partial class TextTablePage : UserControl
                 return;
             }
 
-            _allRows = loaded;
+            _allRows = loaded.Rows;
+            _allRowsFailedChapters = loaded.FailedChapters;
             _allRowsFingerprint = BuildAllRowsFingerprint();
             _allRowsReuseLogged = false;
         }
@@ -2298,10 +2359,23 @@ public sealed partial class TextTablePage : UserControl
         OnlyIssuesToggle.IsEnabled = _issues.Count > 0;
         RenderRows();
 
+        var checkMessage = _issues.Count == 0
+            ? "空文本 / 过长 / 首尾空格 / 标点 / 花括号 / 重复句 都没命中。"
+            : "点「只看问题」把它们筛出来。";
+        if (_allRowsFailedChapters.Count > 0)
+        {
+            checkMessage +=
+                $"\n注意：{string.Join("、", _allRowsFailedChapters)} 读取失败，未参与本次检查（详情见 Log）。";
+        }
+
         TipToast.Show(
-            _issues.Count == 0 ? TipToastSeverity.Success : TipToastSeverity.Warning,
-            _issues.Count == 0 ? "没发现问题" : $"发现 {_issues.Count} 行有问题",
-            _issues.Count == 0 ? "空文本 / 过长 / 首尾空格 / 标点 / 花括号 / 重复句 都没命中。" : "点「只看问题」把它们筛出来。",
+            _issues.Count == 0 && _allRowsFailedChapters.Count == 0
+                ? TipToastSeverity.Success
+                : TipToastSeverity.Warning,
+            _issues.Count == 0
+                ? _allRowsFailedChapters.Count == 0 ? "没发现问题" : "检查完成，但有章节未参与"
+                : $"发现 {_issues.Count} 行有问题",
+            checkMessage,
             owner: this);
     }
 
@@ -2510,7 +2584,11 @@ public sealed partial class TextTablePage : UserControl
                     var service = _service!;
                     var todoCounts = TextTableService.LoadTodoCounts(project);
                     var generation = _dataGeneration;
-                    var loaded = await Task.Run(() => service.LoadAllRows(chapters, todoCounts));
+                    var loaded = await Task.Run(() =>
+                    {
+                        var rows = service.LoadAllRows(chapters, todoCounts, out var failedChapters);
+                        return (Rows: rows, FailedChapters: failedChapters);
+                    });
 
                     // 期间对话框关了 / 又输入了新条件 / 页面重读了：这一批预览作废。
                     if (version != previewVersion || generation != _dataGeneration)
@@ -2518,15 +2596,27 @@ public sealed partial class TextTablePage : UserControl
                         return;
                     }
 
-                    _allRows = loaded;
+                    _allRows = loaded.Rows;
+                    _allRowsFailedChapters = loaded.FailedChapters;
                     _allRowsFingerprint = BuildAllRowsFingerprint();
                     _allRowsReuseLogged = false;
+                    UpdateStats();
                 }
 
                 if (version != previewVersion)
                 {
                     return;
                 }
+
+                // 坏章没参与预览时，摘要里点出来 —— 否则「没有会被改动的行」会把缺章说成全项目没问题。
+                var scopeWarning = allChapters
+                    ? _allRowsFailedChapters.Count == 0
+                        ? string.Empty
+                        : $"注意：{string.Join("、", _allRowsFailedChapters)} 读取失败，未参与全部章节的预览 / 替换（详情见 Log）。"
+                    : string.IsNullOrWhiteSpace(_chapterLoadError)
+                        ? string.Empty
+                        : $"当前章节读取失败：{_chapterLoadError}（详情见 Log）。";
+                var scopeSuffix = scopeWarning.Length == 0 ? string.Empty : $"\n{scopeWarning}";
 
                 var source = allChapters ? (_allRows ?? []) : _chapterRows;
                 var plan = TextTableService.BuildReplacePreview(source, find, replace, options, out var truncated);
@@ -2538,7 +2628,7 @@ public sealed partial class TextTablePage : UserControl
 
                 if (plan.Count == 0)
                 {
-                    summaryText.Text = "没有会被改动的行。";
+                    summaryText.Text = "没有会被改动的行。" + scopeSuffix;
                     previewSignature = signature;
                     return;
                 }
@@ -2549,6 +2639,7 @@ public sealed partial class TextTablePage : UserControl
                 summaryText.Text = allChapters
                     ? $"将影响 {plan.Count} 行（跨章节）。勾掉不想改的，再点「替换选中」。{truncatedNote}"
                     : $"将影响 {plan.Count} 行。勾掉不想改的，再点「替换选中」。{truncatedNote}";
+                summaryText.Text += scopeSuffix;
 
                 foreach (var item in plan)
                 {
@@ -2598,9 +2689,12 @@ public sealed partial class TextTablePage : UserControl
                     checks.Clear();
                     rowsPanel.Children.Clear();
                     previewSignature = null;
-                    summaryText.Text = error is RegexMatchTimeoutException
+                    var failureNote = allChapters && _allRowsFailedChapters.Count > 0
+                        ? $"\n注意：{string.Join("、", _allRowsFailedChapters)} 读取失败，未参与全部章节的预览 / 替换（详情见 Log）。"
+                        : string.Empty;
+                    summaryText.Text = (error is RegexMatchTimeoutException
                         ? "正则匹配超时，请换一个更简单的表达式。"
-                        : $"预览失败：{error.Message}";
+                        : $"预览失败：{error.Message}") + failureNote;
                 }
             }
         }
@@ -2684,6 +2778,7 @@ public sealed partial class TextTablePage : UserControl
             }
 
             _allRows = null;
+            _allRowsFailedChapters = [];
             Reload();
 
             TipToast.Show(
@@ -2734,6 +2829,7 @@ public sealed partial class TextTablePage : UserControl
                 }
 
                 _allRows = null;
+                _allRowsFailedChapters = [];
                 Reload();
             }
 
@@ -2750,6 +2846,7 @@ public sealed partial class TextTablePage : UserControl
         _lastReplaceProjectPath = null;
         UndoReplaceButton.Visibility = Visibility.Collapsed;
         _allRows = null;
+        _allRowsFailedChapters = [];
         Reload();
 
         TipToast.Show(TipToastSeverity.Success, "已还原", $"{restored} 章", owner: this);

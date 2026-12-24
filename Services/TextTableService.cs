@@ -63,6 +63,19 @@ internal sealed class TextTableService
         IEnumerable<ChapterInfo> chapters,
         IReadOnlyDictionary<string, int>? todoCounts)
     {
+        return LoadAllRows(chapters, todoCounts, out _);
+    }
+
+    /// <param name="failedChapters">
+    /// 读取失败被跳过的章节代号（按传入顺序）。调用方必须把它提示给用户 / 写进统计 ——
+    /// 否则跨章搜索、检查、替换会把缺了章节的结果当成全项目结果。
+    /// </param>
+    public List<TextTableRow> LoadAllRows(
+        IEnumerable<ChapterInfo> chapters,
+        IReadOnlyDictionary<string, int>? todoCounts,
+        out List<string> failedChapters)
+    {
+        failedChapters = [];
         var rows = new List<TextTableRow>();
         foreach (var chapter in chapters)
         {
@@ -75,6 +88,7 @@ internal sealed class TextTableService
                     or UnauthorizedAccessException or JsonException)
             {
                 // 某一章读坏了不该让整张表空掉：跳过它，其余照常。
+                failedChapters.Add(chapter.Code);
                 ToolboxLog.Warn($"[文本] 跳过读不了的章节：{chapter.Code}", error);
             }
         }
