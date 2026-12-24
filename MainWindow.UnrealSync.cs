@@ -99,10 +99,12 @@ namespace GalExcleTools
             var selectedFolder = await picker.PickSingleFolderAsync();
             if (selectedFolder is null)
             {
+                AppendLog(LogKind.User, "取消选择虚幻引擎。");
                 return;
             }
 
             SyncPanel.EnginePath = selectedFolder.Path;
+            AppendLog(LogKind.User, $"选择虚幻引擎：{selectedFolder.Path}");
             SaveUnrealSyncSettingsFromUi();
             RefreshUnrealSyncStatus();
         }
@@ -120,10 +122,12 @@ namespace GalExcleTools
             var selectedFile = await picker.PickSingleFileAsync();
             if (selectedFile is null)
             {
+                AppendLog(LogKind.User, "取消选择虚幻工程。");
                 return;
             }
 
             SyncPanel.ProjectPath = selectedFile.Path;
+            AppendLog(LogKind.User, $"选择虚幻工程：{selectedFile.Path}");
             SaveUnrealSyncSettingsFromUi();
             RefreshUnrealSyncStatus();
         }
@@ -186,7 +190,7 @@ namespace GalExcleTools
         /// <summary>“同步台正忙”的提示。按钮已经灰了还走到这里，说明是残留点击之类的入口。</summary>
         private void ShowUnrealSyncBusyTip(string actionName)
         {
-            AppendLog(LogKind.Info, $"同步台正在执行其他任务，忽略这次的「{actionName}」。");
+            AppendLog(LogKind.User, $"同步台正在执行其他任务，忽略这次的「{actionName}」。");
             ShowFloatingTip(
                 InfoBarSeverity.Informational,
                 "同步台正在执行其他任务",
@@ -244,13 +248,16 @@ namespace GalExcleTools
             ApplyUnrealSyncValidation(validation);
             if (!validation.CanSync || validation.Context is null)
             {
-                AppendLog(LogKind.User, "已重新检测虚幻同步台关联状态。");
+                AppendLog(
+                    LogKind.User,
+                    $"重新检测同步台关联状态：{validation.Title}。{validation.Message}");
                 return;
             }
 
             // 「重新检测差异」也要有自己的批次号与步号 —— 不然它和完整同步的日志
             // 在面板上混成一坨，报错时分不出是"检测"还是"同步"出的。
             BeginLogRun($"重新检测同步差异 · {validation.Context.Project.Name}");
+            AppendLog(LogKind.User, "开始重新检测虚幻同步差异。");
 
             // 「重新检测差异」这条路不跑 Unreal，但它的头两步和完整同步是一样的：
             // 先导出剧情 CSV，再做全量扫描比较。所以也走计划区间，别再硬编码百分比。
@@ -346,6 +353,9 @@ namespace GalExcleTools
             ApplyUnrealSyncValidation(validation);
             if (!validation.CanSync || validation.Context is null)
             {
+                AppendLog(
+                    LogKind.User,
+                    $"同步未开始：{validation.Title}。{validation.Message}");
                 return;
             }
 
@@ -374,6 +384,9 @@ namespace GalExcleTools
                 // 开一个新日志批次。之后每一行都带 run= 与 step=，
                 // 出了错一眼看得出是哪一次、哪一段（以前没有这个，翻日志分不出谁是谁）。
                 BeginLogRun($"同步到虚幻 · {validation.Context.Project.Name}");
+                AppendLog(
+                    LogKind.User,
+                    forceFullSync ? "开始全量重新同步到虚幻。" : "开始增量同步到虚幻。");
 
                 EnterLogStep(1, "生成剧情 CSV");
                 await PrepareStoryCsvForUnrealSyncAsync(validation.Context.Project);
@@ -860,7 +873,7 @@ namespace GalExcleTools
                 {
                     // 弹窗 / 打开项目 / 打开日志目录都是**收尾动作**，它们失败不能倒过来
                     // 把已经成功的同步改判成失败（同步状态在前面已经写好了）。
-                    AppendLog(LogKind.Warning, "同步结束后的结果弹窗没有正常显示（不影响同步结果）。", dialogError);
+                    AppendLog(LogKind.Warning, "同步结束后的收尾操作没有完成（不影响同步结果）。", dialogError);
                 }
             }
             catch (OperationCanceledException)
@@ -1067,7 +1080,7 @@ namespace GalExcleTools
             SaveUnrealSyncSettingsFromUi();
             RefreshUnrealSyncStatus();
             AppendLog(
-                LogKind.Info,
+                LogKind.User,
                 $"立绘形态已切到「{SyncPanel.LustrationMode.ToDisplayName()}」。下一次同步会按新形态整体重来一次。");
         }
 
@@ -1168,6 +1181,7 @@ namespace GalExcleTools
                 return;
             }
 
+            AppendLog(LogKind.User, "重新检测同步台配置。");
             if (!RunUnrealSyncPreflightCheck())
             {
                 return;

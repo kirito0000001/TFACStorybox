@@ -85,6 +85,10 @@ namespace GalExcleTools
             {
                 _globalProgressCancellation.Cancel();
                 UpdateGlobalProgress("正在取消...", _globalProgressLastPercent, "等待当前步骤安全停止。");
+                if (string.Equals(_globalProgressOperationTitle, "虚幻同步", StringComparison.Ordinal))
+                {
+                    AppendLog(LogKind.User, "已请求取消虚幻同步任务。");
+                }
             }
         }
 

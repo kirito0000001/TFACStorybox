@@ -53,6 +53,7 @@ namespace GalExcleTools
             var package = new DataPackage();
             package.SetText(correctName);
             Clipboard.SetContent(package);
+            AppendLog(LogKind.User, $"复制同步台配置名称：{correctName}");
             // 复制完说一声 —— 不说的话点了之后界面上什么变化都没有
             // （零境那边也是复制完立刻弹一句「已复制正确名称」）。
             ShowFloatingTip(InfoBarSeverity.Success, "已复制正确名称", correctName);

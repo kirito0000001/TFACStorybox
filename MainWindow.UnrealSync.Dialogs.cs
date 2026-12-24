@@ -78,26 +78,39 @@ namespace GalExcleTools
                 primaryText,
                 "知道了",
                 secondaryText));
+            void OpenProject()
+            {
+                AppendLog(LogKind.User, $"同步结束后打开虚幻项目：{context.UnrealProjectPath}");
+                OpenUnrealProject(context);
+            }
+
+            void OpenLogFolder()
+            {
+                var logsFolder = Path.Combine(Path.GetDirectoryName(context.UnrealProjectPath)!, "Saved", "Logs");
+                AppendLog(LogKind.User, $"同步结束后打开 Unreal 日志目录：{logsFolder}");
+                OpenUnrealLogFolder(context);
+            }
+
             if (dialogResult == DialogResultKind.Primary)
             {
                 if (succeeded)
                 {
-                    OpenUnrealProject(context);
+                    OpenProject();
                 }
                 else
                 {
-                    OpenUnrealLogFolder(context);
+                    OpenLogFolder();
                 }
             }
             else if (dialogResult == DialogResultKind.Secondary)
             {
                 if (succeeded)
                 {
-                    OpenUnrealLogFolder(context);
+                    OpenLogFolder();
                 }
                 else
                 {
-                    OpenUnrealProject(context);
+                    OpenProject();
                 }
             }
         }

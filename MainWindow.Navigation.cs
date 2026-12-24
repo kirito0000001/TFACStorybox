@@ -226,6 +226,11 @@ namespace GalExcleTools
             _currentAssetLibrary = null;
             ShowShellPage(SyncPanel, UnrealSyncNavItem);
 
+            AppendLog(
+                LogKind.User,
+                _currentProject is null
+                    ? "进入同步台：未打开工作台项目。"
+                    : $"进入同步台：{_currentProject.Name}（{_currentProject.Code}）。");
             RefreshUnrealSyncStatus();
             PlayPageEntrance(SyncPanel);
         }
