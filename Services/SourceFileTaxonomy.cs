@@ -99,4 +99,65 @@ internal static class SourceFileTaxonomy
             ("玩法与系统", false)
         ])
     ];
+
+    /// <summary>
+    /// 这个相对路径（相对 <c>Assets/源文件</c>、<c>/</c> 分隔）是不是锁死的固定第一/二层。
+    ///
+    /// 【为什么收在分类表里】内嵌视图和主窗口各有一份旧实现，判断口径已经漂移过：
+    /// 视图把所有第一层目录都当固定层，连用户在根目录自建的目录也不能改名/移动；
+    /// 主窗口只锁分类表里列出的名字。锁不锁由分类表说了算，调用方不再各自写一套。
+    /// </summary>
+    public static bool IsLockedFolder(string relativePath)
+    {
+        if (string.IsNullOrEmpty(relativePath))
+        {
+            return false;
+        }
+
+        var parts = relativePath.Split('/');
+        if (parts.Length == 1)
+        {
+            return IsFixedCategory(parts[0]);
+        }
+
+        return parts.Length == 2 && IsFixedSecondLevel(parts[0], parts[1]);
+    }
+
+    /// <summary>是不是分类表里定死的第一层大类。</summary>
+    public static bool IsFixedCategory(string categoryName)
+    {
+        foreach (var entry in All)
+        {
+            if (string.Equals(entry.Name, categoryName, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>这个「大类/二层」组合是不是分类表里定死的固定二层。</summary>
+    public static bool IsFixedSecondLevel(string categoryName, string childName)
+    {
+        foreach (var entry in All)
+        {
+            if (!string.Equals(entry.Name, categoryName, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            foreach (var child in entry.Children)
+            {
+                if (string.Equals(child.Name, childName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        return false;
+    }
 }

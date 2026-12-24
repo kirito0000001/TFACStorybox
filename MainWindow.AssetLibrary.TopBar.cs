@@ -79,11 +79,13 @@ public sealed partial class MainWindow
                     IsAssetCategoryImportSupported(_currentAssetCategoryKey)));
 
         // 源文件分区：不在只读的「规整前原件」且内嵌视图可见时允许导入。
+        var sourceViewVisible = _browsingSourceFiles &&
+            EmbeddedSourceBrowser is { Visibility: Visibility.Visible };
         if (_browsingSourceFiles)
         {
             importVisible =
                 !detailOpen &&
-                EmbeddedSourceBrowser is { Visibility: Visibility.Visible } &&
+                sourceViewVisible &&
                 CanAcceptSourceImport();
         }
 
@@ -93,7 +95,9 @@ public sealed partial class MainWindow
             _chapterBrowserMode is null &&
             layerBrowseKind is CharacterLayerKind.Cloth or CharacterLayerKind.Face or CharacterLayerKind.Adorn;
         AssetLibraryPathBar?.SetAtlasVisible(atlasVisible);
-        AssetLibraryPathBar?.SetFindDuplicateVisible(_browsingSourceFiles);
+        // 已分离时查重/导入都交给独立窗口自己的路径栏：主窗口这边只留提示，
+        // 否则主窗口删完重复项，独立窗口那份视图还停在旧卡片上。
+        AssetLibraryPathBar?.SetFindDuplicateVisible(sourceViewVisible);
         AssetLibraryPathBar?.SetNewWindowVisible(_browsingSourceFiles);
     }
 

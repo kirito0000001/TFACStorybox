@@ -1103,6 +1103,8 @@ namespace GalExcleTools
         {
             _workbenchReturnPage = WorkbenchReturnPage.ProjectDetail;
             StopStoryEditorAudio();
+            // 独立源文件窗口绑的是旧项目目录：切项目前先收掉。
+            CloseSourceBrowserWindowForProjectChange(project);
             _currentProject = project;
 
             // 源文件「自动归档」→「规整前原件」的目录改名（2026-12-08）。幂等，没有旧目录就是空操作。

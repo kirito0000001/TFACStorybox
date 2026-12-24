@@ -326,6 +326,8 @@ public sealed partial class MainWindow
         {
             if (_currentProject is null || !PathsEqual(_currentProject.Path, reference.Project.Path))
             {
+                // 独立源文件窗口绑的是旧项目目录：跨项目跳转前先收掉。
+                CloseSourceBrowserWindowForProjectChange(reference.Project);
                 _currentProject = reference.Project;
             }
 

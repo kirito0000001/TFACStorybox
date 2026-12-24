@@ -57,6 +57,15 @@ public sealed partial class SourceBrowserView : UserControl
 
     private readonly HashSet<string> _selection = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, CardBadge> _badges = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 文件夹卡的副标题（项数 - 大小）缓存。
+    ///
+    /// 每张文件夹卡都要递归扫子树；而 Fill 不只换目录时跑 —— 点一下卡片多选、
+    /// 进出移动模式都会重铺。不缓存的话这些操作会反复扫同一批目录（用户以后有上万个文件）。
+    /// 只缓存显示摘要：换目录、Reload 和所有写盘操作都会清掉，不当作文件状态用。
+    /// </summary>
+    private readonly Dictionary<string, string> _folderSummaryCache = new(StringComparer.OrdinalIgnoreCase);
     private bool _isMarqueeSelecting;
     private bool _marqueeHandlersAttached;
     private string _sourceRoot = string.Empty;
@@ -114,9 +123,10 @@ public sealed partial class SourceBrowserView : UserControl
         BrowserPathBar.RootRequested += (_, _) => GoRoot();
         BrowserPathBar.BackRequested += (_, _) => GoUp();
         BrowserPathBar.OpenFolderRequested += (_, _) => RevealCurrent();
+        BrowserPathBar.ImportRequested += async (_, _) => await PickAndImportAsync();
         BrowserPathBar.FindDuplicateRequested += async (_, _) => await RunDuplicateScanAsync();
-        // 这个视图不提供图集入口（那是素材区立绘层的事），也不用对话框导入（拖进来就行）——
-        // 两个按钮默认就是藏着的，不用再关。
+        // 这个视图不提供图集入口（那是素材区立绘层的事）；导入和查重由本视图处理：
+        // 独立窗口里自带路径栏可见时用它们，内嵌时整条路径栏收掉、走主窗口那条。
         BrowserPathBar.SetFindDuplicateVisible(true);
 
         // 进度条上的环被点 = 取消这次导入。令牌归视图，确认框也走视图自己的提示。
@@ -143,6 +153,12 @@ public sealed partial class SourceBrowserView : UserControl
     /// <summary>导入的取消令牌（进度条露头时才有）。</summary>
     private CancellationTokenSource? _importCancellation;
 
+    /// <summary>同一时间只允许一批导入（进度条和取消令牌都只有一份）。</summary>
+    private bool _isImporting;
+
+    /// <summary>导入批次号：延迟收起进度条时用来确认还是同一批，避免把下一批的进度条收掉。</summary>
+    private int _importRunVersion;
+
     /// <summary>
     /// 统计阶段的宽限时间（毫秒）：这之内跑完就压根不显示进度条。
     /// 小批量统计只要几毫秒，先显示再收起会闪一下 —— 比不显示更难看。
@@ -151,16 +167,21 @@ public sealed partial class SourceBrowserView : UserControl
     private const int StatisticsGraceDelayMs = 180;
 
     /// <summary>进度条收起来之前留一眼的时间（"100%" 得让人看见）。</summary>
-    private async Task HideImportProgressAfterDelayAsync()
+    private async Task HideImportProgressAfterDelayAsync(int runVersion)
     {
         await Task.Delay(1400);
-        ImportProgress.Hide();
+        // 期间又开了新一批：旧批次的延迟收起不能动新批次的进度条。
+        if (runVersion == _importRunVersion)
+        {
+            ImportProgress.Hide();
+        }
     }
 
     /// <summary>进度环被点：确认后取消这次的拷贝。</summary>
     private async void ImportProgress_CancelRequested(object? sender, EventArgs e)
     {
-        if (_importCancellation is null || _importCancellation.IsCancellationRequested)
+        var cancellation = _importCancellation;
+        if (cancellation is null || cancellation.IsCancellationRequested)
         {
             return;
         }
@@ -171,12 +192,13 @@ public sealed partial class SourceBrowserView : UserControl
             "已经拷进来的文件会留着，没拷完的会停下。",
             "取消导入",
             "继续等待");
-        if (!confirmed)
+        // 确认框开着时这一批可能已经结束（令牌被释放）；此时不能再碰它。
+        if (!confirmed || !ReferenceEquals(cancellation, _importCancellation))
         {
             return;
         }
 
-        _importCancellation.Cancel();
+        cancellation.Cancel();
         ImportProgress.Update("正在取消...", 0, "等待当前文件拷完。");
     }
 
@@ -233,9 +255,11 @@ public sealed partial class SourceBrowserView : UserControl
 
             await ImportAsync(paths);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        catch (Exception error)
         {
-            // 导入失败（被占用 / 没权限）：保持原样，不打断浏览。
+            // async void 里漏出去的异常会直接结束进程：兜住并告诉用户，写日志。
+            ToolboxLog.Warn("导入源文件失败。", error);
+            TipToast.Show(TipToastSeverity.Error, "导入源文件失败", error.Message, owner: this);
         }
         finally
         {
@@ -245,16 +269,54 @@ public sealed partial class SourceBrowserView : UserControl
     }
 
     /// <summary>
-    /// 把一批路径导入当前目录。
+    /// 把一批路径导入当前目录。同一时间只跑一批：进度条和取消令牌都是单例，
+    /// 两批叠在一起会互相顶掉进度/取消，还可能给同一个重名文件抢同一个落点。
+    /// </summary>
+    private async Task ImportAsync(IReadOnlyList<string> paths)
+    {
+        if (string.IsNullOrEmpty(_sourceRoot) || paths.Count == 0)
+        {
+            return;
+        }
+
+        if (_isImporting)
+        {
+            TipToast.Show(
+                TipToastSeverity.Warning,
+                "已经有一批在导入",
+                "等这一批完成或取消后，再拖下一批。",
+                owner: this);
+            return;
+        }
+
+        _isImporting = true;
+        var runVersion = ++_importRunVersion;
+        try
+        {
+            await ImportCoreAsync(paths, runVersion);
+        }
+        finally
+        {
+            _isImporting = false;
+            _importCancellation?.Dispose();
+            _importCancellation = null;
+            // 取消/异常也可能已经拷进了一部分：摘要缓存照样作废，随后的 Fill 才看得到新文件。
+            InvalidateFolderSummaries();
+        }
+    }
+
+    /// <summary>
+    /// 真正执行一批导入（调用方已保证没有别的批次在跑）。
     ///
     /// 【为什么整段照抄主窗口的流程】这套东西不是"多几行代码"，是几条踩过的结论
     ///（见 MainWindow.SourceFiles.cs 里 ImportFilesIntoSourceFolderAsync 的注释）：
     ///   · 统计要在后台跑，但进度条要**先**拉起来 —— 否则枚举上万文件时界面是冻的；
     ///   · 小批量（180ms 内跑完 / 不够大）不显示进度条 —— 闪一下比不闪更烦；
-    ///   · 统计阶段也要能取消，所以统计用独立 CTS，进度条一露头就接到全局取消上。
+    ///   · 统计和拷贝共用同一张取消令牌，进度条一露头取消就接到两段上，
+    ///     统计结束时已经按下的取消也不会因为重建令牌而丢掉。
     /// 我自己重写一遍时把这些全丢了，于是"导入没有任何反馈"（2026-12-03 用户报的就是这个）。
     /// </summary>
-    private async Task ImportAsync(IReadOnlyList<string> paths)
+    private async Task ImportCoreAsync(IReadOnlyList<string> paths, int runVersion)
     {
         if (string.IsNullOrEmpty(_sourceRoot) || paths.Count == 0)
         {
@@ -285,21 +347,17 @@ public sealed partial class SourceBrowserView : UserControl
 
         _importService ??= new SourceImportService();
 
-        // 统计放在后台，同时给"很快就能跑完"留一个不显示进度条的机会。
-        using var statisticCancellation = new CancellationTokenSource();
-        var statisticTask = _importService.PrepareImportAsync(paths, statisticCancellation.Token);
+        // 统计和拷贝共用同一枚令牌：宽限期内进度条不显示（也点不到取消）；
+        // 进度条一露头，取消就直接落到统计/拷贝本身上。
+        var cancellation = new CancellationTokenSource();
+        _importCancellation = cancellation;
+        var cancellationToken = cancellation.Token;
+        var statisticTask = _importService.PrepareImportAsync(paths, cancellationToken);
 
         if (await Task.WhenAny(statisticTask, Task.Delay(StatisticsGraceDelayMs)) != statisticTask)
         {
             ImportProgress.Start("正在统计", "准备中…");
             ImportProgress.Update("正在统计", 0, null, isIndeterminate: true);
-
-            _importCancellation?.Dispose();
-            _importCancellation = new CancellationTokenSource();
-            if (_importCancellation.Token.CanBeCanceled)
-            {
-                _ = _importCancellation.Token.Register(() => statisticCancellation.Cancel());
-            }
         }
 
         SourceImportPlan plan;
@@ -343,23 +401,14 @@ public sealed partial class SourceBrowserView : UserControl
             }
         });
 
-        // 令牌必须在这儿取：上面 Start 会重建 CTS，早取到的已经作废。
-        if (showProgress)
-        {
-            _importCancellation?.Dispose();
-            _importCancellation = new CancellationTokenSource();
-        }
-
-        var copyToken = showProgress
-            ? (_importCancellation?.Token ?? CancellationToken.None)
-            : CancellationToken.None;
+        // 统计和拷贝共用同一枚令牌（见上），这里不再重建。
 
         try
         {
-            var result = await _importService.ImportAsync(targetDirectory, plan, progress, copyToken);
+            var result = await _importService.ImportAsync(targetDirectory, plan, progress, cancellationToken);
 
-            // 拷完才重铺：中途重铺会让卡片跳来跳去。
-            Fill();
+            // 拷完由调用方重铺（拖入在 drop deferral 的 finally、选择器在 await 之后）：
+            // 中途重铺会让卡片跳来跳去，而摘要在 ImportAsync 的 finally 里统一作废。
 
             var location = BuildBreadcrumb();
             var summary = result.FolderCount > 0
@@ -405,11 +454,8 @@ public sealed partial class SourceBrowserView : UserControl
         {
             if (showProgress)
             {
-                _ = HideImportProgressAfterDelayAsync();
+                _ = HideImportProgressAfterDelayAsync(runVersion);
             }
-
-            _importCancellation?.Dispose();
-            _importCancellation = null;
         }
     }
 
@@ -482,14 +528,23 @@ public sealed partial class SourceBrowserView : UserControl
         _projectRoot = projectRootPath;
         _relativePath = NormalizeRelative(startRelativePath);
 
+        // 开关关着时，上次停在归档里的记忆不能把只读目录又带进来。
+        if (!ShowArchive && IsInsideArchive(_relativePath))
+        {
+            ToolboxLog.Info($"[源文件视图] 「规整前原件」当前隐藏，回根目录：{_relativePath}");
+            _relativePath = string.Empty;
+        }
+
         // 换项目：上一轮的移动模式/多选/常驻提示都不能带过来。
         _moveSession = null;
         TipToast.DismissHandle(_moveTipHandle);
         _moveTipHandle = null;
         _selection.Clear();
         UpdateSelectionTip();
+        ClosePreview();
 
         EnsureCategoryFolders();
+        InvalidateFolderSummaries();
 
         // 记的目录已经不在了（被删/改名）：退回根目录，并把这个失效的记忆冲掉。
         if (!string.IsNullOrEmpty(_relativePath) && !Directory.Exists(CurrentPath))
@@ -498,7 +553,7 @@ public sealed partial class SourceBrowserView : UserControl
             _relativePath = string.Empty;
         }
 
-        Fill();
+        Fill(preserveScroll: false);
     }
 
     /// <summary>
@@ -506,6 +561,34 @@ public sealed partial class SourceBrowserView : UserControl
     /// 外面拿它去写分区记忆。
     /// </summary>
     public string RelativePath => _relativePath;
+
+    /// <summary>是否显示只读的「规整前原件」目录（整体设置里的开关）。</summary>
+    public bool ShowArchive { get; set; }
+
+    /// <summary>
+    /// 整体设置里的「显示规整前原件」变了：可见时原地重铺；
+    /// 正停在里面而开关被关掉 → 回根目录。
+    /// 内嵌视图被独立窗口替代（不可见）或还没 Load 时只记下开关，等下次 Load 生效。
+    /// </summary>
+    public void SetShowArchive(bool showArchive)
+    {
+        ShowArchive = showArchive;
+        if (Visibility != Visibility.Visible || string.IsNullOrEmpty(_sourceRoot))
+        {
+            return;
+        }
+
+        InvalidateFolderSummaries();
+        if (!showArchive && IsInsideArchive(_relativePath))
+        {
+            _relativePath = string.Empty;
+            ClearSelectionSilently();
+            Fill(preserveScroll: false);
+            return;
+        }
+
+        Fill();
+    }
 
     /// <summary>把外面传进来的路径收拾干净：反斜杠折成 <c>/</c>、去掉首尾分隔符。</summary>
     private static string NormalizeRelative(string? path)
@@ -519,7 +602,11 @@ public sealed partial class SourceBrowserView : UserControl
     }
 
     /// <summary>原地刷新（外部删了/加了东西之后调）。</summary>
-    public void Reload() => Fill();
+    public void Reload()
+    {
+        InvalidateFolderSummaries();
+        Fill();
+    }
 
     /// <summary>
     /// 收尾：退出移动模式、清多选、关预览。
@@ -576,27 +663,37 @@ public sealed partial class SourceBrowserView : UserControl
             return;
         }
 
-        var picker = new Windows.Storage.Pickers.FileOpenPicker
+        try
         {
-            SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary,
-            // 源文件什么格式都有，不能按扩展名过滤 —— psd/clip 正是这个分区要收的东西。
-            ViewMode = Windows.Storage.Pickers.PickerViewMode.List
-        };
-        // ⚠️ FileOpenPicker 至少要一个过滤器，否则 PickMultipleFilesAsync 直接返回空。
-        picker.FileTypeFilter.Add("*");
+            var picker = new Windows.Storage.Pickers.FileOpenPicker
+            {
+                SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary,
+                // 源文件什么格式都有，不能按扩展名过滤 —— psd/clip 正是这个分区要收的东西。
+                ViewMode = Windows.Storage.Pickers.PickerViewMode.List
+            };
+            // ⚠️ FileOpenPicker 至少要一个过滤器，否则 PickMultipleFilesAsync 直接返回空。
+            picker.FileTypeFilter.Add("*");
 
-        WinRT.Interop.InitializeWithWindow.Initialize(
-            picker,
-            WinRT.Interop.WindowNative.GetWindowHandle(HostWindow));
+            WinRT.Interop.InitializeWithWindow.Initialize(
+                picker,
+                WinRT.Interop.WindowNative.GetWindowHandle(HostWindow));
 
-        var selected = await picker.PickMultipleFilesAsync();
-        if (selected.Count == 0)
-        {
-            return;
+            var selected = await picker.PickMultipleFilesAsync();
+            if (selected.Count == 0)
+            {
+                return;
+            }
+
+            await ImportAsync(selected.Select(file => file.Path).ToList());
+            Fill();
         }
-
-        await ImportAsync(selected.Select(file => file.Path).ToList());
-        Fill();
+        catch (Exception error)
+        {
+            InvalidateFolderSummaries();
+            Fill();
+            ToolboxLog.Warn("从文件选择器导入源文件失败。", error);
+            TipToast.Show(TipToastSeverity.Error, "导入源文件失败", error.Message, owner: this);
+        }
     }
 
     /// <summary>
@@ -615,8 +712,9 @@ public sealed partial class SourceBrowserView : UserControl
     {
         // 换目录 = 换一批卡片，选中没有意义了（后面马上 Fill）。
         ClearSelectionSilently();
+        InvalidateFolderSummaries();
         _relativePath = string.IsNullOrEmpty(_relativePath) ? name : $"{_relativePath}/{name}";
-        Fill();
+        Fill(preserveScroll: false);
         LogUserAction($"[导航] 源文件：进入 {BuildBreadcrumb()}");
         // 前进一层：整片内容从右侧滑入。必须放在填充**之后** ——
         // 填充前播的话动画跑的是上一层的旧卡片（和素材区同一条规矩）。
@@ -632,9 +730,10 @@ public sealed partial class SourceBrowserView : UserControl
 
         var from = BuildBreadcrumb();
         ClearSelectionSilently();
+        InvalidateFolderSummaries();
         var index = _relativePath.LastIndexOf('/');
         _relativePath = index < 0 ? string.Empty : _relativePath[..index];
-        Fill();
+        Fill(preserveScroll: false);
         LogUserAction($"[导航] 源文件 ↑：{from} → {BuildBreadcrumb()}");
         // 后退：从左侧滑入（全项目统一：前进从右、后退从左）。
         PlayLayerSlide(forward: false);
@@ -653,8 +752,9 @@ public sealed partial class SourceBrowserView : UserControl
 
         var from = BuildBreadcrumb();
         ClearSelectionSilently();
+        InvalidateFolderSummaries();
         _relativePath = string.Empty;
-        Fill();
+        Fill(preserveScroll: false);
         LogUserAction($"[导航] 源文件 ←：{from} → {BuildBreadcrumb()}");
         PlayLayerSlide(forward: false);
     }
@@ -744,7 +844,7 @@ public sealed partial class SourceBrowserView : UserControl
             owner: this);
     }
 
-    private static void OpenFile(string path)
+    private void OpenFile(string path)
     {
         if (!File.Exists(path))
         {
@@ -755,9 +855,15 @@ public sealed partial class SourceBrowserView : UserControl
         {
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
         }
-        catch (Exception)
+        catch (Exception error)
         {
-            // 没有关联程序时静默失败 —— 用户看到的就是"双击没反应"。
+            // 没有关联程序时不能静默失败 —— 用户看到的就是"双击没反应"。
+            ToolboxLog.Warn("打开源文件失败。", error);
+            TipToast.Show(
+                TipToastSeverity.Warning,
+                "打不开这个文件",
+                "系统里没有关联的程序，或文件正被占用。",
+                owner: this);
         }
     }
 
@@ -815,8 +921,8 @@ public sealed partial class SourceBrowserView : UserControl
 
         try
         {
-            PreviewImage.Source = new BitmapImage(
-                new Uri("file:///" + path.Replace('\\', '/')));
+            // 交给 Uri 做转义：手拼 file:/// 时名字里的 # / % / ? 会被当成片段或转义符，图片直接不显示。
+            PreviewImage.Source = new BitmapImage(new Uri(Path.GetFullPath(path)));
         }
         catch (Exception)
         {
@@ -873,7 +979,7 @@ public sealed partial class SourceBrowserView : UserControl
         }
     }
 
-    private void Fill()
+    private void Fill(bool preserveScroll = true)
     {
         if (string.IsNullOrEmpty(_sourceRoot))
         {
@@ -895,6 +1001,8 @@ public sealed partial class SourceBrowserView : UserControl
         BrowserPathBar.SetBackEnabled(!string.IsNullOrEmpty(_relativePath));
         // ← 回本区根：已经在根目录就置灰。
         BrowserPathBar.SetRootEnabled(!string.IsNullOrEmpty(_relativePath));
+        // 自带路径栏的「导入」：独立窗口里按当前目录是否只读显隐；内嵌时整条路径栏不可见。
+        BrowserPathBar.SetImportVisible(CanAcceptDrop());
 
         var cards = new List<object>();
         _badges.Clear();
@@ -951,7 +1059,7 @@ public sealed partial class SourceBrowserView : UserControl
                          .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase))
             {
                 var name = Path.GetFileName(directory);
-                if (string.IsNullOrEmpty(name) || IsArchiveFolderName(name))
+                if (string.IsNullOrEmpty(name) || (IsArchiveFolderName(name) && !ShowArchive))
                 {
                     continue;
                 }
@@ -971,19 +1079,28 @@ public sealed partial class SourceBrowserView : UserControl
             // 目录读不了：已经攒下的照画。
         }
 
-        // 换目录不保留滚动位置（上一个目录滚到一半，进新目录会落在半空）。
-        BrowserHost.SetCards(cards, preserveScroll: false);
+        // 换目录/换项目传 false（上一个目录滚到一半，进新目录会落在半空）；
+        // 多选、移动模式、删改刷新默认保留滚动位置，点一下卡片不该把人甩回顶部。
+        BrowserHost.SetCards(cards, preserveScroll: preserveScroll);
         ApplySelectionVisual();
 
         // 内嵌时外面那条路径栏要跟着更新（面包屑 + ←/↑ 的可用状态）。
         NavigationChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>目录内容变了或要重新扫盘：作废文件夹摘要缓存（下次 Fill 重新量）。</summary>
+    private void InvalidateFolderSummaries() => _folderSummaryCache.Clear();
+
     private Button CreateFolderCard(string name)
     {
         var directoryPath = Path.Combine(CurrentPath, name);
         var relative = string.IsNullOrEmpty(_relativePath) ? name : $"{_relativePath}/{name}";
-        var summary = SourceCardFactory.BuildFolderSummary(directoryPath);
+        if (!_folderSummaryCache.TryGetValue(directoryPath, out var summary))
+        {
+            summary = SourceCardFactory.BuildFolderSummary(directoryPath);
+            _folderSummaryCache[directoryPath] = summary;
+        }
+
         var visuals = SourceCardFactory.CreateFolderContent(
             name,
             summary,
@@ -1035,14 +1152,14 @@ public sealed partial class SourceBrowserView : UserControl
         {
             card.ContextFlyout = GridViewItemFactory.CreateMenu(
                 openItem,
-                GridViewItemFactory.CreateMenuItem("新建子文件夹", async (_, _) => await NewFolderAsync()),
+                GridViewItemFactory.CreateMenuItem("新建子文件夹", async (_, _) => await NewFolderAsync(directoryPath)),
                 revealItem);
         }
         else
         {
             card.ContextFlyout = GridViewItemFactory.CreateMenu(
                 openItem,
-                GridViewItemFactory.CreateMenuItem("新建子文件夹", async (_, _) => await NewFolderAsync()),
+                GridViewItemFactory.CreateMenuItem("新建子文件夹", async (_, _) => await NewFolderAsync(directoryPath)),
                 GridViewItemFactory.CreateMenuItem("重命名", async (_, _) => await RenameFolderAsync(name, relative, directoryPath)),
                 GridViewItemFactory.CreateMenuItem("移动到…", (_, _) => BeginMoveFromEntry(directoryPath, isDirectory: true)),
                 revealItem,
@@ -1142,6 +1259,7 @@ public sealed partial class SourceBrowserView : UserControl
 
         if (!IsValidName(input))
         {
+            ShowInvalidNameTip();
             return;
         }
 
@@ -1155,6 +1273,7 @@ public sealed partial class SourceBrowserView : UserControl
             }
 
             File.Move(path, target);
+            InvalidateFolderSummaries();
             Fill();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -1180,6 +1299,7 @@ public sealed partial class SourceBrowserView : UserControl
         try
         {
             RecycleBinUtility.DeleteFile(path);
+            InvalidateFolderSummaries();
             Fill();
             TipToast.Show(TipToastSeverity.Success, "源文件已删除", Path.GetFileName(path), owner: this);
         }
@@ -1268,10 +1388,24 @@ public sealed partial class SourceBrowserView : UserControl
         return string.IsNullOrEmpty(text) ? null : text;
     }
 
-    private async Task NewFolderAsync()
+    private async Task NewFolderAsync(string? parentDirectory = null)
     {
+        // 右键文件夹卡的「新建子文件夹」是对着那张卡建，不是对着当前目录建。
+        var targetParent = parentDirectory ?? CurrentPath;
+        var parentRelative = GetRelativePath(targetParent);
+        if (IsInsideArchive(parentRelative))
+        {
+            TipToast.Show(
+                TipToastSeverity.Warning,
+                "这里不能新建文件夹",
+                "「规整前原件」是只读的。要整理就在它外面建自己的文件夹。",
+                owner: this);
+            return;
+        }
+
+        var parentDepth = string.IsNullOrEmpty(parentRelative) ? 1 : parentRelative.Split('/').Length + 1;
         // 深度上限：到这儿就不给建（不是禁用，是根本不给）。
-        if (CurrentDepth >= MaxDepth)
+        if (parentDepth >= MaxDepth)
         {
             TipToast.Show(
                 TipToastSeverity.Warning,
@@ -1289,12 +1423,13 @@ public sealed partial class SourceBrowserView : UserControl
 
         if (!IsValidName(name))
         {
+            ShowInvalidNameTip();
             return;
         }
 
         try
         {
-            var target = Path.Combine(CurrentPath, name);
+            var target = Path.Combine(targetParent, name);
             if (Directory.Exists(target) || File.Exists(target))
             {
                 TipToast.Show(TipToastSeverity.Warning, "同名文件夹已存在", name, owner: this);
@@ -1302,6 +1437,7 @@ public sealed partial class SourceBrowserView : UserControl
             }
 
             Directory.CreateDirectory(target);
+            InvalidateFolderSummaries();
             Fill();
             TipToast.Show(TipToastSeverity.Success, "文件夹已创建", name, owner: this);
         }
@@ -1322,6 +1458,7 @@ public sealed partial class SourceBrowserView : UserControl
 
         if (!IsValidName(input))
         {
+            ShowInvalidNameTip();
             return;
         }
 
@@ -1336,6 +1473,7 @@ public sealed partial class SourceBrowserView : UserControl
             }
 
             Directory.Move(directoryPath, target);
+            InvalidateFolderSummaries();
             Fill();
             TipToast.Show(TipToastSeverity.Success, "已重命名", input, owner: this);
         }
@@ -1374,6 +1512,7 @@ public sealed partial class SourceBrowserView : UserControl
         try
         {
             RecycleBinUtility.DeleteDirectory(directoryPath);
+            InvalidateFolderSummaries();
             Fill();
             TipToast.Show(TipToastSeverity.Success, "文件夹已删除", name, owner: this);
         }
@@ -1400,46 +1539,22 @@ public sealed partial class SourceBrowserView : UserControl
         return name.Trim().Length > 0 && name[^1] is not '.' and not ' ';
     }
 
+    /// <summary>输入的名字不合法时给一句原因；不然弹窗关掉后什么都没发生。</summary>
+    private void ShowInvalidNameTip()
+    {
+        TipToast.Show(
+            TipToastSeverity.Warning,
+            "名字不合法",
+            "不能包含 \\ / : * ? \" < > |，也不能以点或空格结尾。",
+            owner: this);
+    }
+
     /// <summary>
     /// 固定的第一/二层锁死（用户 2026-12-01：「1层2层我们定好的不准改名和换位置」）。
-    /// 根目录也算锁死 —— 不能给它改名或删掉。
+    /// 只锁分类表里列出的名字：用户在根目录自建的目录和 `立绘/绮` 这类用户层照常能整理。
     /// </summary>
     private static bool IsLockedFolder(string relativePath)
-    {
-        if (string.IsNullOrEmpty(relativePath))
-        {
-            return true;
-        }
-
-        var parts = relativePath.Split('/');
-        if (parts.Length == 1)
-        {
-            return true;
-        }
-
-        if (parts.Length != 2)
-        {
-            return false;
-        }
-
-        foreach (var (categoryName, _, children) in SourceFileTaxonomy.All)
-        {
-            if (!string.Equals(categoryName, parts[0], StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            foreach (var (childName, _) in children)
-            {
-                if (string.Equals(childName, parts[1], StringComparison.Ordinal))
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
+        => SourceFileTaxonomy.IsLockedFolder(relativePath);
 
     private static bool IsInsideArchive(string relativePath)
     {
@@ -1587,7 +1702,8 @@ public sealed partial class SourceBrowserView : UserControl
             return false;
         }
 
-        if (IsLockedPath(path))
+        // 只读的规整前原件和固定骨架都不参与多选：它们只能打开/查看，不能被批量删/移。
+        if (IsLockedPath(path) || IsInsideArchive(GetRelativePath(path)))
         {
             return false;
         }
@@ -1768,8 +1884,10 @@ public sealed partial class SourceBrowserView : UserControl
             return false;
         }
 
-        // 根 = 空相对路径；大类 = 只有一段。
-        if (string.IsNullOrEmpty(relative) || relative.IndexOf('/') < 0)
+        // 根 = 空相对路径；固定的第一层大类 = 一段且名字在分类表里。
+        // 用户自己在大类下面/根目录建的目录照常能当落点（和主窗口 IsSourceTopCategory 口径一致）。
+        if (string.IsNullOrEmpty(relative) ||
+            (relative.IndexOf('/') < 0 && SourceFileTaxonomy.IsFixedCategory(relative)))
         {
             return false;
         }
@@ -1873,7 +1991,9 @@ public sealed partial class SourceBrowserView : UserControl
         }
 
         // 锁定的第一/二层不会进选中集合（框选时已过滤），这里再兜一道。
-        var paths = _selection.Where(path => !IsLockedPath(path)).ToList();
+        var paths = _selection
+            .Where(path => !IsLockedPath(path) && !IsInsideArchive(GetRelativePath(path)))
+            .ToList();
         if (paths.Count == 0)
         {
             TipToast.Show(
@@ -2061,6 +2181,11 @@ public sealed partial class SourceBrowserView : UserControl
             }
         }
 
+        if (moved > 0)
+        {
+            InvalidateFolderSummaries();
+        }
+
         EndMove(reason: moved > 0 ? $"搬完 {moved} 项" : "一项都没搬成");
 
         if (moved > 0)
@@ -2121,7 +2246,10 @@ public sealed partial class SourceBrowserView : UserControl
 
     private async Task DeleteSelectedAsync()
     {
-        var targets = _selection.ToList();
+        // 兜一道：只读归档/固定层绝不能进批量删除（旧快照或异常状态也不放行）。
+        var targets = _selection
+            .Where(path => !IsLockedPath(path) && !IsInsideArchive(GetRelativePath(path)))
+            .ToList();
         if (targets.Count == 0)
         {
             return;
@@ -2178,6 +2306,7 @@ public sealed partial class SourceBrowserView : UserControl
         }
 
         _selection.Clear();
+        InvalidateFolderSummaries();
         Fill();
 
         if (deleted > 0)
@@ -2211,13 +2340,17 @@ public sealed partial class SourceBrowserView : UserControl
 
     private SourceDuplicateScanService? _duplicateService;
 
+    /// <summary>一次查重还没跑完时不再开第二批（按钮可连点，两份扫描互相抢对话框）。</summary>
+    private bool _isDuplicateScanning;
+
     private async Task RunDuplicateScanAsync()
     {
-        if (string.IsNullOrEmpty(_projectRoot))
+        if (string.IsNullOrEmpty(_projectRoot) || _isDuplicateScanning)
         {
             return;
         }
 
+        _isDuplicateScanning = true;
         _duplicateService ??= new SourceDuplicateScanService();
 
         IReadOnlyList<DuplicateGroup> groups;
@@ -2227,7 +2360,13 @@ public sealed partial class SourceBrowserView : UserControl
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
+            ToolboxLog.Warn("源文件查重失败。", error);
+            TipToast.Show(TipToastSeverity.Error, "查重失败", error.Message, owner: this);
             return;
+        }
+        finally
+        {
+            _isDuplicateScanning = false;
         }
 
         if (groups.Count == 0)
@@ -2342,6 +2481,7 @@ public sealed partial class SourceBrowserView : UserControl
                     RecycleBinUtility.DeleteFile(entry.FullPath);
                     deleteButton.IsEnabled = false;
                     deleteButton.Content = "已删除";
+                    InvalidateFolderSummaries();
                     Fill();
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -2369,6 +2509,11 @@ public sealed partial class SourceBrowserView : UserControl
         var targets = CollectClearTargets(groups);
         if (targets.Count == 0)
         {
+            TipToast.Show(
+                TipToastSeverity.Info,
+                "没有可清除的",
+                "这次结果里没有还能删的源文件区副本。",
+                owner: this);
             return;
         }
 
@@ -2384,20 +2529,64 @@ public sealed partial class SourceBrowserView : UserControl
             return;
         }
 
-        foreach (var target in targets)
+        // ⚠️ 这个结果弹窗里的「删除」会先删掉某一份，但 groups 是弹窗打开时的旧快照。
+        // 确认期间也可能有文件被外部删掉。必须按「现在还在的文件」重新挑保留项 ——
+        // 否则原来选中的保留项若已经没了，会把剩下的最后一份也删掉。
+        targets = CollectClearTargets(groups);
+        if (targets.Count == 0)
+        {
+            return;
+        }
+
+        // 一次批量送进回收站（和主窗口同一条路）：逐文件调 SHFileOperation
+        // 几百份会卡住 UI，也弹不出一次进度。
+        var pathsToClear = targets.Select(target => target.FullPath).ToList();
+        await Task.Run(() =>
         {
             try
             {
-                RecycleBinUtility.DeleteFile(target.FullPath);
+                RecycleBinUtility.DeleteAll(pathsToClear);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                // 挪不动的跳过，其余照删。
+                // 批量里有一个失败会返回错误码，但其余照删；下面按“文件还在不在”统计。
+            }
+        });
+
+        var deleted = 0;
+        var failed = 0;
+        foreach (var path in pathsToClear)
+        {
+            if (File.Exists(path))
+            {
+                failed++;
+            }
+            else
+            {
+                deleted++;
             }
         }
 
         _selection.Clear();
+        InvalidateFolderSummaries();
         Fill();
+
+        if (failed == 0)
+        {
+            TipToast.Show(
+                TipToastSeverity.Success,
+                "已清除重复",
+                $"移到回收站 {deleted} 个源文件区文件。",
+                owner: this);
+        }
+        else
+        {
+            TipToast.Show(
+                TipToastSeverity.Warning,
+                "有一部分没删掉",
+                $"移到回收站 {deleted} 个，{failed} 个被占用或没权限。",
+                owner: this);
+        }
     }
 
     private static List<DuplicateFileEntry> CollectClearTargets(IReadOnlyList<DuplicateGroup> groups)
@@ -2406,7 +2595,11 @@ public sealed partial class SourceBrowserView : UserControl
 
         foreach (var group in groups)
         {
-            var sourceEntries = group.Files.Where(entry => entry.IsSourceSide).ToList();
+            // 只算还在盘上的源文件区副本：旧快照里已经被单行删除/外部删掉的不参与，
+            // 否则「保留创建时间最早的那份」可能选中一个已经不存在的路径，连带删掉最后一份。
+            var sourceEntries = group.Files
+                .Where(entry => entry.IsSourceSide && File.Exists(entry.FullPath))
+                .ToList();
             if (sourceEntries.Count == 0)
             {
                 continue;
@@ -2414,6 +2607,12 @@ public sealed partial class SourceBrowserView : UserControl
 
             if (group.Kind == DuplicateGroupKind.CrossRegion)
             {
+                // 素材区那份也得还在：外部删/改名后它就不是“素材区已有”，不能清源文件。
+                if (!group.Files.Any(entry => !entry.IsSourceSide && File.Exists(entry.FullPath)))
+                {
+                    continue;
+                }
+
                 targets.AddRange(sourceEntries);
                 continue;
             }
@@ -2476,8 +2675,9 @@ public sealed partial class SourceBrowserView : UserControl
                 }
 
                 var parts = relative.Split('/');
-                // 第一层大类不能放（固定二层才是装东西的格子）。
-                if (parts.Length < 2 || IsArchiveFolderName(parts[0]))
+                // 根和固定的第一层大类不能放（固定二层才是装东西的格子）；归档不参与移动。
+                if (IsArchiveFolderName(parts[0]) ||
+                    (parts.Length == 1 && SourceFileTaxonomy.IsFixedCategory(parts[0])))
                 {
                     continue;
                 }

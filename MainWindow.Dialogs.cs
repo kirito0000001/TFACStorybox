@@ -302,6 +302,13 @@ namespace GalExcleTools
                 return;
             }
 
+            // 正在删的项目如果开着独立的源文件窗口，先关掉（别让它在删除过程中继续写 last-view）。
+            if (_currentProject is not null &&
+                string.Equals(_currentProject.Path, project.Path, StringComparison.OrdinalIgnoreCase))
+            {
+                CloseSourceBrowserWindow();
+            }
+
             _projectWorkspaceService.DeleteProject(project);
             LoadProjects();
             RequestDelayedRefresh();

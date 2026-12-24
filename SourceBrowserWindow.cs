@@ -34,17 +34,20 @@ internal sealed class SourceBrowserWindow
     /// 这个窗口内切换目录时回调，主窗口据此更新分区记忆。
     /// </param>
     /// <param name="logAction">把用户操作写入主窗口日志；未设置时只保留文件日志。</param>
+    /// <param name="showArchive">是否显示只读的「规整前原件」目录（整体设置里的开关）。</param>
     public SourceBrowserWindow(
         string projectRootPath,
         string? startRelativePath = null,
         Action? onClosed = null,
         Action<string>? onNavigated = null,
-        Action<LogKind, string>? logAction = null)
+        Action<LogKind, string>? logAction = null,
+        bool showArchive = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectRootPath);
 
         _view = new SourceBrowserView();
         _view.LogAction = logAction;
+        _view.ShowArchive = showArchive;
 
         // 每次换层都回报：主窗口靠它写 last-view.json。
         if (onNavigated is not null)
@@ -102,6 +105,9 @@ internal sealed class SourceBrowserWindow
 
     /// <summary>窗口是不是已经关掉了 —— 关了就得重新 new 一个。</summary>
     public bool IsClosed => _closed;
+
+    /// <summary>整体设置里的「显示规整前原件」变了：本窗口视图跟着刷新。</summary>
+    public void SetShowArchive(bool showArchive) => _view.SetShowArchive(showArchive);
 
     /// <summary>重复点击入口时把已有窗口提到前面，不重复创建。</summary>
     public void BringToFront()    {

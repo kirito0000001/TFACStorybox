@@ -170,6 +170,8 @@ public sealed partial class MainWindow
         EmbeddedSourceBrowser.Visibility = separated ? Visibility.Collapsed : Visibility.Visible;
         if (separated)
         {
+            // 独立窗口接管后，隐藏的旧视图不能再往主窗口回写路径。
+            EmbeddedSourceBrowser.NavigationChanged -= EmbeddedSourceBrowser_NavigationChanged;
             // 主窗口只剩「已在独立窗口打开」提示：路径栏不能继续显示旧目录，按钮也不能再点，
             // 「导入」同样不能落到主窗口里那份已经隐藏的旧网格上。
             UpdateSourceBrowserPathBar();
@@ -178,6 +180,7 @@ public sealed partial class MainWindow
         }
 
         // 内嵌时隐藏视图自带的路径栏，沿用主窗口的共用路径栏并转发导航。
+        EmbeddedSourceBrowser.ShowArchive = IsSourceArchiveVisible;
         EmbeddedSourceBrowser.SetPathBarVisible(false);
         EmbeddedSourceBrowser.NavigationChanged -= EmbeddedSourceBrowser_NavigationChanged;
         EmbeddedSourceBrowser.NavigationChanged += EmbeddedSourceBrowser_NavigationChanged;
@@ -235,6 +238,15 @@ public sealed partial class MainWindow
             : relativePath.Trim().Replace('\\', '/').Trim('/');
 
         UpdateProjectViewState(state => state.SourceFolderPath = normalized);
+    }
+
+    /// <summary>
+    /// 整体设置里的「显示规整前原件」变了：内嵌视图和独立窗口都立刻跟着刷新。
+    /// </summary>
+    private void RefreshSourceArchiveVisibility()
+    {
+        EmbeddedSourceBrowser?.SetShowArchive(IsSourceArchiveVisible);
+        _sourceBrowserWindow?.SetShowArchive(IsSourceArchiveVisible);
     }
 
     /// <summary>把新视图的导航状态刷到顶部那条共用路径栏上。</summary>
@@ -363,8 +375,10 @@ public sealed partial class MainWindow
 
         // 源文件区已经交给内嵌的 SourceBrowserView 了（见 ShowEmbeddedSourceBrowser）——
         // 旧那套填充不再跑。代码留着，等新视图跑稳了统一删。
+        // 但主窗口自己的查重弹窗等旧入口删完文件后仍会调到这里，所以让新视图重铺一遍。
         if (EmbeddedSourceBrowser is { Visibility: Visibility.Visible })
         {
+            EmbeddedSourceBrowser.Reload();
             return;
         }
 
@@ -537,13 +551,11 @@ public sealed partial class MainWindow
     /// 【锁的范围】改名 / 移动 / 删除 都不给；**往里放东西照常**
     /// （新建子文件夹、导入、拖入）—— 锁的是骨架，不是内容。
     ///
-    /// 【怎么判】按相对路径的段数：
-    ///   · 空串 = 根，不算锁（根不是"固定的某一层"，但它本来也不能改名）；
-    ///   · 1 段 = 第一层（大类）→ 锁；
-    ///   · 2 段 = 第二层（固定二层）→ 锁；
+    /// 【怎么判】按相对路径的段数 + 分类表（口径收在 <see cref="SourceFileTaxonomy.IsLockedFolder"/>）：
+    ///   · 空串 = 根，不算锁；
+    ///   · 1 段 = 第一层：名字在分类表里才锁（根目录自建的目录不锁）；
+    ///   · 2 段 = 第二层：只有表里列出的固定二层才锁（`立绘/绮` 是用户的，不锁）；
     ///   · 3 段起 = 用户自建的自由层 → 不锁。
-    /// 立绘的第二层是用户按角色建的（`立绘/绮`），所以那里 2 段不该锁 ——
-    /// 用 <see cref="IsFixedSecondLevel"/> 区分：只有表里列出的才算固定。
     /// </summary>
     private bool IsLockedSourceFolder(string directoryPath)
     {
@@ -568,27 +580,8 @@ public sealed partial class MainWindow
             return false;
         }
 
-        var segments = relative.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (segments.Length == 0)
-        {
-            return false;
-        }
-
-        // 第一层：只要名字对得上固定大类就锁。
-        if (segments.Length == 1)
-        {
-            return SourceFileTaxonomy.All.Any(entry =>
-                string.Equals(entry.Name, segments[0], StringComparison.OrdinalIgnoreCase));
-        }
-
-        if (segments.Length != 2)
-        {
-            return false;
-        }
-
-        // 第二层：只有表里明确列出的固定二层才锁。
-        // 立绘没有固定二层，所以 `立绘/绮` 是用户的，不锁。
-        return IsFixedSecondLevel(segments[0], segments[1]);
+        // 口径收在分类表里：固定的第一/二层锁，立绘/绮 这种用户层和根目录自建层不锁。
+        return SourceFileTaxonomy.IsLockedFolder(relative);
     }
 
     /// <summary>
@@ -647,26 +640,6 @@ public sealed partial class MainWindow
             Path.GetFullPath(directoryPath).TrimEnd(Path.DirectorySeparatorChar),
             Path.GetFullPath(SourceFileRoot).TrimEnd(Path.DirectorySeparatorChar),
             StringComparison.OrdinalIgnoreCase);
-    }
-
-    /// <summary>
-    /// 「大类/二层」这一对是不是分类表里定死的组合。
-    /// 用来把"固定二层"和"用户在固定大类下自建的目录"分开。
-    /// </summary>
-    private static bool IsFixedSecondLevel(string categoryName, string childName)
-    {
-        foreach (var (name, _, children) in SourceFileTaxonomy.All)
-        {
-            if (!string.Equals(name, categoryName, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            return children.Any(child =>
-                string.Equals(child.Name, childName, StringComparison.OrdinalIgnoreCase));
-        }
-
-        return false;
     }
 
     /// <summary>锁定层的统一提示（改名 / 移动 / 删除都用这一句，口径一致）。</summary>
@@ -2307,8 +2280,15 @@ public sealed partial class MainWindow
             _currentProject.Path,
             startRelativePath: _sourceRelativePath,
             onClosed: OnSourceBrowserWindowClosed,
-            onNavigated: RememberSourceFolder,
-            logAction: (kind, message) => AppendLog(kind, message));
+            onNavigated: relativePath =>
+            {
+                // 独立窗口里走到的最后一层也要同步进主窗口字段：
+                // 否则人在独立窗口里翻到深处后，主窗口一旦切分区就会把旧路径写回记忆。
+                _sourceRelativePath = relativePath;
+                RememberSourceFolder(relativePath);
+            },
+            logAction: (kind, message) => AppendLog(kind, message),
+            showArchive: IsSourceArchiveVisible);
         AppendLog(
             LogKind.User,
             $"[打开] 源文件独立窗口：{(string.IsNullOrEmpty(_sourceRelativePath) ? "根目录" : _sourceRelativePath)}");
@@ -2339,6 +2319,29 @@ public sealed partial class MainWindow
     {
         _sourceBrowserWindow?.Close();
         _sourceBrowserWindow = null;
+    }
+
+    /// <summary>
+    /// 切到另一个项目前收掉源文件独立窗口。
+    ///
+    /// 【为什么不能留着】窗口构造时绑死了旧项目根目录：切项目后它的导航还会回调
+    /// <see cref="RememberSourceFolder"/>，把旧项目的相对路径写进新项目的 last-view；
+    /// 主窗口进新项目的源文件分区时也会因为窗口还在而被误判成「已分离」。
+    /// </summary>
+    private void CloseSourceBrowserWindowForProjectChange(ProjectInfo nextProject)
+    {
+        if (_sourceBrowserWindow is null)
+        {
+            return;
+        }
+
+        if (_currentProject is not null &&
+            string.Equals(_currentProject.Path, nextProject.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        CloseSourceBrowserWindow();
     }
 
     /// <summary>
@@ -2570,6 +2573,15 @@ public sealed partial class MainWindow
             return;
         }
 
+        // ⚠️ 结果弹窗里的单行「删除」会先删掉某一份，但 groups 仍是打开时的旧快照。
+        // 按现在还在盘上的文件重新算保留项：否则原保留项若已不在，
+        // 会把同组里剩下的最后一份当成副本一起删掉。
+        targets = CollectDuplicateClearTargets(groups);
+        if (targets.Count == 0)
+        {
+            return;
+        }
+
         // 一次批量送进去：SHFileOperation 的 pFrom 本来就是列表，
         // 211 组逐个调会把 shell 的开销放大 211 倍。
         var pathsToClear = targets.Select(target => target.FullPath).ToList();
@@ -2624,7 +2636,10 @@ public sealed partial class MainWindow
 
         foreach (var group in groups)
         {
-            var sourceEntries = group.Files.Where(entry => entry.IsSourceSide).ToList();
+            // 只算还在盘上的源文件区副本：旧快照里已经被单行删掉/外部删掉的不参与。
+            var sourceEntries = group.Files
+                .Where(entry => entry.IsSourceSide && File.Exists(entry.FullPath))
+                .ToList();
             if (sourceEntries.Count == 0)
             {
                 continue;
@@ -2632,6 +2647,12 @@ public sealed partial class MainWindow
 
             if (group.Kind == DuplicateGroupKind.CrossRegion)
             {
+                // 素材区那份也得还在：外部删/改名后它就不是“素材区已有”，不能清源文件。
+                if (!group.Files.Any(entry => !entry.IsSourceSide && File.Exists(entry.FullPath)))
+                {
+                    continue;
+                }
+
                 targets.AddRange(sourceEntries);
                 continue;
             }

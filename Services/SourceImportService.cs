@@ -225,8 +225,11 @@ internal sealed class SourceImportService
 
                 try
                 {
-                    // 文件夹和文件走同一个占名逻辑：撞了就换 _2。
-                    var uniquePath = GetUniquePath(targetDirectory, Path.GetFileName(sourcePath));
+                    // 文件撞了在扩展名前加 _2；文件夹撞了在名字末尾加 _2（文件夹名里的点不是扩展名）。
+                    var uniquePath = GetUniquePath(
+                        targetDirectory,
+                        Path.GetFileName(sourcePath),
+                        isDirectory);
 
                     if (isDirectory)
                     {
@@ -353,9 +356,10 @@ internal sealed class SourceImportService
     /// 在 <paramref name="directory"/> 里给 <paramref name="fileName"/> 找一个不撞的名字。
     ///
     /// 规则（设计 §二·命名）：<c>洗澡中心_v3.psd</c> 撞了 → <c>洗澡中心_v3_2.psd</c>，
-    /// 再撞 → <c>_3</c>。文件夹同名同理（并列，不合并）。
+    /// 再撞 → <c>_3</c>。文件夹同名同理（并列，不合并）；文件夹在名字末尾加后缀，
+    /// 不按扩展名拆（<c>UE5.3备份</c> → <c>UE5.3备份_2</c>）。
     /// </summary>
-    public static string GetUniquePath(string directory, string fileName)
+    public static string GetUniquePath(string directory, string fileName, bool isDirectory = false)
     {
         var candidate = Path.Combine(directory, fileName);
         if (!File.Exists(candidate) && !Directory.Exists(candidate))
@@ -363,14 +367,32 @@ internal sealed class SourceImportService
             return candidate;
         }
 
+        if (isDirectory)
+        {
+            // 文件夹名里的点不是扩展名：`UE5.3备份` 撞了必须是 `UE5.3备份_2`，
+            // 不能按文件那套把后缀插到点前面变成 `UE5_2.3备份`。
+            for (var index = 2; index < int.MaxValue; index++)
+            {
+                candidate = Path.Combine(directory, $"{fileName}_{index}");
+                if (!File.Exists(candidate) && !Directory.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+
+            throw new IOException($"无法为「{fileName}」找到不重名的名字。");
+        }
+
         // 后缀加在扩展名**之前**：`a.psd` → `a_2.psd`，不是 `a.psd_2`。
         var baseName = Path.GetFileNameWithoutExtension(fileName);
         var extension = Path.GetExtension(fileName);
-        // 没有扩展名的（文件夹通常是这种），GetFileNameWithoutExtension 会原样返回，
+        // 没有扩展名的文件，GetFileNameWithoutExtension 会原样返回，
         // 这时 extension 是空串，拼出来就是 `名字_2`，正好。
         if (string.IsNullOrEmpty(baseName))
         {
+            // 以点开头的文件（`.gitignore`）：整串都是名字，不是扩展名。
             baseName = fileName;
+            extension = string.Empty;
         }
 
         for (var index = 2; index < int.MaxValue; index++)
