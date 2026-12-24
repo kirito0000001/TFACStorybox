@@ -20,6 +20,15 @@ namespace GalExcleTools
         /// </summary>
         private async Task OnUnrealSyncCheckItemClickedAsync(UnrealSyncCheckRow row)
         {
+            // 引擎 / 工程这两行会弹选择器、改绑定并重新校验；同步台正在跑时不能改输入。
+            // 复制名字那一类只是写剪贴板，不碰工程，忙的时候也允许。
+            if ((row.Item.ReplaceTarget is UnrealSyncCheckReplaceTarget.Engine or UnrealSyncCheckReplaceTarget.Project) &&
+                _isUnrealSyncOperationRunning)
+            {
+                ShowUnrealSyncBusyTip("更换绑定");
+                return;
+            }
+
             switch (row.Item.ReplaceTarget)
             {
                 case UnrealSyncCheckReplaceTarget.Engine:

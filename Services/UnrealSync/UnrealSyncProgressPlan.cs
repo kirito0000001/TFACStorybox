@@ -128,7 +128,7 @@ internal sealed class UnrealSyncProgressPlan
     public static UnrealSyncProgressPlan ForSync() => new(BuildPhases());
 
     /// <summary>
-    /// 只做差异检测（「重新检测」按钮那条路）：**也是先导出剧情 CSV，再全量扫描比较**。
+    /// 只做差异检测（「重新检测差异」按钮那条路）：**也是先导出剧情 CSV，再全量扫描比较**。
     /// 两条路的第一步是同一件事，所以阶段列表的头两段也一样。
     /// </summary>
     public static UnrealSyncProgressPlan ForDetection() =>

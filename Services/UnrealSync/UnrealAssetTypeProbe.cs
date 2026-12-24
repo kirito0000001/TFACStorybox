@@ -73,11 +73,25 @@ internal static class UnrealAssetTypeProbe
                 FileShare.ReadWrite,
                 bufferSize: 4096,
                 FileOptions.SequentialScan);
-            var buffer = new byte[Math.Min(ProbeByteCount, stream.Length)];
-            var read = stream.Read(buffer, 0, buffer.Length);
+            var bufferLength = (int)Math.Min(ProbeByteCount, stream.Length);
+            var buffer = new byte[bufferLength];
+            // FileStream.Read 不保证一次把请求的字节读满（本地文件通常能读满，但不是契约）。
+            // 只读一次时，没读满就可能漏掉名称表里的类型标记，把「读不到」误当成「类型不对」。
+            var totalRead = 0;
+            while (totalRead < bufferLength)
+            {
+                var read = stream.Read(buffer, totalRead, bufferLength - totalRead);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                totalRead += read;
+            }
+
             // Latin1：一字节一字符，不会因为碰到非 UTF-8 的二进制段而抛异常或丢字节。
             // 这里要的是"这串 ASCII 标记在不在"，不需要真的解码出文字。
-            head = Encoding.Latin1.GetString(buffer, 0, read);
+            head = Encoding.Latin1.GetString(buffer, 0, totalRead);
         }
         catch (IOException)
         {

@@ -95,7 +95,12 @@
                             VerticalAlignment="Center"
                             Text="同步"
                             Style="{StaticResource SectionTitleStyle}" />
-                        <Button x:Name="CheckUnrealSyncButton" Grid.Column="1" VerticalAlignment="Center" Content="重新检测" Click="CheckUnrealSyncButton_Click" />
+                        <!--
+                            「重新检测差异」：重算变更计划，不跑 Unreal。
+                            别再叫「重新检测」—— 上面「同步台配置」里那颗同名按钮只重扫磁盘，
+                            两颗同名不同事，点错了只会以为工具没反应。
+                        -->
+                        <Button x:Name="CheckUnrealSyncButton" Grid.Column="1" VerticalAlignment="Center" Content="重新检测差异" Click="CheckUnrealSyncButton_Click" />
                         <Button Grid.Column="2" VerticalAlignment="Center" Content="全部重新同步" Click="RunFullUnrealSyncButton_Click" />
                     </Grid>
 

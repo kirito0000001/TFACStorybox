@@ -60,6 +60,11 @@ internal sealed record UnrealSyncGitCommitResult(
 /// **不阻断**，只报告。用户可能故意不用版本控制，同步本身不该因此停下；
 /// 但"这次没有可回退的提交点"必须说清楚（同步前检测里也有一条 Warning 提醒）。
 ///
+/// 【只认工程自己的仓库根】
+/// `git add -A` 在子目录里跑也会暂存**整个父仓库**。工程如果只是父仓库里的一个子目录，
+/// 同步前提交就会把父仓库里其它项目的改动一起提交 —— 这里认这种仓库不合适，直接跳过并说明。
+/// （当前工程有自己的 `.git`，所以正常生效。）
+///
 /// 【为什么要有进度回调】
 /// 这一段是整条同步里**耗时最不可控**的：<c>git add -A</c> 要把工程里所有改动过一遍，
 /// 走 LFS 时还要逐个哈希大二进制，实测可能几分钟。没有进度的话，
@@ -116,6 +121,31 @@ internal static class UnrealSyncGitCommitService
                 false,
                 string.Empty,
                 "这个目录不是 git 仓库，本次没有可回退的提交点（同步会照常进行）。");
+        }
+
+        // ⚠️ 必须确认「工程根目录 = 仓库根目录」。
+        // 如果 Unreal 工程只是父仓库里的一个子目录，`git add -A` + `git commit` 会把
+        // 父仓库里**其它项目**（甚至工具箱自己）的改动一起提交 —— 那是在替用户提交
+        // 他没打算提交的东西，而且出事后很难从提交历史里辨认。这种仓库不认，直接跳过；
+        // 不是「回退点没做成」的异常，而是一次明确的拒绝。
+        var topLevel = await TryRunGitAsync(
+            workspaceDirectory,
+            ["rev-parse", "--show-toplevel"],
+            cancellationToken);
+        if (topLevel is null || topLevel.ExitCode != 0)
+        {
+            throw new InvalidOperationException(
+                $"无法确认 git 仓库根目录（退出码 {topLevel?.ExitCode}）：{topLevel?.Output.Trim()}");
+        }
+
+        if (!SameDirectory(topLevel.Output.Trim(), workspaceDirectory))
+        {
+            return new UnrealSyncGitCommitResult(
+                false,
+                false,
+                string.Empty,
+                "这个目录不是独立的 git 仓库根（它位于父仓库内），为避免把父仓库的其它改动一起提交，"
+                + "本次跳过同步前的本地提交。");
         }
 
         onProgress?.Invoke(new UnrealSyncGitCommitProgress("正在暂存全部改动（git add -A）...", 6));
@@ -179,6 +209,27 @@ internal static class UnrealSyncGitCommitService
 
     private static string FormatElapsed(TimeSpan elapsed) =>
         $"{(int)elapsed.TotalMinutes:00}:{elapsed.Seconds:00}";
+
+    /// <summary>
+    /// git 报的仓库根（`F:/UnrealProject/…`）和工作目录（`F:\UnrealProject\…`）
+    /// 是否指同一个目录。只用来做「工程根就是仓库根」这一条判断。
+    /// </summary>
+    private static bool SameDirectory(string reportedPath, string directory)
+    {
+        try
+        {
+            static string Normalize(string path) => Path.GetFullPath(path)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return string.Equals(
+                Normalize(reportedPath),
+                Normalize(directory),
+                StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
 
     private static async Task<string> TryReadHeadShaAsync(string workspaceDirectory, CancellationToken cancellationToken)
     {

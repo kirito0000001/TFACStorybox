@@ -133,8 +133,111 @@ namespace GalExcleTools
         // 老方案是"手选一个夹 + 硬性要求它叫 Narrative"，新落点跨了 /Game 下三个顶层目录，
         // 选一个"目标夹"已经没有意义；界面那个框改成只读，显示推导结果。
 
-        /// <summary>点「重新检测」：只做检测，不跑 Unreal。</summary>
+        // ── 同步台操作的统一入口 ────────────────────────────────────────
+        //
+        // 检测与同步都会读写同一个素材库 / Unreal 工程，而中途有 await（导出 CSV、
+        // 进度条、git、Unreal 命令），期间用户还能点别的按钮 —— 忙碌遮罩只是视觉层的
+        // （IsHitTestVisible=False），并不拦输入。所以这里加一把互斥锁（UI 线程上的布尔标记），
+        // 再配一收一放两个方法。
+
+        /// <summary>
+        /// 同步台是否有一次检测/同步正在跑。**只允许 UI 线程读写** ——
+        /// 所有入口都在界面事件里，await 回来后也仍回到 UI 线程。
+        /// </summary>
+        private bool _isUnrealSyncOperationRunning;
+
+        /// <summary>
+        /// 占住同步台。已经在跑时返回 false，并提示用户 —— 不抛出、不静默。
+        /// 成功占住之后，配置层的「重新检测」、同步区的「重新检测差异」与「确认同步」
+        /// 都会先灰掉（配置层那颗通过 VM.IsChecking 灰，它的 IsEnabled 绑的是那个属性）。
+        /// </summary>
+        private bool TryBeginUnrealSyncOperation(string actionName)
+        {
+            if (_isUnrealSyncOperationRunning)
+            {
+                ShowUnrealSyncBusyTip(actionName);
+                return false;
+            }
+
+            _isUnrealSyncOperationRunning = true;
+            _applicationViewModel.UnrealSync.IsChecking = true;
+            SyncPanel.CheckButtonEnabled = false;
+            SyncPanel.SyncButtonEnabled = false;
+            return true;
+        }
+
+        /// <summary>
+        /// 放开同步台。**不直接无条件地把「确认同步」点亮** ——
+        /// 关联不完整时它本来就该是灰的，所以按最近一次校验的结果还原（见
+        /// <see cref="_unrealSyncCanSync"/>）。这里不再重跑校验：一次校验要扫素材库，
+        /// 放在 finally 里只会拖慢收尾；而且同步期间输入被锁住，刚校验过的结果没有理由变。
+        /// </summary>
+        private void EndUnrealSyncOperation()
+        {
+            _isUnrealSyncOperationRunning = false;
+            _applicationViewModel.UnrealSync.IsChecking = false;
+            SyncPanel.CheckButtonEnabled = true;
+            SyncPanel.SyncButtonEnabled = _unrealSyncCanSync;
+        }
+
+        /// <summary>最近一次 <see cref="ValidateUnrealSync"/> 的结论（「确认同步」该不该亮）。</summary>
+        private bool _unrealSyncCanSync;
+
+        /// <summary>“同步台正忙”的提示。按钮已经灰了还走到这里，说明是残留点击之类的入口。</summary>
+        private void ShowUnrealSyncBusyTip(string actionName)
+        {
+            AppendLog(LogKind.Info, $"同步台正在执行其他任务，忽略这次的「{actionName}」。");
+            ShowFloatingTip(
+                InfoBarSeverity.Informational,
+                "同步台正在执行其他任务",
+                "请等当前检测或同步结束后再操作。");
+        }
+
+        /// <summary>
+        /// 同步台异步事件的上报入口。
+        ///
+        /// async void 事件处理器里逃出去的异常会把整个进程带下去 ——
+        /// 按钮处理的 lambda 都写成了 async void，里面调到的「保存设置、校验、选文件」
+        /// 这些步骤原来并不都在 try 里。这里统一接住：记日志 + 弹提示，
+        /// 只上报、不改业务状态：忙碌标记由各操作自己的 try / finally 收，
+        /// 这里**不再补一层“自动恢复”**——那会把真正的原因盖掉，下次更难查。
+        /// </summary>
+        private async void RunUnrealSyncActionAsync(Func<Task> action)
+        {
+            try
+            {
+                await action();
+            }
+            catch (Exception ex)
+            {
+                AppendLog(LogKind.Error, "同步台操作出现未处理异常。", ex);
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    "同步台操作失败",
+                    string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message,
+                    ex);
+            }
+        }
+
+        /// <summary>点「重新检测差异」：只算变更计划，不跑 Unreal。现在是「同步」区那颗按钮的入口。</summary>
         private async Task RunUnrealSyncDetectionAsync()
+        {
+            if (!TryBeginUnrealSyncOperation("重新检测差异"))
+            {
+                return;
+            }
+
+            try
+            {
+                await RunUnrealSyncDetectionCoreAsync();
+            }
+            finally
+            {
+                EndUnrealSyncOperation();
+            }
+        }
+
+        private async Task RunUnrealSyncDetectionCoreAsync()
         {
             SaveUnrealSyncSettingsFromUi();
             var validation = ValidateUnrealSync();
@@ -145,14 +248,11 @@ namespace GalExcleTools
                 return;
             }
 
-            // 「重新检测」也要有自己的批次号与步号 —— 不然它和完整同步的日志
+            // 「重新检测差异」也要有自己的批次号与步号 —— 不然它和完整同步的日志
             // 在面板上混成一坨，报错时分不出是"检测"还是"同步"出的。
             BeginLogRun($"重新检测同步差异 · {validation.Context.Project.Name}");
 
-            // 原来是靠 sender 反推"是哪个按钮"再置灰它；现在事件里只有面板，
-            // 所以走面板自己的属性 —— 也比从 sender 反推稳。
-            SyncPanel.CheckButtonEnabled = false;
-            // 「重新检测」这条路不跑 Unreal，但它的头两步和完整同步是一样的：
+            // 「重新检测差异」这条路不跑 Unreal，但它的头两步和完整同步是一样的：
             // 先导出剧情 CSV，再做全量扫描比较。所以也走计划区间，别再硬编码百分比。
             var detectionPlan = UnrealSyncProgressPlan.ForDetection();
             SetUnrealSyncProgress(
@@ -160,11 +260,16 @@ namespace GalExcleTools
                 detectionPlan.Caption(UnrealSyncProgressPlan.StoryCsvExport, "正在从 StoryDocument 生成剧情 CSV..."),
                 false,
                 detectionPlan[UnrealSyncProgressPlan.StoryCsvExport].At(5));
+            // 进度浮条上的取消环也要对这条「不跑 Unreal」的路生效。
+            // ShowGlobalProgress（上面那次 SetUnrealSyncProgress）刚建好这一轮的取消源，
+            // 所以令牌要在这之后取，并且跑在 try 之前 —— catch 里要用它判断是否被取消。
+            var cancellationToken = GetGlobalProgressCancellationToken();
             SyncPanel.SummaryText = "正在检测差异…";
             try
             {
                 EnterLogStep(1, "生成剧情 CSV");
                 await PrepareStoryCsvForUnrealSyncAsync(validation.Context.Project);
+                cancellationToken.ThrowIfCancellationRequested();
                 EnterLogStep(2, "扫描并比较差异");
                 SetUnrealSyncProgress(
                     true,
@@ -172,6 +277,10 @@ namespace GalExcleTools
                     false,
                     detectionPlan[UnrealSyncProgressPlan.Detect].At(10));
                 var changePlan = await Task.Run(() => BuildUnrealSyncChangePlan(validation.Context));
+                // 计划构建本身不接受令牌（它要读遍所有素材），所以取消只能在两步之间认。
+                // 但认了就不能再铺结果：用户已经按了取消，却在几秒后看到一张“检测结果”表，
+                // 会以为取消没生效。
+                cancellationToken.ThrowIfCancellationRequested();
                 RememberReusableSyncPlan(validation.Context, changePlan);
                 // 变更细节已经并进 ApplyUnrealSyncChangePlan 了（原来还有一个
                 // AppendUnrealSyncDiffDetails 往同一块区域再铺一遍、把每个文件名都列出来）。
@@ -186,6 +295,14 @@ namespace GalExcleTools
                     ? $"检测到 {changePlan.TotalChangedItems} 项差异"
                     : "没有差异");
             }
+            catch (OperationCanceledException)
+            {
+                SetUnrealSyncProgress(false, string.Empty);
+                SetUnrealSyncStatus(InfoBarSeverity.Warning, "检测已取消", "本次差异检测没有完成。");
+                SyncPanel.SummaryText = string.Empty;
+                AppendLog(LogKind.Warning, "重新检测虚幻同步差异已取消。");
+                EndLogStep("已取消");
+            }
             catch (Exception ex)
             {
                 SetUnrealSyncProgress(false, string.Empty);
@@ -194,21 +311,42 @@ namespace GalExcleTools
                 AppendLog(LogKind.Error, "重新检测虚幻同步差异失败。", ex);
                 EndLogStep($"失败：{ex.Message}");
             }
-            finally
-            {
-                SyncPanel.CheckButtonEnabled = true;
-            }
         }
 
         /// <summary>点「全部重新同步」：先立个牌子，再走同一条同步流程。</summary>
         private async Task RunUnrealSyncWithFullResyncAsync()
         {
+            // 忙的时候连"立牌子"都不能立：否则 RunUnrealSyncFlowAsync 一开始就被互斥挡回，
+            // 这个标记会留到下一次同步，让一次普通同步意外变成全量重导。
+            if (_isUnrealSyncOperationRunning)
+            {
+                ShowUnrealSyncBusyTip("全部重新同步");
+                return;
+            }
+
             _runFullUnrealSyncRequested = true;
             await RunUnrealSyncFlowAsync();
         }
 
         /// <summary>点「确认同步到虚幻」：完整同步流程。</summary>
         private async Task RunUnrealSyncFlowAsync()
+        {
+            if (!TryBeginUnrealSyncOperation("确认同步到虚幻"))
+            {
+                return;
+            }
+
+            try
+            {
+                await RunUnrealSyncFlowCoreAsync();
+            }
+            finally
+            {
+                EndUnrealSyncOperation();
+            }
+        }
+
+        private async Task RunUnrealSyncFlowCoreAsync()
         {
             SaveUnrealSyncSettingsFromUi();
             var forceFullSync = _runFullUnrealSyncRequested;
@@ -219,8 +357,6 @@ namespace GalExcleTools
             {
                 return;
             }
-
-            SyncPanel.SyncButtonEnabled = false;
 
             // 进度条按阶段加权分配（见 UnrealSyncProgressPlan）：各段耗时差得很远
             // —— 写清单不到一秒、Unreal 执行几十秒、同步前提交在 LFS 工程上可能几分钟 ——
@@ -286,7 +422,7 @@ namespace GalExcleTools
                 }
 
                 // ── 能复用就复用 ─────────────────────────────────────────
-                // 「重新检测」刚算过一份、或者连着点两次同步时，输入根本没变，
+                // 「重新检测差异」刚算过一份、或者连着点两次同步时，输入根本没变，
                 // 没必要把整份计划（读 73 个 CSV、7 份章节文档、枚举所有图层目录）
                 // 再算一遍。
                 //
@@ -322,7 +458,6 @@ namespace GalExcleTools
                 SyncPanel.SummaryText = "同步已阻止，原因见弹窗。";
                 AppendLog(LogKind.Warning, blocked.Message);
                 EndLogStep("同步被阻止");
-                SyncPanel.SyncButtonEnabled = true;
                 await ShowUnrealSyncBlockedDialogAsync(blocked.Message);
                 return;
             }
@@ -336,7 +471,6 @@ namespace GalExcleTools
                 SyncPanel.SummaryText = $"同步准备失败：{ex.Message}";
                 AppendLog(LogKind.Error, "同步准备失败（剧情CSV / 差异检测 / 图集打包）。", ex);
                 EndLogStep("同步准备失败");
-                SyncPanel.SyncButtonEnabled = true;
                 return;
             }
             ApplyUnrealSyncChangePlan(changePlan);
@@ -346,7 +480,6 @@ namespace GalExcleTools
                 SetUnrealSyncStatus(InfoBarSeverity.Informational, "无需同步", "没有检测到素材、CSV 或立绘数据资产变动，本次不会启动虚幻同步。");
                 SyncPanel.SummaryText = string.Empty;
                 EndLogStep("没有检测到变化，本次不启动虚幻同步");
-                SyncPanel.SyncButtonEnabled = true;
                 return;
             }
 
@@ -405,6 +538,14 @@ namespace GalExcleTools
                             ApplyCommitProgress(commitProgress);
                         },
                         cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    // 用户是通过进度条上的取消按钮中止的，不是 git 提交失败。
+                    // 这里必须原样放行给下面的 OperationCanceledException 分支：
+                    // 否则会被当成「没有回退点」再弹一次"仍然继续同步 / 取消同步"，
+                    // 用户明明刚按了取消，却收到一个问要不要继续的框。
+                    throw;
                 }
                 catch (Exception commitError)
                 {
@@ -702,7 +843,16 @@ namespace GalExcleTools
                     ? $"完成，导入 {report!.ImportedCount} 项、复扫 {report.Verification.Count} 项全部通过"
                     : "未完整完成，详情见上");
                 NotifyUnrealSyncFinishedIfInactive(result, changePlan, reportSuccess);
-                await ShowUnrealSyncFinishedDialogAsync(validation.Context, result, changePlan, reportSuccess);
+                try
+                {
+                    await ShowUnrealSyncFinishedDialogAsync(validation.Context, result, changePlan, reportSuccess);
+                }
+                catch (Exception dialogError)
+                {
+                    // 弹窗 / 打开项目 / 打开日志目录都是**收尾动作**，它们失败不能倒过来
+                    // 把已经成功的同步改判成失败（同步状态在前面已经写好了）。
+                    AppendLog(LogKind.Warning, "同步结束后的结果弹窗没有正常显示（不影响同步结果）。", dialogError);
+                }
             }
             catch (OperationCanceledException)
             {
@@ -730,7 +880,9 @@ namespace GalExcleTools
                 ForgetReusableSyncPlan();
                 await HideGlobalProgressAfterDelayAsync();
                 VoiceBusyOverlay.Hide();
-                SyncPanel.SyncButtonEnabled = true;
+                // 同步可能已经往 Unreal 里建了目录 / 导了资产，配置层的磁盘检查结果会过期；
+                // 这里顺手重扫一遍，而不是让用户对着一张旧的红字表。
+                RunUnrealSyncPreflightCheck();
                 RefreshWorkbenchUnrealSyncTip();
             }
         }
@@ -880,13 +1032,22 @@ namespace GalExcleTools
         /// <summary>
         /// 用户在面板上切换了立绘形态。
         ///
-        /// <para>只做两件事：把设置写下去、把状态与"同步前检测"刷一遍。
-        /// **不在这里问"要不要现在重新同步"** —— 形态进了哈希，刷新之后差异表
-        /// 自己就会变成"全量重来"，用户看着那行数字决定点不点。多弹一个框，
-        /// 反而让人以为工具已经替他做了决定。</para>
+        /// <para>只做两件事：把设置写下去、把状态与"同步台配置"刷一遍。
+        /// **不在这里问"要不要现在重新同步"**，也不自动跑差异检测 ——
+        /// 每次切换都弹一次进度浮条太重了。形态已经进哈希，点「重新检测差异」
+        /// 或直接同步时都会按新形态全量重来，点不点由用户决定。</para>
         /// </summary>
         private void OnUnrealSyncLustrationModeChanged()
         {
+            if (_isUnrealSyncOperationRunning)
+            {
+                // 开关已经被用户拨过去了，但这次任务用的是旧形态：把界面拨回设置里的值，
+                // 否则界面显示的形态和本次任务 / 设置里的不一致，下次保存又会写入新值。
+                SyncPanel.LustrationMode = LustrationSyncModeExtensions.Parse(_appSettings.LustrationSyncMode);
+                ShowUnrealSyncBusyTip("切换立绘形态");
+                return;
+            }
+
             SaveUnrealSyncSettingsFromUi();
             RefreshUnrealSyncStatus();
             AppendLog(
@@ -932,9 +1093,9 @@ namespace GalExcleTools
         {
             var validation = ValidateUnrealSync();
             ApplyUnrealSyncValidation(validation);
-            // 顺手把「同步前检测」也刷一遍。它只读磁盘、不跑 Unreal，所以很便宜；
+            // 顺手把「同步台配置」也刷一遍。它只读磁盘、不跑 Unreal，所以很便宜；
             // 而它的触发点恰好和状态刷新一模一样（进页面、换项目、换引擎、换文件夹）。
-            RunUnrealSyncPreflightCheck();
+            _ = RunUnrealSyncPreflightCheck();
         }
 
         /// <summary>
@@ -943,28 +1104,19 @@ namespace GalExcleTools
         /// 只读磁盘，所以随点随跑。检查项与判定口径都在
         /// <see cref="UnrealSyncPreflightCheck"/> 里 —— 这个方法只负责
         /// "从界面上把路径取出来、把结果交给 VM"。
+        ///
+        /// <para>⚠️ **只读、不写盘**：这里绝不能再顺手建目录。</para>
+        /// 以前这里会在每次刷新时 `Directory.CreateDirectory(Content/Movies)`，
+        /// 于是：① 一个手滑写错的 .uproject 路径也能在别处造出 `Content\Movies`；
+        /// ② 检测把要查的目录提前建好了，这一项永远是绿的，失去意义；
+        /// ③ 和「预检只读」的约定自相矛盾。真同步时 Python 脚本会自己
+        /// `os.makedirs(Content/Movies, exist_ok=True)`，不会因此丢功能。
         /// </summary>
-        private void RunUnrealSyncPreflightCheck()
+        /// <returns>检测是否成功完成（失败时 VM 里已经铺好失败原因）。</returns>
+        private bool RunUnrealSyncPreflightCheck()
         {
             var enginePath = SyncPanel.EnginePath.Trim();
             var unrealProjectPath = SyncPanel.ProjectPath.Trim();
-
-            // 视频固定落 Content/Movies；预检会检查这个目录，缺了就自动建。
-            try
-            {
-                if (!string.IsNullOrWhiteSpace(unrealProjectPath))
-                {
-                    var projectDirectory = Path.GetDirectoryName(unrealProjectPath);
-                    if (!string.IsNullOrWhiteSpace(projectDirectory))
-                    {
-                        Directory.CreateDirectory(Path.Combine(projectDirectory, "Content", "Movies"));
-                    }
-                }
-            }
-            catch (Exception folderError)
-            {
-                ToolboxLog.Warn("创建 Content/Movies 目录失败", folderError);
-            }
 
             try
             {
@@ -974,12 +1126,41 @@ namespace GalExcleTools
                 // 于是整层只剩两条"不合规"。2026-10-12 从截图上看出来的。
                 var result = UnrealSyncPreflightCheck.Run(unrealProjectPath, enginePath);
                 _applicationViewModel.UnrealSync.ApplyCheckResult(result);
+                return true;
             }
             catch (Exception exception)
             {
                 _applicationViewModel.UnrealSync.ClearCheckResult($"检测失败：{exception.Message}");
                 AppendLog(LogKind.Error, "同步台配置检测失败。", exception);
+                return false;
             }
+        }
+
+        /// <summary>
+        /// 点「同步台配置」里的「重新检测」：重扫磁盘、刷新那十几项检查，
+        /// **不跑差异检测**（那是「同步」区那颗「重新检测差异」干的事）。
+        ///
+        /// 【为什么分两个入口】1fed984 之前配置层的「重新检测」复用的是差异检测事件，
+        /// 于是点它只会重算同步差异、配置表一行都不会变 —— 页面上最直观的按钮和
+        /// 它旁边的检查项根本不是一回事。修好目录 / 资产后点它，必须能看到红项消失。
+        /// </summary>
+        private void RunUnrealSyncConfigCheck()
+        {
+            if (_isUnrealSyncOperationRunning)
+            {
+                ShowUnrealSyncBusyTip("重新检测配置");
+                return;
+            }
+
+            if (!RunUnrealSyncPreflightCheck())
+            {
+                return;
+            }
+
+            var checkRows = _applicationViewModel.UnrealSync.CheckRows;
+            AppendLog(
+                LogKind.User,
+                $"已重新检测同步台配置：共 {checkRows.Count} 项，合规 {checkRows.Count(row => row.IsCompliant)} 项。");
         }
 
         private void RefreshWorkbenchUnrealSyncTip()
@@ -1011,7 +1192,10 @@ namespace GalExcleTools
             }
 
             SyncPanel.SummaryText = validation.Summary;
-            SyncPanel.SyncButtonEnabled = validation.CanSync;
+            // 同步台忙（检测 / 同步进行中）时不能把「确认同步」点回来：
+            // 一边跑着任务、一边把入口重新打开，等于把互斥锁让给了第二次点击。
+            _unrealSyncCanSync = validation.CanSync;
+            SyncPanel.SyncButtonEnabled = _unrealSyncCanSync && !_isUnrealSyncOperationRunning;
         }
 
         private void SetUnrealSyncStatus(InfoBarSeverity severity, string title, string message)

@@ -11,7 +11,7 @@ namespace GalExcleTools.Controls;
 /// <c>Services/UnrealSync/UnrealSyncPreflightCheck</c>。
 ///
 /// 整行是一颗 <c>SettingRowButton</c>。两个动作都做不了，得交回宿主：
-/// - 「重新检测」要读界面上的引擎 / 工程路径、要落状态、要写日志；
+/// - 「重新检测」要读界面上的引擎 / 工程路径、重扫磁盘并写日志；
 /// - 点某一行：引擎 / 工程要弹文件选择器（需要窗口句柄），其余要写剪贴板。
 /// 所以各发一个事件，由窗口接过去。
 /// </summary>

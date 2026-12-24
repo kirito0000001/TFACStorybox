@@ -17,7 +17,8 @@ internal enum UnrealSyncCheckSeverity
 /// <summary>
 /// 这一项如果"可更换"，换的是什么。
 ///
-/// 检测层现在整行都是按钮：引擎 / 工程点一下是重选文件（不是"去 Unreal 里建一个"能解决的），
+/// 检测层现在整行都是按钮：引擎 / 工程点一下是重选引擎文件夹 / .uproject
+/// （不是"去 Unreal 里建一个"能解决的），
 /// 其余各项（目录、资产）按零境的做法，点一下把正确名字复制走，去 Unreal 里建。
 /// </summary>
 internal enum UnrealSyncCheckReplaceTarget
@@ -25,7 +26,7 @@ internal enum UnrealSyncCheckReplaceTarget
     /// <summary>不可更换：点一下复制正确名称。</summary>
     None,
 
-    /// <summary>换引擎（选 UnrealEditor.exe / UnrealEditor-Cmd.exe）。</summary>
+    /// <summary>换引擎（选引擎文件夹；老绑定里写 UnrealEditor.exe / UnrealEditor-Cmd.exe 也认）。</summary>
     Engine,
 
     /// <summary>换工程（选 .uproject）。</summary>
@@ -75,8 +76,8 @@ internal enum UnrealSyncCheckKind
 /// <param name="DetailOverride">
 /// 覆盖说明那句话（旧卡片的第三行，现在挂在 ToolTip 上）。空着就走 <see cref="DetailText"/> 的默认算法 ——
 /// **只有"默认算法说不出那件事"的时候才用它**。
-/// （第一个用它的是引擎那一项：你填 UnrealEditor.exe 时工具实际用的是同目录的
-/// UnrealEditor-Cmd.exe，这件事默认算法表达不出来。）
+/// （第一个用它的是引擎那一项：你选引擎文件夹时，工具实际用的是
+/// Engine/Binaries/Win64 下的 UnrealEditor-Cmd.exe，这件事默认算法表达不出来。）
 /// </param>
 /// <param name="FullPath">
 /// 给人看的**完整磁盘路径**（右侧值）。目录 / 资产在 ExpectedPath 里存的是相对路径或

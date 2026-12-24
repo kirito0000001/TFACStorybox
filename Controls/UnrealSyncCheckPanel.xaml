@@ -84,10 +84,13 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <!-- 空态：全合规（合规项默认收起来），或「展开全部」开着但本来就没有检测项 -->
+            <!--
+                空态：具体说「全合规 / 还没检测 / 检测失败」中的哪一种，
+                文案由 VM 的 CheckEmptyText 按状态给出 —— 别在这里写死。
+            -->
             <TextBlock
                 Style="{StaticResource SubtleTextStyle}"
-                Text="没有需要处理的项。"
+                Text="{Binding UnrealSync.CheckEmptyText}"
                 Visibility="{Binding UnrealSync.CheckEmptyVisibility}" />
         </StackPanel>
     </Border>

@@ -111,11 +111,10 @@ internal sealed record UnrealSyncVariablePlan(
 /// 把它挪进这里只会把两套逻辑搅在一起、还得再实现一遍清理 —— 所以先不动。
 /// 将来若要统一，方向是把那边整段搬过来，而不是两边各写一半。
 ///
-/// 【特殊音效：两条路并存，别只改一边】
-/// 2026-12-05 游戏侧加了 <c>SPSceneMaps</c>，所以这里也会写一条"特殊音效列表"；
-/// 同时它仍然在 <c>ExsIndexMap</c> 那张表里（属于变更计划，不是变量计划）。
-/// 两边取的都是"素材库目录按名字排序后的位置"，顺序必须一致。
-/// 等游戏侧确认不再按名字查表，再删那张表 —— 别现在删。
+/// 【特殊音效】
+/// 2026-12-05 游戏侧加了 <c>SPSceneMaps</c>，所以这里会写一条"特殊音效列表"；
+/// 原先还要同时写 <c>ExsIndexMap</c> 那张表，那张表已经随这次改动从变更计划和工程里删掉。
+/// 所以这里就是唯一的写入点 —— 顺序取"素材库目录按名字排序后的位置"，必须和游戏侧按下标取的口径一致。
 /// </summary>
 internal static class UnrealSyncVariablePlanBuilder
 {
@@ -175,7 +174,7 @@ internal static class UnrealSyncVariablePlanBuilder
                 "MediaSource",
                 BuildObjectPaths(UnrealSyncPathPolicy.MoviesFolder, videoPaths),
                 [],
-                "视频源列表（剧情 UI 按下标取过场视频）"),
+                "视频源列表（剧情 UI 按下标取视频）"),
 
             // 4. 视频音轨 → MediaAudioMaps。
             //
@@ -237,7 +236,7 @@ internal static class UnrealSyncVariablePlanBuilder
             // 所以这里必须用**同一个** SceneEffectFolder 与同一份排好序的路径列表，
             // 不能因为"反正在一个目录里"就换个顺序。
             //
-            // ExsIndexMap 那张表暂时保留：游戏侧还有按名字查表的老用法，等确认不用了再删。
+            // ExsIndexMap 那张表已经从变更计划和工程里删掉了（2026-12-05），别再加回去。
             new(
                 UnrealSyncPathPolicy.MusicPlayerAsset,
                 UnrealSyncPathPolicy.MusicPlayerSceneEffectListVariable,

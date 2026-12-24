@@ -35,7 +35,13 @@ public sealed partial class UnrealSyncPanel : UserControl
 
         // 里面那个检测层自己发事件；这里原样转发出去，
         // 让窗口只订阅一个对象就够了（不必知道面板内部还有个子控件）。
-        SyncCheckPanel.CheckRequested += (_, _) => CheckRequested?.Invoke(this, EventArgs.Empty);
+        //
+        // ⚠️ 配置层的「重新检测」和同步区的「重新检测差异」是两件事，不能接在同一个事件上：
+        //     · 配置层：只重扫磁盘（UnrealSyncPreflightCheck），刷新那一列检查项；
+        //     · 同步区：重算变更计划（RunUnrealSyncDetectionAsync）。
+        // 1fed984 时两者共用了 CheckRequested，于是点配置层的按钮跑的其实是差异检测，
+        // 改好目录 / 资产后配置表一行都不会变 —— 这就是它必须拆开的原因。
+        SyncCheckPanel.CheckRequested += (_, _) => ConfigCheckRequested?.Invoke(this, EventArgs.Empty);
         SyncCheckPanel.CheckItemClicked += (_, row) => CheckItemClicked?.Invoke(this, row);
     }
 
@@ -47,7 +53,10 @@ public sealed partial class UnrealSyncPanel : UserControl
     /// </summary>
     internal event EventHandler<UnrealSyncCheckRow>? CheckItemClicked;
 
-    /// <summary>点了「重新检测」（检测层转发上来的）。</summary>
+    /// <summary>点了「同步台配置」里的「重新检测」：只重扫磁盘、刷新配置检查项。</summary>
+    public event EventHandler? ConfigCheckRequested;
+
+    /// <summary>点了同步区的「重新检测差异」：重算变更计划（差异检测）。</summary>
     public event EventHandler? CheckRequested;
 
     /// <summary>点了「全部重新同步」。</summary>

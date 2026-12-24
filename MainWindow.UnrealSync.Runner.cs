@@ -57,11 +57,13 @@ namespace GalExcleTools
 
             // 编辑器可执行文件就是**配置里那个路径**说了算。
             // 曾经想加"配置不行就按工程引擎兜底"，但那会让"填错了"变成
-            // "悄悄用了别的引擎" —— 更难查，不划算。这一行本来就是让人填 cmd 的。
+            // "悄悄用了别的引擎" —— 更难查，不划算。
+            // 配置里存的是引擎文件夹（检测层那一行选的就是文件夹），
+            // exe 由 ResolveEditorExecutable 推导；老绑定里直接写 exe 的也照样认。
             var editorPath = UnrealSyncService.ResolveEditorExecutable(enginePath);
             if (editorPath is null)
             {
-                errors.Add("请选择有效的 UnrealEditor.exe 或 UnrealEditor-Cmd.exe。");
+                errors.Add("请选择有效的虚幻引擎文件夹（Engine/Binaries/Win64 下要有 UnrealEditor-Cmd.exe 或 UnrealEditor.exe）。");
             }
             else
             {
@@ -245,7 +247,9 @@ namespace GalExcleTools
                 $"环境音/特殊音效：源文件 {sceneCount + soundEffectCount} 个，引擎内已有 {existingSceneCount} 个 .uasset。",
                 $"文本语音：源文件 {voiceCount} 个，引擎内已有 {existingVoiceCount} 个 .uasset；同步后会按剧情行号刷新 MusicPlayer 语音映射。",
                 $"变量列表：背景 {backgroundCount}、BGM {musicCount}、环境音 {sceneCount} —— 直接写进 UI_Story.BGMaps 与 MusicActor 的 BGMaps / BGMapsLoopStart / SceneMaps，不再走索引表。",
-                $"特殊音效：{soundEffectCount} 个 —— 它没有目标变量，仍同步到 ExcelTexts/ExsIndexMap 这一张表。",
+                // ExsIndexMap 那张表 2026-12-05 已随 SPSceneMaps 上线而删除（见 UnrealSyncPathPolicy）。
+                // 这一行原来还写着「仍同步到 ExcelTexts/ExsIndexMap」，是同步台上一条会误导人的旧文案。
+                $"特殊音效：{soundEffectCount} 个 —— 和环境音共用场景音效目录，写成 MusicActor 的 SPSceneMaps 列表。",
                 $"CSV 表格：{csvCount} 个，将导入到 ExcelTexts。",
                 $"立绘图层：{characterLayerCount} 个，落在 Lustration_Image/角色/图层（DN_Cloths、FC_Face、AD_Adorn）。",
                 // 形态直接决定"这些图在引擎里会长什么样"，所以要在检测页说清楚 ——

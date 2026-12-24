@@ -146,7 +146,8 @@ internal static class UnrealSyncPreflightCheck
             : string.IsNullOrWhiteSpace(configured)
                 ? "还没有选择引擎"
                 : Directory.Exists(configured)
-                    ? "这个文件夹里没有 Engine/Binaries/Win64/UnrealEditor-Cmd.exe"
+                    // 解析器同时认这两个名字（优先 Cmd），提示里就都写上，别让人只去补 Cmd。
+                    ? "这个文件夹里没有 Engine/Binaries/Win64 下的 UnrealEditor-Cmd.exe 或 UnrealEditor.exe"
                     : File.Exists(configured)
                         ? "这不是 UnrealEditor.exe 或 UnrealEditor-Cmd.exe"
                         : "这个路径不存在";
@@ -177,12 +178,26 @@ internal static class UnrealSyncPreflightCheck
     {
         var configured = unrealProjectPath ?? string.Empty;
         var exists = !string.IsNullOrWhiteSpace(configured) && File.Exists(configured);
+        // 和 ValidateUnrealSync 的口径对齐：光有文件还不够，必须真的是 .uproject。
+        // 以前这里只看文件存在，于是把一个随便什么文件写进 project.meta.json 时，
+        // 配置层显示“合规”、同步区却报“请选择有效的 .uproject 文件”，两张表自相矛盾。
+        var hasUprojectExtension = exists &&
+            configured.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase);
+        var compliant = exists && hasUprojectExtension;
+        var problem = !exists
+            ? "找不到 .uproject 文件"
+            : hasUprojectExtension
+                ? string.Empty
+                : "这不是 .uproject 文件";
+
         return new UnrealSyncCheckItem(
             "项目工程（选择uproject）",
             configured,
+            // 文件在、只是后缀不对时也把实际路径给出来：ToolTip 会写「当前位于」，
+            // 比只留一句「找不到 .uproject 文件」更容易定位。
             exists ? configured : string.Empty,
-            exists,
-            exists ? string.Empty : "找不到 .uproject 文件",
+            compliant,
+            problem,
             Severity: UnrealSyncCheckSeverity.Error,
             ReplaceTarget: UnrealSyncCheckReplaceTarget.Project,
             Kind: UnrealSyncCheckKind.File,

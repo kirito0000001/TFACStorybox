@@ -38,28 +38,30 @@ internal sealed record UnrealSyncCheckRow(UnrealSyncCheckItem Item, Brush? Statu
     {
         get
         {
-            var action = Item.ReplaceTarget switch
+            var lines = new List<string>();
+            // 同一个问题不要在悬停里说两遍：例如引擎那一项不合规时，
+            // 「顶部状态」和「检查说明」都会带上同一条失败原因。
+            void AddLine(string? line)
+            {
+                if (!string.IsNullOrWhiteSpace(line) && !lines.Contains(line))
+                {
+                    lines.Add(line);
+                }
+            }
+
+            AddLine(Item.ReplaceTarget switch
             {
                 UnrealSyncCheckReplaceTarget.Engine => "点击更换引擎文件夹。",
                 UnrealSyncCheckReplaceTarget.Project => "点击更换 .uproject。",
                 _ => $"点击复制正确名称：{Item.CorrectName}",
-            };
-
-            var lines = new List<string> { action };
+            });
             if (!Item.IsCompliant)
             {
-                lines.Add(Item.StatusText);
+                AddLine(Item.StatusText);
             }
 
-            if (!string.IsNullOrWhiteSpace(Item.ExpectedSummaryText))
-            {
-                lines.Add(Item.ExpectedSummaryText);
-            }
-
-            if (!string.IsNullOrWhiteSpace(Item.DetailText))
-            {
-                lines.Add(Item.DetailText);
-            }
+            AddLine(Item.ExpectedSummaryText);
+            AddLine(Item.DetailText);
 
             return string.Join(Environment.NewLine, lines);
         }
@@ -108,7 +110,10 @@ internal sealed class UnrealSyncViewModel : ObservableObject
         }
     }
 
-    /// <summary>检测是否正在跑（跑的时候按钮要置灰）。</summary>
+    /// <summary>
+    /// 同步台是否正忙（差异检测或完整同步）。忙的时候配置层的「重新检测」要置灰。
+    /// 以前这个属性没人设为 true，配置层的按钮其实永远不会被禁用。
+    /// </summary>
     public bool IsChecking
     {
         get => _isChecking;
@@ -160,6 +165,30 @@ internal sealed class UnrealSyncViewModel : ObservableObject
         VisibleCheckRows.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
 
     /// <summary>
+    /// 没有可见行时显示的那句话。
+    ///
+    /// 【为什么按情况分开说】以前不管哪种空都写「没有需要处理的项」——
+    /// 检测本身失败时也这么写，等于在失败提示底下补一句“其实没什么问题”。
+    /// </summary>
+    public string CheckEmptyText
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(_checkFailureText))
+            {
+                return "检测没有跑起来，原因见上方汇总。";
+            }
+
+            if (CheckRows.Count == 0)
+            {
+                return "还没有检测结果。";
+            }
+
+            return "所有检查项都已合规。";
+        }
+    }
+
+    /// <summary>
     /// 把一次检测的结果铺到界面上。
     /// </summary>
     public void ApplyCheckResult(UnrealSyncPreflightResult result)
@@ -194,6 +223,8 @@ internal sealed class UnrealSyncViewModel : ObservableObject
         CheckSummaryText = string.IsNullOrWhiteSpace(_checkFailureText)
             ? $"共 {CheckRows.Count} 项 / 合规 {passed} 项"
             : _checkFailureText;
+        // 行数变了，空态那句话的取法也跟着变（失败 / 没结果 / 全合规）。
+        OnPropertyChanged(nameof(CheckEmptyText));
     }
 
     /// <summary>

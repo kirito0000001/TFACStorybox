@@ -501,18 +501,31 @@ namespace GalExcleTools
             // 同步台的界面归 Controls/UnrealSyncPanel，做事留在窗口 ——
             // 面板只发"用户点了什么"，这儿把几件事接上。
             //
-            // async void 形式的 lambda 是刻意的：它们等价于事件处理器，
-            // 各自内部有 try/catch 收异常，不该变成"未观察的任务"。
+            // 异步操作统一经 RunUnrealSyncActionAsync 上报错误（它内部 await 并 catch）；
+            // 原来这里写的是 async void lambda，但被调的方法并非全程都有 try ——
+            // 保存设置、校验、弹文件选择器这几步一旦抛异常，就是进程级的未处理异常。
             // 立绘形态：切了先写设置再刷检测。形态在哈希里，
             // 所以刷新之后差异表会立刻显示"全量重来"—— 后果先摆给用户看。
-            SyncPanel.LustrationModeChanged += (_, _) => OnUnrealSyncLustrationModeChanged();
-            SyncPanel.CheckRequested += async (_, _) => await RunUnrealSyncDetectionAsync();
-            SyncPanel.FullSyncRequested += async (_, _) => await RunUnrealSyncWithFullResyncAsync();
-            SyncPanel.SyncRequested += async (_, _) => await RunUnrealSyncFlowAsync();
+            SyncPanel.LustrationModeChanged += (_, _) => RunUnrealSyncActionAsync(() =>
+            {
+                OnUnrealSyncLustrationModeChanged();
+                return Task.CompletedTask;
+            });
+            // 配置层「重新检测」：只重扫磁盘、刷新配置检查项，与下面那颗差异检测分开。
+            SyncPanel.ConfigCheckRequested += (_, _) => RunUnrealSyncActionAsync(() =>
+            {
+                RunUnrealSyncConfigCheck();
+                return Task.CompletedTask;
+            });
+            // 同步区「重新检测差异」：重算变更计划。
+            SyncPanel.CheckRequested += (_, _) => RunUnrealSyncActionAsync(RunUnrealSyncDetectionAsync);
+            SyncPanel.FullSyncRequested += (_, _) => RunUnrealSyncActionAsync(RunUnrealSyncWithFullResyncAsync);
+            SyncPanel.SyncRequested += (_, _) => RunUnrealSyncActionAsync(RunUnrealSyncFlowAsync);
 
             // 检测层点了某一行：引擎 / 工程弹文件选择器（要窗口句柄），
             // 其余直接复制正确名称 —— 处理在 MainWindow.UnrealSync.CheckItem.cs。
-            SyncPanel.CheckItemClicked += async (_, row) => await OnUnrealSyncCheckItemClickedAsync(row);
+            SyncPanel.CheckItemClicked += (_, row) =>
+                RunUnrealSyncActionAsync(() => OnUnrealSyncCheckItemClickedAsync(row));
 
             _applicationViewModel.Settings.LogSettingsChanged += (_, _) =>
             {
