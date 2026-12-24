@@ -653,20 +653,23 @@ public sealed partial class TextTablePage : UserControl
                 $"[文本] 定位请求滚动：{key} → 第 {index + 1} 行，StartBringIntoView(0.5)（当前偏移 {before:F0}，" +
                 $"可滚 {RowsScrollViewer.ScrollableHeight:F0} / 视口 {RowsScrollViewer.ViewportHeight:F0}）");
 
-            // 滚动请求异步落地：下一次布局完成后补一行结果，方便核对是否真居中。
-            void LogAfterLayout(object? sender, object args)
-            {
-                RowsScrollViewer.LayoutUpdated -= LogAfterLayout;
-                ToolboxLog.Info(
-                    $"[文本] 定位落地：{key} → 第 {index + 1} 行，偏移 {before:F0} → {RowsScrollViewer.VerticalOffset:F0}");
-            }
-
-            RowsScrollViewer.LayoutUpdated += LogAfterLayout;
             target.StartBringIntoView(new BringIntoViewOptions
             {
                 AnimationDesired = false,
                 VerticalAlignmentRatio = 0.5
             });
+            // 滚动请求异步落地（紧邻的 LayoutUpdated 可能还拿不到新偏移）：
+            // 过一小拍再记真实偏移，方便核对是否真居中。
+            var locateLogTimer = DispatcherQueue.CreateTimer();
+            locateLogTimer.Interval = TimeSpan.FromMilliseconds(150);
+            locateLogTimer.IsRepeating = false;
+            locateLogTimer.Tick += (_, _) =>
+            {
+                locateLogTimer.Stop();
+                ToolboxLog.Info(
+                    $"[文本] 定位落地：{key} → 第 {index + 1} 行，偏移 {before:F0} → {RowsScrollViewer.VerticalOffset:F0}");
+            };
+            locateLogTimer.Start();
             _pendingScrollKey = null;
         });
     }
