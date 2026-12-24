@@ -24,9 +24,10 @@ internal sealed partial class UnrealSyncService
     public UnrealSyncState ReadState(UnrealSyncContext context)
     {
         var path = GetUnrealSyncStatePath(context);
+        var projectPath = NormalizeTargetProjectPath(context.UnrealProjectPath);
         if (!File.Exists(path))
         {
-            return new UnrealSyncState();
+            return new UnrealSyncState { UnrealProjectPath = projectPath };
         }
 
         try
@@ -39,6 +40,25 @@ internal sealed partial class UnrealSyncService
             state.SourceFingerprints = EnsureCaseInsensitiveMap(state.SourceFingerprints);
             state.StoryTableAssetHashes = EnsureCaseInsensitiveMap(state.StoryTableAssetHashes);
             state.AtlasHashes = EnsureCaseInsensitiveMap(state.AtlasHashes);
+            if (string.IsNullOrWhiteSpace(state.UnrealProjectPath) ||
+                !string.Equals(
+                    NormalizeTargetProjectPath(state.UnrealProjectPath),
+                    projectPath,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                // 这些哈希只对写出它们的那个工程有效。换工程项目（或旧状态根本没记录）
+                // 时全部清空，让下一轮按当前工程重新导入/覆盖，而不是沿用旧工程的账。
+                state.UnrealProjectPath = projectPath;
+                state.LustrationHash = null;
+                state.PortraitsHash = null;
+                state.VoiceMapsHash = null;
+                state.StoryBranchesHash = null;
+                state.StoryBranchesAssetHash = null;
+                state.SourceHashes = EnsureCaseInsensitiveMap(null);
+                state.SourceFingerprints = EnsureCaseInsensitiveMap(null);
+                state.StoryTableAssetHashes = EnsureCaseInsensitiveMap(null);
+                state.AtlasHashes = EnsureCaseInsensitiveMap(null);
+            }
             return state;
         }
         catch (IOException error)
@@ -70,6 +90,10 @@ internal sealed partial class UnrealSyncService
         return map;
     }
 
+    private static string NormalizeTargetProjectPath(string unrealProjectPath) =>
+        Path.GetFullPath(unrealProjectPath)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
     /// <summary>
     /// 记下"同步到哪了"。
     ///
@@ -85,8 +109,9 @@ internal sealed partial class UnrealSyncService
     /// - **那几个整段哈希**（立绘 / 预览 / 索引表 / 语音映射 / 剧情分支）：
     ///   只有整次成功才更新 —— 它们对应的是"改一处、整段重写"的操作，
     ///   做一半就记下来会让失败的那段**永远补不上**。
-    /// - **旧键**：只有整次成功才清掉。失败 / 取消时脚本会跳过删除，旧键（已不在当前源里的
-    ///   资产路径）还要留着当"清理白名单"和改名识别的依据。
+    /// - **旧键**：失败 / 取消时全部保留（失败的导入本身除外，下一轮必须重试）；
+    ///   整次成功时也只清掉已经不在本轮待清理名单里的旧键 —— 被引用而跳过清理的
+    ///   资产还要留在 "清理白名单" 里，直到真正删掉。
     ///
     /// 一句话：**成功的别重做，失败的别漏掉。**
     /// </summary>
@@ -98,10 +123,10 @@ internal sealed partial class UnrealSyncService
         bool wholeRunSucceeded = true)
     {
         var statePath = GetUnrealSyncStatePath(context);
-        Directory.CreateDirectory(Path.GetDirectoryName(statePath)!);
         var state = ReadState(context);
         state.StateVersion = CurrentUnrealSyncStateVersion;
         state.LastSyncedAt = DateTimeOffset.Now;
+        state.UnrealProjectPath = NormalizeTargetProjectPath(context.UnrealProjectPath);
 
         if (wholeRunSucceeded)
         {
@@ -185,16 +210,21 @@ internal sealed partial class UnrealSyncService
             }
         }
 
-        if (!wholeRunSucceeded || !tablesComplete)
+        // 失败 / 取消时保留所有旧键（失败的那个导入本身除外，下一轮必须重试）；
+        // 成功时只保留仍在待清理名单里的旧键 —— 被引用而跳过清理的资产还要靠它
+        // 继续留在 Scene_Effect 的清理白名单里，直到某轮真删掉、下一轮计划不再包含它。
+        var pendingDeleteObjectPaths = changePlan.DeleteGroups
+            .SelectMany(group => group.Assets)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var preserveAllOldKeys = !wholeRunSucceeded || !tablesComplete;
+        foreach (var (objectPath, hash) in state.SourceHashes)
         {
-            // 失败 / 取消 / 崩溃时，脚本会整段跳过删除（见内嵌脚本的 pending_deletes 闸门），
-            // 改名也可能只做了一部分。此时把旧状态里「这份计划已经没有」的键也带过来：
-            //   · Scene_Effect 的清理白名单来自 SourceHashes.Keys，丢了旧键就永远认不出
-            //     那些历史托管的文件，它们只能永久留在工程里；
-            //   · 改名识别要拿旧路径的哈希去和新文件比，丢了旧键，下一次改名就会退化成
-            //     「删旧 + 导新」，Unreal 里的引用全断。
-            // 等某次真的全量成功后再按当前计划收口（上面的赋值会自然清掉这些旧键）。
-            foreach (var (objectPath, hash) in state.SourceHashes)
+            if (failed?.Contains(objectPath) == true)
+            {
+                continue;
+            }
+
+            if (preserveAllOldKeys || pendingDeleteObjectPaths.Contains(objectPath))
             {
                 writtenSourceHashes.TryAdd(objectPath, hash);
             }
@@ -202,27 +232,25 @@ internal sealed partial class UnrealSyncService
 
         state.SourceHashes = writtenSourceHashes;
 
-        // 指纹跟着哈希走：只有被记账的那些才留指纹（失败 / 没写的下一轮重算，不猜）。
+        // 指纹跟着哈希走：只有当记账的哈希就是本轮计划算出来的那份时，
+        // 才能用当前计划的指纹；否则（保留的旧键 / 未写入的表）必须沿用旧指纹。
+        // 用新指纹配旧哈希会让下一轮指纹命中、直接沿用旧哈希，失败项永远补不上。
         var writtenFingerprints = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var objectPath in writtenSourceHashes.Keys)
+        foreach (var (objectPath, hash) in writtenSourceHashes)
         {
-            if (changePlan.SourceFingerprints.TryGetValue(objectPath, out var fingerprint) &&
-                !string.IsNullOrWhiteSpace(fingerprint))
+            if (changePlan.SourceHashes.TryGetValue(objectPath, out var planHash) &&
+                string.Equals(planHash, hash, StringComparison.OrdinalIgnoreCase) &&
+                changePlan.SourceFingerprints.TryGetValue(objectPath, out var planFingerprint) &&
+                !string.IsNullOrWhiteSpace(planFingerprint))
             {
-                writtenFingerprints[objectPath] = fingerprint;
+                writtenFingerprints[objectPath] = planFingerprint;
+                continue;
             }
-        }
 
-        if (!wholeRunSucceeded || !tablesComplete)
-        {
-            // 被保留下来的旧键也要带上旧指纹；否则以后源文件回来时会因为没有指纹而白重算一遍。
-            foreach (var (objectPath, fingerprint) in state.SourceFingerprints)
+            if (state.SourceFingerprints.TryGetValue(objectPath, out var previousFingerprint) &&
+                !string.IsNullOrWhiteSpace(previousFingerprint))
             {
-                if (writtenSourceHashes.ContainsKey(objectPath) &&
-                    !string.IsNullOrWhiteSpace(fingerprint))
-                {
-                    writtenFingerprints.TryAdd(objectPath, fingerprint);
-                }
+                writtenFingerprints[objectPath] = previousFingerprint;
             }
         }
 
@@ -232,7 +260,6 @@ internal sealed partial class UnrealSyncService
         // 没写完就记账，下次比对会以为"表是新的"，等于又给自己签了一张空头支票。
         if (wholeRunSucceeded && tablesComplete)
         {
-            state.StoryTableAssetHashes ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var tableAsset in changePlan.StoryTableWriteAssets)
             {
                 var tableFilePath = AssetObjectPathToFilePath(context, tableAsset);
@@ -264,7 +291,7 @@ internal sealed partial class UnrealSyncService
         UnrealSyncChangePlan changePlan,
         DateTime startedAtUtc)
     {
-        var threshold = startedAtUtc.AddSeconds(-3);
+        var threshold = startedAtUtc.AddSeconds(-1);
         var planned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var group in changePlan.ImportGroups)
         {

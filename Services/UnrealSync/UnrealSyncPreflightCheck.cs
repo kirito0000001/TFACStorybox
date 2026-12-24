@@ -309,16 +309,10 @@ internal static class UnrealSyncPreflightCheck
         ArgumentException.ThrowIfNullOrWhiteSpace(contentFolderPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(assetObjectPath);
 
-        var relative = assetObjectPath;
+        var relative = UnrealSyncPathPolicy.GetPackagePath(assetObjectPath);
         if (relative.StartsWith(UnrealSyncPathPolicy.GameRoot + "/", StringComparison.Ordinal))
         {
             relative = relative[(UnrealSyncPathPolicy.GameRoot.Length + 1)..];
-        }
-
-        var dotIndex = relative.IndexOf('.', StringComparison.Ordinal);
-        if (dotIndex > 0)
-        {
-            relative = relative[..dotIndex];
         }
 
         return Path.Combine(

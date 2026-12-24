@@ -40,6 +40,28 @@ internal static class UnrealSyncPathPolicy
 
     public const string GameRoot = "/Game";
 
+    /// <summary>
+    /// 对象路径 → 包路径（去掉末尾的 <c>.资产名</c> 段）。
+    /// 只在末尾那段确实和叶子名相同时才剥，避免把目录名里的点一起切掉。
+    /// </summary>
+    public static string GetPackagePath(string objectPath)
+    {
+        var text = (objectPath ?? string.Empty).Replace('\\', '/');
+        var slashIndex = text.LastIndexOf('/');
+        var dotIndex = text.LastIndexOf('.');
+        if (dotIndex > slashIndex + 1 && dotIndex < text.Length - 1)
+        {
+            var leafName = text[(slashIndex + 1)..dotIndex];
+            var memberName = text[(dotIndex + 1)..];
+            if (string.Equals(leafName, memberName, StringComparison.OrdinalIgnoreCase))
+            {
+                return text[..dotIndex];
+            }
+        }
+
+        return text;
+    }
+
     /// <summary>素材总根。目标工程实况：Content/AssetMaterial/。</summary>
     public const string AssetMaterialRoot = GameRoot + "/AssetMaterial";
 

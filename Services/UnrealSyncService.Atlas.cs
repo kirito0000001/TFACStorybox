@@ -95,11 +95,12 @@ internal sealed partial class UnrealSyncService
         var memberHashes = ComputeAtlasMemberHashes(atlasIndex);
         var state = ReadState(context);
 
-        // 要重打的有两类：缓存产物不在了（手删、换机器），
-        // 或者成员内容跟上一轮同步记下来的哈希不一样。
+        // 要重打的有三类：缓存产物不在了（手删、换机器）、
+        // 成员内容跟上一轮同步记下来的哈希不一样、或者目标工程里的精灵缺失。
         var dirty = atlasIndex.Groups
             .Where(group =>
                 LustrationAtlasPacker.NeedsRepack(group) ||
+                AtlasSpritesMissing(context, group) ||
                 !state.AtlasHashes.TryGetValue(group.AtlasName, out var previousHash) ||
                 !string.Equals(previousHash, memberHashes[group.AtlasName], StringComparison.OrdinalIgnoreCase))
             .ToList();
@@ -126,5 +127,24 @@ internal sealed partial class UnrealSyncService
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
 
         return new LustrationAtlasPreparation(effectiveIndex, outcome.Packed, effectiveHashes, outcome.Skipped);
+    }
+
+    /// <summary>
+    /// 目标工程里少了这只图集的精灵时也要重打：只缓存 PNG 和成员哈希都在，
+    /// 数据资产里的精灵引用就会悬空。重打后脚本会按清单里的帧重新建精灵。
+    /// </summary>
+    private static bool AtlasSpritesMissing(UnrealSyncContext context, LustrationAtlasGroup group)
+    {
+        foreach (var ordinal in group.SpriteNames.Keys)
+        {
+            var spriteObjectPath = group.GetSpriteObjectPath(ordinal);
+            if (spriteObjectPath is null ||
+                !File.Exists(AssetObjectPathToFilePath(context, spriteObjectPath)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

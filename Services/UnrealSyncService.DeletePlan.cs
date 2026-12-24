@@ -122,6 +122,7 @@ internal sealed partial class UnrealSyncService
         UnrealSyncContext context,
         IReadOnlyList<CharacterInfo> characters,
         IReadOnlyList<ImageSetSyncInput> imageSets,
+        IReadOnlyCollection<string> movieAudioPaths,
         IReadOnlyCollection<string> musicPaths,
         IReadOnlyCollection<string> ambientPaths,
         IReadOnlyCollection<string> soundEffectPaths,
@@ -152,6 +153,26 @@ internal sealed partial class UnrealSyncService
                 imageSet.FilePaths.Select(GetExpectedImportedAssetName));
         }
 
+        // /Game/Movies 和工程共用：只删工具箱状态里记过的旧视频资产。
+        var videoSet = imageSets.FirstOrDefault(set =>
+            string.Equals(set.DestinationFolder, UnrealSyncPathPolicy.MoviesFolder, StringComparison.OrdinalIgnoreCase));
+        if (videoSet is not null)
+        {
+            AddDeleteGroup(
+                groups,
+                context,
+                UnrealSyncPathPolicy.MoviesFolder,
+                videoSet.FilePaths.Select(GetExpectedImportedAssetName),
+                restrictToObjectPaths: managedObjectPaths);
+        }
+
+        // 视频音轨目录由工具箱独占，按期望集合清理。
+        AddDeleteGroup(
+            groups,
+            context,
+            UnrealSyncPathPolicy.MovieAudioFolder,
+            movieAudioPaths.Select(GetExpectedImportedAssetName));
+
         AddDeleteGroup(groups, context, UnrealSyncPathPolicy.BgmFolder, musicPaths.Select(GetExpectedImportedAssetName));
 
         // ⚠️ 场景音效的目录**和工程共用**：`Sound/Scene_Effect` 里除了工具箱导进去的
@@ -167,7 +188,7 @@ internal sealed partial class UnrealSyncService
             ambientPaths.Concat(soundEffectPaths).Select(GetExpectedImportedAssetName),
             restrictToObjectPaths: managedObjectPaths);
 
-        AddProjectVoiceDeleteGroups(groups, context, voicePaths);
+        AddProjectVoiceDeleteGroups(groups, context, voicePaths, syncState);
 
         var expectedExcelTextAssets = storyTables
             .Select(entry => entry.TableAsset)
@@ -203,25 +224,35 @@ internal sealed partial class UnrealSyncService
     private static void AddProjectVoiceDeleteGroups(
         List<UnrealSyncDeleteGroup> groups,
         UnrealSyncContext context,
-        IReadOnlyCollection<string> voicePaths)
+        IReadOnlyCollection<string> voicePaths,
+        UnrealSyncState syncState)
     {
         var expectedAssetPaths = voicePaths
             .Where(File.Exists)
             .Select(path => BuildAssetObjectPath(GetProjectVoiceDestinationPath(context, path), path))
             .ToList();
 
-        // ⚠️ **逐章清，不是把 Sound/Voice 整个递归清一遍。**
-        //
-        // 为什么：`Sound/Voice` 底下**同时住着工程自己的东西** ——
-        // Voice_Class / Voice_Meta / 角色1 / 角色2。整目录递归会把它们一起清掉。
-        // 2026-10-13 实测就是这么弄丢的（六个文件已从提交还原）。
-        //
-        // 而工具箱的东西都在**章节子目录**里（`Sound/Voice/WHK-M1/…`）——
-        // 扫到那一层就正好：既能把几百条历史语音清干净（用户要的就是这个），
-        // 又碰不到散在 Sound/Voice 根下的那几个。
-        //
-        // 顺带：章节改名/删除后留下的**旧章节目录**照样会被扫到（因为我们遍历的是
-        // 磁盘上的子目录，不是"这次要导的章"），所以历史残留不会越积越多。
+        // Sound/Voice 下还住着工程自己的目录（例如 Voice_Class / Voice_Meta / 角色1）。
+        // 只扫「本轮有期望语音」或「同步状态记录过工具箱写过语音」的章节目录，
+        // 其余子目录一律不碰。旧章节目录仍会被状态里的旧键带出来，不会越积越多。
+        var voiceRoot = UnrealSyncPathPolicy.VoiceFolder.TrimEnd('/');
+        var managedChapterFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var assetPath in expectedAssetPaths.Concat(syncState.SourceHashes.Keys))
+        {
+            var packagePath = UnrealSyncPathPolicy.GetPackagePath(assetPath);
+            if (!packagePath.StartsWith(voiceRoot + "/", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var relativePath = packagePath[(voiceRoot.Length + 1)..];
+            var separatorIndex = relativePath.IndexOf('/');
+            if (separatorIndex > 0)
+            {
+                managedChapterFolders.Add(relativePath[..separatorIndex]);
+            }
+        }
+
         var voiceFolderPath = AssetFolderPathToFilePath(context, UnrealSyncPathPolicy.VoiceFolder);
         if (!Directory.Exists(voiceFolderPath))
         {
@@ -230,6 +261,11 @@ internal sealed partial class UnrealSyncService
 
         foreach (var chapterFolderPath in Directory.EnumerateDirectories(voiceFolderPath))
         {
+            if (!managedChapterFolders.Contains(Path.GetFileName(chapterFolderPath)))
+            {
+                continue;
+            }
+
             var chapterFolder = BuildAssetFolderPathFromFolder(context, chapterFolderPath);
             if (string.IsNullOrWhiteSpace(chapterFolder))
             {

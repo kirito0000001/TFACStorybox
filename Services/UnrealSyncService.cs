@@ -181,6 +181,7 @@ internal sealed partial class UnrealSyncService
             context,
             characters,
             imageSets,
+            movieAudioPaths,
             musicPaths,
             ambientPaths,
             soundEffectPaths,
@@ -261,7 +262,10 @@ internal sealed partial class UnrealSyncService
         var currentStoryBranchAssetHash = File.Exists(storyBranchAssetFilePath)
             ? ComputeFileHash(storyBranchAssetFilePath)
             : string.Empty;
-        var storyBranchesChanged = storyBranches.Count > 0 &&
+        // 删光章节后也要再走一次：Sources 为空时脚本会清掉 AllRoad 里
+        // 指向已删除 ExcelTexts 表的托管条目。
+        var storyBranchesChanged =
+            (storyBranches.Count > 0 || !string.IsNullOrWhiteSpace(syncState.StoryBranchesHash)) &&
             (forceFullSync ||
              requiresVerifiedTableSync ||
              !string.Equals(syncState.StoryBranchesHash, storyBranchesHash, StringComparison.OrdinalIgnoreCase) ||
@@ -274,8 +278,10 @@ internal sealed partial class UnrealSyncService
         // 哈希升到 v2：结构从"一个列表"变成"主 + 次两份"，老状态必须重写一遍。
         var voiceMapsHash = ComputeSha256Hex(
             "music-player-voice-maps-v2|" + JsonSerializer.Serialize(new { Primary = voiceMaps, Secondary = voiceSubMaps }, _jsonOptions));
+        // 没有剧情表但旧状态记过语音映射时也要走一次空计划：否则删光章节后
+        // MusicPlayer 里的 VoiceMaps 还指着已经删掉的 ExcelTexts 表。
         var voiceMapsChanged =
-            allStoryTables.Count > 0 &&
+            (allStoryTables.Count > 0 || !string.IsNullOrWhiteSpace(syncState.VoiceMapsHash)) &&
             (forceFullSync ||
                 requiresVerifiedTableSync ||
                 !string.Equals(syncState.VoiceMapsHash, voiceMapsHash, StringComparison.OrdinalIgnoreCase) ||

@@ -87,7 +87,7 @@ internal static class TextUtility
     public static string SanitizeUnrealAssetName(string value)
     {
         var sanitized = Regex.Replace(value.Trim(), "\\s+", "_");
-        sanitized = Regex.Replace(sanitized, "[^\\p{L}\\p{N}_\\-锛堬級()]+", "_");
+        sanitized = Regex.Replace(sanitized, "[^\\p{L}\\p{N}_\\-（）()]+", "_");
         return string.IsNullOrWhiteSpace(sanitized) ? "Asset" : sanitized;
     }
 

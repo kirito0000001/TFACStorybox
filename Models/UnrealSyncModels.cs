@@ -302,6 +302,12 @@ internal sealed class UnrealSyncState
 
     public DateTimeOffset LastSyncedAt { get; set; }
 
+    /// <summary>
+    /// 记录这些哈希属于哪个 Unreal 工程。换绑另一个工程后旧哈希不再可信，
+    /// 下一轮要按新工程重新验证（读取状态时发现不一致会清空哈希与指纹）。
+    /// </summary>
+    public string? UnrealProjectPath { get; set; }
+
     public string? LustrationHash { get; set; }
 
     public string? PortraitsHash { get; set; }

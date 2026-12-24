@@ -185,11 +185,11 @@ internal sealed partial class UnrealSyncService
     /// </summary>
     public static string AssetObjectPathToFilePath(UnrealSyncContext context, string objectPath)
     {
-        var packagePath = objectPath.Split('.')[0].Trim('/');
+        var packagePath = UnrealSyncPathPolicy.GetPackagePath(objectPath).Trim('/');
         var targetRoot = UnrealSyncPathPolicy.AssetMaterialRoot.Trim('/');
-        if (packagePath.StartsWith(targetRoot, StringComparison.OrdinalIgnoreCase))
+        if (packagePath.StartsWith(targetRoot + "/", StringComparison.OrdinalIgnoreCase))
         {
-            var relativePath = packagePath[targetRoot.Length..].Trim('/');
+            var relativePath = packagePath[(targetRoot.Length + 1)..].Trim('/');
             return Path.Combine(
                 context.TargetContentFolderPath,
                 relativePath.Replace('/', Path.DirectorySeparatorChar) + ".uasset");
@@ -200,17 +200,32 @@ internal sealed partial class UnrealSyncService
 
     private static string AssetFolderPathToFilePath(UnrealSyncContext context, string folderPath)
     {
+        var packagePath = folderPath.Replace('\\', '/').Trim('/');
         var targetRoot = UnrealSyncPathPolicy.AssetMaterialRoot.Trim('/');
-        var relativePath = folderPath.Trim('/').StartsWith(targetRoot, StringComparison.OrdinalIgnoreCase)
-            ? folderPath.Trim('/')[targetRoot.Length..].Trim('/')
-            : folderPath.Trim('/');
+        if (packagePath.Equals(targetRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            return context.TargetContentFolderPath;
+        }
 
-        return Path.Combine(context.TargetContentFolderPath, relativePath.Replace('/', Path.DirectorySeparatorChar));
+        if (packagePath.StartsWith(targetRoot + "/", StringComparison.OrdinalIgnoreCase))
+        {
+            var materialRelativePath = packagePath[(targetRoot.Length + 1)..].Trim('/');
+            return Path.Combine(
+                context.TargetContentFolderPath,
+                materialRelativePath.Replace('/', Path.DirectorySeparatorChar));
+        }
+
+        var relativePath = packagePath.StartsWith("Game/", StringComparison.OrdinalIgnoreCase)
+            ? packagePath["Game/".Length..]
+            : packagePath;
+        var contentRoot = Path.Combine(Path.GetDirectoryName(context.UnrealProjectPath)!, "Content");
+        return Path.Combine(contentRoot, relativePath.Replace('/', Path.DirectorySeparatorChar));
     }
 
     private static string? BuildAssetObjectPathFromAssetFile(UnrealSyncContext context, string assetFilePath)
     {
-        var relativePath = Path.GetRelativePath(context.TargetContentFolderPath, assetFilePath);
+        var contentRoot = Path.Combine(Path.GetDirectoryName(context.UnrealProjectPath)!, "Content");
+        var relativePath = Path.GetRelativePath(contentRoot, assetFilePath);
         if (relativePath.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relativePath))
         {
             return null;
@@ -223,18 +238,19 @@ internal sealed partial class UnrealSyncService
         }
 
         var assetName = Path.GetFileNameWithoutExtension(assetFilePath);
-        return $"{UnrealSyncPathPolicy.AssetMaterialRoot.TrimEnd('/')}/{packagePath}.{assetName}";
+        return $"{UnrealSyncPathPolicy.GameRoot}/{packagePath}.{assetName}";
     }
 
     private static string BuildAssetFolderPathFromFolder(UnrealSyncContext context, string folderPath)
     {
-        var relativePath = Path.GetRelativePath(context.TargetContentFolderPath, folderPath);
+        var contentRoot = Path.Combine(Path.GetDirectoryName(context.UnrealProjectPath)!, "Content");
+        var relativePath = Path.GetRelativePath(contentRoot, folderPath);
         if (relativePath.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relativePath))
         {
             return UnrealSyncPathPolicy.AssetMaterialRoot;
         }
 
-        return $"{UnrealSyncPathPolicy.AssetMaterialRoot.TrimEnd('/')}/{relativePath.Replace(Path.DirectorySeparatorChar, '/')}";
+        return $"{UnrealSyncPathPolicy.GameRoot}/{relativePath.Replace(Path.DirectorySeparatorChar, '/')}";
     }
 
     private static string GetProjectVoiceRelativeFolder(string voiceRootPath, string voicePath)
@@ -253,22 +269,9 @@ internal sealed partial class UnrealSyncService
         return Path.GetDirectoryName(relativePath) ?? string.Empty;
     }
 
-    private static string BuildImportedAssetFilePath(UnrealSyncContext context, string destinationPath, string sourcePath)
-    {
-        var targetRoot = UnrealSyncPathPolicy.AssetMaterialRoot.Trim('/');
-        var relativeDestination = destinationPath.Trim('/').StartsWith(targetRoot, StringComparison.OrdinalIgnoreCase)
-            ? destinationPath.Trim('/')[targetRoot.Length..].Trim('/')
-            : destinationPath.Trim('/');
-        var assetName = NormalizeImportedAssetName(Path.GetFileNameWithoutExtension(sourcePath));
-        return Path.Combine(
-            context.TargetContentFolderPath,
-            relativeDestination.Replace('/', Path.DirectorySeparatorChar),
-            assetName + ".uasset");
-    }
-
     public static string UnrealObjectPathToContentFilePath(UnrealSyncContext context, string objectPath)
     {
-        var packagePath = objectPath.Split('.')[0].Replace('\\', '/');
+        var packagePath = UnrealSyncPathPolicy.GetPackagePath(objectPath);
         var relativePath = packagePath.StartsWith("/Game/", StringComparison.OrdinalIgnoreCase)
             ? packagePath["/Game/".Length..]
             : packagePath.Trim('/');
@@ -283,7 +286,7 @@ internal sealed partial class UnrealSyncService
 
     private static string GetAssetNameFromObjectPath(string objectPath)
     {
-        var packagePath = objectPath.Split('.')[0].Trim('/');
+        var packagePath = UnrealSyncPathPolicy.GetPackagePath(objectPath).Trim('/');
         return packagePath.Split('/').Last();
     }
 

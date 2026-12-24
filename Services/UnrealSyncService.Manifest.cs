@@ -109,6 +109,8 @@ internal sealed partial class UnrealSyncService
             StoryBranches = new
             {
                 DataTable = StoryBranchDataTableAssetPath,
+                ManagedTableRoot = UnrealSyncPathPolicy.ExcelTextsRoot + "/",
+                ManagedTableAssets = changePlan.AllStoryTableAssets,
                 ShouldUpdate = changePlan.StoryBranchesChanged,
                 Sources = changePlan.StoryBranchesChanged ? changePlan.StoryBranches : []
             },

@@ -68,6 +68,12 @@ internal sealed partial class UnrealSyncService
             # 图集模式下**建好并保存成功**的精灵数。C# 拿它和计划里的格数对账 ——
             # 一只精灵失败就说明立绘数组里会有一格是空引用，不能算同步完成。
             sprites_confirmed = 0
+            # write_result 会读这两项；在安装异常钩子之前就必须有值，
+            # 否则 PIE 拦截等早期失败会在钩子里抛 NameError，连失败结果都写不出去。
+            variables_written = 0
+            variables_unchanged = 0
+            # 本轮导入/保存的磁盘证据起点（用来识别旧资产冒充本轮成功）。
+            script_started_at = time.time()
 
             def atomic_write_json(path, payload):
                 if not path:
@@ -279,7 +285,12 @@ internal sealed partial class UnrealSyncService
 
             def asset_file_exists(asset_path):
                 disk_file = asset_path_to_disk_file(asset_path)
-                return bool(disk_file) and os.path.exists(disk_file)
+                if not disk_file:
+                    return False
+                if os.path.exists(disk_file):
+                    return True
+                # 关卡包是 .umap；只看 .uasset 会把仍在被关卡引用的资产当成"引用方已删除"。
+                return os.path.exists(os.path.splitext(disk_file)[0] + ".umap")
 
             # 清掉「多余的」素材：**只删磁盘文件**，不调 EditorAssetLibrary.delete_asset。
             #
@@ -401,7 +412,9 @@ internal sealed partial class UnrealSyncService
 
             write_progress("PrepareImports", "正在准备素材导入任务", 62)
             task_targets = []
+            task_import_reported = []
             task_sound_classes = []
+            has_movie_imports = False
 
             # 资产名的清洗规则，从清单里带过来（见 C# 那边 ImportNameInvalidChars 的注释）。
             # **这边不自己维护一份** —— 两份就会走岔，走岔就是假红。
@@ -425,6 +438,8 @@ internal sealed partial class UnrealSyncService
                 files = group.get("Files", [])
                 if not destination:
                     continue
+                if destination == "/Game/Movies" or destination.startswith("/Game/Movies/"):
+                    has_movie_imports = True
                 # 这一组的资产导入后要把 SoundClass 设成谁（空 = 不设）。
                 group_sound_class = group.get("SoundClass") or ""
                 unreal.EditorAssetLibrary.make_directory(destination)
@@ -467,6 +482,8 @@ internal sealed partial class UnrealSyncService
                     task_sound_classes.append(group_sound_class)
 
             write_progress("PrepareImports", "素材导入任务准备完成", 64, len(tasks), len(tasks))
+            target_save_ok = True
+            movies_save_ok = True
             if tasks:
                 asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
                 write_progress("ImportAssets", "正在导入素材（{} 个，一次提交给引擎）".format(len(tasks)), 65, 0, len(tasks))
@@ -503,15 +520,21 @@ internal sealed partial class UnrealSyncService
                     except Exception:
                         pass
                     if not imported_paths:
-                        # 兜底：有些导入（或某些引擎版本）不回填 imported_object_paths，
-                        # 但资产其实已经落盘了。再问一句"目标资产在不在"，
-                        # 免得把成功的导入报成失败 —— 那是假红。
-                        # （零境那边也是这么兜的：imported_paths 为空时再看 does_asset_exist。）
+                        # 有些导入或引擎版本不回填 imported_object_paths。此时必须看到
+                        # **本轮写盘**的证据，不能只看"目标资产存在" —— 旧资产本来就在，
+                        # 会把导入失败误判成成功，状态记上后下一轮就永久跳过更新。
                         fallback_package = task_targets[task_index][1]
-                        if unreal.EditorAssetLibrary.does_asset_exist(fallback_package):
+                        fallback_disk_file = asset_path_to_disk_file(fallback_package)
+                        fallback_written = (
+                            bool(fallback_disk_file)
+                            and os.path.exists(fallback_disk_file)
+                            and os.path.getmtime(fallback_disk_file) >= script_started_at - 2.0)
+                        if fallback_written:
                             imported_paths = [fallback_package]
                         else:
-                            add_error("GalExcleTools import produced no asset: {}".format(task.get_editor_property("filename")))
+                            add_error(
+                                "GalExcleTools import produced no asset or did not write the target this run: {} -> {}".format(
+                                    task.get_editor_property("filename"), fallback_package))
                     if imported_paths:
                         imported_count += 1
                         # 视频资产要指向 Content/Movies 里的裸文件（相对 Content 的路径），
@@ -550,6 +573,7 @@ internal sealed partial class UnrealSyncService
                     # 这里以前会 for 一遍 imported_paths 逐个 save_asset_path_with_retry。
                     # 那和任务上的 save 是重复的（两边都在写盘），已经一起去掉了 ——
                     # 写盘统一挪到全部导入之后，只做一次。
+                    task_import_reported.append(bool(imported_paths))
                     write_progress_throttled("ImportAssets", "正在导入并保存素材", 65 + 15.0 * (task_index + 1) / len(tasks), task_index + 1, len(tasks))
 
                 # 视频裸文件不做自动清理：增量同步时 manifest 只带"这次要导的"文件，
@@ -565,14 +589,28 @@ internal sealed partial class UnrealSyncService
                 #
                 # 保存失败**必须报出来**：导入的东西这时还只在内存里，
                 # 存不下去就等于没导（关掉编辑器就没了）。
-                if tasks:
-                    save_root = manifest.get("TargetRoot") or "/Game"
+                save_root = manifest.get("TargetRoot") or "/Game"
+                target_save_ok = False
+                try:
+                    target_save_ok = bool(unreal.EditorAssetLibrary.save_directory(
+                        save_root, only_if_is_dirty=True, recursive=True))
+                    if not target_save_ok:
+                        add_error("GalExcleTools 统一保存素材失败：{}".format(save_root))
+                except Exception as exc:
+                    target_save_ok = False
+                    add_error("GalExcleTools 统一保存素材时出错：{} —— {}".format(save_root, exc))
+                # /Game/Movies 不在 TargetRoot 下，必须单独保存；否则新视频 / 音轨
+                # 只存在于内存里，复扫靠注册表看不出来，退出编辑器后就丢了。
+                if has_movie_imports:
+                    movies_save_ok = False
                     try:
-                        saved = unreal.EditorAssetLibrary.save_directory(save_root, only_if_is_dirty=True, recursive=True)
-                        if not saved:
-                            add_error("GalExcleTools 统一保存素材失败：{}".format(save_root))
+                        movies_save_ok = bool(unreal.EditorAssetLibrary.save_directory(
+                            "/Game/Movies", only_if_is_dirty=True, recursive=True))
+                        if not movies_save_ok:
+                            add_error("GalExcleTools 统一保存视频素材失败：/Game/Movies")
                     except Exception as exc:
-                        add_error("GalExcleTools 统一保存素材时出错：{} —— {}".format(save_root, exc))
+                        movies_save_ok = False
+                        add_error("GalExcleTools 统一保存视频素材时出错：/Game/Movies —— {}".format(exc))
             else:
                 write_progress("ImportAssets", "本次没有需要导入的素材", 80)
 
@@ -820,7 +858,7 @@ internal sealed partial class UnrealSyncService
                     texts.append(str(value))
                 return texts
 
-            def verify_story_branches(data_table, sources):
+            def verify_story_branches(data_table, sources, managed_table_root=None, managed_tables=None):
                 try:
                     rows = json.loads(unreal.DataTableFunctionLibrary.export_data_table_to_json_string(data_table))
                 except Exception as exc:
@@ -867,6 +905,15 @@ internal sealed partial class UnrealSyncService
                             add_error("GalExcleTools AllRoad verification missed route {} -> {} 实际值：{}".format(
                                 option_key, target_path, matched_text[:200]))
                             return False
+                if managed_table_root and managed_tables is not None:
+                    managed_prefix = managed_table_root.rstrip("/") + "/"
+                    for row in rows:
+                        story_map = row.get("StoryOnSetTables") or {}
+                        for existing_key in story_map:
+                            existing_path = normalize_data_table_path(existing_key)
+                            if existing_path.startswith(managed_prefix) and existing_path not in managed_tables:
+                                add_error("GalExcleTools AllRoad 仍残留指向已删除章节表的条目：{}".format(existing_path))
+                                return False
                 return True
 
             story_branch_info = manifest.get("StoryBranches", {})
@@ -887,8 +934,30 @@ internal sealed partial class UnrealSyncService
                             manager_name = str(source.get("ManagerRow") or "")
                             expected_by_manager.setdefault(manager_name, []).append(source)
 
-                        # 工具箱管的章节表在这底下。只有落在这里面的旧条目才算"我的"，
-                        # 才允许被这次重建清掉 —— 见下面那段注释。
+                        # 托管章节表根与当前仍存在的全部表资产。
+                        # 指向已不在当前计划内的 ExcelTexts 表（删章节 / 改名 / 分类变化）的旧条目
+                        # 在所有 manager 行里清掉；仍指向当前表的条目（例如 Custom 节的手工配置）保留。
+                        managed_table_root = normalize_data_table_path(
+                            story_branch_info.get("ManagedTableRoot") or "{}/ExcelTexts/".format(target_root))
+                        managed_tables = {
+                            normalize_data_table_path(path)
+                            for path in (story_branch_info.get("ManagedTableAssets") or [])
+                            if str(path or "").strip()
+                        }
+                        managed_table_prefix = managed_table_root.rstrip("/") + "/"
+                        for row in rows:
+                            story_map = row.get("StoryOnSetTables") or {}
+                            if not story_map:
+                                continue
+                            cleaned_story_map = {}
+                            for key, value in story_map.items():
+                                key_path = normalize_data_table_path(key)
+                                if key_path.startswith(managed_table_prefix) and key_path not in managed_tables:
+                                    continue
+                                cleaned_story_map[key] = value
+                            row["StoryOnSetTables"] = cleaned_story_map
+
+                        # MainStory 下的条目由预期的来源整体重建（保持上次同步的顺序语义）。
                         managed_story_root = normalize_data_table_path(
                             "{}/ExcelTexts/MainStory".format(target_root))
 
@@ -926,9 +995,13 @@ internal sealed partial class UnrealSyncService
                         ok = unreal.DataTableFunctionLibrary.fill_data_table_from_json_string(all_road, updated_json)
                         if not ok:
                             add_error("GalExcleTools failed to update AllRoad from merged branch JSON")
-                        elif verify_story_branches(all_road, sources) and save_loaded_asset_with_retry(all_road, all_road_path):
+                        elif verify_story_branches(
+                                all_road, sources, managed_table_root, managed_tables) and save_loaded_asset_with_retry(
+                                    all_road, all_road_path):
                             reloaded_all_road = unreal.EditorAssetLibrary.load_asset(all_road_path)
-                            story_branches_updated = bool(reloaded_all_road and verify_story_branches(reloaded_all_road, sources))
+                            story_branches_updated = bool(
+                                reloaded_all_road and verify_story_branches(
+                                    reloaded_all_road, sources, managed_table_root, managed_tables))
                             if story_branches_updated:
                                 unreal.log("GalExcleTools updated and verified AllRoad story branches")
                     except Exception as exc:
@@ -1093,8 +1166,6 @@ internal sealed partial class UnrealSyncService
             #   变量 92 → 立绘 93 → 小预览 94 → 资产类型 96 → 删除 97-98 → 复扫 99 → 100
             write_progress("UpdateVariables", "正在写入素材变量列表", 92)
             variable_requests = manifest.get("Variables", []) or []
-            variables_written = 0
-            variables_unchanged = 0
             for variable_request in variable_requests:
                 variable_asset_path = variable_request.get("TargetAssetPath") or ""
                 variable_name = variable_request.get("VariableName") or ""
@@ -1118,16 +1189,30 @@ internal sealed partial class UnrealSyncService
                     except Exception as exc:
                         add_error("GalExcleTools 写蓝图变量 {} 失败：{}".format(variable_name, exc))
                         continue
-                    # C++ 那边返回 JSON 字符串；这里只做粗判，细节整条留在日志里给人看。
-                    compact_result = str(writer_result).replace(" ", "")
-                    if '"ok":true' in compact_result:
-                        if '"changed":true' in compact_result:
-                            variables_written += 1
-                        else:
-                            variables_unchanged += 1
-                        unreal.log("GalExcleTools 变量 {}：{}".format(variable_name, writer_result))
-                    else:
+                    # C++ 写入器返回 JSON：ok / changed / verifiedOnDisk / warning。
+                    # 改过的变量必须 verifiedOnDisk=True 才算确认；只 `ok` 不够。
+                    try:
+                        writer_json = json.loads(str(writer_result))
+                    except (TypeError, ValueError):
+                        writer_json = None
+                    if not isinstance(writer_json, dict) or writer_json.get("ok") is not True:
                         add_error("GalExcleTools 写蓝图变量 {} 返回失败：{}".format(variable_name, writer_result))
+                        continue
+
+                    writer_changed = writer_json.get("changed") is True
+                    writer_verified = writer_json.get("verifiedOnDisk") is True
+                    writer_warning = str(writer_json.get("warning") or "")
+                    if writer_warning:
+                        add_warning("GalExcleTools 变量 {}：{}".format(variable_name, writer_warning))
+                    if writer_changed and not writer_verified:
+                        add_error("GalExcleTools 写蓝图变量 {} 未通过落盘校验：{}".format(
+                            variable_name, writer_warning or writer_result))
+                        continue
+                    if writer_changed:
+                        variables_written += 1
+                    else:
+                        variables_unchanged += 1
+                    unreal.log("GalExcleTools 变量 {}：{}".format(variable_name, writer_result))
                     continue
 
                 variable_asset = unreal.EditorAssetLibrary.load_asset(variable_asset_path)
@@ -1315,14 +1400,15 @@ internal sealed partial class UnrealSyncService
                                 "source_texture_dimension")
                         # 裁剪信息必须一起写：图集默认会裁掉透明边，只给矩形的话每一格
                         # 都会被贴到画布左上角，整组立绘的位置会跳。
-                        source_size = frame.get("SpriteSourceSize") or rect
+                        sprite_source_size = frame.get("SpriteSourceSize") or rect
+                        source_size = frame.get("SourceSize") or rect
                         set_sprite_property(
                             sprite, ["trimmed_in_source_image", "b_trimmed_in_source_image"],
                             bool(frame.get("Trimmed")), "trimmed")
                         set_sprite_property(
                             sprite, ["origin_in_source_image_before_trimming", "origin_in_source_image"],
                             unreal.Vector2D(
-                                float(source_size.get("X", 0)), float(source_size.get("Y", 0))),
+                                float(sprite_source_size.get("X", 0)), float(sprite_source_size.get("Y", 0))),
                             "trim origin")
                         set_sprite_property(
                             sprite, ["source_image_dimension_before_trimming", "source_image_dimension"],
@@ -1336,9 +1422,8 @@ internal sealed partial class UnrealSyncService
                         #   left/top      = 裁边偏移 / 画布尺寸
                         #   right/bottom  = (裁边偏移 + 格子尺寸) / 画布尺寸
                         # 不裁边时偏移是 0、格子就是画布 → 自然退化成 (0,0,1,1)。
-                        canvas_size = frame.get("SourceSize") or {}
-                        canvas_width = float(canvas_size.get("W") or 0)
-                        canvas_height = float(canvas_size.get("H") or 0)
+                        canvas_width = float(source_size.get("W") or 0)
+                        canvas_height = float(source_size.get("H") or 0)
                         if gal_sprite_class is not None and canvas_width > 0 and canvas_height > 0:
                             content = frame.get("SpriteSourceSize") or rect
                             left = float(content.get("X") or 0) / canvas_width
@@ -1632,8 +1717,13 @@ internal sealed partial class UnrealSyncService
             # 这一层是零境那边最值得学的：它专门有个 UnrealBridgeVerificationService 干这个，
             # 而且核对不过就**拒绝写入成功状态**（下面 errors 非空 → Success=false）。
             write_progress("Verify", "正在复扫验证同步结果", 99)
-            for display_name, package_path in task_targets:
-                present = bool(unreal.EditorAssetLibrary.does_asset_exist(package_path))
+            for task_index, (display_name, package_path) in enumerate(task_targets):
+                disk_file = asset_path_to_disk_file(package_path)
+                disk_present = bool(disk_file) and os.path.exists(disk_file)
+                save_ok = movies_save_ok if (
+                    package_path == "/Game/Movies" or package_path.startswith("/Game/Movies/")) else target_save_ok
+                import_reported = task_index < len(task_import_reported) and task_import_reported[task_index]
+                present = disk_present and save_ok and import_reported
                 # ObjectPath 与 C# 的 SourceHashes 用同一口径（包路径 + .资产名）：
                 # C# 拿复扫失败的路径从状态里剔除，写成短包名会永远对不上。
                 object_path = "{}.{}".format(package_path, package_path.rsplit("/", 1)[-1])
@@ -1645,7 +1735,9 @@ internal sealed partial class UnrealSyncService
                     "Ok": present
                 })
                 if not present:
-                    add_error("GalExcleTools 复扫验证未通过：{} 不在 {}".format(display_name, package_path))
+                    add_error(
+                        "GalExcleTools 复扫验证未通过：{} 没有确认写入磁盘（导入结果 {}，保存 {}，磁盘文件 {}）".format(
+                            display_name, import_reported, save_ok, disk_file))
 
             for asset_path in pending_deletes:
                 if asset_path in skipped_purges:

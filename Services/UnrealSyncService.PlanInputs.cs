@@ -31,8 +31,7 @@ internal sealed partial class UnrealSyncService
         var objectPath = BuildAssetObjectPath(destinationPath, sourcePath);
         var legacyObjectPath = BuildLegacyAssetObjectPath(destinationPath, sourcePath);
         var assetFilePath = AssetObjectPathToFilePath(context, objectPath);
-        var alternativeAssetFilePath = BuildImportedAssetFilePath(context, destinationPath, sourcePath);
-        return SourceFileNeedsAnyAssetUpdate(objectPath, legacyObjectPath, state, sourceHashes, assetFilePath, alternativeAssetFilePath);
+        return SourceFileNeedsAnyAssetUpdate(objectPath, legacyObjectPath, state, sourceHashes, assetFilePath);
     }
 
     private static bool SourceFileNeedsAssetUpdate(
@@ -50,10 +49,9 @@ internal sealed partial class UnrealSyncService
         string? legacyObjectPath,
         UnrealSyncState state,
         IReadOnlyDictionary<string, string> sourceHashes,
-        params string[] assetFilePaths)
+        string assetFilePath)
     {
-        var existingAssetPath = assetFilePaths.FirstOrDefault(File.Exists);
-        if (existingAssetPath is null)
+        if (!File.Exists(assetFilePath))
         {
             return true;
         }

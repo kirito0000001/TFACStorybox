@@ -246,6 +246,7 @@ internal sealed partial class UnrealSyncService
             string.Equals(group.Destination, destination, StringComparison.OrdinalIgnoreCase));
         if (existing is null)
         {
+            ThrowOnDuplicateImportedAssetNames(destination, files);
             groups.Add(new UnrealSyncImportGroup(destination, files.OrderBy(Path.GetFileName).ToList(), soundClassPath));
             return;
         }
@@ -255,7 +256,30 @@ internal sealed partial class UnrealSyncService
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        ThrowOnDuplicateImportedAssetNames(destination, merged);
         groups[groups.IndexOf(existing)] = existing with { Files = merged };
+    }
+
+    /// <summary>
+    /// 同一目标目录下，归一化后同名的两个源文件会落到同一个对象路径：
+    /// 哈希互相覆盖、变量数组出现重复项，最终资产内容由导入顺序决定。
+    /// 这不是能靠重试自愈的情况，直接阻断并让用户改名。
+    /// </summary>
+    private static void ThrowOnDuplicateImportedAssetNames(string destination, IReadOnlyCollection<string> files)
+    {
+        var collisions = files
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .GroupBy(GetExpectedImportedAssetName, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1);
+        foreach (var collision in collisions)
+        {
+            var sourceNames = collision
+                .Select(Path.GetFileName)
+                .OrderBy(name => name, StringComparer.OrdinalIgnoreCase);
+            throw new UnrealSyncBlockedException(
+                $"目标目录 {destination} 下有两个源文件会生成同名的 Unreal 资产「{collision.Key}」："
+                + $"{string.Join("、", sourceNames)}。请先改名其中一个再同步。");
+        }
     }
 
     private static void AddProjectVoiceImportGroups(

@@ -113,7 +113,35 @@ internal static class UnrealSyncProcessRunner
             throw;
         }
 
-        var output = await outputTask.ConfigureAwait(false) + await errorTask.ConfigureAwait(false);
+        // 进程已退出，但子进程可能还握着输出管道；给输出读取一个上限，
+        // 否则超时和取消都不再生效，界面会一直停在"正在同步"。
+        var outputWait = timeout - (DateTime.UtcNow - startedAtUtc);
+        if (outputWait < TimeSpan.FromSeconds(1))
+        {
+            outputWait = TimeSpan.FromSeconds(1);
+        }
+
+        string output;
+        try
+        {
+            await Task.WhenAll(outputTask, errorTask)
+                .WaitAsync(outputWait, cancellationToken)
+                .ConfigureAwait(false);
+            output = await outputTask.ConfigureAwait(false) + await errorTask.ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            KillProcessTree(process);
+            await DrainAsync(outputTask, errorTask).ConfigureAwait(false);
+            throw new TimeoutException($"{timeoutMessage}（进程已经退出，但输出流没有结束）");
+        }
+        catch (OperationCanceledException)
+        {
+            KillProcessTree(process);
+            await DrainAsync(outputTask, errorTask).ConfigureAwait(false);
+            throw;
+        }
+
         var result = new UnrealSyncProcessResult(process.ExitCode, output, startedAtUtc);
         var failureReason = verdict?.Invoke(result);
         if (!string.IsNullOrEmpty(failureReason))
@@ -234,8 +262,9 @@ internal static class UnrealSyncProcessRunner
     {
         try
         {
-            await outputTask.ConfigureAwait(false);
-            await errorTask.ConfigureAwait(false);
+            await Task.WhenAll(outputTask, errorTask)
+                .WaitAsync(TimeSpan.FromSeconds(2))
+                .ConfigureAwait(false);
         }
         catch
         {
