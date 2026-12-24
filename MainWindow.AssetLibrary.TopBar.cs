@@ -61,15 +61,13 @@ public sealed partial class MainWindow
     /// <summary>按当前位置刷新路径栏的导入、图集、查重与新窗口按钮可见性。</summary>
     private void UpdateAssetLibraryImportAvailability()
     {
-        // 详情/查看器盖在卡片区上时不显示导入入口。图层浏览层仍显示卡片网格，
-        // 允许导入/图集；其余详情层以层栈为准。源文件查看器不压素材层栈，额外看可见性。
+        // 详情/查看器盖在卡片区上时不显示导入入口；图层浏览层仍显示卡片网格。
         var detailOpen = _currentAssetLayerStackTop is
             {
                 Kind: not (AssetLibraryLayerKind.Categories
                     or AssetLibraryLayerKind.CategoryItems
                     or AssetLibraryLayerKind.LayerBrowse)
-            } ||
-            (_browsingSourceFiles && BackgroundImageViewerPage.Visibility == Visibility.Visible);
+            };
         var layerBrowseKind = _viewingCharacterLayer is null
             ? GetCurrentCharacterLayerBrowseKind()
             : null;
@@ -78,7 +76,7 @@ public sealed partial class MainWindow
                 (!_isAssetCategoryLayerOpen &&
                     IsAssetCategoryImportSupported(_currentAssetCategoryKey)));
 
-        // 源文件分区：不在只读的「规整前原件」且内嵌视图可见时允许导入。
+        // 源文件分区由内嵌视图负责导入，且当前目录不能是只读归档。
         var sourceViewVisible = _browsingSourceFiles &&
             EmbeddedSourceBrowser is { Visibility: Visibility.Visible };
         if (_browsingSourceFiles)
@@ -86,7 +84,7 @@ public sealed partial class MainWindow
             importVisible =
                 !detailOpen &&
                 sourceViewVisible &&
-                CanAcceptSourceImport();
+                EmbeddedSourceBrowser!.CanImport;
         }
 
         AssetLibraryPathBar?.SetImportVisible(importVisible);
@@ -95,8 +93,7 @@ public sealed partial class MainWindow
             _chapterBrowserMode is null &&
             layerBrowseKind is CharacterLayerKind.Cloth or CharacterLayerKind.Face or CharacterLayerKind.Adorn;
         AssetLibraryPathBar?.SetAtlasVisible(atlasVisible);
-        // 已分离时查重/导入都交给独立窗口自己的路径栏：主窗口这边只留提示，
-        // 否则主窗口删完重复项，独立窗口那份视图还停在旧卡片上。
+        // 已分离时导入/查重由独立窗口自己的路径栏提供。
         AssetLibraryPathBar?.SetFindDuplicateVisible(sourceViewVisible);
         AssetLibraryPathBar?.SetNewWindowVisible(_browsingSourceFiles);
     }
@@ -108,7 +105,11 @@ public sealed partial class MainWindow
 
     private void AssetLibraryPathBar_FindDuplicateRequested(object? sender, EventArgs e)
     {
-        _ = RunSourceDuplicateScanAsync();
+        if (_browsingSourceFiles &&
+            EmbeddedSourceBrowser is { Visibility: Visibility.Visible } view)
+        {
+            _ = view.RunDuplicateScanAsync();
+        }
     }
 
     private async void AssetLibraryPathBar_AtlasRequested(object? sender, EventArgs e)
@@ -123,10 +124,7 @@ public sealed partial class MainWindow
             if (EmbeddedSourceBrowser is { Visibility: Visibility.Visible } view)
             {
                 await view.PickAndImportAsync();
-                return;
             }
-
-            await PickAndImportSourceFilesAsync();
             return;
         }
 
@@ -139,9 +137,7 @@ public sealed partial class MainWindow
     /// 根层两个按钮都置灰，离开分区由左栏导航负责：
     ///   · 素材库：分类卡首页是根；进入分类或详情层后两个按钮都可回。
     ///   · 章节卡页：剧情 / 语音 / 本地化的根层，两个都置灰。
-    ///   · 源文件分区：根目录两个都置灰，其余交给内嵌的 SourceBrowserView；
-    ///     拆到独立窗口后主窗口没有可导航内容，同样置灰。
-    ///   · 源文件图片查看器：← 置灰，↑ 用来关闭查看器。
+    ///   · 源文件分区：由内嵌的 SourceBrowserView 决定；拆到独立窗口后主窗口没有可导航内容。
     /// </summary>
     private void UpdateAssetLibraryPathBarNavigation()
     {
@@ -152,13 +148,6 @@ public sealed partial class MainWindow
 
         if (_browsingSourceFiles)
         {
-            if (BackgroundImageViewerPage.Visibility == Visibility.Visible)
-            {
-                AssetLibraryPathBar.SetRootEnabled(false);
-                AssetLibraryPathBar.SetBackEnabled(true);
-                return;
-            }
-
             var embeddedVisible = EmbeddedSourceBrowser is { Visibility: Visibility.Visible };
             AssetLibraryPathBar.SetRootEnabled(embeddedVisible && EmbeddedSourceBrowser.CanGoRoot);
             AssetLibraryPathBar.SetBackEnabled(embeddedVisible && EmbeddedSourceBrowser.CanGoUp);
@@ -353,32 +342,11 @@ public sealed partial class MainWindow
             return;
         }
 
-        // 源文件区已经交给 SourceBrowserView：层级在它里面。
-        if (_browsingSourceFiles && EmbeddedSourceBrowser is { Visibility: Visibility.Visible })
-        {
-            if (EmbeddedSourceBrowser.CanGoUp)
-            {
-                EmbeddedSourceBrowser.GoUpExternal();
-            }
-
-            return;
-        }
-
-        // 源文件分区：层级自己管，不走素材层栈。
         if (_browsingSourceFiles)
         {
-            if (!string.IsNullOrEmpty(_sourceRelativePath))
+            if (EmbeddedSourceBrowser is { Visibility: Visibility.Visible } view && view.CanGoUp)
             {
-                AppendLog(LogKind.Info, $"[导航] ↑ 上一级（移动模式={_sourceMoveSession is not null}，选中={_sourceSelection.Count}）");
-                var slash = _sourceRelativePath.LastIndexOf('/');
-                _sourceRelativePath = slash < 0 ? string.Empty : _sourceRelativePath[..slash];
-                // 换目录：选中作废（不重铺，下面马上 Fill）。
-                ClearSourceSelection(refresh: false);
-                FillSourceFileFolder();
-                // ↑ 也是换层：落盘，下次进分区回到这一层。
-                RememberSourceFolder(_sourceRelativePath);
-                // 「上一层」也是后退，方向和「返回第一层」一致。
-                PlayLayerSlide(AssetBrowserHost, forward: false);
+                view.GoUpExternal();
             }
 
             return;

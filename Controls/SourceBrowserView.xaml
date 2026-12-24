@@ -5,26 +5,14 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:GalExcleTools.Controls">
 
-    <!--
-        源文件区自己的浏览壳：路径栏 + 卡片网格。
-        主窗口内嵌一份、独立窗口再开一份 —— 同一个类，不复制。
-
-        【结构照抄主窗口的 AssetLibraryDetailPage】
-        · RowSpacing="12" + Auto 行 + * 行
-        · 路径栏包在 Border（PanelBorderStyle，Padding 8）里，PathBar 自己关掉外框
-        · 内容区套一层 Grid，不把 AssetBrowser 直接摆在行上
-        独立窗口里"路径栏和卡片重叠"就是因为之前没照这三条做（2026-12-01 用户截图）。
-    -->
+    <!-- 源文件视图：上方路径栏，下方卡片网格；预览与操作进度覆盖整个视图。 -->
     <Grid RowSpacing="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!--
-            路径栏自带外框（Controls/PathBar 里那层 PanelBorderStyle）：
-            宿主不要再包一层 Border，包了就是"两条路径栏"或者底下多一条横线。
-        -->
+    <!-- 路径栏自行绘制外框，宿主不再额外包 Border。 -->
         <local:PathBar x:Name="BrowserPathBar" />
 
         <Grid Grid.Row="1">
@@ -72,14 +60,9 @@
             </StackPanel>
         </Grid>
 
-        <!--
-            导入进度条：**盖住整块**（含路径栏），和主窗口那条是同一个控件。
-            源文件区拆出独立窗口之后，那边的导入一度完全没有进度显示
-            （2026-12-03 用户：「素材导入源文件时的进度条丢了」）——
-            主窗口那份长在 MainWindow.xaml 上，第二个窗口里看不到。
-        -->
+        <!-- 操作进度条：覆盖整个视图（含路径栏），用于导入与查重。 -->
         <local:ProgressPanel
-            x:Name="ImportProgress"
+            x:Name="OperationProgress"
             Grid.Row="0"
             Grid.RowSpan="2" />
     </Grid>

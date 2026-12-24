@@ -125,17 +125,6 @@ namespace GalExcleTools
             ResetBackgroundImageViewerTransform();
             BackgroundImageViewerPage.Visibility = Visibility.Collapsed;
 
-            // 源文件区：查看器只是盖在它自己的网格上，关掉就直接重铺那个目录。
-            // 不能走下面的素材层栈（那一套是"分类 → 素材"的层级，源文件区没有）。
-            if (_browsingSourceFiles)
-            {
-                AssetBrowserHost?.SetCardsVisible(true);
-                FillSourceFileFolder();
-                UpdateSourceBrowserPathBar();
-                UpdateAssetLibraryImportAvailability();
-                return;
-            }
-
             // 查看器本身在返回栈里，关闭 = 弹一层。背景、立绘单层、立绘合成同一条路。
             if (closingViewerLayer)
             {
@@ -317,13 +306,6 @@ namespace GalExcleTools
         /// </summary>
         private void UpdateBackgroundImageViewerNavigation()
         {
-            // 源文件区没有"分类/编号"那套翻页语境，按钮也已经收掉了，这里直接跳过。
-            if (_browsingSourceFiles)
-            {
-                BackgroundImageViewerPositionText.Text = string.Empty;
-                return;
-            }
-
             if (_isViewingCharacterComposite)
             {
                 BackgroundImageViewerPositionText.Text = string.Empty;
@@ -486,18 +468,6 @@ namespace GalExcleTools
 
         private async void BackgroundImageViewerRemarkButton_Click(object sender, RoutedEventArgs e)
         {
-            // 源文件区：走自己的改名（原名原样，不加编号、不碰剧情指纹）。
-            // 改完关掉查看器 —— 文件名变了，查看器标题和卡片都要重来一遍。
-            if (_browsingSourceFiles && _viewingBackgroundImagePath is { } sourceRenamePath)
-            {
-                if (await RenameSourceFileAsync(sourceRenamePath))
-                {
-                    CloseBackgroundImageViewer();
-                }
-
-                return;
-            }
-
             var currentLayer = _viewingCharacterLayer;
             if (currentLayer is not null)
             {
@@ -565,17 +535,6 @@ namespace GalExcleTools
 
         private async void BackgroundImageViewerDeleteButton_Click(object sender, RoutedEventArgs e)
         {
-            // 源文件区：走自己的删除（直接删磁盘文件，不重新编号、不同步剧情索引）。
-            if (_browsingSourceFiles && _viewingBackgroundImagePath is { } sourceDeletePath)
-            {
-                if (await DeleteSourceFileAsync(sourceDeletePath))
-                {
-                    CloseBackgroundImageViewer();
-                }
-
-                return;
-            }
-
             var currentLayer = _viewingCharacterLayer;
             if (currentLayer is not null)
             {

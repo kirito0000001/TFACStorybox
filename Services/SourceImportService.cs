@@ -27,19 +27,7 @@ internal sealed record SourceImportResult(
 /// <summary>一个没搬成的项。</summary>
 internal sealed record SourceImportFailure(string Path, string Reason);
 
-/// <summary>
-/// 一次导入的清单：在**落盘之前**算好，用来决定"要不要显示进度条"。
-///
-/// <para>
-/// 【为什么要单独拿出来】拖进一个文件夹，用户看到的是"1 项"，
-/// 但进度条要按里面的文件数算 —— 不先展开就永远停在 0%。
-/// 而算清单要枚举目录，不能算两遍：调用方先 <see cref="SourceImportService.PrepareImportAsync"/>
-/// 拿到它，再 <see cref="SourceImportService.ImportAsync"/> 复用同一份。
-/// </para>
-/// <para>
-/// 【空文件夹也留在清单里】它是用户整理结构的一部分，不能因为没文件就当没有。
-/// </para>
-/// </summary>
+/// <summary>导入前的文件清单：统计结果供进度判断和实际复制复用，包含空文件夹。</summary>
 internal sealed class SourceImportPlan
 {
     internal SourceImportPlan(
@@ -85,17 +73,7 @@ internal sealed class SourceImportPlan
 }
 
 /// <summary>
-/// 源文件分区的拖入导入（设计见 <c>Docs/2026-12-01-源文件分区-拖入导入-设计.md</c>）。
-///
-/// 【和素材区导入的区别 —— 这是本服务的立身之本】
-/// 素材区导入是**加工**：改名成 BG0、转 PNG、摊平进分类目录、同步剧情索引。
-/// 源文件导入是**收着**：原名原样、原封不动、就落在用户当前看的那一层、不碰剧情。
-/// 所以两边代码不合并 —— 合并会让素材那套 switch 的语义变形。
-///
-/// 【重名】按设计 §二·命名：加 <c>_2</c>、<c>_3</c>。**不覆盖、不跳过、不弹框问**。
-/// 用户已经在拖了，中途弹"要不要覆盖"会把批量拖入变成弹窗地狱。
-///
-/// 【不做导入时查重】设计 §9.5 第 3 条，用户明确否掉。导入只管导入。
+/// 源文件导入：保留原文件名与内容并复制到指定目录；重名自动追加 _2、_3，不覆盖已有文件。
 /// </summary>
 internal sealed class SourceImportService
 {
@@ -105,19 +83,7 @@ internal sealed class SourceImportService
     /// <summary>低于这个数量不显示进度条（和体积门槛是"或"的关系）。</summary>
     public const int ProgressItemThreshold = 4;
 
-    /// <summary>
-    /// 算清单：把拖进来的一批路径展开成"要拷什么"。
-    ///
-    /// <para>
-    /// 【为什么是 async 且自带 Task.Run】用户 2026-12-01：「导入感觉好卡」——
-    /// 拖一个文件夹进来时这里要枚举整棵树（上万文件就是上万次文件系统调用），
-    /// 早先直接在 UI 线程同步跑，枚举期间界面完全不动，看起来像卡死。
-    /// 现在整段扔到线程池，调用方 await 回来后界面一直是活的。
-    /// </para>
-    /// <para>
-    /// 枚举本身不读内容，所以不会有额外的 IO 压力；慢的是"调用次数多"。
-    /// </para>
-    /// </summary>
+    /// <summary>在线程池中展开待导入路径，生成包含文件/文件夹数量和总大小的清单。</summary>
     public Task<SourceImportPlan> PrepareImportAsync(
         IReadOnlyList<string> sourcePaths,
         CancellationToken cancellationToken = default)
@@ -204,14 +170,7 @@ internal sealed class SourceImportService
 
         Directory.CreateDirectory(targetDirectory);
 
-        // ⚠️ 整个拷贝循环必须在线程池里跑（用户 2026-12-01：「导入感觉好卡」）。
-        //
-        // 以前这里是 async 方法里直接 foreach + File.Copy —— 那是**同步阻塞**，
-        // 跑在 UI 线程上，靠每 16 个文件 await Task.Yield() 让出一次。
-        // 结果：拷一个几百兆的 psd 就硬卡几秒（一个文件都还没让出），
-        // 小批量也卡是因为"让出"本身不等于"拷贝在后台"。
-        //
-        // Progress<T> 会自己把回调 marshal 回 UI 线程，所以进度条不受影响。
+        // 在后台线程复制文件，避免大文件阻塞 UI；Progress<T> 负责把进度回传 UI 线程。
         return await Task.Run(() =>
         {
             var importedFiles = 0;
@@ -248,8 +207,7 @@ internal sealed class SourceImportService
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
-                    // 一个失败不该让整批停下：拷到一半碰到占用/权限是常事，
-                    // 剩下的大概率没问题，先搬完再一起报。
+                    // 单项失败记录下来，继续处理剩余项。
                     failures.Add(new SourceImportFailure(sourcePath, error.Message));
                 }
 
@@ -280,12 +238,7 @@ internal sealed class SourceImportService
         }
     }
 
-    /// <summary>
-    /// 量一个目录：总字节 / 文件数 / 子目录数。
-    ///
-    /// 【为什么一次量三样】这三样是给不同地方用的（体积判进度条、文件数给汇总文案），
-    /// 分三次枚举同一棵树就是白扫三遍 —— 以后是上万个文件的虚幻备份，这很要命。
-    /// </summary>
+    /// <summary>一次遍历统计目录的总字节数、文件数和子目录数。</summary>
     private static (long TotalBytes, int FileCount, int FolderCount) SafeMeasureDirectory(
         string path,
         CancellationToken cancellationToken = default)
@@ -296,19 +249,33 @@ internal sealed class SourceImportService
 
         try
         {
-            foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+            var options = new EnumerationOptions
             {
-                // ⚠️ 枚举大目录本身可能要几十秒：每个文件检查一次取消，
-                // 而不是等整棵树走完才响应（那时候用户已经以为程序死了）。
+                RecurseSubdirectories = true,
+                IgnoreInaccessible = true,
+                AttributesToSkip = 0
+            };
+            foreach (var entry in new DirectoryInfo(path).EnumerateFileSystemInfos("*", options))
+            {
                 cancellationToken.ThrowIfCancellationRequested();
-                totalBytes += SafeMeasureFile(file);
-                fileCount++;
-            }
+                if (entry is DirectoryInfo)
+                {
+                    folderCount++;
+                    continue;
+                }
 
-            foreach (var _ in Directory.EnumerateDirectories(path, "*", SearchOption.AllDirectories))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                folderCount++;
+                fileCount++;
+                if (entry is FileInfo file)
+                {
+                    try
+                    {
+                        totalBytes += file.Length;
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        // 单个文件读不到大小就按 0 计，不影响其余条目。
+                    }
+                }
             }
         }
         catch (OperationCanceledException)
@@ -317,21 +284,13 @@ internal sealed class SourceImportService
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            // 量到一半没权限：已量的照用，剩下的按 0 记 —— 不值得为它整批失败。
+            // 枚举中断时保留已经统计到的部分。
         }
 
         return (totalBytes, fileCount, folderCount);
     }
 
-    /// <summary>
-    /// 递归拷贝一个目录。
-    ///
-    /// <para>
-    /// 【为什么不判"拷到自己子目录里"】这个判断的输入是"用户拖了什么"和"当前目录"，
-    /// 由调用方在**落下之前**做（<c>IsSourceDropIntoSelf</c>）——
-    /// 到这里再判就晚了，而且服务层不该知道源文件区的层级结构。
-    /// </para>
-    /// </summary>
+    /// <summary>递归复制目录；调用方需先确认源目录不在目标目录内。</summary>
     private static void CopyDirectoryRecursive(
         string sourceDirectory,
         string targetDirectory,
@@ -353,11 +312,9 @@ internal sealed class SourceImportService
     }
 
     /// <summary>
-    /// 在 <paramref name="directory"/> 里给 <paramref name="fileName"/> 找一个不撞的名字。
-    ///
-    /// 规则（设计 §二·命名）：<c>洗澡中心_v3.psd</c> 撞了 → <c>洗澡中心_v3_2.psd</c>，
-    /// 再撞 → <c>_3</c>。文件夹同名同理（并列，不合并）；文件夹在名字末尾加后缀，
-    /// 不按扩展名拆（<c>UE5.3备份</c> → <c>UE5.3备份_2</c>）。
+    /// <summary>
+    /// 在 <paramref name="directory"/> 中为 <paramref name="fileName"/> 生成不冲突的路径：
+    /// 文件在扩展名前追加 _2、_3；文件夹在名称末尾追加，不按扩展名拆分。
     /// </summary>
     public static string GetUniquePath(string directory, string fileName, bool isDirectory = false)
     {

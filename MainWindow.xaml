@@ -114,10 +114,7 @@
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
-                <!--
-                    源文件（设计 §8）：放在制作组最后一个，用户「永远靠后，不干扰手感」。
-                    图标用 OpenFile —— Symbol 枚举里没有"文件柜"这类，OpenFile 最接近。
-                -->
+                <!-- 源文件分区入口；图标使用 OpenFile。 -->
                 <NavigationViewItem x:Name="SourceFilesNavItem" Content="源文件" Tag="SourceFiles">
                     <NavigationViewItem.Icon>
                         <SymbolIcon Symbol="OpenFile" />
@@ -2056,11 +2053,7 @@
                     </Border>
                 </Grid>
 
-                <!--
-                    IsTabStop：源文件移动模式用 KeyDown 接收 Esc，Grid 必须能获得键盘焦点。
-                    进入移动模式时会主动 Focus 到这里，见 BeginSourceMove。
-                    页面级 Esc 加速器负责焦点不在本页时的移动/多选取消。
-                -->
+                <!-- IsTabStop 让网格自身可获焦；页面级 Esc 加速器把 Esc 转发给当前页。 -->
                 <Grid x:Name="AssetLibraryDetailPage" Visibility="Collapsed" RowSpacing="12" IsTabStop="True" KeyDown="AssetLibraryDetailPage_KeyDown">
                     <!--
                         KeyDown 依赖焦点在本页；KeyboardAccelerator 只要求元素可见，
@@ -2273,9 +2266,8 @@
                         <controls:AssetBrowser x:Name="AssetBrowserHost" />
 
                         <!--
-                            源文件区自己的浏览视图。
-                            内嵌时它自带路径栏，所以顶部那行共用路径栏要让位（见 SetSourceBrowserChromeVisible）。
-                            独立窗口里用的也是这同一个控件。
+                            源文件浏览视图。内嵌时隐藏自带路径栏，使用主窗口共用路径栏；
+                            独立窗口使用同一控件及其自带路径栏。
                         -->
                         <controls:SourceBrowserView
                             x:Name="EmbeddedSourceBrowser"
@@ -4513,11 +4505,7 @@
             Grid.Row="1"
             Canvas.ZIndex="90" />
 
-        <!--
-            进度浮条（底部）：标题 / 用时 / 进度条 / 可点的环形百分比。
-            控件在 Controls/ProgressPanel —— 源文件区的独立窗口也挂同一份，
-            不然在那边导入东西一点进度都看不见（2026-12-03）。
-        -->
+        <!-- 进度浮条：标题、用时、进度条和可点击的环形百分比；独立源文件窗口复用同一控件。 -->
         <controls:ProgressPanel x:Name="GlobalProgressPanel" Grid.RowSpan="2" Canvas.ZIndex="100" />
     </Grid>
 </Window>

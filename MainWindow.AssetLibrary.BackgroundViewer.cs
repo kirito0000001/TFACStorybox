@@ -93,8 +93,7 @@ public sealed partial class MainWindow
 
         // 入返回栈：关闭时弹栈回背景图/道具图片网格，并记住是哪一张（用来滚回可见位置）。
         // 前后翻图不重复压栈，只把栈顶那条换成新的。
-        // ⚠️ 源文件区**不压栈**：它的层级自己管，关闭时走 FillSourceFileFolder，
-        // 压进去反而会在栈里留一条永远弹不掉的记录。
+        // 源文件图片预览由 SourceBrowserView 自己承载，不进入素材查看器层栈。
         if (!isSourceFile && !fromReplay)
         {
             PushAssetLayerEntry(

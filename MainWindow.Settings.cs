@@ -413,8 +413,7 @@ namespace GalExcleTools
         private void ShowSourceArchiveToggleSwitch_Toggled(object sender, RoutedEventArgs e)
         {
             SaveAppSettings();
-            // 源文件分区已交给 SourceBrowserView：内嵌视图和独立窗口都可能开着，
-            // 让它们立刻跟着开关重铺，省得用户以为开关没生效。
+            AppendLog(LogKind.User, $"[设置] 显示规整前原件：{(_appSettings.ShowSourceArchive ? "开" : "关")}");
             RefreshSourceArchiveVisibility();
         }
 

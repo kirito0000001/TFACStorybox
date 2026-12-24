@@ -1,7 +1,5 @@
 using System;
-using System.Runtime.InteropServices;
 using GalExcleTools.Controls;
-using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -12,12 +10,8 @@ using Windows.Graphics;
 namespace GalExcleTools;
 
 /// <summary>
-/// 源文件区的独立窗口 —— 给双屏用：一屏主窗口（素材区），一屏这个。
-///
-/// 采用同进程多窗口：窗口共享同一份内存状态，避免两个进程分别写
-/// <c>Tools/*.json</c> 时相互覆盖。
-///
-/// 这个窗口只承载源文件区，不包含左栏导航；切换分区仍在主窗口进行。
+/// 源文件独立窗口：与主窗口同进程，共享内存状态与项目文件写入；
+/// 窗口只承载源文件浏览视图，分区切换仍在主窗口进行。
 /// </summary>
 internal sealed class SourceBrowserWindow
 {
@@ -25,16 +19,11 @@ internal sealed class SourceBrowserWindow
     private readonly SourceBrowserView _view;
     private bool _closed;
 
-    /// <param name="startRelativePath">
-    /// 从哪一层开始（相对 <c>Assets/源文件</c>）。传主窗口当前停的那层 ——
-    /// 拆出去的时候人正看着某个目录，新窗口要是回到根目录，等于白拆。
-    /// </param>
-    /// <param name="onClosed">窗口关掉时回调（主窗口据此把「已分离」换回内容）。</param>
-    /// <param name="onNavigated">
-    /// 这个窗口内切换目录时回调，主窗口据此更新分区记忆。
-    /// </param>
-    /// <param name="logAction">把用户操作写入主窗口日志；未设置时只保留文件日志。</param>
-    /// <param name="showArchive">是否显示只读的「规整前原件」目录（整体设置里的开关）。</param>
+    /// <param name="startRelativePath">初始目录，相对 <c>Assets/源文件</c>。</param>
+    /// <param name="onClosed">窗口关闭回调。</param>
+    /// <param name="onNavigated">目录切换回调，参数为新的相对目录。</param>
+    /// <param name="logAction">操作日志回调。</param>
+    /// <param name="showArchive">是否显示只读的「规整前原件」目录。</param>
     public SourceBrowserWindow(
         string projectRootPath,
         string? startRelativePath = null,
@@ -49,14 +38,13 @@ internal sealed class SourceBrowserWindow
         _view.LogAction = logAction;
         _view.ShowArchive = showArchive;
 
-        // 每次换层都回报：主窗口靠它写 last-view.json。
+        // 每次换层都回报，用于同步浏览位置。
         if (onNavigated is not null)
         {
             _view.NavigationChanged += (_, _) => onNavigated(_view.RelativePath);
         }
 
-        // 独立窗口铺那张壁纸；上面盖 50% 黑压暗，卡片和字才看得清。
-        // 主窗口内嵌时用的是主窗口自己的背景，这块不参与。
+        // 独立窗口使用壁纸并叠一层黑色半透明遮罩。
         var root = new Grid
         {
             Background = new ImageBrush
@@ -75,7 +63,7 @@ internal sealed class SourceBrowserWindow
             }
         };
 
-        // 提示层随本窗口挂载，避免提示显示在主窗口所在屏幕。
+        // 提示层挂到本窗口根节点。
         TipToast.Attach(root);
         _window = new Window
         {
@@ -83,16 +71,14 @@ internal sealed class SourceBrowserWindow
             Content = root
         };
 
-        // 文件选择器（比如"用 PS 打开"第一次要选 exe）要靠窗口句柄模态到本窗口。
+        // 文件选择器等模态窗口需要本窗口句柄。
         _view.HostWindow = _window;
 
         _window.Closed += (_, _) =>
         {
             _closed = true;
-            // 常驻提示挂在窗口上的：这个窗口没了就得把宿主和里面的提示一起摘掉。
             _view.ResetTransientState();
             TipToast.Detach(root);
-            // 主窗口那边据此把「已分离」的提示换回内容。
             onClosed?.Invoke();
         };
 
