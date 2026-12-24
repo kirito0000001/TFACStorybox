@@ -269,7 +269,10 @@ public sealed partial class MainWindow
             : _projectViewStateService.Read(_currentProject);
     }
 
-    /// <summary>改一处就落盘；没有项目时什么也不做。</summary>
+    /// <summary>
+    /// 改一处浏览位置：内存缓存立刻生效，磁盘由 <see cref="ProjectViewStateService"/>
+    /// 合并到后台写（last-view.json 所在的 G: 盘实测会卡 100ms~2.6s，不能冻结 UI 切章/切页）。
+    /// </summary>
     private void UpdateProjectViewState(Action<ProjectViewState> mutate)
     {
         if (_currentProject is null)
@@ -277,7 +280,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        _projectViewStateService.Update(_currentProject, mutate);
+        _projectViewStateService.UpdateDeferred(_currentProject, mutate);
     }
 
     /// <summary>

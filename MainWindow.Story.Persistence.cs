@@ -99,6 +99,8 @@ public sealed partial class MainWindow
     private void FlushStoryBeforeExit()
     {
         _storyEditSaveTimer?.Stop();
+        // 浏览位置改成后台合并写之后，退出前给挂起的那一份最多 5 秒落盘机会。
+        _projectViewStateService.FlushDeferredWrites();
         // 文本分区可能正开着行内编辑框：窗口关闭不会替它失焦提交，这里先落盘。
         TextTableHost?.CloseTransientState();
         SaveCurrentStoryRow();
