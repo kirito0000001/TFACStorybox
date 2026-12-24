@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -44,7 +46,13 @@ internal sealed class StoryDocumentRepository
         var state = JsonSerializer.Deserialize<StoryDocumentFile>(File.ReadAllText(path), _jsonOptions)
             ?? throw new InvalidDataException($"StoryDocument 无法解析：{path}");
         Validate(state, chapter, path);
-        return CreateDocument(state);
+        var document = CreateDocument(state, out var repairedStableIdCount);
+        if (repairedStableIdCount > 0)
+        {
+            RepairStableIdsOnDisk(chapter, state, document, path, repairedStableIdCount);
+        }
+
+        return document;
     }
 
     public void UpdateChapterCode(ChapterInfo chapter)
@@ -117,23 +125,30 @@ internal sealed class StoryDocumentRepository
         return SaveFileAsync(GetDocumentPath(chapter), state, cancellationToken);
     }
 
-    private StoryDocument CreateDocument(StoryDocumentFile state)
+    private StoryDocument CreateDocument(StoryDocumentFile state, out int repairedStableIdCount)
     {
+        repairedStableIdCount = 0;
         var document = new StoryDocument();
         document.ChoiceNotes = state.ChoiceNotes?.Clone() ?? new StoryChoiceNoteState();
         document.BranchRoutes.AddRange((state.BranchRoutes ?? []).Select(route => route with { }));
         document.CustomBranchSectionFirstRowIds.UnionWith(state.CustomBranchSectionFirstRowIds ?? []);
         var assignedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var rowOrdinal = 0;
         foreach (var section in state.Sections)
         {
             foreach (var line in section.Lines)
             {
-                var row = new StoryRow
+                var stableId = line.StableId;
+                if (!Guid.TryParseExact(stableId, "N", out _) || !assignedIds.Add(stableId))
                 {
-                    StableId = Guid.TryParseExact(line.StableId, "N", out _) && assignedIds.Add(line.StableId)
-                        ? line.StableId
-                        : StoryRow.CreateStableId()
-                };
+                    // 缺失 / 非法 / 重复的 StableId：按章节 + 行序生成固定 ID。
+                    // 不能再每次 Load 都换一个 Guid.NewGuid() —— 那样同一条老数据
+                    // 两次读取的 ID 不同，按 StableId 定位 / 保存 / 备注都会对不上。
+                    stableId = CreateRepairedStableId(state.ChapterCode, rowOrdinal, assignedIds);
+                    repairedStableIdCount++;
+                }
+
+                var row = new StoryRow { StableId = stableId };
                 foreach (var column in StorySchema.Columns)
                 {
                     row.Set(column, StorySchema.NumericColumns.Contains(column) ? "0" : string.Empty);
@@ -159,6 +174,7 @@ internal sealed class StoryDocumentRepository
                 row.Set("Name", (document.Rows.Count + 1).ToString());
                 document.Rows.Add(row);
                 document.RowSections[row.Get("Name")] = Math.Max(1, section.Number);
+                rowOrdinal++;
             }
         }
 
@@ -168,6 +184,74 @@ internal sealed class StoryDocumentRepository
         }
 
         return document;
+    }
+
+    /// <summary>
+    /// 给老数据里缺失 / 非法 / 重复的 StableId 生成一个**固定**的 32 位 ID：
+    /// 同章节 + 同一行序 + 同一次尝试永远得到同一个值。这样即使补写盘失败，
+    /// 之后每次 Load 也会得到同一批 ID（重复读取不再漂移）；补写成功后更是永久固定。
+    /// </summary>
+    private static string CreateRepairedStableId(
+        string chapterCode,
+        int rowOrdinal,
+        HashSet<string> assignedIds)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            var seed = $"{chapterCode}\u001f{rowOrdinal}\u001f{attempt}";
+            var hash = SHA256.HashData(Encoding.UTF8.GetBytes(seed));
+            var id = new Guid(hash.AsSpan(0, 16)).ToString("N");
+            if (assignedIds.Add(id))
+            {
+                return id;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 把刚补齐的 StableId 原样写回磁盘（只改 `StableId` 字段，保留原有 Sections / Cells）。
+    /// 写回失败不让读取失败：上面生成的 ID 是固定的，内存和后续每次 Load 仍一致，
+    /// 等下一次正常保存时就会把所有行 ID 落盘。
+    /// </summary>
+    private void RepairStableIdsOnDisk(
+        ChapterInfo chapter,
+        StoryDocumentFile state,
+        StoryDocument document,
+        string path,
+        int repairedCount)
+    {
+        try
+        {
+            var rowIndex = 0;
+            foreach (var section in state.Sections)
+            {
+                foreach (var line in section.Lines)
+                {
+                    if (rowIndex >= document.Rows.Count)
+                    {
+                        break;
+                    }
+
+                    line.StableId = document.Rows[rowIndex].StableId;
+                    rowIndex++;
+                }
+
+                if (rowIndex >= document.Rows.Count)
+                {
+                    break;
+                }
+            }
+
+            SaveFile(path, state);
+            ToolboxLog.Info(
+                $"[文档] {chapter.Code} 有 {repairedCount} 行 StableId 缺失 / 非法 / 重复，已按固定规则补齐并写回。");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ToolboxLog.Warn(
+                $"[文档] {chapter.Code} 的 StableId 补齐结果写回失败，本次只在内存使用；重复加载仍按同一规则得到同一批 ID。",
+                error);
+        }
     }
 
     private void SaveFile(string path, StoryDocumentFile state)
