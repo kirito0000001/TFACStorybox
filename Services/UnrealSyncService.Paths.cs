@@ -31,12 +31,8 @@ internal sealed partial class UnrealSyncService
         CharacterInfo character,
         CharacterLayerKind layerKind)
     {
-        // 图层目录名的映射收口到 UnrealSyncPathPolicy.GetCharacterLayerFolderName 一处。
-        //
-        // 这里原来写的是：服装硬编码 "DN_Cloths"、其余走 CharacterLayerAssetService.GetFolderName。
-        // 而那个 GetFolderName 是**本地素材库**那套（服装叫 DN_Cloth，单数），
-        // 和目标不是同一套名字 —— 两边混用迟早出事，现在明确分开：
-        // 本地布局用 GetFolderName，Unreal 目标用 PathPolicy。
+        // 图层目录名统一由 UnrealSyncPathPolicy.GetCharacterLayerFolderName 给出；
+        // 本地素材库的 GetFolderName 是另一套命名（服装为单数 DN_Cloth），不要混用。
         //
         // ⚠️ 用 **EffectiveAssetCode** 而不是 character.Code：
         // 别名角色的贴图就放在本体目录里（它们共用同一批文件），
@@ -178,10 +174,8 @@ internal sealed partial class UnrealSyncService
     /// （= <c>Content/AssetMaterial</c>）；其余 <c>/Game/…</c>（例如 <c>/Game/Movies</c>）
     /// 落在 <c>Content</c> 根下。</para>
     ///
-    /// <para>⚠️ 以前所有路径都拼到 AssetMaterial 底下，于是 <c>/Game/Movies/MV00_Event</c>
-    /// 变成 <c>Content/AssetMaterial/Game/Movies/MV00_Event.uasset</c> —— 永远不存在。
-    /// 结果三个过场视频每轮同步都被判成"目标缺失"重新导入一遍（354 MB 重导 + 包被刷新），
-    /// 用户 2026-12-06 报的「每次同步都刷新这三个视频」就是它。</para>
+    /// <para>非 AssetMaterial 的 /Game 路径（例如 /Game/Movies/MV00_Event）
+    /// 会落到 Content 根下的同名相对路径。</para>
     /// </summary>
     public static string AssetObjectPathToFilePath(UnrealSyncContext context, string objectPath)
     {

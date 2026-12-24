@@ -104,8 +104,7 @@ internal sealed class UnrealSyncViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 同步台是否正忙（差异检测或完整同步）。忙的时候配置层的「重新检测」要置灰。
-    /// 以前这个属性没人设为 true，配置层的按钮其实永远不会被禁用。
+    /// 同步台是否正忙（差异检测或完整同步）。忙的时候配置层的「重新检测」置灰。
     /// </summary>
     public bool IsChecking
     {
@@ -160,8 +159,7 @@ internal sealed class UnrealSyncViewModel : ObservableObject
     /// <summary>
     /// 没有可见行时显示的那句话。
     ///
-    /// 【为什么按情况分开说】以前不管哪种空都写「没有需要处理的项」——
-    /// 检测本身失败时也这么写，等于在失败提示底下补一句“其实没什么问题”。
+    /// 按失败 / 未检测 / 全合规区分文案，避免检测失败时显示成“没有问题”。
     /// </summary>
     public string CheckEmptyText
     {
@@ -224,9 +222,7 @@ internal sealed class UnrealSyncViewModel : ObservableObject
     /// 状态那一列的颜色。用 WinUI 的语义色，深浅两套主题都自动有合适取值 ——
     /// 和业务日志那几个画刷同理（见 App.xaml 的 ThemeDictionaries）。
     ///
-    /// 注：零境那边这一行是**固定绿色**（`TipsTextStyle`），不分合规与否。
-    /// 这里分了色，因为同步台这张表的失败项是要"照着去建"的，
-    /// 一眼能挑出来比读文字快。这是刻意的偏离，不是漏看。
+    /// 失败项和警告项分别用不同语义色，便于一眼定位需要处理的项。
     /// </summary>
     private static Brush? ResolveStatusBrush(UnrealSyncCheckItem item)
     {

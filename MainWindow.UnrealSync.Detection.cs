@@ -109,8 +109,6 @@ namespace GalExcleTools
                 // 会以为取消没生效。
                 cancellationToken.ThrowIfCancellationRequested();
                 RememberReusableSyncPlan(validation.Context, changePlan);
-                // 变更细节已经并进 ApplyUnrealSyncChangePlan 了（原来还有一个
-                // AppendUnrealSyncDiffDetails 往同一块区域再铺一遍、把每个文件名都列出来）。
                 ApplyUnrealSyncChangePlan(changePlan);
                 SetUnrealSyncStatus(
                     changePlan.HasChanges ? InfoBarSeverity.Warning : InfoBarSeverity.Success,

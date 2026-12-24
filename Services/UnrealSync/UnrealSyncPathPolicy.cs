@@ -5,31 +5,10 @@ using System.IO;
 namespace GalExcleTools.Services;
 
 /// <summary>
-/// 虚幻同步**落点的唯一定义处**。要改落点，只改这个文件。
+/// 虚幻同步落点的唯一定义处。要改落点，只改这个文件。
 ///
-/// 【为什么单独抽出来】
-/// 老代码把落点拼在 <c>UnrealSyncService</c> 的各处（<c>$"{context.TargetAssetRoot}/BackGround"</c>
-/// 这种），而新工程的落点**跨了 /Game 下三个顶层目录**（AssetMaterial / BaseC / UIWidget），
-/// 不再是"一个根加几个子目录"。继续用 TargetAssetRoot 拼会越拼越歪。
-///
-/// 【新旧落点对照】2026-10-12 按口述 + 目标工程磁盘实况核定；
-/// 2026-10-14 背景图与道具图片**重新分类**（用户：「我之前的分类有点问题」）：
-/// 两者都收进 <c>ImageS/PlotUse</c> 底下各占一个子目录 —— 它们都是"剧情用图"，
-/// 平摊在 ImageS 下会把背景图和其它用途的图混在一起。
-///
-/// 数据       老落点                                        新落点
-/// 背景图     {根}/BackGround                               /Game/AssetMaterial/ImageS/PlotUse/Background
-/// 道具图片   （新增）                                        /Game/AssetMaterial/ImageS/PlotUse/ItemImage
-/// BGM        {根}/BGM                                      /Game/AssetMaterial/Sound/BGM/PlotUse
-/// 环境音     {根}/Scene_Effect                             /Game/AssetMaterial/Sound/Scene_Effect
-/// 特殊音效   同环境音                                        同环境音（两者共用目录）
-/// 语音       {根}/Voice/{章节}                              /Game/AssetMaterial/Sound/Voice/{章节}
-/// 立绘       {根}/Lustration/{码}/{层}                      /Game/AssetMaterial/Lustration_Image/{码}/{层}
-/// 小预览     {根}/Lustration/{码}/Log_Preview               /Game/AssetMaterial/LustrationPreview_Image
-/// 剧情表     {根}/ExcelTexts/{分类}                         保持（ExcelTexts 下）
-///
-/// 另外：老代码硬性要求"目标内容夹末级必须叫 Narrative"，新工程**没有** Narrative 目录，
-/// 所以那条校验连同 TargetContentFolderPath 一起退休 —— Content 根从 .uproject 推导
+/// 落点分布在 /Game/AssetMaterial、/Game/Movies、/Game/UIWidget 和 /Game/BaseC 下，
+/// 不能再用一个 "根 + 子目录" 的写法拼路径。Content 根由 .uproject 推导
 /// （见 <see cref="ResolveContentFolderPath"/>）。
 /// </summary>
 internal static class UnrealSyncPathPolicy
@@ -66,10 +45,7 @@ internal static class UnrealSyncPathPolicy
     public const string AssetMaterialRoot = GameRoot + "/AssetMaterial";
 
     /// <summary>
-    /// 剧情用图的共同根：背景图和道具图片都在它底下各占一个子目录。
-    ///
-    /// 2026-10-14 从 <c>ImageS/Background_Image/PlotUse</c> 挪过来 ——
-    /// 老的摆法把背景图平摊在 <c>ImageS</c> 下，和别的用途的图混在一起。
+    /// 剧情用图的共同根：背景图和道具图片在它底下各占一个子目录。
     /// </summary>
     public const string PlotImageRoot = AssetMaterialRoot + "/ImageS/PlotUse";
 
@@ -80,20 +56,17 @@ internal static class UnrealSyncPathPolicy
     /// 道具图片落点。
     ///
     /// 和背景图**同构**（一个文件夹一堆 png、序号即索引），所以整条链路照搬。
-    /// 区别只有一处：道具图片**不进剧情 CSV**（用户 2026-10-14 定的）——
-    /// 它现在只进素材库、只跟着同步过去，剧情那边还没有用它的地方。
-    /// 以后要在剧情里用，再加列。
+    /// 区别只有一处：道具图片不进剧情 CSV，只进素材库并随同步导入。
     /// </summary>
     public const string PropImageFolder = PlotImageRoot + "/ItemImage";
 
     public const string BgmFolder = AssetMaterialRoot + "/Sound/BGM/PlotUse";
 
-    /// <summary>环境音与特殊音效**共用**这个目录（口述明确：「特殊音效和环境音位置一致」）。</summary>
+    /// <summary>环境音与特殊音效共用这个目录。</summary>
     public const string SceneEffectFolder = AssetMaterialRoot + "/Sound/Scene_Effect";
 
     public const string VoiceFolder = AssetMaterialRoot + "/Sound/Voice";
 
-    /// <summary>立绘图层根，下面按角色码再按图层分目录。</summary>
     /// <summary>剧情用视频：虚幻固定从 <c>Content/Movies</c> 读，资产落 <c>/Game/Movies</c>。</summary>
     public const string MoviesFolder = GameRoot + "/Movies";
 
@@ -110,9 +83,7 @@ internal static class UnrealSyncPathPolicy
     /// <summary>
     /// 视频音轨要套用的音量分类（<c>USoundClass</c>）：<c>/Game/AssetMaterial/Sound/BGM/BGM_Class</c>。
     ///
-    /// <para>音轨不设分类的话走主分类，音量比 BGM 大一截，进游戏就会"画面还没起来声音先炸"。
-    /// 用户 2026-12-06 明确要求：「音轨同步过来时，要把 wave 的分类设置成 BGM 分类，
-    /// 这样子音量大小才能对得上」。</para>
+    /// <para>音轨不设分类会走主分类，音量比 BGM 大；同步后统一设为 BGM 的音量分类。</para>
     /// </summary>
     public const string MovieAudioSoundClassAsset =
         AssetMaterialRoot + "/Sound/BGM/BGM_Class.BGM_Class";
@@ -123,17 +94,13 @@ internal static class UnrealSyncPathPolicy
     public const string LustrationRoot = AssetMaterialRoot + "/Lustration_Image";
 
     /// <summary>
-    /// 小预览落点。**已按目标工程磁盘实况确认（2026-12-03）：平铺，不按角色分目录。**
-    ///
-    /// 证据：<c>MyWhiteHairedKiller/Content/AssetMaterial/LustrationPreview_Image/</c>
-    /// 根下直接是 <c>DA_LustrationPreviewInfor.uasset</c> 与
-    /// <c>Preview-&lt;角色码&gt;-&lt;图层码&gt;.uasset</c>，没有角色子目录。
-    /// 所以 <see cref="GetPortraitPreviewFolder"/> 对所有角色返回同一个目录；
+    /// 小预览落点：平铺目录，不按角色分目录。
+    /// <see cref="GetPortraitPreviewFolder"/> 对所有角色返回同一个目录；
     /// 若以后改成按角色分目录，**只改那一个方法**（删除组那边也是按它算的）。
     /// </summary>
     public const string LustrationPreviewRoot = AssetMaterialRoot + "/LustrationPreview_Image";
 
-    /// <summary>剧情表 / 索引表所在地（保持老位置，只是根换了）。</summary>
+    /// <summary>剧情表所在地。</summary>
     public const string ExcelTextsRoot = AssetMaterialRoot + "/ExcelTexts";
 
     // ────────────────────────────────────────────────────────────────
@@ -155,23 +122,16 @@ internal static class UnrealSyncPathPolicy
     ///
     /// 与立绘信息资产**同构**：同一个父类（<c>/Game/BaseC/ExCordLibrary/PDA_LustrationData</c>）、
     /// 同一个 <c>Infor</c> Map，只是住在 <c>LustrationPreview_Image</c> 下。
-    /// （2026-10-12 新建并核实过。）
     /// </summary>
     public const string PortraitsInfoAsset =
         LustrationPreviewRoot + "/DA_LustrationPreviewInfor.DA_LustrationPreviewInfor";
 
     /// <summary>剧情选项分支表。</summary>
-    /// <remarks>
-    /// 放在 <c>ExcelTexts</c> 下（2026-10-12 定）。
-    /// WHK 里的实际位置就是 <c>Content/AssetMaterial/ExcelTexts/AllRoad.uasset</c> ——
-    /// 这个常量原先指向 <c>AssetMaterial/AllRoad</c>，与磁盘对不上；
-    /// 定的是**改常量**而不是挪资产。
-    /// </remarks>
+    /// <remarks>放在 <c>ExcelTexts</c> 下，即 <c>Content/AssetMaterial/ExcelTexts/AllRoad.uasset</c>。</remarks>
     public const string StoryBranchTableAsset = ExcelTextsRoot + "/AllRoad.AllRoad";
 
-    // ExsIndexMap 三件套（EffectIndexTableAsset / RowStruct / ValueColumn）2026-12-05 已删：
-    // 特殊音效改成写 MusicActor 的 SPSceneMaps 列表，表本身也已被用户从工程里移除。
-    // 别再把它加回"期望资产"集合 —— 那会让每次同步都去建一个已经不该存在的表。
+    // 特殊音效写 MusicActor 的 SPSceneMaps 列表，不再有索引表；
+    // 不要把旧索引表加回期望资产集合。
 
     // ────────────────────────────────────────────────────────────────
     //  变量名（C++ UPROPERTY 的**名字**，不是 DisplayName）
@@ -212,8 +172,7 @@ internal static class UnrealSyncPathPolicy
     /// 都是 <c>UI_Story</c> 上的软引用数组、都走 <c>BlueprintDefault</c> 路线、
     /// 下标都来自剧情表（背景是 <c>BGindex</c>，道具暂时还没有列在用它）。</para>
     ///
-    /// <para>2026-12-05 由用户在蓝图里手工新增，原话「规格和背景图一样」——
-    /// 他当时是把背景那份复制过去的，所以里面一开始全是背景图，属于正常。</para>
+    /// <para>由蓝图侧手工维护；同步只负责写入列表内容。</para>
     /// </summary>
     public const string StoryWidgetItemImageListVariable = "ItemMaps";
 
@@ -256,14 +215,13 @@ internal static class UnrealSyncPathPolicy
     ///
     /// ⚠️ **刻意和本地素材库不一样**，别"顺手统一"：
     ///
-    ///   图层   本地素材库（磁盘实证）   Unreal 目标（磁盘实证）
+    ///   图层   本地素材库               Unreal 目标
     ///   服装   DN_Cloth（单数）         DN_Cloths（复数）
     ///   表情   FC_Face                 FC_Face
     ///   装饰   AD_Adorn                AD_Adorn
     ///
-    /// 本地那套在 <c>CharacterLayerAssetService.GetFolderName</c>（它只服务本地布局与界面显示），
-    /// 目标那套老代码硬编码在 `UnrealSyncService.cs:1546`（服装那支）与 `:1861`。
-    /// 两处现在都收口到本方法。
+    /// 本地那套在 <c>CharacterLayerAssetService.GetFolderName</c>（只服务本地布局与界面显示），
+    /// Unreal 目标目录统一由本方法给出。
     /// </summary>
     public static string GetCharacterLayerFolderName(CharacterLayerKind layerKind) => layerKind switch
     {
@@ -284,8 +242,7 @@ internal static class UnrealSyncPathPolicy
     }
 
     /// <summary>
-    /// 小预览的落点。**平铺**（已按目标工程磁盘实况确认，见
-    /// <see cref="LustrationPreviewRoot"/> 上的说明）—— 角色码只进文件名，
+    /// 小预览的落点：平铺，角色码只进文件名，
     /// 不参与目录。要改成按角色分目录，只改这里。
     /// </summary>
     public static string GetPortraitPreviewFolder(string characterCode)
@@ -295,16 +252,11 @@ internal static class UnrealSyncPathPolicy
     }
 
     // ────────────────────────────────────────────────────────────────
-    //  Content 根：从 .uproject 推导（取代"手选目标内容夹"）
+    //  Content 根：从 .uproject 推导
     // ────────────────────────────────────────────────────────────────
 
     /// <summary>
     /// 由 <c>xxx.uproject</c> 的路径推出 <c>Content</c> 目录。
-    ///
-    /// 取代老代码那个"让用户手选目标内容夹"的输入框。老方案配了一条硬校验
-    /// 「目标同步文件夹必须命名为 Narrative，避免素材同步到错误目录」——
-    /// 新工程没有 Narrative、落点又跨了三个顶层目录，选一个"目标夹"已经没有意义，
-    /// 所以连同那条校验一起退休。
     /// </summary>
     public static string ResolveContentFolderPath(string unrealProjectPath)
     {
@@ -327,8 +279,7 @@ internal static class UnrealSyncPathPolicy
     /// "剥掉 /Game/AssetMaterial、再拼到 TargetContentFolderPath 上"，
     /// 两者对不上，所有磁盘路径都会整体错位。
     ///
-    /// 收在这里是因为它原先在两处各写了一遍 Replace 链（窗口的验证与保存各一处），
-    /// 而它必须和 <see cref="AssetMaterialRoot"/> 保持一致 —— 只能有一份。
+    /// 它和 <see cref="AssetMaterialRoot"/> 必须保持一致，因此只在这里维护一份。
     /// </summary>
     public static string ResolveTargetContentFolderPath(string unrealProjectPath)
     {
@@ -338,11 +289,6 @@ internal static class UnrealSyncPathPolicy
         return Path.Combine(ResolveContentFolderPath(unrealProjectPath), relative);
     }
 
-    // ResolveDiskPath 已删除：没有任何调用点。对象路径 → 磁盘路径现在有两条
-    // 各自更具体的实现：预检用 UnrealSyncPreflightCheck.ResolveAssetDiskPath（只到 .uasset），
-    // 同步状态用 UnrealSyncService.AssetObjectPathToFilePath（依赖上下文里的目标内容夹）。
-    // 留一个通用版只会多一种"看起来能用、其实没人用"的换算口径。
-
     // ────────────────────────────────────────────────────────────────
     //  同步前要求已存在的目录
     // ────────────────────────────────────────────────────────────────
@@ -350,11 +296,7 @@ internal static class UnrealSyncPathPolicy
     /// <summary>
     /// 同步前要求目标工程里**已经存在**的目录，相对 <c>Content</c>。
     ///
-    /// 这条是老 <c>UnrealSyncService.ExpectedNarrativeFolders</c> 的替代品，两处不同：
-    /// ① 整组换成新落点；② 改成相对 Content 的路径（Content 从 .uproject 推导）。
-    ///
-    /// 口径照零境第一步：**只读、只报告，绝不自动创建** ——
-    /// 目录该由人在 Unreal 内容浏览器里整理，工具不该替他决定往哪塞。
+    /// **只读、只报告，绝不自动创建**：目录由人在 Unreal 内容浏览器里整理。
     /// </summary>
     public static IReadOnlyList<string> ExpectedContentFolders { get; } =
     [
@@ -370,16 +312,10 @@ internal static class UnrealSyncPathPolicy
         "Movies",
     ];
 
-    // ResolveExpectedContentFolderPaths 已删除：预检直接遍历 ExpectedContentFolders
-    // 自己拼磁盘路径（这样每一行还能保留"相对路径"给界面显示），没有调用点。
-
     /// <summary>
     /// 落点目录的**中文名**（「背景图」「道具图片」「BGM」…）。
     ///
-    /// 【为什么放在这儿】落点常量和那张"新旧对照表"都在这一个文件里，中文名跟着落点走才不会漂 ——
-    /// 原来同步台的对比表在 MainWindow 里**另写了一份**，于是 2026-10-14 加了道具图片之后
-    /// 那边就漏了（少一个「道具图片」），同步前检测更是直接拿英文相对路径当标题。
-    /// 现在两边都调这里。
+    /// 中文名与落点常量放在同一个文件里，避免落点调整后显示名称漏项。
     ///
     /// 【匹配规则】长前缀优先（子目录要排在父目录前面，否则 `AssetMaterial` 会把它们全吃掉）；
     /// 认不出来就退回叶子名，别把一整条 `/Game/...` 甩到标题上。

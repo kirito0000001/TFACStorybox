@@ -170,7 +170,6 @@ internal sealed partial class UnrealSyncService
                     "SpritesConfirmed": sprites_confirmed,
                     # 变量写入的确认数。C# 那边拿它和计划里的请求数对账 ——
                     # "写了几组"必须等于"计划几组"，否则这次同步不能算完整完成。
-                    # （以前这两个数只写进日志，判成败时看不到。）
                     "VariablesWritten": variables_written,
                     "VariablesUnchanged": variables_unchanged,
                     "Errors": errors,
@@ -214,10 +213,8 @@ internal sealed partial class UnrealSyncService
             sys.excepthook = sync_excepthook
             write_progress("ReadManifest", "Unreal 已读取同步清单", 60)
 
-            # ⚠️ 编辑器正在 PIE → 直接停，不要往下执行任何一步（2026-12-18 实战）。
-            # 那天用户边跑游戏边点同步：23 个导入全"成功"但复扫 23 项全失败、
-            # 保存目录失败、73 张表全失败、99 条错误 —— 根子就一条：
-            # 播放中引擎根本不让改资产。与其刷 99 条含混报错，不如这里说清楚然后停。
+            # ⚠️ 编辑器正在 PIE → 直接停，不要往下执行任何一步。
+            # 播放中引擎不允许修改/保存资产，继续执行只会产生大量无关失败。
             if editor_is_playing():
                 add_error(
                     "编辑器正在运行（PIE）：播放中引擎不允许修改/保存资产。"
@@ -230,9 +227,7 @@ internal sealed partial class UnrealSyncService
             # 资产的**身份（GUID）不变**，Unreal 里引用它的地方就不受影响。
             # 反过来先导入的话，新路径上已经有资产了，rename 会直接失败。
             #
-            # 老做法是"删旧 + 导新"：那会新建一个资产，**引用旧资产的地方全断**。
-            # （零境那边专门有一个 OP_RENAME 处理这件事，判别靠"同一个 stableId
-            #   现在指向了不同的对象路径"；这边靠"新路径的源哈希 == 某个待删旧路径的源哈希"。）
+            # 删除旧资产再导入会新建资产并打断引用，所以这里优先 rename。
             if renames:
                 write_progress("RenameAssets", "正在改名（保留引用）", 61)
             for rename_entry in renames:
@@ -264,13 +259,11 @@ internal sealed partial class UnrealSyncService
             def asset_path_to_disk_file(asset_path):
                 # /Game/A/B.C  →  <工程>/Content/A/B.uasset
                 #
-                # 为什么要落到"磁盘上的文件"这一层：删除这件事上有**三个口径**，
-                # 而它们并不一致（2026-10-13 读引擎源码 + 实地核对磁盘查清的）：
+                # 删除这件事上有三个口径，并不一致：
                 #   - EditorAssetLibrary.delete_asset  内部是 ObjectTools::ForceDeleteObjects，
                 #     返回值是"处理了几个对象"，**不代表文件没了**；
                 #   - EditorAssetLibrary.does_asset_exist 查的是**资产注册表**；
                 #   - 磁盘上的 .uasset 才是最终事实。
-                # 实测：动作返回 True、注册表说存在、磁盘上也确实还在。
                 # 所以删除之后要**以磁盘为准**再确认一次。
                 try:
                     package = str(asset_path).split(".")[0]
@@ -292,16 +285,13 @@ internal sealed partial class UnrealSyncService
                 # 关卡包是 .umap；只看 .uasset 会把仍在被关卡引用的资产当成"引用方已删除"。
                 return os.path.exists(os.path.splitext(disk_file)[0] + ".umap")
 
-            # 清掉「多余的」素材：**只删磁盘文件**，不调 EditorAssetLibrary.delete_asset。
+            # 清掉多余的素材：只删磁盘文件，不调 EditorAssetLibrary.delete_asset。
+            # delete_asset 走 ObjectTools::ForceDeleteObjects，会全库扫描对象并可能触发引擎崩溃：
             #
-            # 【为什么不用 delete_asset】2026-11-03 排查结论，有引擎源码为证：
             #   · UEditorAssetSubsystem::DeleteAsset 无条件调 ObjectTools::ForceDeleteObjects
             #     （EditorAssetSubsystem.cpp:793-806），后者会 ForceReplaceReferences(nullptr, …)；
             #     那个分支在"不限定搜索范围"时**遍历内存里的全部对象**并逐个 Serialize
             #     （ObjectTools.cpp:1345-1370 → FindReferencersArchive.cpp:57）。
-            #   · 实测：扫到工程里一个带坏 delegate 的 UFunction 时
-            #     EXCEPTION_ACCESS_VIOLATION（UStruct::IsChildOf ← FDelegateProperty::Serialize），
-            #     **整个编辑器崩掉**，同步也因此被判成失败。
             #   · 内容浏览器里手动删不会崩：它走 FAssetDeleteModel，先算引用，
             #     没引用就直接删（ObjectTools.cpp:3422，bPerformReferenceCheck=False），
             #     根本不做全库扫描。Python 侧没暴露这条轻路径。
@@ -331,11 +321,8 @@ internal sealed partial class UnrealSyncService
                         referencers = []
 
                     if referencers:
-                        # ⚠️ 引用方自己可能**本轮已经被删掉了**。
-                        # 图集贴图就是这种：它被 Atlas/Frames 里的精灵引用，而精灵按顺序
-                        # 先一步删完；但资产注册表里那条依赖要等 GC 才消失，于是图集贴图
-                        # 永远被当成"还被引用着"，怎么同步都删不掉（2026-12-04 实测）。
-                        # 所以这里只认**磁盘上还在**的引用方；都不在了就继续删。
+                        # 引用方自己可能本轮已经被删掉了（例如图集精灵先于图集贴图删除），
+                        # 而注册表里的依赖要等 GC 才消失。因此只认磁盘上还在的引用方。
                         alive_referencers = [
                             str(item) for item in referencers if asset_file_exists(item)]
                         if alive_referencers:
@@ -459,19 +446,10 @@ internal sealed partial class UnrealSyncService
                     task.set_editor_property("destination_path", destination)
                     task.set_editor_property("automated", True)
                     task.set_editor_property("replace_existing", True)
-                    # ⚠️ 刻意**不设** replace_existing_settings：设了它，重复导入会把资产上的
-                    # 设置重置成导入器默认值 —— 连人在 Unreal 里调过的压缩 / 采样一起抹掉。
-                    # 这是"同步"不是"重建"：源文件换了就换内容，别动人家调好的参数。
-                    # （零境那边是设了的，因为它的语义是"让 Unreal 与工具箱完全一致"；
-                    #   这边是"把素材库推过去"，取舍不同。2026-10-12 想清楚的，不是漏写。）
+                    # ⚠️ 刻意不设 replace_existing_settings：设了它，重复导入会把资产上的
+                    # 设置重置成导入器默认值。同步只更新内容，保留在 Unreal 里调好的参数。
                     try:
-                        # ⚠️ **导入阶段一个都不写盘。**
-                        #
-                        # 以前这里是 save=True，再加上每个导入完还调一次
-                        # save_asset_path_with_retry —— 等于"导一个写一次盘"。
-                        # 368 个素材就是 368 次落盘，几分钟起步，而且进度条一格一格爬。
-                        # 现在改成：全部导完之后统一存一次（见下面的"一次性保存"）。
-                        # 2026-10-13 用户要求的：「先全部写入，最后再触发保存」。
+                        # 导入阶段不写盘，全部导完之后统一保存（见下面的"一次性保存"）。
                         task.set_editor_property("save", False)
                     except Exception:
                         pass
@@ -488,19 +466,10 @@ internal sealed partial class UnrealSyncService
                 asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
                 write_progress("ImportAssets", "正在导入素材（{} 个，一次提交给引擎）".format(len(tasks)), 65, 0, len(tasks))
 
-                # ⚠️ **一次性把全部任务交给引擎**，不要一个任务调一次。
-                #
-                # import_asset_tasks 收的就是**列表**。一个任务调一次的话，Unreal 每趟都要
-                # 走一遍完整的编辑器事务 / 资产注册 / 通知流程 —— 几百个素材就是几百趟。
-                # 用户 2026-10-13 的原话：「虚幻引擎的保存都是一次就全部保存完了，
-                # 我看着像是一个一个写入，然后再一个一个保存」。
-                # 上一版只把"保存"合成了批量，导入还是一次一个 —— 那一半没改到。
-                #
-                # 逐项报错的能力没有丢：任务对象仍然是**单个**的，导入完照样能一项项
-                # 读 imported_object_paths 来核对是哪条没成 —— 只是"执行"合并成了一次。
-                #
-                # 兜底：整批失败就退回逐个。那样慢，但能指出到底是哪个文件 ——
-                # 批量导入的代价正是"一个坏文件可能带倒一整批"，所以这条退路必须留着。
+                # ⚠️ 一次性把全部任务交给引擎：import_asset_tasks 接受任务列表，
+                # 一个任务调一次会让每个素材各走一遍完整的编辑器事务流程。
+                # 逐项核对仍按单个任务的 imported_object_paths 进行。
+                # 整批失败时退回逐个导入，以便定位是哪个文件导致失败。
                 try:
                     asset_tools.import_asset_tasks(tasks)
                 except Exception as exc:
@@ -545,8 +514,7 @@ internal sealed partial class UnrealSyncService
                                 if imported_asset and isinstance(imported_asset, unreal.FileMediaSource):
                                     movie_file_name = os.path.basename(task.get_editor_property("filename"))
                                     # ⚠️ 必须带 "./" 前缀。UFileMediaSource.FilePath 是相对 Content 的路径，
-                                    # UE 认的是 "./Movies/xxx.mp4"；写成 "Movies/xxx.mp4" 编辑器里看着差不多，
-                                    # 播放时却打不开（用户 2026-12-06 报的「媒体打开失败」）。
+                                    # UE 认的是 "./Movies/xxx.mp4"；写成 "Movies/xxx.mp4" 播放时会打不开。
                                     imported_asset.set_editor_property("file_path", "./Movies/" + movie_file_name)
                                 # 视频音轨：音量分类必须是 BGM，否则游戏里音量级别和 BGM 对不上。
                                 # 分类由清单给（ImportGroup.SoundClassPath），脚本不认目录名。
@@ -570,9 +538,7 @@ internal sealed partial class UnrealSyncService
                                         add_warning("GalExcleTools 设置音轨分类失败 {}：{}".format(imported_path, sound_class_path))
                             except Exception as movie_exc:
                                 add_warning("GalExcleTools 设置视频路径失败 {}：{}".format(imported_path, movie_exc))
-                    # 这里以前会 for 一遍 imported_paths 逐个 save_asset_path_with_retry。
-                    # 那和任务上的 save 是重复的（两边都在写盘），已经一起去掉了 ——
-                    # 写盘统一挪到全部导入之后，只做一次。
+                    # 导入阶段不逐个保存；写盘统一在全部导入之后做一次。
                     task_import_reported.append(bool(imported_paths))
                     write_progress_throttled("ImportAssets", "正在导入并保存素材", 65 + 15.0 * (task_index + 1) / len(tasks), task_index + 1, len(tasks))
 
@@ -828,9 +794,6 @@ internal sealed partial class UnrealSyncService
                 # 用的是单引号加冒号，跟写进去的 Unreal 文本格式（TargetStory="..."）
                 # **长得完全不一样**，于是数出来永远是 0。
                 #
-                # 2026-10-13 实测：AllRoad route count mismatch ... expected=3 actual=0
-                # 就是这么来的 —— 不是没写进去，是**读的方式不对**。
-                #
                 # ⚠️ 这段刻意用 # 注释而不是 Python 的文档字符串：
                 # 三引号独占一行时，会被 C# 原始字符串当成**结束标记**，
                 # 下面整段就变成 C# 代码了 —— 编译必炸。
@@ -839,16 +802,11 @@ internal sealed partial class UnrealSyncService
                     texts.append(value)
                 elif isinstance(value, dict):
                     for key, item in value.items():
-                        # ⚠️ **键也要收** —— 这一次就是漏在这儿。
+                        # ⚠️ 键也要收。
                         #
                         # 复扫要数的 "TargetStory" 是 JSON 里的**键名**，不是值：
                         #     {"TargetStory": "...", "Judjes": [...], "CompleteType": ...}
-                        # 只收值的话它永远不会出现在文本里，于是永远数出 0 ——
-                        # 明明数据写进去了，却报"expected=3 actual=0"。
-                        #
-                        # 2026-10-13 实测的实际值长这样（键一个都没有）：
-                        #     /Script/Engine.DataTable'.../WHK-M2-01.WHK-M2-01' StoryJudge Equal A All 0
-                        # 值全在，就是没有 TargetStory —— 一眼就能看出是"收漏了键"。
+                        # 只收值的话它永远不会出现在文本里，计数会一直是 0。
                         texts.append(str(key))
                         texts.extend(collect_route_texts(item))
                 elif isinstance(value, (list, tuple)):
@@ -882,15 +840,10 @@ internal sealed partial class UnrealSyncService
                     matched_text = " ".join(collect_route_texts(matched_value))
                     routes = source.get("Routes", [])
                     expected_route_count = len(routes)
-                    # ⚠️ 数**裸词** TargetStory —— 一种写法覆盖全部三种形状：
+                    # ⚠️ 数裸词 TargetStory —— 一种写法覆盖全部三种形状：
                     #   JSON 的键名        → TargetStory
                     #   Unreal 的文本格式  → TargetStory="..."
                     #   摊平之后的拼接文本 → TargetStory（前后是空格）
-                    # 之前分别数 "TargetStory=" 和 "\"TargetStory\"" 两种，结果**都匹配不上**：
-                    # 摊平时是用空格拼的，引号和等号早在摊平那一步就没了。
-                    # 2026-10-13 实测的实际值：
-                    #     StoryOnSetMaps TargetStory /Script/.../WHK-M2-01.WHK-M2-01' Judjes PropName ...
-                    # ——TargetStory 明明白白在那儿，只是不带等号也不带引号。
                     actual_route_count = matched_text.count("TargetStory")
                     if actual_route_count != expected_route_count:
                         add_error("GalExcleTools AllRoad route count mismatch for {}: expected={} actual={} 实际值：{}".format(
@@ -965,16 +918,7 @@ internal sealed partial class UnrealSyncService
                             manager_row = find_manager_row(rows, manager_name)
                             existing_map = manager_row.get("StoryOnSetTables") or {}
 
-                            # ⚠️ **重建**，不是逐条替换。
-                            #
-                            # 旧写法是"把键与本次来源同路径的那条删掉，再写新的"——
-                            # 而章节表**改名过**（M1-1 → WHK-M1）之后旧键根本对不上，
-                            # 于是一条都删不掉，新章节只能追加在末尾。
-                            # 用户看到的就是：M1 那一格里有 M1-1 / M1-2 / M1-3 / WHK-M1，
-                            # **新的第一章排到了第四位**。2026-10-13 实测。
-                            #
-                            # 注意：那段旧写法在最初版里**就是这样**（00e9ed3），不是谁改坏的 ——
-                            # 它的前提是章节表名字稳定；名字一改，它就只剩追加。
+                            # ⚠️ 重建，不是逐条替换。
                             #
                             # 重建的两条边界：
                             # 1. 只清**落在工具箱的章节表目录里**的旧条目 ——
@@ -1507,9 +1451,6 @@ internal sealed partial class UnrealSyncService
             # 要是写变量 / 写表失败了，那些引用**还指着这些素材**，
             # 这时候删掉就是"引用全丢"。
             #
-            # 2026-10-13 实测：写蓝图变量 BGMaps 返回失败，而删除照跑，
-            # 于是 19 个文件被清掉、蓝图引用全断（靠同步前的提交才恢复回来）。
-            #
             # 顺带说明：删除**范围**本身是对的 —— 素材文件夹里不能有别的，
             # 旧素材的引用一旦改掉就是垃圾，留着才乱。要防的是"没改成就删"，
             # 不是"删得太多"。
@@ -1527,19 +1468,8 @@ internal sealed partial class UnrealSyncService
                         len(errors), len(pending_deletes)))
                 pending_deletes = []
 
-            # ⚠️ **把"这次刚写进去的"从待删名单里摘掉** —— 这一步是零境那边用血的教训换来的。
-            #
-            # 它的原话（sync_character_sequences.py 的 _cleanup_old_assets）：
-            #   「比价必须忽略大小写。……逐字节比会把自己刚建好的资产判成"该清掉的旧资产"：
-            #     实测 2026-09-22，特效层新建的图集贴图 / 3 只精灵 / Flipbook 被整批 force delete」
-            # 它的做法就是先把这次的新路径归一化成小写集合，再从待删里剔掉。
-            #
-            # 这边 2026-10-13 踩的是同一个坑：Dn_* 那批立绘层贴图**这次刚导入**（18:31:27），
-            # 紧接着删除阶段就判它们是"多余" —— 名字比对差一个大小写或归一化就够了。
-            # 后果不只是白删：删完引用就断了，而复扫还会说"删除后文件仍在"
-            # （包被加载着，ForceDeleteObjects 卸载不掉，文件就留在盘上）。
-            #
-            # 判据用**这次真正导进去的包路径**（task_targets 里那一串），归一化成小写再比。
+            # ⚠️ 把本轮刚导入的包路径从待删名单里摘掉，避免自己删掉自己刚写的东西；
+            # 比较时统一按小写包路径。判据用 task_targets 里本轮真正导入的路径。
             just_written = set()
             for entry in task_targets:
                 package = str(entry[1] or "").split(".")[0].lower()
@@ -1563,24 +1493,18 @@ internal sealed partial class UnrealSyncService
                         "（不然会自己删掉自己刚写的东西）。".format(skipped_just_written))
                 pending_deletes = kept
 
-            # ── 删除**挪到脚本最后**（2026-11-03）──────────────────────────
+            # ── 删除挪到脚本最后 ───────────────────────────────────────────
             #
             # 顺序：导入 → 写变量/表 → 保存 → 记录资产类型 → **才删文件**。
             # 只有"所有保存都做完之后再删"，才不会出现"刚删掉、某个脏包又被保存写回来"。
-            #
-            # 原来这里是"先删、再 save_directory"——那个顺序是反的，而且那一步 save
-            # 从来没解决过任何问题：save 不会删文件，只会把内存里的脏包写下去。
-            # 真正让 2026-10-13 那批"38 个删不掉"消失的，是后来加的 os.remove 兜底。
             #
             # 真正的删除在下面 [PURGE] 段。
 
             # ── 资产类型清单 ────────────────────────────────────────────
             # 把这次涉及到的资产**当时的类名**写下来，给"同步前检测"用。
             #
-            # 为什么非要问 Unreal：光看文件认不出蓝图化的数据资产
-            # （它们报的类名是 Blueprint，不是 DataAsset），更认不出 PaperZD 那种细类名。
-            # 检测那张表的价值全在"标红的就真要去处理"，所以类型必须是**问来的**。
-            # 这一段不额外花时间 —— 脚本本来就在 Unreal 里跑着。
+            # 光看文件认不出蓝图化的数据资产（它们报的类名是 Blueprint，不是 DataAsset），
+            # 也认不出 PaperZD 那种细类名，所以类型要问 Unreal。
             write_progress("WriteAssetTypes", "正在记录资产类型", 96)
             type_paths = []
             for variable_request in manifest.get("Variables", []) or []:
@@ -1638,7 +1562,7 @@ internal sealed partial class UnrealSyncService
 
             # ── [PURGE] 清理多余素材：只删磁盘文件，放在所有保存之后 ──────────
             #
-            # 位置是刻意的（2026-11-03）：导入 → 写设置 → 保存 → 记录类型 → **才删**。
+            # 位置是刻意的：导入 → 写设置 → 保存 → 记录类型 → **才删**。
             # 这一段之后到写结果之间**不能再有任何保存动作** —— 否则刚删掉的文件
             # 会被某个脏包保存时又写回来（那不是"复活机制"，就是"保存会写文件"）。
             #
@@ -1647,8 +1571,7 @@ internal sealed partial class UnrealSyncService
             # 先把这次保存过的引用方资产在资产注册表里刷新一遍。
             # `purge_extra_asset` 判“还被谁引用”用的是注册表的依赖图，而不是重新序列化资产；
             # AllRoad / MusicPlayer 刚被改写并保存，注册表里可能还留着上一版的依赖（旧表）——
-            # 于是旧表明明已经没人用了，还会被当成“被引用着”跳过删除
-            # （2026-11-10 用户报的：同步后 WHK-M1 / WHK-M7 还在）。
+            # 旧表会被误判成仍被引用而跳过删除，所以先刷新这些引用方。
             refresh_files = []
             for saved_asset_path in saved_asset_paths:
                 disk_file = asset_path_to_disk_file(saved_asset_path)
@@ -1710,12 +1633,10 @@ internal sealed partial class UnrealSyncService
                                     "；".join(still_present[:5])))
 
             # ── 执行后复扫验证 ──────────────────────────────────────────
-            # 光靠计数判断不了"同步成功"：计数能对上、内容却是错的完全可能
-            # （导入了 27 个文件，但不是那 27 个）。
+            # 光靠计数判断不了"同步成功"：计数能对上、内容却可能不对。
             # 所以执行完**再扫一遍实际状态**，逐项核对计划里的每一条 ——
             # 该在的在不在、该没的是不是真没了。
-            # 这一层是零境那边最值得学的：它专门有个 UnrealBridgeVerificationService 干这个，
-            # 而且核对不过就**拒绝写入成功状态**（下面 errors 非空 → Success=false）。
+            # 核对不过就拒绝写入成功状态（errors 非空 → Success=false）。
             write_progress("Verify", "正在复扫验证同步结果", 99)
             for task_index, (display_name, package_path) in enumerate(task_targets):
                 disk_file = asset_path_to_disk_file(package_path)
@@ -1744,7 +1665,7 @@ internal sealed partial class UnrealSyncService
                     # 被引用着、这次**主动没删**的：不是失败，别在这里判红。
                     # 但**必须留一条 Ok=True 的记录** —— C# 按"计划里的删除数"核对
                     # 验证条数，少一条就会把整次同步判成"未完整完成"。
-                    # （2026-11-03 的约定本来就是"skipped 不参与判定"，这里让条数也对得上。）
+                    # 约定是 skipped 不参与判定，但验证条数仍要计入，供 C# 对账。
                     still_there = asset_file_exists(asset_path)
                     verification.append({
                         "DisplayName": "跳过清理 {}".format(asset_path.rsplit("/", 1)[-1]),
@@ -1806,6 +1727,6 @@ internal sealed partial class UnrealSyncService
             unreal.log("GalExcleTools sync finished. Imported task count: {}, deleted extra asset count: {}".format(len(tasks), deleted_count))
             """;
 
-        File.WriteAllText(scriptPath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        AtomicFileWriter.WriteAllText(scriptPath, script);
     }
 }

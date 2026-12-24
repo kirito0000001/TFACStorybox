@@ -295,10 +295,8 @@ internal sealed partial class UnrealSyncService
     /// <summary>
     /// 算"目标对象路径 → 源文件内容哈希"，顺带产出轻量指纹。
     ///
-    /// <para><b>增量</b>：长度和最后写入时间都与上一轮相同，就直接沿用上一轮的哈希 ——
-    /// 文件根本不用打开。这个素材库一次要过 1012 个文件 / 2.9 GB，全量 SHA256 实测
-    /// 4 路并行 39 秒、8 路 24 秒，而一次「检测 + 同步」要跑两遍；UE 侧真正干活只要 3 秒。
-    /// 加上指纹之后，常态同步在这一步只剩 1012 次 stat。</para>
+    /// <para><b>增量</b>：长度和最后写入时间都与上一轮相同，就直接沿用上一轮的哈希，
+    /// 文件不用打开；常态同步在这一步只剩 stat。</para>
     ///
     /// <para><b>什么时候不走缓存</b>：没有旧哈希、没有旧指纹、长度或时间戳变了、
     /// 或这是全量同步（<c>forceFullSync</c>）—— 都老老实实读文件重算。</para>
@@ -361,10 +359,8 @@ internal sealed partial class UnrealSyncService
 
         if (pending.Count > 0)
         {
-            // ⚠️ 有上限的并行，不是"有多少核开多少"：
-            // 这一步一半的瓶颈在磁盘 I/O，线程开太多在机械盘 / 网络盘上只会互相抢；
-            // SHA-256 本身又是纯 CPU。上限取 8：同一批文件实测 4 路 39 秒、
-            // 8 路 24 秒（这块盘约 120 MB/s，8 路刚好吃满）；再加收益就没了。
+            // 有上限的并行：瓶颈在磁盘 I/O 与 SHA-256 的 CPU 开销之间，
+            // 线程开太多会在机械盘 / 网络盘上互相争抢；上限取 8。
             var computed = new ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             Parallel.ForEach(
                 pending,

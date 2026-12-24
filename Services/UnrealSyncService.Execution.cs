@@ -115,10 +115,7 @@ internal sealed partial class UnrealSyncService
                 // 而脚本走到最后一定会 write_result（见脚本末尾），
                 // 所以"结果不新鲜"就等于"它没跑完"。
                 //
-                // ⚠️ 失败时**必须把进程输出一起带上**。
-                // 2026-10-13 实测：这里只报了一句"没有写出结果"，而唯一能说明
-                // "编辑器为什么没跑起来"的就是那段 stdout/stderr —— 结果它被扔了，
-                // 于是只能靠猜。verdict 拿得到 result，就没有理由不带。
+                // 失败时必须带上进程输出：编辑器为什么没跑起来，通常只体现在 stdout/stderr 里。
                 verdict: result => UnrealSyncProcessRunner.IsFreshOutput(resultPath, result.StartedAtUtc)
                     ? null
                     : $"Unreal 没有写出这一轮的同步结果（结果文件缺失，或仍是上一轮留下的）。"

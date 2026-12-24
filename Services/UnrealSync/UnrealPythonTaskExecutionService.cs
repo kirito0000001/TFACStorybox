@@ -24,18 +24,15 @@ internal sealed record UnrealPythonTaskLaunch(ProcessStartInfo StartInfo, bool U
 /// 【两条路是什么】
 ///   在线：引擎自带 Python 跑 <c>Tools/UnrealBridge/run_remote_unreal_job.py</c>，
 ///         走 Unreal 的 Python 远程执行协议，任务脚本在**已经在运行的编辑器**里执行。
-///         编辑器开着时快约十倍，而且能读到离线实例读不到的那类资产
-///         （WidgetBlueprint / MetaSoundSource —— 实测同一工程在线 23 项 0 错、
-///         离线 4 项全报"未找到"）。
-///   离线：冷启 <c>UnrealEditor-Cmd.exe -ExecutePythonScript=...</c>（本项目原来的唯一一条路）。
-///         慢十几到 40 秒，但不要求编辑器开着。
+///         编辑器开着时更快，而且能读到离线实例读不到的资产（WidgetBlueprint / MetaSoundSource 等）。
+///   离线：冷启 <c>UnrealEditor-Cmd.exe -run=pythonscript -script=...</c>。
+///         启动更慢，但不要求编辑器开着。
 ///
 /// 【回退规则】
 /// 只有「连不上编辑器」才回退。脚本自己失败**不**回退 —— 退回去也是一样的错，
 /// 白等一次编辑器冷启动。判据是输出里带 <see cref="RemoteUnavailableMarker"/>。
 ///
-/// 本项目选的是「先搭骨架、只给同步这一条链路走在线」（2026-10-12 决定），
-/// 所以眼下只有同步会调这里；其它链路继续直接走离线。
+/// 目前只有同步链路调用这里；其它链路直接走离线。
 /// </summary>
 internal sealed class UnrealPythonTaskExecutionService
 {
@@ -102,11 +99,7 @@ internal sealed class UnrealPythonTaskExecutionService
         var runnerPath = Path.Combine(AppContext.BaseDirectory, RemoteRunnerRelativePath);
         if (!File.Exists(pythonPath))
         {
-            // ⚠️ **退回离线，不是抛错**。这个组件缺了只意味着"在线那条路走不了"，
-            // 离线那条照样能跑完同步 —— 抛出去会让整次同步白费。
-            // 2026-10-12 实测就是这么炸的：报"当前 Unreal 引擎没有找到远程执行所需的 Python"，
-            // 而那个 Python 明明在，只是路径按另一种 EngineRoot 写法拼错了。
-            // 教训：**组件缺失属于"这条路不可用"，不属于"这次任务失败"**。
+            // 组件缺失只意味着在线这条路不可用，离线仍可完成同步，因此退回离线而不是抛错。
             onOnlineUnavailable?.Invoke($"Unreal 引擎里没找到自带 Python（{pythonPath}），改用离线执行。");
             return new UnrealPythonTaskLaunch(offlineStartInfo, UsesRunningEditor: false);
         }
@@ -156,9 +149,8 @@ internal sealed class UnrealPythonTaskExecutionService
     /// <param name="onNoOnlineEditor">
     /// 没能匹配到在线编辑器、直接走离线时的回调。
     ///
-    /// 这条**必须留痕**：编辑器明明开着，却因为"匹配不上"而起了一个离线实例，
-    /// 耗时从"瞬间"变成 40 秒，离线上下文还可能读不到某些资产、报出看着像工程坏了的错。
-    /// 不留痕的话，用户只会觉得"这次怎么又慢又报错"。
+    /// 这条**必须留痕**：编辑器明明开着，却因为匹配不上而起了一个离线实例，
+    /// 既变慢又可能读不到某些资产。
     /// </param>
     /// <param name="onOfflineFallback">在线失败、退回离线时的回调，参数是原始错误消息。</param>
     public static async Task<T> RunWithOfflineFallbackAsync<T>(
@@ -195,10 +187,7 @@ internal sealed class UnrealPythonTaskExecutionService
     /// 廉价的预判：**有没有 UnrealEditor 在跑** —— 有才值得去试在线那条路。
     ///
     /// 【为什么不在这里比对工程和引擎】
-    /// 原来这里要求"进程的 exe 路径里含**当前配置的引擎根目录**"，而那个配置是会过期的：
-    /// 2026-10-12 实测配置指向一个根本不存在的引擎目录，于是这里恒为 false、
-    /// 每次都直接走离线 —— 而真正在跑的编辑器用的是工程 EngineAssociation 指的引擎。
-    ///
+    /// 配置里的引擎路径可能过期，而真正在跑的编辑器用工程 EngineAssociation 指的引擎。
     /// 权威判断在 Python 那边（<c>run_remote_unreal_job.py</c> 的 <c>_find_matching_node</c>：
     /// 要求节点的 project_root 与 engine_root **都对得上**）。
     /// 这里多判一道只会多一种判错的机会，而判错的代价是"本来能在线却走了离线"——
@@ -238,7 +227,6 @@ internal sealed class UnrealPythonTaskExecutionService
     /// <c>EngineRoot</c> 这个词在代码里确实有两种含义（上游的解析器各用过一种），
     /// 与其去赌调用方传的是哪种，不如这里两种都试 —— 赌错的代价是
     /// "在线那条路整个失败"，而那个错从现象上很难看出来。
-    /// （零境的远程脚本在这一点上也是两种都试的。）
     /// </summary>
     public static string ResolveBundledPythonPath(string engineRoot)
     {
@@ -272,13 +260,6 @@ internal sealed class UnrealPythonTaskExecutionService
             new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         File.Move(temporaryPath, normalizedJobPath, overwrite: true);
     }
-
-    // MatchesProject / EnumerateRunningEditorDescriptors / TryResolveEngineRoot /
-    // SafeFullPath 已删除（2026-12-03）：它们服务的是旧版"在 C# 侧按进程描述串
-    // 匹配工程与引擎"的预判。现在 ShouldUseRunningEditor 只做"有没有 UnrealEditor
-    // 在跑"的廉价预判，真正的工程/引擎匹配交给 Python 侧
-    // （run_remote_unreal_job.py 的 _find_matching_node），这四段没有任何调用点。
-    // 保留它们只会让人以为 C# 这边还在做匹配，排查时看错地方。
 
     private static string Quote(string value) => $"\"{value.Replace("\"", "\"\"")}\"";
 }

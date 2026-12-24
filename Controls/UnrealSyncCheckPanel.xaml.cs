@@ -36,10 +36,7 @@ public sealed partial class UnrealSyncCheckPanel : UserControl
     /// </summary>
     internal event EventHandler<UnrealSyncCheckRow>? CheckItemClicked;
 
-    // 下面这个方法名必须和 XAML 里的 Click= 完全一致 ——
-    // 生成器是按名字找的，名字不对就是 CS1061。
-    // （2026-10-12 实际踩过一次：这里叫 RunCheckButton_Click，
-    //   而 XAML 里写的是 CheckUnrealSyncButton_Click。）
+    // 方法名必须和 XAML 里的 Click= 完全一致，否则生成器报 CS1061。
 
     private void CheckUnrealSyncButton_Click(object sender, RoutedEventArgs e) =>
         CheckRequested?.Invoke(this, EventArgs.Empty);
@@ -47,8 +44,7 @@ public sealed partial class UnrealSyncCheckPanel : UserControl
     /// <summary>
     /// 点整行：把这一行交给窗口。
     ///
-    /// 【为什么不再弹窗】原来点一下要弹框解释"建在哪、叫什么"，还带「建文件夹」；
-    /// 现在行里已经把路径和类型摆在明面上，点击就是零境那套"直接复制正确名称"。
+    /// 行内已经显示路径与类型，点击直接复制正确名称，不再弹窗解释。
     /// </summary>
     private void CheckItemRow_Click(object sender, RoutedEventArgs e)
     {

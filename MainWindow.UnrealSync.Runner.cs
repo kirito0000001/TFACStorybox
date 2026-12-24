@@ -105,13 +105,7 @@ namespace GalExcleTools
                 AppendBrokenAliasWarnings(assetLibrary, warnings);
             }
 
-            // 目标内容夹不再由用户手选 —— 固定是 <工程>/Content/AssetMaterial，由 .uproject 推导。
-            //
-            // 老方案是「手选一个夹 + 硬性要求它叫 Narrative」，那条校验的注释原话是
-            // 「避免素材同步到错误目录」。新落点跨了 /Game 下三个顶层目录
-            // （AssetMaterial / BaseC / UIWidget），选一个"目标夹"已经没有意义，
-            // 所以选择项与那条校验一起退休（2026-10-12 定）。
-            //
+            // 目标内容夹固定由 .uproject 推导为 <工程>/Content/AssetMaterial。
             // ⚠️ 下面这一对**必须成对**：
             //     TargetAssetRoot        = /Game/AssetMaterial
             //     TargetContentFolderPath = <工程>/Content/AssetMaterial
@@ -221,16 +215,8 @@ namespace GalExcleTools
             // 别名只影响"数据行 vs 文件清单"的口径，值得在同步前说清楚：
             // 行要保留（游戏里按别名代号查得到），文件不重复导入（贴图指到本体）。
             var aliasCount = allCharacters.Count(character => character.IsLinked);
-            // ⚠️ 这里的目录必须跟着 UnrealSyncPathPolicy 的落点走。
-            //
-            // 2026-10-12 落点整体搬到 Content/AssetMaterial 之后，这段还在数
-            // "BackGround / BGM / Scene_Effect / Voice" 这些**旧布局**的名字 ——
-            // 它们在新落点下根本不存在，于是四个"引擎内已有 N 个 .uasset"恒为 0。
-            // 数字本身不拦路，但它会让人以为"引擎里一个都没有、这次是全量导入"，
-            // 而实际上增量同步只补了少数几个 —— 这是**假信息**，比不显示更糟。
-            //
-            // 所以路径一律从 Policy 的常量换算，别再在这边手拼目录名：
-            // 以后落点再挪，改 Policy 一处就够了。
+            // 目录必须跟着 UnrealSyncPathPolicy 的落点走：落点调整后手拼目录名会悄悄数成 0，
+            // 让"引擎内已有 N 个 .uasset"变成假信息。路径一律从 Policy 常量换算。
             var existingBackgroundCount = UnrealSyncService.CountAssets(
                 ResolveTargetFolderOnDisk(contentFolderPath, UnrealSyncPathPolicy.BackgroundFolder));
             var existingMusicCount = UnrealSyncService.CountAssets(
@@ -247,8 +233,6 @@ namespace GalExcleTools
                 $"环境音/特殊音效：源文件 {sceneCount + soundEffectCount} 个，引擎内已有 {existingSceneCount} 个 .uasset。",
                 $"文本语音：源文件 {voiceCount} 个，引擎内已有 {existingVoiceCount} 个 .uasset；同步后会按剧情行号刷新 MusicPlayer 语音映射。",
                 $"变量列表：背景 {backgroundCount}、BGM {musicCount}、环境音 {sceneCount} —— 直接写进 UI_Story.BGMaps 与 MusicActor 的 BGMaps / BGMapsLoopStart / SceneMaps，不再走索引表。",
-                // ExsIndexMap 那张表 2026-12-05 已随 SPSceneMaps 上线而删除（见 UnrealSyncPathPolicy）。
-                // 这一行原来还写着「仍同步到 ExcelTexts/ExsIndexMap」，是同步台上一条会误导人的旧文案。
                 $"特殊音效：{soundEffectCount} 个 —— 和环境音共用场景音效目录，写成 MusicActor 的 SPSceneMaps 列表。",
                 $"CSV 表格：{csvCount} 个，将导入到 ExcelTexts。",
                 $"立绘图层：{characterLayerCount} 个，落在 Lustration_Image/角色/图层（DN_Cloths、FC_Face、AD_Adorn）。",
@@ -312,10 +296,8 @@ namespace GalExcleTools
             IProgress<UnrealSyncProgressUpdate>? progress = null,
             CancellationToken cancellationToken = default)
         {
-            // 不再读角色滤镜表：它只服务素材库侧的立绘预览，**不进 Unreal**。
-            // 这里以前会读一份塞进清单的 Filters 字段，而同步脚本从头到尾没消费过它 ——
-            // 白读一次索引、白写一份载荷。真正要同步的是立绘图层的引用（ResolveEditor 段）。
-            // 不再包 Task.Run：进程编排本身已经是 async 的（UnrealSyncProcessRunner）。
+            // 角色滤镜表只服务素材库预览，不进入 Unreal，这里不读取。
+            // 进程编排本身已经是 async 的（UnrealSyncProcessRunner），不再包 Task.Run。
             return await _unrealSyncService.RunAsync(
                 context,
                 changePlan,

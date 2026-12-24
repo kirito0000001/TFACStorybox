@@ -42,26 +42,14 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
-        // ShowUnrealBackupDialogAsync 已删除（2026-10-12）：同步前的回退点从
-        // "问要不要打 zip" 改成"直接做一次全量本地提交"，不再需要询问。
-        // 见 Services/UnrealSync/UnrealSyncGitCommitService。
-
-        // ShowRunningUnrealEditorDialogAsync 已删除（2026-10-12）：
-        // 它建议"先关闭正在运行的编辑器"，而在线执行上线之后那条建议正好是反的 ——
-        // 编辑器开着才是我们要的（在线走的就是它，快约十倍）。
-        // 真连不上时 RunWithOfflineFallbackAsync 自己会退回离线并留痕，不需要问用户。
-        // 配套的 CloseRunningUnrealEditors 也一起删了 —— 它的唯一调用点就在那段里。
-
         private async Task ShowUnrealSyncFinishedDialogAsync(
             UnrealSyncContext context,
             UnrealSyncResult result,
             UnrealSyncChangePlan changePlan,
             bool succeeded)
         {
-            // 标题与正文跟状态条走**同一套判据**（succeeded = 窗口算出的 reportSuccess），
-            // 不再看退出码：commandlet 只要工程别处有编译错误就会返回非 0，
-            // 那是"工程的问题"，不是"这一轮同步没做成"。以前这里按退出码说话，
-            // 于是会出现"状态条说完成、弹窗却让你去查退出码"的自相矛盾。
+            // 标题与正文跟状态条走同一套判据（succeeded = 窗口算出的 reportSuccess），
+            // 不看退出码：commandlet 可能因工程别处的编译错误返回非 0，与本轮成败无关。
             //
             // 按钮也按结论换位：成功时主按钮是「打开虚幻项目」（该去看结果了）；
             // 没完整完成时主按钮是「打开日志目录」（该去查没过的项了）。

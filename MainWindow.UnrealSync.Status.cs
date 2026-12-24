@@ -60,12 +60,8 @@ namespace GalExcleTools
         /// <see cref="UnrealSyncPreflightCheck"/> 里 —— 这个方法只负责
         /// "从界面上把路径取出来、把结果交给 VM"。
         ///
-        /// <para>⚠️ **只读、不写盘**：这里绝不能再顺手建目录。</para>
-        /// 以前这里会在每次刷新时 `Directory.CreateDirectory(Content/Movies)`，
-        /// 于是：① 一个手滑写错的 .uproject 路径也能在别处造出 `Content\Movies`；
-        /// ② 检测把要查的目录提前建好了，这一项永远是绿的，失去意义；
-        /// ③ 和「预检只读」的约定自相矛盾。真同步时 Python 脚本会自己
-        /// `os.makedirs(Content/Movies, exist_ok=True)`，不会因此丢功能。
+        /// <para>⚠️ **只读、不写盘**：预检不得创建目录，否则检测会改变被检测的状态，
+        /// 写错的 .uproject 路径还会在别处造出目录。真同步时脚本会按需创建 Content/Movies。</para>
         /// </summary>
         /// <returns>检测是否成功完成（失败时 VM 里已经铺好失败原因）。</returns>
         private bool RunUnrealSyncPreflightCheck()
@@ -75,10 +71,7 @@ namespace GalExcleTools
 
             try
             {
-                // 注意参数顺序：Run(unrealProjectPath, enginePath)。
-                // 这里原先传反了（引擎在前），后果不只是两行显示错 ——
-                // 检测发现"工程不存在"就会**提前返回**，后面十几项目录/资产检查根本没跑，
-                // 于是整层只剩两条"不合规"。2026-10-12 从截图上看出来的。
+                // 参数顺序是 Run(unrealProjectPath, enginePath)。
                 var result = UnrealSyncPreflightCheck.Run(unrealProjectPath, enginePath);
                 _applicationViewModel.UnrealSync.ApplyCheckResult(result);
                 return true;
@@ -161,9 +154,7 @@ namespace GalExcleTools
 
         private void SetUnrealSyncProgress(bool isVisible, string message, bool isIndeterminate = true, double value = 0)
         {
-            // 这里原来还有三行重置页面内进度面板（UnrealSyncProgressPanel / Bar / Text）的代码。
-            // 那三个元素**恒为 Collapsed**、从来没显示过 —— 真正的进度走下面的全局浮层。
-            // 一并删掉：死控件 + 死代码只会让人以为"页面上也有个进度条"。
+            // 页面内没有独立进度条，进度统一走全局浮层。
             if (isVisible)
             {
                 if (!_isGlobalProgressVisible)
@@ -235,9 +226,7 @@ namespace GalExcleTools
         /// <summary>
         /// 把变更计划铺成**一张对比表**：一行 = 一个类别变了多少。
         ///
-        /// 这里原来是"把每个文件名都列出来"（27 个背景 + 18 个 BGM + 138 个立绘……几百行），
-        /// 一屏装不下、也没人看得下去。现在只报数量与目标位置 ——
-        /// 想知道具体是哪些文件，去 Unreal 内容浏览器里看比在日志里翻更直接。
+        /// 只报数量与目标位置；具体文件到 Unreal 内容浏览器或日志里看。
         /// </summary>
         private void ApplyUnrealSyncChangePlan(UnrealSyncChangePlan changePlan)
         {
@@ -336,15 +325,12 @@ namespace GalExcleTools
         /// <summary>
         /// 目标目录 → 给人看的类别名。
         ///
-        /// 这里必须跟着 <see cref="UnrealSyncPathPolicy"/> 的落点走：落点换了而这里没换，
-        /// 对比表里就会出现一串 /Game/... 路径当"类别名"。
-        /// （2026-10-12 之前这里判的还是 /BackGround、/BGM、/Lustration 那套旧布局。）
+        /// 这里必须跟着 <see cref="UnrealSyncPathPolicy"/> 的落点走，
+        /// 否则对比表里会出现一串 /Game/... 路径当"类别名"。
         /// </summary>
         private static string GetUnrealSyncDestinationDisplayName(string destination)
         {
-            // 中文名跟着落点走：映射表在 UnrealSyncPathPolicy 里（落点常量的唯一出处），
-            // 这里只是转调。原来这张表在这儿另写了一份，2026-10-14 加了道具图片之后
-            // 就漏了一项；同步前检测更是压根用不上它（那边在服务层，够不着窗口）。
+            // 中文名映射统一在 UnrealSyncPathPolicy（落点常量的唯一出处），这里只转调。
             return UnrealSyncPathPolicy.GetDestinationDisplayName(destination);
         }
 

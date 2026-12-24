@@ -48,16 +48,11 @@ internal sealed partial class UnrealSyncService
     private static readonly IReadOnlyDictionary<string, string> EmptyAtlasHashes =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-    // 这里原来有一份 ExpectedNarrativeFolders（BackGround / BGM / ExcelTexts / Lustration /
-    // Scene_Effect / Voice），已删 —— 落点整组换到 UnrealSyncPathPolicy.ExpectedContentFolders，
-    // 而且那份是**相对 Content** 的路径（Content 由 .uproject 推导，不再手选目标夹）。
-    // 与之配套的那条「目标同步文件夹必须命名为 Narrative」的硬校验也一并退休。
-
     private readonly JsonSerializerOptions _jsonOptions;
     private readonly StoryCsvService _storyCsvService;
     private readonly StoryDocumentRepository _storyDocumentRepository;
 
-    /// <summary>同步一次的超时。老实现里这个 30 分钟写死在等待循环里。</summary>
+    /// <summary>单次同步的超时。</summary>
     private static readonly TimeSpan UnrealSyncTimeout = TimeSpan.FromMinutes(30);
 
     /// <summary>在线 / 离线的选路与启动构造。见 <see cref="UnrealPythonTaskExecutionService"/>。</summary>
@@ -191,7 +186,7 @@ internal sealed partial class UnrealSyncService
             syncState,
             atlasIndex);
 
-        // 删除范围的规矩（2026-10-13 定下来的，两句话）：
+        // 删除范围的两条规则：
         //
         //   1. **工具箱独占的子目录** → 清空（"素材文件夹里不能有别的"）。
         //      背景图 ImageS/Background_Image/PlotUse、BGM Sound/BGM/PlotUse、
@@ -201,17 +196,14 @@ internal sealed partial class UnrealSyncService
         //      Sound/Scene_Effect 就是这一类：里面同时住着工程自己的
         //      MetaScene / Scene_Class，整目录清一次就把它俩清掉了。
         //
-        // 落点搬进 Sound/ 之后，"路径在工具箱的落点里"不再等于"这个目录归工具箱" ——
-        // 这是这次弄丢六个文件的根子。判断依据要落到"目录里除了工具箱的还有没有别人的"。
+        // 路径在工具箱的落点里，不等于这个目录归工具箱；还要看目录里有没有工程自己的资产。
         //
         // 补一条相关的：**引用还没改好就删** 是另一个坑（写 BGMaps 失败、删除照跑，
         // 于是引用全断）。那道闸门加在脚本里 —— 删之前先看有没有失败项，不在这一层。
 
         // ── 素材改名：能改名就不要"删旧 + 导新" ──────────────────────
         //
-        // 源文件改了名，老做法是"旧资产进删除组被删掉 + 新资产再导入一遍"——
-        // 那会把 Unreal 里**所有引用旧资产的地方全部打断**。
-        // 改名的正确做法是保留引用（零境那边专门有一个 OP_RENAME 干这个）。
+        // 源文件改名时用 Unreal 的重命名保留资产引用；直接删旧导新会打断所有旧引用。
         //
         // ⚠️ 顺序很关键：**先认出改名，再把它从删除组里摘掉**。
         // 不摘的话，计划表上会同时出现"改名"和"删除同一个旧路径"两条互相矛盾的行 ——
@@ -249,8 +241,7 @@ internal sealed partial class UnrealSyncService
             .Select(entry => entry.TableAsset)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        // 素材索引表（ExsIndexMap）2026-12-05 随 SPSceneMaps 一起退休：
-        // 特殊音效改成写变量列表，那张表已经从工程里删掉，这里不再生成、不再导入。
+        // 特殊音效写变量列表，不再生成/导入旧的素材索引表。
 
         // 剧情选项分支和语音行号都要读全部章节文档；这里**只加载一次**，两段共用。
         // 原先两段各自 new ProjectWorkspaceService + 逐章 Load，同一份 JSON 每轮计划读两遍。

@@ -18,9 +18,9 @@ namespace GalExcleTools.Services;
 /// 建成了 DataTable —— 文件都在、同步也"成功"，但游戏侧取不到东西。
 /// 所以资产那几项要连**类型**一起查（类型从 .uasset 里读，见 <see cref="UnrealAssetTypeProbe"/>）。
 ///
-/// 【一条从零境学来的规矩：读不到 ≠ 不对】
-/// 它有一句注释原话：「拿"没读到"当成"父类不对"，会把角色 Item 永久判成不合规 ——
-/// 那是**假红**」。所以这里凡是"读不出来"的情况一律**不判失败**，
+/// 【读不到 ≠ 不对】
+/// 拿着"没读到"当成"父类不对"，会把合规资产永久判成不合规，即假红。
+/// 所以这里凡是"读不出来"的情况一律**不判失败**，
 /// 宁可少报一条，也不要报一条假的 —— 假红会让人不再信这张表。
 /// </summary>
 internal static class UnrealSyncPreflightCheck
@@ -39,18 +39,15 @@ internal static class UnrealSyncPreflightCheck
         // 只有**工程**找不到才提前收工：下面所有路径都是按 .uproject 拼出来的，
         // 工程不对的话它们全是假的，硬凑只会刷一屏假红。
         //
-        // ⚠️ 引擎不对**不能**提前收工。这两件事互不相干 ——
-        // 引擎选错了，照样该告诉你"目录都在、资产类型对不对"。
-        // 2026-10-12：我重写这一段时把条件写成了 items.Any(不合规)，
-        // 于是引擎一红后面十几项全不出现 —— 那个"只剩两项"的老毛病又犯了一遍。
-        // 它不是"没删干净"，是把判据写宽了：判据必须是**这一条**（工程），
+        // ⚠️ 只有工程不合法才提前返回。引擎不对不影响后面的目录 / 资产检查：
+        // 引擎选错时仍应指出目录和类型是否正确，判据只能是工程这一条。
         // 而不是"有没有任何一条不合规"。
         if (!projectCheck.IsCompliant)
         {
             return BuildResult(items);
         }
 
-        // Content 目录不再单列一项：工程选对了它必然存在（用户 2026-12-24 定）。
+        // Content 目录不单列一项：工程选对了它必然存在。
         // 真缺了也不用早退 —— 下面每个目录 / 资产都会如实报"不存在"，比"只剩两条全绿"诚实。
         var contentPath = UnrealSyncPathPolicy.ResolveContentFolderPath(unrealProjectPath!);
 
@@ -64,9 +61,7 @@ internal static class UnrealSyncPreflightCheck
 
         // ── 3. 要写进去的目标资产：连类型一起查 ──────────────────────
         //
-        // 类型**优先问清单**（同步脚本在 Unreal 里写的那份，权威），
-        // 没有清单才退回落文件头扫（粗，但不用跑引擎）。
-        // 这跟零境一样：它的 assetClass 也是读清单读来的，不是猜的。
+        // 类型优先读同步脚本在 Unreal 里写出的清单，没有清单才退回落文件头扫。
         var assetTypes = UnrealAssetTypeManifest.Read(unrealProjectPath!);
         items.Add(CheckAsset(
             contentPath,
@@ -84,10 +79,8 @@ internal static class UnrealSyncPreflightCheck
             typeLabelOverride: "蓝图"));
         // ⚠️ 期望类型写的是 **Unreal 会报的那个类名**，不是"它逻辑上是什么"。
         // 数据资产那一项尤其容易写错：DA_LustrationInfor 是**蓝图化的数据资产**
-        // （父类 PDA_LustrationData 是个蓝图），Unreal 对它报的 asset_class 就是
-        // /Script/Engine.Blueprint —— 所以这里期望 "Blueprint" 而不是 "DataAsset"。
-        // 2026-10-12：我原来写 "DataAsset"，结果两项正确资产被判成「类型不对」——
-        // 那是**假红**，比不查更糟。
+        // （父类 PDA_LustrationData 是个蓝图），Unreal 对它报的 asset_class 是
+        // /Script/Engine.Blueprint，所以这里期望 "Blueprint" 而不是 "DataAsset"。
         items.Add(CheckAsset(
             contentPath,
             assetTypes,
@@ -101,9 +94,8 @@ internal static class UnrealSyncPreflightCheck
             "小预览数据资产（蓝图化，所以类名是 Blueprint）",
             "Blueprint",
             UnrealSyncCheckSeverity.Warning));
-        // 特殊音效索引表（ExsIndexMap）2026-12-05 已停用：特殊音效改写成
-        // MusicActor 的 SPSceneMaps 列表，表本身也从工程里删了 —— 这里不再检查它，
-        // 否则每次预检都会报一条"找不到 ExsIndexMap"的假警告。
+        // 特殊音效索引表已停用，特殊音效改写成 MusicActor 的 SPSceneMaps 列表；
+        // 这里不再检查旧索引表。
         items.Add(CheckAsset(
             contentPath,
             assetTypes,
@@ -112,9 +104,7 @@ internal static class UnrealSyncPreflightCheck
             "DataTable",
             UnrealSyncCheckSeverity.Warning));
 
-        // git 仓库、Python 远程执行、素材库目录都不在这里查了（用户 2026-12-24 定）：
-        // 它们要么能从工程 / 工作台直接推断，要么不该占一行检测项。
-        // 同步前的本地提交与在线执行各自在跑的时候自己确认。
+        // git 仓库、Python 远程执行、素材库目录由同步流程在运行时确认，不占检测项。
 
         return BuildResult(items);
     }
@@ -178,9 +168,7 @@ internal static class UnrealSyncPreflightCheck
     {
         var configured = unrealProjectPath ?? string.Empty;
         var exists = !string.IsNullOrWhiteSpace(configured) && File.Exists(configured);
-        // 和 ValidateUnrealSync 的口径对齐：光有文件还不够，必须真的是 .uproject。
-        // 以前这里只看文件存在，于是把一个随便什么文件写进 project.meta.json 时，
-        // 配置层显示“合规”、同步区却报“请选择有效的 .uproject 文件”，两张表自相矛盾。
+        // 和 ValidateUnrealSync 的口径对齐：文件还必须确实是 .uproject。
         var hasUprojectExtension = exists &&
             configured.EndsWith(".uproject", StringComparison.OrdinalIgnoreCase);
         var compliant = exists && hasUprojectExtension;
@@ -208,8 +196,7 @@ internal static class UnrealSyncPreflightCheck
     /// 查一个落点目录在不在。
     ///
     /// 【这一项的三段信息去哪了】
-    /// 标题：**中文名**（「背景图」「道具图片」…）—— 原来直接把英文相对路径当标题，
-    ///       十几项排下来是一屏 ASCII，看不出哪项是哪项。
+    /// 标题：**中文名**（「背景图」「道具图片」…），而不是英文相对路径。
     /// 整行按钮的右侧值：**完整磁盘路径**（`D:\...\Content\AssetMaterial\...`）——
     ///       横向空间够，直接给完整路径；相对路径在 ExpectedPath / 悬停提示里。
     /// 第二行（类型标识）由 <see cref="UnrealSyncCheckItem.TypeLabel"/> 给「文件夹」；

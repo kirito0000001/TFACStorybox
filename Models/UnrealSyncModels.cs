@@ -27,8 +27,7 @@ internal sealed record UnrealSyncProgressUpdate(string Message, double Percent)
     /// <summary>
     /// 脚本报的阶段名（进度 JSON 里的 <c>Stage</c>，例如 ReadManifest / UpdateVoiceMaps）。
     ///
-    /// 原来这个字段**被丢掉了**：脚本一直在写，而 C# 这边只留 Message + Percent，
-    /// 于是界面上永远只有一句话、看不出"现在到哪一段"。
+    /// 脚本在进度 JSON 里写入的阶段名，C# 侧用来显示和执行阶段日志。
     /// </summary>
     public string Stage { get; init; } = string.Empty;
 
@@ -147,9 +146,7 @@ internal sealed record UnrealSyncImportGroup(
 /// 一条"其实是同一个素材改了名"的项。
 ///
 /// 【为什么需要它】
-/// 源文件改了名，老做法是"旧资产进删除组被删掉 + 新资产再导入一遍"——
-/// 那会把 Unreal 里**所有引用旧资产的地方全部打断**。
-/// 改名的正确做法是保留引用（零境那边专门有一个 OP_RENAME 干这个）。
+/// 源文件改名时对 Unreal 资产做 rename 才能保留引用；删旧导新会打断所有旧引用。
 ///
 /// 【怎么判出来的】
 /// 不用新状态字段：state.SourceHashes 是"目标对象路径 → 源文件内容哈希"，
@@ -263,10 +260,8 @@ internal sealed class UnrealSyncExecutionReport
     /// <summary>
     /// **执行后复扫验证**的逐项结果（脚本收尾时再扫一遍实际状态写进来的）。
     ///
-    /// 为什么要它：光比计数判断不了"同步成功"—— 计数能对上、内容却是错的
-    /// （导入了 27 个文件，但不是那 27 个）完全可能。
-    /// 零境那边专门有一个 UnrealBridgeVerificationService 做这件事：执行完拿
-    /// **重新扫描的两侧快照**逐项核对计划，核对不过就**拒绝写入成功状态**。
+    /// 为什么要它：光比计数判断不了"同步成功" —— 计数能对上、内容却可能不对。
+    /// 执行完重新扫描实际状态，逐项核对计划；核对不过就拒绝写入成功状态。
     /// 这里只做 Unreal 侧那一半（工具箱侧的文件本来就在本地，窗口自己看得见）。
     /// </summary>
     public List<UnrealSyncVerificationEntry> Verification { get; set; } = [];
@@ -324,10 +319,8 @@ internal sealed class UnrealSyncState
     /// 目标对象路径 → 源文件的**轻量指纹**（<c>长度|最后写入时间</c>）。
     ///
     /// 【为什么需要它】
-    /// <see cref="SourceHashes"/> 只有内容哈希，判断"这个文件变了没有"必须**把文件读一遍**。
-    /// 这个素材库一次同步要过 1012 个文件、2.9 GB：实测 4 路并行 SHA256 要 39 秒，
-    /// 8 路也要 24 秒 —— 而一次"检测差异 + 确认同步"要跑两遍。
-    /// UE 侧真正干活只要 3 秒，时间全耗在"反复证明文件没变"上。
+    /// <see cref="SourceHashes"/> 只有内容哈希，判断文件是否变化必须把文件读一遍；
+    /// 轻量指纹让"长度和修改时间都没变"的文件直接沿用旧哈希。
     ///
     /// 有了这份指纹，下一轮先 stat 一下：长度和修改时间都没变，就直接沿用上一轮的哈希，
     /// 文件根本不打开。常态同步从几十秒降到几十毫秒。
@@ -345,7 +338,7 @@ internal sealed class UnrealSyncState
     /// 它只回答得了"CSV 变了没有"，回答不了"表里现在装的是什么"。
     /// 而表是会被外部改的：在编辑器里点一次「重新导入」、或手工改几行，
     /// CSV 一点没变、表却回到了旧版本 —— 只看 CSV 哈希就会永远跳过，
-    /// 错位再也补不回来（2026-12-04 实战：367 行里 208 行的背景索引对不上）。
+    /// 错位再也补不回来。
     ///
     /// 这里记的是**表资产自己**的指纹：它变了，说明表被动过，必须重写。
     /// </summary>
@@ -357,8 +350,7 @@ internal sealed class UnrealSyncState
     /// <para>没有这一份的话，只有"缓存文件在不在"能判，图集改了一张图也看不出来 ——
     /// 结果就是永远拿第一次打的那张图去切，改了素材也不生效。</para>
     ///
-    /// <para>老状态文件里没有这个字段时它是空字典，那意味着"每份都重打一次" ——
-    /// 慢一轮，但不会错。</para>
+    /// <para>没有这个字段（空字典）时每份图集都会重打一次，慢一轮但不会错。</para>
     /// </summary>
     public Dictionary<string, string> AtlasHashes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }

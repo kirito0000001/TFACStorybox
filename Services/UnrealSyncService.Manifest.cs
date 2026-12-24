@@ -31,29 +31,16 @@ internal sealed partial class UnrealSyncService
         var manifest = new
         {
             ProtocolVersion = 1,
-            // 资产名里**会被 Unreal 换成下划线**的那些字符。
-            //
-            // 为什么要把这条规则带进清单：脚本要按它算"这个素材该落到哪个包"，
-            // 而 Unreal 的导入器也按它清洗文件名 —— 两边必须**同一条规则**，
-            // 否则"我算的期望路径"和"它实际建出来的资产"对不上，
-            // 复扫就会把成功的导入报成失败（假红）。
-            //
-            // 2026-10-13 实测：源文件名叫 Vo-012-.不要.wav，Unreal 把那个点换成了下划线
-            // （Vo-012-_不要），而脚本没换 —— 55 项语音全部"验证没通过"，
-            // 于是整次同步被判成"未完整完成"，连同步状态都不写，
-            // 下一次检测又是"全部都有差异"。一环扣一环，起点就是这一个点。
-            //
-            // 规则**只在这边维护一份**（旧版就是这么做的：C# 算好名字放进清单，
-            // 脚本直接照用）。这里选择把字符集带过去，而不是把成品名字一个个塞进清单，
-            // 是因为清单里的结构（每组一个目录 + 一串文件）更紧凑，不值得为它改结构。
+            // 资产名里会被 Unreal 换成下划线的字符。脚本按同一规则算期望包路径，
+            // 否则脚本算出的路径和 Unreal 导入器实际生成的资产对不上，复扫会误报失败。
+            // 规则只在 C# 维护一份，字符集随清单下发，避免两边各写一份。
             ImportNameInvalidChars = InvalidUnrealObjectNameCharacters,
             // 视频扩展名由清单带给脚本，复制到 Content/Movies 时不再另维护一份。
             VideoExtensions = VideoAssetService.Extensions,
             ProgressPath = progressPath,
             ResultPath = resultPath,
-            // 资产类型清单的落点：和进度 / 结果那几个文件同一个目录（Saved/GalExcleTools）。
-            // 脚本会把这次涉及到的资产**当时的类名**写进去，给"同步前检测"用 ——
-            // 类型必须是问 Unreal 要来的，不是从文件里猜的（零境也是这个路子）。
+            // 资产类型清单的落点：和进度 / 结果文件同目录（Saved/GalExcleTools）。
+            // 脚本会把这次涉及到的资产当时的类名写进去，供同步前检测读取。
             AssetTypesPath = Path.Combine(
                 Path.GetDirectoryName(resultPath) ?? string.Empty,
                 UnrealAssetTypeManifest.FileName),
@@ -114,13 +101,8 @@ internal sealed partial class UnrealSyncService
                 ShouldUpdate = changePlan.StoryBranchesChanged,
                 Sources = changePlan.StoryBranchesChanged ? changePlan.StoryBranches : []
             },
-            // ⚠️ 这一段现在只描述**一个** map：主语言 → VoiceMaps。
-            // 虚幻侧 2026-12-12 加了 VoiceSubMaps（次级语音列表），结构完全相同；
-            // 补全时这里要变成"两个 map 各带一份 Entries"，
-            // 脚本那边也要成对写、成对清理、成对校验。详见 BuildVoiceMapSyncEntries 的注释。
             // 两个槽位成对下发：主语言 → VoiceMaps，次级语言 → VoiceSubMaps。
-            // 只有一个语种时 SubEntries 是空数组 —— 脚本会把次槽里的托管表清掉（留空），
-            // 而不是复制一份主语言。
+            // 只有一个语种时 SubEntries 是空数组，脚本会清空次槽而不是复制主语言。
             VoiceMap = new
             {
                 BlueprintAsset = MusicPlayerBlueprintAssetPath,
@@ -131,9 +113,6 @@ internal sealed partial class UnrealSyncService
                 Entries = changePlan.VoiceMapsChanged ? changePlan.VoiceMaps : [],
                 SubEntries = changePlan.VoiceMapsChanged ? changePlan.VoiceSubMaps : []
             },
-            // ⚠️ 这里原来还有一份 Filters（角色滤镜配置）。脚本从来没读过它 ——
-            // 滤镜是素材库侧预览用的数据，不进 Unreal；带进清单只会让清单看起来
-            // "还有一份没被消费的配置"。删掉，别留死载荷。
             // 组的 SoundClassPath 是“导入后要把 SoundClass 设成谁”（目前只有视频音轨用）。
             // 交给脚本在导入完成后设置 —— 音量分类不对，游戏里的音量就对不上。
             Imports = changePlan.ImportGroups.Select(group => new
@@ -146,7 +125,7 @@ internal sealed partial class UnrealSyncService
             Deletes = changePlan.DeleteGroups
         };
 
-        File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, _jsonOptions), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        AtomicFileWriter.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, _jsonOptions));
     }
 
     /// <summary>

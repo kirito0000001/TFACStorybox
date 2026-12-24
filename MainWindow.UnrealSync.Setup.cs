@@ -62,13 +62,12 @@ namespace GalExcleTools
         /// <summary>
         /// 把当前工作台项目的 Unreal 绑定铺到界面上。
         ///
-        /// 【真源口径（用户 2026-11-30 定：收）】**以项目里的 project.meta.json 为准**。
+        /// 【真源口径】以项目里的 project.meta.json 为准。
         /// 同步台不再让人选工作台项目：能进这个页面时项目已经开着（左栏门禁），
         /// 所以这里读的就是 <see cref="_currentProject"/> 自己那份绑定。
         ///
-        /// 【为什么不再有"全局默认值"】AppSettings 里那三个 Unreal 路径已删。
-        /// 留着它们会变成第二真源：项目没绑过时不知道该显示哪一份、绑过时又和项目里那份各说各话。
-        /// 不做的旧版回退：老项目如果只写过全局设置，进页面会显示"还没选 .uproject"，重新选一次即可。
+        /// AppSettings 不再保存 Unreal 路径，避免项目绑定与全局默认出现第二真源；
+        /// 没有绑定过的项目会显示"还没选 .uproject"，选择后写回项目即可。
         /// </summary>
         private void ApplySelectedUnrealProjectBindingToUi()
         {

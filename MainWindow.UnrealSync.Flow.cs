@@ -89,8 +89,7 @@ namespace GalExcleTools
             var csvExportBand = progressPlan[UnrealSyncProgressPlan.StoryCsvExport];
             var detectBand = progressPlan[UnrealSyncProgressPlan.Detect];
 
-            // 这里的顺序是"先导出剧情 CSV、再做差异检测"，所以进度也从 CSV 那一段开始报 ——
-            // 原来这一段被硬编码成 4%，和计划里其它阶段的百分比互相打架。
+            // 顺序是先导出剧情 CSV、再做差异检测，所以进度也从 CSV 那一段开始报。
             SetUnrealSyncProgress(
                 true,
                 progressPlan.Caption(UnrealSyncProgressPlan.StoryCsvExport, "正在从 StoryDocument 生成剧情 CSV..."),
@@ -105,8 +104,7 @@ namespace GalExcleTools
             DateTime? unrealExecutionStartedAtUtc = null;
             try
             {
-                // 开一个新日志批次。之后每一行都带 run= 与 step=，
-                // 出了错一眼看得出是哪一次、哪一段（以前没有这个，翻日志分不出谁是谁）。
+                // 开一个新日志批次。之后每一行都带 run= 与 step=，便于区分不同轮次和阶段。
                 BeginLogRun($"同步到虚幻 · {validation.Context.Project.Name}");
                 AppendLog(
                     LogKind.User,
@@ -224,11 +222,7 @@ namespace GalExcleTools
                 progressPlan.Caption(UnrealSyncProgressPlan.Detect, "差异检测完成，准备执行同步..."),
                 false,
                 detectBand.At(100));
-            // ⚠️ 这里原来会弹一个「检测到编辑器正在运行，建议先关闭」的对话框，
-            // 并可选"关闭后同步"。在线执行上线之后**那条建议正好是反的**：
-            // 编辑器开着才是我们要的 —— 在线走的就是它，比冷启一个无头实例快约十倍；
-            // 真连不上，RunWithOfflineFallbackAsync 会自己退回离线并在日志里留痕。
-            // 所以那段连同 CloseRunningUnrealEditors 一起删了（2026-10-12）。
+            // 编辑器开着时直接走在线执行；连不上时由执行服务退回离线并留痕。
             SetUnrealSyncStatus(InfoBarSeverity.Informational, "正在同步", "正在生成导入清单并调用 Unreal Editor，请等待引擎完成资源导入。");
 
             // 遮罩放在这里而不是更早：检测阶段有两条提前返回（CSV 生成失败 / 无需同步），
@@ -257,12 +251,8 @@ namespace GalExcleTools
                         $"同步前快照：{DateTime.Now:yyyy-MM-dd HH:mm:ss}（{validation.Context.Project.Name}）",
                         commitProgress =>
                         {
-                            // ⚠️ **必须 marshal 回 UI 线程**。
-                            // 这个回调是从 UnrealSyncProcessRunner 的轮询循环里发出来的，
-                            // 而那个循环在线程池线程上（它内部用了 ConfigureAwait(false)）——
-                            // 直接在回调里动界面是跨线程访问 UI，轻则 COM 异常、重则界面状态乱掉。
-                            // （同步那条路没这个问题：它用的是 Progress<T>，那个自己会 marshal；
-                            //   而这里传的是裸 Action<string>，没有任何 marshalling。2026-10-13 实测踩到。）
+                            // 这个回调来自进程轮询线程，直接动界面会跨线程访问 UI；
+                            // 同步进度用的 Progress<T> 自带 marshal，这里传的是裸 Action，必须自行排队。
                             if (!DispatcherQueue.HasThreadAccess)
                             {
                                 DispatcherQueue.TryEnqueue(() => ApplyCommitProgress(commitProgress));
@@ -369,8 +359,7 @@ namespace GalExcleTools
                 //     Stage 标成 prepare）；
                 //   · 脚本自己 —— 它的百分比从 60 起步（60 之后才到 100），
                 //     见 UnrealSyncProgressPlan.NormalizeScriptPercent。
-                // 以前不区分来源、一律按 Execute 段算，于是"写清单"那一刻进度条会直接
-                // 顶到执行段的 60% 位置，脚本一启动又跳一次；Prepare 段成了永远走不到的摆设。
+                // 两段必须分开映射，否则写清单时会直接顶到执行段 60% 的位置，脚本启动后又跳一次。
                 var executeBand = progressPlan[UnrealSyncProgressPlan.Execute];
                 var prepareBand = progressPlan[UnrealSyncProgressPlan.Prepare];
                 EnterLogStep(4, "执行 Unreal 同步（导入 / 改名 / 清理 / 写变量）");
@@ -379,7 +368,7 @@ namespace GalExcleTools
                 string? lastLoggedUnrealStage = null;
                 var progress = new Progress<UnrealSyncProgressUpdate>(update =>
                 {
-                    // 「细节」：脚本报的项数（例如"已导入 3/12"）原来在 C# 侧被丢掉了，现在带上。
+                    // 脚本报的项数（例如"已导入 3/12"）。
                     var countText = string.IsNullOrWhiteSpace(update.CountText)
                         ? string.Empty
                         : $"（{update.CountText}）";
@@ -401,17 +390,13 @@ namespace GalExcleTools
                         false,
                         phaseBand.At(subPercent));
 
-                    // 每换一个阶段就记一行 —— 报错时看得出现在走到哪了。
-                    // 以前只有进度条会动、日志不跟着记，出了错看不出是在哪一段出的
-                    // （2026-10-12 就是这个问题：报错在状态条上，日志里却没有上下文）。
+                    // 每换一个阶段记一行，报错时能看出走到了哪一段。
                     if (!string.IsNullOrWhiteSpace(update.Stage) &&
                         !string.Equals(update.Stage, lastLoggedUnrealStage, StringComparison.Ordinal))
                     {
                         lastLoggedUnrealStage = update.Stage;
-                        // 英文方括号标签 + key=value —— 照零境的写法（它的是
-                        // `[Backup] character=... path=...`、`[Step5 Detection Summary] added=1 ...`）。
-                        // 这样是**机器可读**的：出问题时一眼看得出在哪个阶段、第几项，
-                        // 也方便事后按 stage= 去搜。界面上给人看的话在状态条那边，不冲突。
+                        // 阶段日志用 `[Sync Phase] key=value` 形式，便于按 stage= 检索；
+                        // 给人看的文案仍走状态条。
                         var logPhase = isPreparePhase ? "Prepare" : "Execute";
                         AppendLog(
                             LogKind.Info,
@@ -434,8 +419,7 @@ namespace GalExcleTools
                 // **复扫验证**：脚本执行完会再扫一遍实际状态，逐项核对计划里的每一条
                 // （该导入的资产在不在、该删掉的资产是不是真没了）。
                 //
-                // 这是零境那边最该学的一层：光比计数拦不住"数对但内容是错的"——
-                // 导入了 27 个文件、但不是那 27 个，计数照样对得上。
+                // 只比计数拦不住"数对但内容不对"的情况，所以还要逐项核对对象路径。
                 var expectedVerificationCount =
                     changePlan.ImportGroups.Sum(group => group.Files.Count) +
                     changePlan.DeleteGroups.Sum(group => group.Assets.Count) +
@@ -449,9 +433,8 @@ namespace GalExcleTools
                     report.Verification.Count >= expectedVerificationCount &&
                     failedVerifications.Count == 0;
 
-                // 变量列表也要对账：脚本写入 / 确认未变的组数，必须等于计划里的请求数。
-                // 这一段以前完全不在判据里 —— 写变量失败会 add_error，但"脚本根本没走到
-                // 变量段"（异常吞掉 / 清单缺字段）时可能一条 error 都没有，最后报成功。
+                // 变量列表也要对账：脚本写入 / 确认未变的组数，必须等于计划里的请求数；
+                // 脚本没走到变量段时，这个计数会不足，不能判成功。
                 var plannedVariableCount = changePlan.VariablePlan.Requests.Count;
                 var confirmedVariableCount = report is null
                     ? 0
@@ -490,19 +473,11 @@ namespace GalExcleTools
                                 : !variablesComplete
                                     ? $"变量列表没有全部确认：计划 {plannedVariableCount} 组，结果只确认了 {confirmedVariableCount} 组。"
                                     : string.Join(" ", report.Errors.DefaultIfEmpty($"退出码 {result.ExitCode}，部分计划项没有完成。")));
-                // 回退点那一行：以前是 zip 备份路径，现在是本地提交的 HEAD。
                 // 完成后不再往面板里铺清单：结果看上面那条状态，明细看日志。
                 SyncPanel.SummaryText = string.Empty;
 
-                // ⚠️ **错误和警告要一条不落进日志。**
-                //
-                // 以前它们只进了状态条和进度浮层 —— 而那两个都是"看过去就没了"的东西：
-                // 状态条会被下一次操作覆盖、浮层会自己消失。事后能拿来对账的只有日志，
-                // 尤其是 runtime.log 那份全量文件。
-                //
-                // 2026-10-13 用户的原话：「你的 log 甚至没有提醒写的多」——
-                // 说的就是：状态条里那一大串错误，日志里一条都找不到，
-                // 于是想把它贴出来的时候无从下手。
+                // 错误和警告都要进日志：状态条会被下一次操作覆盖、浮层会自动消失，
+                // 事后能对账的只有日志文件。
                 if (!reportSuccess && report is not null)
                 {
                     foreach (var error in report.Errors)
@@ -511,11 +486,8 @@ namespace GalExcleTools
                     }
                 }
 
-                // 警告**成功时也要记**。
-                // 「清理跳过」「旧资产被编辑器占用」「图集跳过」这类都在警告里，
-                // 原来只在失败时输出，于是同步显示"成功"、图上却留着一批没删掉的资产，
-                // 用户完全没线索（2026-12-04 图集删不掉就是这么被藏住的）。
-                // 只展开前 12 条，避免一次几百条把面板刷爆；完整内容在 Unreal 输出日志里。
+                // 成功时也要记警告：清理跳过、资产被占用、图集跳过都会让结果与预期不一致。
+                // 只展开前 12 条避免刷爆面板；完整内容仍在 Unreal 输出日志里。
                 if (report is not null && report.Warnings.Count > 0)
                 {
                     foreach (var warning in report.Warnings.Take(12))
@@ -549,14 +521,7 @@ namespace GalExcleTools
                 }
                 else
                 {
-                    // ⚠️ **部分成功也要记，而且必须记。**
-                    //
-                    // 以前这里是"什么都不记"，后果是：只要有一项没过，下次就把**全部**
-                    // 重新导一遍 —— 用户 2026-10-13 的原话是「每次都要全量导入」，
-                    // 368 个素材每次重导几分钟，而其中绝大多数上一次就已经导好了。
-                    //
-                    // 现在把这次**确实成功了的**记下来：
-                    // 失败的下次还会来（不会漏），成功的下次不再重做（不再全量）。
+                    // 部分成功也要记：只记这次确实成功的项，失败的下次还会重试。
                     // 部分成功只记「复扫确实通过」的导入 —— 计划里的导入项减掉它们就是：
                     // 复扫失败的、以及根本不在复扫结果里的（脚本提前退出 / 源文件缺失）。
                     // 不能只拿 Ok=false 的条目当失败清单：复扫条目少了同样意味着没导入，
@@ -595,12 +560,9 @@ namespace GalExcleTools
                           + string.Join("；", report.Errors.DefaultIfEmpty("部分计划项没有完成。")));
                 }
 
-                // 日志颜色也跟**同一套判据**走。以前这里看退出码，于是会出现
-                // 「状态条说同步完成、日志却标黄并写着退出码」的自相矛盾 ——
-                // 而用户恰恰会拿日志去和状态条对账。
+                // 日志颜色跟成败判据一致，不按退出码着色。
                 AppendLog(reportSuccess ? LogKind.User : LogKind.Warning, $"虚幻同步结束，退出码：{result.ExitCode}（仅作参考）");
-                // 给这一步收尾，并写清结论 —— 结论就是上面那条状态条上的话，
-                // 不另造一套说法（零境那边也是复用各步已有的摘要文案）。
+                // 收尾结论复用状态条上的同一套措辞。
                 EndLogStep(reportSuccess
                     ? $"完成，导入 {report!.ImportedCount} 项、复扫 {report.Verification.Count} 项全部通过"
                     : "未完整完成，详情见上");

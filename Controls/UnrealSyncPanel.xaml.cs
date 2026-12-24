@@ -188,7 +188,7 @@ public sealed partial class UnrealSyncPanel : UserControl
         set => UnrealSyncSummaryText.Text = value ?? string.Empty;
     }
 
-    /// <summary>状态条。原来窗口里要连设四个属性，现在一句话。</summary>
+    /// <summary>设置状态条的档位、标题与说明。</summary>
     public void SetStatus(InfoBarSeverity severity, string title, string message)
     {
         UnrealSyncStatusInfoBar.IsOpen = true;
@@ -199,8 +199,7 @@ public sealed partial class UnrealSyncPanel : UserControl
 
     // ── 窗口 → 面板：变更对比表 ────────────────────────────────────
     //
-    // 一行 = 一个类别变了多少。列宽**必须和 XAML 里那行表头一致**，
-    // 否则表头和内容会错位 —— 这也是原来那版"一坨文字"的问题之一。
+    // 一行 = 一个类别变了多少。列宽必须和 XAML 里那行表头一致，否则表头和内容会错位。
 
     public void ClearDiffRows() => UnrealSyncDiffItemsControl.Items.Clear();
 

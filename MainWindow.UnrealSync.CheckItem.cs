@@ -14,9 +14,7 @@ namespace GalExcleTools
         /// · 引擎 / 工程 —— 这两项"填错了要重选文件"，点整行弹选择器；
         /// · 其余各项 —— 直接把**正确的名称**复制走，拿去 Unreal 里建。
         ///
-        /// 【为什么不再弹窗】原来点一下会弹框解释"建在哪、叫什么"，再给「建文件夹 / 复制名称」；
-        /// 现在行里已经把位置（右）和类型（左第二行）摆出来，弹窗只是多一次点击。
-        /// （弹窗和"建文件夹"在 2026-12-24 取消 —— 用户要求点一下直接复制。）
+        /// 行内已经显示位置与类型，点击直接复制正确名称，不再弹窗解释。
         /// </summary>
         private async Task OnUnrealSyncCheckItemClickedAsync(UnrealSyncCheckRow row)
         {
@@ -54,8 +52,7 @@ namespace GalExcleTools
             package.SetText(correctName);
             Clipboard.SetContent(package);
             AppendLog(LogKind.User, $"复制同步台配置名称：{correctName}");
-            // 复制完说一声 —— 不说的话点了之后界面上什么变化都没有
-            // （零境那边也是复制完立刻弹一句「已复制正确名称」）。
+            // 复制完说一声，否则点击后界面上没有可见变化。
             ShowFloatingTip(InfoBarSeverity.Success, "已复制正确名称", correctName);
         }
     }

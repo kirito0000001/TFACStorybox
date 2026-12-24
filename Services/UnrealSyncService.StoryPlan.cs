@@ -68,16 +68,9 @@ internal sealed partial class UnrealSyncService
     }
 
     /// <summary>
-    /// 一次变更计划内**只加载一遍**章节文档。
-    ///
-    /// 原先 <see cref="BuildStoryBranchSyncEntries"/> 和 <see cref="BuildStableVoiceRowIds"/>
-    /// 各自 <c>new ProjectWorkspaceService()</c> + 逐章反序列化，同一份
-    /// <c>story.document.json</c> 每轮计划读两遍；章节多时这一段的耗时很可观。
-    ///
-    /// 【为什么只收"存在的"文档】
-    /// 分支那段本来就要先 Exists 再 Load；语音那段原来是无条件 Load（缺文档会抛）。
-    /// 缓存只装存在的文档，语音那段拿不到缓存项时会自己 Load 一次 —— 严格性不变。
-    /// 键用章节路径（大小写不敏感），换项目也不会串。
+    /// 一次变更计划内只加载一遍章节文档。
+    /// 缓存只装存在的文档；语音行号那段拿不到缓存项时会自己 Load 一次。
+    /// 键用章节路径（大小写不敏感），换项目不会串。
     /// </summary>
     private Dictionary<string, StoryDocument> LoadChapterDocuments(UnrealSyncContext context)
     {
@@ -223,15 +216,13 @@ internal sealed partial class UnrealSyncService
     /// <summary>
     /// 生成 MusicPlayer 的两份语音映射：主语言 → <c>VoiceMaps</c>，次级语言 → <c>VoiceSubMaps</c>。
     ///
-    /// <para><b>语种和槽位的对应是固定的</b>（用户 2026-12-12 定死）：
-    /// <c>voice.settings.json</c> 的 <c>Languages</c> 第一个是**默认语种** → 主槽，
-    /// 第二个 → 次槽。不是"当前正在编辑的语种" —— 同步结果必须只由项目设置决定，
-    /// 不能因为用户切了一下工具栏就变。</para>
+    /// <para><b>语种和槽位的对应是固定的</b>：<c>voice.settings.json</c> 的 <c>Languages</c>
+    /// 第一个是默认语种 → 主槽，第二个 → 次槽。同步结果只由项目设置决定，
+    /// 与当前正在编辑的语种无关。</para>
     ///
     /// <para><b>第三种语言直接拦住</b>：虚幻侧只有 <c>VoiceMaps</c> / <c>VoiceSubMaps</c>
     /// 两个 <c>TMap</c>，运行时靠 <c>VoiceMainLanguage</c> 这个 bool 二选一。
-    /// 配了三种及以上就抛异常 —— 调用方会把它显示成"同步准备失败"，同步不会开跑。
-    /// 与其悄悄丢掉第三种，不如让用户先决定删哪个。</para>
+    /// 配了三种及以上会抛 <see cref="UnrealSyncBlockedException"/>，由同步台阻止并提示用户删减。</para>
     ///
     /// <para><b>只有一个语种时次槽写空</b>：不是"复制一份主语言"，是明确的空 ——
     /// 游戏里切到次级语言就该没声音，而不是莫名放回默认语言。</para>
@@ -355,8 +346,7 @@ internal sealed partial class UnrealSyncService
         var workspaceService = new ProjectWorkspaceService();
         foreach (var chapter in workspaceService.GetChapters(context.Project))
         {
-            // 缓存里只有"存在的文档"（分支那段的语义）；语音这一段以前是**无条件 Load**，
-            // 缺文档时会抛 —— 所以缓存没有时必须补一次 Load，保持原来的严格行为。
+            // 缓存里只有存在的文档；缓存没有时直接 Load，缺失时照常抛错。
             var document = chapterDocuments is not null &&
                            chapterDocuments.TryGetValue(chapter.Path, out var cachedDocument)
                 ? cachedDocument
@@ -495,10 +485,8 @@ internal sealed partial class UnrealSyncService
             .ThenBy(item => item.Path, StringComparer.OrdinalIgnoreCase)
             .Select(item => new StoryTableCsvEntry(
                 item.Path,
-                // 表名**一律**带「-{小节:00}」。以前单小节章节会省成 `WHK-M7`，
-                // 多小节却是 `WHK-M2-00`；Unreal 侧按 `WHK-M7-00` 取表，少一个后缀就是
-                // “找不到表”（2026-11-10 用户报的）。目录是否分章节子文件夹仍由
-                // hasMultipleSections 决定，这里只统一表名。
+                // 表名一律带「-{小节:00}」，Unreal 侧按这个名称取表；
+                // 是否分章节子文件夹由 hasMultipleSections 决定。
                 StoryCsvService.BuildSectionCsvFileBaseName(chapter.Code, item.Section),
                 hasMultipleSections))
             .ToList();

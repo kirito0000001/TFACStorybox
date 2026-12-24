@@ -76,14 +76,5 @@ namespace GalExcleTools
             return editorPath;
         }
 
-        // GetRunningUnrealEditorProcesses / CloseRunningUnrealEditors 已删除（2026-10-12）：
-        // 它们唯一的用途是支撑那个「建议先关闭编辑器」的对话框，而在线执行上线之后
-        // 那条建议正好是反的 —— 编辑器开着才是我们要的（在线走的就是它，快约十倍）。
-        // 那段 WMI 查询本来也只是为了"别误杀别的工程"，现在连杀都不杀了。
-
-        // CreateUnrealSyncBackup 已删除（2026-10-12）：同步前的回退点改成
-        // 「全量本地提交」，见 Services/UnrealSync/UnrealSyncGitCommitService。
-        // zip 那套的路径助手 GetUnrealBackupFolder 也一并删了。
-
     }
 }

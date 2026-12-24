@@ -175,12 +175,9 @@ internal sealed partial class UnrealSyncService
 
         AddDeleteGroup(groups, context, UnrealSyncPathPolicy.BgmFolder, musicPaths.Select(GetExpectedImportedAssetName));
 
-        // ⚠️ 场景音效的目录**和工程共用**：`Sound/Scene_Effect` 里除了工具箱导进去的
+        // ⚠️ 场景音效的目录和工程共用：Sound/Scene_Effect 里除了工具箱导进去的
         // Sc*/SE*，还住着工程自己的 MetaScene / Scene_Class。
-        // 所以这里不能"清空不在期望集合里的"，只能删**工具箱自己写过的那些**。
-        // 2026-10-13 实测：整目录清一次就把那两个工程资产清掉了（已从提交还原）。
-        //
-        // 判断"这个目录归谁"不能只看路径 —— 落点搬进 `Sound/` 就意味着一部分目录是共用的。
+        // 所以不能清空不在期望集合里的，只能删工具箱自己写过的那些。
         AddDeleteGroup(
             groups,
             context,
@@ -194,21 +191,14 @@ internal sealed partial class UnrealSyncService
             .Select(entry => entry.TableAsset)
             .Concat(new[]
             {
-                // ⚠️ 剧情选项分支表**必须列进来**：这个删除组是 recursive 的，
+                // 剧情选项分支表必须列进来：这个删除组是递归的，
                 // 凡是 ExcelTexts 下不在期望集合里的资产都会被删。
-                // （2026-10-13：常量与落点已经对齐 —— StoryBranchDataTableAssetPath
-                //   现在就是 ExcelTexts/AllRoad。这条保留是**结构上的保底**：
-                //   以后常量万一再和落点走岔，至少不会顺手把它删掉。）
                 StoryBranchDataTableAssetPath
             });
         AddDeleteGroupByExpectedAssets(groups, context, UnrealSyncPathPolicy.ExcelTextsRoot, expectedExcelTextAssets, recursive: true);
 
-        // ⚠️ 这里原来用的名字是 **DA_Portraits** —— 那是旧布局的叫法。
-        // 新布局里立绘信息就是 DA_LustrationInfor 一个，预览那个叫
-        // DA_LustrationPreviewInfor 且**不在这个目录**（它在 LustrationPreview_Image）。
-        // 所以这个"期望集合"里只该有 DA_LustrationInfor；
-        // 挂着个不存在的旧名字看着无害，其实是在掩盖"这里没跟上落点变化"这件事。
-        // 2026-10-13 对的这一遍。
+        // 立绘信息资产是 DA_LustrationInfor；预览数据资产在 LustrationPreview_Image，
+        // 不在此目录，因此期望集合里只有 DA_LustrationInfor。
         var expectedLustrationRootAssets = new[] { "DA_LustrationInfor" };
         AddDeleteGroup(groups, context, $"{UnrealSyncPathPolicy.LustrationRoot}", expectedLustrationRootAssets);
         AddLustrationLayerDeleteGroups(groups, context, characters, atlasIndex);
@@ -446,16 +436,9 @@ internal sealed partial class UnrealSyncService
         IReadOnlyList<CharacterInfo> characters,
         Func<CharacterInfo, IReadOnlyDictionary<string, string>> getPortraitPreviewPathsByLayerFileName)
     {
-        // ⚠️ 预览现在是**一个平铺目录**（LustrationPreview_Image 下直接放），
-        // 不是按角色分子目录。所以这里必须**一次性**为整个目录建一个删除组，
-        // 期望集合是「所有角色的预览 + 那个数据资产」。
-        //
-        // 原来写成"按角色各建一个"，而 destination 对所有角色是同一个 ——
-        // 于是第一个角色的那一份就把别人的预览、以及数据资产
-        // DA_LustrationPreviewInfor 全当成"多余的"删掉。
-        // 2026-10-13 实测就是这么把它弄丢的（已从快照恢复）。
-        // 先按**本体**收一遍：别名读到的预览就是本体那份（ResolvedAssetPath），
-        // 再扫一遍只会把同样的名字重复加进 HashSet，顺带多跑一次 meta 清理。
+        // 预览是一个平铺目录（LustrationPreview_Image 下直接放），不是按角色分目录。
+        // 所以一次性为整个目录建一个删除组，期望集合是「所有角色的预览 + 数据资产」。
+        // 按本体的 ResolvedAssetPath 收一遍即可，别名读到的是同一批预览文件。
         var assetScanCharacters = StoryCharacterAvailabilityService.ForAssetScan(characters);
         var previewAssetNames = assetScanCharacters
             .SelectMany(character => getPortraitPreviewPathsByLayerFileName(character).Values)
@@ -530,14 +513,9 @@ internal sealed partial class UnrealSyncService
             .Where(assetPath => assetPath is not null)
             .Cast<string>()
             .Where(assetPath => !expected.Contains(GetAssetNameFromObjectPath(assetPath)))
-            // ⚠️ restrictToObjectPaths：**只有在这个名单里的才删**。
-            //
-            // 给「和工程共用」的目录用（`Sound/Scene_Effect` 里同时住着工具箱的 Sc*/SE*
-            // 和工程自己的 MetaScene / Scene_Class）。名单来自同步状态 ——
-            // 记的是**上一次同步时工具箱确实写下去的那些**。
-            //
-            // 2026-10-13 实测：整目录清一次，那两个工程资产就被清掉了（已从提交还原）。
-            // 判断"这个目录归谁"不能只看路径 —— 落点在 Sound/ 底下就意味着共用。
+            // restrictToObjectPaths：只有在这个名单里的才删。
+            // 给和工程共用的目录用（例如 Sound/Scene_Effect）；名单来自同步状态，
+            // 记的是工具箱确实写下去的那些对象路径。
             .Where(assetPath => restrictToObjectPaths is null || restrictToObjectPaths.Contains(assetPath))
             .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
             .ToList();
