@@ -1,29 +1,14 @@
 using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
-using System.Linq;
-using System.Text;
-using System.Text.Json;
-using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 using GalExcleTools.Services;
 using GalExcleTools.Views;
-using Microsoft.UI.Dispatching;
-using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
-using Windows.Storage.Pickers;
 
 namespace GalExcleTools.Controls;
 
 public sealed partial class TextTablePage
 {
-    // ---------------- 语音标识 / 查账 ----------------
-
     /// <summary>这一行在语音映射里的键（和语音页 / TODO 备注同一套口径）。</summary>
-    private static string RowIdFor(TextTableRow row) =>
+    private static string BuildVoiceRowId(TextTableRow row) =>
         string.IsNullOrWhiteSpace(row.StableRowId)
             ? string.Empty
             : ProjectTextDataService.BuildStableTextRowId(row.ChapterCode, row.StableRowId);
@@ -44,7 +29,7 @@ public sealed partial class TextTablePage
             return false;
         }
 
-        var rowId = RowIdFor(row);
+        var rowId = BuildVoiceRowId(row);
         return rowId.Length > 0 &&
             VoiceCoverageService.HasVoice(voiceIndicator.Map, voiceLanguage, rowId, voiceIndicator.FileExists);
     }
@@ -81,7 +66,6 @@ public sealed partial class TextTablePage
 
         foreach (var language in _voiceIndicator.Languages)
         {
-            var captured = language;
             var item = new ToggleMenuFlyoutItem
             {
                 Text = $"显示「{language}」",
@@ -90,15 +74,13 @@ public sealed partial class TextTablePage
             item.Click += (_, _) =>
             {
                 // 勾上 = 看这个语种；再点一次取消 = 关掉标识。
-                SetVoiceIndicator(item.IsChecked ? captured : null);
+                SetVoiceIndicator(item.IsChecked ? language : null);
             };
             flyout.Items.Add(item);
         }
 
         flyout.Items.Add(new MenuFlyoutSeparator());
-        // 「标注」= 只改标记列，**不筛行**（用户 2026-12-12：我要全看）。
-        // ⚠️ 只看"该配的"：旁白和没勾『有语音』的角色不标 ——
-        // 全标就是整屏红叉（语音页的「缺少设置」就是这个道理）。
+        // 标注只改标记列，不筛行；只标“该配的”行，旁白和不要求语音的角色不标。
         flyout.Items.Add(BuildVoiceMarkItem(
             "标注未配",
             VoiceMarkScope.Missing,
@@ -140,8 +122,9 @@ public sealed partial class TextTablePage
         UpdateVoiceIndicatorButton();
         BuildVoiceIndicatorMenu();
 
-        // 标注只改标记列：表格行、滚动位置、选中都不动（用户 2026-12-12：我要全看）。
+        // 标注只改标记列，不改表格行、滚动位置和选中态。
         RefreshVoiceMarkers();
+        ToolboxLog.Info($"[文本] 语音标识：{(language is null ? "关闭" : $"显示「{language}」")}");
     }
 
     /// <summary>切换标注范围（只改标记列，不筛行）。</summary>
@@ -150,6 +133,7 @@ public sealed partial class TextTablePage
         _voiceMark = _voiceLanguage is null ? VoiceMarkScope.None : scope;
         BuildVoiceIndicatorMenu();
         RefreshVoiceMarkers();
+        ToolboxLog.Info($"[文本] 语音标注：{(_voiceMark == VoiceMarkScope.None ? "关闭" : _voiceMark == VoiceMarkScope.Missing ? "标注未配" : "标注语种缺失")}");
     }
 
     private void UpdateVoiceIndicatorButton()
@@ -157,12 +141,7 @@ public sealed partial class TextTablePage
         VoiceIndicatorText.Text = _voiceLanguage is null ? "语音标识" : $"语音标识：{_voiceLanguage}";
     }
 
-    /// <summary>
-    /// 这一句"应该配音"吗：说话人在本章勾了『有语音』。
-    ///
-    /// 旁白（空的 TalkChar）和没勾的角色一律 false —— 语音页「缺少设置」就是这个口径，
-    /// 文本分区直接复用，不然"未配"会把旁白全算进来。
-    /// </summary>
+    /// <summary>这一句是否要求配音：说话人在本章勾了『有语音』；旁白和未勾选角色不算。</summary>
     private bool IsVoiceExpected(TextTableRow row)
     {
         if (_voiceIndicator?.IsSpeakerVoiced is not { } isSpeakerVoiced)
@@ -174,30 +153,18 @@ public sealed partial class TextTablePage
         return speakerKey.Length > 0 && isSpeakerVoiced(row.ChapterCode, speakerKey);
     }
 
-    /// <summary>
-    /// 只重刷「标记」列（开标识 / 换语种 / 切标注时用）。
-    ///
-    /// 【为什么不重铺整表】标注从来不筛行，表格内容没变；标记只是格子里的字，
-    /// 已经在场的视觉直接改 Text 就够 —— 滚动位置、选中、编辑状态都不动。
-    /// </summary>
+    /// <summary>只刷新已实现行的标记列，不重铺表格，滚动位置、选中和编辑状态保持不变。</summary>
     private void RefreshVoiceMarkers()
     {
         foreach (var row in _displayRows)
         {
-            if (_visuals.TryGetValue(row.Key, out var visual))
+            if (_rowVisuals.TryGetValue(row.Key, out var visual))
             {
-                visual.MarkerBlock.Text = TextTableRowFactory.BuildMarkerText(
+                TextTableRowFactory.ApplyMarkerVisual(
+                    visual,
                     row,
                     HasVoice(row),
                     ShouldMarkMissing(row));
-                if (row.HasIssues && TextTableRowFactory.CautionBrush is { } issueBrush)
-                {
-                    visual.MarkerBlock.Foreground = issueBrush;
-                }
-                else if (!row.HasIssues)
-                {
-                    visual.MarkerBlock.ClearValue(TextBlock.ForegroundProperty);
-                }
             }
         }
 
@@ -223,12 +190,10 @@ public sealed partial class TextTablePage
 
         if (_voiceMark == VoiceMarkScope.Missing)
         {
-            // ⚠️ 只标"该配的"：旁白和没勾『有语音』的角色不标。
-            // 全标的话一章 366 行里 278 行旁白都是红叉（用户 2026-12-12 报）。
             return IsVoiceExpected(row);
         }
 
-        var rowId = RowIdFor(row);
+        var rowId = BuildVoiceRowId(row);
         if (rowId.Length == 0)
         {
             return false;

@@ -1,12 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
-using System.Linq;
-using System.Text;
-using System.Text.Json;
 using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 
 namespace GalExcleTools.Services;
 
@@ -16,9 +10,8 @@ internal sealed partial class TextTableService
     /// 搜索。命中范围：**正文 + 说话人**。
     ///
     /// <para>
-    /// 【为什么带上说话人】用户 2026-12-12：「搜索框也可以搜名字」——
-    /// 想找"夏疏影都说了什么"时，只搜正文是搜不到这个人的。
-    /// 说话人列显示中文名、表里存的是代号（`Xia`），所以两种写法都要认。
+    /// 同时匹配存档里的原始说话人值和界面显示的说话人名，
+    /// 因此中文名和原始代号都能命中。
     /// </para>
     /// <para>
     /// 【命中位置】正文命中给正文里的下标（高亮用）；说话人命中给 <c>-1</c>，
@@ -55,22 +48,7 @@ internal sealed partial class TextTableService
             return hits;
         }
 
-        Regex? regex = null;
-        if (options.UseRegex)
-        {
-            try
-            {
-                regex = new Regex(
-                    keyword,
-                    options.MatchCase ? RegexOptions.None : RegexOptions.IgnoreCase,
-                    TimeSpan.FromMilliseconds(200));
-            }
-            catch (ArgumentException)
-            {
-                // 正则写坏了当普通文本搜 —— 比"什么都不返回"更不容易让人以为表坏了。
-                regex = null;
-            }
-        }
+        var regex = options.UseRegex ? CreateRegexOrNull(keyword, options.MatchCase) : null;
 
         var comparison = options.MatchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
 
@@ -122,32 +100,40 @@ internal sealed partial class TextTableService
             return true;
         }
 
+        var isTruncated = false;
+        bool AddHit(TextSearchHit hit)
+        {
+            if (hits.Count >= MaxSearchHits)
+            {
+                isTruncated = true;
+                return false;
+            }
+
+            hits.Add(hit);
+            return true;
+        }
+
         foreach (var row in rows)
         {
             if (TryMatch(row.Text, out var matchIndex, out var matchLength))
             {
-                if (hits.Count >= MaxSearchHits)
+                if (!AddHit(new TextSearchHit(row, matchIndex, matchLength)))
                 {
-                    truncated = true;
                     break;
                 }
-
-                hits.Add(new TextSearchHit(row, matchIndex, matchLength));
             }
             else if (TryMatch(row.Speaker, out _, out _) ||
                 TryMatch(speakerDisplayName?.Invoke(row), out _, out _))
             {
-                if (hits.Count >= MaxSearchHits)
+                // 说话人命中：不在正文里，下标给 -1（页面只列出整行，不加粗正文）。
+                if (!AddHit(new TextSearchHit(row, -1, 0)))
                 {
-                    truncated = true;
                     break;
                 }
-
-                // 说话人命中：不在正文里，下标给 -1（页面不高亮正文）。
-                hits.Add(new TextSearchHit(row, -1, 0));
             }
         }
 
+        truncated = isTruncated;
         return hits;
     }
 }

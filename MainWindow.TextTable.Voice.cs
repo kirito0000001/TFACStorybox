@@ -3,7 +3,6 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using GalExcleTools.Services;
-using GalExcleTools.Views;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Storage.Pickers;
 
@@ -12,21 +11,19 @@ namespace GalExcleTools;
 public sealed partial class MainWindow
 {
     /// <summary>
-    /// 右键「打开 → 语音」：打开语音页并定位到这一句。
-    ///
-    /// 【顺序照抄剧情编辑器那条路】（<c>MainWindow.Story.Media.cs</c> 的
-    /// <c>OpenVoiceToolForCurrentStoryRowAsync</c>）：先 flush → 只重载这一章 →
-    /// 清筛选 / 退批量模式 → 开页 → 定位。语音页读的是磁盘上的
-    /// <c>story.document.json</c>，文本分区刚改过的正文不落盘就会「定位不到」。
+    /// 右键「打开 → 语音」：先 flush 当前修改，只重载这一章，清掉语音页的筛选 / 批量状态，
+    /// 打开语音页并请求定位到该行。
     /// </summary>
     private async void TextTablePage_OpenVoiceRequested(object? sender, TextTableRow row)
     {
+        AppendLog(LogKind.User, $"[文本] 打开语音：{row.ChapterCode} 第 {row.RowName} 句");
         try
         {
             await OpenVoiceToolForTextTableRowAsync(row);
         }
         catch (Exception error)
         {
+            AppendLog(LogKind.Error, $"[文本] 打开语音页失败：{row.Key}", error);
             ShowFloatingTip(
                 InfoBarSeverity.Error,
                 "打开语音页失败",
@@ -36,15 +33,18 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>右键「设置语音」：就地挂 wav，不跳页面（用户 2026-12-11）。</summary>
+    /// <summary>右键「设置语音」：给指定行挂 wav，不切换页面。</summary>
     private async void TextTablePage_SetVoiceRequested(object? sender, TextVoiceSetRequest request)
     {
+        var languageLabel = string.IsNullOrWhiteSpace(request.Language) ? "按当前规则" : request.Language;
+        AppendLog(LogKind.User, $"[文本] 设置语音：{request.Row.Key}（{languageLabel}）");
         try
         {
             await SetVoiceForTextTableRowAsync(request.Row, request.Language);
         }
         catch (Exception error)
         {
+            AppendLog(LogKind.Error, $"[文本] 设置语音失败：{request.Row.Key}", error);
             ShowFloatingTip(
                 InfoBarSeverity.Error,
                 "设置语音失败",
@@ -61,18 +61,18 @@ public sealed partial class MainWindow
             return;
         }
 
-        var chapter = _projectWorkspaceService.GetChapters(project)
-            .FirstOrDefault(item => string.Equals(item.Code, row.ChapterCode, StringComparison.OrdinalIgnoreCase));
+        var chapter = FindTextTableChapter(project, row.ChapterCode);
         if (chapter is null)
         {
+            AppendLog(LogKind.Warning, $"[文本] 打开语音失败：章节已不存在（{row.ChapterCode}）");
             ShowFloatingTip(InfoBarSeverity.Warning, "章节已经不在了", row.ChapterCode);
             return;
         }
 
-        // 老数据里 StableId 可能是空串：那样"按 id 找行"会落到同章第一条空 id 的行上，
-        // 定位 / 挂语音都会错位。宁可不做，也不猜（和 TODO 备注那条口径一致）。
+        // StableId 为空时按 id 定位会落到同章第一条空 id 的行上，不能猜测。
         if (string.IsNullOrWhiteSpace(row.StableRowId))
         {
+            AppendLog(LogKind.Warning, $"[文本] 打开语音失败：该行没有 StableId（{row.Key}）");
             ShowFloatingTip(
                 InfoBarSeverity.Warning,
                 "这一句还不能定位",
@@ -80,21 +80,16 @@ public sealed partial class MainWindow
             return;
         }
 
-        // 语音页读磁盘：文本分区的行内编辑虽然是立即落盘的，但剧情编辑器那边
-        // 可能还压着 900ms 防抖的未保存修改 —— 不先 flush 就会定位到旧行甚至定位不到。
+        // 语音页从磁盘读取章节文档，先等剧情编辑器把待保存修改写完。
         await _storySaveCoordinator.FlushAsync();
 
         // 只重载这一章：语音页要按 StableId 找它，整个项目重读要好几百毫秒。
         ReloadProjectTextRowsForChapter(chapter);
 
-        // ⚠️ 局部重载之后必须把整项目指纹作废。
-        // 指纹只回答"磁盘上的文档变没变"，不回答"_projectTextRows 里是不是每一章都在"。
-        // 留着它，语音页下次进页会以为数据齐了而跳过整读 —— 没打开过语音页时
-        // 内存里只有这一章，别的章节就整片空了。
+        // 局部重载后内存中只有这一章，必须清掉全项目指纹，避免语音页误判数据已齐。
         _projectTextRowsFingerprint = null;
 
-        // 筛选 / 批量模式是上一次留在语音页的状态：目标行被筛掉、或者点击变成
-        // "批量选中"，都会让人以为「跳过去了但什么都没发生」。
+        // 清掉语音页上一次留下的筛选 / 批量状态，避免目标行被筛掉或点击变成批量选中。
         _voiceRowFilter = VoiceRowFilter.All;
         _voiceRowFilterSpeaker = null;
         ExitVoiceBatchMode();
@@ -106,18 +101,11 @@ public sealed partial class MainWindow
 
         OpenProjectTextTool(ProjectTextToolMode.Voice, chapter, fromStoryEditor: false);
 
-        // 左栏跟到「语音」由 ShowShellPage 一并处理，这里不再单独补。
-
-        // 定位不要无脑调：语音页现在是分帧铺行 / 后台读数据，
-        // 这一下如果目标行还没铺出来，LocateProjectTextVoiceRow 会误报
-        // 「没定位到这一行」并把定位意图清掉。所以分三种情况：
-        //   ① 数据里就没有这一句（空文本 / 刚删）：当场说清楚；
-        //   ② 已经铺出来了：立刻定位；
-        //   ③ 还没铺出来：把 pending 立起来，让语音页铺完最后一批时自己跟上
-        //      （RenderProjectTextRows 收尾会调 TryLocatePendingVoiceRow）。
+        // 目标行已铺出时立即定位；尚未铺出时先挂 pending，由语音页铺完后继续定位。
         var targetId = ProjectTextDataService.BuildStableTextRowId(chapter.Code, row.StableRowId);
         if (!_projectTextRows.Any(item => string.Equals(item.Id, targetId, StringComparison.OrdinalIgnoreCase)))
         {
+            AppendLog(LogKind.Warning, $"[文本] 打开语音：目标行没有正文，未定位（{row.Key}）");
             ShowFloatingTip(
                 InfoBarSeverity.Warning,
                 "没定位到这一句",
@@ -134,15 +122,15 @@ public sealed partial class MainWindow
         {
             TryLocatePendingVoiceRow();
         }
+        else
+        {
+            AppendLog(LogKind.Info, $"[文本] 打开语音：等待语音页铺出目标行（{row.Key}）");
+        }
     }
 
     /// <summary>
-    /// 给文本分区的一行挂语音：复用语音页的导入路径（<c>ImportVoiceIntoRowAsync</c>），
-    /// 命名规则、转码、原始版归档、映射落盘都只有一份。
-    ///
-    /// 【为什么按 ProjectTextRow 找】语音映射的键是
-    /// <c>{章节}#id#{StableId}</c>，文件名补零位数又按「这一章有多少条有正文的行」算 ——
-    /// 两样都得从语音页那份行模型里取，文本分区的 <see cref="TextTableRow"/> 不带这些。
+    /// 给文本分区的一行挂语音：复用语音页的导入路径，保证命名、转码、归档与映射一致。
+    /// 语音映射键和文件序号规则由语音页行模型决定，因此先按 StableId 找到对应的 ProjectTextRow。
     /// </summary>
     /// <param name="row">要挂语音的那一句。</param>
     /// <param name="requestedLanguage">
@@ -156,16 +144,17 @@ public sealed partial class MainWindow
             return;
         }
 
-        var chapter = _projectWorkspaceService.GetChapters(project)
-            .FirstOrDefault(item => string.Equals(item.Code, row.ChapterCode, StringComparison.OrdinalIgnoreCase));
+        var chapter = FindTextTableChapter(project, row.ChapterCode);
         if (chapter is null)
         {
+            AppendLog(LogKind.Warning, $"[文本] 设置语音失败：章节已不存在（{row.ChapterCode}）");
             ShowFloatingTip(InfoBarSeverity.Warning, "章节已经不在了", row.ChapterCode);
             return;
         }
 
         if (string.IsNullOrWhiteSpace(row.StableRowId))
         {
+            AppendLog(LogKind.Warning, $"[文本] 设置语音失败：该行没有 StableId（{row.Key}）");
             ShowFloatingTip(
                 InfoBarSeverity.Warning,
                 "这一句还不能挂语音",
@@ -186,7 +175,7 @@ public sealed partial class MainWindow
             string.Equals(item.StableRowId, row.StableRowId, StringComparison.OrdinalIgnoreCase));
         if (textRow is null)
         {
-            // 语音页只收有正文的行（空行同步到引擎也是错的）：这里跟它同一口径。
+            AppendLog(LogKind.Warning, $"[文本] 设置语音失败：该行没有正文（{row.Key}）");
             ShowFloatingTip(
                 InfoBarSeverity.Warning,
                 "这一句没有正文",
@@ -202,6 +191,7 @@ public sealed partial class MainWindow
             PickerLocationId.MusicLibrary);
         if (string.IsNullOrWhiteSpace(selectedPath))
         {
+            AppendLog(LogKind.Info, $"[文本] 取消设置语音：{row.Key}");
             return;
         }
 
@@ -217,6 +207,7 @@ public sealed partial class MainWindow
             if (!_voiceTrackSettings.Languages.Any(item =>
                     string.Equals(item, targetLanguage, StringComparison.OrdinalIgnoreCase)))
             {
+                AppendLog(LogKind.Warning, $"[文本] 设置语音失败：语种不存在（{targetLanguage} / {row.Key}）");
                 ShowFloatingTip(
                     InfoBarSeverity.Warning,
                     "语种已经不在了",
@@ -236,15 +227,14 @@ public sealed partial class MainWindow
             }
         }
 
-        // 映射不在这里重读：进分区时已经读过一次，而且**页面拿的是同一个实例**
-        //（语音标识就是靠它判 ✅ 的）。这里再读会换一个新对象，页面那份立刻变成旧的，
-        // 设置完语音 ✅ 也不会亮。
+        // 映射不在重读：页面持有的是进分区时读到的同一个实例，重新读会换成新对象，
+        // 页面就看不到刚设置的结果。
         var language = _voiceTrackSettings.GetActiveLanguage();
         var isReplacing = !string.IsNullOrWhiteSpace(_projectVoiceMapState.GetPath(textRow.Id, language));
 
         if (await ImportVoiceIntoRowAsync(textRow, rowCount, selectedPath))
         {
-            // 刚落地一个文件：存在性缓存作废，✅ 和统计跟着刷新。
+            // 新文件已落地：清存在性缓存，刷新页面标记和统计。
             _textTableVoiceExistsCache.Clear();
 
             // 标识开着的话切到刚设置的语种：选择的语种和眼前看到的 ✅ 保持一致。
@@ -259,6 +249,9 @@ public sealed partial class MainWindow
                 InfoBarSeverity.Success,
                 isReplacing ? "语音已更换" : "语音已设置",
                 $"{chapter.Code} 第 {row.RowName} 句 · {language} · {Path.GetFileName(selectedPath)}");
+            AppendLog(
+                LogKind.User,
+                $"[文本] 设置语音完成：{chapter.Code} 第 {row.RowName} 句 · {language} · {Path.GetFileName(selectedPath)}");
         }
     }
 }

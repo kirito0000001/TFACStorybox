@@ -27,7 +27,7 @@ namespace GalExcleTools.Services;
 /// </summary>
 internal sealed partial class TextTableService
 {
-    /// <summary>搜索最多返回多少条（再多用户也不会一条条看，反而是白花的 UI 时间）。</summary>
+    /// <summary>搜索命中上限；超出后只返回前 <see cref="MaxSearchHits"/> 条并标记截断。</summary>
     public const int MaxSearchHits = 2000;
 
     private readonly StoryDocumentRepository _repository;
@@ -45,13 +45,13 @@ internal sealed partial class TextTableService
     /// <param name="todoCounts">按 <see cref="TextTableRow.Key"/> 索引的备注数；null = 不算备注。</param>
     public List<TextTableRow> LoadRows(ChapterInfo chapter, IReadOnlyDictionary<string, int>? todoCounts)
     {
-        var rows = new List<TextTableRow>();
         if (!_repository.Exists(chapter))
         {
-            return rows;
+            return [];
         }
 
         var document = _repository.Load(chapter);
+        var rows = new List<TextTableRow>(document.Rows.Count);
         for (var index = 0; index < document.Rows.Count; index++)
         {
             rows.Add(BuildRow(chapter, document, document.Rows[index], index, todoCounts));
@@ -69,8 +69,8 @@ internal sealed partial class TextTableService
     }
 
     /// <param name="failedChapters">
-    /// 读取失败被跳过的章节代号（按传入顺序）。调用方必须把它提示给用户 / 写进统计 ——
-    /// 否则跨章搜索、检查、替换会把缺了章节的结果当成全项目结果。
+    /// 读取失败被跳过的章节代号（按传入顺序）。调用方需要在界面提示并计入统计，
+    /// 避免把缺少章节的结果当成全项目结果。
     /// </param>
     public List<TextTableRow> LoadAllRows(
         IEnumerable<ChapterInfo> chapters,
@@ -84,8 +84,7 @@ internal sealed partial class TextTableService
             return [];
         }
 
-        // 章节之间互不依赖：7 个 JSON 合计 5.8 MB，串行解析实测 265~661 ms；
-        // 分到线程池并行解析（每章仍独立 try/catch；失败章节按传入章节顺序收集）。
+        // 章节之间互不依赖，读盘和解析并行执行；每章独立捕获异常，失败章节按传入顺序收集。
         var perChapterRows = new List<TextTableRow>?[chapterList.Count];
         var failed = new string?[chapterList.Count];
         var chapterMilliseconds = new long[chapterList.Count];
@@ -168,7 +167,7 @@ internal sealed partial class TextTableService
     /// 读 TODO 备注的计数（键 = <see cref="TextTableRow.Key"/>）。
     ///
     /// 找不到备注文件就是空表 —— 那是正常状态（这个项目还没记过备注）。
-    /// 老数据里 <c>StableId</c> 是空串（只有行号），那种**不参与计数**：
+    /// 历史数据中 <c>StableId</c> 为空串（只有行号）时不参与计数：
     /// 按行号猜是错的（插一句后面全偏），宁可这行不显示备注标记。
     /// </summary>
     public static Dictionary<string, int> LoadTodoCounts(ProjectInfo? project)
@@ -186,7 +185,7 @@ internal sealed partial class TextTableService
                 continue;
             }
 
-            var key = $"{note.ChapterCode}:{note.StableId}";
+            var key = TextTableRow.BuildKey(note.ChapterCode, note.StableId);
             counts[key] = counts.TryGetValue(key, out var count) ? count + 1 : 1;
         }
 
@@ -212,7 +211,7 @@ internal sealed partial class TextTableService
 
         var text = row.Get("Tesxt");
         var speaker = row.Get("TalkChar");
-        var key = $"{chapter.Code}:{row.StableId}";
+        var key = TextTableRow.BuildKey(chapter.Code, row.StableId);
         var todoCount = todoCounts is not null && todoCounts.TryGetValue(key, out var count) ? count : 0;
 
         return new TextTableRow(
@@ -226,4 +225,23 @@ internal sealed partial class TextTableService
             todoCount);
     }
 
+    /// <summary>
+    /// 按选项构造正则（200 ms 匹配超时）。表达式无效时记录警告并返回 null，
+    /// 由调用方按普通文本继续处理。
+    /// </summary>
+    private static Regex? CreateRegexOrNull(string pattern, bool matchCase)
+    {
+        try
+        {
+            return new Regex(
+                pattern,
+                matchCase ? RegexOptions.None : RegexOptions.IgnoreCase,
+                TimeSpan.FromMilliseconds(200));
+        }
+        catch (ArgumentException error)
+        {
+            ToolboxLog.Warn($"[文本] 正则表达式无效，按普通文本处理：{pattern}", error);
+            return null;
+        }
+    }
 }

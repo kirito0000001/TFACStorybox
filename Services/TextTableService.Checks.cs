@@ -1,33 +1,16 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
 using System.Linq;
-using System.Text;
-using System.Text.Json;
-using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 
 namespace GalExcleTools.Services;
 
 internal sealed partial class TextTableService
 {
-    // ---------------- 检查器 ----------------
-
-    /// <summary>超过多少字算"过长"（一行文本框装不下，UI 会溢出）。</summary>
+    /// <summary>超过多少字算"过长"（单行表格装不下）。</summary>
     public const int MaxTextLength = 120;
 
     /// <summary>
-    /// 跑一遍检查，返回 `行键 → 问题`。
-    ///
-    /// <para>
-    /// 【为什么全项目跑】重复句只有在整个项目范围内看才有意义（同一句在 M1 和 M5 各一份，
-    /// 只看当前章永远发现不了）。成本也不高：3850 行纯字符串操作，几十毫秒。
-    /// </para>
-    /// <para>
-    /// 【为什么不做"说话人不存在"】那要解析角色表 + 说话人归一化，
-    /// 依赖比这几个纯文本检查重得多；等这套用顺了再加，别一上来就牵扯三个服务。
-    /// </para>
+    /// 跑一遍纯文本检查，返回 `行键 → 问题`。重复句按全项目行集合统计。
     /// </summary>
     public static Dictionary<string, IReadOnlyList<TextIssue>> CheckAll(
         IReadOnlyList<TextTableRow> rows,
@@ -64,7 +47,7 @@ internal sealed partial class TextTableService
         int maxLength)
     {
         var issues = new List<TextIssue>();
-        var text = row.Text ?? string.Empty;
+        var text = row.Text;
 
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -100,7 +83,7 @@ internal sealed partial class TextTableService
         return issues;
     }
 
-    /// <summary>同一句里既有全角标点又有半角标点。中文正文里半角逗号是最扎眼的排版问题。</summary>
+    /// <summary>同一句里既有全角标点又有半角标点。</summary>
     private static bool HasMixedPunctuation(string text)
     {
         var hasFullWidth = false;

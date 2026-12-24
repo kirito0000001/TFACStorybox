@@ -1,20 +1,14 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using GalExcleTools.Services;
-using GalExcleTools.Views;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
-using Windows.Storage.Pickers;
 
 namespace GalExcleTools.Controls;
 
@@ -35,6 +29,7 @@ public sealed partial class TextTablePage
             return;
         }
 
+        ToolboxLog.Info("[文本] 打开批量替换");
         try
         {
             await ShowReplaceDialogAsync();
@@ -48,14 +43,11 @@ public sealed partial class TextTablePage
 
     /// <summary>
     /// 替换对话框：查找 / 替换 / 选项 / 范围 / 逐条预览 / 勾选。
-    ///
-    /// 【为什么先出预览再改】这是从 Excel「查找全部」和 memoQ「Preview and replace」抄的：
-    /// 批量改文本最怕"点完才发现改错了对象"，而改完再看就晚了。
-    /// 【为什么动手前备份】文本没有后悔药就是灾难（Lokalise 的文档里也是这么提醒的）。
+    /// 先预览再执行，执行前由服务层统一备份涉及章节。
     /// </summary>
     private async Task ShowReplaceDialogAsync()
     {
-        if (_service is null)
+        if (_service is not { } service)
         {
             return;
         }
@@ -146,19 +138,11 @@ public sealed partial class TextTablePage
 
             try
             {
-                if (allChapters && _allRows is null && _project is not null)
+                if (allChapters && _allRows is null && _project is { } project)
                 {
                     summaryText.Text = "正在读取全部章节…";
-                    var project = _project;
-                    var chapters = _chapters.ToList();
-                    var service = _service!;
-                    var todoCounts = TextTableService.LoadTodoCounts(project);
                     var generation = _dataGeneration;
-                    var loaded = await Task.Run(() =>
-                    {
-                        var rows = service.LoadAllRows(chapters, todoCounts, out var failedChapters);
-                        return (Rows: rows, FailedChapters: failedChapters);
-                    });
+                    var loaded = await LoadAllRowsAsync(project, service, _chapters.ToList());
 
                     // 期间对话框关了 / 又输入了新条件 / 页面重读了：这一批预览作废。
                     if (version != previewVersion || generation != _dataGeneration)
@@ -166,10 +150,7 @@ public sealed partial class TextTablePage
                         return;
                     }
 
-                    _allRows = loaded.Rows;
-                    _allRowsFailedChapters = loaded.FailedChapters;
-                    _allRowsFingerprint = BuildAllRowsFingerprint();
-                    _allRowsReuseLogged = false;
+                    AdoptAllRows(loaded.Rows, loaded.FailedChapters);
                     UpdateStats();
                 }
 
@@ -188,8 +169,12 @@ public sealed partial class TextTablePage
                         : $"当前章节读取失败：{_chapterLoadError}（详情见 Log）。";
                 var scopeSuffix = scopeWarning.Length == 0 ? string.Empty : $"\n{scopeWarning}";
 
-                var source = allChapters ? (_allRows ?? []) : _chapterRows;
-                var plan = TextTableService.BuildReplacePreview(source, find, replace, options, out var truncated);
+                var source = (allChapters ? (_allRows ?? []) : _chapterRows).ToList();
+                var (plan, truncated) = await Task.Run(() =>
+                {
+                    var items = TextTableService.BuildReplacePreview(source, find, replace, options, out var wasTruncated);
+                    return (Items: items, Truncated: wasTruncated);
+                });
 
                 if (version != previewVersion)
                 {
@@ -248,6 +233,9 @@ public sealed partial class TextTablePage
                 }
 
                 previewSignature = signature;
+                ToolboxLog.Info(
+                    $"[文本] 替换预览：查找「{ShortenQuery(find)}」，将修改 {plan.Count} 行" +
+                    $"{(truncated ? $"（仅前 {TextTableService.MaxReplacePreview} 条）" : string.Empty)}");
             }
             catch (Exception error) when (
                 error is IOException or UnauthorizedAccessException or InvalidDataException
@@ -299,6 +287,7 @@ public sealed partial class TextTablePage
 
         if (!confirmed)
         {
+            ToolboxLog.Info("[文本] 取消批量替换");
             return;
         }
 
@@ -322,7 +311,8 @@ public sealed partial class TextTablePage
             return;
         }
 
-        var result = _service.ApplyReplace(
+        ToolboxLog.Info($"[文本] 批量替换：确认替换 {selected.Count} 行（查找「{ShortenQuery(find)}」）");
+        var result = service.ApplyReplace(
             selected,
             _chapters,
             find,
@@ -347,8 +337,6 @@ public sealed partial class TextTablePage
                 TextSaved?.Invoke(this, backup.Chapter.Code);
             }
 
-            _allRows = null;
-            _allRowsFailedChapters = [];
             Reload();
 
             TipToast.Show(
@@ -356,6 +344,12 @@ public sealed partial class TextTablePage
                 "已替换",
                 $"{result.Replaced} 行 · 备份 {result.Backups.Count} 章",
                 owner: this);
+            ToolboxLog.Info(
+                $"[文本] 批量替换完成：实际替换 {result.Replaced} 行，备份 {result.Backups.Count} 章");
+        }
+        else
+        {
+            ToolboxLog.Warn($"[文本] 批量替换未改动任何行{(error is null ? string.Empty : $"：{error}")}");
         }
     }
 
@@ -367,7 +361,7 @@ public sealed partial class TextTablePage
     /// </summary>
     private async void UndoReplaceButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_service is null || _lastReplace is null || _lastReplace.Backups.Count == 0)
+        if (_service is not { } service || _lastReplace is null || _lastReplace.Backups.Count == 0)
         {
             return;
         }
@@ -382,10 +376,11 @@ public sealed partial class TextTablePage
             "取消");
         if (!confirmed)
         {
+            ToolboxLog.Info("[文本] 取消撤销批量替换");
             return;
         }
 
-        var restored = _service.RestoreBackups(_lastReplace.Backups, out var error);
+        var restored = service.RestoreBackups(_lastReplace.Backups, out var error);
         if (error is not null)
         {
             if (restored > 0)
@@ -398,11 +393,10 @@ public sealed partial class TextTablePage
                     TextSaved?.Invoke(this, backup.Chapter.Code);
                 }
 
-                _allRows = null;
-                _allRowsFailedChapters = [];
                 Reload();
             }
 
+            ToolboxLog.Warn($"[文本] 撤销批量替换未全部完成：已还原 {restored} 章，{error}");
             ShowTip(error);
             return;
         }
@@ -415,10 +409,9 @@ public sealed partial class TextTablePage
         _lastReplace = null;
         _lastReplaceProjectPath = null;
         UndoReplaceButton.Visibility = Visibility.Collapsed;
-        _allRows = null;
-        _allRowsFailedChapters = [];
         Reload();
 
+        ToolboxLog.Info($"[文本] 撤销批量替换完成：已还原 {restored} 章");
         TipToast.Show(TipToastSeverity.Success, "已还原", $"{restored} 章", owner: this);
     }
 }

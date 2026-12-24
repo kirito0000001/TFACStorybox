@@ -11,15 +11,14 @@ namespace GalExcleTools.Services;
 /// <summary>
 /// 读写 <c>&lt;项目&gt;/Tools/last-view.json</c> —— 项目级的浏览位置记忆。
 ///
-/// 【设计口径】用户 2026-11-30：状态分三层。
+/// 状态分层：
 /// <list type="number">
 /// <item><b>项目内容</b>：写在项目里，跟项目走（就是本服务管的这层）。</item>
 /// <item><b>机器偏好</b>：<c>AppSettings</c>，跟机器走（最近打开的项目、上次的分区）。</item>
 /// <item><b>会话内</b>：不落盘（返回栈、播放、撤销）。</item>
 /// </list>
 ///
-/// 【读写都不抛】它只是浏览位置，坏了就当没有 —— 绝不能让一个 json
-/// 把整个页面拦住。这条和 <c>StoryTodoStore</c> 是同一个规矩。
+/// 浏览位置读取 / 写入失败不向调用方抛异常，损坏时回退为默认值。
 /// </summary>
 internal sealed class ProjectViewStateService
 {
@@ -38,9 +37,8 @@ internal sealed class ProjectViewStateService
     /// <summary>
     /// 缓存：避免每切一次页都读盘。按项目路径区分。
     ///
-    /// 【线程】这是浏览位置记忆，UI 线程频繁 Update；磁盘写可能慢（实测 G: 盘一次
-    /// last-view.json 可卡 2.5 秒）。所以缓存读写由 <see cref="_gate"/> 保护，
-    /// 延迟写用后台循环合并，磁盘 I/O 由 <see cref="_writerGate"/> 串行；UI 读缓存不碰磁盘写锁。
+    /// 线程模型：缓存读写由 <see cref="_gate"/> 保护；延迟写由后台循环合并，
+    /// 磁盘 I/O 由 <see cref="_writerGate"/> 串行，UI 读缓存不等待磁盘写锁。
     /// </summary>
     private readonly object _gate = new();
 

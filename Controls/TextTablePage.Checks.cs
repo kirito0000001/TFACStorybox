@@ -1,20 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 using GalExcleTools.Services;
-using GalExcleTools.Views;
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
-using Windows.Storage.Pickers;
 
 namespace GalExcleTools.Controls;
 
@@ -30,26 +21,19 @@ public sealed partial class TextTablePage
 
     private async void CheckButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_service is null || _project is null)
+        if (_project is not { } project || _service is not { } service)
         {
             return;
         }
 
+        ToolboxLog.Info("[文本] 检查：开始");
         var generation = _dataGeneration;
         if (_allRows is null)
         {
-            var project = _project;
-            var chapters = _chapters.ToList();
-            var service = _service;
-            var todoCounts = TextTableService.LoadTodoCounts(project);
             (List<TextTableRow> Rows, List<string> FailedChapters) loaded;
             try
             {
-                loaded = await Task.Run(() =>
-                {
-                    var rows = service.LoadAllRows(chapters, todoCounts, out var failedChapters);
-                    return (Rows: rows, FailedChapters: failedChapters);
-                });
+                loaded = await LoadAllRowsAsync(project, service, _chapters.ToList());
             }
             catch (Exception error) when (
                 error is IOException or UnauthorizedAccessException or InvalidDataException
@@ -69,21 +53,15 @@ public sealed partial class TextTablePage
             if (generation != _dataGeneration)
             {
                 // 读盘期间行内编辑改过文本：检查结果会基于旧内容，让用户再点一次。
+                ToolboxLog.Warn("[文本] 检查取消：读取期间文本有改动。");
                 ShowTip("读盘期间文本有改动，请再点一次检查。");
                 return;
             }
 
-            _allRows = loaded.Rows;
-            _allRowsFailedChapters = loaded.FailedChapters;
-            _allRowsFingerprint = BuildAllRowsFingerprint();
-            _allRowsReuseLogged = false;
+            AdoptAllRows(loaded.Rows, loaded.FailedChapters);
         }
 
-        _issues.Clear();
-        foreach (var pair in TextTableService.CheckAll(_allRows))
-        {
-            _issues[pair.Key] = pair.Value;
-        }
+        RecomputeIssues(_allRows!);
 
         // 问题全部修完后再点检查：不能把「只看问题」留成禁用但勾选的空表。
         if (_issues.Count == 0)
@@ -113,6 +91,9 @@ public sealed partial class TextTablePage
                 : $"发现 {_issues.Count} 行有问题",
             checkMessage,
             owner: this);
+        ToolboxLog.Info(
+            $"[文本] 检查完成：{_issues.Count} 行有问题" +
+            (_allRowsFailedChapters.Count > 0 ? $"，{string.Join("、", _allRowsFailedChapters)} 读取失败" : string.Empty));
     }
 
     /// <summary>
@@ -126,11 +107,7 @@ public sealed partial class TextTablePage
             return;
         }
 
-        _issues.Clear();
-        foreach (var pair in TextTableService.CheckAll(_allRows))
-        {
-            _issues[pair.Key] = pair.Value;
-        }
+        RecomputeIssues(_allRows);
 
         PatchIssues();
         if (_issues.Count == 0)
@@ -141,11 +118,21 @@ public sealed partial class TextTablePage
         OnlyIssuesToggle.IsEnabled = _issues.Count > 0;
     }
 
+    private void RecomputeIssues(IReadOnlyList<TextTableRow> rows)
+    {
+        _issues.Clear();
+        foreach (var pair in TextTableService.CheckAll(rows))
+        {
+            _issues[pair.Key] = pair.Value;
+        }
+    }
+
     private void OnlyIssuesToggle_Click(object sender, RoutedEventArgs e)
     {
         _onlyIssues = OnlyIssuesToggle.IsChecked == true;
         _selectedRow = null;
         RenderRows();
+        ToolboxLog.Info($"[文本] 只看问题：{(_onlyIssues ? "开" : "关")}（{_displayRows.Count} 行）");
     }
 
     /// <summary>丢掉旧的检查结果（重新读盘之后调）。</summary>
@@ -175,27 +162,24 @@ public sealed partial class TextTablePage
     /// </summary>
     private void PatchIssues()
     {
-        TextTableRow Patch(TextTableRow row) =>
-            row with { Issues = _issues.TryGetValue(row.Key, out var list) ? list : null };
-
         // ⚠️ 原地换元素，别换 List 本身：ItemsRepeater.ItemsSource 拿着 _displayRows 的引用，
         // 重新赋一个新 List 会让之后滚动新造出来的行读到旧记录（新 ⚠ / 语音标记丢失）。
-        for (var index = 0; index < _chapterRows.Count; index++)
+        void PatchList(List<TextTableRow> rows)
         {
-            _chapterRows[index] = Patch(_chapterRows[index]);
+            for (var index = 0; index < rows.Count; index++)
+            {
+                rows[index] = rows[index] with
+                {
+                    Issues = _issues.TryGetValue(rows[index].Key, out var list) ? list : null
+                };
+            }
         }
 
-        for (var index = 0; index < _displayRows.Count; index++)
-        {
-            _displayRows[index] = Patch(_displayRows[index]);
-        }
-
+        PatchList(_chapterRows);
+        PatchList(_displayRows);
         if (_allRows is not null)
         {
-            for (var index = 0; index < _allRows.Count; index++)
-            {
-                _allRows[index] = Patch(_allRows[index]);
-            }
+            PatchList(_allRows);
         }
     }
 }

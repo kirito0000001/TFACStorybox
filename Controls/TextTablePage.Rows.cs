@@ -1,37 +1,20 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
-using System.Text;
-using System.Text.Json;
-using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 using GalExcleTools.Services;
 using GalExcleTools.Views;
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
-using Windows.Storage.Pickers;
 
 namespace GalExcleTools.Controls;
 
 public sealed partial class TextTablePage
 {
-    // ---------------- 铺表 ----------------
-
     /// <summary>
-    /// 铺表：把当前视角的行列表交给 ItemsRepeater（数据驱动，按视口实例化）。
-    ///
-    /// <para>
-    /// 【为什么不再分帧逐行造 UIElement】旧实现自己把整章所有行都造出来、再分帧 Add 到
-    /// ListView 的 Items 里 —— 498 行实测造行 344~733 ms、首铺 673~2176 ms，每行还多套一层
-    /// ListViewItem；而 ListView 自己的虚拟化根本管不到已造好的 UIElement。
-    /// 现在 ItemsSource 只给轻量数据行，ItemsRepeater 只对**视口附近**的行调
-    /// IElementFactory.CreateRowElement；滚动时旧行回收释放（ReleaseRowElement）。
-    /// </para>
+    /// 铺表：把当前视角的行列表交给 ItemsRepeater，由布局按视口实例化行。
+    /// 旧视觉通过 ItemsSource=null 回收到 ReleaseRowElement，行键 / 选中态在此重置。
     /// </summary>
     private void RenderRows()
     {
@@ -40,15 +23,12 @@ public sealed partial class TextTablePage
         CancelEdit(commit: true);
         TextTableRowFactory.ResetCachedBrushes();
 
-        _selectedVisual = null;
+        _selectedRowVisual = null;
         _pendingScrollKey = null;
         _renderLogPending = false;
 
-        // 三种视角，优先级：只看问题 > 搜索结果 > 当前章。
-        // 「只看问题」要压过搜索：检查是按全项目跑的，叠在搜索上面只会让人以为检查漏了。
-        //
-        // ⚠️ 语音标注不在这里筛行：用户 2026-12-12 纠正过，"标注未配"是给行打 ❌，
-        // 表格仍然是全量的 —— 筛掉之后就没法对着上下文看"这句为什么没配"了。
+        // 视角优先级：只看问题 > 搜索结果 > 当前章。
+        // 语音标注只改标记列，不筛行，否则无法对照上下文查看该行的语音状态。
         List<TextTableRow> rows;
         if (_onlyIssues)
         {
@@ -65,13 +45,10 @@ public sealed partial class TextTablePage
 
         _displayRows = rows;
 
-        // 选中行要跟着当前视角走：搜索 / 只看问题把它筛掉了就取消选中，
-        // 别让「在编辑器中打开」还对着一行看不见的旧记录；键还在就换成这一轮的新记录。
+        // 选中行跟随当前视角：被筛选掉则取消选中，仍存在则换成这一轮的最新记录。
         if (_selectedRow is not null)
         {
-            var selectedKey = _selectedRow.Key;
-            _selectedRow = rows.FirstOrDefault(row =>
-                string.Equals(row.Key, selectedKey, StringComparison.OrdinalIgnoreCase));
+            _selectedRow = FindRow(rows, _selectedRow.Key);
         }
 
         UpdateStats();
@@ -86,10 +63,9 @@ public sealed partial class TextTablePage
 
         OpenInEditorButton.Visibility = _selectedRow is null ? Visibility.Collapsed : Visibility.Visible;
 
-        // 先摘旧 ItemsSource：旧行在 RecycleElement → ReleaseRowElement 里清出 _visuals；
-        // 再挂这一轮的新列表，避免旧行还挂着上一轮的状态。
+        // 先摘旧 ItemsSource 回收旧视觉并清理 _rowVisuals，再挂新列表。
         RowsRepeater.ItemsSource = null;
-        _visuals.Clear();
+        _rowVisuals.Clear();
         _realizedRowCount = 0;
         _realizedBuildMilliseconds = 0;
         _renderTotalRows = rows.Count;
@@ -108,7 +84,7 @@ public sealed partial class TextTablePage
         _renderSourceSetMilliseconds = sourceWatch.Elapsed.TotalMilliseconds;
     }
 
-    /// <summary>首帧布局完成（ItemsRepeater 已实例化视口附近的行）后补写实测日志。</summary>
+    /// <summary>首帧布局完成（ItemsRepeater 已实例化视口附近的行）后补写性能日志。</summary>
     private void LogRenderFirstFrameIfPending()
     {
         if (!_renderLogPending)
@@ -121,33 +97,14 @@ public sealed partial class TextTablePage
             $"[性能] 文本分区：铺表 {_renderTotalRows} 行（装表 {_renderSyncMilliseconds} ms / 设源 {_renderSourceSetMilliseconds:F1} ms / 已造行 {_realizedRowCount} 个，造行 {_realizedBuildMilliseconds:F1} ms / 首帧共 {_renderWatch.ElapsedMilliseconds} ms）");
     }
 
-    /// <summary>
-    /// ItemsRepeater 的 IElementFactory：只在布局需要某一行时调 <see cref="CreateRowElement"/>，
-    /// 滚出视口时调 <see cref="ReleaseRowElement"/> 释放。
-    /// </summary>
-    private sealed class TextTableRowElementFactory : IElementFactory
+    /// <summary>ItemsRepeater 的行工厂：按需创建行视觉，滚出视口时释放。</summary>
+    private sealed class TextTableRowElementFactory(TextTablePage owner) : IElementFactory
     {
-        private readonly TextTablePage _owner;
+        public UIElement GetElement(ElementFactoryGetArgs args) =>
+            owner.CreateRowElement((TextTableRow)args.Data);
 
-        public TextTableRowElementFactory(TextTablePage owner)
-        {
-            _owner = owner;
-        }
-
-        public UIElement GetElement(ElementFactoryGetArgs args)
-        {
-            return args.Data is TextTableRow row
-                ? _owner.CreateRowElement(row)
-                : new Grid();
-        }
-
-        public void RecycleElement(ElementFactoryRecycleArgs args)
-        {
-            if (args.Element is FrameworkElement element)
-            {
-                _owner.ReleaseRowElement(element);
-            }
-        }
+        public void RecycleElement(ElementFactoryRecycleArgs args) =>
+            owner.ReleaseRowElement((FrameworkElement)args.Element);
     }
 
     /// <summary>
@@ -158,12 +115,12 @@ public sealed partial class TextTablePage
         var buildWatch = Stopwatch.StartNew();
         var visual = TextTableRowFactory.CreateRow(
             row,
-            _speakerBrush,
+            _resolveSpeakerBrush,
             HasVoice(row),
             ShouldMarkMissing(row),
             SpeakerDisplayName(row));
         var key = row.Key;
-        _visuals[key] = visual;
+        _rowVisuals[key] = visual;
 
         visual.Root.Tag = key;
         visual.Root.Tapped += Row_Tapped;
@@ -172,9 +129,7 @@ public sealed partial class TextTablePage
         visual.TextCell.DoubleTapped += TextCell_DoubleTapped;
         visual.SpeakerCell.Tag = key;
         visual.SpeakerCell.DoubleTapped += SpeakerCell_DoubleTapped;
-        // 行菜单等到鼠标移上来 / 获得焦点 / 真的右键时再建。以前每行都提前造好 4~5 个菜单项
-        //（含子菜单和闭包），648 行就是几千个一次性对象，铺表慢得最冤的一截就在这里。
-        // 和素材库卡片同一套延迟建菜单写法（见 MainWindow.AssetLibrary.Utilities）。
+        // 行菜单延迟到悬停 / 获得焦点 / 请求右键时再创建，避免为每个已实例化行预建菜单对象。
         void EnsureContextMenu()
         {
             if (visual.Root.ContextFlyout is not null)
@@ -198,7 +153,7 @@ public sealed partial class TextTablePage
             string.Equals(_selectedRow.Key, key, StringComparison.OrdinalIgnoreCase))
         {
             visual.Root.Background = TextTableRowFactory.SelectionBrush;
-            _selectedVisual = visual;
+            _selectedRowVisual = visual;
         }
 
         _realizedRowCount++;
@@ -209,31 +164,26 @@ public sealed partial class TextTablePage
     /// <summary>行滚出视口 / 重铺被回收：清掉活动视觉索引；若正编辑这一行先提交再释放。</summary>
     private void ReleaseRowElement(FrameworkElement element)
     {
-        if (_editingVisual is not null && ReferenceEquals(_editingVisual.Root, element))
+        if (_editingRowVisual is not null && ReferenceEquals(_editingRowVisual.Root, element))
         {
             CancelEdit(commit: true);
         }
 
         if (element.Tag is string key &&
-            _visuals.TryGetValue(key, out var current) &&
+            _rowVisuals.TryGetValue(key, out var current) &&
             ReferenceEquals(current.Root, element))
         {
-            _visuals.Remove(key);
+            _rowVisuals.Remove(key);
         }
 
-        if (_selectedVisual is not null && ReferenceEquals(_selectedVisual.Root, element))
+        if (_selectedRowVisual is not null && ReferenceEquals(_selectedRowVisual.Root, element))
         {
-            _selectedVisual = null;
+            _selectedRowVisual = null;
         }
     }
 
     private MenuFlyout BuildRowMenu(TextTableRow row)
     {
-        // 「打开」子菜单（用户 2026-12-11）：这一组回答的是"用什么打开这一句"。
-        //
-        // 编辑器（剧情侧）和语音（语音页）是同一层的两个去处，所以都放在这里 ——
-        // 原来编辑器是平铺的一项、语音藏在子菜单里，同一个问题两种摆法。
-        // 以后要加本地化 / 外部工具，也往这一组里放。
         var openEditor = new MenuFlyoutItem { Text = "编辑器" };
         openEditor.Click += (_, _) => OpenRowRequested?.Invoke(this, ResolveCurrentRow(row));
 
@@ -244,24 +194,27 @@ public sealed partial class TextTablePage
         openMenu.Items.Add(openEditor);
         openMenu.Items.Add(openVoice);
 
-        // 「设置语音」：就地挂 wav，不跳页面 —— 改稿时最常见的动作是"这一句还没配音"。
-        // 多语种时变成子菜单，先选语种（用户 2026-12-18：不选就不知道设置到哪里了）。
+        // 设置语音直接在行上挂 wav，不跳页面；多语种时先选语种。
         var setVoice = BuildSetVoiceMenuItem(row);
 
-        // 「定位到这句」（用户 2026-12-12）：打开这一章、滚到这一句并选中。
-        // 不再对当前章置灰 —— 在命中的搜索结果里点同章的一条，
-        // 也要能回到章节视图看看它前后文。
+        // 定位到这句：打开对应章节、滚到该行并选中，同章行也适用。
         var locate = new MenuFlyoutItem { Text = "定位到这句" };
         locate.Click += (_, _) => LocateRowInItsChapter(ResolveCurrentRow(row));
 
         var copyText = new MenuFlyoutItem { Text = "复制正文" };
-        // ⚠️ 不能抓建行时的旧 row：菜单是懒建的，行内编辑之后旧的 Text 还在闭包里。
-        copyText.Click += (_, _) => CopyToClipboard(ResolveCurrentRow(row).Text);
+        // 菜单是延迟创建的，不能使用建行时捕获的旧 row。
+        copyText.Click += (_, _) =>
+        {
+            var current = ResolveCurrentRow(row);
+            ToolboxLog.Info($"[文本] 复制正文：{current.Key}");
+            CopyToClipboard(current.Text);
+        };
 
         var copyLocation = new MenuFlyoutItem { Text = "复制位置" };
         copyLocation.Click += (_, _) =>
         {
             var current = ResolveCurrentRow(row);
+            ToolboxLog.Info($"[文本] 复制位置：{current.Key}");
             CopyToClipboard(
                 $"{current.ChapterCode} / {StorySectionDisplay.FormatName(current.Section)} / 第 {current.RowName} 句");
         };
@@ -270,32 +223,18 @@ public sealed partial class TextTablePage
     }
 
     /// <summary>
-    /// 取这一行**此刻**的记录。
-    ///
-    /// 右键菜单在行首次悬停 / 聚焦时懒建（见 <see cref="CreateRowElement"/>），闭包里抓的是当时的
-    /// <see cref="TextTableRow"/>；行内编辑会替换列表里的 record，菜单若继续用旧捕获就会
-    /// 复制到旧正文 / 传旧的说话人。这里按行键从当前列表取最新的一份，找不到才用旧捕获兜底。
+    /// 取这一行此刻的记录。菜单延迟创建时捕获的是旧 <see cref="TextTableRow"/>，
+    /// 行内编辑会替换列表里的 record，因此按行键从当前列表重新查找最新记录。
     /// </summary>
     private TextTableRow ResolveCurrentRow(TextTableRow fallback)
     {
         var key = fallback.Key;
-
-        TextTableRow? Find(List<TextTableRow>? rows)
-        {
-            return rows?.FirstOrDefault(candidate =>
-                string.Equals(candidate.Key, key, StringComparison.OrdinalIgnoreCase));
-        }
-
-        return Find(_displayRows) ?? Find(_chapterRows) ?? Find(_allRows) ?? fallback;
+        return FindRow(_displayRows, key) ?? FindRow(_chapterRows, key) ?? FindRow(_allRows, key) ?? fallback;
     }
 
     /// <summary>
     /// 「设置语音」菜单项。
-    ///
-    /// 项目只有一个语种：平铺一项「设置语音」，和以前一样，不搞分支；
-    /// 有两种以上：变成「设置语音」子菜单，每个语种一项 —— 点哪个就把这一句的 wav
-    /// 写进哪一套（用户 2026-12-18）。子项只写语种名，不带"当前"之类的状态：
-    /// 菜单是建行时就造好的（CreateRowElement），状态字容易变成过期信息。
+    /// 只有一个语种时是平铺菜单项；多语种时是子菜单，每个语种一项。
     /// </summary>
     private MenuFlyoutItemBase BuildSetVoiceMenuItem(TextTableRow row)
     {
@@ -304,12 +243,11 @@ public sealed partial class TextTablePage
             var subMenu = new MenuFlyoutSubItem { Text = "设置语音" };
             foreach (var language in voiceIndicator.Languages)
             {
-                var chosenLanguage = language;
-                var item = new MenuFlyoutItem { Text = chosenLanguage };
+                var item = new MenuFlyoutItem { Text = language };
                 item.Click += (_, _) =>
                     SetVoiceRequested?.Invoke(
                         this,
-                        new TextVoiceSetRequest(ResolveCurrentRow(row), chosenLanguage));
+                        new TextVoiceSetRequest(ResolveCurrentRow(row), language));
                 subMenu.Items.Add(item);
             }
 
@@ -327,7 +265,7 @@ public sealed partial class TextTablePage
         try
         {
             var package = new Windows.ApplicationModel.DataTransfer.DataPackage();
-            package.SetText(text ?? string.Empty);
+            package.SetText(text);
             Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(package);
         }
         catch (Exception error)
@@ -336,28 +274,18 @@ public sealed partial class TextTablePage
             ShowTip("复制失败，详情已写入 Log。");
         }
     }
-    // ---------------- 选中 ----------------
 
     private void Row_Tapped(object sender, TappedRoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { Tag: string key })
-        {
-            return;
-        }
-
-        _selectedRow = _displayRows.FirstOrDefault(row => string.Equals(row.Key, key, StringComparison.OrdinalIgnoreCase));
-        UpdateSelectionVisual();
-        OpenInEditorButton.Visibility = _selectedRow is null ? Visibility.Collapsed : Visibility.Visible;
+        var key = (string)((FrameworkElement)sender).Tag;
+        SetSelectedRow(FindRow(_displayRows, key));
+        ToolboxLog.Info($"[文本] 选中行：{key}");
     }
 
     private void Row_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        if (sender is not FrameworkElement { Tag: string key })
-        {
-            return;
-        }
-
-        if (_displayRows.FirstOrDefault(row => string.Equals(row.Key, key, StringComparison.OrdinalIgnoreCase)) is { } row)
+        var key = (string)((FrameworkElement)sender).Tag;
+        if (FindRow(_displayRows, key) is { } row)
         {
             OpenRowRequested?.Invoke(this, row);
         }
@@ -365,10 +293,10 @@ public sealed partial class TextTablePage
 
     private void TextCell_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        // 正文格子上的双击 = 改这一句（不是跳编辑器）。跳编辑器还有工具栏按钮和右键菜单。
-        if (sender is Border { Tag: string key } &&
-            _displayRows.FirstOrDefault(row => string.Equals(row.Key, key, StringComparison.OrdinalIgnoreCase)) is { } row &&
-            _visuals.TryGetValue(key, out var visual))
+        // 正文格双击进入行内编辑；跳编辑器仍由工具栏按钮和右键菜单承担。
+        var key = (string)((Border)sender).Tag;
+        if (FindRow(_displayRows, key) is { } row &&
+            _rowVisuals.TryGetValue(key, out var visual))
         {
             e.Handled = true;
             BeginEdit(row, visual, EditTarget.Text);
@@ -377,10 +305,10 @@ public sealed partial class TextTablePage
 
     private void SpeakerCell_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        // 双击说话人格 = 改这一句的说话人（和双击正文同一套行内编辑，用户 2026-12-12）。
-        if (sender is Border { Tag: string key } &&
-            _displayRows.FirstOrDefault(row => string.Equals(row.Key, key, StringComparison.OrdinalIgnoreCase)) is { } row &&
-            _visuals.TryGetValue(key, out var visual))
+        // 说话人格双击与正文双击共用同一套行内编辑。
+        var key = (string)((Border)sender).Tag;
+        if (FindRow(_displayRows, key) is { } row &&
+            _rowVisuals.TryGetValue(key, out var visual))
         {
             e.Handled = true;
             BeginEdit(row, visual, EditTarget.Speaker);
@@ -389,22 +317,27 @@ public sealed partial class TextTablePage
 
     private void UpdateSelectionVisual()
     {
-        // 只动"上一次选中的那一行"和"这一次选中的那一行"。
-        // 以前这里是 foreach 整表：每点一行，几百上千行全部重设底色、每行还 new 一个画刷 ——
-        // 单看一行不算什么，点起来就是"点一下卡一下"。
-        if (_selectedVisual is { } previous)
+        // 只更新上一次和这一次选中的行，避免遍历整表。
+        if (_selectedRowVisual is { } previous)
         {
-            // 用底色表达选中，不改边框：改 BorderThickness 会让行内文字左右跳 2px。
+            // 用底色表达选中，不改边框，避免行内文字位置跳动。
             previous.Root.Background = TextTableRowFactory.RowBrush;
         }
 
-        _selectedVisual = null;
+        _selectedRowVisual = null;
         if (_selectedRow is not null &&
-            _visuals.TryGetValue(_selectedRow.Key, out var visual))
+            _rowVisuals.TryGetValue(_selectedRow.Key, out var visual))
         {
             visual.Root.Background = TextTableRowFactory.SelectionBrush;
-            _selectedVisual = visual;
+            _selectedRowVisual = visual;
         }
+    }
+
+    private void SetSelectedRow(TextTableRow? row)
+    {
+        _selectedRow = row;
+        UpdateSelectionVisual();
+        OpenInEditorButton.Visibility = row is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void OpenInEditorButton_Click(object sender, RoutedEventArgs e)
@@ -414,5 +347,4 @@ public sealed partial class TextTablePage
             OpenRowRequested?.Invoke(this, row);
         }
     }
-
 }

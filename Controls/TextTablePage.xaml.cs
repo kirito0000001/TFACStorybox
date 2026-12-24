@@ -3,41 +3,19 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text;
-using System.Text.Json;
-using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 using GalExcleTools.Services;
 using GalExcleTools.Views;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Windows.Storage.Pickers;
 
 namespace GalExcleTools.Controls;
 
 /// <summary>
-/// 「文本」分区：表格形态的章节文本工作台。
-///
-/// <para>
-/// 【它和剧情编辑器的分工】编辑器负责**写**（逐句、素材、分支、预览都在那边）；
-/// 这里负责**查账**：一屏看全一章、跨章搜、直接改正文、导出。
-/// 需要看上下文才能决定的动作留在编辑器，看到就够的动作放这里。
-/// </para>
-///
-/// <para>
-/// 【章节为什么和编辑器同步】用户 2026-12-08：「进来后和其他语音，本地化界面一致，
-/// 然后记忆和当前剧情编辑器章节保持一致，方便来回切换」。所以这个页面没有章节卡这一层：
-/// 进来就是"当前那一章的表格"，换章节 = 换表格；切换章节会把记忆写回
-/// <c>last-view.json</c> 的 <c>StoryChapterCode</c>，剧情编辑器下次打开就是同一章。
-/// </para>
-///
-/// <para>
-/// 【搜索为什么能跨章】这里承担整项目的正文 / 说话人搜索；剧情编辑器里原来的章节内查找已移除。
-/// 搜索框默认搜**全项目**，命中来自别的章时点一下就把那一章切过来并定位过去。
-/// </para>
+/// 「文本」分区：以表格展示、检索和编辑章节正文的工作台。
+/// 章节选择与剧情编辑器共用 <c>last-view.json</c> 的 <c>StoryChapterCode</c>；
+/// 搜索覆盖整个项目的正文与说话人，命中其他章节时可切换并定位。
 /// </summary>
 public sealed partial class TextTablePage : UserControl
 {
@@ -49,16 +27,13 @@ public sealed partial class TextTablePage : UserControl
     private ProjectInfo? _project;
     private IReadOnlyList<ChapterInfo> _chapters = [];
     private TextTableService? _service;
-    private Func<string, Brush?>? _speakerBrush;
+    private Func<string, Brush?>? _resolveSpeakerBrush;
 
     /// <summary>说话人显示名（`Xia` → 夏疏影）。查不到返回 null，页面退回原始写法。</summary>
-    private Func<string, string?>? _speakerDisplayName;
+    private Func<string, string?>? _resolveSpeakerDisplayName;
 
-    /// <summary>
-    /// 说话人存储值：用户输入的显示名（`夏疏影`）或代号（`Xia`）→ 角色卡代号。
-    /// 对不上角色卡返回 null，按用户输入原样存（`梦凪` / `？` 这类本来就不是角色卡）。
-    /// </summary>
-    private Func<string, string?>? _speakerStorageValue;
+    /// <summary>把输入的显示名或代号解析为角色卡代号；对不上角色卡返回 null，由调用方原样保存。</summary>
+    private Func<string, string?>? _resolveSpeakerStorage;
 
     // ---------------- 页面状态 ----------------
 
@@ -68,23 +43,7 @@ public sealed partial class TextTablePage : UserControl
     private TextTableRow? _selectedRow;
     private string? _chapterLoadError;
 
-    /// <summary>全项目行的缓存，只给搜索用（懒加载；按文档 / TODO 指纹失效）。</summary>
-    private List<TextTableRow>? _allRows;
-
-    /// <summary>
-    /// 建立 <see cref="_allRows"/> 时读取失败被跳过的章节代号。
-    /// 只要这份全项目缓存还在，统计就带「⚠ N 章读取失败」并在悬停里列出章节；
-    /// 搜索 / 检查 / 全部章节替换都必须把它当回事，不能把结果当全项目。
-    /// </summary>
-    private List<string> _allRowsFailedChapters = [];
-
-    /// <summary>全项目行缓存建立时，数据源（章节文档 + TODO）的指纹。</summary>
-    private string? _allRowsFingerprint;
-
-    /// <summary>这次页面停留里是否已经写过一次"复用全项目缓存"的性能日志。</summary>
-    private bool _allRowsReuseLogged;
-
-    private readonly Dictionary<string, TextTableRowFactory.RowVisual> _visuals =
+    private readonly Dictionary<string, TextTableRowFactory.RowVisual> _rowVisuals =
         new(StringComparer.OrdinalIgnoreCase);
 
     private DispatcherQueueTimer? _searchTimer;
@@ -97,10 +56,7 @@ public sealed partial class TextTablePage : UserControl
     /// </summary>
     private int _searchRequestVersion;
 
-    /// <summary>
-    /// 数据代次：每次重进页面 / 重新读盘 +1。异步读盘回来发现代次已经变了（换项目、
-    /// 重进页面、刷新），这批结果就丢掉，不能套到新状态上。
-    /// </summary>
+    /// <summary>数据代次：每次重进页面 / 重新读盘 / 保存修改 +1，异步读取结果回来时据此判断是否过期。</summary>
     private int _dataGeneration;
 
     /// <summary>上一次 Initialize 的项目路径：同一项目重进保留搜索词，换项目才清掉。</summary>
@@ -109,13 +65,13 @@ public sealed partial class TextTablePage : UserControl
     /// <summary>本轮铺表的首帧总计时（从设 ItemsSource 到首次 LayoutUpdated）。</summary>
     private readonly Stopwatch _renderWatch = new();
 
-    /// <summary>同步段（算行 + 统计 + 设 ItemsSource）的耗时。</summary>
+    /// <summary>同步段（算行 + 统计 + 清旧 ItemsSource）的耗时。</summary>
     private long _renderSyncMilliseconds;
 
     /// <summary>给 RowsRepeater 赋 ItemsSource 这一步本身的耗时（判断是不是赋值时同步布局了）。</summary>
     private double _renderSourceSetMilliseconds;
 
-    /// <summary>本轮 ItemsRepeater 首帧实例化的行数（视口 + 预取区，不再等于整章行数）。</summary>
+    /// <summary>本轮 ItemsRepeater 首帧实例化的行数（视口 + 预取区）。</summary>
     private int _realizedRowCount;
 
     /// <summary>本轮实例化这些行花在 CreateRowElement 上的时间。</summary>
@@ -133,21 +89,15 @@ public sealed partial class TextTablePage : UserControl
     private string? _pendingScrollKey;
 
     /// <summary>当前选中行对应的那份视觉。只改它和下一次选中的那一行，不再全表刷底色。</summary>
-    private TextTableRowFactory.RowVisual? _selectedVisual;
+    private TextTableRowFactory.RowVisual? _selectedRowVisual;
 
-    /// <summary>
-    /// 搜索结果里要加粗的行键。以前是铺完表再全表扫一遍找视觉；
-    /// 分帧之后"铺完"时用户可能已经在看别处了，改成造行的时候顺手标。
-    /// </summary>
+    /// <summary>搜索命中正文的行键，创建行视觉时据此加粗。</summary>
     private HashSet<string>? _highlightKeys;
 
-    // ---------------- 语音标识 / 标注（用户 2026-12-12） ----------------
+    // ---------------- 语音标识 / 标注 ----------------
 
     /// <summary>
-    /// 标注范围：表格**不筛行**，只在标记列给"没配"的行打 ❌。
-    ///
-    /// 判据和语音页的「语种缺失」是同一份（<see cref="VoiceCoverageService"/>）；
-    /// 区别只在展示方式 —— 用户 2026-12-12 纠正过：这里要"标注"，不是"只看"。
+    /// 标注范围：只改标记列，不筛选表格行。判据与 <see cref="VoiceCoverageService"/> 共用。
     /// </summary>
     private enum VoiceMarkScope
     {
@@ -185,24 +135,16 @@ public sealed partial class TextTablePage : UserControl
     }
 
     private TextTableRow? _editingRow;
-    private TextTableRowFactory.RowVisual? _editingVisual;
+    private TextTableRowFactory.RowVisual? _editingRowVisual;
     private EditTarget _editingTarget = EditTarget.Text;
 
     /// <summary>编辑框盖住的那个格子里被临时藏起来的文字。</summary>
-    private TextBlock? _editingTextBlock;
+    private TextBlock? _editingBlock;
 
     /// <summary>打开编辑时那一格显示的文字：提交时和它比，没变就不写盘。</summary>
-    private string _editingOriginalText = string.Empty;
+    private string _editingOriginalValue = string.Empty;
 
-    private bool _cancelEdit;
-
-    /// <summary>
-    /// 正在程序里收编辑框（不是用户真的点走）。
-    ///
-    /// 【为什么需要】把 <c>Visibility</c> 设成 Collapsed 会触发 LostFocus，
-    /// 那个处理器会再走一遍"提交"——于是同一笔修改被写两次（第二次是在
-    /// 编辑状态已经清空之后）。这个标志在收框期间把这些冒出来的失焦挡掉。
-    /// </summary>
+    /// <summary>程序主动收起编辑框时置位，挡住隐藏 <c>CellEditor</c> 触发的 LostFocus 重复提交。</summary>
     private bool _suppressLostFocusCommit;
 
     /// <summary>单行编辑撤销栈最多保留多少步（本次停留文本页内）。</summary>
@@ -230,7 +172,7 @@ public sealed partial class TextTablePage : UserControl
     {
         InitializeComponent();
 
-        // 搜索防抖：每敲一个字就重算一次 3857 行没必要。
+        // 输入停顿后再触发搜索，避免每次按键都扫描全项目。
         _searchTimer = DispatcherQueue.CreateTimer();
         _searchTimer.Interval = TimeSpan.FromMilliseconds(SearchDebounceMilliseconds);
         _searchTimer.IsRepeating = false;
@@ -254,29 +196,21 @@ public sealed partial class TextTablePage : UserControl
     /// <summary>当前显示的是哪一章。</summary>
     public string? CurrentChapterCode => _chapterCode;
 
-    /// <summary>用户在页面里换了章节（宿主负责写进分区记忆）。</summary>
+    /// <summary>页面切换了章节，宿主据此更新分区章节记忆。</summary>
     internal event EventHandler<string>? ChapterChanged;
 
-    /// <summary>用户要求「打开 → 编辑器」：去剧情编辑器并定位到这一句。</summary>
+    /// <summary>请求在剧情编辑器中打开并定位到指定行。</summary>
     internal event EventHandler<TextTableRow>? OpenRowRequested;
 
     /// <summary>正文被改过（宿主据此让剧情编辑器重新读，免得它下次保存把改动盖掉）。</summary>
     internal event EventHandler<string>? TextSaved;
 
-    /// <summary>
-    /// 右键「打开 → 语音」：去语音页并定位到这一句（用户 2026-12-11）。
-    ///
-    /// 【为什么不在页面里直接跳】跳页面、重读 `story.document.json`、写分区记忆
-    /// 全是宿主的事（见 MainWindow.TextTable.cs）；页面只负责"用户点了哪一行"。
-    /// </summary>
+    /// <summary>请求切换到语音页并定位到指定行；页面切换与数据读取由宿主处理。</summary>
     internal event EventHandler<TextTableRow>? OpenVoiceRequested;
 
     /// <summary>
-    /// 右键「设置语音」：只给这一句挂 wav，**不跳页面**（用户 2026-12-11）。
-    /// 复用语音页同一条导入路径，命名 / 转码 / 原始版归档才不会出现两套口径。
-    ///
-    /// 多语种时 <see cref="TextVoiceSetRequest.Language"/> 是用户在子菜单里明确选的那个语种；
-    /// 只有一个语种时是 null（菜单不分支，宿主沿用当前语种）。
+    /// 请求给指定行挂 wav，不切换页面。多语种时
+    /// <see cref="TextVoiceSetRequest.Language"/> 是子菜单选定的语种；单语种时为 null。
     /// </summary>
     internal event EventHandler<TextVoiceSetRequest>? SetVoiceRequested;
 
@@ -286,16 +220,16 @@ public sealed partial class TextTablePage : UserControl
     /// <param name="chapterCode">要显示哪一章；null / 找不到 = 第一章。</param>
     /// <param name="voiceIndicator">
     /// 语音标识 / 标注的视图（语种 + 映射 + 存在性）。null = 这个项目没有语音数据，
-    /// 菜单里只剩一句说明。标识默认关闭 —— 用户 2026-12-12：「默认不显示」。
+    /// 菜单里只剩一句说明；标识默认关闭。
     /// </param>
     internal void Initialize(
         ProjectInfo project,
         IReadOnlyList<ChapterInfo> chapters,
         TextTableService service,
         string? chapterCode,
-        Func<string, Brush?>? speakerBrush,
-        Func<string, string?>? speakerDisplayName,
-        Func<string, string?>? speakerStorageValue,
+        Func<string, Brush?>? resolveSpeakerBrush,
+        Func<string, string?>? resolveSpeakerDisplayName,
+        Func<string, string?>? resolveSpeakerStorageValue,
         TextVoiceIndicatorSource? voiceIndicator)
     {
         // 上次停在这个页面时可能还开着一个编辑框；先把那笔输入提交到旧项目再换上下文。
@@ -310,9 +244,9 @@ public sealed partial class TextTablePage : UserControl
         _project = project;
         _chapters = chapters;
         _service = service;
-        _speakerBrush = speakerBrush;
-        _speakerDisplayName = speakerDisplayName;
-        _speakerStorageValue = speakerStorageValue;
+        _resolveSpeakerBrush = resolveSpeakerBrush;
+        _resolveSpeakerDisplayName = resolveSpeakerDisplayName;
+        _resolveSpeakerStorage = resolveSpeakerStorageValue;
 
         _voiceIndicator = voiceIndicator;
         _voiceLanguage = null;
@@ -322,29 +256,23 @@ public sealed partial class TextTablePage : UserControl
         BuildVoiceIndicatorMenu();
 
         _chapterCode = ResolveChapterCode(chapterCode);
-        // 全项目行缓存可以跨页面停留复用：文本页经常"进来搜一次、出去改一句、再回来搜"。
-        // 用文档 + TODO 的元数据指纹兜底；外部只要动过其中任何一份文件就作废重读。
+        // 全项目行缓存可在多次进入页面间复用；按章节文档 + TODO 的元数据指纹判断是否失效。
         var fingerprint = BuildAllRowsFingerprint();
         if (!string.Equals(_allRowsFingerprint, fingerprint, StringComparison.Ordinal))
         {
-            _allRows = null;
-            _allRowsFailedChapters = [];
-            _allRowsReuseLogged = false;
+            InvalidateAllRowsCache();
         }
         else if (_allRows is not null)
         {
-            // 旧页面停留里的检查结果不带过来：重新进页面后先当"还没检查"，
-            // 和以前"每次进页面重读、检查标记自然清掉"的表现保持一致。
+            // 复用行缓存时清空上次的检查结果，重新进入页面后保持“尚未检查”状态。
             _allRows = _allRows.Select(row => row with { Issues = null }).ToList();
             _allRowsReuseLogged = false;
         }
         _allRowsFingerprint = fingerprint;
         _selectedRow = null;
 
-        // 进页面先把上一轮的状态清干净：搜索结果 / 只看问题 / 检查标记都不能带进来
-        //（以前只清了 _allRows 上的 Issues，_isSearching / _displayRows 还停在上一轮，
-        // 换项目或外部改过文件后重进，表格会先铺出上一轮的旧行）。
-        // 搜索词同一项目内保留，最后按新数据重搜一遍；换项目才清掉。
+        // 进页面先清理搜索、只看问题和检查状态；同一项目保留搜索词并按新数据重搜，
+        // 换项目时清空搜索框。
         _isSearching = false;
         _searchTruncated = false;
         _highlightKeys = null;
@@ -378,10 +306,11 @@ public sealed partial class TextTablePage : UserControl
         BuildChapterMenu();
         LoadChapterRows();
         RenderRows();
+        ToolboxLog.Info($"[文本] 打开文本页：章节 {_chapterCode ?? "无"}，{_chapterRows.Count} 行");
 
         if (!string.IsNullOrWhiteSpace(SearchBox.Text))
         {
-            // 查询词保留：按这次读到的数据重新搜一遍，旧命中结果不能直接拿来用。
+            // 按本次读取的数据重新执行保留的搜索词。
             _ = ApplySearchAsync();
         }
     }
@@ -389,13 +318,13 @@ public sealed partial class TextTablePage : UserControl
     /// <summary>重新从磁盘读（刷新按钮 / 外部改过文件）。</summary>
     public void Reload()
     {
+        ToolboxLog.Info("[文本] 刷新文本页");
         CancelEdit(commit: true);
         _dataGeneration++;
         _searchTimer?.Stop();
         ClearRowEditUndoHistory();
 
-        // 章节列表也重新枚举：页面开着期间可能新增 / 删除了章节，
-        // 只重读当前章会看不到新章、还留着已删章。
+        // 同时重新枚举章节列表，以反映外部新增或删除的章节。
         if (_project is not null && ProjectWorkspaceService is { } workspace)
         {
             try
@@ -417,12 +346,9 @@ public sealed partial class TextTablePage : UserControl
             BuildChapterMenu();
         }
 
-        _allRows = null;
-        _allRowsFailedChapters = [];
-        _allRowsReuseLogged = false;
+        InvalidateAllRowsCache();
         _allRowsFingerprint = BuildAllRowsFingerprint();
-        // 检查结果跟着数据走：重新读了盘，旧的"问题"标记可能已经不成立了，
-        // 留着会让人对着一行已经改好的文本继续看到 ⚠。
+        // 重新读盘后旧的问题标记可能失效，一并清空。
         ClearIssues();
         LoadChapterRows();
         if (!string.IsNullOrWhiteSpace(SearchBox.Text))
@@ -431,7 +357,7 @@ public sealed partial class TextTablePage : UserControl
         }
         else
         {
-            // 刷新回"当前章"视角：上一轮的搜索高亮不能再留在新造的行上。
+            // 刷新回当前章视角，清掉搜索高亮。
             _searchTruncated = false;
             _highlightKeys = null;
             RenderRows();
@@ -442,9 +368,7 @@ public sealed partial class TextTablePage : UserControl
 
     private void RefreshButton_Click(object sender, RoutedEventArgs e) => Reload();
 
-    /// <summary>
-    /// 表格滚动时收掉行内编辑（编辑框浮在表格外的 Canvas 里，行滚走了它还会钉在原像素位置）。
-    /// </summary>
+    /// <summary>表格滚动时提交并收起行内编辑，避免编辑框停留在滚动前的屏幕位置。</summary>
     private void RowsScrollViewer_ViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
     {
         if (CellEditor.Visibility == Visibility.Visible)
@@ -454,18 +378,18 @@ public sealed partial class TextTablePage : UserControl
     }
 
     /// <summary>
-    /// 页面隐藏时收尾：行内编辑要提交（不提交等于用户输入白丢了），
-    /// ItemsRepeater 的视口元素释放掉；搜索缓存保留，下次进来按文档 / TODO 指纹决定能否复用。
+    /// 页面隐藏时收尾：提交行内编辑并释放视口行视觉；全项目行缓存保留供下次按指纹复用。
     /// </summary>
     public void CloseTransientState()
     {
+        ToolboxLog.Info("[文本] 离开文本页");
         CancelEdit(commit: true);
         _searchTimer?.Stop();
         _dataGeneration++;
         _pendingScrollKey = null;
         _renderLogPending = false;
         RowsRepeater.ItemsSource = null;
-        _visuals.Clear();
-        _selectedVisual = null;
+        _rowVisuals.Clear();
+        _selectedRowVisual = null;
     }
 }

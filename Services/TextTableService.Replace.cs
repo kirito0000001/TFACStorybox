@@ -1,71 +1,33 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 
 namespace GalExcleTools.Services;
 
 internal sealed partial class TextTableService
 {
-    // ---------------- 批量替换 ----------------
-
-    /// <summary>最多列多少条替换预览（再多用户也不会一条条勾，而对话框里塞 500 个复选框会卡）。</summary>
+    /// <summary>最多列多少条替换预览（超出后只展示前 200 条，且不会执行）。</summary>
     public const int MaxReplacePreview = 200;
 
     /// <summary>
-    /// 把一处替换作用到一段文字上。
-    ///
-    /// 【为什么预览和执行都走这一个函数】预览里看到的"改完是什么样"必须就是执行时写进去的东西。
-    /// 各写一套迟早分叉（预览说改 3 处、执行改了 5 处，用户没法信）。
+    /// 把一处替换作用到一段文字上。预览和执行共用同一份匹配规则，
+    /// 保证预览里看到的结果就是实际写入的内容。
     /// </summary>
     public static string ReplaceIn(string text, string find, string replacement, TextSearchOptions options)
     {
-        var source = text ?? string.Empty;
         if (string.IsNullOrEmpty(find))
         {
-            return source;
+            return text ?? string.Empty;
         }
 
-        var target = replacement ?? string.Empty;
-
-        if (options.UseRegex)
-        {
-            try
-            {
-                var regex = new Regex(
-                    find,
-                    options.MatchCase ? RegexOptions.None : RegexOptions.IgnoreCase,
-                    TimeSpan.FromMilliseconds(200));
-                return regex.Replace(source, target);
-            }
-            catch (ArgumentException)
-            {
-                // 正则写坏了按普通文本替 —— 和搜索那边同一个兜底口径。
-            }
-        }
-
-        if (options.WholeCell)
-        {
-            var comparison = options.MatchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-            return string.Equals(source, find, comparison) ? target : source;
-        }
-
-        return source.Replace(
-            find,
-            target,
-            options.MatchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+        return new ReplaceRule(find, replacement ?? string.Empty, options).Apply(text);
     }
 
     /// <summary>
     /// 生成替换预览：只列**真的会变**的行。
-    ///
-    /// 【为什么要把"改完的文本"一起算出来】对话框里要显示前后对照，
-    /// 而且执行时直接比对这段文本就知道该不该写 —— 不用再去担心下标过期。
     /// </summary>
     public static List<TextReplacePlanItem> BuildReplacePreview(
         IEnumerable<TextTableRow> rows,
@@ -94,9 +56,10 @@ internal sealed partial class TextTableService
             return plan;
         }
 
+        var rule = new ReplaceRule(find, replacement ?? string.Empty, options);
         foreach (var row in rows)
         {
-            var after = ReplaceIn(row.Text, find, replacement, options);
+            var after = rule.Apply(row.Text);
             if (string.Equals(after, row.Text, StringComparison.Ordinal))
             {
                 continue;
@@ -116,67 +79,92 @@ internal sealed partial class TextTableService
                 row.Speaker,
                 row.Text,
                 after,
-                CountHits(row.Text, find, replacement, options)));
+                rule.CountMatches(row.Text)));
         }
 
         return plan;
     }
 
-    /// <summary>这一行会命中几处（预览里显示"这一行改 2 处"用）。</summary>
-    private static int CountHits(string text, string find, string replacement, TextSearchOptions options)
+    /// <summary>
+    /// 一次替换操作共用的匹配规则：同一批预览 / 执行共用一份编译好的正则和比较方式。
+    /// </summary>
+    private sealed class ReplaceRule
     {
-        if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(find))
+        private readonly string _find;
+        private readonly string _replacement;
+        private readonly TextSearchOptions _options;
+        private readonly Regex? _regex;
+        private readonly StringComparison _comparison;
+
+        public ReplaceRule(string find, string replacement, TextSearchOptions options)
         {
-            return 0;
+            _find = find;
+            _replacement = replacement;
+            _options = options;
+            _comparison = options.MatchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+            _regex = options.UseRegex ? TextTableService.CreateRegexOrNull(find, options.MatchCase) : null;
         }
 
-        if (options.WholeCell)
+        public string Apply(string? text)
         {
-            var comparison = options.MatchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-            return string.Equals(text, find, comparison) ? 1 : 0;
-        }
-
-        if (options.UseRegex)
-        {
-            try
+            var source = text ?? string.Empty;
+            if (_find.Length == 0)
             {
-                var regex = new Regex(
-                    find,
-                    options.MatchCase ? RegexOptions.None : RegexOptions.IgnoreCase,
-                    TimeSpan.FromMilliseconds(200));
-                return regex.Matches(text).Count;
-            }
-            catch (ArgumentException)
-            {
-                // 正则写坏：按普通文本数下文。
-            }
-        }
-
-        var comparisonType = options.MatchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-        var count = 0;
-        var index = 0;
-        while (true)
-        {
-            index = text.IndexOf(find, index, comparisonType);
-            if (index < 0)
-            {
-                break;
+                return source;
             }
 
-            count++;
-            index += Math.Max(1, find.Length);
+            if (_regex is not null)
+            {
+                return _regex.Replace(source, _replacement);
+            }
+
+            if (_options.WholeCell)
+            {
+                return string.Equals(source, _find, _comparison) ? _replacement : source;
+            }
+
+            return source.Replace(_find, _replacement, _comparison);
         }
 
-        return count;
+        /// <summary>这一行会命中几处（供替换预览统计）。</summary>
+        public int CountMatches(string? text)
+        {
+            var source = text ?? string.Empty;
+            if (source.Length == 0 || _find.Length == 0)
+            {
+                return 0;
+            }
+
+            if (_options.WholeCell)
+            {
+                return string.Equals(source, _find, _comparison) ? 1 : 0;
+            }
+
+            if (_regex is not null)
+            {
+                return _regex.Matches(source).Count;
+            }
+
+            var count = 0;
+            var index = 0;
+            while (index <= source.Length - _find.Length)
+            {
+                index = source.IndexOf(_find, index, _comparison);
+                if (index < 0)
+                {
+                    break;
+                }
+
+                count++;
+                index += Math.Max(1, _find.Length);
+            }
+
+            return count;
+        }
     }
 
     /// <summary>
-    /// 执行批量替换。
-    ///
-    /// 【两阶段，顺序不能换】
-    ///   1. **先把涉及到的每一章都备份掉**，任何一章备份失败就整体放弃 —— 一处都不写；
-    ///   2. 再逐章"读 → 改 → 存"。
-    /// 反过来（边备份边写）会出现"前两章改了、第三章备份失败"的半截状态，那是最难收拾的。
+    /// 执行批量替换。先备份所有涉及章节（任一失败即整体放弃），再逐章读取、修改、保存。
     /// </summary>
     public TextReplaceResult ApplyReplace(
         IReadOnlyList<TextReplacePlanItem> items,
@@ -194,6 +182,7 @@ internal sealed partial class TextTableService
         }
 
         var chapterMap = chapters.ToDictionary(chapter => chapter.Code, StringComparer.OrdinalIgnoreCase);
+        var rule = new ReplaceRule(find, replacement ?? string.Empty, options);
 
         // ---- 阶段一：备份 ----
         if (_backups is not null)
@@ -248,8 +237,9 @@ internal sealed partial class TextTableService
                         continue;
                     }
 
-                    var after = ReplaceIn(row.Get("Tesxt"), find, replacement, options);
-                    if (string.Equals(after, row.Get("Tesxt"), StringComparison.Ordinal))
+                    var before = row.Get("Tesxt");
+                    var after = rule.Apply(before);
+                    if (string.Equals(after, before, StringComparison.Ordinal))
                     {
                         continue;
                     }

@@ -1,20 +1,9 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.IO;
 using System.Linq;
-using System.Text;
-using System.Text.Json;
-using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 using GalExcleTools.Services;
-using GalExcleTools.Views;
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
-using Windows.Storage.Pickers;
 
 namespace GalExcleTools.Controls;
 
@@ -23,8 +12,7 @@ public sealed partial class TextTablePage
     private void UpdateStats()
     {
         var chapter = CurrentChapter;
-        // 左侧统计只放英文代号（用户 2026-12-12）：右边按钮放中文名，各占一头。
-        // 两处都写"代号 + 中文名"会把工具带撑满，M5 那种长章节名直接把搜索框挤没了。
+        // 统计区只显示章节代号，避免长章节名挤占搜索框。
         var chapterCode = chapter?.Code ?? "—";
         var failurePrefix = _allRowsFailedChapters.Count == 0
             ? string.Empty
@@ -70,11 +58,8 @@ public sealed partial class TextTablePage
 
     private void SetStatsToolTip(params string?[] lines)
     {
-        var meaningful = lines
-            .Where(line => !string.IsNullOrWhiteSpace(line))
-            .Select(line => line!)
-            .ToArray();
-        ToolTipService.SetToolTip(PageStatsText, meaningful.Length == 0 ? null : string.Join("\n", meaningful));
+        var text = string.Join("\n", lines.Where(line => !string.IsNullOrWhiteSpace(line)));
+        ToolTipService.SetToolTip(PageStatsText, text.Length == 0 ? null : text);
     }
 
     /// <summary>全项目读盘遇到读不了的章：弹一次警告，统计里也会继续带提示直到缓存刷新。</summary>
@@ -93,11 +78,8 @@ public sealed partial class TextTablePage
     }
 
     /// <summary>
-    /// 语音标识打开时给统计补一句「该配 / 已配 / 未配」。
-    ///
-    /// ⚠️ 只算**该配的**行（本章勾了『有语音』的角色），旁白不算 ——
-    /// 否则一章 366 行会写出「未配 337」，全是旁白，数字本身就吓人
-    ///（用户 2026-12-12 截图）。一章没勾任何角色时就不显示这一段。
+    /// 语音标识打开时补充「该配 / 已配 / 未配」统计。
+    /// 只统计非空正文且规则判定为“该配”的行；没有该配行时不显示这一段。
     /// </summary>
     private string BuildVoiceStatSuffix()
     {

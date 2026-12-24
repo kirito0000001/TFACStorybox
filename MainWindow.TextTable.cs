@@ -87,9 +87,8 @@ public sealed partial class MainWindow
             // 备份服务要传进去：批量替换动手前会给每一章做一份备份（撤销靠它）。
             _textTableService ??= new TextTableService(_storyDocumentRepository, _folderBackupService);
 
-            // 说话人目录 / 画刷缓存：每次进分区重建（和语音页同一套判断）。
-            // 用户可能刚在素材页改过角色名 / 颜色；也不能把上一个项目的目录带过来 ——
-            // 旧目录会把中文名翻成旧代号写进 TalkChar（2026-12-23 复查发现）。
+            // 每次进分区重建说话人目录和画刷缓存：外部可能改过角色名 / 颜色，
+            // 且不能沿用上一个项目的目录，否则会把显示名解析成过期的代号写入 TalkChar。
             _speakerDirectoryCache = null;
             _speakerDirectoryCacheProjectPath = null;
             _speakerBrushCache.Clear();
@@ -117,12 +116,13 @@ public sealed partial class MainWindow
             TextTableHost.ProjectWorkspaceService = _projectWorkspaceService;
             TextTableHost.HostWindow = this;
 
+            var initialChapterCode = PickTextTableChapterCode();
             var initializeWatch = Stopwatch.StartNew();
             TextTableHost.Initialize(
                 project,
                 chapters,
                 _textTableService,
-                PickTextTableChapterCode(),
+                initialChapterCode,
                 ResolveTextTableSpeakerBrush,
                 ResolveTextTableSpeakerName,
                 ResolveTextTableSpeakerStorageValue,
@@ -133,7 +133,7 @@ public sealed partial class MainWindow
             ShowShellPage(TextTableHost, TextNavItem);
             PlayPageEntrance(TextTableHost);
 
-            // 「读数」= 读当前章 JSON + 起铺表（分帧那段的耗时由页面自己写一行）。
+            AppendLog(LogKind.User, $"[文本] 打开分区：{initialChapterCode ?? "自动选择章节"}");
             AppendLog(
                 LogKind.Info,
                 $"[性能] 打开文本分区：{totalWatch.ElapsedMilliseconds} ms（flush {flushMilliseconds} / 章节 {chaptersMilliseconds} / 角色目录 {speakerMilliseconds} / 读数 {initializeMilliseconds}）");
@@ -150,15 +150,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 这次进来该显示哪一章：**共享记忆里最近选的那一章优先**，记忆里没有才用编辑器内存中的当前章。
-    ///
-    /// 「和剧情编辑器章节保持一致」的诉求仍由这份共享记忆满足：编辑器打开 / 切章同样会写
-    /// <c>StoryChapterCode</c>，所以刚在编辑器里改到 M3，点「文本」仍会看到 M3。
-    ///
-    /// 【为什么以 last-view 记忆为先】编辑器每次打开 / 切章都会写
-    /// <c>StoryChapterCode</c>（<see cref="ShowStoryEditorPageAsync"/>），文本页换章也写同一项。
-    /// 反过来优先内存里的 <c>_currentStoryChapter</c> 会让文本页换过的章在重进时被编辑器
-    /// 还压着的旧章盖回去（2026-12-23 复查发现）。记忆里没有才退回编辑器当前章。
+    /// 这次进来该显示哪一章：共享记忆里的 <c>StoryChapterCode</c> 优先，
+    /// 记忆为空时才退回编辑器内存中的当前章。
     /// </summary>
     private string? PickTextTableChapterCode()
     {
@@ -175,10 +168,7 @@ public sealed partial class MainWindow
 
     /// <summary>
     /// 语音文件存在性缓存（路径 → 还在不在）。
-    ///
-    /// 【为什么要缓存】语音标识打开后，分帧铺表会给同一行问好几次
-    ///（标记、统计、查账判据各一次），每次都 <c>File.Exists</c> 就是逐行打盘。
-    /// 每次进分区清空；右键「设置语音」写完之后也清一次（文件刚落地）。
+    /// 进分区和设置语音后清空；文件存在性只用于界面标记，按路径缓存避免重复访问磁盘。
     /// </summary>
     private readonly Dictionary<string, bool> _textTableVoiceExistsCache =
         new(StringComparer.OrdinalIgnoreCase);
@@ -195,26 +185,13 @@ public sealed partial class MainWindow
             return exists;
         }
 
-        try
-        {
-            exists = File.Exists(path);
-        }
-        catch (IOException)
-        {
-            exists = false;
-        }
+        exists = File.Exists(path);
 
         _textTableVoiceExistsCache[path] = exists;
         return exists;
     }
 
-    /// <summary>
-    /// 某一章里"该有语音"的说话人键集合（语音设置里勾了『有语音』的角色）。
-    ///
-    /// 【为什么要缓存在宿主】页面每一行都会问一次「这一句该配吗」；
-    /// 每次去翻设置 + 归一化会把逐行开销放大。进分区清空 ——
-    /// 用户在语音页改了勾选，回到文本分区就是新的。
-    /// </summary>
+    /// <summary>某一章里勾选了“有语音”的说话人键集合，进分区时清空。</summary>
     private readonly Dictionary<string, HashSet<string>> _textTableVoicedSpeakerCache =
         new(StringComparer.OrdinalIgnoreCase);
 
@@ -228,7 +205,7 @@ public sealed partial class MainWindow
         if (!_textTableVoicedSpeakerCache.TryGetValue(chapterCode, out var keys))
         {
             keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            // 设置里存的可能是原始写法（`？`、`Xia`），和语音页一样先归一化再比。
+            // 设置里可能保存原始写法（如代号或临时名字），先归一化再比较。
             foreach (var raw in _voiceTrackSettings.GetSpeakers(chapterCode))
             {
                 var normalized = ToSpeakerKey(raw);
@@ -244,12 +221,7 @@ public sealed partial class MainWindow
         return keys.Contains(speakerKey);
     }
 
-    /// <summary>
-    /// 说话人显示名：`Xia` → 夏疏影。
-    ///
-    /// 目录键已经按 NFKC 归一过（见 <see cref="BuildSpeakerDirectory"/>），这里同样先归一化再查；
-    /// 查不到返回 null，页面退回原始写法 —— `？`、`店员` 这类临时名字本来就没有角色卡。
-    /// </summary>
+    /// <summary>说话人显示名；目录键已归一化，这里同样先归一化再查，查不到返回 null。</summary>
     private string? ResolveTextTableSpeakerName(string rawSpeaker)
     {
         var key = ToSpeakerKey(rawSpeaker);
@@ -264,13 +236,7 @@ public sealed partial class MainWindow
             : null;
     }
 
-    /// <summary>
-    /// 说话人存储值：用户输入的中文名 / 代号 → 角色卡代号；对不上返回 null（调用方原样存）。
-    ///
-    /// 和剧情编辑器同一口径（<c>StorySpeakerService.ResolveStorageValue</c>）：
-    /// 能对上角色就把代号写进 <c>TalkChar</c>（引擎侧才认得出立绘 / 语音），
-    /// `？`、`店员`、`梦凪` 这类临时名字原样保留。
-    /// </summary>
+    /// <summary>说话人存储值：输入显示名或代号能对上角色卡时返回其代号，否则返回 null（调用方原样保存）。</summary>
     private string? ResolveTextTableSpeakerStorageValue(string input)
     {
         var key = ToSpeakerKey(input);
@@ -285,11 +251,7 @@ public sealed partial class MainWindow
             : null;
     }
 
-    /// <summary>
-    /// 说话人画刷缓存。一行一个画刷的话，一千行就是一千个颜色一样的
-    /// <c>SolidColorBrush</c>（用户 2026-12-11 报的加载卡顿，这笔账顺手收掉）。
-    /// 按说话人键缓存，每次进分区清空 —— 角色颜色改过要能反映出来。
-    /// </summary>
+    /// <summary>说话人画刷缓存，按说话人键复用，进分区时清空以反映角色颜色修改。</summary>
     private readonly Dictionary<string, Brush> _textTableSpeakerBrushCache =
         new(StringComparer.OrdinalIgnoreCase);
 
@@ -327,10 +289,7 @@ public sealed partial class MainWindow
         TextTableHost.TextSaved += TextTablePage_TextSaved;
     }
 
-    /// <summary>
-    /// 在文本页换了章节：**只写记忆**，不动编辑器状态（见类注释）。
-    /// 这样下次打开「剧情」时，编辑器按记忆直接落在这一章。
-    /// </summary>
+    /// <summary>在文本页换了章节：只更新分区的章节记忆，不改编辑器当前文档。</summary>
     private void TextTablePage_ChapterChanged(object? sender, string chapterCode)
     {
         if (_currentProject is null || string.IsNullOrWhiteSpace(chapterCode))
@@ -338,17 +297,13 @@ public sealed partial class MainWindow
             return;
         }
 
-        var stateWatch = Stopwatch.StartNew();
         UpdateProjectViewState(state => state.StoryChapterCode = chapterCode);
-        var stateWriteMilliseconds = stateWatch.ElapsedMilliseconds;
         AppendLog(LogKind.User, $"[文本] 切到章节：{chapterCode}");
-        if (stateWriteMilliseconds >= 20)
-        {
-            AppendLog(
-                LogKind.Info,
-                $"[性能] 文本分区：切章节写 last-view.json {stateWriteMilliseconds} ms（{chapterCode}）");
-        }
     }
+
+    private ChapterInfo? FindTextTableChapter(ProjectInfo project, string chapterCode) =>
+        _projectWorkspaceService.GetChapters(project).FirstOrDefault(item =>
+            string.Equals(item.Code, chapterCode, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>「打开 → 编辑器」：打开那一章并定位到这一行（认 StableId，不认行号）。</summary>
     private async void TextTablePage_OpenRowRequested(object? sender, TextTableRow row)
@@ -360,10 +315,11 @@ public sealed partial class MainWindow
 
         try
         {
-            var chapter = _projectWorkspaceService.GetChapters(project)
-                .FirstOrDefault(item => string.Equals(item.Code, row.ChapterCode, StringComparison.OrdinalIgnoreCase));
+            AppendLog(LogKind.User, $"[文本] 打开编辑器：{row.ChapterCode} 第 {row.RowName} 句");
+            var chapter = FindTextTableChapter(project, row.ChapterCode);
             if (chapter is null)
             {
+                AppendLog(LogKind.Warning, $"[文本] 打开编辑器失败：章节已不存在（{row.ChapterCode}）");
                 ShowFloatingTip(InfoBarSeverity.Warning, "章节已经不在了", row.ChapterCode);
                 return;
             }
@@ -380,7 +336,7 @@ public sealed partial class MainWindow
             }
             else
             {
-                // 行被删了（或 StableId 对不上）：至少把人送到那一章，不要停在原地什么都不发生。
+                AppendLog(LogKind.Warning, $"[文本] 打开编辑器：行已不存在（{row.Key}），只打开章节 {chapter.Code}");
                 ShowFloatingTip(
                     InfoBarSeverity.Informational,
                     "这一句已经不在了",
@@ -389,6 +345,7 @@ public sealed partial class MainWindow
         }
         catch (Exception error)
         {
+            AppendLog(LogKind.Error, $"[文本] 打开编辑器失败：{row.Key}", error);
             ShowFloatingTip(
                 InfoBarSeverity.Error,
                 "打开章节失败",
@@ -399,10 +356,8 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 文本页改了一行的正文。
-    ///
-    /// 编辑器内存里如果还压着同一章的旧文档，必须让它重新读盘 ——
-    /// 否则它下一次保存会把这次修改盖掉（这是最容易"改了又没了"的一条路）。
+    /// 文本页保存了某章的修改。编辑器内存里若仍是同一章的旧文档，重新从磁盘载入，
+    /// 避免编辑器之后的保存覆盖掉文本页的修改。
     /// </summary>
     private void TextTablePage_TextSaved(object? sender, string chapterCode)
     {
@@ -420,6 +375,7 @@ public sealed partial class MainWindow
         }
         catch (Exception error)
         {
+            AppendLog(LogKind.Error, $"[文本] 同步剧情编辑器失败：{chapterCode}", error);
             ShowFloatingTip(
                 InfoBarSeverity.Error,
                 "剧情编辑器同步失败",

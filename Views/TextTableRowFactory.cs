@@ -6,14 +6,8 @@ using Microsoft.UI.Xaml.Media;
 namespace GalExcleTools.Views;
 
 /// <summary>
-/// 「文本」分区表格的视觉构建：表头一行、数据行一行。
-///
-/// <para>
-/// 【为什么单独一个文件】语音页和本地化页各有一套行构建（`MainWindow.Workbench.TextTool.cs`），
-/// 那两套的列是"正文 + 语音文件/译文"，和这里的"章节/小节/句/说话人/正文/标记"不一样。
-/// 硬合并会把两边都改难。所以这里只服务文本分区，但**列宽只定义一份**
-/// （<see cref="ColumnWidths"/>），表头和数据行共用，永远不会错位。
-/// </para>
+/// 「文本」分区表格的视觉构建：表头行、数据行与行内各格的刷新方法。
+/// 列宽在这里统一定义，表头与数据行共用，保证列对齐。
 /// </summary>
 internal static class TextTableRowFactory
 {
@@ -21,18 +15,15 @@ internal static class TextTableRowFactory
     public const double RowHeight = 34;
 
     /// <summary>
-    /// 列宽：章节 / 小节 / 句 / 说话人 / 标记 固定，正文那列吃满剩余。
-    ///
-    /// 标记列从 56 放宽到 72：语音标识打开后，这一格要能并排放下
-    /// 「⚠/📝」和「✅」两个字符（用户 2026-12-12）。
+    /// 列宽：章节 / 小节 / 句 / 说话人 / 标记 固定，正文列占满剩余宽度。
+    /// 标记列宽 72，可并排容纳「⚠/📝」和「✅」两个字符。
     /// </summary>
     public static readonly double[] FixedColumnWidths = [92, 88, 56, 104, 72];
 
     private const double CellPaddingX = 8;
 
-    // 资源画刷缓存：以前每造一行要做 7 次 Application.Current.Resources 查找
-    // （Grid 1 + 每个单元格 1 次），500 行就是 3500 次；视口虚拟化后虽然只造几十行，
-    // 滚动时仍会反复造行，缓存成静态引用把查找降到每次铺表 1 次（主题可能在两次铺表间变）。
+    // 资源画刷缓存：创建一行需要多个控件画刷，缓存在每次铺表开头清空一次，
+    // 避免滚动实例化行时反复查找 Application.Current.Resources。
     private static Brush? _cardStrokeBrush;
     private static Brush? _cautionBrush;
     private static Brush? _headerBackgroundBrush;
@@ -57,7 +48,7 @@ internal static class TextTableRowFactory
     /// <param name="TextCell">正文那个格子（行内编辑要拿它的位置和宽度）。</param>
     /// <param name="TextBlock">正文文本（搜索高亮、改完回写都动它）。</param>
     /// <param name="MarkerCell">标记格（备注 / 问题 / 语音）。</param>
-    /// <param name="SpeakerCell">说话人格子（双击改说话人，用户 2026-12-12）。</param>
+    /// <param name="SpeakerCell">说话人格子（双击可编辑说话人）。</param>
     /// <param name="SpeakerBlock">说话人文本（显示名与颜色）。</param>
     internal sealed record RowVisual(
         Grid Root,
@@ -146,52 +137,81 @@ internal static class TextTableRowFactory
         number.Opacity = 0.7;
         grid.Children.Add(CreateCell(number, 2, withRightBorder: true));
 
-        // 说话人：存的是代号（`Xia`）或临时名字（`？`、`店员`）。
-        // 能对上角色卡就显示中文名（用户 2026-12-12：「不是英文代号，要显示中文名称」），
-        // 悬停给原始写法 —— 写剧情时要对着代号填列。
+        var speaker = NewText(string.Empty);
+        var speakerCell = CreateCell(speaker, 3, withRightBorder: true);
+        grid.Children.Add(speakerCell);
+
+        var text = NewText(string.Empty);
+        var textCell = CreateCell(text, 4, withRightBorder: false, isTextColumn: true);
+        grid.Children.Add(textCell);
+
+        var marker = NewText(string.Empty);
+        marker.FontSize = 12;
+        marker.HorizontalAlignment = HorizontalAlignment.Center;
+        var markerCell = CreateCell(marker, 5);
+        grid.Children.Add(markerCell);
+
+        var visual = new RowVisual(grid, textCell, text, marker, speakerCell, speaker);
+        ApplyTextVisual(visual, row.Text);
+        ApplySpeakerVisual(visual, row, speakerBrush, speakerDisplayName);
+        ApplyMarkerVisual(visual, row, hasVoice, markMissing);
+        return visual;
+    }
+
+    /// <summary>刷新正文格：正文文本与悬停全文。</summary>
+    public static void ApplyTextVisual(RowVisual visual, string? text)
+    {
+        var value = text ?? string.Empty;
+        visual.TextBlock.Text = value;
+        ToolTipService.SetToolTip(visual.TextCell, string.IsNullOrWhiteSpace(value) ? "（空）" : value);
+    }
+
+    /// <summary>
+    /// 刷新说话人格：显示名 / 旁白、角色颜色、悬停的原始写法。
+    /// 能对上角色卡显示中文名，否则保留存档里的写法；空串按旁白显示。
+    /// </summary>
+    public static void ApplySpeakerVisual(
+        RowVisual visual,
+        TextTableRow row,
+        Func<string, Brush?>? speakerBrush,
+        string? speakerDisplayName)
+    {
         var rawSpeaker = row.Speaker;
         var speakerText = string.IsNullOrWhiteSpace(speakerDisplayName)
             ? (string.IsNullOrWhiteSpace(rawSpeaker) ? "旁白" : rawSpeaker)
             : speakerDisplayName;
-        var speaker = NewText(speakerText);
-        speaker.Opacity = string.IsNullOrWhiteSpace(rawSpeaker) ? 0.45 : 1;
-        if (speakerBrush?.Invoke(rawSpeaker) is { } brush && !string.IsNullOrWhiteSpace(rawSpeaker))
+        visual.SpeakerBlock.Text = speakerText;
+        visual.SpeakerBlock.Opacity = string.IsNullOrWhiteSpace(rawSpeaker) ? 0.45 : 1;
+
+        if (!string.IsNullOrWhiteSpace(rawSpeaker) && speakerBrush?.Invoke(rawSpeaker) is { } brush)
         {
-            speaker.Foreground = brush;
+            visual.SpeakerBlock.Foreground = brush;
+        }
+        else
+        {
+            visual.SpeakerBlock.ClearValue(TextBlock.ForegroundProperty);
         }
 
-        var speakerCell = CreateCell(speaker, 3, withRightBorder: true);
-        if (!string.IsNullOrWhiteSpace(rawSpeaker) &&
-            !string.Equals(speakerText, rawSpeaker, StringComparison.Ordinal))
-        {
-            ToolTipService.SetToolTip(speakerCell, rawSpeaker);
-        }
-
-        grid.Children.Add(speakerCell);
-
-        var text = NewText(row.Text);
-        text.TextWrapping = TextWrapping.NoWrap;
-        text.TextTrimming = TextTrimming.CharacterEllipsis;
-        var textCell = CreateCell(text, 4, withRightBorder: false, isTextColumn: true);
-        grid.Children.Add(textCell);
-
-        var marker = NewText(BuildMarkerText(row, hasVoice, markMissing));
-        marker.FontSize = 12;
-        marker.HorizontalAlignment = HorizontalAlignment.Center;
-        if (row.HasIssues)
-        {
-            marker.Foreground = CautionBrush ?? marker.Foreground;
-        }
-
-        var markerCell = CreateCell(marker, 5);
-        grid.Children.Add(markerCell);
-
-        // 悬停给全文：表格里是单行省略，长句只能靠这一下看全。
         ToolTipService.SetToolTip(
-            textCell,
-            string.IsNullOrWhiteSpace(row.Text) ? "（空）" : row.Text);
+            visual.SpeakerCell,
+            !string.IsNullOrWhiteSpace(rawSpeaker) &&
+            !string.Equals(speakerText, rawSpeaker, StringComparison.Ordinal)
+                ? rawSpeaker
+                : null);
+    }
 
-        return new RowVisual(grid, textCell, text, marker, speakerCell, speaker);
+    /// <summary>刷新标记列：问题 / 备注 / 语音状态，问题行用告警色。</summary>
+    public static void ApplyMarkerVisual(RowVisual visual, TextTableRow row, bool hasVoice, bool markMissing)
+    {
+        visual.MarkerBlock.Text = BuildMarkerText(row, hasVoice, markMissing);
+        if (row.HasIssues && CautionBrush is { } issueBrush)
+        {
+            visual.MarkerBlock.Foreground = issueBrush;
+        }
+        else if (!row.HasIssues)
+        {
+            visual.MarkerBlock.ClearValue(TextBlock.ForegroundProperty);
+        }
     }
 
     /// <summary>
@@ -218,8 +238,7 @@ internal static class TextTableRowFactory
         var grid = new Grid
         {
             Height = RowHeight,
-            // ⚠️ 透明背景是为了**能被点到**：Grid/Border 没有背景时不参与命中测试，
-            // 整行点击、正文格双击都会直接穿透过去（这个坑在别处也踩过）。
+            // 透明背景使 Grid / Border 参与命中测试，整行点击与单元格双击才能收到事件。
             Background = RowBrush,
             BorderBrush = CardStrokeBrush,
             BorderThickness = new Thickness(0, 0, 0, 1)
@@ -266,7 +285,7 @@ internal static class TextTableRowFactory
         return border;
     }
 
-    private static TextBlock NewText(string text)
+    private static TextBlock NewText(string? text)
     {
         return new TextBlock
         {
@@ -286,8 +305,7 @@ internal static class TextTableRowFactory
     }
 
     /// <summary>
-    /// 行 / 格的透明底色。**全表共享一个实例**：以前每行 7 个格子各 new 一个透明画刷，
-    /// 一千行就是七千个一模一样的画笔（用户 2026-12-11 报「加载卡顿」，这笔账一并收掉）。
+    /// 行 / 格的透明底色，全表共享一个实例。
     /// 约定只读：选中底色是**整体替换** Background，不改这个画刷本身。
     /// </summary>
     public static Brush RowBrush { get; } = new SolidColorBrush(Microsoft.UI.Colors.Transparent);

@@ -271,7 +271,7 @@ public sealed partial class MainWindow
 
     /// <summary>
     /// 改一处浏览位置：内存缓存立刻生效，磁盘由 <see cref="ProjectViewStateService"/>
-    /// 合并到后台写（last-view.json 所在的 G: 盘实测会卡 100ms~2.6s，不能冻结 UI 切章/切页）。
+    /// 合并到后台写，避免磁盘写入延迟阻塞切章 / 切页。
     /// </summary>
     private void UpdateProjectViewState(Action<ProjectViewState> mutate)
     {

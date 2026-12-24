@@ -1,27 +1,18 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Text.Json;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using GalExcleTools.Services;
-using GalExcleTools.Views;
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using Windows.Storage.Pickers;
 
 namespace GalExcleTools.Controls;
 
 public sealed partial class TextTablePage
 {
-    // ---------------- 导出 ----------------
-
     private async void ExportButton_Click(object sender, RoutedEventArgs e)
     {
         if (_displayRows.Count == 0)
@@ -30,6 +21,7 @@ public sealed partial class TextTablePage
             return;
         }
 
+        ToolboxLog.Info($"[文本] 导出 CSV：选择保存位置（{_displayRows.Count} 行）");
         var picker = new FileSavePicker
         {
             SuggestedFileName = _isSearching
@@ -50,29 +42,36 @@ public sealed partial class TextTablePage
         var file = await picker.PickSaveFileAsync();
         if (file is null)
         {
+            ToolboxLog.Info("[文本] 取消导出");
             return;
         }
 
         try
         {
-            var csv = BuildCsv(_displayRows);
-            // 带 BOM：不带的话 Excel 打开是乱码，这是用户最容易骂街的一步。
+            var rows = _displayRows.ToList();
+            var searchView = _isSearching;
+            var truncated = _searchTruncated;
+            var csv = await Task.Run(() => BuildCsv(rows));
+            // 带 BOM 输出 UTF-8，保证常见表格软件正确识别中文。
             await File.WriteAllTextAsync(file.Path, csv, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+            var fileName = Path.GetFileName(file.Path);
             TipToast.Show(
                 TipToastSeverity.Success,
                 "已导出",
-                $"{_displayRows.Count} 行{(_isSearching && _searchTruncated ? $"（搜索结果已截断，仅前 {TextTableService.MaxSearchHits} 句）" : string.Empty)} → {Path.GetFileName(file.Path)}",
+                $"{rows.Count} 行{(searchView && truncated ? $"（搜索结果已截断，仅前 {TextTableService.MaxSearchHits} 句）" : string.Empty)} → {fileName}",
                 owner: this);
+            ToolboxLog.Info($"[文本] 导出 CSV：{rows.Count} 行 → {fileName}");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
+            ToolboxLog.Warn("[文本] 导出 CSV 失败。", error);
             ShowTip($"导出失败：{error.Message}");
         }
     }
 
     /// <summary>
     /// 生成 CSV。口径：章节 / 小节 / 句 / 说话人 / 正文。
-    /// 小节用**显示口径**（0 起），和界面上看到的一致 —— 两处对不上会让人以为导错了文件。
+    /// 小节使用界面的显示口径（0 起），与表格保持一致。
     /// </summary>
     internal static string BuildCsv(IEnumerable<TextTableRow> rows)
     {
@@ -93,12 +92,11 @@ public sealed partial class TextTablePage
 
     private static string EscapeCsv(string value)
     {
-        var text = value ?? string.Empty;
-        if (text.IndexOfAny([',', '"', '\n', '\r']) < 0)
+        if (value.IndexOfAny([',', '"', '\n', '\r']) < 0)
         {
-            return text;
+            return value;
         }
 
-        return "\"" + text.Replace("\"", "\"\"") + "\"";
+        return "\"" + value.Replace("\"", "\"\"") + "\"";
     }
 }

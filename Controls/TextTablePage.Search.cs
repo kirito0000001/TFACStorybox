@@ -3,18 +3,13 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using GalExcleTools.Services;
-using GalExcleTools.Views;
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
-using Windows.Storage.Pickers;
 
 namespace GalExcleTools.Controls;
 
@@ -86,18 +81,15 @@ public sealed partial class TextTablePage
         var query = SearchBox.Text?.Trim() ?? string.Empty;
         if (query.Length == 0)
         {
-            // ⚠️ 已经是章节视图时**不要重铺**（用户 2026-12-12 定位不滚的根因）。
-            //
-            // SetSearchText("") 会改 SearchBox.Text，有些情况下 TextChanged 会晚一拍才到，
-            // 把 150ms 的防抖计时器又启动一次；那一拍跑回来时查询已经是空串，
-            // 于是这里再 RenderRows() 一遍 —— 刚好在「定位到这句」设好待滚行之后，
-            // 把待滚行清掉、表格重铺回顶部。表现就是"只选中、没滚过去"。
+            // 已经是章节视图时不要重铺：清空搜索会触发 TextChanged / 防抖，
+            // 迟到的一次空查询若再次 RenderRows，会清掉「定位到这句」刚设好的待滚行。
             var wasSearching = _isSearching;
             _isSearching = false;
             _searchTruncated = false;
             _highlightKeys = null;
             if (wasSearching)
             {
+                ToolboxLog.Info("[文本] 清空搜索");
                 RenderRows();
             }
 
@@ -107,51 +99,32 @@ public sealed partial class TextTablePage
         var generation = _dataGeneration;
         try
         {
-            // 全项目第一次搜要读 7 个 json（≈5.7MB），放后台，别卡界面。
+            // 全项目首次搜索要读所有章节 JSON，放后台执行。
             if (_allRows is null)
             {
-                if (_project is null || _service is null)
+                if (_project is not { } project || _service is not { } service)
                 {
                     return;
                 }
 
-                var project = _project;
-                var chapters = _chapters.ToList();
-                var todoCounts = TextTableService.LoadTodoCounts(project);
-                var service = _service;
                 var loadWatch = Stopwatch.StartNew();
-                var loaded = await Task.Run(() =>
-                {
-                    var rows = service.LoadAllRows(chapters, todoCounts, out var failedChapters);
-                    return (Rows: rows, FailedChapters: failedChapters);
-                });
+                var loaded = await LoadAllRowsAsync(project, service, _chapters.ToList());
                 var loadMilliseconds = loadWatch.ElapsedMilliseconds;
 
-                // 读盘期间用户可能又改了关键字 / 换项目 / 重进页面 / 离开页面：
-                // 这一批已经过时，不能把旧项目或旧会话的行套到当前表上。
-                if (searchVersion != _searchRequestVersion)
-                {
-                    return;
-                }
-
-                if (Visibility != Visibility.Visible ||
-                    !string.Equals(SearchBox.Text?.Trim(), query, StringComparison.Ordinal))
+                // 读盘期间关键字、页面可见性、项目或数据代次都可能已变：
+                // 过期结果不能套到当前表上。
+                if (!IsCurrentSearchRequest(searchVersion, query))
                 {
                     return;
                 }
 
                 if (generation != _dataGeneration || !ReferenceEquals(_project, project))
                 {
-                    // 读盘期间文本被改过 / 页面重进：按新数据重搜一次，
-                    // 别让搜索框里明明有词、表格却还是旧视图。
                     _ = ApplySearchAsync();
                     return;
                 }
 
-                _allRows = loaded.Rows;
-                _allRowsFailedChapters = loaded.FailedChapters;
-                _allRowsFingerprint = BuildAllRowsFingerprint();
-                _allRowsReuseLogged = false;
+                AdoptAllRows(loaded.Rows, loaded.FailedChapters);
                 UpdateStats();
                 ToolboxLog.Info(
                     $"[性能] 文本分区：搜索「{ShortenQuery(query)}」读全项目 {loadMilliseconds} ms（{loaded.Rows.Count} 行" +
@@ -168,13 +141,7 @@ public sealed partial class TextTablePage
                     $"[性能] 文本分区：搜索「{ShortenQuery(query)}」复用全项目缓存（{_allRows.Count} 行）");
             }
 
-            if (searchVersion != _searchRequestVersion)
-            {
-                return;
-            }
-
-            if (Visibility != Visibility.Visible ||
-                !string.Equals(SearchBox.Text?.Trim(), query, StringComparison.Ordinal))
+            if (!IsCurrentSearchRequest(searchVersion, query))
             {
                 return;
             }
@@ -185,16 +152,10 @@ public sealed partial class TextTablePage
                 return;
             }
 
-            var rowsSnapshot = _allRows;
-            if (rowsSnapshot is null)
-            {
-                return;
-            }
-
+            var rowsSnapshot = _allRows!;
             var options = BuildSearchOptions();
             var matchWatch = Stopwatch.StartNew();
-            // 说话人也算命中范围：中文名和代号都认（用户 2026-12-12）。
-            // 匹配放后台：正则再慢也不把界面按死；超时直接失败提示，不逐行静默跳过。
+            // 匹配放后台；正则超时直接失败提示，不逐行静默跳过。
             var outcome = await Task.Run(() =>
             {
                 var found = TextTableService.Search(
@@ -204,26 +165,7 @@ public sealed partial class TextTablePage
             var hits = outcome.Hits;
             var truncated = outcome.Truncated;
 
-            // 兜底：正则写坏了当普通文本搜，用户至少能看到"按文本搜的结果"而不是空表。
-            if (hits.Count == 0 && options.UseRegex && searchVersion == _searchRequestVersion)
-            {
-                outcome = await Task.Run(() =>
-                {
-                    var found = TextTableService.Search(
-                        rowsSnapshot, query, options with { UseRegex = false }, SpeakerDisplayName, out var wasTruncated);
-                    return (Hits: found, Truncated: wasTruncated);
-                });
-                hits = outcome.Hits;
-                truncated = outcome.Truncated;
-            }
-
-            if (searchVersion != _searchRequestVersion)
-            {
-                return;
-            }
-
-            if (Visibility != Visibility.Visible ||
-                !string.Equals(SearchBox.Text?.Trim(), query, StringComparison.Ordinal))
+            if (!IsCurrentSearchRequest(searchVersion, query))
             {
                 return;
             }
@@ -235,12 +177,13 @@ public sealed partial class TextTablePage
             }
 
             ToolboxLog.Info(
-                $"[性能] 文本分区：匹配「{ShortenQuery(query)}」{matchWatch.ElapsedMilliseconds} ms，命中 {hits.Count} 行{(truncated ? "（已截断）" : string.Empty)}");
+                $"[性能] 文本分区：匹配「{ShortenQuery(query)}」{matchWatch.ElapsedMilliseconds} ms，命中 {hits.Count} 行" +
+                $"{(truncated ? "（已截断）" : string.Empty)}（{DescribeSearchOptions(options)}）");
 
             ResetOnlyIssues();
             _isSearching = true;
             _searchTruncated = truncated;
-            // 高亮跟着这一批命中走：铺表时按它标粗（以前是铺完整表再全表扫一遍视觉）。
+            // 高亮跟着这一批命中走，铺表时按它给正文加粗。
             // MatchIndex < 0 = 命中在说话人上，正文不该加粗（不然看到"哪里都没对上"的粗体）。
             _highlightKeys = hits
                 .Where(hit => hit.MatchIndex >= 0)
@@ -269,11 +212,30 @@ public sealed partial class TextTablePage
         }
     }
 
-    private string BuildAllRowsFingerprint()
+    private bool IsCurrentSearchRequest(int searchVersion, string query) =>
+        searchVersion == _searchRequestVersion &&
+        Visibility == Visibility.Visible &&
+        string.Equals(SearchBox.Text?.Trim(), query, StringComparison.Ordinal);
+
+    private static string DescribeSearchOptions(TextSearchOptions options)
     {
-        return _project is null || _service is null
-            ? string.Empty
-            : _service.BuildCacheFingerprint(_project, _chapters);
+        var labels = new List<string>(3);
+        if (options.MatchCase)
+        {
+            labels.Add("区分大小写");
+        }
+
+        if (options.WholeCell)
+        {
+            labels.Add("整句匹配");
+        }
+
+        if (options.UseRegex)
+        {
+            labels.Add("正则");
+        }
+
+        return labels.Count == 0 ? "默认匹配" : string.Join(" / ", labels);
     }
 
     /// <summary>
@@ -289,7 +251,7 @@ public sealed partial class TextTablePage
             return "旁白";
         }
 
-        var display = _speakerDisplayName?.Invoke(row.Speaker);
+        var display = _resolveSpeakerDisplayName?.Invoke(row.Speaker);
         return string.IsNullOrWhiteSpace(display) ? row.Speaker : display;
     }
 
