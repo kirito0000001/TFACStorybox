@@ -313,32 +313,25 @@ namespace GalExcleTools
             }
         }
 
-        /// <summary>点「全部重新同步」：先立个牌子，再走同一条同步流程。</summary>
+        /// <summary>点「全部重新同步」：走同一条同步流程，但强制全量重建计划。</summary>
         private async Task RunUnrealSyncWithFullResyncAsync()
         {
-            // 忙的时候连"立牌子"都不能立：否则 RunUnrealSyncFlowAsync 一开始就被互斥挡回，
-            // 这个标记会留到下一次同步，让一次普通同步意外变成全量重导。
-            if (_isUnrealSyncOperationRunning)
-            {
-                ShowUnrealSyncBusyTip("全部重新同步");
-                return;
-            }
-
-            _runFullUnrealSyncRequested = true;
-            await RunUnrealSyncFlowAsync();
+            await RunUnrealSyncFlowAsync(forceFullSync: true, actionName: "全部重新同步");
         }
 
         /// <summary>点「确认同步到虚幻」：完整同步流程。</summary>
-        private async Task RunUnrealSyncFlowAsync()
+        private Task RunUnrealSyncFlowAsync() => RunUnrealSyncFlowAsync(forceFullSync: false, actionName: "确认同步到虚幻");
+
+        private async Task RunUnrealSyncFlowAsync(bool forceFullSync, string actionName)
         {
-            if (!TryBeginUnrealSyncOperation("确认同步到虚幻"))
+            if (!TryBeginUnrealSyncOperation(actionName))
             {
                 return;
             }
 
             try
             {
-                await RunUnrealSyncFlowCoreAsync();
+                await RunUnrealSyncFlowCoreAsync(forceFullSync);
             }
             finally
             {
@@ -346,11 +339,9 @@ namespace GalExcleTools
             }
         }
 
-        private async Task RunUnrealSyncFlowCoreAsync()
+        private async Task RunUnrealSyncFlowCoreAsync(bool forceFullSync)
         {
             SaveUnrealSyncSettingsFromUi();
-            var forceFullSync = _runFullUnrealSyncRequested;
-            _runFullUnrealSyncRequested = false;
             var validation = ValidateUnrealSync();
             ApplyUnrealSyncValidation(validation);
             if (!validation.CanSync || validation.Context is null)

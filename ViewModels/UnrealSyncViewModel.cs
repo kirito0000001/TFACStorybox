@@ -77,19 +77,12 @@ internal sealed record UnrealSyncCheckRow(UnrealSyncCheckItem Item, Brush? Statu
 /// </summary>
 internal sealed class UnrealSyncViewModel : ObservableObject
 {
-    private bool _runFullSyncRequested;
     private bool _expandAllChecks;
     private bool _isChecking;
     private IReadOnlyList<UnrealSyncCheckRow> _visibleCheckRows = [];
     private string _checkSummaryText = "共 0 项 / 合规 0 项";
     private string _checkFailureText = string.Empty;
     private bool _canSync;
-
-    public bool RunFullSyncRequested
-    {
-        get => _runFullSyncRequested;
-        set => SetProperty(ref _runFullSyncRequested, value);
-    }
 
     // ── 检测层 ────────────────────────────────────────────────────────
 

@@ -105,8 +105,6 @@ namespace GalExcleTools
         private string _projectRootPath => Settings.ProjectRootPath;
         private ProjectWorkbenchViewModel Workbench => _applicationViewModel.Workbench;
         private AssetLibraryViewModel AssetLibraryState => _applicationViewModel.AssetLibrary;
-        private UnrealSyncViewModel UnrealSyncState => _applicationViewModel.UnrealSync;
-
         private string? _selectedAssetLibraryThumbnailPath
         {
             get => AssetLibraryState.SelectedAssetLibraryThumbnailPath;
@@ -303,12 +301,6 @@ namespace GalExcleTools
         {
             get => AssetLibraryState.IsApplyingAssetLibraryMetadata;
             set => AssetLibraryState.IsApplyingAssetLibraryMetadata = value;
-        }
-
-        private bool _runFullUnrealSyncRequested
-        {
-            get => UnrealSyncState.RunFullSyncRequested;
-            set => UnrealSyncState.RunFullSyncRequested = value;
         }
 
         private string? _viewingBackgroundImagePath
