@@ -28,6 +28,15 @@ public sealed partial class MainWindow
         AudioNormalizePage.ShowTip = (severity, title, message) =>
             ShowFloatingTip(severity, title, message);
         AudioNormalizePage.Log = (kind, message, error) => AppendLog(kind, message, error);
+        if (_currentProject is not null)
+        {
+            LoadVoiceFileLocks(_currentProject);
+        }
+        else
+        {
+            _lockedVoiceFiles.Clear();
+        }
+        AudioNormalizePage.IsFileLocked = path => _currentProject is not null && IsVoiceFileLocked(path);
 
         ShowShellPage(AudioNormalizePage, ToolboxNavItem);
         PlayPageEntrance(AudioNormalizePage);

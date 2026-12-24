@@ -5,23 +5,11 @@ using System.IO;
 namespace GalExcleTools.Services;
 
 /// <summary>
-/// 语音的「原始版」档案：每个工作文件旁边（其实在同项目的 Tools 下）留**一份**未经处理的副本，
-/// 规整多少次都只覆盖工作版，原始版永远不动。
+/// 语音「原始版」档案：每个工作文件在 <c>Tools/VoiceOriginals/{章节}/{语种}</c> 保留一份
+/// 未经处理的副本，规整只覆盖工作版。
 ///
-/// 【为什么要它】
-/// 上一版是「每次规整都把整章复制到 <c>Tools/AudioBackups/{时间戳}_{章节}</c>」——
-/// 规整十次就是十份整章，语音库几十兆到几百兆，很快就没法看。
-/// 而用户真正要的只有**最初那一版**（其它中间版本没有价值），所以改成固定路径的单份副本。
-///
-/// 【语义】（2026-11-02 定）
-/// · 原始版 = 该行语音**最近一次通过界面导入**时的原文件；
-/// · 「规整语音」只改工作版，**永不碰原始版**；
-/// · 存量文件（早就导进来、那时还没有原始版机制）在第一次规整前**补存当前状态** ——
-///   否则第一次规整就把「最初版」永久覆盖掉了。
-///
-/// 【为什么不放在 Voice 目录里】
-/// Voice 的枚举是 AllDirectories，放进去会被当成一条语音：一起检查、一起规整、一起同步进 Unreal。
-/// 所以它落在 <c>Tools/VoiceOriginals/{章节}</c>，那是工具箱私有区。
+/// 原始版跟随最近一次导入；已有存量文件在首次规整前补存当前状态。
+/// 目录不能放在 <c>Voice</c> 下：语音扫描会递归枚举 wav，原始版会被当成待处理素材。
 /// </summary>
 internal sealed class VoiceOriginalArchiveService
 {
@@ -59,18 +47,14 @@ internal sealed class VoiceOriginalArchiveService
             return;
         }
 
-        // 还没有原始版 = 这条语音从来没被处理过，工作文件就是最初版，
-        // 再存一份纯属占地方（用户 2026-11-07：「没处理就不该有源文件」）。
-        // 已经有原始版时必须覆盖：用户换了一份更好的素材，"还原"应该回到**新**的这份，
-        // 而不是上一版早就被替换掉的旧录音。
+        // 只在已有原始版时刷新：没有处理过的语音，工作文件本身就是最初版。
         if (!File.Exists(targetPath))
         {
             return;
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
-        // 内容取**用户选的原文件**（工作版可能刚被重命名/移动，也可能已经被别的东西改过）。
-        File.Copy(sourcePath, targetPath, overwrite: true);
+        CopyAtomically(sourcePath, targetPath, overwrite: true);
     }
 
     /// <summary>
@@ -91,20 +75,14 @@ internal sealed class VoiceOriginalArchiveService
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
-            File.Copy(workPath, targetPath, overwrite: false);
+            CopyAtomically(workPath, targetPath, overwrite: false);
             created++;
         }
 
         return created;
     }
 
-    /// <summary>
-    /// 语音被改名（改备注会重命名工作文件）时，把原始版**跟着改名**。
-    /// 不改的话「还原」会按新工作名去找一个不存在的原始版，静默失效。
-    ///
-    /// 改名失败只记日志、不打断备注保存：最坏情况是丢一次原始版，
-    /// 而下次规整的 <see cref="EnsureOriginals"/> 会拿当前状态补一份（虽然不再是"最初"）。
-    /// </summary>
+    /// <summary>工作文件改名时同步迁移原始版；失败只记日志，下一次规整会补存。</summary>
     public void RenameOriginal(ProjectInfo project, string chapterCode, string language, string oldWorkPath, string newWorkPath)
     {
         var oldOriginalPath = GetOriginalPath(project, chapterCode, language, oldWorkPath);
@@ -126,6 +104,28 @@ internal sealed class VoiceOriginalArchiveService
         }
     }
 
+    /// <summary>工作文件因共用而复制时，给新文件复制一份原始版，保留下来的旧行仍可还原。</summary>
+    public void CopyOriginal(ProjectInfo project, string chapterCode, string language, string oldWorkPath, string newWorkPath)
+    {
+        var oldOriginalPath = GetOriginalPath(project, chapterCode, language, oldWorkPath);
+        var newOriginalPath = GetOriginalPath(project, chapterCode, language, newWorkPath);
+        if (!File.Exists(oldOriginalPath) ||
+            FileSystemUtility.PathsEqual(oldOriginalPath, newOriginalPath))
+        {
+            return;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(newOriginalPath)!);
+            CopyAtomically(oldOriginalPath, newOriginalPath, overwrite: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ToolboxLog.Warn($"复制原始版失败（{Path.GetFileName(newWorkPath)}）：{newOriginalPath}", error);
+        }
+    }
+
     /// <summary>语音被移除时顺手删掉原始版，避免 Tools/VoiceOriginals 里越积越多孤儿文件。</summary>
     public void DeleteOriginal(ProjectInfo project, string chapterCode, string language, string workPath)
     {
@@ -143,15 +143,7 @@ internal sealed class VoiceOriginalArchiveService
         }
     }
 
-    /// <summary>
-    /// 清理「够不着」的原始版：目录里存在、但没有同名工作文件的那些。
-    ///
-    /// 它们只可能来自两种情况：语音被删掉却没走 <see cref="DeleteOriginal"/>（旧版本），
-    /// 或者工作文件改了名、原始版没跟着搬（<see cref="RenameOriginal"/> 失败）。
-    /// 无论哪种，`TryRestore` 都是按**工作文件名**找的，这些文件永远不可能被用到 ——
-    /// 留着只会让 Tools/VoiceOriginals 越堆越乱（2026-11-07 实测 283 个 / 324 MB）。
-    /// </summary>
-    /// <returns>删掉的数量。</returns>
+    /// <summary>删除没有对应工作文件的原始版，返回删除数量。</summary>
     public int PurgeUnreachable(ProjectInfo project, string chapterCode, string language, IReadOnlyCollection<string> liveWorkFileNames)
     {
         var folder = WorkspacePathUtility.GetProjectVoiceOriginalsFolderPath(project, chapterCode, language);
@@ -192,10 +184,22 @@ internal sealed class VoiceOriginalArchiveService
             return false;
         }
 
-        // 写到同目录临时件再替换：正在播放/被杀软占用时，不会留下半截文件。
-        var temporaryPath = workPath + ".galrestore-tmp.wav";
-        File.Copy(originalPath, temporaryPath, overwrite: true);
-        File.Move(temporaryPath, workPath, overwrite: true);
+        // 写到同目录临时件再替换：复制中断或文件被占用时不会留下半截工作文件。
+        CopyAtomically(originalPath, workPath, overwrite: true);
         return true;
+    }
+
+    private static void CopyAtomically(string sourcePath, string targetPath, bool overwrite)
+    {
+        var temporaryPath = targetPath + ".tmp";
+        try
+        {
+            File.Copy(sourcePath, temporaryPath, overwrite: true);
+            File.Move(temporaryPath, targetPath, overwrite);
+        }
+        finally
+        {
+            AtomicFileWriter.TryDelete(temporaryPath);
+        }
     }
 }

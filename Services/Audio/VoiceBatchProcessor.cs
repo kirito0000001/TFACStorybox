@@ -11,16 +11,9 @@ using System.Threading.Tasks;
 namespace GalExcleTools.Services;
 
 /// <summary>
-/// 语音批处理：测量（只读）与规整（就地改）。
-///
-/// 编排纪律（照项目规矩，不破例）：
-/// · <b>起进程一律走 <see cref="UnrealSyncProcessRunner"/></b> —— 它已经把「取消/超时先杀
-///   进程树、两个管道在进程活着时就开始读」做对了。代价是这里不能自己读 <c>-progress</c>
-///   做实时百分比：进度粒度是「每个文件」而不是「文件内部」（语音通常几秒一条，够用）。
-/// · <b>一个文件失败只记这一行</b>，不把整批报成失败 —— 一批 30 条里坏 1 条，
-///   用户要的是「那 29 条在哪、第 30 条为什么不行」。
-/// · <b>规整必须可回退</b>：先整章备份，再逐条「写临时文件 → 成功后替换」。
-///   任何一步失败，原文件一个字节都没动。
+/// 音频批处理：测量（只读）与规整（就地覆盖）。
+/// 进程启动统一走 <see cref="UnrealSyncProcessRunner"/>，处理取消、超时与输出读取；
+/// 单个文件失败只影响该条目的结果，规整先写临时文件再替换。
 /// </summary>
 internal sealed class VoiceBatchProcessor
 {
@@ -70,14 +63,26 @@ internal sealed class VoiceBatchProcessor
             "测量",
             async file =>
             {
-                var measurement = await MeasureOneAsync(ffmpegPath, file, preset, cancellationToken)
-                    .ConfigureAwait(false);
-                if (measurement is null)
+                try
                 {
-                    ToolboxLog.Warn($"「{Path.GetFileName(file)}」的响度没量出来（文件可能损坏或为空）。");
-                }
+                    var measurement = await MeasureOneAsync(ffmpegPath, file, preset, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (measurement is null)
+                    {
+                        ToolboxLog.Warn($"音频「{Path.GetFileName(file)}」的响度没量出来（文件可能损坏或为空）。");
+                    }
 
-                return measurement;
+                    return measurement;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception error)
+                {
+                    ToolboxLog.Warn($"测量响度失败：{Path.GetFileName(file)}", error);
+                    return null;
+                }
             },
             (index, value) => measured[index] = (files[index], value),
             progress,
@@ -86,12 +91,7 @@ internal sealed class VoiceBatchProcessor
         return VoiceLoudnessCompliance.Evaluate(preset, measured);
     }
 
-    /// <summary>
-    /// 规整一批文件：全部拉到目标响度、真峰值压到天花板以下，<b>就地覆盖</b>。
-    ///
-    /// <b>这里不做备份</b>：回退由「原始版」（<see cref="VoiceOriginalArchiveService"/>）负责 ——
-    /// 每个工作文件固定一份最初副本，规整只覆盖工作版。上一版是「每规整一次复制一整章」，
-    /// 十次之后目录就没法看了（2026-11-02 用户定案改掉）。
+    /// <summary>规整一批文件到目标响度与峰值上限，就地覆盖；回退由调用方的原始版机制负责。</summary>
     /// </summary>
     public async Task<VoiceNormalizeResult> NormalizeAsync(
         string ffmpegPath,
@@ -208,16 +208,7 @@ internal sealed class VoiceBatchProcessor
             : null;
     }
 
-    /// <summary>
-    /// 规整一个文件：量 → 写到同目录临时件 → 替换原件 → 复量。
-    /// 中途任何一步失败都只删临时件，原文件保持原样。
-    /// </summary>
-    /// <summary>
-    /// 按**真峰值**规整一批文件（音效用）：就地覆盖，先写临时件再替换。
-    ///
-    /// 测量只为拿到真峰值 —— 音效的积分响度按门控算不准，判定与规整都不看 LUFS
-    ///（项目规范：剧情内 −4.5 dBTP、系统 −8 dBTP）。
-    /// </summary>
+    /// <summary>按真峰值规整一批文件（音效用）：就地覆盖，先写临时件再替换。</summary>
     public async Task<VoiceNormalizeResult> NormalizePeakAsync(
         string ffmpegPath,
         IReadOnlyList<string> files,
@@ -363,7 +354,7 @@ internal sealed class VoiceBatchProcessor
             if (before is { IsUsable: true } && after is { IsUsable: true })
             {
                 ToolboxLog.Info(
-                    $"规整语音「{Path.GetFileName(filePath)}」："
+                    $"规整音频「{Path.GetFileName(filePath)}」："
                     + $"{before.IntegratedLufs:0.0} → {after.IntegratedLufs:0.0} LUFS，"
                     + $"峰值 {before.TruePeakDb:0.0} → {after.TruePeakDb:0.0} dBTP。");
             }
@@ -378,7 +369,7 @@ internal sealed class VoiceBatchProcessor
         catch (Exception error)
         {
             AtomicFileWriter.TryDelete(temporaryPath);
-            ToolboxLog.Warn($"规整语音失败（{Path.GetFileName(filePath)}）：{error.Message}", error);
+            ToolboxLog.Warn($"规整音频失败（{Path.GetFileName(filePath)}）：{error.Message}", error);
             return new VoiceNormalizeOutcome(filePath, false, null, null, error.Message);
         }
     }
@@ -391,7 +382,7 @@ internal sealed class VoiceBatchProcessor
     {
         var tail = TailLines(ffmpegOutput, 3);
         var message = string.IsNullOrWhiteSpace(tail) ? reason : $"{reason}：{tail}";
-        ToolboxLog.Warn($"规整语音失败（{Path.GetFileName(filePath)}）：{message}");
+        ToolboxLog.Warn($"规整音频失败（{Path.GetFileName(filePath)}）：{message}");
         return new VoiceNormalizeOutcome(filePath, false, before, null, message);
     }
 

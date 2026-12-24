@@ -104,6 +104,7 @@ public sealed partial class MainWindow
             // 映射和语种设置每次进来读一遍（映射几十 KB、设置几行），
             // 换来的是"语音页刚改过语种 / 刚配完音，这边马上对得上"。
             _projectVoiceMapState = _projectTextDataService.ReadVoiceMap(project);
+            LoadVoiceFileLocks(project);
             _voiceTrackSettings = _voiceTrackSettingsStore.Read(project);
             _textTableVoiceExistsCache.Clear();
             _textTableVoicedSpeakerCache.Clear();

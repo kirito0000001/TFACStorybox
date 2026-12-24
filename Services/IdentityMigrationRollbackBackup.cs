@@ -10,7 +10,7 @@ internal readonly record struct IdentityPathMove(string From, string To, bool Is
 
 /// <summary>
 /// 项目英文代号迁移的快照（只备份小数据，不碰 Assets/Voice 大文件）：
-/// 完整复制 <c>Chapters/</c>（章节文档、meta、CSV）和 Tools 下会被迁移改写的 7 个 JSON；
+/// 完整复制 <c>Chapters/</c>（章节文档、meta、CSV）和 Tools 下会被迁移改写的元数据文件；
 /// 路径移动（语音目录 / 原始件目录 / 派生缓存文件）由调用方记录到 move 列表。
 /// 失败时先反向移动，再用快照覆盖恢复；全部恢复成功才删除备份目录，恢复失败则保留在临时目录供手工找回。
 /// </summary>

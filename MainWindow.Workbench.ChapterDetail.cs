@@ -586,7 +586,10 @@ namespace GalExcleTools
                     return false;
                 }
 
-                RefreshProjectTextToolPage();
+                // 设置弹窗只需要语种设置与角色目录，不渲染隐藏的语音表。
+                LoadVoiceTrackSettingsForCurrentChapter();
+                _speakerDirectory = BuildSpeakerDirectory();
+                _speakerBrushCache.Clear();
                 return true;
             }
             catch (Exception ex)
@@ -616,6 +619,7 @@ namespace GalExcleTools
             {
                 _voiceTrackSettings = _voiceTrackSettingsStore.Read(_currentProject);
                 _projectVoiceMapState = _projectTextDataService.ReadVoiceMap(_currentProject);
+                LoadVoiceFileLocks(_currentProject);
                 _chapterVoiceLoudness.Clear();
                 PrefillVoiceLoudnessFromCache();
                 return true;

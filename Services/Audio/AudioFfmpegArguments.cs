@@ -5,23 +5,9 @@ using System.Globalization;
 namespace GalExcleTools.Services;
 
 /// <summary>
-/// 拼 ffmpeg 命令行。<b>全是纯函数</b>：给一组参数，出一串 argv，不碰磁盘、不起进程。
-///
-/// ★ <b>一个文件最多两段，而且两段施加的滤镜必须完全一致</b>：
-/// <code>
-///   ① 测量   源        loudnorm=…:print_format=json，只读不写（-f null）
-///   ② 落盘   源 → 成品 loudnorm=… + measured_*（线性套增益）
-/// </code>
-/// 为什么不能「量的时候顺手带上别的滤镜、写的时候再带一次」：
-/// <b>滤镜施加两次 = 时间轴/能量被改两次</b>，测量窗口和成品不是同一段音频，
-/// 增益必然算偏（隔壁实测偏轻 0.6~2.4 dB，而且看起来「程序没报错、就是不太对」）。
-/// 所以这里**不做裁静音**：一期只做响度规整，两段之间没有任何会改变波形的中间步骤。
-///
-/// ★ <b>落盘必须显式给 <c>-ar</c></b>：loudnorm 为了测真峰值内部升采样到 192 kHz，
-/// 不给输出采样率的话成品会变成 192 kHz 的 wav —— 听着没问题，但 Unreal 里
-/// 一条语音占的空间、导入耗时都会跟着变，而且和其它素材不一致。
-/// 采样率由调用方从 <c>-i</c> 的头信息里读出来原样喂回（见
-/// <see cref="VoiceBatchProcessor.ParseSampleRate"/>）。
+/// 拼装 ffmpeg 命令行：纯函数，不访问磁盘、不启动进程。
+/// 测量与写出分离；规整写出按测量值套一次增益并用限幅器保证真峰值。
+/// 输出必须显式指定 <c>-ar</c> 与 <c>-c:a pcm_s16le</c>。
 /// </summary>
 internal static class AudioFfmpegArguments
 {
@@ -89,7 +75,7 @@ internal static class AudioFfmpegArguments
                 ? BuildCompressThenLoudnormFilter(preset)
                 : measurement is { IsUsable: true } usable
                     ? BuildGainLimitFilter(preset, usable)
-                    : BuildLoudnormFilter(preset, printJson: false, measurement)
+                    : BuildLoudnormFilter(preset, printJson: false)
         };
 
         if (sampleRate > 0)
@@ -136,10 +122,7 @@ internal static class AudioFfmpegArguments
     private const double CompressAttackMs = 8d;
     private const double CompressReleaseMs = 100d;
 
-    private static string BuildLoudnormFilter(
-        VoiceLoudnessPreset preset,
-        bool printJson,
-        VoiceLoudnessMeasurement? measurement = null)
+        private static string BuildLoudnormFilter(VoiceLoudnessPreset preset, bool printJson)
     {
         var parts = new List<string>
         {
@@ -154,29 +137,15 @@ internal static class AudioFfmpegArguments
             return string.Concat(parts);
         }
 
-        // measurement 为 null → 什么都不加（调用方会另走增益+限幅那条）。
-        // **不要传 linear=false**：那个写法在某些版本上会被当成「显式要求动态」，行为反而更跳。
         return string.Concat(parts);
     }
 
-    /// <summary>
-    /// 「一次增益 + 一个限幅器」—— 2026-11-07 起规整的唯一落盘链。
-    ///
-    /// 为什么不用 loudnorm：它的单遍模式按约 3 秒块做时变增益，遇到
-    /// "说话—停顿—说话"的语音会把停顿抬起来、字尾拉长，听感是"回音"。
-    /// 用户拿 Pymss 的响度匹配对比后确认：**只做一次增益 + 前瞻限幅**最干净。
-    ///
-    /// 参数沿用 Pymss 那套（前瞻 12ms / 释放 50ms），天花板按新口径抬到 −1 dBTP：
-    /// 目标是 −18 LUFS、真峰值 ≤ −1 dBTP（游戏音频便携端标准）。
-    /// 这个组合下大多数素材只需要**纯增益**，限幅器基本不参与 —— 音色几乎不动。
-    /// </summary>
+    /// <summary>一次增益加前瞻限幅器；语音规整落盘主链路。</summary>
     private static string BuildGainLimitFilter(VoiceLoudnessPreset preset, VoiceLoudnessMeasurement measurement)
     {
         var gain = preset.TargetLufs - measurement.IntegratedLufs;
 
-        // limit=0.89 ≈ −1.0 dBFS：对齐参考作品（实测真峰中位 −1.10，48% 还在 −1 以上）。
-        // 之前用 0.85（−1.4）是比商业成品更保守 —— 没必要。
-        // 目标 −18 之后这个限幅器本来就很少触发，放宽只是让"确实需要压"的那几条少压一点。
+        // limit=0.89 ≈ −1.0 dBFS，匹配 −1 dBTP 上限。
         return string.Concat(
             "volume=", FormatNumber(gain), "dB,",
             "alimiter=limit=0.89:attack=12:release=50:level=false");

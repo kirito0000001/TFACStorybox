@@ -61,6 +61,8 @@ public sealed partial class MainWindow
             return;
         }
 
+        LoadVoiceFileLocks(project);
+
         var chapter = FindTextTableChapter(project, row.ChapterCode);
         if (chapter is null)
         {
@@ -83,11 +85,8 @@ public sealed partial class MainWindow
         // 语音页从磁盘读取章节文档，先等剧情编辑器把待保存修改写完。
         await _storySaveCoordinator.FlushAsync();
 
-        // 只重载这一章：语音页要按 StableId 找它，整个项目重读要好几百毫秒。
-        ReloadProjectTextRowsForChapter(chapter);
-
-        // 局部重载后内存中只有这一章，必须清掉全项目指纹，避免语音页误判数据已齐。
-        _projectTextRowsFingerprint = null;
+        // 只重载这一章：语音页要按 StableId 找它，其余章节沿用已有行与指纹。
+        await ReloadProjectTextRowsForChapterAsync(chapter);
 
         // 清掉语音页上一次留下的筛选 / 批量状态，避免目标行被筛掉或点击变成批量选中。
         _voiceRowFilter = VoiceRowFilter.All;
@@ -97,7 +96,7 @@ public sealed partial class MainWindow
         // 不是从剧情编辑器来的：语音页返回时回章节卡页，不回编辑器。
         _textToolStoryReturnChapter = null;
         _textToolStoryReturnStableId = null;
-        _pendingVoiceLocateRowId = null;
+        _pendingVoiceLocateTextRowId = null;
 
         OpenProjectTextTool(ProjectTextToolMode.Voice, chapter, fromStoryEditor: false);
 
@@ -113,18 +112,16 @@ public sealed partial class MainWindow
             return;
         }
 
-        _pendingVoiceLocateRowId = targetId;
-        var rendered = ProjectTextToolTablePanel.Children
-            .OfType<Grid>()
-            .Any(grid => grid.Tag is string id &&
-                string.Equals(id, targetId, StringComparison.OrdinalIgnoreCase));
-        if (rendered)
+        _pendingVoiceLocateTextRowId = targetId;
+        // 页面还挂在后台读取时，等 RefreshProjectTextToolPage 把行列表就位后再定位；
+        // 已经就位（指纹命中、无需再读盘）则直接走同一套定位入口。
+        if (_projectTextToolLoading)
         {
-            TryLocatePendingVoiceRow();
+            AppendLog(LogKind.Info, $"[文本] 打开语音：等待语音页铺出目标行（{row.Key}）");
         }
         else
         {
-            AppendLog(LogKind.Info, $"[文本] 打开语音：等待语音页铺出目标行（{row.Key}）");
+            TryLocatePendingVoiceRow();
         }
     }
 
@@ -165,10 +162,7 @@ public sealed partial class MainWindow
         await _storySaveCoordinator.FlushAsync();
 
         // 语音页可能还没打开过：_projectTextRows 里没有这一章，先只把这一章读进来。
-        ReloadProjectTextRowsForChapter(chapter);
-
-        // 同上：局部重载后整项目指纹作废，别让语音页下次误以为数据已齐。
-        _projectTextRowsFingerprint = null;
+        await ReloadProjectTextRowsForChapterAsync(chapter);
 
         var textRow = _projectTextRows.FirstOrDefault(item =>
             string.Equals(item.ChapterCode, chapter.Code, StringComparison.OrdinalIgnoreCase) &&
@@ -230,7 +224,18 @@ public sealed partial class MainWindow
         // 映射不在重读：页面持有的是进分区时读到的同一个实例，重新读会换成新对象，
         // 页面就看不到刚设置的结果。
         var language = _voiceTrackSettings.GetActiveLanguage();
-        var isReplacing = !string.IsNullOrWhiteSpace(_projectVoiceMapState.GetPath(textRow.Id, language));
+        var existingVoicePath = _projectVoiceMapState.GetPath(textRow.Id, language);
+        if (IsVoiceFileLocked(existingVoicePath))
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "语音文件已锁定",
+                "先解除文件锁再更换语音。");
+            AppendLog(LogKind.Info, $"[文本] 设置语音被文件锁拦截：{row.Key}（{language}）");
+            return;
+        }
+
+        var isReplacing = !string.IsNullOrWhiteSpace(existingVoicePath);
 
         if (await ImportVoiceIntoRowAsync(textRow, rowCount, selectedPath))
         {

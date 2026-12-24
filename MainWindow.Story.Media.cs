@@ -132,7 +132,7 @@ namespace GalExcleTools
             await _storySaveCoordinator.FlushAsync();
 
             // 只重载当前章节的文本行，避免为了定位把整个项目重读一遍。
-            ReloadProjectTextRowsForChapter(chapter);
+            await ReloadProjectTextRowsForChapterAsync(chapter);
 
             // 筛选是"上一次看的范围"，留着会把目标行藏起来。
             _voiceRowFilter = VoiceRowFilter.All;
@@ -142,7 +142,7 @@ namespace GalExcleTools
 
             _textToolStoryReturnChapter = chapter;
             _textToolStoryReturnStableId = stableId;
-            _pendingVoiceLocateRowId = null;
+            _pendingVoiceLocateTextRowId = null;
             StopStoryEditorAudio();
             OpenProjectTextTool(ProjectTextToolMode.Voice, chapter, fromStoryEditor: true);
             // 左栏跟到「语音」由 ShowShellPage 一并处理。

@@ -427,6 +427,9 @@ namespace GalExcleTools
         {
             InitializeComponent();
 
+            // 语音页表格按视口实例化（与文本分区同一套 ItemsRepeater 虚拟化）。
+            InitializeProjectTextVoiceTable();
+
             // 源文件区独立窗口是"同一个进程的第二个 Window" ——
             // 主窗口一关就得把它也关掉，否则进程留着不退。
             Closed += (_, _) => CloseSourceBrowserWindow();

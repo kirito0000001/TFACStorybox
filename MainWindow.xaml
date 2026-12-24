@@ -1228,24 +1228,24 @@
                             Click="ProjectTextToolVoiceTrackButton_Click"
                             ToolTipService.ToolTip="切换正在编辑的语种（每种语言一套语音；点开也可以新建语种）" />
                         <!--
-                            语音响度规范的两块（2026-11-02 从隔壁工具箱搬来）：
-                            · 检查DB规范 —— 只量不改，按游戏语音口径（−12 LUFS ±2、峰值 ≤ −3 dBTP）出报告；
-                            · 一键规整语音 —— 两遍 loudnorm 就地拉平，先整章备份再动手。
-                            只在「文本语音」模式可见：本地化页没有音频可查。
+                            语音响度工具：
+                            · 检查DB规范：只测量不改文件，按游戏语音口径（−18 LUFS ±2 LU、真峰值 ≤ −1 dBTP）判定；
+                            · 规整语音：清理孤儿文件、统一格式与文件名，再规整 DB 列中的超差项。
+                            只在「文本语音」模式可见。
                         -->
                         <Button
                             x:Name="VoiceLoudnessCheckButton"
                             Grid.Column="6"
                             Content="检查DB规范"
                             Click="CheckVoiceLoudnessButton_Click"
-                            ToolTipService.ToolTip="测量本章语音的积分响度与真峰值，按游戏语音口径给出判定（不改文件）" />
+                            ToolTipService.ToolTip="测量本章当前语种语音的积分响度与真峰值（−18 LUFS ±2 LU、真峰值 ≤ −1 dBTP），只读不改文件" />
                         <Button
                             x:Name="VoiceLoudnessNormalizeButton"
                             Grid.Column="7"
                             Content="规整语音"
                             IsEnabled="False"
                             Click="NormalizeVoiceLoudnessButton_Click"
-                            ToolTipService.ToolTip="一步把本章素材收拾干净：① 统一规格（wav / 48 kHz / 16 bit，原文件先备份）② 把文件名里 Unreal 不接受的字符换成 _ ③ 清理没挂到任何行的多余文件 ④ 只对 DB 列超差的语音拉响度（达标与未检查的不动）到 −12 LUFS、真峰值 ≤ −3 dBTP。" />
+                            ToolTipService.ToolTip="清理孤儿文件、统一为 wav / 48 kHz / 16 bit 并规范文件名，再把 DB 列显示超差的语音规整到 −18 LUFS / 真峰值 ≤ −1 dBTP；锁定文件与已压过一轮仍未达标的会跳过。" />
                         <Button
                             x:Name="VoiceBatchCancelButton"
                             Grid.Column="8"
@@ -1262,9 +1262,41 @@
                     </Grid>
 
                     <Border Grid.Row="1" Style="{StaticResource PanelBorderStyle}">
-                        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                            <StackPanel x:Name="ProjectTextToolTablePanel" />
-                        </ScrollViewer>
+                        <Grid>
+                            <!-- 语音：固定表头 + ItemsRepeater 按视口实例化行（与文本分区同一套虚拟化） -->
+                            <Grid x:Name="ProjectTextVoiceHost">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                </Grid.RowDefinitions>
+                                <Grid x:Name="ProjectTextVoiceHeaderHost" />
+                                <ScrollViewer
+                                    x:Name="ProjectTextVoiceScrollViewer"
+                                    Grid.Row="1"
+                                    HorizontalScrollBarVisibility="Disabled"
+                                    HorizontalScrollMode="Disabled"
+                                    VerticalScrollBarVisibility="Auto"
+                                    VerticalScrollMode="Enabled">
+                                    <ItemsRepeater
+                                        x:Name="ProjectTextVoiceRepeater"
+                                        Margin="0,0,0,8"
+                                        HorizontalAlignment="Stretch" />
+                                </ScrollViewer>
+                                <Grid
+                                    x:Name="ProjectTextVoiceEmptyHost"
+                                    Grid.Row="1"
+                                    VerticalAlignment="Top"
+                                    Visibility="Collapsed" />
+                            </Grid>
+                            <!-- 本地化：保留整表滚动，表头与行同在一个 StackPanel 里 -->
+                            <ScrollViewer
+                                x:Name="ProjectTextLocalizationScrollViewer"
+                                Visibility="Collapsed"
+                                HorizontalScrollBarVisibility="Disabled"
+                                VerticalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="ProjectTextToolTablePanel" />
+                            </ScrollViewer>
+                        </Grid>
                     </Border>
                 </Grid>
 
@@ -2217,14 +2249,14 @@
                                         Text="语音"
                                         Style="{StaticResource SectionTitleStyle}" />
                                     <TextBlock
-                                        Text="对所有章节、所有语种的语音先测 DB，再把超差项按响度规整。规整前会给每条补一份原始版。"
+                                        Text="对所有章节、所有语种的语音统一格式与文件名、测量 DB，再把超差项按响度规整；规整前补存原始版。"
                                         Style="{StaticResource SubtleTextStyle}"
                                         TextWrapping="Wrap" />
                                     <Button
                                         x:Name="VoiceBatchNormalizeButton"
                                         Content="一键规整全部语音"
                                         Click="VoiceBatchNormalizeButton_Click"
-                                        ToolTipService.ToolTip="逐章逐语种测量 DB，然后只规整超差 / 峰值超标的条目。耗时会很长：测量每条约 1~2 秒，规整每条再 2~3 秒。" />
+                                        ToolTipService.ToolTip="逐章逐语种统一格式与文件名、测量 DB，只规整超差或峰值超标的条目；耗时较长。" />
                                 </StackPanel>
 
                                 <TextBlock

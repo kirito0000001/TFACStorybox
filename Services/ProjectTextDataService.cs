@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading.Tasks;
 
 namespace GalExcleTools.Services;
 
@@ -25,35 +26,75 @@ internal sealed class ProjectTextDataService
 
     public List<ProjectTextRow> LoadTextRows(ProjectInfo project, IEnumerable<ChapterInfo> chapters)
     {
-        var rows = new List<ProjectTextRow>();
-        foreach (var chapter in chapters.OrderBy(chapter => chapter, new ChapterCodeComparer(project.Code)))
+        var orderedChapters = chapters
+            .OrderBy(chapter => chapter, new ChapterCodeComparer(project.Code))
+            .ToList();
+        if (orderedChapters.Count == 0)
         {
-            var document = _storyDocumentRepository.Load(chapter);
-            for (var i = 0; i < document.Rows.Count; i++)
-            {
-                var row = document.Rows[i];
-                var text = row.Get("Tesxt");
-                if (string.IsNullOrWhiteSpace(text))
-                {
-                    continue;
-                }
+            return [];
+        }
 
-                var rowName = string.IsNullOrWhiteSpace(row.Get("Name"))
-                    ? StoryCsvService.CreateRowName(i)
-                    : row.Get("Name");
-                var section = document.RowSections.TryGetValue(rowName, out var mappedSection)
-                    ? mappedSection
-                    : 1;
-                rows.Add(new ProjectTextRow(
-                    BuildStableTextRowId(chapter.Code, row.StableId),
-                    row.StableId,
-                    chapter.Code,
-                    chapter.Name,
-                    section,
-                    rowName,
-                    text,
-                    row.Get("TalkChar")));
+        // 章节之间互不依赖，读盘与解析并行执行；每章独立捕获异常，最后按章节顺序汇总。
+        // 某章失败仍像原先顺序读取那样抛出第一个失败（不返回半截行）。
+        var perChapterRows = new List<ProjectTextRow>?[orderedChapters.Count];
+        var failures = new Exception?[orderedChapters.Count];
+        Parallel.For(0, orderedChapters.Count, index =>
+        {
+            try
+            {
+                perChapterRows[index] = LoadChapterTextRows(orderedChapters[index]);
             }
+            catch (Exception error)
+            {
+                failures[index] = error;
+            }
+        });
+
+        var rows = new List<ProjectTextRow>();
+        for (var index = 0; index < orderedChapters.Count; index++)
+        {
+            if (failures[index] is { } failure)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+            }
+
+            if (perChapterRows[index] is { } chapterRows)
+            {
+                rows.AddRange(chapterRows);
+            }
+        }
+
+        return rows;
+    }
+
+    private List<ProjectTextRow> LoadChapterTextRows(ChapterInfo chapter)
+    {
+        var rows = new List<ProjectTextRow>();
+        var document = _storyDocumentRepository.Load(chapter);
+        for (var i = 0; i < document.Rows.Count; i++)
+        {
+            var row = document.Rows[i];
+            var text = row.Get("Tesxt");
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                continue;
+            }
+
+            var rowName = string.IsNullOrWhiteSpace(row.Get("Name"))
+                ? StoryCsvService.CreateRowName(i)
+                : row.Get("Name");
+            var section = document.RowSections.TryGetValue(rowName, out var mappedSection)
+                ? mappedSection
+                : 1;
+            rows.Add(new ProjectTextRow(
+                BuildStableTextRowId(chapter.Code, row.StableId),
+                row.StableId,
+                chapter.Code,
+                chapter.Name,
+                section,
+                rowName,
+                text,
+                row.Get("TalkChar")));
         }
 
         return rows;
@@ -166,8 +207,9 @@ internal sealed class ProjectTextDataService
         {
             return JsonSerializer.Deserialize<T>(File.ReadAllText(path));
         }
-        catch
+        catch (Exception error)
         {
+            ToolboxLog.Warn($"读取文本数据失败，按空数据处理：{path}", error);
             return default;
         }
     }

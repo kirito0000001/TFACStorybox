@@ -233,10 +233,15 @@ internal sealed class VoiceTrackSettings
         }
 
         var wasActive = string.Equals(ActiveLanguage, Languages[index], StringComparison.OrdinalIgnoreCase);
+        var wasStoryPlayback = string.Equals(StoryPlaybackLanguage, Languages[index], StringComparison.OrdinalIgnoreCase);
         Languages[index] = normalized;
         if (wasActive)
         {
             ActiveLanguage = normalized;
+        }
+        if (wasStoryPlayback)
+        {
+            StoryPlaybackLanguage = normalized;
         }
 
         return normalized;
@@ -324,7 +329,7 @@ internal sealed class VoiceTrackSettingsStore
             // 读坏了就回默认 —— 这是偏好设置，不值得为它弹窗或挡住页面。
             return (settings ?? new VoiceTrackSettings()).Normalize();
         }
-        catch (Exception error) when (error is IOException or JsonException or NotSupportedException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
         {
             ToolboxLog.Warn($"音轨设置读取失败，按默认值处理：{path}", error);
             return new VoiceTrackSettings();
@@ -337,9 +342,9 @@ internal sealed class VoiceTrackSettingsStore
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, JsonSerializer.Serialize(settings.Normalize(), JsonOptions));
+            AtomicFileWriter.WriteAllText(path, JsonSerializer.Serialize(settings.Normalize(), JsonOptions));
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
         {
             ToolboxLog.Warn($"音轨设置保存失败：{path}", error);
         }

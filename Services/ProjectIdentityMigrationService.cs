@@ -32,6 +32,7 @@ internal sealed class ProjectIdentityMigrationService
     private readonly ProjectViewStateService _projectViewStateService;
     private readonly StoryCsvService _storyCsvService = new();
     private readonly VoiceTrackSettingsStore _voiceTrackSettingsStore = new();
+    private readonly VoiceFileLockStore _voiceFileLockStore = new();
     private readonly ChapterClaimService _chapterClaimService = new();
 
     /// <summary>英文代号迁移会改写的 Tools 数据文件（相对项目根）；失败时按快照恢复。</summary>
@@ -39,6 +40,7 @@ internal sealed class ProjectIdentityMigrationService
     [
         "Tools/project.meta.json",
         "Tools/story.voice-map.json",
+        "Tools/voice-locks.json",
         "Tools/story.localization.json",
         "Tools/voice.settings.json",
         "Tools/claims.json",
@@ -137,6 +139,7 @@ internal sealed class ProjectIdentityMigrationService
             MoveChapterVoiceFolders(updatedProject, oldChapters, chapterCodeMap, moves);
             RenameDerivedCacheFiles(updatedProject, oldChapters, chapterCodeMap, moves);
             RemapVoiceMap(updatedProject, chapterCodeMap);
+            _voiceFileLockStore.RemapChapterCodes(updatedProject, chapterCodeMap);
             RemapLocalization(updatedProject, chapterCodeMap);
             RemapVoiceSettings(updatedProject, chapterCodeMap);
             RemapStoryTodos(updatedProject, chapterCodeMap);
@@ -266,6 +269,7 @@ internal sealed class ProjectIdentityMigrationService
             MoveChapterVoiceFolders(project, [chapter], chapterCodeMap, moves);
             RenameDerivedCacheFiles(project, [chapter], chapterCodeMap, moves);
             RemapVoiceMap(project, chapterCodeMap);
+            _voiceFileLockStore.RemapChapterCodes(project, chapterCodeMap);
             RemapLocalization(project, chapterCodeMap);
             RemapVoiceSettings(project, chapterCodeMap);
             RemapStoryTodos(project, chapterCodeMap);

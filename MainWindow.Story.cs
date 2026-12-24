@@ -119,6 +119,7 @@ namespace GalExcleTools
             if (_currentProject is not null)
             {
                 _projectVoiceMapState = _projectTextDataService.ReadVoiceMap(_currentProject);
+                LoadVoiceFileLocks(_currentProject);
                 _voiceTrackSettings = _voiceTrackSettingsStore.Read(_currentProject);
             }
 

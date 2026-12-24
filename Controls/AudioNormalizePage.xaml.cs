@@ -111,6 +111,9 @@ public sealed partial class AudioNormalizePage : UserControl
     /// <summary>解析 ffmpeg 路径；宿主负责"找不到就弹设置提示"的流程，这里只在返回 null 时停手。</summary>
     public Func<Task<string?>>? ResolveFfmpegPathAsync { get; set; }
 
+    /// <summary>当前项目里带「文件锁」的音频：任何规整 / 统一格式动作都跳过它们。null = 不检查。</summary>
+    public Func<string, bool>? IsFileLocked { get; set; }
+
     public Action<string, string>? ShowProgress { get; set; }
 
     public Action<string, double, string?>? UpdateProgress { get; set; }
@@ -391,16 +394,30 @@ public sealed partial class AudioNormalizePage : UserControl
         {
             if (UnifyFormatsCheckBox.IsChecked == true)
             {
-                var prepared = await _service.PrepareInputsAsync(ffmpegPath, files, token);
-                if (prepared.Converted > 0 || prepared.Failed > 0)
+                var lockedFiles = files.Where(path => IsFileLocked?.Invoke(path) == true).ToList();
+                var unlockedFiles = files.Where(path => !lockedFiles.Contains(path)).ToList();
+                if (lockedFiles.Count > 0)
                 {
                     Log?.Invoke(
                         LogKind.Info,
-                        $"音频规整：统一格式 {prepared.Converted} 条，失败 {prepared.Failed} 条。",
+                        $"文件锁跳过统一格式 {lockedFiles.Count} 条。",
                         null);
                 }
 
-                files = prepared.Files;
+                if (unlockedFiles.Count > 0)
+                {
+                    var prepared = await _service.PrepareInputsAsync(ffmpegPath, unlockedFiles, token);
+                    if (prepared.Converted > 0 || prepared.Failed > 0)
+                    {
+                        Log?.Invoke(
+                            LogKind.Info,
+                            $"音频规整：统一格式 {prepared.Converted} 条，失败 {prepared.Failed} 条。",
+                            null);
+                    }
+
+                    files = prepared.Files.Concat(lockedFiles).ToList();
+                }
+
                 _files.Clear();
                 _files.AddRange(files);
                 UpdateSourceSummary();
@@ -463,9 +480,19 @@ public sealed partial class AudioNormalizePage : UserControl
         var targets = forceAll || OnlyNeedsFixCheckBox.IsChecked != true
             ? _lastItems.Where(item => item.Measurement is not null).ToList()
             : _lastItems.Where(item => item.NeedsFix).ToList();
+        var lockedSkipped = targets.Count(item => IsFileLocked?.Invoke(item.Path) == true);
+        if (lockedSkipped > 0)
+        {
+            targets = targets.Where(item => IsFileLocked?.Invoke(item.Path) != true).ToList();
+        }
         if (targets.Count == 0)
         {
-            ShowTip?.Invoke(InfoBarSeverity.Success, "没有要规整的条目", "当前口径下都达标（或测不出）。");
+            ShowTip?.Invoke(
+                lockedSkipped > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success,
+                "没有要规整的条目",
+                lockedSkipped > 0
+                    ? $"{lockedSkipped} 条已锁定；先解锁再规整。"
+                    : "当前口径下都达标（或测不出）。");
             return;
         }
 
@@ -503,7 +530,8 @@ public sealed partial class AudioNormalizePage : UserControl
             RenderResults(merged, profile);
 
             var failed = refreshed.Count(item => item.FailureReason is not null);
-            var summary = $"规整 {refreshed.Count} 条：成功 {refreshed.Count - failed} 条，失败 {failed} 条";
+            var summary = $"规整 {refreshed.Count} 条：成功 {refreshed.Count - failed} 条，失败 {failed} 条"
+                + (lockedSkipped > 0 ? $"，跳过已锁定 {lockedSkipped} 条" : string.Empty);
             CompleteProgress?.Invoke("规整完成", summary);
             ShowTip?.Invoke(
                 failed > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success,

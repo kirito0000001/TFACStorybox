@@ -11,16 +11,8 @@ using System.Threading.Tasks;
 namespace GalExcleTools.Services;
 
 /// <summary>
-/// 用 PyMSS 的 UVR-DeNoise 给语音去噪。
-///
-/// 【为什么整批跑一次】每次 <c>pymss infer</c> 都是新进程，都要重新加载模型
-/// （十几秒）。一条一进程的话，40 条光加载就白烧 10 分钟。
-/// 所以先把整批转码进暂存目录，再一次调用处理整个目录。
-///
-/// 【这一步只去噪，不动电平】早先会在送模型前把整批拉到 -18 LUFS，理由是
-/// "模型按正常电平训练"。实际用下来这个前置增益是多余的：模型自己会做归一化，
-/// 而预先压平动态反而让后面"与原始混合"多一次电平往返（2026-11-09 用户要求去掉）。
-/// 现在暂存只做 pcm_s16le 转码，电平原样送入；最终响度仍由后面的规整统一。
+/// 用 PyMSS 的 UVR-DeNoise 给语音去噪：整批先转码到临时目录，再启动一次推理处理整个目录。
+/// 转码只改编码格式为 pcm_s16le，不调整电平；最终响度由后续规整统一。
 /// </summary>
 internal sealed class PymssDenoiseService
 {
@@ -84,6 +76,7 @@ internal sealed class PymssDenoiseService
 
         // 文件名加序号前缀：同名文件不会互相覆盖，回写时也能一一对应。
         var staged = new List<(string Source, string Stem)>();
+        var failed = new List<(string, string)>();
         onPhase?.Invoke("正在准备（转码）");
 
         for (var index = 0; index < files.Count; index++)
@@ -94,18 +87,21 @@ internal sealed class PymssDenoiseService
             var stem = $"{index + 1:000}_{Path.GetFileNameWithoutExtension(source)}";
             var stagedPath = Path.Combine(stagingIn, stem + ".wav");
 
-            // 只转码，不做电平处理：去噪要看的是原始电平与噪声谱，
-            // 模型自己会做归一化；预先拉电平只是把动态压平一遍
-            //（2026-11-09 用户要求去掉"拉电平"，这一环只留去噪）。
-            await RunFfmpegAsync(
+            // 只转码，不做电平处理；模型内部会自行归一化。
+            var prepared = await RunFfmpegAsync(
                 ffmpegPath,
                 ["-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", source,
                  "-c:a", "pcm_s16le", stagedPath],
                 cancellationToken).ConfigureAwait(false);
 
-            if (File.Exists(stagedPath))
+            if (prepared && File.Exists(stagedPath))
             {
                 staged.Add((source, stem));
+            }
+            else
+            {
+                failed.Add((source, "暂存失败"));
+                AtomicFileWriter.TryDelete(stagedPath);
             }
 
             // 准备只占一小截：这一步每条 0.2 秒，推理才是大头。
@@ -116,7 +112,7 @@ internal sealed class PymssDenoiseService
 
         if (staged.Count == 0)
         {
-            return new DenoiseBatchResult([], files.Select(file => (file, "暂存失败")).ToList());
+            return new DenoiseBatchResult([], failed);
         }
 
         onPhase?.Invoke("正在加载模型");
@@ -126,7 +122,6 @@ internal sealed class PymssDenoiseService
         onPhase?.Invoke("正在回写");
 
         var succeeded = new List<string>();
-        var failed = new List<(string, string)>();
 
         // 回写只是把结果盖回原位（纯文件操作），占最后 8% 纯属收尾的视觉缓冲：
         // 大文件复制也要几秒，进度条别在 92% 处突然跳到完成。
@@ -153,14 +148,18 @@ internal sealed class PymssDenoiseService
 
             try
             {
-                // 直接落去噪结果，不再与原始混合（2026-11-09 用户要求）。
-                // 之前是 25% 原始 + 75% 去噪，本意是"留一点空间感"，
-                // 但那一来要按实测对齐两边电平，二来去噪结果本身已经够干净 ——
-                // 混合只增加了电平往返与"听起来像回声"的风险。
+                // 直接落去噪结果，不再与原始音频混合。
                 var temp = source + ".denoised.wav";
-                File.Copy(clean, temp, overwrite: true);
-                File.Move(temp, source, overwrite: true);
-                succeeded.Add(source);
+                try
+                {
+                    File.Copy(clean, temp, overwrite: true);
+                    File.Move(temp, source, overwrite: true);
+                    succeeded.Add(source);
+                }
+                finally
+                {
+                    AtomicFileWriter.TryDelete(temp);
+                }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
@@ -313,8 +312,17 @@ internal sealed class PymssDenoiseService
             throw;
         }
 
-        await stdoutTask.ConfigureAwait(false);
-        await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await stdoutTask.ConfigureAwait(false);
+            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            TryKill(process);
+            throw;
+        }
+
         return process.ExitCode;
     }
 
@@ -426,7 +434,7 @@ internal sealed class PymssDenoiseService
         return match.Success && double.TryParse(match.Groups[1].Value, out var value) ? value : null;
     }
 
-    private static async Task RunFfmpegAsync(string ffmpegPath, string[] arguments, CancellationToken cancellationToken)
+    private static async Task<bool> RunFfmpegAsync(string ffmpegPath, string[] arguments, CancellationToken cancellationToken)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -445,13 +453,14 @@ internal sealed class PymssDenoiseService
         using var process = Process.Start(startInfo);
         if (process is null)
         {
-            return;
+            return false;
         }
 
         try
         {
             await process.StandardError.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
             await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            return process.ExitCode == 0;
         }
         catch (OperationCanceledException)
         {
@@ -530,10 +539,67 @@ internal sealed class VoiceDenoiseCacheService
             .Append(new Entry(info.Name, info.Length, info.LastWriteTimeUtc.Ticks))
             .ToList();
 
+        Save(project, chapterCode, language, entries);
+    }
+
+    /// <summary>工作文件改名或复制出新文件后同步去噪标记，避免下一次规整重复去噪。</summary>
+    public void RenameDenoised(
+        ProjectInfo project,
+        string chapterCode,
+        string language,
+        string oldPath,
+        string newPath,
+        bool keepOld = false)
+    {
+        var oldName = Path.GetFileName(oldPath);
+        var entries = Load(project, chapterCode, language);
+        var index = entries.FindIndex(item =>
+            string.Equals(item.FileName, oldName, StringComparison.OrdinalIgnoreCase));
+        if (index < 0)
+        {
+            return;
+        }
+
+        var newInfo = new FileInfo(newPath);
+        if (!newInfo.Exists)
+        {
+            if (!keepOld)
+            {
+                entries.RemoveAt(index);
+            }
+        }
+        else
+        {
+            var renamed = new Entry(newInfo.Name, newInfo.Length, newInfo.LastWriteTimeUtc.Ticks);
+            if (keepOld)
+            {
+                entries.Add(renamed);
+            }
+            else
+            {
+                entries[index] = renamed;
+            }
+        }
+
+        Save(project, chapterCode, language, entries);
+    }
+
+    private static void Save(ProjectInfo project, string chapterCode, string language, List<Entry> entries)
+    {
         var path = GetPath(project, chapterCode, language);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(
-            entries, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            AtomicFileWriter.WriteAllText(
+                path,
+                System.Text.Json.JsonSerializer.Serialize(
+                    entries,
+                    new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            ToolboxLog.Warn($"去噪标记保存失败：{path}", error);
+        }
     }
 
     private static List<Entry> Load(ProjectInfo project, string chapterCode, string language)
@@ -548,20 +614,14 @@ internal sealed class VoiceDenoiseCacheService
         {
             return System.Text.Json.JsonSerializer.Deserialize<List<Entry>>(File.ReadAllText(path)) ?? [];
         }
-        catch (Exception error) when (error is IOException or System.Text.Json.JsonException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
+            ToolboxLog.Warn($"去噪标记读取失败，按未去噪处理：{path}", error);
             return [];
         }
     }
 
-    /// <summary>
-    /// 读的时候**先新后旧**。
-    ///
-    /// 【为什么必须兼容读】这个文件记的是「哪些语音已经去噪过」。丢了不会损坏文件，
-    /// 但**所有语音会被重新去噪一遍** —— 一条一两分钟，一整章几十条就是几个小时。
-    /// 施工计划第 1 步只把写入搬到新路径，还没迁数据，
-    /// 这时候如果只认新路径，用户已有的去噪标记会集体"消失"（设计 §9.4 ②）。
-    /// </summary>
+    /// <summary>去噪标记的当前落盘路径；文件不存在返回 null。</summary>
     private static string? ResolveExistingPath(ProjectInfo project, string chapterCode, string language)
     {
         var path = GetPath(project, chapterCode, language);

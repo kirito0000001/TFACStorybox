@@ -46,7 +46,7 @@ internal sealed class VoiceLoudnessCacheService
 
             return document;
         }
-        catch (Exception error) when (error is IOException or JsonException or NotSupportedException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
         {
             // 缓存坏了不是错误，是「这次重新量」。留一行日志是为了别让人以为缓存机制没生效。
             ToolboxLog.Warn($"语音响度缓存读取失败，本次重新测量：{path}", error);

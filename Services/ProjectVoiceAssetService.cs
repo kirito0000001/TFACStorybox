@@ -38,32 +38,29 @@ internal sealed class ProjectVoiceAssetService
         return match.Success ? match.Groups["key"].Value : name;
     }
 
-        public string ImportVoice(
-            ProjectInfo project,
-            ProjectTextRow row,
-            int rowCount,
-            string sourcePath,
-            ProjectVoiceMapState state,
-            string language,
-            string? ffmpegPath = null)
+    public string ImportVoice(
+        ProjectInfo project,
+        ProjectTextRow row,
+        int rowCount,
+        string sourcePath,
+        ProjectVoiceMapState state,
+        string language,
+        string? ffmpegPath = null)
+    {
+        if (!IsValidVoicePath(sourcePath))
         {
-            if (!IsValidVoicePath(sourcePath))
-            {
-                throw new InvalidOperationException(
-                    "不支持的音频格式：" + Path.GetExtension(sourcePath) + "。");
-            }
-
-            var remark = GetDefaultRemark(sourcePath);
-            var targetPath = WriteVoice(
-                project, row, rowCount, sourcePath, remark, state, language, copySource: true, ffmpegPath: ffmpegPath);
-
-            // 导入/更换即**刷新**原始版（覆盖旧的）：这是用户有意换的一份素材，
-            // 旧原始版留着只会让人「还原」到一个已经不想要的版本。
-            // 只改备注（UpdateRemark）不走这里 —— 那不算换素材。
-            // 命名跟工作版（targetPath）走，内容取用户选的原文件（sourcePath）。
-            _originalArchive.RefreshOriginal(project, row.ChapterCode, language, sourcePath, targetPath);
-            return targetPath;
+            throw new InvalidOperationException(
+                "不支持的音频格式：" + Path.GetExtension(sourcePath) + "。");
         }
+
+        var remark = GetDefaultRemark(sourcePath);
+        var targetPath = WriteVoice(
+            project, row, rowCount, sourcePath, remark, state, language, copySource: true, ffmpegPath: ffmpegPath);
+
+        // 导入/更换素材时刷新原始版；只改备注不刷新。
+        _originalArchive.RefreshOriginal(project, row.ChapterCode, language, sourcePath, targetPath);
+        return targetPath;
+    }
 
     public string UpdateRemark(
         ProjectInfo project,
@@ -79,10 +76,31 @@ internal sealed class ProjectVoiceAssetService
             throw new FileNotFoundException("当前行还没有可修改的语音文件。");
         }
 
-        var updatedPath = WriteVoice(project, row, rowCount, currentPath, remark, state, language, copySource: !IsManagedVoicePath(project, currentPath));
+        // 同一工作文件被多行引用时不能直接搬走：保留旧文件给其它行，新文件走复制。
+        var isShared = state.EnumeratePaths().Any(pair =>
+            !(string.Equals(pair.RowId, row.Id, StringComparison.OrdinalIgnoreCase) &&
+              string.Equals(pair.Language, language, StringComparison.OrdinalIgnoreCase)) &&
+            FileSystemUtility.PathsEqual(pair.Path, currentPath));
+        var updatedPath = WriteVoice(
+            project,
+            row,
+            rowCount,
+            currentPath,
+            remark,
+            state,
+            language,
+            copySource: isShared || !IsManagedVoicePath(project, currentPath));
 
-        // 改备注会重命名工作文件，原始版必须跟着改 —— 否则「还原」按新名找不到文件。
-        _originalArchive.RenameOriginal(project, row.ChapterCode, language, currentPath, updatedPath);
+        // 改备注会重命名工作文件，原始版必须跟着走，否则「还原」按新名找不到文件。
+        if (isShared)
+        {
+            _originalArchive.CopyOriginal(project, row.ChapterCode, language, currentPath, updatedPath);
+        }
+        else
+        {
+            _originalArchive.RenameOriginal(project, row.ChapterCode, language, currentPath, updatedPath);
+        }
+
         return updatedPath;
     }
 
@@ -94,15 +112,14 @@ internal sealed class ProjectVoiceAssetService
             return null;
         }
 
-        if (IsManagedVoicePath(project, removedPath) &&
-            !state.EnumerateAllPaths().Any(path => FileSystemUtility.PathsEqual(path, removedPath)) &&
-            File.Exists(removedPath))
+        var isShared = state.EnumerateAllPaths().Any(path => FileSystemUtility.PathsEqual(path, removedPath));
+        if (!isShared && IsManagedVoicePath(project, removedPath) && File.Exists(removedPath))
         {
             RecycleBinUtility.DeleteFile(removedPath);
         }
 
         // 语音都删了，原始版留着就是孤儿。同一个工作文件被别的行复用时不动它。
-        if (!state.EnumerateAllPaths().Any(path => FileSystemUtility.PathsEqual(path, removedPath)))
+        if (!isShared)
         {
             _originalArchive.DeleteOriginal(project, row.ChapterCode, language, removedPath);
         }
@@ -155,6 +172,13 @@ internal sealed class ProjectVoiceAssetService
         var oldPath = state.GetPath(row.Id, language);
         if (!FileSystemUtility.PathsEqual(sourcePath, targetPath))
         {
+            var replacesCurrentFile = oldPath is not null &&
+                FileSystemUtility.PathsEqual(oldPath, targetPath);
+            if (File.Exists(targetPath) && !replacesCurrentFile)
+            {
+                throw new IOException($"目标语音文件已存在：{Path.GetFileName(targetPath)}");
+            }
+
             if (copySource)
             {
                 var tempPath = Path.Combine(folderPath, $"__voice_import_{Guid.NewGuid():N}.wav");
