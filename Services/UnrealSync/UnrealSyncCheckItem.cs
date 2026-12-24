@@ -270,8 +270,7 @@ internal sealed record UnrealSyncCheckItem(
     }
 }
 
-/// <summary>同步前检测的结果。</summary>
+/// <summary>同步台配置（预检）的结果。</summary>
 internal sealed record UnrealSyncPreflightResult(
     bool CanSync,
-    IReadOnlyList<UnrealSyncCheckItem> Items,
-    string SummaryText);
+    IReadOnlyList<UnrealSyncCheckItem> Items);

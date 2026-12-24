@@ -76,12 +76,12 @@ internal sealed record UnrealSyncCheckRow(UnrealSyncCheckItem Item, Brush? Statu
 internal sealed class UnrealSyncViewModel : ObservableObject
 {
     private bool _runFullSyncRequested;
-    private bool _hidePassedChecks;
+    private bool _expandAllChecks;
     private bool _isChecking;
     private IReadOnlyList<UnrealSyncCheckRow> _visibleCheckRows = [];
-    private string _checkSummaryText = "尚未检测。点「开始检测」会检查引擎、工程、落点目录与目标资产。";
+    private string _checkSummaryText = "共 0 项 / 合规 0 项";
+    private string _checkFailureText = string.Empty;
     private bool _canSync;
-    private string _checkHeaderText = "同步前检测";
 
     public bool RunFullSyncRequested
     {
@@ -91,10 +91,10 @@ internal sealed class UnrealSyncViewModel : ObservableObject
 
     // ── 检测层 ────────────────────────────────────────────────────────
 
-    /// <summary>全部检测项（合规的也在里面 —— 「只看没过的」靠过滤显示，不是靠不收集）。</summary>
+    /// <summary>全部检测项（合规的也在里面 —— 「展开全部」关着时靠过滤把合规项藏起来，不是不收集）。</summary>
     public ObservableCollection<UnrealSyncCheckRow> CheckRows { get; } = [];
 
-    /// <summary>按「只看没过的」过滤之后实际显示的条目。</summary>
+    /// <summary>按「展开全部」过滤之后实际显示的条目：关着就只列没过的。</summary>
     public IReadOnlyList<UnrealSyncCheckRow> VisibleCheckRows
     {
         get => _visibleCheckRows;
@@ -123,27 +123,20 @@ internal sealed class UnrealSyncViewModel : ObservableObject
 
     public bool CheckButtonEnabled => !IsChecking;
 
-    /// <summary>「只看没过的」。默认关 —— 全看一遍才知道工程是不是齐的。</summary>
-    public bool HidePassedChecks
+    /// <summary>「展开全部」。默认关 —— 通过项收起来、只列没过的；改好一个就少一条。</summary>
+    public bool ExpandAllChecks
     {
-        get => _hidePassedChecks;
+        get => _expandAllChecks;
         set
         {
-            if (SetProperty(ref _hidePassedChecks, value))
+            if (SetProperty(ref _expandAllChecks, value))
             {
                 RefreshVisibleCheckRows();
             }
         }
     }
 
-    /// <summary>检测区标题，例如「同步前检测 · 合规 12 / 14」。</summary>
-    public string CheckHeaderText
-    {
-        get => _checkHeaderText;
-        private set => SetProperty(ref _checkHeaderText, value);
-    }
-
-    /// <summary>一句话汇总。</summary>
+    /// <summary>第二行的项数汇总：共 x 项 / 合规 y 项；检测本身失败时换成失败原因。</summary>
     public string CheckSummaryText
     {
         get => _checkSummaryText;
@@ -152,7 +145,7 @@ internal sealed class UnrealSyncViewModel : ObservableObject
 
     /// <summary>
     /// 能不能同步。只有 **Error 级**的不合规项会把它压成 false；
-    /// Warning（例如"这个工程不在 git 仓库里"）不拦路。
+    /// Warning 不拦路。
     /// </summary>
     public bool CanSync
     {
@@ -177,7 +170,7 @@ internal sealed class UnrealSyncViewModel : ObservableObject
             CheckRows.Add(new UnrealSyncCheckRow(item, ResolveStatusBrush(item)));
         }
 
-        CheckSummaryText = result.SummaryText;
+        _checkFailureText = string.Empty;
         CanSync = result.CanSync;
         RefreshVisibleCheckRows();
     }
@@ -186,7 +179,7 @@ internal sealed class UnrealSyncViewModel : ObservableObject
     public void ClearCheckResult(string summary)
     {
         CheckRows.Clear();
-        CheckSummaryText = summary;
+        _checkFailureText = summary;
         CanSync = false;
         RefreshVisibleCheckRows();
     }
@@ -194,13 +187,13 @@ internal sealed class UnrealSyncViewModel : ObservableObject
     private void RefreshVisibleCheckRows()
     {
         VisibleCheckRows = CheckRows
-            .Where(row => !HidePassedChecks || !row.IsCompliant)
+            .Where(row => ExpandAllChecks || !row.IsCompliant)
             .ToArray();
 
         var passed = CheckRows.Count(row => row.IsCompliant);
-        CheckHeaderText = CheckRows.Count == 0
-            ? "同步前检测"
-            : $"同步前检测 · 合规 {passed} / {CheckRows.Count}";
+        CheckSummaryText = string.IsNullOrWhiteSpace(_checkFailureText)
+            ? $"共 {CheckRows.Count} 项 / 合规 {passed} 项"
+            : _checkFailureText;
     }
 
     /// <summary>

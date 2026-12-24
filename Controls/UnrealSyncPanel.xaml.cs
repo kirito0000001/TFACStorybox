@@ -8,7 +8,7 @@ using Microsoft.UI.Xaml.Media;
 namespace GalExcleTools.Controls;
 
 /// <summary>
-/// 虚幻同步台的界面（立绘形态 / 检测合规 / 同步），从 MainWindow.xaml 整块搬出来。
+/// 虚幻同步台的界面（同步台配置 / 立绘形态 / 同步），从 MainWindow.xaml 整块搬出来。
 ///
 /// 【它和窗口的分工】
 /// 面板对窗口**零依赖**：
@@ -47,7 +47,7 @@ public sealed partial class UnrealSyncPanel : UserControl
     /// </summary>
     internal event EventHandler<UnrealSyncCheckRow>? CheckItemClicked;
 
-    /// <summary>点了「开始检测」（检测层转发上来的）。</summary>
+    /// <summary>点了「重新检测」（检测层转发上来的）。</summary>
     public event EventHandler? CheckRequested;
 
     /// <summary>点了「全部重新同步」。</summary>
@@ -58,7 +58,7 @@ public sealed partial class UnrealSyncPanel : UserControl
 
     // ── 窗口 → 面板：路径 ──────────────────────────────────────────
     //
-    // 引擎与工程都显示在「同步前检测」那层（点整行重选）。
+    // 引擎与工程都显示在「同步台配置」那层（点整行重选）。
     // 窗口读这两条是要拿去校验的，所以它们必须是原始值 —— 不能混进界面上的占位句。
 
     private string _enginePath = string.Empty;

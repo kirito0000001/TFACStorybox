@@ -6,7 +6,7 @@ using Windows.ApplicationModel.DataTransfer;
 
 namespace GalExcleTools
 {
-    /// <summary>「同步前检测」里点一行之后干什么。</summary>
+    /// <summary>「同步台配置」里点一行之后干什么。</summary>
     public sealed partial class MainWindow
     {
         /// <summary>

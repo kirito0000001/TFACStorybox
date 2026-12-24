@@ -281,20 +281,11 @@ internal static class UnrealSyncPreflightCheck
     private static UnrealSyncPreflightResult BuildResult(IReadOnlyList<UnrealSyncCheckItem> items)
     {
         var blockers = items.Count(item => !item.IsCompliant && item.Severity == UnrealSyncCheckSeverity.Error);
-        var reminders = items.Count(item => !item.IsCompliant && item.Severity == UnrealSyncCheckSeverity.Warning);
-        var passed = items.Count(item => item.IsCompliant);
 
         // 提醒不拦路，所以"能不能同步"只看 Error 那几项 ——
-        // 把 Warning 也算进拦路，就会出现"明明只是没建 git 仓库却同步不了"。
-        var summary = blockers > 0
-            ? $"共 {items.Count} 项：合规 {passed}，{blockers} 项拦路"
-              + (reminders > 0 ? $"，{reminders} 项提醒" : string.Empty)
-              + "。标红的几项不解决就没法同步。"
-            : reminders > 0
-                ? $"共 {items.Count} 项：合规 {passed}，{reminders} 项提醒。提醒不拦路，可以继续。"
-                : $"共 {items.Count} 项全部合规，可以同步。";
-
-        return new UnrealSyncPreflightResult(blockers == 0, items, summary);
+        // 把 Warning 也算进拦路，就会出现"只是提醒却同步不了"。
+        // 第二行文案（共 x 项 / 合规 y 项）由界面的 VM 自己按条数拼，模型不再另算一句。
+        return new UnrealSyncPreflightResult(blockers == 0, items);
     }
 
     /// <summary>对象路径 → 磁盘 <c>.uasset</c> 路径。资产名那段（<c>.C</c>）是包内名字，不进路径。</summary>

@@ -6,12 +6,12 @@ using Microsoft.UI.Xaml.Controls;
 namespace GalExcleTools.Controls;
 
 /// <summary>
-/// 同步台的「合规检测」层（三层里的第二层）。只负责显示与绑定：
+/// 同步台的「同步台配置」层。只负责显示与绑定：
 /// 检测结果在 <c>UnrealSyncViewModel</c>，检测本身在
 /// <c>Services/UnrealSync/UnrealSyncPreflightCheck</c>。
 ///
 /// 整行是一颗 <c>SettingRowButton</c>。两个动作都做不了，得交回宿主：
-/// - 「开始检测」要读界面上的引擎 / 工程路径、要落状态、要写日志；
+/// - 「重新检测」要读界面上的引擎 / 工程路径、要落状态、要写日志；
 /// - 点某一行：引擎 / 工程要弹文件选择器（需要窗口句柄），其余要写剪贴板。
 /// 所以各发一个事件，由窗口接过去。
 /// </summary>
@@ -22,7 +22,7 @@ public sealed partial class UnrealSyncCheckPanel : UserControl
         InitializeComponent();
     }
 
-    /// <summary>点「开始检测」。没订阅就什么也不发生。</summary>
+    /// <summary>点「重新检测」。没订阅就什么也不发生。</summary>
     public event EventHandler? CheckRequested;
 
     /// <summary>

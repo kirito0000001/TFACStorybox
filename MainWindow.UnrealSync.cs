@@ -938,7 +938,7 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 跑一遍「同步前检测」并铺到检测层上（三层里的第二层）。
+        /// 跑一遍「同步台配置」检测并铺到检测层上。
         ///
         /// 只读磁盘，所以随点随跑。检查项与判定口径都在
         /// <see cref="UnrealSyncPreflightCheck"/> 里 —— 这个方法只负责
@@ -978,7 +978,7 @@ namespace GalExcleTools
             catch (Exception exception)
             {
                 _applicationViewModel.UnrealSync.ClearCheckResult($"检测失败：{exception.Message}");
-                AppendLog(LogKind.Error, "同步前检测失败。", exception);
+                AppendLog(LogKind.Error, "同步台配置检测失败。", exception);
             }
         }
 

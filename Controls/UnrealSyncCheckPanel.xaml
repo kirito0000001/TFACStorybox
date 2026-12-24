@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    同步台的「合规检测」层（三层里的第二层）。
+    同步台的「同步台配置」层。
 
     形态：**一行一项的整行按钮**（Controls/SettingRowButton）——
       左边：名称，第二行小字是类型标识（文件夹 / 文件 / 资产 · WidgetBlueprint）
       右边：当前位置，按合规染绿 / 黄 / 红
       点整行：引擎 / 工程重选文件；其余直接复制正确名称
       旧卡片上的路径细节与"查到了什么"挪进 ToolTip
+      合规项默认收起来（「展开全部」关着时只列没过的），改好一个就少一条
 
     【为什么不是表格，也不是三行卡片】
     原来做成了五列表（检查项 / 期望 / 实际 / 状态 / 问题）。问题是"期望"和"实际"
@@ -31,7 +32,7 @@
     -->
     <Border Style="{StaticResource PanelBorderStyle}">
         <StackPanel Padding="18" Spacing="12">
-            <TextBlock Text="{Binding UnrealSync.CheckHeaderText}" Style="{StaticResource SectionTitleStyle}" />
+            <TextBlock Text="同步台配置" Style="{StaticResource SectionTitleStyle}" />
 
             <!-- 汇总 + 过滤 + 触发 -->
             <Grid ColumnSpacing="12">
@@ -45,17 +46,17 @@
                     Style="{StaticResource SubtleTextStyle}"
                     Text="{Binding UnrealSync.CheckSummaryText}" />
                 <ToggleSwitch
-                    x:Name="HidePassedToggle"
+                    x:Name="ExpandAllChecksToggle"
                     Grid.Column="1"
                     VerticalAlignment="Center"
-                    OffContent="只看没过的"
-                    OnContent="只看没过的"
-                    IsOn="{Binding UnrealSync.HidePassedChecks, Mode=TwoWay}" />
+                    OffContent="展开全部"
+                    OnContent="展开全部"
+                    IsOn="{Binding UnrealSync.ExpandAllChecks, Mode=TwoWay}" />
                 <Button
                     x:Name="CheckUnrealSyncButton"
                     Grid.Column="2"
                     VerticalAlignment="Center"
-                    Content="开始检测"
+                    Content="重新检测"
                     Click="CheckUnrealSyncButton_Click"
                     IsEnabled="{Binding UnrealSync.CheckButtonEnabled}" />
             </Grid>
@@ -83,7 +84,7 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <!-- 空态：全合规、或"只看没过的"把合规项都滤掉了 -->
+            <!-- 空态：全合规（合规项默认收起来），或「展开全部」开着但本来就没有检测项 -->
             <TextBlock
                 Style="{StaticResource SubtleTextStyle}"
                 Text="没有需要处理的项。"
