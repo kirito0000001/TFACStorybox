@@ -120,7 +120,7 @@ public sealed partial class UnrealSyncPanel : UserControl
     // 所以它跟着"用户改设置"发事件，窗口负责写设置、刷检测。
 
     /// <summary>
-    /// 界面是否正在被**代码**设置。RadioButton.Checked 分不清
+    /// 界面是否正在被**代码**设置。ToggleSwitch.Toggled 分不清
     /// "用户点的"和"代码设的"：不加这个标记，窗口铺设置时就会被当成用户切换，
     /// 于是再写一次设置、再刷一轮检测，白跑一遍。
     /// </summary>
@@ -140,7 +140,7 @@ public sealed partial class UnrealSyncPanel : UserControl
     /// </summary>
     internal LustrationSyncMode LustrationMode
     {
-        get => LustrationModeAtlasRadio.IsChecked == true
+        get => LustrationModeAtlasSwitch.IsOn
             ? LustrationSyncMode.Atlas
             : LustrationSyncMode.ImageOnly;
         set
@@ -148,10 +148,8 @@ public sealed partial class UnrealSyncPanel : UserControl
             _isApplyingLustrationMode = true;
             try
             {
-                // 两个都写：只设 true 不把另一个置 false 的话，
-                // 从"图集"切回"纯图片"时界面上会两个都不亮。
-                LustrationModeAtlasRadio.IsChecked = value == LustrationSyncMode.Atlas;
-                LustrationModeImageRadio.IsChecked = value != LustrationSyncMode.Atlas;
+                // 开关只有一颗：开 = 图集，关 = 纯图片。
+                LustrationModeAtlasSwitch.IsOn = value == LustrationSyncMode.Atlas;
             }
             finally
             {
@@ -162,7 +160,7 @@ public sealed partial class UnrealSyncPanel : UserControl
         }
     }
 
-    private void LustrationModeRadio_Checked(object sender, RoutedEventArgs e)
+    private void LustrationModeSwitch_Toggled(object sender, RoutedEventArgs e)
     {
         UpdateLustrationModeHint();
         if (_isApplyingLustrationMode)
@@ -187,7 +185,7 @@ public sealed partial class UnrealSyncPanel : UserControl
         }
 
         LustrationModeHintText.Text = LustrationMode == LustrationSyncMode.Atlas
-            ? "只有合集（同组两张以上）会打成图集，单张素材仍然是普通贴图。目标工程需要 Paper2D（引擎默认已启用）。"
+            ? "合集（同组两张以上）打成一张图，成员是图集里的一格；单张素材仍然是普通贴图。目标工程需要 Paper2D（引擎默认已启用）。"
             : "每张素材各导入成一张贴图，引擎里不会出现图集资产。";
     }
 
