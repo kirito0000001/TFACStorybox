@@ -610,12 +610,14 @@ public sealed partial class TextTablePage : UserControl
     /// 把 <see cref="_pendingScrollKey"/> 那一行滚到视口中间。
     ///
     /// <para>
-    /// 【为什么不再用 StartBringIntoView】ItemsRepeater 只造视口附近的元素，目标行可能
-    /// 还没实体化；先 GetOrCreateElement + UpdateLayout 把它造出来。实测 StartBringIntoView
-    /// 对**已经完整落在视口里**的行不会滚动（2026-12-24 日志：第 12 行 0→0、第 28 行
-    /// 550→550），而「定位到这句」要的是滚到并居中，不只是“能看见就行”。
-    /// 行高固定 34，仍按「行号 × 行高 − 半个视口」算目标偏移交给 ChangeView（立即、无动画），
-    /// 是否真的被夹住看日志里的 applied。
+    /// 【为什么用 GetOrCreateElement + StartBringIntoView】ItemsRepeater 只造视口附近的
+    /// 元素，目标行可能还没实体化；先 GetOrCreateElement + UpdateLayout，再
+    /// StartBringIntoView(AnimationDesired=false, VerticalAlignmentRatio=0.5)。
+    /// 2026-12-24 实测手动按「行号 × 34」算 ChangeView 会越往下越偏下：日志里
+    /// 366 行可滚 11982 + 视口 616 ⇒ 实际每行约 34.4（不是配置的 34），
+    /// 第 252 行误差约 100px；StartBringIntoView 按真实布局算，不累积误差。
+    /// ⚠️ 它的滚动请求是异步处理的：调用返回时 VerticalOffset 还是旧值（首版日志
+    /// 0→0 / 550→550 就是这么来的，视觉上其实居中），结果要看后续 LayoutUpdated 那一行。
     /// </para>
     /// </summary>
     private void ScrollPendingRowIntoView()
@@ -643,20 +645,28 @@ public sealed partial class TextTablePage : UserControl
             }
 
             RowsScrollViewer.UpdateLayout();
-            // 目标行可能还在虚拟化范围外：先把它实体化，布局才会把可滚高度算到这一行。
-            _ = RowsRepeater.GetOrCreateElement(index);
-            RowsRepeater.UpdateLayout();
-            RowsScrollViewer.UpdateLayout();
-
-            var rowHeight = TextTableRowFactory.RowHeight;
-            var centered = index * rowHeight - Math.Max(0, (RowsScrollViewer.ViewportHeight - rowHeight) / 2);
-            var targetOffset = Math.Clamp(centered, 0, Math.Max(0, RowsScrollViewer.ScrollableHeight));
+            var target = RowsRepeater.GetOrCreateElement(index);
+            target.UpdateLayout();
             var before = RowsScrollViewer.VerticalOffset;
-            var applied = RowsScrollViewer.ChangeView(null, targetOffset, null, disableAnimation: true);
 
             ToolboxLog.Info(
-                $"[文本] 定位：{key} → 第 {index + 1} 行，滚动 {before:F0} → {targetOffset:F0} " +
-                $"（可滚 {RowsScrollViewer.ScrollableHeight:F0} / 视口 {RowsScrollViewer.ViewportHeight:F0}，applied={applied}）");
+                $"[文本] 定位请求滚动：{key} → 第 {index + 1} 行，StartBringIntoView(0.5)（当前偏移 {before:F0}，" +
+                $"可滚 {RowsScrollViewer.ScrollableHeight:F0} / 视口 {RowsScrollViewer.ViewportHeight:F0}）");
+
+            // 滚动请求异步落地：下一次布局完成后补一行结果，方便核对是否真居中。
+            void LogAfterLayout(object? sender, object args)
+            {
+                RowsScrollViewer.LayoutUpdated -= LogAfterLayout;
+                ToolboxLog.Info(
+                    $"[文本] 定位落地：{key} → 第 {index + 1} 行，偏移 {before:F0} → {RowsScrollViewer.VerticalOffset:F0}");
+            }
+
+            RowsScrollViewer.LayoutUpdated += LogAfterLayout;
+            target.StartBringIntoView(new BringIntoViewOptions
+            {
+                AnimationDesired = false,
+                VerticalAlignmentRatio = 0.5
+            });
             _pendingScrollKey = null;
         });
     }

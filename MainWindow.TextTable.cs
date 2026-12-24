@@ -338,8 +338,16 @@ public sealed partial class MainWindow
             return;
         }
 
+        var stateWatch = Stopwatch.StartNew();
         UpdateProjectViewState(state => state.StoryChapterCode = chapterCode);
+        var stateWriteMilliseconds = stateWatch.ElapsedMilliseconds;
         AppendLog(LogKind.User, $"[文本] 切到章节：{chapterCode}");
+        if (stateWriteMilliseconds >= 20)
+        {
+            AppendLog(
+                LogKind.Info,
+                $"[性能] 文本分区：切章节写 last-view.json {stateWriteMilliseconds} ms（{chapterCode}）");
+        }
     }
 
     /// <summary>「打开 → 编辑器」：打开那一章并定位到这一行（认 StableId，不认行号）。</summary>

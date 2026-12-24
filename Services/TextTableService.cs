@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -87,8 +88,11 @@ internal sealed class TextTableService
         // 分到线程池并行解析（每章仍独立 try/catch；失败章节按传入章节顺序收集）。
         var perChapterRows = new List<TextTableRow>?[chapterList.Count];
         var failed = new string?[chapterList.Count];
+        var chapterMilliseconds = new long[chapterList.Count];
+        var loadWatch = Stopwatch.StartNew();
         Parallel.For(0, chapterList.Count, index =>
         {
+            var chapterWatch = Stopwatch.StartNew();
             var chapter = chapterList[index];
             try
             {
@@ -101,6 +105,10 @@ internal sealed class TextTableService
                 // 某一章读坏了不该让整张表空掉：跳过它，其余照常。
                 failed[index] = chapter.Code;
                 ToolboxLog.Warn($"[文本] 跳过读不了的章节：{chapter.Code}", error);
+            }
+            finally
+            {
+                chapterMilliseconds[index] = chapterWatch.ElapsedMilliseconds;
             }
         });
 
@@ -117,6 +125,10 @@ internal sealed class TextTableService
             }
         }
 
+        ToolboxLog.Info(
+            $"[性能] 文本分区：全项目读取 {chapterList.Count} 章 {loadWatch.ElapsedMilliseconds} ms（" +
+            string.Join(" / ", chapterList.Select((chapter, index) => $"{chapter.Code} {chapterMilliseconds[index]} ms")) +
+            "）");
         return rows;
     }
 
