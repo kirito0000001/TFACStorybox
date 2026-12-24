@@ -2328,20 +2328,6 @@ internal sealed class UnrealSyncService
     }
 
     /// <summary>
-    /// 跑一次同步。
-    ///
-    /// 【为什么改成 async】进程编排交给了 <see cref="UnrealSyncProcessRunner"/> ——
-    /// 那套修掉了老实现里的三个坑：取消时进程杀不掉（取消落在 Task.Delay 里直接掀掉循环，
-    /// 循环顶部那句 Kill 永远轮不到，编辑器成孤儿占着工程锁）、子进程输出没固定 UTF-8
-    /// （中文日志必然乱码，偏偏只在出错时被人看）、拿退出码判成败（commandlet 只要工程里
-    /// 别处有编译错误就返回非 0）。
-    ///
-    /// 【在线 / 离线】本项目选的是"**只给同步这条链路走在线**"（2026-10-12 定的选项 C）：
-    /// 编辑器开着时走 Python 远程执行、快约十倍；连不上才退回离线冷启。
-    /// 选路与回退都在 <see cref="UnrealPythonTaskExecutionService"/> 里，
-    /// 这里只把"没匹配到在线"和"在线失败退回"两种情况转成给别人看的话（两个回调）。
-    /// </summary>
-    /// <summary>
     /// 进程输出只留末尾这一段。
     ///
     /// 留**末尾**而不是开头：报错时要的是"最后发生了什么"（脚本抛的异常、编辑器崩在哪），
@@ -2359,6 +2345,10 @@ internal sealed class UnrealSyncService
             : $"…（前文已省略 {output.Length - maxLength} 个字符）…{Environment.NewLine}{output[^maxLength..]}";
     }
 
+    /// <summary>
+    /// 写清单与脚本、启动并等待 Unreal 任务、读取本轮结果文件。
+    /// 成败以本轮结果文件与执行报告为准，不看退出码；在线编辑器不可用时由执行服务回退到离线。
+    /// </summary>
     public async Task<UnrealSyncResult> RunAsync(
         UnrealSyncContext context,
         UnrealSyncChangePlan changePlan,
