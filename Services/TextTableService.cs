@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 
 namespace GalExcleTools.Services;
 
@@ -76,20 +77,43 @@ internal sealed class TextTableService
         out List<string> failedChapters)
     {
         failedChapters = [];
-        var rows = new List<TextTableRow>();
-        foreach (var chapter in chapters)
+        var chapterList = chapters as IReadOnlyList<ChapterInfo> ?? chapters.ToList();
+        if (chapterList.Count == 0)
         {
+            return [];
+        }
+
+        // 章节之间互不依赖：7 个 JSON 合计 5.8 MB，串行解析实测 265~661 ms；
+        // 分到线程池并行解析（每章仍独立 try/catch；失败章节按传入章节顺序收集）。
+        var perChapterRows = new List<TextTableRow>?[chapterList.Count];
+        var failed = new string?[chapterList.Count];
+        Parallel.For(0, chapterList.Count, index =>
+        {
+            var chapter = chapterList[index];
             try
             {
-                rows.AddRange(LoadRows(chapter, todoCounts));
+                perChapterRows[index] = LoadRows(chapter, todoCounts);
             }
             catch (Exception error) when (
                 error is IOException or InvalidDataException or FormatException
                     or UnauthorizedAccessException or JsonException)
             {
                 // 某一章读坏了不该让整张表空掉：跳过它，其余照常。
-                failedChapters.Add(chapter.Code);
+                failed[index] = chapter.Code;
                 ToolboxLog.Warn($"[文本] 跳过读不了的章节：{chapter.Code}", error);
+            }
+        });
+
+        var rows = new List<TextTableRow>();
+        for (var index = 0; index < chapterList.Count; index++)
+        {
+            if (failed[index] is { } code)
+            {
+                failedChapters.Add(code);
+            }
+            else if (perChapterRows[index] is { } chapterRows)
+            {
+                rows.AddRange(chapterRows);
             }
         }
 
