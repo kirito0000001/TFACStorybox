@@ -206,6 +206,27 @@ public sealed partial class TextTablePage : UserControl
     /// </summary>
     private bool _suppressLostFocusCommit;
 
+    /// <summary>单行编辑撤销栈最多保留多少步（本次停留文本页内）。</summary>
+    private const int MaxRowEditUndoSteps = 100;
+
+    /// <summary>单行编辑改的是哪一格。</summary>
+    private enum RowEditUndoKind
+    {
+        Text,
+        Speaker
+    }
+
+    /// <summary>一步可撤销的单行编辑：改的是哪章哪一句的哪一格、改之前存的值是什么。</summary>
+    private sealed record RowEditUndoEntry(
+        string ChapterCode,
+        string StableRowId,
+        string RowName,
+        RowEditUndoKind Kind,
+        string BeforeValue);
+
+    /// <summary>本次停留期间提交成功的单行编辑（正文 / 说话人），末尾是最近一步。</summary>
+    private readonly List<RowEditUndoEntry> _rowEditUndoHistory = [];
+
     public TextTablePage()
     {
         InitializeComponent();
@@ -283,6 +304,7 @@ public sealed partial class TextTablePage : UserControl
         CancelEdit(commit: true);
         _dataGeneration++;
         _searchTimer?.Stop();
+        ClearRowEditUndoHistory();
         var projectChanged = _initializedProjectPath is not null &&
             !string.Equals(_initializedProjectPath, project.Path, StringComparison.OrdinalIgnoreCase);
         _initializedProjectPath = project.Path;
@@ -371,6 +393,7 @@ public sealed partial class TextTablePage : UserControl
         CancelEdit(commit: true);
         _dataGeneration++;
         _searchTimer?.Stop();
+        ClearRowEditUndoHistory();
 
         // 章节列表也重新枚举：页面开着期间可能新增 / 删除了章节，
         // 只重读当前章会看不到新章、还留着已删章。
@@ -476,6 +499,7 @@ public sealed partial class TextTablePage : UserControl
         }
 
         CancelEdit(commit: true);
+        ClearRowEditUndoHistory();
         ResetOnlyIssues();
         // 无论后面走"清空搜索"还是"直接重铺"，上一轮的命中高亮都不该跟到新章。
         _highlightKeys = null;
@@ -537,6 +561,7 @@ public sealed partial class TextTablePage : UserControl
 
         if (!string.Equals(row.ChapterCode, _chapterCode, StringComparison.OrdinalIgnoreCase))
         {
+            ClearRowEditUndoHistory();
             _chapterCode = row.ChapterCode;
             _selectedRow = null;
             _chapterRows = [];
@@ -1561,6 +1586,13 @@ public sealed partial class TextTablePage : UserControl
         // 这次改盘让还在后台读全项目行的搜索 / 检查作废，别把旧内容套回新表。
         _dataGeneration++;
 
+        RememberRowEdit(new RowEditUndoEntry(
+            chapter.Code,
+            row.StableRowId,
+            row.RowName,
+            RowEditUndoKind.Text,
+            row.Text));
+
         visual.TextBlock.Text = newText;
         ToolTipService.SetToolTip(visual.TextCell, string.IsNullOrWhiteSpace(newText) ? "（空）" : newText);
 
@@ -1602,11 +1634,14 @@ public sealed partial class TextTablePage : UserControl
     /// <summary>宿主（MainWindow）塞进来的工作区服务：改完正文要更新章节 meta 的时间戳。</summary>
     internal ProjectWorkspaceService? ProjectWorkspaceService { get; set; }
 
-    private static void ReplaceRow(List<TextTableRow> rows, TextTableRow row, string newText)
+    private static void ReplaceRow(List<TextTableRow> rows, TextTableRow row, string newText) =>
+        ReplaceRowByKey(rows, row.Key, newText);
+
+    private static void ReplaceRowByKey(List<TextTableRow> rows, string key, string newText)
     {
         for (var index = 0; index < rows.Count; index++)
         {
-            if (string.Equals(rows[index].Key, row.Key, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(rows[index].Key, key, StringComparison.OrdinalIgnoreCase))
             {
                 rows[index] = rows[index] with { Text = newText };
                 return;
@@ -1614,11 +1649,14 @@ public sealed partial class TextTablePage : UserControl
         }
     }
 
-    private static void ReplaceSpeakerRow(List<TextTableRow> rows, TextTableRow row, string newSpeaker)
+    private static void ReplaceSpeakerRow(List<TextTableRow> rows, TextTableRow row, string newSpeaker) =>
+        ReplaceSpeakerRowByKey(rows, row.Key, newSpeaker);
+
+    private static void ReplaceSpeakerRowByKey(List<TextTableRow> rows, string key, string newSpeaker)
     {
         for (var index = 0; index < rows.Count; index++)
         {
-            if (string.Equals(rows[index].Key, row.Key, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(rows[index].Key, key, StringComparison.OrdinalIgnoreCase))
             {
                 rows[index] = rows[index] with { Speaker = newSpeaker };
                 return;
@@ -1663,6 +1701,13 @@ public sealed partial class TextTablePage : UserControl
 
         // 同上：说话人变了，后台还在读的全项目行不能再套回来。
         _dataGeneration++;
+
+        RememberRowEdit(new RowEditUndoEntry(
+            chapter.Code,
+            row.StableRowId,
+            row.RowName,
+            RowEditUndoKind.Speaker,
+            row.Speaker));
 
         // 行是 record：改说话人要换新实例，三份列表都跟着换（否则再搜一次会拿到旧名字）。
         ReplaceSpeakerRow(_chapterRows, row, storageValue);
@@ -1717,6 +1762,199 @@ public sealed partial class TextTablePage : UserControl
             !string.Equals(display, row.Speaker, StringComparison.Ordinal)
                 ? row.Speaker
                 : null);
+    }
+
+    // ---------------- 单行编辑撤销 ----------------
+
+    /// <summary>记一步可撤销的单行编辑（只保留最近 100 步）。</summary>
+    private void RememberRowEdit(RowEditUndoEntry entry)
+    {
+        _rowEditUndoHistory.Add(entry);
+        if (_rowEditUndoHistory.Count > MaxRowEditUndoSteps)
+        {
+            _rowEditUndoHistory.RemoveAt(0);
+        }
+
+        UpdateRowUndoUi();
+    }
+
+    /// <summary>换章 / 刷新 / 重进页面：单行撤销栈不跟着跨上下文。</summary>
+    private void ClearRowEditUndoHistory()
+    {
+        if (_rowEditUndoHistory.Count == 0)
+        {
+            UpdateRowUndoUi();
+            return;
+        }
+
+        _rowEditUndoHistory.Clear();
+        UpdateRowUndoUi();
+    }
+
+    private void UpdateRowUndoUi()
+    {
+        if (UndoEditButton is null)
+        {
+            return;
+        }
+
+        UndoEditButton.Visibility = _rowEditUndoHistory.Count > 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        ToolTipService.SetToolTip(
+            UndoEditButton,
+            _rowEditUndoHistory.Count > 0
+                ? $"撤销上一次正文 / 说话人修改（Ctrl+Z），还可撤销 {_rowEditUndoHistory.Count} 步"
+                : "撤销上一次正文 / 说话人修改（Ctrl+Z）");
+    }
+
+    private void UndoEditButton_Click(object sender, RoutedEventArgs e) => TryUndoLastRowEdit();
+
+    private void UndoEditAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        // 输入框 / 搜索框里 Ctrl+Z 是它们自己的文字撤销，不能拿去动已提交的表格内容。
+        if (FocusManager.GetFocusedElement(XamlRoot) is TextBox)
+        {
+            return;
+        }
+
+        args.Handled = true;
+        if (_rowEditUndoHistory.Count == 0)
+        {
+            return;
+        }
+
+        TryUndoLastRowEdit();
+    }
+
+    /// <summary>
+    /// 撤销最近一次已提交的单行编辑（正文或说话人）：
+    /// 把旧值写回磁盘，同步行列表、可见视觉、选中行、检查结果 / 语音标记与宿主编辑器。
+    /// </summary>
+    private void TryUndoLastRowEdit()
+    {
+        if (_service is null || _rowEditUndoHistory.Count == 0)
+        {
+            return;
+        }
+
+        var entry = _rowEditUndoHistory[^1];
+        var chapter = _chapters.FirstOrDefault(item =>
+            string.Equals(item.Code, entry.ChapterCode, StringComparison.OrdinalIgnoreCase));
+        if (chapter is null)
+        {
+            _rowEditUndoHistory.RemoveAt(_rowEditUndoHistory.Count - 1);
+            UpdateRowUndoUi();
+            ShowTip("这一章已经不在了，这次编辑撤销不了。");
+            return;
+        }
+
+        int rowIndex;
+        string? error;
+        var succeeded = entry.Kind == RowEditUndoKind.Text
+            ? _service.TryUpdateText(
+                chapter,
+                entry.StableRowId,
+                entry.BeforeValue,
+                out rowIndex,
+                out error)
+            : _service.TryUpdateSpeaker(
+                chapter,
+                entry.StableRowId,
+                entry.BeforeValue,
+                out rowIndex,
+                out error);
+        if (!succeeded)
+        {
+            ShowTip($"撤销失败：{error}");
+            return;
+        }
+
+        _rowEditUndoHistory.RemoveAt(_rowEditUndoHistory.Count - 1);
+        UpdateRowUndoUi();
+        _dataGeneration++;
+
+        var key = $"{entry.ChapterCode}:{entry.StableRowId}";
+        if (entry.Kind == RowEditUndoKind.Text)
+        {
+            ReplaceRowByKey(_chapterRows, key, entry.BeforeValue);
+            ReplaceRowByKey(_displayRows, key, entry.BeforeValue);
+            if (_allRows is not null)
+            {
+                ReplaceRowByKey(_allRows, key, entry.BeforeValue);
+                _allRowsFingerprint = BuildAllRowsFingerprint();
+            }
+
+            if (_visuals.TryGetValue(key, out var textVisual))
+            {
+                textVisual.TextBlock.Text = entry.BeforeValue;
+                ToolTipService.SetToolTip(
+                    textVisual.TextCell,
+                    string.IsNullOrWhiteSpace(entry.BeforeValue) ? "（空）" : entry.BeforeValue);
+            }
+
+            if (_selectedRow is not null &&
+                string.Equals(_selectedRow.Key, key, StringComparison.OrdinalIgnoreCase))
+            {
+                _selectedRow = _displayRows.FirstOrDefault(item =>
+                    string.Equals(item.Key, key, StringComparison.OrdinalIgnoreCase))
+                    ?? _chapterRows.FirstOrDefault(item =>
+                        string.Equals(item.Key, key, StringComparison.OrdinalIgnoreCase));
+            }
+
+            ProjectWorkspaceService?.SaveChapterProgress(chapter, Math.Max(0, rowIndex));
+
+            var wasOnlyIssues = _onlyIssues;
+            RefreshCheckResultsAfterTextEdit();
+            if (wasOnlyIssues)
+            {
+                RenderRows();
+            }
+            else
+            {
+                RefreshVoiceMarkers();
+            }
+        }
+        else
+        {
+            ReplaceSpeakerRowByKey(_chapterRows, key, entry.BeforeValue);
+            ReplaceSpeakerRowByKey(_displayRows, key, entry.BeforeValue);
+            if (_allRows is not null)
+            {
+                ReplaceSpeakerRowByKey(_allRows, key, entry.BeforeValue);
+                _allRowsFingerprint = BuildAllRowsFingerprint();
+            }
+
+            var updated = _displayRows.FirstOrDefault(item =>
+                string.Equals(item.Key, key, StringComparison.OrdinalIgnoreCase))
+                ?? _chapterRows.FirstOrDefault(item =>
+                    string.Equals(item.Key, key, StringComparison.OrdinalIgnoreCase))
+                ?? _allRows?.FirstOrDefault(item =>
+                    string.Equals(item.Key, key, StringComparison.OrdinalIgnoreCase));
+            if (updated is not null)
+            {
+                if (_visuals.TryGetValue(key, out var speakerVisual))
+                {
+                    UpdateSpeakerVisual(speakerVisual, updated);
+                }
+
+                if (_selectedRow is not null &&
+                    string.Equals(_selectedRow.Key, key, StringComparison.OrdinalIgnoreCase))
+                {
+                    _selectedRow = updated;
+                }
+            }
+
+            ProjectWorkspaceService?.SaveChapterProgress(chapter, Math.Max(0, rowIndex));
+            RefreshVoiceMarkers();
+        }
+
+        TextSaved?.Invoke(this, chapter.Code);
+        TipToast.Show(
+            TipToastSeverity.Success,
+            "已撤销编辑",
+            $"{entry.ChapterCode} 第 {entry.RowName} 句",
+            owner: this);
     }
 
     private void ShowTip(string message)

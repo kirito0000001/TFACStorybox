@@ -21,6 +21,11 @@
             Key="F"
             Modifiers="Control"
             Invoked="FocusSearchAccelerator_Invoked" />
+        <!--  单行编辑（正文 / 说话人）撤销；在输入框里让输入框自己做文字撤销  -->
+        <KeyboardAccelerator
+            Key="Z"
+            Modifiers="Control"
+            Invoked="UndoEditAccelerator_Invoked" />
     </UserControl.KeyboardAccelerators>
 
     <Grid RowSpacing="12" IsTabStop="True">
@@ -154,6 +159,18 @@
                         Visibility="Collapsed"
                         Click="UndoReplaceButton_Click"
                         ToolTipService.ToolTip="用替换前的备份把涉及的章节还原（整章回滚）" />
+                    <!--
+                        单行编辑（正文 / 说话人）的撤销：和「撤销替换」分开。
+                        只记本次停留在本页时提交成功的单行修改，最多 100 步；换章 / 刷新 / 重进页面清空。
+                    -->
+                    <Button
+                        x:Name="UndoEditButton"
+                        Height="32"
+                        Padding="12,0"
+                        Content="撤销编辑"
+                        Visibility="Collapsed"
+                        Click="UndoEditButton_Click"
+                        ToolTipService.ToolTip="撤销上一次正文 / 说话人修改（Ctrl+Z）" />
                     <!--
                         批量动作收进「设置」菜单（用户 2026-12-12）：
                         原来替换 / 检查 / 只看问题 / 导出 CSV 四个按钮横排，
