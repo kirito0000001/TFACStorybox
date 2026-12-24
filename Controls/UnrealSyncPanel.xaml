@@ -101,7 +101,7 @@
                             两颗同名不同事，点错了只会以为工具没反应。
                         -->
                         <Button x:Name="CheckUnrealSyncButton" Grid.Column="1" VerticalAlignment="Center" Content="重新检测差异" Click="CheckUnrealSyncButton_Click" />
-                        <Button Grid.Column="2" VerticalAlignment="Center" Content="全部重新同步" Click="RunFullUnrealSyncButton_Click" />
+                        <Button x:Name="RunFullUnrealSyncButton" Grid.Column="2" VerticalAlignment="Center" Content="全部重新同步" Click="RunFullUnrealSyncButton_Click" />
                     </Grid>
 
                     <InfoBar

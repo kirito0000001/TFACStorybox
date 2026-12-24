@@ -617,8 +617,18 @@ namespace GalExcleTools
             Activated += MainWindow_Activated;
             ApplyCustomTitleBar();
             ApplyWindowIcon();
-            AppWindow.Closing += (_, _) =>
+            AppWindow.Closing += (_, closingArgs) =>
             {
+                if (_isUnrealSyncOperationRunning)
+                {
+                    // 同步正在动 Unreal：先取消并等它收尾，不能直接销毁窗口把状态写一半。
+                    closingArgs.Cancel = true;
+                    _closeAfterUnrealSync = true;
+                    AppendLog(LogKind.User, "同步任务进行中：已请求取消，结束后关闭窗口。");
+                    _globalProgressCancellation?.Cancel();
+                    return;
+                }
+
                 try
                 {
                     FlushStoryBeforeExit();

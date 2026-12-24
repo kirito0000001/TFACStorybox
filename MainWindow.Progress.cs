@@ -68,27 +68,52 @@ namespace GalExcleTools
         /// <summary>进度条上那个环被点了：确认后取消当前操作。</summary>
         private async void GlobalProgressPanel_CancelRequested(object? sender, EventArgs e)
         {
+            var cancellation = _globalProgressCancellation;
             if (!_isGlobalProgressVisible ||
-                _globalProgressCancellation is null ||
-                _globalProgressCancellation.IsCancellationRequested)
+                cancellation is null ||
+                cancellation.IsCancellationRequested)
             {
                 return;
             }
 
-            var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
-                "取消当前操作？",
-                $"正在进行：{_globalProgressOperationTitle}\n取消后，已经写入的文件可能会保留，未完成的部分会停止。",
-                "取消操作",
-                "继续等待",
-                PrimaryButtonStyle: CreateDestructivePrimaryButtonStyle()));
-            if (confirmed)
+            var operationTitle = _globalProgressOperationTitle;
+            try
             {
-                _globalProgressCancellation.Cancel();
-                UpdateGlobalProgress("正在取消...", _globalProgressLastPercent, "等待当前步骤安全停止。");
-                if (string.Equals(_globalProgressOperationTitle, "虚幻同步", StringComparison.Ordinal))
+                var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
+                    "取消当前操作？",
+                    $"正在进行：{operationTitle}\n取消后，已经写入的文件可能会保留，未完成的部分会停止。",
+                    "取消操作",
+                    "继续等待",
+                    PrimaryButtonStyle: CreateDestructivePrimaryButtonStyle()));
+                // 确认框等待期间操作可能已经结束，或者已经换成了另一个操作；
+                // 此时绝不能对旧的 / 别人的取消源动手。
+                if (!_isGlobalProgressVisible || !ReferenceEquals(cancellation, _globalProgressCancellation))
                 {
-                    AppendLog(LogKind.User, "已请求取消虚幻同步任务。");
+                    if (confirmed)
+                    {
+                        ShowFloatingTip(InfoBarSeverity.Informational, "操作已结束", "确认期间当前操作已经结束。");
+                    }
+
+                    return;
                 }
+
+                if (confirmed)
+                {
+                    cancellation.Cancel();
+                    UpdateGlobalProgress("正在取消...", _globalProgressLastPercent, "等待当前步骤安全停止。");
+                    if (string.Equals(operationTitle, "虚幻同步", StringComparison.Ordinal))
+                    {
+                        AppendLog(LogKind.User, "已请求取消虚幻同步任务。");
+                    }
+                }
+            }
+            catch (Exception error)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    "取消确认失败",
+                    string.IsNullOrWhiteSpace(error.Message) ? "详情已写入 Log。" : error.Message,
+                    error);
             }
         }
 

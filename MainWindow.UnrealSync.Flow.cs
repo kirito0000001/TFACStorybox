@@ -97,11 +97,12 @@ namespace GalExcleTools
                 false,
                 csvExportBand.At(5));
             SyncPanel.SummaryText = forceFullSync ? "正在准备全量重新同步…" : "正在计算变更…";
+            var syncCancellationToken = GetGlobalProgressCancellationToken();
             UnrealSyncChangePlan changePlan;
             // 崩溃/取消时用来做「部分成功」补偿：拿到计划之后才赋值，
             // 没走到检测就失败的（生成 CSV 失败）为 null，那种情况本来也没有可记的。
             UnrealSyncChangePlan? planForRecovery = null;
-            var runStartedAtUtc = DateTime.UtcNow;
+            DateTime? unrealExecutionStartedAtUtc = null;
             try
             {
                 // 开一个新日志批次。之后每一行都带 run= 与 step=，
@@ -110,9 +111,11 @@ namespace GalExcleTools
                 AppendLog(
                     LogKind.User,
                     forceFullSync ? "开始全量重新同步到虚幻。" : "开始增量同步到虚幻。");
+                syncCancellationToken.ThrowIfCancellationRequested();
 
                 EnterLogStep(1, "生成剧情 CSV");
                 await PrepareStoryCsvForUnrealSyncAsync(validation.Context.Project);
+                syncCancellationToken.ThrowIfCancellationRequested();
 
                 EnterLogStep(2, "检测虚幻同步差异");
                 SetUnrealSyncProgress(
@@ -124,13 +127,8 @@ namespace GalExcleTools
                 // 图集模式：先补打该重打的图集，再建计划。
                 // 顺序不能反 —— 导入组要按"图集 png 到底在不在"决定列哪些文件。
                 // 纯图片模式这里直接返回空，不产生任何开销。
-                //
-                // 令牌在这里**单独取一次**：真正执行用的那个是下面第二个 try 里才声明的
-                // （它跟"提交前快照"共用），这一段跑在它前面。
-                // GetGlobalProgressCancellationToken() 在没有进度遮罩时返回 None，
-                // 所以这里取到令牌这件事本身不会因为时机而炸。
-                var atlasCancellationToken = GetGlobalProgressCancellationToken();
-                var atlasPreparation = await PrepareLustrationAtlasesAsync(validation.Context, atlasCancellationToken);
+                var atlasPreparation = await PrepareLustrationAtlasesAsync(validation.Context, syncCancellationToken);
+                syncCancellationToken.ThrowIfCancellationRequested();
                 if (atlasPreparation.Packed.Count > 0)
                 {
                     var packedSpriteCount = atlasPreparation.Packed.Sum(item => item.Result.FramesByOrdinal.Count);
@@ -164,7 +162,7 @@ namespace GalExcleTools
                 var canReusePlan =
                     !forceFullSync &&
                     validation.Context.LustrationMode == LustrationSyncMode.ImageOnly;
-                var reusablePlan = canReusePlan ? TakeReusableSyncPlan(validation.Context) : null;
+                var reusablePlan = canReusePlan ? await TakeReusableSyncPlanAsync(validation.Context) : null;
                 if (reusablePlan is not null)
                 {
                     changePlan = reusablePlan;
@@ -176,6 +174,7 @@ namespace GalExcleTools
                     changePlan = await Task.Run(() => BuildUnrealSyncChangePlan(validation.Context, forceFullSync, atlasPreparation));
                     planForRecovery = changePlan;
                 }
+                syncCancellationToken.ThrowIfCancellationRequested();
             }
             catch (UnrealSyncBlockedException blocked)
             {
@@ -187,6 +186,15 @@ namespace GalExcleTools
                 AppendLog(LogKind.Warning, blocked.Message);
                 EndLogStep("同步被阻止");
                 await ShowUnrealSyncBlockedDialogAsync(blocked.Message);
+                return;
+            }
+            catch (OperationCanceledException)
+            {
+                SetUnrealSyncProgress(false, string.Empty);
+                SetUnrealSyncStatus(InfoBarSeverity.Warning, "同步已取消", "本次同步在准备阶段被取消，Unreal 工程没有被改动。");
+                SyncPanel.SummaryText = string.Empty;
+                AppendLog(LogKind.Warning, "同步准备阶段已取消。");
+                EndLogStep("准备阶段已取消");
                 return;
             }
             catch (Exception ex)
@@ -213,7 +221,7 @@ namespace GalExcleTools
 
             SetUnrealSyncProgress(
                 true,
-                progressPlan.Caption(UnrealSyncProgressPlan.Detect, "差异检测完成，等待确认同步..."),
+                progressPlan.Caption(UnrealSyncProgressPlan.Detect, "差异检测完成，准备执行同步..."),
                 false,
                 detectBand.At(100));
             // ⚠️ 这里原来会弹一个「检测到编辑器正在运行，建议先关闭」的对话框，
@@ -228,8 +236,6 @@ namespace GalExcleTools
             VoiceBusyOverlay.Show("正在同步到虚幻…", BusyOverlayStyle.ScanRadar);
             try
             {
-                var cancellationToken = GetGlobalProgressCancellationToken();
-
                 // 同步前的回退点：**全量本地提交**（取代原先给 Unreal 工程打 zip）。
                 //
                 // 口径：只提交、不推送。同步是高频动作，顺手往远端推是在替用户做他没同意的事。
@@ -265,7 +271,7 @@ namespace GalExcleTools
 
                             ApplyCommitProgress(commitProgress);
                         },
-                        cancellationToken);
+                        syncCancellationToken);
                 }
                 catch (OperationCanceledException)
                 {
@@ -356,6 +362,7 @@ namespace GalExcleTools
                         "没有可回退的提交点",
                         commitResult.Detail + " 建议把 Unreal 工程纳入 git，或在同步前自行备份。");
                 }
+                syncCancellationToken.ThrowIfCancellationRequested();
 
                 // Unreal 这一段有**两个进度来源**，必须分开映射：
                 //   · Prepare —— C# 在写清单、写脚本、构造启动参数（RunAsync 早期那几条，
@@ -411,7 +418,10 @@ namespace GalExcleTools
                             $"[Sync {logPhase}] stage={update.Stage} completed={update.Completed} total={update.Total} message={update.Message}");
                     }
                 });
-                var result = await RunUnrealSyncAsync(validation.Context, changePlan, progress, cancellationToken);
+                // 从真正开始执行 Unreal 之前取补偿记账的基准时刻，避免把
+                // 准备 / git 阶段的其它进程写入误算成本轮导入。
+                unrealExecutionStartedAtUtc = DateTime.UtcNow;
+                var result = await RunUnrealSyncAsync(validation.Context, changePlan, progress, syncCancellationToken);
                 var report = result.Report;
                 // ⚠️ 这里**不看 ExitCode**。判成败的口径是：
                 // ① 结果文件是这一轮写的（RunAsync 里的 verdict 已经把关）；
@@ -525,6 +535,13 @@ namespace GalExcleTools
                 {
                     await Task.Run(() => _unrealSyncService.WriteState(validation.Context, changePlan));
                     SetUnrealSyncProgress(true, "同步完成 100%", false, 100);
+                    _unrealSyncCanSync = false;
+                    SyncPanel.SyncButtonEnabled = false;
+                    SyncPanel.ClearDiffRows();
+                    SyncPanel.AddDiffRow(
+                        "本次同步",
+                        $"已应用 {changePlan.TotalChangedItems} 项",
+                        "计划已经执行完毕；如需继续，请先重新检测差异。");
                     // 成功文案不再带退出码：退出码只是参考值，可能因为工程别处的编译错误
                     // 返回非 0。既然判据已经不采信它，就别把它摆在"完成"的结论旁边，
                     // 否则用户会以为"完成"和"退出码非 0"是两件互相矛盾的事。
@@ -587,16 +604,19 @@ namespace GalExcleTools
                 EndLogStep(reportSuccess
                     ? $"完成，导入 {report!.ImportedCount} 项、复扫 {report.Verification.Count} 项全部通过"
                     : "未完整完成，详情见上");
-                NotifyUnrealSyncFinishedIfInactive(result, changePlan, reportSuccess);
-                try
+                if (!_closeAfterUnrealSync)
                 {
-                    await ShowUnrealSyncFinishedDialogAsync(validation.Context, result, changePlan, reportSuccess);
-                }
-                catch (Exception dialogError)
-                {
-                    // 弹窗 / 打开项目 / 打开日志目录都是**收尾动作**，它们失败不能倒过来
-                    // 把已经成功的同步改判成失败（同步状态在前面已经写好了）。
-                    AppendLog(LogKind.Warning, "同步结束后的收尾操作没有完成（不影响同步结果）。", dialogError);
+                    NotifyUnrealSyncFinishedIfInactive(result, changePlan, reportSuccess);
+                    try
+                    {
+                        await ShowUnrealSyncFinishedDialogAsync(validation.Context, result, changePlan, reportSuccess);
+                    }
+                    catch (Exception dialogError)
+                    {
+                        // 弹窗 / 打开项目 / 打开日志目录都是**收尾动作**，它们失败不能倒过来
+                        // 把已经成功的同步改判成失败（同步状态在前面已经写好了）。
+                        AppendLog(LogKind.Warning, "同步结束后的收尾操作没有完成（不影响同步结果）。", dialogError);
+                    }
                 }
             }
             catch (OperationCanceledException)
@@ -604,7 +624,7 @@ namespace GalExcleTools
                 CompleteGlobalProgress("虚幻同步已取消", "已停止当前同步步骤；如果 Unreal 命令进程已经启动，工具箱会尝试一并终止。");
                 SetUnrealSyncStatus(InfoBarSeverity.Warning, "同步已取消", "本次虚幻同步没有完成。已写入的临时清单或 Unreal 侧中途导入结果可能会保留。");
                 AppendLog(LogKind.Warning, "虚幻同步已取消。");
-                await TryRecordPartialImportsAsync(validation.Context, planForRecovery, runStartedAtUtc);
+                await TryRecordPartialImportsAsync(validation.Context, planForRecovery, unrealExecutionStartedAtUtc);
                 EndLogStep("已取消");
             }
             catch (Exception ex)
@@ -615,7 +635,7 @@ namespace GalExcleTools
                 AppendLog(LogKind.Error, "虚幻同步失败。", ex);
                 // 崩溃时结果文件根本没有，正常那条 WriteState 走不到 ——
                 // 不在这儿补一刀，这一轮已经导好的东西下次会原样重导一遍。
-                await TryRecordPartialImportsAsync(validation.Context, planForRecovery, runStartedAtUtc);
+                await TryRecordPartialImportsAsync(validation.Context, planForRecovery, unrealExecutionStartedAtUtc);
                 EndLogStep($"失败：{ex.Message}");
             }
             finally
@@ -623,7 +643,14 @@ namespace GalExcleTools
                 // 这份计划已经把该做的做完了（成功、失败、取消都算一次尝试），
                 // 留着它只会让下一次同步重新执行一遍同样的动作。
                 ForgetReusableSyncPlan();
-                await HideGlobalProgressAfterDelayAsync();
+                if (_closeAfterUnrealSync)
+                {
+                    HideGlobalProgress();
+                }
+                else
+                {
+                    await HideGlobalProgressAfterDelayAsync();
+                }
                 VoiceBusyOverlay.Hide();
                 // 同步可能已经往 Unreal 里建了目录 / 导了资产，配置层的磁盘检查结果会过期；
                 // 这里顺手重扫一遍，而不是让用户对着一张旧的红字表。

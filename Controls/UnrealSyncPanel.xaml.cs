@@ -176,6 +176,12 @@ public sealed partial class UnrealSyncPanel : UserControl
         set => CheckUnrealSyncButton.IsEnabled = value;
     }
 
+    public bool FullSyncButtonEnabled
+    {
+        get => RunFullUnrealSyncButton.IsEnabled;
+        set => RunFullUnrealSyncButton.IsEnabled = value;
+    }
+
     public string SummaryText
     {
         get => UnrealSyncSummaryText.Text;

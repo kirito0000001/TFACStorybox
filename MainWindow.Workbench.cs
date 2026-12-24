@@ -1101,6 +1101,14 @@ namespace GalExcleTools
 
         private void ShowProjectDetailPage(ProjectInfo project)
         {
+            if (_isUnrealSyncOperationRunning &&
+                _currentProject is not null &&
+                !PathsEqual(_currentProject.Path, project.Path))
+            {
+                ShowUnrealSyncBusyTip("切换项目");
+                return;
+            }
+
             _workbenchReturnPage = WorkbenchReturnPage.ProjectDetail;
             StopStoryEditorAudio();
             // 独立源文件窗口绑的是旧项目目录：切项目前先收掉。

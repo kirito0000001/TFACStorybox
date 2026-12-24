@@ -130,6 +130,15 @@ namespace GalExcleTools
                 AppendLog(LogKind.Warning, "重新检测虚幻同步差异已取消。");
                 EndLogStep("已取消");
             }
+            catch (UnrealSyncBlockedException blocked)
+            {
+                SetUnrealSyncProgress(false, string.Empty);
+                SetUnrealSyncStatus(InfoBarSeverity.Warning, "检测已阻止", blocked.Message);
+                SyncPanel.SummaryText = "检测已阻止，原因见弹窗。";
+                AppendLog(LogKind.Warning, blocked.Message);
+                EndLogStep("检测被阻止");
+                await ShowUnrealSyncBlockedDialogAsync(blocked.Message);
+            }
             catch (Exception ex)
             {
                 SetUnrealSyncProgress(false, string.Empty);

@@ -92,7 +92,7 @@ namespace GalExcleTools
         /// <para>两道关：先比"看的是不是同一个项目/工程"，再过
         /// <see cref="UnrealSyncService.IsPlanReusable"/>（文件与目录有没有被碰过）。</para>
         /// </summary>
-        private UnrealSyncChangePlan? TakeReusableSyncPlan(UnrealSyncContext context)
+        private async Task<UnrealSyncChangePlan?> TakeReusableSyncPlanAsync(UnrealSyncContext context)
         {
             var plan = _reusableSyncPlan;
             if (plan is null)
@@ -100,8 +100,14 @@ namespace GalExcleTools
                 return null;
             }
 
-            if (string.Equals(_reusableSyncPlanKey, BuildReusablePlanKey(context), StringComparison.OrdinalIgnoreCase) &&
-                UnrealSyncService.IsPlanReusable(plan))
+            if (!string.Equals(_reusableSyncPlanKey, BuildReusablePlanKey(context), StringComparison.OrdinalIgnoreCase))
+            {
+                ForgetReusableSyncPlan();
+                return null;
+            }
+
+            // 逐个 stat 全部依赖文件 / 目录可能在慢盘上卡住 UI，放到后台判断。
+            if (await Task.Run(() => UnrealSyncService.IsPlanReusable(plan)))
             {
                 return plan;
             }
@@ -115,7 +121,7 @@ namespace GalExcleTools
         /// 免得下一次检测把它们当成「还没做」再导一遍。
         ///
         /// 判据在 <see cref="UnrealSyncService.RecordImportsWrittenSince"/> 里：
-        /// 目标 .uasset 的修改时间不早于这次运行开始。文件「存在」不算数 ——
+        /// 目标 .uasset 的修改时间不早于 Unreal 开始执行。文件「存在」不算数 ——
         /// 那只能说明历史上导过。
         ///
         /// 这一步失败只记一条警告：整次同步已经失败了，补偿记不上几条不该再抛。
@@ -123,9 +129,9 @@ namespace GalExcleTools
         private async Task TryRecordPartialImportsAsync(
             UnrealSyncContext? context,
             UnrealSyncChangePlan? changePlan,
-            DateTime startedAtUtc)
+            DateTime? startedAtUtc)
         {
-            if (context is null || changePlan is null)
+            if (context is null || changePlan is null || startedAtUtc is null)
             {
                 return;
             }
@@ -133,7 +139,7 @@ namespace GalExcleTools
             try
             {
                 var recorded = await Task.Run(
-                    () => _unrealSyncService.RecordImportsWrittenSince(context, changePlan, startedAtUtc));
+                    () => _unrealSyncService.RecordImportsWrittenSince(context, changePlan, startedAtUtc.Value));
                 if (recorded > 0)
                 {
                     AppendLog(

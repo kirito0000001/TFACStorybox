@@ -51,6 +51,9 @@ namespace GalExcleTools
         /// </summary>
         private bool _isUnrealSyncOperationRunning;
 
+        /// <summary>同步进行中用户点了关闭：先取消当前操作，结束后再真正关窗。</summary>
+        private bool _closeAfterUnrealSync;
+
         /// <summary>
         /// 占住同步台。已经在跑时返回 false，并提示用户 —— 不抛出、不静默。
         /// 成功占住之后，配置层的「重新检测」、同步区的「重新检测差异」与「确认同步」
@@ -68,6 +71,7 @@ namespace GalExcleTools
             _applicationViewModel.UnrealSync.IsChecking = true;
             SyncPanel.CheckButtonEnabled = false;
             SyncPanel.SyncButtonEnabled = false;
+            SyncPanel.FullSyncButtonEnabled = false;
             return true;
         }
 
@@ -83,6 +87,12 @@ namespace GalExcleTools
             _applicationViewModel.UnrealSync.IsChecking = false;
             SyncPanel.CheckButtonEnabled = true;
             SyncPanel.SyncButtonEnabled = _unrealSyncCanSync;
+            SyncPanel.FullSyncButtonEnabled = true;
+            if (_closeAfterUnrealSync)
+            {
+                _closeAfterUnrealSync = false;
+                DispatcherQueue.TryEnqueue(() => Close());
+            }
         }
 
         /// <summary>最近一次 <see cref="ValidateUnrealSync"/> 的结论（「确认同步」该不该亮）。</summary>
