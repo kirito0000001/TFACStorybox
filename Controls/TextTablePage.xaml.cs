@@ -112,6 +112,9 @@ public sealed partial class TextTablePage : UserControl
     /// <summary>同步段（算行 + 统计 + 设 ItemsSource）的耗时。</summary>
     private long _renderSyncMilliseconds;
 
+    /// <summary>给 RowsRepeater 赋 ItemsSource 这一步本身的耗时（判断是不是赋值时同步布局了）。</summary>
+    private double _renderSourceSetMilliseconds;
+
     /// <summary>本轮 ItemsRepeater 首帧实例化的行数（视口 + 预取区，不再等于整章行数）。</summary>
     private int _realizedRowCount;
 
@@ -607,10 +610,12 @@ public sealed partial class TextTablePage : UserControl
     /// 把 <see cref="_pendingScrollKey"/> 那一行滚到视口中间。
     ///
     /// <para>
-    /// 【为什么用 GetOrCreateElement + StartBringIntoView】ItemsRepeater 只造视口附近的
-    /// 元素，目标行可能还没实体化；先 GetOrCreateElement 再 UpdateLayout，最后
-    /// StartBringIntoView 按 VerticalAlignmentRatio=0.5 居中 —— 官方推荐的虚拟列表定位方式，
-    /// 也不再依赖估算的可滚高度（旧 ListView 分帧铺表时 ChangeView 会被半张表夹住）。
+    /// 【为什么不再用 StartBringIntoView】ItemsRepeater 只造视口附近的元素，目标行可能
+    /// 还没实体化；先 GetOrCreateElement + UpdateLayout 把它造出来。实测 StartBringIntoView
+    /// 对**已经完整落在视口里**的行不会滚动（2026-12-24 日志：第 12 行 0→0、第 28 行
+    /// 550→550），而「定位到这句」要的是滚到并居中，不只是“能看见就行”。
+    /// 行高固定 34，仍按「行号 × 行高 − 半个视口」算目标偏移交给 ChangeView（立即、无动画），
+    /// 是否真的被夹住看日志里的 applied。
     /// </para>
     /// </summary>
     private void ScrollPendingRowIntoView()
@@ -638,20 +643,20 @@ public sealed partial class TextTablePage : UserControl
             }
 
             RowsScrollViewer.UpdateLayout();
-            var target = RowsRepeater.GetOrCreateElement(index);
-            target.UpdateLayout();
-            var scrollViewer = RowsScrollViewer;
-            var before = scrollViewer.VerticalOffset;
-            target.StartBringIntoView(new BringIntoViewOptions
-            {
-                AnimationDesired = false,
-                VerticalAlignmentRatio = 0.5
-            });
-            scrollViewer.UpdateLayout();
+            // 目标行可能还在虚拟化范围外：先把它实体化，布局才会把可滚高度算到这一行。
+            _ = RowsRepeater.GetOrCreateElement(index);
+            RowsRepeater.UpdateLayout();
+            RowsScrollViewer.UpdateLayout();
+
+            var rowHeight = TextTableRowFactory.RowHeight;
+            var centered = index * rowHeight - Math.Max(0, (RowsScrollViewer.ViewportHeight - rowHeight) / 2);
+            var targetOffset = Math.Clamp(centered, 0, Math.Max(0, RowsScrollViewer.ScrollableHeight));
+            var before = RowsScrollViewer.VerticalOffset;
+            var applied = RowsScrollViewer.ChangeView(null, targetOffset, null, disableAnimation: true);
 
             ToolboxLog.Info(
-                $"[文本] 定位：{key} → 第 {index + 1} 行，滚动 {before:F0} → {scrollViewer.VerticalOffset:F0}" +
-                $"（可滚 {scrollViewer.ScrollableHeight:F0} / 视口 {scrollViewer.ViewportHeight:F0}）");
+                $"[文本] 定位：{key} → 第 {index + 1} 行，滚动 {before:F0} → {targetOffset:F0} " +
+                $"（可滚 {RowsScrollViewer.ScrollableHeight:F0} / 视口 {RowsScrollViewer.ViewportHeight:F0}，applied={applied}）");
             _pendingScrollKey = null;
         });
     }
@@ -780,7 +785,9 @@ public sealed partial class TextTablePage : UserControl
 
         _renderLogPending = true;
         _renderWatch.Restart();
+        var sourceWatch = Stopwatch.StartNew();
         RowsRepeater.ItemsSource = rows;
+        _renderSourceSetMilliseconds = sourceWatch.Elapsed.TotalMilliseconds;
     }
 
     /// <summary>首帧布局完成（ItemsRepeater 已实例化视口附近的行）后补写实测日志。</summary>
@@ -793,7 +800,7 @@ public sealed partial class TextTablePage : UserControl
 
         _renderLogPending = false;
         ToolboxLog.Info(
-            $"[性能] 文本分区：铺表 {_renderTotalRows} 行（装表 {_renderSyncMilliseconds} ms / 已造行 {_realizedRowCount} 个，造行 {_realizedBuildMilliseconds:F1} ms / 首帧共 {_renderWatch.ElapsedMilliseconds} ms）");
+            $"[性能] 文本分区：铺表 {_renderTotalRows} 行（装表 {_renderSyncMilliseconds} ms / 设源 {_renderSourceSetMilliseconds:F1} ms / 已造行 {_realizedRowCount} 个，造行 {_realizedBuildMilliseconds:F1} ms / 首帧共 {_renderWatch.ElapsedMilliseconds} ms）");
     }
 
     /// <summary>
