@@ -426,9 +426,10 @@ namespace GalExcleTools
                 // 没必要把整份计划（读 73 个 CSV、7 份章节文档、枚举所有图层目录）
                 // 再算一遍。
                 //
-                // ⚠️ 复用**只**发生在 IsPlanReusable 点头的时候：它逐个 stat 源文件、
-                // 逐个比目录写入时间，任何一处对不上就返回 false。反过来（多算一次）
-                // 的代价是一两秒，正向错了的代价是"按过期计划去删改资产"—— 不对等。
+                // ⚠️ 复用**只**发生在 IsPlanReusable 点头的时候：它逐个 stat 源文件和
+                // 计划依赖的元数据 JSON（角色 / 章节 / 语音映射 / 语种）、逐个比目录写入时间，
+                // 任何一处对不上就返回 false。反过来（多算一次）的代价是一两秒，
+                // 正向错了的代价是"按过期计划去删改资产"—— 不对等。
                 // 全量同步时也一律不复用：那条路的语义就是从头重建。
                 // ⚠️ 图集模式不复用：检测那趟**不打包**（不碰 Pillow），算出来的计划里
                 // 没有每格的矩形；真同步前必须重新打包才能建精灵。复用一份"没打过包"
@@ -922,13 +923,19 @@ namespace GalExcleTools
 
         private string? _reusableSyncPlanKey;
 
-        /// <summary>缓存的身份：换项目 / 换素材库 / 换目标工程 / 换立绘形态，旧计划一律作废。</summary>
+        /// <summary>
+        /// 缓存的身份：换项目（路径 / 代号 / 名称）、换素材库（路径 / 小预览开关）、
+        /// 换目标工程、换立绘形态，旧计划一律作废。
+        /// </summary>
         private string BuildReusablePlanKey(UnrealSyncContext context)
         {
             return string.Join(
                 "|",
                 context.Project.Path,
+                context.Project.Code,
+                context.Project.Name,
                 context.AssetLibrary.Path,
+                context.AssetLibrary.IsPortraitPreviewEnabled,
                 context.UnrealProjectPath,
                 context.LustrationMode.ToSettingValue());
         }

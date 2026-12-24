@@ -2550,6 +2550,10 @@ internal sealed class UnrealSyncService
             out var sourceFingerprints,
             out var localFileFingerprints);
         var directoryStamps = CollectDirectoryStamps(context, localFileFingerprints.Keys);
+        // 计划还依赖一批**不是导入素材**的 JSON：角色名/颜色、章节的 story.document、
+        // 语音映射、语种列表。它们改了不会动任何素材文件，所以不会出现在
+        // ComputeSourceHashes 里；不让它们进指纹，复用的计划就会漏掉这些改动。
+        AddPlanMetadataFingerprints(context, localFileFingerprints);
 
         // 表资产也进"输入快照"：在编辑器里保存一次表，改的是 .uasset 的 mtime，
         // 源 CSV 和目录 mtime 都不动 —— 不把表文件算进来，复用就会漏掉"表被改过"。
@@ -3437,6 +3441,8 @@ internal sealed class UnrealSyncService
     /// - **那几个整段哈希**（立绘 / 预览 / 索引表 / 语音映射 / 剧情分支）：
     ///   只有整次成功才更新 —— 它们对应的是"改一处、整段重写"的操作，
     ///   做一半就记下来会让失败的那段**永远补不上**。
+    /// - **旧键**：只有整次成功才清掉。失败 / 取消时脚本会跳过删除，旧键（已不在当前源里的
+    ///   资产路径）还要留着当"清理白名单"和改名识别的依据。
     ///
     /// 一句话：**成功的别重做，失败的别漏掉。**
     /// </summary>
@@ -3478,6 +3484,9 @@ internal sealed class UnrealSyncService
         var failed = failedImportObjectPaths is null || failedImportObjectPaths.Count == 0
             ? null
             : new HashSet<string>(failedImportObjectPaths, StringComparer.OrdinalIgnoreCase);
+        // ⚠️ 这些项在第一轮里被跳过之后，**绝不能再从 changePlan.SourceHashes 里补回来**。
+        // 旧实现有一段对所有非表键的 TryAdd，把刚判失败的导入又签成了"已同步"；
+        // 下一轮看到目标存在、哈希又相等，就永久漏导了（2026-12-24 审计确认）。
 
         // 数据表没全过时，把表那几条也排除掉（它们的键就是表的资产路径）。
         HashSet<string>? incompleteTables = null;
@@ -3519,17 +3528,6 @@ internal sealed class UnrealSyncService
             writtenSourceHashes[objectPath] = hash;
         }
 
-        // 表：本轮写过的用新值，没写的把上一轮那份原样带过来（有就带、没有就不带）。
-        // 别的地方（背景图 / BGM / 立绘图层）仍然整体覆盖 —— 那些不会被"跳过"，
-        // 全量算出来就是权威值。
-        foreach (var (objectPath, hash) in changePlan.SourceHashes)
-        {
-            if (!allStoryTableKeys.Contains(objectPath))
-            {
-                writtenSourceHashes.TryAdd(objectPath, hash);
-            }
-        }
-
         foreach (var tableAsset in changePlan.AllStoryTableAssets)
         {
             if (writtenStoryTableKeys.Contains(tableAsset))
@@ -3543,6 +3541,21 @@ internal sealed class UnrealSyncService
             }
         }
 
+        if (!wholeRunSucceeded || !tablesComplete)
+        {
+            // 失败 / 取消 / 崩溃时，脚本会整段跳过删除（见内嵌脚本的 pending_deletes 闸门），
+            // 改名也可能只做了一部分。此时把旧状态里「这份计划已经没有」的键也带过来：
+            //   · Scene_Effect 的清理白名单来自 SourceHashes.Keys，丢了旧键就永远认不出
+            //     那些历史托管的文件，它们只能永久留在工程里；
+            //   · 改名识别要拿旧路径的哈希去和新文件比，丢了旧键，下一次改名就会退化成
+            //     「删旧 + 导新」，Unreal 里的引用全断。
+            // 等某次真的全量成功后再按当前计划收口（上面的赋值会自然清掉这些旧键）。
+            foreach (var (objectPath, hash) in state.SourceHashes)
+            {
+                writtenSourceHashes.TryAdd(objectPath, hash);
+            }
+        }
+
         state.SourceHashes = writtenSourceHashes;
 
         // 指纹跟着哈希走：只有被记账的那些才留指纹（失败 / 没写的下一轮重算，不猜）。
@@ -3553,6 +3566,19 @@ internal sealed class UnrealSyncService
                 !string.IsNullOrWhiteSpace(fingerprint))
             {
                 writtenFingerprints[objectPath] = fingerprint;
+            }
+        }
+
+        if (!wholeRunSucceeded || !tablesComplete)
+        {
+            // 被保留下来的旧键也要带上旧指纹；否则以后源文件回来时会因为没有指纹而白重算一遍。
+            foreach (var (objectPath, fingerprint) in state.SourceFingerprints)
+            {
+                if (writtenSourceHashes.ContainsKey(objectPath) &&
+                    !string.IsNullOrWhiteSpace(fingerprint))
+                {
+                    writtenFingerprints.TryAdd(objectPath, fingerprint);
+                }
             }
         }
 
@@ -4273,9 +4299,12 @@ internal sealed class UnrealSyncService
     }
 
     /// <summary>
-    /// 收一份"目录 → 最后写入时间"的快照：源素材的各层目录 + 目标 Content 下各分类目录。
+    /// 收一份"目录 → 最后写入时间"的快照：源素材的祖先目录 + 源分类根整棵目录树
+    /// + 目标 Content 下各分类目录。
     ///
     /// <para>文件指纹发现不了"新增 / 删除了一个文件"，那种变化只会动**目录**的写入时间。
+    /// 但只看"有源文件的那一层"也不够：新加一个 **空目录** 时父目录会变，新文件落进
+    /// 一个本来为空的目录时只有那一层目录会变。所以这里既记祖先、也把已知源根整棵树收进来。
     /// 两份快照合起来，才能回答"这份算好的计划还能不能直接用"。</para>
     /// </summary>
     private static Dictionary<string, string> CollectDirectoryStamps(
@@ -4283,10 +4312,48 @@ internal sealed class UnrealSyncService
         IEnumerable<string> sourceFilePaths)
     {
         var stamps = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        // 源文件所在目录 → 一路往上到卷根。只记「有源文件的那一层」不够：
+        // 新加一个目录（例如 Voice/新章节/中文/）时，它自己的 mtime 还不在快照里，
+        // 有变化的只有父目录。
         foreach (var sourcePath in sourceFilePaths)
         {
             var directory = Path.GetDirectoryName(sourcePath);
-            if (!string.IsNullOrWhiteSpace(directory))
+            while (!string.IsNullOrWhiteSpace(directory))
+            {
+                // 同一个祖先会被上千个文件各走到一次，已经量过就别重复 stat。
+                if (!stamps.ContainsKey(directory))
+                {
+                    stamps[directory] = DescribeDirectoryStamp(directory);
+                }
+
+                var parent = Path.GetDirectoryName(directory);
+                if (string.IsNullOrWhiteSpace(parent) ||
+                    string.Equals(parent, directory, StringComparison.OrdinalIgnoreCase))
+                {
+                    break;
+                }
+
+                directory = parent;
+            }
+        }
+
+        // 已知的素材源根：整棵目录树都进快照。这样连「空目录里新增文件」也能发现
+        // —— 新增文件只改那一层目录的 mtime，它的父目录不会变。
+        foreach (var root in GetPlanSourceDirectoryRoots(context).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(root))
+            {
+                continue;
+            }
+
+            stamps[root] = DescribeDirectoryStamp(root);
+            if (!Directory.Exists(root))
+            {
+                continue;
+            }
+
+            foreach (var directory in Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories))
             {
                 stamps[directory] = DescribeDirectoryStamp(directory);
             }
@@ -4304,6 +4371,26 @@ internal sealed class UnrealSyncService
         }
 
         return stamps;
+    }
+
+    /// <summary>
+    /// 会影响同步计划、但不属于「导入素材」的源根。
+    ///
+    /// <para>只覆盖会进计划的目录：素材分类、立绘（含图层与预览）、章节、项目语音。
+    /// 「源文件」「函数」「项目图标」这些同步脚本不读，不把它们算进来，免得白清缓存。</para>
+    /// </summary>
+    private static IEnumerable<string> GetPlanSourceDirectoryRoots(UnrealSyncContext context)
+    {
+        var assetLibrary = context.AssetLibrary;
+        yield return GetBackgroundFolderPath(assetLibrary);
+        yield return GetPropImageFolderPath(assetLibrary);
+        yield return GetMusicFolderPath(assetLibrary);
+        yield return GetAmbientSoundFolderPath(assetLibrary);
+        yield return GetSoundEffectFolderPath(assetLibrary);
+        yield return GetVideoFolderPath(assetLibrary);
+        yield return GetCharacterFolderPath(assetLibrary);
+        yield return GetChaptersFolderPath(context.Project);
+        yield return GetProjectVoiceFolderPath(context.Project);
     }
 
     private static string DescribeDirectoryStamp(string directory)
@@ -4325,10 +4412,60 @@ internal sealed class UnrealSyncService
     }
 
     /// <summary>
+    /// 计划还依赖一批**不是导入素材**的 JSON：角色名 / 颜色、章节的 story.document、
+    /// 语音映射、语种列表。它们改了不会动任何素材文件，
+    /// 也就不会出现在 ComputeSourceHashes 里；不把它们纳进指纹，复用的计划就会漏掉这些改动。
+    /// </summary>
+    private static void AddPlanMetadataFingerprints(
+        UnrealSyncContext context,
+        Dictionary<string, string> localFingerprints)
+    {
+        AddJsonTreeFingerprints(localFingerprints, GetChaptersFolderPath(context.Project));
+        AddJsonTreeFingerprints(localFingerprints, GetCharacterFolderPath(context.AssetLibrary));
+
+        var projectTools = Path.Combine(context.Project.Path, ToolsFolderName);
+        AddFileFingerprint(localFingerprints, Path.Combine(projectTools, "story.voice-map.json"));
+        AddFileFingerprint(localFingerprints, Path.Combine(projectTools, "voice.settings.json"));
+        // ⚠️ 刻意**不**收 project.meta.json / asset-library.meta.json：同步台每次点检测 /
+        // 同步都会重写一次 project.meta.json（哪怕内容没变，LastEditedAt 也会变），
+        // 收进来会让复用永远不成立。它里面会影响计划的那几个字段（项目代号、小预览开关）
+        // 由窗口的复用钥匙 BuildReusablePlanKey 从内存里的 Project / AssetLibrary 比对。
+    }
+
+    /// <summary>把一棵目录树里的 JSON 都记进指纹（角色 / 章节里的元数据文件）。</summary>
+    private static void AddJsonTreeFingerprints(Dictionary<string, string> fingerprints, string root)
+    {
+        if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
+        {
+            return;
+        }
+
+        foreach (var filePath in Directory.EnumerateFiles(root, "*.json", SearchOption.AllDirectories)
+                     .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+        {
+            fingerprints[filePath] = DescribeSourceFingerprint(filePath);
+        }
+    }
+
+    /// <summary>
+    /// 记一个文件指纹。**文件不存在也记一笔空串** —— 计划建立时没有、之后才出现的文件
+    /// 同样会让计划过期（例如第一次配置语种）。
+    /// </summary>
+    private static void AddFileFingerprint(Dictionary<string, string> fingerprints, string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return;
+        }
+
+        fingerprints[filePath] = DescribeSourceFingerprint(filePath);
+    }
+
+    /// <summary>
     /// 上一次算好的计划现在还能不能直接用。
     ///
-    /// <para><b>这是唯一决定"要不要重算"的判据，必须保守</b>：任何一个源文件的长度/时间戳
-    /// 变了、任何一个相关目录的写入时间变了，就返回 false 走完整重算。
+    /// <para><b>这是唯一决定"要不要重算"的判据，必须保守</b>：任何一个源文件 / 计划依赖的
+    /// 元数据文件的长度或时间戳变了、任何一个相关目录的写入时间变了，就返回 false 走完整重算。
     /// 反向的代价（多算一次计划）是一两秒，正向错了的代价是"按过期的计划去删改资产"，
     /// 两者不对等 —— 所以这里只允许"确定没变"才复用。</para>
     /// </summary>
