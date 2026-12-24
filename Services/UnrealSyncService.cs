@@ -3414,19 +3414,42 @@ internal sealed class UnrealSyncService
         try
         {
             var state = JsonSerializer.Deserialize<UnrealSyncState>(File.ReadAllText(path)) ?? new UnrealSyncState();
-            state.SourceHashes ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            // 老状态里没有这个字段：补一个空字典，语义是"所有表都还没有指纹"，
-            // 下一轮会被判成"需要重写"—— 正是老状态该做的事。
-            state.StoryTableAssetHashes ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            // 老状态没有指纹表：补空字典 = 所有文件都还没指纹，下一轮会全量重算一遍，
-            // 算完就把指纹记上。这正是首次升级该付的那一次成本。
-            state.SourceFingerprints ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            // JSON 反序列化出来的字典用的是默认比较器（区分大小写），
+            // 与模型里声明的 OrdinalIgnoreCase 不一致；对象路径、图集名都要求大小写不敏感。
+            // 老状态里缺少的字段在这里一并补成空表：读取方不再各自判空。
+            state.SourceHashes = EnsureCaseInsensitiveMap(state.SourceHashes);
+            state.SourceFingerprints = EnsureCaseInsensitiveMap(state.SourceFingerprints);
+            state.StoryTableAssetHashes = EnsureCaseInsensitiveMap(state.StoryTableAssetHashes);
+            state.AtlasHashes = EnsureCaseInsensitiveMap(state.AtlasHashes);
             return state;
         }
-        catch
+        catch (IOException error)
         {
-            return new UnrealSyncState();
+            throw new IOException($"读取同步状态失败：{path}", error);
         }
+        catch (JsonException error)
+        {
+            throw new InvalidDataException($"同步状态文件内容损坏：{path}", error);
+        }
+    }
+
+    private static Dictionary<string, string> EnsureCaseInsensitiveMap(Dictionary<string, string>? source)
+    {
+        if (source is not null && ReferenceEquals(source.Comparer, StringComparer.OrdinalIgnoreCase))
+        {
+            return source;
+        }
+
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (source is not null)
+        {
+            foreach (var (key, value) in source)
+            {
+                map[key] = value;
+            }
+        }
+
+        return map;
     }
 
     /// <summary>
@@ -3601,7 +3624,8 @@ internal sealed class UnrealSyncService
                 }
             }
         }
-        File.WriteAllText(statePath, JsonSerializer.Serialize(state, _jsonOptions), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        // 状态是下一轮「哪些已同步」的唯一依据：写一半崩溃会让整个素材库回落成全量重导。
+        AtomicFileWriter.WriteAllText(statePath, JsonSerializer.Serialize(state, _jsonOptions));
     }
 
     /// <summary>
