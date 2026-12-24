@@ -67,6 +67,25 @@ namespace GalExcleTools
                 return false;
             }
 
+            if (_isGlobalProgressVisible &&
+                !string.Equals(_globalProgressOperationTitle, "虚幻同步", StringComparison.Ordinal))
+            {
+                AppendLog(LogKind.User, $"其他操作（{_globalProgressOperationTitle}）正在进行，暂不开始同步台操作。");
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "另一个操作正在进行",
+                    "请等它结束后再检测或同步。");
+                return false;
+            }
+
+            // 上一次同步/检测结束后的延迟隐藏还没跑完：先收掉，避免新操作复用旧的取消源，
+            // 也避免旧的延迟隐藏稍后把新进度条关掉（延迟隐藏只认自己捕获的那份取消源）。
+            if (_isGlobalProgressVisible &&
+                string.Equals(_globalProgressOperationTitle, "虚幻同步", StringComparison.Ordinal))
+            {
+                HideGlobalProgress();
+            }
+
             _isUnrealSyncOperationRunning = true;
             _applicationViewModel.UnrealSync.IsChecking = true;
             SyncPanel.CheckButtonEnabled = false;

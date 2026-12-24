@@ -47,8 +47,13 @@ namespace GalExcleTools
 
         private async Task HideGlobalProgressAfterDelayAsync(int delayMilliseconds = 1400)
         {
+            var cancellation = _globalProgressCancellation;
             await Task.Delay(delayMilliseconds);
-            HideGlobalProgress();
+            // 延迟期间可能已经开始了一个新操作：只关自己那一份进度。
+            if (cancellation is not null && ReferenceEquals(cancellation, _globalProgressCancellation))
+            {
+                HideGlobalProgress();
+            }
         }
 
         private void HideGlobalProgress()

@@ -906,11 +906,11 @@ internal sealed partial class UnrealSyncService
                                 option_key, target_path, matched_text[:200]))
                             return False
                 if managed_table_root and managed_tables is not None:
-                    managed_prefix = managed_table_root.rstrip("/") + "/"
+                    managed_prefix = managed_table_root.lower().rstrip("/") + "/"
                     for row in rows:
                         story_map = row.get("StoryOnSetTables") or {}
                         for existing_key in story_map:
-                            existing_path = normalize_data_table_path(existing_key)
+                            existing_path = normalize_data_table_path(existing_key).lower()
                             if existing_path.startswith(managed_prefix) and existing_path not in managed_tables:
                                 add_error("GalExcleTools AllRoad 仍残留指向已删除章节表的条目：{}".format(existing_path))
                                 return False
@@ -938,9 +938,9 @@ internal sealed partial class UnrealSyncService
                         # 指向已不在当前计划内的 ExcelTexts 表（删章节 / 改名 / 分类变化）的旧条目
                         # 在所有 manager 行里清掉；仍指向当前表的条目（例如 Custom 节的手工配置）保留。
                         managed_table_root = normalize_data_table_path(
-                            story_branch_info.get("ManagedTableRoot") or "{}/ExcelTexts/".format(target_root))
+                            story_branch_info.get("ManagedTableRoot") or "{}/ExcelTexts/".format(target_root)).lower()
                         managed_tables = {
-                            normalize_data_table_path(path)
+                            normalize_data_table_path(path).lower()
                             for path in (story_branch_info.get("ManagedTableAssets") or [])
                             if str(path or "").strip()
                         }
@@ -951,7 +951,7 @@ internal sealed partial class UnrealSyncService
                                 continue
                             cleaned_story_map = {}
                             for key, value in story_map.items():
-                                key_path = normalize_data_table_path(key)
+                                key_path = normalize_data_table_path(key).lower()
                                 if key_path.startswith(managed_table_prefix) and key_path not in managed_tables:
                                     continue
                                 cleaned_story_map[key] = value

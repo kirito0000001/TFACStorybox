@@ -262,8 +262,8 @@ internal sealed partial class UnrealSyncService
         var currentStoryBranchAssetHash = File.Exists(storyBranchAssetFilePath)
             ? ComputeFileHash(storyBranchAssetFilePath)
             : string.Empty;
-        // 删光章节后也要再走一次：Sources 为空时脚本会清掉 AllRoad 里
-        // 指向已删除 ExcelTexts 表的托管条目。
+        // 旧状态记过分支、现在章节被删光时也要再走一次：Sources 为空时
+        // 脚本会清掉 AllRoad 里指向已删除 ExcelTexts 表的托管条目。
         var storyBranchesChanged =
             (storyBranches.Count > 0 || !string.IsNullOrWhiteSpace(syncState.StoryBranchesHash)) &&
             (forceFullSync ||
