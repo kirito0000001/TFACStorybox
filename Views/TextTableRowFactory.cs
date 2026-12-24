@@ -30,6 +30,28 @@ internal static class TextTableRowFactory
 
     private const double CellPaddingX = 8;
 
+    // 资源画刷缓存：以前每造一行要做 7 次 Application.Current.Resources 查找
+    // （Grid 1 + 每个单元格 1 次），500 行就是 3500 次；视口虚拟化后虽然只造几十行，
+    // 滚动时仍会反复造行，缓存成静态引用把查找降到每次铺表 1 次（主题可能在两次铺表间变）。
+    private static Brush? _cardStrokeBrush;
+    private static Brush? _cautionBrush;
+    private static Brush? _headerBackgroundBrush;
+
+    internal static Brush? CardStrokeBrush => _cardStrokeBrush ??= ResolveBrush("CardStrokeColorDefaultBrush");
+
+    internal static Brush? CautionBrush => _cautionBrush ??= ResolveBrush("SystemFillColorCautionBrush");
+
+    private static Brush? HeaderBackgroundBrush =>
+        _headerBackgroundBrush ??= ResolveBrush("SolidBackgroundFillColorSecondaryBrush");
+
+    /// <summary>资源 / 主题可能变了时清一下（每次铺表开头和换主题时调）。</summary>
+    internal static void ResetCachedBrushes()
+    {
+        _cardStrokeBrush = null;
+        _cautionBrush = null;
+        _headerBackgroundBrush = null;
+    }
+
     /// <summary>一行 + 它里面那几个后面要动的元素。</summary>
     /// <param name="Root">整行。</param>
     /// <param name="TextCell">正文那个格子（行内编辑要拿它的位置和宽度）。</param>
@@ -48,7 +70,7 @@ internal static class TextTableRowFactory
     public static Grid CreateHeader()
     {
         var grid = CreateGrid();
-        grid.Background = ResolveBrush("SolidBackgroundFillColorSecondaryBrush");
+        grid.Background = HeaderBackgroundBrush;
 
         // 列序：章节 0 / 小节 1 / 句 2 / 说话人 3 / 正文 4（星号） / 标记 5。
         // ⚠️ 标题必须按这个列序摆 —— 循环里一旦多摆一格，正文列就会和"标记"标题撞在一起
@@ -158,7 +180,7 @@ internal static class TextTableRowFactory
         marker.HorizontalAlignment = HorizontalAlignment.Center;
         if (row.HasIssues)
         {
-            marker.Foreground = ResolveBrush("SystemFillColorCautionBrush") ?? marker.Foreground;
+            marker.Foreground = CautionBrush ?? marker.Foreground;
         }
 
         var markerCell = CreateCell(marker, 5);
@@ -199,7 +221,7 @@ internal static class TextTableRowFactory
             // ⚠️ 透明背景是为了**能被点到**：Grid/Border 没有背景时不参与命中测试，
             // 整行点击、正文格双击都会直接穿透过去（这个坑在别处也踩过）。
             Background = RowBrush,
-            BorderBrush = ResolveBrush("CardStrokeColorDefaultBrush"),
+            BorderBrush = CardStrokeBrush,
             BorderThickness = new Thickness(0, 0, 0, 1)
         };
 
@@ -229,7 +251,7 @@ internal static class TextTableRowFactory
             Padding = new Thickness(CellPaddingX, 0, CellPaddingX, 0),
             VerticalAlignment = VerticalAlignment.Stretch,
             Background = RowBrush,
-            BorderBrush = ResolveBrush("CardStrokeColorDefaultBrush"),
+            BorderBrush = CardStrokeBrush,
             BorderThickness = withRightBorder ? new Thickness(0, 0, 1, 0) : new Thickness(0),
             Child = content
         };

@@ -97,17 +97,6 @@ public sealed partial class TextTablePage : UserControl
     /// </summary>
     private int _searchRequestVersion;
 
-    // ---------------- 分帧铺表 ----------------
-
-    /// <summary>一批造多少行。48 行 ≈ 一帧还来得及画画的上限；再多单帧就长了。</summary>
-    private const int RenderRowsPerBatch = 48;
-
-    /// <summary>
-    /// 铺表批次号。每次重铺 +1，没跑完的旧批次看到号不对就自己停 ——
-    /// 换章 / 连续输入搜索时，两轮铺表最容易叠在一起（叠起来等于把旧数据塞进新表）。
-    /// </summary>
-    private int _renderGeneration;
-
     /// <summary>
     /// 数据代次：每次重进页面 / 重新读盘 +1。异步读盘回来发现代次已经变了（换项目、
     /// 重进页面、刷新），这批结果就丢掉，不能套到新状态上。
@@ -117,28 +106,28 @@ public sealed partial class TextTablePage : UserControl
     /// <summary>上一次 Initialize 的项目路径：同一项目重进保留搜索词，换项目才清掉。</summary>
     private string? _initializedProjectPath;
 
-    /// <summary>这一轮要铺的行与游标。铺表那一刻定下来，批次只认它，不再看随时会变的状态。</summary>
-    private List<TextTableRow>? _renderQueue;
-    private int _renderCursor;
-
-    /// <summary>分帧铺表的总计时（含同步段）。</summary>
+    /// <summary>本轮铺表的首帧总计时（从设 ItemsSource 到首次 LayoutUpdated）。</summary>
     private readonly Stopwatch _renderWatch = new();
 
-    /// <summary>分帧铺表里真正花在"造行"上的时间（不含等待 UI 线程空闲/下一批的时间）。</summary>
-    private double _renderBuildMilliseconds;
-
-    /// <summary>同步段（清表 + 算行 + 统计）的耗时，和分帧那段分开记。</summary>
+    /// <summary>同步段（算行 + 统计 + 设 ItemsSource）的耗时。</summary>
     private long _renderSyncMilliseconds;
+
+    /// <summary>本轮 ItemsRepeater 首帧实例化的行数（视口 + 预取区，不再等于整章行数）。</summary>
+    private int _realizedRowCount;
+
+    /// <summary>本轮实例化这些行花在 CreateRowElement 上的时间。</summary>
+    private double _realizedBuildMilliseconds;
+
+    /// <summary>本轮要铺的总行数（日志用）。</summary>
+    private int _renderTotalRows;
+
+    /// <summary>首帧 LayoutUpdated 时补写一次铺表性能日志。</summary>
+    private bool _renderLogPending;
 
     /// <summary>
     /// 这一轮铺表结束后要滚到的行（「定位到这句」/ 选中行）。重铺会把它清掉。
     /// </summary>
     private string? _pendingScrollKey;
-
-    /// <summary>
-    /// 选中行还没造出来时记在这儿：造到它时补上底色。
-    /// </summary>
-    private string? _pendingSelectKey;
 
     /// <summary>当前选中行对应的那份视觉。只改它和下一次选中的那一行，不再全表刷底色。</summary>
     private TextTableRowFactory.RowVisual? _selectedVisual;
@@ -246,13 +235,12 @@ public sealed partial class TextTablePage : UserControl
 
         HeaderRow.Children.Add(TextTableRowFactory.CreateHeader());
 
-        // ListView 默认给每一项挂入场动画（新行从下方淡入），和整页横滑叠在一起就是两份动画
-        // （2026-12-02 在素材页踩过，见 Controls/AssetBrowser）。表格尤其明显：每次换章
-        // 整屏行一起"浮现"一次，看着像卡了一下。
-        RowsList.ItemContainerTransitions = null;
-
-        // 内部 ScrollViewer 要等模板套上之后才存在，所以挂在 Loaded 上（只挂一次）。
-        Loaded += (_, _) => HookScrollToFinishEditing();
+        // 只造视口附近的行：数据行直接给 ItemsRepeater，自定义 IElementFactory 负责
+        // 造行 / 回收；行高固定 34，布局用 StackLayout 才启用 UI 虚拟化。
+        RowsRepeater.Layout = new StackLayout { Orientation = Orientation.Vertical };
+        RowsRepeater.ItemTemplate = new TextTableRowElementFactory(this);
+        RowsRepeater.LayoutUpdated += (_, _) => LogRenderFirstFrameIfPending();
+        RowsScrollViewer.ViewChanged += RowsScrollViewer_ViewChanged;
     }
 
     // ---------------- 对外 ----------------
@@ -592,8 +580,7 @@ public sealed partial class TextTablePage : UserControl
     /// <summary>选中某一行并滚到可视区（按行键，跨视角都能用）。</summary>
     private void SelectRow(string key)
     {
-        // 换了选中目标：上一次还没造出来、排在后面的"滚过去"作废。
-        _pendingSelectKey = null;
+        // 换了选中目标：上一次还没执行完的"滚过去"作废。
         _pendingScrollKey = null;
 
         _selectedRow = _displayRows.FirstOrDefault(candidate =>
@@ -610,38 +597,20 @@ public sealed partial class TextTablePage : UserControl
             return;
         }
 
-        // 铺表没在跑（行已经造好）：直接排一次滚动。
-        // 铺表进行中则等 AppendRenderBatch 收尾统一滚 —— 半张表的 ScrollableHeight
-        // 会把目标偏移夹到当前底部，滚过去照样不对。
+        // 行现在由 ItemsRepeater 按视口实例化：目标行可能还没有视觉，
+        // 滚动时用 GetOrCreateElement 先把它造出来再定位。
         _pendingScrollKey = _selectedRow.Key;
-        if (_renderQueue is null)
-        {
-            ScrollPendingRowIntoView();
-            return;
-        }
-
-        if (_visuals.ContainsKey(_selectedRow.Key))
-        {
-            return;
-        }
-
-        // 分帧铺表还没造到这一行：记下来，造到它时补底色（见 AddRowVisual）。
-        _pendingSelectKey = _selectedRow.Key;
+        ScrollPendingRowIntoView();
     }
 
     /// <summary>
     /// 把 <see cref="_pendingScrollKey"/> 那一行滚到视口中间。
     ///
     /// <para>
-    /// 【为什么不用 ScrollIntoView】实测对它空转：分帧一条条 Add 进来的 UIElement 项，
-    /// <c>ListView.ScrollIntoView</c> 返回但滚动位置不动（2026-12-12 日志：
-    /// 点「定位到这句」后只有一次"铺表 1008 行"，没有任何位置变化）。
-    /// 行高固定 34，直接按「第几行 × 行高 − 半个视口」算偏移，交给 ScrollViewer
-    /// 是确定的，也不依赖 ListView 有没有把这一项真造出来。
-    /// </para>
-    /// <para>
-    /// 【为什么要等铺表收尾】没铺完时 <c>ScrollableHeight</c> 是半张表的，
-    /// ChangeView 会把目标偏移夹到当前底部，滚过去仍不对。
+    /// 【为什么用 GetOrCreateElement + StartBringIntoView】ItemsRepeater 只造视口附近的
+    /// 元素，目标行可能还没实体化；先 GetOrCreateElement 再 UpdateLayout，最后
+    /// StartBringIntoView 按 VerticalAlignmentRatio=0.5 居中 —— 官方推荐的虚拟列表定位方式，
+    /// 也不再依赖估算的可滚高度（旧 ListView 分帧铺表时 ChangeView 会被半张表夹住）。
     /// </para>
     /// </summary>
     private void ScrollPendingRowIntoView()
@@ -659,14 +628,6 @@ public sealed partial class TextTablePage : UserControl
                 return;
             }
 
-            if (FindDescendantByType<ScrollViewer>(RowsList) is not { } scrollViewer)
-            {
-                ToolboxLog.Warn("[文本] 定位：找不到表格的 ScrollViewer");
-                return;
-            }
-
-            RowsList.UpdateLayout();
-
             var index = _displayRows.FindIndex(row =>
                 string.Equals(row.Key, key, StringComparison.OrdinalIgnoreCase));
             if (index < 0)
@@ -676,21 +637,22 @@ public sealed partial class TextTablePage : UserControl
                 return;
             }
 
-            var rowHeight = TextTableRowFactory.RowHeight;
-            var centered = index * rowHeight - Math.Max(0, (scrollViewer.ViewportHeight - rowHeight) / 2);
-            var target = Math.Clamp(centered, 0, Math.Max(0, scrollViewer.ScrollableHeight));
+            RowsScrollViewer.UpdateLayout();
+            var target = RowsRepeater.GetOrCreateElement(index);
+            target.UpdateLayout();
+            var scrollViewer = RowsScrollViewer;
             var before = scrollViewer.VerticalOffset;
-            var applied = scrollViewer.ChangeView(null, target, null, disableAnimation: true);
+            target.StartBringIntoView(new BringIntoViewOptions
+            {
+                AnimationDesired = false,
+                VerticalAlignmentRatio = 0.5
+            });
+            scrollViewer.UpdateLayout();
 
             ToolboxLog.Info(
-                $"[文本] 定位：{key} → 第 {index + 1} 行，滚动 {before:F0} → {target:F0} " +
-                $"（可滚 {scrollViewer.ScrollableHeight:F0} / 视口 {scrollViewer.ViewportHeight:F0}，applied={applied}）");
-            // 铺表还没完时可滚高度只到已造的行，目标偏移被夹到当前底部 —— 这时不能清掉
-            // 待滚键，否则铺完后的第二次调用直接返回，注释承诺的兜底就没了。
-            if (target >= centered || _renderQueue is null)
-            {
-                _pendingScrollKey = null;
-            }
+                $"[文本] 定位：{key} → 第 {index + 1} 行，滚动 {before:F0} → {scrollViewer.VerticalOffset:F0}" +
+                $"（可滚 {scrollViewer.ScrollableHeight:F0} / 视口 {scrollViewer.ViewportHeight:F0}）");
+            _pendingScrollKey = null;
         });
     }
 
@@ -738,17 +700,14 @@ public sealed partial class TextTablePage : UserControl
     // ---------------- 铺表 ----------------
 
     /// <summary>
-    /// 铺表：先把"表格内容"和状态定下来（同步，几毫秒），行的视觉**分帧**再造。
+    /// 铺表：把当前视角的行列表交给 ItemsRepeater（数据驱动，按视口实例化）。
     ///
     /// <para>
-    /// 【为什么分开】以前这里一个 foreach 把整章几百上千行全造出来（每行 13 个控件 +
-    /// 一个 4 项的右键菜单），换章 / 进页面 / 搜全项目都会卡一下 ——
-    /// 用户 2026-12-11 报的「加载卡顿」就是这一段。规范 §8.1 也写着要大列表按批次加入、
-    /// 批次之间让出 UI 线程。现在每帧 48 行，铺的过程中还能滚动、点行、继续搜。
-    /// </para>
-    /// <para>
-    /// 【批次作废】重铺时 <see cref="_renderGeneration"/> +1，没跑完的旧批次发现号不对
-    /// 就自己停 —— 否则换章那一瞬间，上一章还没造完的行会接着塞进新表。
+    /// 【为什么不再分帧逐行造 UIElement】旧实现自己把整章所有行都造出来、再分帧 Add 到
+    /// ListView 的 Items 里 —— 498 行实测造行 344~733 ms、首铺 673~2176 ms，每行还多套一层
+    /// ListViewItem；而 ListView 自己的虚拟化根本管不到已造好的 UIElement。
+    /// 现在 ItemsSource 只给轻量数据行，ItemsRepeater 只对**视口附近**的行调
+    /// IElementFactory.CreateRowElement；滚动时旧行回收释放（ReleaseRowElement）。
     /// </para>
     /// </summary>
     private void RenderRows()
@@ -756,17 +715,11 @@ public sealed partial class TextTablePage : UserControl
         var syncWatch = Stopwatch.StartNew();
 
         CancelEdit(commit: true);
+        TextTableRowFactory.ResetCachedBrushes();
 
-        // 旧批次作废（必须在清 Items 之前，见方法注释）。
-        _renderGeneration++;
-        _renderQueue = null;
-        _renderCursor = 0;
         _selectedVisual = null;
-        _pendingSelectKey = null;
         _pendingScrollKey = null;
-
-        RowsList.Items.Clear();
-        _visuals.Clear();
+        _renderLogPending = false;
 
         // 三种视角，优先级：只看问题 > 搜索结果 > 当前章。
         // 「只看问题」要压过搜索：检查是按全项目跑的，叠在搜索上面只会让人以为检查漏了。
@@ -810,59 +763,74 @@ public sealed partial class TextTablePage : UserControl
 
         OpenInEditorButton.Visibility = _selectedRow is null ? Visibility.Collapsed : Visibility.Visible;
 
+        // 先摘旧 ItemsSource：旧行在 RecycleElement → ReleaseRowElement 里清出 _visuals；
+        // 再挂这一轮的新列表，避免旧行还挂着上一轮的状态。
+        RowsRepeater.ItemsSource = null;
+        _visuals.Clear();
+        _realizedRowCount = 0;
+        _realizedBuildMilliseconds = 0;
+        _renderTotalRows = rows.Count;
+        _renderSyncMilliseconds = syncWatch.ElapsedMilliseconds;
+
         if (rows.Count == 0)
         {
             ToolboxLog.Info($"[性能] 文本分区：铺表 0 行 {syncWatch.ElapsedMilliseconds} ms");
             return;
         }
 
-        _renderQueue = rows;
-        _renderCursor = 0;
-        _renderSyncMilliseconds = syncWatch.ElapsedMilliseconds;
-        _renderBuildMilliseconds = 0;
+        _renderLogPending = true;
         _renderWatch.Restart();
-        QueueRenderBatch(_renderGeneration);
+        RowsRepeater.ItemsSource = rows;
     }
 
-    /// <summary>排下一批。Low 优先级：输入、滚动、点击都排在它前面，铺表不会把界面按死。</summary>
-    private void QueueRenderBatch(int generation)
+    /// <summary>首帧布局完成（ItemsRepeater 已实例化视口附近的行）后补写实测日志。</summary>
+    private void LogRenderFirstFrameIfPending()
     {
-        DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => AppendRenderBatch(generation));
-    }
-
-    /// <summary>造一批行。每批最多 <see cref="RenderRowsPerBatch"/> 行，造完再排下一批。</summary>
-    private void AppendRenderBatch(int generation)
-    {
-        if (generation != _renderGeneration || _renderQueue is not { } rows)
+        if (!_renderLogPending)
         {
             return;
         }
 
-        var end = Math.Min(rows.Count, _renderCursor + RenderRowsPerBatch);
-        var batchWatch = Stopwatch.StartNew();
-        for (; _renderCursor < end; _renderCursor++)
-        {
-            AddRowVisual(rows[_renderCursor]);
-        }
-        _renderBuildMilliseconds += batchWatch.Elapsed.TotalMilliseconds;
-
-        if (_renderCursor < rows.Count)
-        {
-            QueueRenderBatch(generation);
-            return;
-        }
-
-        _renderQueue = null;
+        _renderLogPending = false;
         ToolboxLog.Info(
-            $"[性能] 文本分区：铺表 {rows.Count} 行（同步 {_renderSyncMilliseconds} ms / 造行 {_renderBuildMilliseconds:F1} ms / 分帧共 {_renderWatch.ElapsedMilliseconds} ms）");
-
-        // 这一轮铺完，整表的可滚高度才准：这时候才是"定位到这句"能真滚过去的时机。
-        ScrollPendingRowIntoView();
+            $"[性能] 文本分区：铺表 {_renderTotalRows} 行（装表 {_renderSyncMilliseconds} ms / 已造行 {_realizedRowCount} 个，造行 {_realizedBuildMilliseconds:F1} ms / 首帧共 {_renderWatch.ElapsedMilliseconds} ms）");
     }
 
-    /// <summary>造一行、挂事件、进列表。选中 / 搜索高亮 / 待滚动都在这一步顺手处理。</summary>
-    private void AddRowVisual(TextTableRow row)
+    /// <summary>
+    /// ItemsRepeater 的 IElementFactory：只在布局需要某一行时调 <see cref="CreateRowElement"/>，
+    /// 滚出视口时调 <see cref="ReleaseRowElement"/> 释放。
+    /// </summary>
+    private sealed class TextTableRowElementFactory : IElementFactory
     {
+        private readonly TextTablePage _owner;
+
+        public TextTableRowElementFactory(TextTablePage owner)
+        {
+            _owner = owner;
+        }
+
+        public UIElement GetElement(ElementFactoryGetArgs args)
+        {
+            return args.Data is TextTableRow row
+                ? _owner.CreateRowElement(row)
+                : new Grid();
+        }
+
+        public void RecycleElement(ElementFactoryRecycleArgs args)
+        {
+            if (args.Element is FrameworkElement element)
+            {
+                _owner.ReleaseRowElement(element);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 实例化一行（只给视口附近的行调用）：挂事件、延迟右键菜单、搜索高亮和选中态。
+    /// </summary>
+    private UIElement CreateRowElement(TextTableRow row)
+    {
+        var buildWatch = Stopwatch.StartNew();
         var visual = TextTableRowFactory.CreateRow(
             row,
             _speakerBrush,
@@ -908,14 +876,29 @@ public sealed partial class TextTablePage : UserControl
             _selectedVisual = visual;
         }
 
-        RowsList.Items.Add(visual.Root);
+        _realizedRowCount++;
+        _realizedBuildMilliseconds += buildWatch.Elapsed.TotalMilliseconds;
+        return visual.Root;
+    }
 
-        if (string.Equals(_pendingSelectKey, key, StringComparison.OrdinalIgnoreCase))
+    /// <summary>行滚出视口 / 重铺被回收：清掉活动视觉索引；若正编辑这一行先提交再释放。</summary>
+    private void ReleaseRowElement(FrameworkElement element)
+    {
+        if (_editingVisual is not null && ReferenceEquals(_editingVisual.Root, element))
         {
-            _pendingSelectKey = null;
-            // 造到目标行了：它前面的行都在，可滚高度已经盖得住目标偏移，现在就能滚。
-            // 铺表收尾还会再调一次（见 AppendRenderBatch），兜住"这一拍没滚成"的情况。
-            ScrollPendingRowIntoView();
+            CancelEdit(commit: true);
+        }
+
+        if (element.Tag is string key &&
+            _visuals.TryGetValue(key, out var current) &&
+            ReferenceEquals(current.Root, element))
+        {
+            _visuals.Remove(key);
+        }
+
+        if (_selectedVisual is not null && ReferenceEquals(_selectedVisual.Root, element))
+        {
+            _selectedVisual = null;
         }
     }
 
@@ -947,7 +930,7 @@ public sealed partial class TextTablePage : UserControl
         locate.Click += (_, _) => LocateRowInItsChapter(ResolveCurrentRow(row));
 
         var copyText = new MenuFlyoutItem { Text = "复制正文" };
-        // ⚠️ 不能抓 AddRowVisual 时的旧 row：菜单是懒建的，行内编辑之后旧的 Text 还在闭包里。
+        // ⚠️ 不能抓建行时的旧 row：菜单是懒建的，行内编辑之后旧的 Text 还在闭包里。
         copyText.Click += (_, _) => CopyToClipboard(ResolveCurrentRow(row).Text);
 
         var copyLocation = new MenuFlyoutItem { Text = "复制位置" };
@@ -964,7 +947,7 @@ public sealed partial class TextTablePage : UserControl
     /// <summary>
     /// 取这一行**此刻**的记录。
     ///
-    /// 右键菜单在行首次悬停 / 聚焦时懒建（见 <see cref="AddRowVisual"/>），闭包里抓的是当时的
+    /// 右键菜单在行首次悬停 / 聚焦时懒建（见 <see cref="CreateRowElement"/>），闭包里抓的是当时的
     /// <see cref="TextTableRow"/>；行内编辑会替换列表里的 record，菜单若继续用旧捕获就会
     /// 复制到旧正文 / 传旧的说话人。这里按行键从当前列表取最新的一份，找不到才用旧捕获兜底。
     /// </summary>
@@ -987,7 +970,7 @@ public sealed partial class TextTablePage : UserControl
     /// 项目只有一个语种：平铺一项「设置语音」，和以前一样，不搞分支；
     /// 有两种以上：变成「设置语音」子菜单，每个语种一项 —— 点哪个就把这一句的 wav
     /// 写进哪一套（用户 2026-12-18）。子项只写语种名，不带"当前"之类的状态：
-    /// 菜单是建行时就造好的（AddRowVisual），状态字容易变成过期信息。
+    /// 菜单是建行时就造好的（CreateRowElement），状态字容易变成过期信息。
     /// </summary>
     private MenuFlyoutItemBase BuildSetVoiceMenuItem(TextTableRow row)
     {
@@ -1310,7 +1293,7 @@ public sealed partial class TextTablePage : UserControl
                     row,
                     HasVoice(row),
                     ShouldMarkMissing(row));
-                if (row.HasIssues && TextTableRowFactory.ResolveBrush("SystemFillColorCautionBrush") is { } issueBrush)
+                if (row.HasIssues && TextTableRowFactory.CautionBrush is { } issueBrush)
                 {
                     visual.MarkerBlock.Foreground = issueBrush;
                 }
@@ -1402,8 +1385,6 @@ public sealed partial class TextTablePage : UserControl
             return;
         }
 
-        // 用户自己点了别的行：上一次"还没造出来，造到就滚过去"的意图作废。
-        _pendingSelectKey = null;
         _selectedRow = _displayRows.FirstOrDefault(row => string.Equals(row.Key, key, StringComparison.OrdinalIgnoreCase));
         UpdateSelectionVisual();
         OpenInEditorButton.Visibility = _selectedRow is null ? Visibility.Collapsed : Visibility.Visible;
@@ -2442,11 +2423,24 @@ public sealed partial class TextTablePage : UserControl
         TextTableRow Patch(TextTableRow row) =>
             row with { Issues = _issues.TryGetValue(row.Key, out var list) ? list : null };
 
-        _chapterRows = _chapterRows.Select(Patch).ToList();
-        _displayRows = _displayRows.Select(Patch).ToList();
+        // ⚠️ 原地换元素，别换 List 本身：ItemsRepeater.ItemsSource 拿着 _displayRows 的引用，
+        // 重新赋一个新 List 会让之后滚动新造出来的行读到旧记录（新 ⚠ / 语音标记丢失）。
+        for (var index = 0; index < _chapterRows.Count; index++)
+        {
+            _chapterRows[index] = Patch(_chapterRows[index]);
+        }
+
+        for (var index = 0; index < _displayRows.Count; index++)
+        {
+            _displayRows[index] = Patch(_displayRows[index]);
+        }
+
         if (_allRows is not null)
         {
-            _allRows = _allRows.Select(Patch).ToList();
+            for (var index = 0; index < _allRows.Count; index++)
+            {
+                _allRows[index] = Patch(_allRows[index]);
+            }
         }
     }
 
@@ -2939,64 +2933,29 @@ public sealed partial class TextTablePage : UserControl
     private void RefreshButton_Click(object sender, RoutedEventArgs e) => Reload();
 
     /// <summary>
-    /// 表格滚动时收掉行内编辑。
-    ///
-    /// 【为什么必须收】编辑框是浮在表格**外面**的一层（Canvas 里只有一个 TextBox），
-    /// ListView 滚走之后它还钉在原来的像素位置 —— 用户会看到一个输入框飘在别的行上。
-    /// 提交再收起是最不容易出错的处理（Esc 仍然是"丢弃"）。
+    /// 表格滚动时收掉行内编辑（编辑框浮在表格外的 Canvas 里，行滚走了它还会钉在原像素位置）。
     /// </summary>
-    private void HookScrollToFinishEditing()
+    private void RowsScrollViewer_ViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
     {
-        if (FindDescendantByType<ScrollViewer>(RowsList) is not { } scrollViewer)
+        if (CellEditor.Visibility == Visibility.Visible)
         {
-            return;
+            CancelEdit(commit: true);
         }
-
-        scrollViewer.ViewChanged += (_, _) =>
-        {
-            if (CellEditor.Visibility == Visibility.Visible)
-            {
-                CancelEdit(commit: true);
-            }
-        };
-    }
-
-    private static T? FindDescendantByType<T>(DependencyObject root) where T : DependencyObject
-    {
-        var count = VisualTreeHelper.GetChildrenCount(root);
-        for (var index = 0; index < count; index++)
-        {
-            var child = VisualTreeHelper.GetChild(root, index);
-            if (child is T match)
-            {
-                return match;
-            }
-
-            if (FindDescendantByType<T>(child) is { } nested)
-            {
-                return nested;
-            }
-        }
-
-        return null;
     }
 
     /// <summary>
     /// 页面隐藏时收尾：行内编辑要提交（不提交等于用户输入白丢了），
-    /// 搜索缓存保留，下次进来按文档 / TODO 指纹决定能否复用。
+    /// ItemsRepeater 的视口元素释放掉；搜索缓存保留，下次进来按文档 / TODO 指纹决定能否复用。
     /// </summary>
     public void CloseTransientState()
     {
         CancelEdit(commit: true);
         _searchTimer?.Stop();
         _dataGeneration++;
-
-        // 离开分区：把还没跑完的铺表批次停掉。
-        // 否则几十个 Low 优先级回调会继续替一个看不见的页面造行，下次进来还要再重铺一遍。
-        _renderGeneration++;
-        _renderQueue = null;
-        _renderCursor = 0;
         _pendingScrollKey = null;
-        _pendingSelectKey = null;
+        _renderLogPending = false;
+        RowsRepeater.ItemsSource = null;
+        _visuals.Clear();
+        _selectedVisual = null;
     }
 }

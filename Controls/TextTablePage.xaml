@@ -273,30 +273,28 @@
                 <Grid x:Name="HeaderRow" Padding="0" />
 
                 <!--
-                    ListView 而不是 GridView：这是**一行一条**的表，GridView 会折行成网格。
-                    SelectionMode=None：选中由我们自己的高亮表达（第 N 行整行底色），
-                    否则系统选中态和行内编辑的焦点会打架。
-
-                    ItemContainerTransitions 必须显式关掉：GridView/ListView 默认给每一项
-                    挂入场动画（从下方淡入），和整页的横滑叠在一起就是两份动画
-                    （2026-12-02 在素材页踩过，见 Controls/AssetBrowser）。
+                    ItemsRepeater 而不是 ListView（2026-12-24 性能改造）：
+                    · 表只有一条固定高的竖列，不需要 ListView 的选择 / 焦点 / 容器策略；
+                      每行是页面自己用代码造好的 Grid，整块交互（选中、双击编辑）也在页面里。
+                    · ListView 会给每一项再包一层 ListViewItem，而且以前为了让它"虚拟化"
+                      仍然把全部行的 UIElement 提前造好、一次次 Add 进 Items —— 498 行实测
+                      造行 344~733 ms、首铺 673~2176 ms，虚拟化形同虚设。
+                    · 这里改为 ItemsSource 给数据行、IElementFactory 只给**视口附近**真正
+                      需要的行造 UI；滚动时旧行交给 RecycleElement 释放，不再创建整章的控件。
+                    · 布局（StackLayout 竖排）和 ItemTemplate（IElementFactory）都在代码里设。
                 -->
-                <ListView
-                    x:Name="RowsList"
+                <ScrollViewer
+                    x:Name="RowsScrollViewer"
                     Grid.Row="1"
-                    Padding="0,0,0,8"
-                    SelectionMode="None"
-                    IsItemClickEnabled="False">
-                    <ListView.ItemContainerStyle>
-                        <Style TargetType="ListViewItem">
-                            <Setter Property="Padding" Value="0" />
-                            <Setter Property="MinHeight" Value="0" />
-                            <Setter Property="Margin" Value="0" />
-                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                            <Setter Property="VerticalContentAlignment" Value="Stretch" />
-                        </Style>
-                    </ListView.ItemContainerStyle>
-                </ListView>
+                    HorizontalScrollBarVisibility="Disabled"
+                    HorizontalScrollMode="Disabled"
+                    VerticalScrollBarVisibility="Auto"
+                    VerticalScrollMode="Enabled">
+                    <ItemsRepeater
+                        x:Name="RowsRepeater"
+                        Margin="0,0,0,8"
+                        HorizontalAlignment="Stretch" />
+                </ScrollViewer>
 
                 <!--
                     行内编辑用的浮层：**全场只有一个 TextBox**，点哪个单元格就挪到哪儿。
