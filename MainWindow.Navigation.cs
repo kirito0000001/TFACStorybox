@@ -222,7 +222,6 @@ namespace GalExcleTools
 
         private void ShowUnrealSyncPage()
         {
-            LoadUnrealSyncProjectOptions();
             ApplyUnrealSyncSettingsToUi();
             _currentAssetLibrary = null;
             ShowShellPage(SyncPanel, UnrealSyncNavItem);

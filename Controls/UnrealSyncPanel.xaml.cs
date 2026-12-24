@@ -1,8 +1,6 @@
 using System;
-using System.Collections.Generic;
 using GalExcleTools.Services;
 using GalExcleTools.ViewModels;
-using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -10,7 +8,7 @@ using Microsoft.UI.Xaml.Media;
 namespace GalExcleTools.Controls;
 
 /// <summary>
-/// 虚幻同步台的三层界面（选项目 / 检测合规 / 同步），从 MainWindow.xaml 整块搬出来。
+/// 虚幻同步台的三层界面（项目绑定 / 检测合规 / 同步），从 MainWindow.xaml 整块搬出来。
 ///
 /// 【它和窗口的分工】
 /// 面板对窗口**零依赖**：
@@ -21,8 +19,8 @@ namespace GalExcleTools.Controls;
 ///
 /// 【为什么用事件，而不是宿主接口】
 /// 参考项目里同类面板走 IVoiceMaterialManagerHost 那种宿主接口。
-/// 这里没那么做：面板需要的不是"一组服务"，而是"用户点了某个按钮"这六件事，
-/// 六行事件比一个几十成员的接口直白得多；而且接口会越长越大，
+/// 这里没那么做：面板需要的不是"一组服务"，而是"用户点了某个按钮"这几件事，
+/// 一行事件比一个几十成员的接口直白得多；而且接口会越长越大，
 /// 面板慢慢就长成第二个窗口了。
 /// </summary>
 public sealed partial class UnrealSyncPanel : UserControl
@@ -35,11 +33,6 @@ public sealed partial class UnrealSyncPanel : UserControl
     {
         InitializeComponent();
 
-        // 卡片列表不做出现动画：一次刷新几十张卡，动画只会让人觉得卡。
-        // 这一行原来在 MainWindow.xaml.cs 里对着一串 GridView 逐个设，
-        // 既然卡片归面板管，就归面板自己设。
-        UnrealSyncProjectCardsGridView.ItemContainerTransitions = null;
-
         // 里面那个检测层自己发事件；这里原样转发出去，
         // 让窗口只订阅一个对象就够了（不必知道面板内部还有个子控件）。
         SyncCheckPanel.CheckRequested += (_, _) => CheckRequested?.Invoke(this, EventArgs.Empty);
@@ -49,12 +42,16 @@ public sealed partial class UnrealSyncPanel : UserControl
 
     // ── 用户动作：面板只宣告"点了什么" ──────────────────────────────
 
-    /// <summary>换了工作台项目。</summary>
-    public event EventHandler? ProjectSelectionChanged;
+    /// <summary>
+    /// 点了「选择 .uproject」。
+    /// 选择器要窗口句柄、选完还要落盘，所以这件事归窗口，面板只发事件。
+    /// </summary>
+    public event EventHandler? ChooseProjectRequested;
 
     /// <summary>
-    /// 点了检测层某一项的「更换」（转发上来的）；参数是换什么：引擎还是工程。
-    /// 引擎与工程现在住在检测层里，所以选择动作也从那儿发出来。
+    /// 点了检测层某一项的「更换」（转发上来的）；参数是换什么（现在只有引擎）。
+    /// 引擎住在检测层里，所以它的选择动作也从那儿发出来；
+    /// 工程的选择已经挪到顶部「项目绑定」那一行。
     ///
     /// 这个事件是 <c>internal</c> 而不是 public：参数类型
     /// <see cref="UnrealSyncCheckReplaceTarget"/> 本身是 internal，
@@ -80,14 +77,11 @@ public sealed partial class UnrealSyncPanel : UserControl
 
     // ── 窗口 → 面板：路径 ──────────────────────────────────────────
     //
-    // 三条都是**纯状态**，不对应任何控件：
-    // 引擎与工程显示在「同步前检测」那层（点整张卡复制、点「更换」重选），
-    // 目标落点显示在第一层的一行说明里。窗口读这三条是要拿去校验的，
-    // 所以它们必须是原始值 —— 不能混进界面上的占位句。
+    // 引擎在「同步前检测」那层（点「更换」重选）；工程显示在顶部的「项目绑定」按钮上。
+    // 窗口读这两条是要拿去校验的，所以它们必须是原始值 —— 不能混进界面上的占位句。
 
     private string _enginePath = string.Empty;
     private string _projectPath = string.Empty;
-    private string _targetFolderText = string.Empty;
 
     /// <summary>虚幻引擎路径（显示与更换都在检测层）。</summary>
     public string EnginePath
@@ -96,23 +90,27 @@ public sealed partial class UnrealSyncPanel : UserControl
         set => _enginePath = value ?? string.Empty;
     }
 
-    /// <summary>虚幻工程 .uproject 路径（同上）。</summary>
+    /// <summary>
+    /// 虚幻工程 .uproject 路径；铺到顶部「项目绑定」的「虚幻工程」整行按钮上。
+    ///
+    /// 【为什么值是路径 / 「选择 .uproject…」】按 SettingRowButton 的规矩，动作行不能留空：
+    /// 已绑定时当前路径就是它的状态，没绑时下一句就是"点这一行去选"。
+    /// 路径长会被单行省略，完整值挂到 ToolTip 里。
+    /// </summary>
     public string ProjectPath
     {
         get => _projectPath;
-        set => _projectPath = value ?? string.Empty;
-    }
-
-    /// <summary>目标落点。由 .uproject 推导，只显示、不可选。</summary>
-    public string TargetFolderText
-    {
-        get => _targetFolderText;
         set
         {
-            _targetFolderText = value ?? string.Empty;
-            UnrealContentFolderText.Text = string.IsNullOrWhiteSpace(_targetFolderText)
-                ? "选好 .uproject 之后自动确定"
-                : _targetFolderText;
+            _projectPath = value ?? string.Empty;
+            UnrealProjectRow.Value = string.IsNullOrWhiteSpace(_projectPath)
+                ? "选择 .uproject…"
+                : _projectPath;
+            ToolTipService.SetToolTip(
+                UnrealProjectRow,
+                string.IsNullOrWhiteSpace(_projectPath)
+                    ? "选择当前工作台项目对应的 .uproject；选一次就记住。"
+                    : $"{_projectPath}{Environment.NewLine}点这一行换一个 .uproject。");
         }
     }
 
@@ -263,61 +261,6 @@ public sealed partial class UnrealSyncPanel : UserControl
         return cell;
     }
 
-    // ── 窗口 → 面板：工作台项目 ────────────────────────────────────
-    //
-    // 有两个东西在存项目：一个**隐藏的 ComboBox**（存 Tag，代码按它取值）和
-    // 一排给人看的卡片。所以这里的接口是"两个一起管"，而不是让人各管各的。
-
-    /// <summary>清空项目列表（隐藏的下拉与卡片列表一起）。填之前先调它。</summary>
-    public void BeginProjectOptions()
-    {
-        UnrealSyncProjectComboBox.Items.Clear();
-        UnrealSyncProjectCardsGridView.Items.Clear();
-    }
-
-    /// <summary>
-    /// 加一个工作台项目。<paramref name="card"/> 由窗口造（卡片内容归窗口的业务），
-    /// 面板只负责往里放。
-    /// </summary>
-    public void AddProjectOption(string? folderName, string displayName, UIElement? card)
-    {
-        UnrealSyncProjectComboBox.Items.Add(new ComboBoxItem
-        {
-            Content = displayName,
-            Tag = folderName
-        });
-
-        if (card is not null)
-        {
-            UnrealSyncProjectCardsGridView.Items.Add(card);
-        }
-    }
-
-    /// <summary>当前选中的项目目录名；没选就是 null。</summary>
-    public string? SelectedProjectTag =>
-        (UnrealSyncProjectComboBox.SelectedItem as ComboBoxItem)?.Tag as string;
-
-    /// <summary>按目录名选中项目。找不到就保持原样，返回 false。</summary>
-    public bool SelectProjectByTag(string? folderName)
-    {
-        if (string.IsNullOrWhiteSpace(folderName))
-        {
-            return false;
-        }
-
-        foreach (var item in UnrealSyncProjectComboBox.Items)
-        {
-            if (item is ComboBoxItem comboItem &&
-                string.Equals(comboItem.Tag as string, folderName, StringComparison.OrdinalIgnoreCase))
-            {
-                UnrealSyncProjectComboBox.SelectedItem = comboItem;
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     // ── 窗口 → 面板：滚动位置 ──────────────────────────────────────
     //
     // 切页面时窗口会记住 / 恢复滚动位置。ScrollViewer 在面板里面，
@@ -331,11 +274,11 @@ public sealed partial class UnrealSyncPanel : UserControl
 
     // ── 按钮的处理函数：只转发，不做事 ────────────────────────────
     //
-    // 引擎 / 工程那两个"选择"处理函数已经不在这里了 ——
-    // 它们跟着那两块一起搬进了检测层（检测层发 ReplaceRequested，这里再转发出去）。
+    // 引擎的"选择"处理函数不在这里：它跟着引擎那一项搬进了检测层
+    // （检测层发 ReplaceRequested，这里再转发出去）。
 
-    private void UnrealSyncProjectComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e) =>
-        ProjectSelectionChanged?.Invoke(this, EventArgs.Empty);
+    private void ChooseUnrealProjectRow_Click(object sender, RoutedEventArgs e) =>
+        ChooseProjectRequested?.Invoke(this, EventArgs.Empty);
 
     private void CheckUnrealSyncButton_Click(object sender, RoutedEventArgs e) =>
         CheckRequested?.Invoke(this, EventArgs.Empty);

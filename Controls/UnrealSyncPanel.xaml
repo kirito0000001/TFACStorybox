@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    虚幻同步台的三层界面（选项目 / 检测合规 / 同步）。
+    虚幻同步台的三层界面（项目绑定 / 检测合规 / 同步）。
 
     从 MainWindow.xaml 整块搬出来的：那边 380 多行 XAML 挤在窗口里，
     改一处就得在几千行里找。现在窗口只用一行引用它。
@@ -39,37 +39,27 @@
 
             <StackPanel Spacing="6">
                 <TextBlock Text="虚幻同步台" Style="{StaticResource PageTitleStyle}" />
-                <TextBlock Text="把工作台项目和素材库同步到指定 Unreal 项目的内容目录。同步会手动触发，避免编辑时频繁导入造成卡顿。" Style="{StaticResource SubtleTextStyle}" />
+                <TextBlock Text="把当前工作台项目和素材库同步到指定 Unreal 项目的内容目录。同步会手动触发，避免编辑时频繁导入造成卡顿。" Style="{StaticResource SubtleTextStyle}" />
             </StackPanel>
 
             <Border Grid.Row="1" Style="{StaticResource PanelBorderStyle}">
-                <StackPanel Padding="18" Spacing="12">
-                    <TextBlock Text="选择工作台项目" Style="{StaticResource SectionTitleStyle}" />
-                    <TextBlock Text="选项目之后，虚幻引擎与 .uproject 会自动读取这个项目保存的关联。" Style="{StaticResource SubtleTextStyle}" />
-                    <GridView
-                        x:Name="UnrealSyncProjectCardsGridView"
-                        SelectionMode="None" />
-
+                <StackPanel Padding="18" Spacing="8">
+                    <TextBlock Text="项目绑定" Style="{StaticResource SectionTitleStyle}" />
                     <!--
-                        引擎与工程**不在这里**：它们是「同步前检测」里的两项
-                        （点整张卡复制名字、点「更换」重新选文件）。
-                        同一件事只在界面上出现一次，免得两处显示同一个路径还各说各话。
-                        这里只留目标落点 —— 它是推导出来的，既不能选也没有"换一个"这回事。
-                    -->
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="目标落点（由 .uproject 推导，不需要手选）" />
-                        <TextBlock
-                            x:Name="UnrealContentFolderText"
-                            FontSize="13"
-                            Style="{StaticResource SubtleTextStyle}"
-                            TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
+                        只有这一个按钮：右栏那套 SettingRowButton（左标签 / 右值、整行可点）。
+                        同步台只绑定一个项目（当前打开的工作台项目）；点这一行选它的 .uproject，
+                        选一次就记住 —— 项目名 / 目标落点不在这里重复显示，下面检测层和汇总里都有。
 
-                    <!-- 隐藏的数据持有者：代码按它的 Tag 取当前项目目录名，卡片才是给人看的那个。 -->
-                    <ComboBox
-                        x:Name="UnrealSyncProjectComboBox"
-                        Visibility="Collapsed"
-                        SelectionChanged="UnrealSyncProjectComboBox_SelectionChanged" />
+                        Value 的写法照 Controls/SettingRowButton.cs 的规矩来：
+                        动作行的值写「状态 / 下一步」，不能留空 ——
+                        没绑写「选择 .uproject…」，绑了就写当前 .uproject 路径；解释性的话放 ToolTip。
+                    -->
+                    <controls:SettingRowButton
+                        x:Name="UnrealProjectRow"
+                        Label="虚幻工程"
+                        Value="选择 .uproject…"
+                        Click="ChooseUnrealProjectRow_Click"
+                        ToolTipService.ToolTip="选择当前工作台项目对应的 .uproject；选一次就记住。" />
                 </StackPanel>
             </Border>
 
@@ -135,7 +125,7 @@
                         IsClosable="False"
                         Severity="Informational"
                         Title="等待关联"
-                        Message="请选择引擎、虚幻项目和工作台项目。" />
+                        Message="请选择引擎和虚幻工程。" />
 
                     <!--
                         变更清单。

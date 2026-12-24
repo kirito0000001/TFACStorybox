@@ -15,7 +15,7 @@ namespace GalExcleTools.Controls;
 ///
 /// 两个动作都做不了，得交回宿主：
 /// - 「开始检测」要读界面上的引擎 / 工程路径、要落状态、要写日志；
-/// - 「更换」要弹文件选择器（需要窗口句柄）。
+/// - 「更换」要弹文件选择器（需要窗口句柄）；现在只有引擎那一项还会发它。
 /// 所以各发一个事件，由窗口接过去。
 /// </summary>
 public sealed partial class UnrealSyncCheckPanel : UserControl
@@ -29,7 +29,7 @@ public sealed partial class UnrealSyncCheckPanel : UserControl
     public event EventHandler? CheckRequested;
 
     /// <summary>
-    /// 点了某一项的「更换」；参数是那一项要换什么（引擎 / 工程）。
+    /// 点了某一项的「更换」；参数是那一项要换什么（现在只有引擎）。
     ///
     /// 这个事件是 <c>internal</c> 而不是 public：参数类型
     /// <see cref="UnrealSyncCheckReplaceTarget"/> 本身是 internal，

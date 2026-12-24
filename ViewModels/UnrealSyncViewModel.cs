@@ -35,8 +35,8 @@ internal sealed record UnrealSyncCheckRow(UnrealSyncCheckItem Item, Brush? Statu
     public UnrealSyncCheckReplaceTarget ReplaceTarget => Item.ReplaceTarget;
 
     /// <summary>
-    /// 只有引擎和工程这两项需要「更换」入口 —— 它们填错了不是"去 Unreal 里建一个"能解决的，
-    /// 得重新选文件。其余各项点一下把名字复制走就够了。
+    /// 只有引擎这一项需要「更换」入口 —— 填错了不是"去 Unreal 里建一个"能解决的，
+    /// 得重新选文件。工程改由同步台顶部「项目绑定」选；其余各项点一下把名字复制走就够了。
     /// </summary>
     public Visibility ReplaceVisibility =>
         ReplaceTarget == UnrealSyncCheckReplaceTarget.None ? Visibility.Collapsed : Visibility.Visible;
@@ -52,7 +52,6 @@ internal sealed record UnrealSyncCheckRow(UnrealSyncCheckItem Item, Brush? Statu
 internal sealed class UnrealSyncViewModel : ObservableObject
 {
     private bool _runFullSyncRequested;
-    private bool _isLoadingProjects;
     private bool _hidePassedChecks;
     private bool _isChecking;
     private IReadOnlyList<UnrealSyncCheckRow> _visibleCheckRows = [];
@@ -64,12 +63,6 @@ internal sealed class UnrealSyncViewModel : ObservableObject
     {
         get => _runFullSyncRequested;
         set => SetProperty(ref _runFullSyncRequested, value);
-    }
-
-    public bool IsLoadingProjects
-    {
-        get => _isLoadingProjects;
-        set => SetProperty(ref _isLoadingProjects, value);
     }
 
     // ── 检测层 ────────────────────────────────────────────────────────

@@ -82,20 +82,12 @@ internal sealed class AppSettings
 
     public string? UpdateLastStatus { get; set; }
 
-    public string? UnrealEnginePath { get; set; }
-
-    public string? UnrealProjectPath { get; set; }
-
-    public string? UnrealContentFolderPath { get; set; }
-
-    public string? UnrealToolProjectFolderName { get; set; }
-
     /// <summary>
     /// 立绘同步形态：<c>ImageOnly</c>（默认，一张图一张贴图）/ <c>Atlas</c>（合集打成图集、成员拆成精灵）。
     ///
     /// 【为什么存在这里、还存字符串】
-    /// 它是同步台的选择，跟引擎路径、工程路径同一层，所以放应用设置里，
-    /// 切一次以后都按它走。存字符串不存枚举数字：枚举以后加值、调顺序时，
+    /// 它是同步策略（不属于某个项目的绑定），所以放应用设置里，切一次以后都按它走。
+    /// 存字符串不存枚举数字：枚举以后加值、调顺序时，
     /// 老配置里的 "Atlas" 还认得出，存数字就会指到别的形态上。
     /// 认不出来的值一律按纯图片走（见 <see cref="LustrationSyncModeExtensions.Parse"/>）。
     /// </summary>
@@ -118,8 +110,8 @@ internal sealed class AppSettings
     /// 【为什么是绝对路径而不是文件夹名】工作区根可以换；存路径最直白，
     /// 找不到就当没有（静默清空，不打扰）。
     ///
-    /// 【跟 <see cref="UnrealToolProjectFolderName"/> 的区别】那个是**同步台**的选择，
-    /// 是同步这条线自己的记忆；这个是"我在做哪个项目"，两件事不该混用一个字段。
+    /// 【它不负责同步台的项目】同步台只跟当前打开的项目走，不再另存一个"同步台选的项目"；
+    /// 项目 → 虚幻工程的绑定写在各自 <c>project.meta.json</c> 里。
     /// </summary>
     public string? LastProjectPath { get; set; }
 
@@ -165,8 +157,6 @@ internal sealed class ProjectMeta
     public string? UnrealEnginePath { get; set; }
 
     public string? UnrealProjectPath { get; set; }
-
-    public string? UnrealContentFolderPath { get; set; }
 
     public DateTime LastEditedAt { get; set; }
 

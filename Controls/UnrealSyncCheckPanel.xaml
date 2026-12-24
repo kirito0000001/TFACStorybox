@@ -102,7 +102,8 @@
                                     Orientation="Horizontal"
                                     Spacing="10"
                                     VerticalAlignment="Center">
-                                    <!-- 只有引擎和工程显示它：那两项填错了不是"去 Unreal 里建一个"能解决的。 -->
+                                    <!-- 只有引擎显示它：填错了不是"去 Unreal 里建一个"能解决的。
+                                         工程的选择在同步台顶部「项目绑定」那一行，这里只报状态。 -->
                                     <Button
                                         Content="更换"
                                         Click="ReplaceCheckItemButton_Click"

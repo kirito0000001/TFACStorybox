@@ -311,11 +311,6 @@ namespace GalExcleTools
             set => UnrealSyncState.RunFullSyncRequested = value;
         }
 
-        private bool _isLoadingUnrealSyncProjects
-        {
-            get => UnrealSyncState.IsLoadingProjects;
-            set => UnrealSyncState.IsLoadingProjects = value;
-        }
         private string? _viewingBackgroundImagePath
         {
             get => AssetLibraryState.ViewingBackgroundImagePath;
@@ -508,8 +503,8 @@ namespace GalExcleTools
             //
             // async void 形式的 lambda 是刻意的：它们等价于事件处理器，
             // 各自内部有 try/catch 收异常，不该变成"未观察的任务"。
-            // ProjectSelectionChanged 那条是同步的：它只存设置再刷一遍状态。
-            SyncPanel.ProjectSelectionChanged += (_, _) => OnUnrealSyncProjectSelectionChanged();
+            // 顶部「项目绑定」那一行的「选择 .uproject」：选择器要窗口句柄，由窗口弹。
+            SyncPanel.ChooseProjectRequested += async (_, _) => await ChooseUnrealProjectAsync();
             // 立绘形态：切了先写设置再刷检测。形态在哈希里，
             // 所以刷新之后差异表会立刻显示"全量重来"—— 后果先摆给用户看。
             SyncPanel.LustrationModeChanged += (_, _) => OnUnrealSyncLustrationModeChanged();
@@ -517,17 +512,13 @@ namespace GalExcleTools
             SyncPanel.FullSyncRequested += async (_, _) => await RunUnrealSyncWithFullResyncAsync();
             SyncPanel.SyncRequested += async (_, _) => await RunUnrealSyncFlowAsync();
 
-            // 引擎与工程住在检测层里（它们是检测项），所以"换一个"也从那儿发出来 ——
-            // 走的是和以前同一对方法，只是触发点在检测层那一项上。
+            // 引擎住在检测层里（它是检测项），所以"换引擎"也从那儿发出来；
+            // 工程的选择在顶部「项目绑定」行（见上面的 ChooseProjectRequested）。
             SyncPanel.ReplaceCheckRequested += async (_, target) =>
             {
                 if (target == UnrealSyncCheckReplaceTarget.Engine)
                 {
                     await ChooseUnrealEngineAsync();
-                }
-                else if (target == UnrealSyncCheckReplaceTarget.Project)
-                {
-                    await ChooseUnrealProjectAsync();
                 }
             };
             // 检测层点了某一项：弹窗说清"该建在哪"，再给"建文件夹 / 复制名称"两个动作。

@@ -32,7 +32,7 @@ internal static class UnrealSyncPreflightCheck
     {
         var items = new List<UnrealSyncCheckItem>();
 
-        // ── 1. 关联：引擎与工程（这两项可「更换」）───────────────────
+        // ── 1. 关联：引擎与工程（只有引擎可「更换」；工程在同步台顶部选）──
         var projectCheck = CheckProjectFile(unrealProjectPath);
         items.Add(CheckEngine(enginePath));
         items.Add(projectCheck);
@@ -225,7 +225,6 @@ internal static class UnrealSyncPreflightCheck
             exists,
             exists ? string.Empty : "找不到 .uproject 文件",
             Severity: UnrealSyncCheckSeverity.Error,
-            ReplaceTarget: UnrealSyncCheckReplaceTarget.Project,
             Kind: UnrealSyncCheckKind.File);
     }
 

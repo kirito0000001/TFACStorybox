@@ -710,14 +710,13 @@ internal sealed class ProjectWorkspaceService
     {
         var metaPath = Path.Combine(project.Path, ToolsFolderName, ProjectMetaFileName);
         var meta = ReadJson<ProjectMeta>(metaPath) ?? new ProjectMeta();
-        return new UnrealProjectBinding(meta.UnrealEnginePath, meta.UnrealProjectPath, meta.UnrealContentFolderPath);
+        return new UnrealProjectBinding(meta.UnrealEnginePath, meta.UnrealProjectPath);
     }
 
     public void SaveProjectUnrealBinding(
         ProjectInfo project,
         string enginePath,
-        string unrealProjectPath,
-        string contentFolderPath)
+        string unrealProjectPath)
     {
         WriteProjectMeta(project.Path, meta =>
         {
@@ -727,7 +726,6 @@ internal sealed class ProjectWorkspaceService
             meta.AssetLibraryFolderName = string.IsNullOrWhiteSpace(meta.AssetLibraryFolderName) ? project.AssetLibraryFolderName : meta.AssetLibraryFolderName;
             meta.UnrealEnginePath = enginePath;
             meta.UnrealProjectPath = unrealProjectPath;
-            meta.UnrealContentFolderPath = contentFolderPath;
             meta.LastEditedAt = DateTime.Now;
         });
     }

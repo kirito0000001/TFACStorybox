@@ -42,13 +42,7 @@ internal sealed record UnrealSyncProgressUpdate(string Message, double Percent)
     public string CountText => Total > 0 ? $"{Completed}/{Total}" : string.Empty;
 }
 
-internal sealed record UnrealProjectBinding(string? EnginePath, string? ProjectPath, string? ContentFolderPath)
-{
-    public bool IsComplete =>
-        !string.IsNullOrWhiteSpace(EnginePath) &&
-        !string.IsNullOrWhiteSpace(ProjectPath) &&
-        !string.IsNullOrWhiteSpace(ContentFolderPath);
-}
+internal sealed record UnrealProjectBinding(string? EnginePath, string? ProjectPath);
 
 internal sealed record UnrealSyncChangePlan(
     List<UnrealSyncImportGroup> ImportGroups,

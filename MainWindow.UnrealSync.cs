@@ -54,164 +54,40 @@ namespace GalExcleTools
             // 形态先铺：面板的 setter 内部会压住 Checked 事件，
             // 所以这里不会反过来触发一次"用户切换"。
             SyncPanel.LustrationMode = LustrationSyncModeExtensions.Parse(_appSettings.LustrationSyncMode);
-            SelectUnrealSyncProject(_appSettings.UnrealToolProjectFolderName);
+            // 同步台只绑定一个项目：当前打开的那个。
+            // 引擎 / .uproject 从它的 project.meta.json 读（见 ApplySelectedUnrealProjectBindingToUi）。
             ApplySelectedUnrealProjectBindingToUi();
-        }
-
-        private void LoadUnrealSyncProjectOptions()
-        {
-            var selectedFolderName = GetSelectedUnrealSyncProject()?.FolderName ?? _appSettings.UnrealToolProjectFolderName;
-            _isLoadingUnrealSyncProjects = true;
-            SyncPanel.BeginProjectOptions();
-            try
-            {
-                foreach (var project in GetProjects())
-                {
-                    // 卡片内容归窗口的业务（CreateUnrealSyncProjectCard 用的是窗口的资源），
-                    // 面板只负责把卡片和它对应的下拉项一起放进去。
-                    SyncPanel.AddProjectOption(
-                        project.FolderName,
-                        $"{project.Name} / {project.Code}",
-                        CreateUnrealSyncProjectCard(project, selectedFolderName));
-                }
-
-                SelectUnrealSyncProject(selectedFolderName);
-            }
-            finally
-            {
-                _isLoadingUnrealSyncProjects = false;
-            }
-        }
-
-        private GridViewItem CreateUnrealSyncProjectCard(ProjectInfo project, string? selectedFolderName)
-        {
-            var isSelected = string.Equals(project.FolderName, selectedFolderName, StringComparison.OrdinalIgnoreCase);
-            var binding = _projectWorkspaceService.ReadProjectUnrealBinding(project);
-            var footer = binding.IsComplete
-                ? "已保存虚幻关联"
-                : "未完整关联";
-            if (isSelected)
-            {
-                footer = $"当前选择 · {footer}";
-            }
-
-            var item = DashboardCardFactory.CreateInfoCard(
-                project,
-                project.ThumbnailPath,
-                project.Name,
-                $"{project.Code} | {project.AssetLibraryName}",
-                footer,
-                UnrealSyncProjectCard_Tapped);
-            if (isSelected)
-            {
-                DashboardCardFactory.MarkSelected(item);
-            }
-
-            return item;
-        }
-
-        private void UnrealSyncProjectCard_Tapped(object sender, TappedRoutedEventArgs e)
-        {
-            if (sender is not GridViewItem { Tag: ProjectInfo project })
-            {
-                return;
-            }
-
-            _appSettings.UnrealToolProjectFolderName = project.FolderName;
-            SaveAppSettings();
-            SelectUnrealSyncProject(project.FolderName);
-            ApplySelectedUnrealProjectBindingToUi();
-            LoadUnrealSyncProjectOptions();
-            RefreshUnrealSyncStatus();
-            AppendLog(LogKind.User, $"选择虚幻同步工作台项目：{project.Name}");
-            e.Handled = true;
-        }
-
-        private void SelectUnrealSyncProject(string? folderName)
-        {
-            SyncPanel?.SelectProjectByTag(folderName);
-        }
-
-        private ProjectInfo? GetSelectedUnrealSyncProject()
-        {
-            var folderName = SyncPanel?.SelectedProjectTag
-                ?? _appSettings.UnrealToolProjectFolderName;
-            if (string.IsNullOrWhiteSpace(folderName))
-            {
-                return null;
-            }
-
-            return GetProjects()
-                .FirstOrDefault(project => string.Equals(project.FolderName, folderName, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
-        /// 把选中项目的 Unreal 绑定铺到界面上。
+        /// 把当前工作台项目的 Unreal 绑定铺到界面上。
         ///
         /// 【真源口径（用户 2026-11-30 定：收）】**以项目里的 project.meta.json 为准**。
-        /// <c>AppSettings</c> 里那三个 Unreal 路径只是「新建项目时的默认值 / 上次用过的值」，
-        /// 不再是权威来源。
+        /// 同步台不再让人选工作台项目：能进这个页面时项目已经开着（左栏门禁），
+        /// 所以这里读的就是 <see cref="_currentProject"/> 自己那份绑定。
         ///
-        /// 【老项目怎么办】以前只写了全局设置、项目里那份是空的。
-        /// 这里遇到「项目绑定不完整 + 全局正好是这个项目」时，**把全局值写进项目**（认领），
-        /// 从此这个项目就有自己的绑定，全局那份退回"默认值"的角色。
-        /// 不认领的话，两条路径会永远各存一份、谁优先说不清。
+        /// 【为什么不再有"全局默认值"】AppSettings 里那三个 Unreal 路径已删。
+        /// 留着它们会变成第二真源：项目没绑过时不知道该显示哪一份、绑过时又和项目里那份各说各话。
+        /// 不做的旧版回退：老项目如果只写过全局设置，进页面会显示"还没选 .uproject"，重新选一次即可。
         /// </summary>
         private void ApplySelectedUnrealProjectBindingToUi()
         {
-            var project = GetSelectedUnrealSyncProject();
-            if (project is null)
+            if (_currentProject is null)
             {
-                // 没选项目：显示全局默认值（给新建项目用）。
-                var defaults = new UnrealProjectBinding(
-                    _appSettings.UnrealEnginePath,
-                    _appSettings.UnrealProjectPath,
-                    _appSettings.UnrealContentFolderPath);
-                ApplyBindingToPanel(defaults);
+                ApplyBindingToPanel(new UnrealProjectBinding(null, null));
                 return;
             }
 
-            var binding = _projectWorkspaceService.ReadProjectUnrealBinding(project);
-            if (!binding.IsComplete &&
-                string.Equals(project.FolderName, _appSettings.UnrealToolProjectFolderName, StringComparison.OrdinalIgnoreCase))
-            {
-                // 认领：把全局那份搬进项目，让它成为唯一真源。
-                var adopted = new UnrealProjectBinding(
-                    _appSettings.UnrealEnginePath,
-                    _appSettings.UnrealProjectPath,
-                    _appSettings.UnrealContentFolderPath);
-                if (adopted.IsComplete)
-                {
-                    try
-                    {
-                        _projectWorkspaceService.SaveProjectUnrealBinding(
-                            project,
-                            adopted.EnginePath ?? string.Empty,
-                            adopted.ProjectPath ?? string.Empty,
-                            adopted.ContentFolderPath ?? string.Empty);
-                        binding = adopted;
-                        AppendLog(LogKind.Info, $"已把全局 Unreal 路径认领为项目绑定：{project.Name}");
-                    }
-                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                    {
-                        // 写不进去就先用着，不挡住界面。
-                        AppendLog(LogKind.Warning, "项目 Unreal 绑定写入失败，本次先用全局默认值。", error);
-                        binding = adopted;
-                    }
-                }
-            }
-
-            ApplyBindingToPanel(binding);
+            ApplyBindingToPanel(_projectWorkspaceService.ReadProjectUnrealBinding(_currentProject));
         }
 
         private void ApplyBindingToPanel(UnrealProjectBinding binding)
         {
             SyncPanel.EnginePath = binding.EnginePath ?? string.Empty;
             SyncPanel.ProjectPath = binding.ProjectPath ?? string.Empty;
-            SyncPanel.TargetFolderText = binding.ContentFolderPath ?? string.Empty;
         }
 
-        /// <summary>点「选择引擎」。原来是 XAML 直接挂的处理函数，现在由面板发事件叫过来。</summary>
+        /// <summary>点检测层「Unreal 编辑器」那一项的「更换」。</summary>
         private async Task ChooseUnrealEngineAsync()
         {
             var picker = new FileOpenPicker
@@ -232,7 +108,7 @@ namespace GalExcleTools
             RefreshUnrealSyncStatus();
         }
 
-        /// <summary>点「选择 .uproject」。原来是 XAML 直接挂的处理函数，现在由面板发事件叫过来。</summary>
+        /// <summary>点顶部「项目绑定」那一行的「选择 .uproject」。</summary>
         private async Task ChooseUnrealProjectAsync()
         {
             var picker = new FileOpenPicker
@@ -258,27 +134,11 @@ namespace GalExcleTools
         // 老方案是"手选一个夹 + 硬性要求它叫 Narrative"，新落点跨了 /Game 下三个顶层目录，
         // 选一个"目标夹"已经没有意义；界面那个框改成只读，显示推导结果。
 
-        /// <summary>
-        /// 换了工作台项目。
-        /// <c>_isLoadingUnrealSyncProjects</c> 那道闸门在这儿 —— 它是窗体的状态，
-        /// 所以面板不掺和：面板只管发"选中项变了"，要不要响应由窗口说了算。
-        /// </summary>
-        private void OnUnrealSyncProjectSelectionChanged()
-        {
-            if (_isLoadingUnrealSyncProjects)
-            {
-                return;
-            }
-
-            SaveUnrealSyncSettingsFromUi();
-            RefreshUnrealSyncStatus();
-        }
-
         /// <summary>点「重新检测」：只做检测，不跑 Unreal。</summary>
         private async Task RunUnrealSyncDetectionAsync()
         {
             SaveUnrealSyncSettingsFromUi();
-            var validation = ValidateUnrealSync(useUiValues: true);
+            var validation = ValidateUnrealSync();
             ApplyUnrealSyncValidation(validation);
             if (!validation.CanSync || validation.Context is null)
             {
@@ -354,7 +214,7 @@ namespace GalExcleTools
             SaveUnrealSyncSettingsFromUi();
             var forceFullSync = _runFullUnrealSyncRequested;
             _runFullUnrealSyncRequested = false;
-            var validation = ValidateUnrealSync(useUiValues: true);
+            var validation = ValidateUnrealSync();
             ApplyUnrealSyncValidation(validation);
             if (!validation.CanSync || validation.Context is null)
             {
@@ -1003,38 +863,19 @@ namespace GalExcleTools
 
             var enginePath = SyncPanel.EnginePath.Trim();
             var unrealProjectPath = SyncPanel.ProjectPath.Trim();
-            var selectedProject = GetSelectedUnrealSyncProject();
-            _appSettings.UnrealToolProjectFolderName = selectedProject?.FolderName ?? SyncPanel.SelectedProjectTag;
-            _appSettings.UnrealEnginePath = enginePath;
-            _appSettings.UnrealProjectPath = unrealProjectPath;
-            // 形态是同步策略，跟引擎/工程一起记在应用设置里：切一次以后都按它走。
+            // 形态是同步策略（不属于某个项目的绑定），所以只记在应用设置里：切一次以后都按它走。
             _appSettings.LustrationSyncMode = SyncPanel.LustrationMode.ToSettingValue();
-            // 内容夹不再持久化：它由 .uproject 推导（UnrealSyncPathPolicy.ResolveContentFolderPath），
-            // 存下来只会在换工程时变成一个过期的值、并让人以为它还能手选。
-            _appSettings.UnrealContentFolderPath = null;
             SaveAppSettings();
 
-            if (selectedProject is not null)
+            if (_currentProject is null)
             {
-                // 每项目那份绑定里的内容夹也写成"推导值" —— 它不再由用户选。
-                // 留空会让 UnrealProjectBinding.IsComplete 判成"绑定不完整"，
-                // 于是回落到全局设置，而那条路已经不再是权威来源。
-                var derivedContentFolder = string.Empty;
-                try
-                {
-                    if (!string.IsNullOrWhiteSpace(unrealProjectPath))
-                    {
-                        derivedContentFolder = UnrealSyncPathPolicy.ResolveTargetContentFolderPath(unrealProjectPath);
-                    }
-                }
-                catch (Exception exception)
-                {
-                    AppendLog(LogKind.Warning, $"推导目标落点失败，本次不写入项目绑定：{exception.Message}");
-                }
-
-                _projectWorkspaceService.SaveProjectUnrealBinding(selectedProject, enginePath, unrealProjectPath, derivedContentFolder);
-                LoadUnrealSyncProjectOptions();
+                // 同步台只能在打开项目之后进入（左栏门禁），这条分支走不到；
+                // 但不把"没项目"的界面值写进别的项目，比写错强。
+                return;
             }
+
+            // 只存引擎和 .uproject：目标落点由 .uproject 推导，不留一份会过期的副本。
+            _projectWorkspaceService.SaveProjectUnrealBinding(_currentProject, enginePath, unrealProjectPath);
         }
 
         /// <summary>
@@ -1090,7 +931,7 @@ namespace GalExcleTools
 
         private void RefreshUnrealSyncStatus()
         {
-            var validation = ValidateUnrealSync(useUiValues: true);
+            var validation = ValidateUnrealSync();
             ApplyUnrealSyncValidation(validation);
             // 顺手把「同步前检测」也刷一遍。它只读磁盘、不跑 Unreal，所以很便宜；
             // 而它的触发点恰好和状态刷新一模一样（进页面、换项目、换引擎、换文件夹）。
@@ -1115,7 +956,7 @@ namespace GalExcleTools
             // ⚠️ 项目自包含之后 AssetLibrary.Path 是**项目根**，直接传过去会让
             // 「素材库目录存在」这项永远通过（项目根当然存在），失去检查意义。
             // 这里改传真正的素材根 <项目>/Assets。
-            var syncAssetLibrary = ValidateUnrealSync(useUiValues: true).Context?.AssetLibrary;
+            var syncAssetLibrary = ValidateUnrealSync().Context?.AssetLibrary;
             var assetLibraryPath = syncAssetLibrary is null
                 ? string.Empty
                 : syncAssetLibrary.IsProjectScoped
@@ -1185,44 +1026,6 @@ namespace GalExcleTools
 
             SyncPanel.SummaryText = validation.Summary;
             SyncPanel.SyncButtonEnabled = validation.CanSync;
-
-            // 目标落点不再手选：它由 .uproject 推导。这里把推导结果显示出来 ——
-            // 那个框留着是为了让人**看得见会同步到哪**，而不是让人填。
-            //
-            // ⚠️ 不能从 validation.Context 取。那个 Context 只在**关联完整**时才建出来，
-            // 于是引擎路径一不合规（很常见：没选引擎、选错引擎），Context 就是 null，
-            // 这个框会保留项目绑定里的旧值 —— 2026-10-12 的截图里它还显示着
-            // …\AssetMaterial\Narrative，看着像"推导没生效"，其实是根本没走到推导。
-            // 所以直接从 .uproject 推，与 Context 建没建出来无关。
-            SyncPanel.TargetFolderText = TryResolveTargetFolderText();
-        }
-
-        /// <summary>
-        /// 由界面上的 .uproject 推出目标落点文本；推不出来就返回空串。
-        ///
-        /// 单独抽出来，是因为它**不能**依赖 <c>validation.Context</c> ——
-        /// 那个 Context 只在关联完整时才建，引擎路径一错它就是 null，
-        /// 于是界面上会留着旧值，看起来像推导失效。
-        /// </summary>
-        private string TryResolveTargetFolderText()
-        {
-            var unrealProjectPath = SyncPanel.ProjectPath.Trim();
-            if (string.IsNullOrWhiteSpace(unrealProjectPath))
-            {
-                return string.Empty;
-            }
-
-            try
-            {
-                return UnrealSyncPathPolicy.ResolveTargetContentFolderPath(unrealProjectPath);
-            }
-            catch (Exception exception)
-            {
-                // 路径不合法（比如填了个相对路径）不该把界面炸掉 —— 空着就是了，
-                // 上面那条状态条已经在说哪里不对。
-                AppendLog(LogKind.Info, $"推导目标落点失败：{exception.Message}");
-                return string.Empty;
-            }
         }
 
         private void SetUnrealSyncStatus(InfoBarSeverity severity, string title, string message)

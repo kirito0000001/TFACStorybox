@@ -17,8 +17,9 @@ internal enum UnrealSyncCheckSeverity
 /// <summary>
 /// 这一项如果"可更换"，换的是什么。
 ///
-/// 引擎和工程这两项不是"去 Unreal 里建一个"能解决的 —— 它们填错了要重新选文件。
-/// 所以它们除了"点击复制"之外还要多一个「更换」入口；
+/// 引擎不是"去 Unreal 里建一个"能解决的 —— 填错了要重新选文件。
+/// 所以它除了"点击复制"之外还要多一个「更换」入口；
+/// 工程的选择在同步台顶部「项目绑定」那一行，检测层只报它的状态；
 /// 其余各项（目录、资产）按零境的做法，点一下把正确名字复制走，去 Unreal 里建。
 /// </summary>
 internal enum UnrealSyncCheckReplaceTarget
@@ -29,8 +30,6 @@ internal enum UnrealSyncCheckReplaceTarget
     /// <summary>换引擎（选 UnrealEditor.exe / UnrealEditor-Cmd.exe）。</summary>
     Engine,
 
-    /// <summary>换工程（选 .uproject）。</summary>
-    Project,
 }
 
 /// <summary>

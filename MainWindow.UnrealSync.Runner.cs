@@ -43,14 +43,13 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
-        private UnrealSyncValidation ValidateUnrealSync(bool useUiValues)
+        private UnrealSyncValidation ValidateUnrealSync()
         {
-            var enginePath = useUiValues ? SyncPanel.EnginePath.Trim() : _appSettings.UnrealEnginePath ?? string.Empty;
-            var unrealProjectPath = useUiValues ? SyncPanel.ProjectPath.Trim() : _appSettings.UnrealProjectPath ?? string.Empty;
-            var contentFolderPath = useUiValues ? SyncPanel.TargetFolderText.Trim() : _appSettings.UnrealContentFolderPath ?? string.Empty;
-            var projectFolderName = useUiValues
-                ? SyncPanel.SelectedProjectTag
-                : _appSettings.UnrealToolProjectFolderName;
+            var enginePath = SyncPanel.EnginePath.Trim();
+            var unrealProjectPath = SyncPanel.ProjectPath.Trim();
+            // 目标落点（<工程>/Content/AssetMaterial）下面从 .uproject 推，
+            // 界面不再显示它 —— 检测层里那条「素材总目录」已经写着同一个磁盘路径。
+            var contentFolderPath = string.Empty;
 
             var planItems = new List<string>();
             var warnings = new List<string>();
@@ -74,11 +73,13 @@ namespace GalExcleTools
                 errors.Add("请选择有效的 .uproject 文件。");
             }
 
-            var project = GetProjects()
-                .FirstOrDefault(item => string.Equals(item.FolderName, projectFolderName, StringComparison.OrdinalIgnoreCase));
+            // 同步台只跟当前打开的工作台项目走 —— 不再另选一个"同步台的项目"。
+            // 页面本身有左栏门禁（没开项目进不来），这里仍留一句错误提示，
+            // 免得以后有人绕过门禁调进来时只得到一句"请选择有效的工作台项目"。
+            var project = _currentProject;
             if (project is null)
             {
-                errors.Add("请选择有效的工作台项目。");
+                errors.Add("请先在工作台打开一个项目。");
             }
 
             AssetLibraryInfo? assetLibrary = null;
@@ -178,9 +179,11 @@ namespace GalExcleTools
                 : warnings.Count > 0
                     ? string.Join(" ", warnings)
                     : "工具箱项目、素材库和虚幻目标目录已通过基础验证。";
-            var summary = project is null || assetLibrary is null
-                ? "等待选择工作台项目和素材库。"
-                : CreateUnrealSyncSummary(project, assetLibrary);
+            var summary = project is null
+                ? "等待打开工作台项目。"
+                : assetLibrary is null
+                    ? "等待关联素材库。"
+                    : CreateUnrealSyncSummary(project, assetLibrary);
 
             var context = canSync
                 // 形态从**设置**读、不从界面控件读：这条路径在界面还没铺好时也会跑到
