@@ -32,7 +32,7 @@ internal static class UnrealSyncPreflightCheck
     {
         var items = new List<UnrealSyncCheckItem>();
 
-        // ── 1. 关联：引擎与工程（只有引擎可「更换」；工程在同步台顶部选）──
+        // ── 1. 关联：引擎与工程（两项都可「更换」：点整行重选文件）──────
         var projectCheck = CheckProjectFile(unrealProjectPath);
         items.Add(CheckEngine(enginePath));
         items.Add(projectCheck);
@@ -225,18 +225,20 @@ internal static class UnrealSyncPreflightCheck
             exists,
             exists ? string.Empty : "找不到 .uproject 文件",
             Severity: UnrealSyncCheckSeverity.Error,
+            ReplaceTarget: UnrealSyncCheckReplaceTarget.Project,
             Kind: UnrealSyncCheckKind.File);
     }
 
     /// <summary>
     /// 查一个落点目录在不在。
     ///
-    /// 【三行怎么分工】（2026-10-15 调过）
+    /// 【这一项的三段信息去哪了】
     /// 标题：**中文名**（「背景图」「道具图片」…）—— 原来直接把英文相对路径当标题，
     ///       十几项排下来是一屏 ASCII，看不出哪项是哪项。
-    /// 第二行：**相对路径**（`AssetMaterial/ImageS/PlotUse/Background`）——
+    /// 整行按钮的右侧值：**相对路径**（`AssetMaterial/ImageS/PlotUse/Background`）——
     ///       这本来就是"该建在哪"的答案，用户在内容浏览器里看到的就是这一段，不能丢。
-    /// 第三行：**磁盘实况**（`目录已经存在：D:\...`）—— 原来它占着第二行。
+    /// 第二行（类型标识）由 <see cref="UnrealSyncCheckItem.TypeLabel"/> 给「文件夹」；
+    /// **磁盘实况**（`目录已经存在：D:\...`）还在 DetailText 里，现在挂在悬停提示上。
     /// </summary>
     private static UnrealSyncCheckItem CheckFolder(string contentPath, string relative)
     {

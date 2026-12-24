@@ -2,17 +2,18 @@
 <!--
     同步台的「合规检测」层（三层里的第二层）。
 
-    形态照参考项目同步的第一步：**一条一项的卡片** ——
-      标题（粗体）
-      一条路径
-      一行彩色说明（合规说"查到了什么"，不合规说"哪里不对"）
-      右侧：✓ / ⚠ / ✗ + 合规 / 提醒 / 不合规
+    形态：**一行一项的整行按钮**（Controls/SettingRowButton）——
+      左边：名称，第二行小字是类型标识（文件夹 / 文件 / 资产 · WidgetBlueprint）
+      右边：当前位置，按合规染绿 / 黄 / 红
+      点整行：引擎 / 工程重选文件；其余直接复制正确名称
+      旧卡片上的路径细节与"查到了什么"挪进 ToolTip
 
-    【为什么不是表格】
+    【为什么不是表格，也不是三行卡片】
     原来做成了五列表（检查项 / 期望 / 实际 / 状态 / 问题）。问题是"期望"和"实际"
     在绝大多数情况下是**同一个值**（合规时实际就等于期望），于是同一句话显示两遍；
     长路径在窄列里还得折行，一行能占三四行高，一屏看不到几项。
-    参考项目那版读起来清楚得多，所以对齐它。
+    中间那版三行卡片（标题 / 路径 / 说明）仍然太占高度；现在压成一颗两行按钮：
+    名称 + 类型在左、位置在右，一眼扫完。
 
     这里只做显示与绑定：检测结果在 UnrealSyncViewModel 里，
     检测本身在 Services/UnrealSync/UnrealSyncPreflightCheck（纯磁盘、不跑 Unreal）。
@@ -21,7 +22,8 @@
     x:Class="GalExcleTools.Controls.UnrealSyncCheckPanel"
     x:Name="UnrealSyncCheckPanelRoot"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:GalExcleTools.Controls">
 
     <!--
         不做成 Expander：三层是页面上的三个并列区块，
@@ -62,61 +64,21 @@
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <!--
-                            照零境的做法：**整张卡可点** = 复制这一项的正确名字
-                            （那边是 Border 上挂 Tapped + ToolTipService.ToolTip="点击复制正确名称"）。
-                            检测报"这个目录 / 资产不存在"时，用户得拿着这个名字去 Unreal 里建，
-                            手抄一遍长路径既慢又容易错。
-
-                            ⚠️ 我上一版只把"路径那一行"做成可点，结果看不出能点 ——
-                            整张卡才是对的做法，那也才是零境的样子。
+                            一行一项：SettingRowButton（左标签 / 右值、整行可点）。
+                            · 左边：名称，第二行（Detail）是类型标识（文件夹 / 文件 / 资产 · WidgetBlueprint）；
+                            · 右边：当前绑定位置，按合规染绿 / 黄 / 红（ValueForeground）；
+                            · 点整行：引擎 / 工程重选文件，其余直接复制正确名称。
+                            旧卡片上的"查到了什么"放 ToolTip，不占行数。
                         -->
-                        <Border
+                        <controls:SettingRowButton
                             Margin="0,0,0,6"
-                            Padding="12"
-                            Style="{StaticResource PanelBorderStyle}"
+                            Label="{Binding DisplayName}"
+                            Detail="{Binding TypeLabel}"
+                            Value="{Binding ValueText}"
+                            ValueForeground="{Binding StatusBrush}"
+                            ToolTipService.ToolTip="{Binding ToolTipText}"
                             Tag="{Binding}"
-                            Tapped="CheckItem_Tapped"
-                            ToolTipService.ToolTip="点击复制正确名称">
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Spacing="3">
-                                    <TextBlock
-                                        FontWeight="SemiBold"
-                                        Text="{Binding DisplayName}"
-                                        TextWrapping="Wrap" />
-                                    <TextBlock
-                                        Style="{StaticResource SubtleTextStyle}"
-                                        Text="{Binding ExpectedSummaryText}"
-                                        TextWrapping="Wrap" />
-                                    <TextBlock
-                                        FontSize="12"
-                                        Foreground="{Binding StatusBrush}"
-                                        Text="{Binding DetailText}"
-                                        TextWrapping="Wrap" />
-                                </StackPanel>
-                                <StackPanel
-                                    Grid.Column="1"
-                                    Orientation="Horizontal"
-                                    Spacing="10"
-                                    VerticalAlignment="Center">
-                                    <!-- 只有引擎显示它：填错了不是"去 Unreal 里建一个"能解决的。
-                                         工程的选择在同步台顶部「项目绑定」那一行，这里只报状态。 -->
-                                    <Button
-                                        Content="更换"
-                                        Click="ReplaceCheckItemButton_Click"
-                                        Tag="{Binding}"
-                                        Visibility="{Binding ReplaceVisibility}" />
-                                    <TextBlock
-                                        VerticalAlignment="Center"
-                                        FontWeight="SemiBold"
-                                        Foreground="{Binding StatusBrush}"
-                                        Text="{Binding StatusText}" />
-                                </StackPanel>
-                            </Grid>
-                        </Border>
+                            Click="CheckItemRow_Click" />
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>

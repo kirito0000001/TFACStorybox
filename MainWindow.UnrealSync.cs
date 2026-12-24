@@ -87,7 +87,7 @@ namespace GalExcleTools
             SyncPanel.ProjectPath = binding.ProjectPath ?? string.Empty;
         }
 
-        /// <summary>点检测层「Unreal 编辑器」那一项的「更换」。</summary>
+        /// <summary>点检测层「Unreal 编辑器」那一行。</summary>
         private async Task ChooseUnrealEngineAsync()
         {
             var picker = new FileOpenPicker
@@ -108,7 +108,7 @@ namespace GalExcleTools
             RefreshUnrealSyncStatus();
         }
 
-        /// <summary>点顶部「项目绑定」那一行的「选择 .uproject」。</summary>
+        /// <summary>点检测层「Unreal 工程」那一行。</summary>
         private async Task ChooseUnrealProjectAsync()
         {
             var picker = new FileOpenPicker

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -10,36 +11,59 @@ namespace GalExcleTools.ViewModels;
 /// <summary>
 /// 界面上的一行 = 一条检测项 + 它该显示成什么颜色。
 ///
+/// 检测层整行是一颗 <see cref="GalExcleTools.Controls.SettingRowButton"/>：
+/// 左边是名称（第二行是类型标识），右边是当前位置、按合规染绿 / 黄 / 红。
 /// 文字全部**转发**自 <see cref="UnrealSyncCheckItem"/> —— 那边已经算好了
-/// （照零境的做法：标题 / 期望 / 说明 / 状态 / 复制什么，都写在模型里），
-/// 这里只补一样模型不该有的东西：颜色。
+/// （标题 / 期望 / 说明 / 状态 / 复制什么，都写在模型里），这里只补一样模型不该有的东西：颜色。
 /// </summary>
 internal sealed record UnrealSyncCheckRow(UnrealSyncCheckItem Item, Brush? StatusBrush)
 {
     public string DisplayName => Item.DisplayName;
 
-    public string ExpectedSummaryText => Item.ExpectedSummaryText;
+    /// <summary>整行按钮的第二行：类型标识（文件夹 / 文件 / 资产 · WidgetBlueprint）。</summary>
+    public string TypeLabel => Item.TypeLabel;
 
-    /// <summary>它该建在哪个文件夹 —— 弹窗里要用它单独说一句。</summary>
-    public string FolderPath => Item.FolderPath;
-
-    public string DetailText => Item.DetailText;
-
-    public string StatusText => Item.StatusText;
+    /// <summary>整行按钮的右侧值：当前位置（.uproject / 目录 / 对象路径）。</summary>
+    public string ValueText => Item.ExpectedPath;
 
     public bool IsCompliant => Item.IsCompliant;
 
-    /// <summary>点整张卡复制的东西 —— 是**叶子资产名**，不是路径（见模型里的说明）。</summary>
-    public string CorrectName => Item.CorrectName;
-
-    public UnrealSyncCheckReplaceTarget ReplaceTarget => Item.ReplaceTarget;
-
     /// <summary>
-    /// 只有引擎这一项需要「更换」入口 —— 填错了不是"去 Unreal 里建一个"能解决的，
-    /// 得重新选文件。工程改由同步台顶部「项目绑定」选；其余各项点一下把名字复制走就够了。
+    /// 悬停提示：这一行点了干什么 + 旧卡片里的细字（状态 / 建在哪 / 磁盘实况）。
+    ///
+    /// 【为什么不显示在行里】两行按钮放不下这些，但排查时又用得上；
+    /// 按 SettingRowButton 的规矩"实现细节放 ToolTip，不放 Value"，挪到悬停里。
     /// </summary>
-    public Visibility ReplaceVisibility =>
-        ReplaceTarget == UnrealSyncCheckReplaceTarget.None ? Visibility.Collapsed : Visibility.Visible;
+    public string ToolTipText
+    {
+        get
+        {
+            var action = Item.ReplaceTarget switch
+            {
+                UnrealSyncCheckReplaceTarget.Engine => "点击更换 Unreal 编辑器。",
+                UnrealSyncCheckReplaceTarget.Project => "点击更换 .uproject。",
+                _ => $"点击复制正确名称：{Item.CorrectName}",
+            };
+
+            var lines = new List<string> { action };
+            if (!Item.IsCompliant)
+            {
+                lines.Add(Item.StatusText);
+            }
+
+            if (!string.IsNullOrWhiteSpace(Item.ExpectedSummaryText))
+            {
+                lines.Add(Item.ExpectedSummaryText);
+            }
+
+            if (!string.IsNullOrWhiteSpace(Item.DetailText))
+            {
+                lines.Add(Item.DetailText);
+            }
+
+            return string.Join(Environment.NewLine, lines);
+        }
+    }
 }
 
 /// <summary>

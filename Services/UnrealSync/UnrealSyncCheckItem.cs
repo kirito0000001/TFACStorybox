@@ -17,19 +17,19 @@ internal enum UnrealSyncCheckSeverity
 /// <summary>
 /// 这一项如果"可更换"，换的是什么。
 ///
-/// 引擎不是"去 Unreal 里建一个"能解决的 —— 填错了要重新选文件。
-/// 所以它除了"点击复制"之外还要多一个「更换」入口；
-/// 工程的选择在同步台顶部「项目绑定」那一行，检测层只报它的状态；
+/// 检测层现在整行都是按钮：引擎 / 工程点一下是重选文件（不是"去 Unreal 里建一个"能解决的），
 /// 其余各项（目录、资产）按零境的做法，点一下把正确名字复制走，去 Unreal 里建。
 /// </summary>
 internal enum UnrealSyncCheckReplaceTarget
 {
-    /// <summary>不可更换：只能复制名字去建。</summary>
+    /// <summary>不可更换：点一下复制正确名称。</summary>
     None,
 
     /// <summary>换引擎（选 UnrealEditor.exe / UnrealEditor-Cmd.exe）。</summary>
     Engine,
 
+    /// <summary>换工程（选 .uproject）。</summary>
+    Project,
 }
 
 /// <summary>
@@ -59,8 +59,8 @@ internal enum UnrealSyncCheckKind
 /// 这条信息一压就没了，而它正是最难查的那类错。
 ///
 /// 【显示逻辑为什么写在模型里】
-/// 界面上那三行字（标题 / 期望 / 说明）和"复制什么"都是从这几个字段**派生**出来的。
-/// 放在模型里，界面就只是绑定，不用在 XAML 或 VM 里各算一遍。
+/// 界面上那颗整行按钮的文字（名称 / 类型 / 位置）、点一下干什么、以及 ToolTip 里的细节，
+/// 都是从这几个字段**派生**出来的。放在模型里，界面就只是绑定，不用在 XAML 或 VM 里各算一遍。
 /// </summary>
 /// <param name="DisplayName">给人看的名字，例如「角色 Item」「背景图目录」。</param>
 /// <param name="ExpectedPath">它**应该**在哪：磁盘路径，或 <c>/Game/...</c> 对象路径。</param>
@@ -73,7 +73,7 @@ internal enum UnrealSyncCheckKind
 /// <param name="ReplaceTarget">可更换时换什么；见 <see cref="UnrealSyncCheckReplaceTarget"/>。</param>
 /// <param name="Kind">查的是目录 / 资产 / 文件；见 <see cref="UnrealSyncCheckKind"/>。</param>
 /// <param name="DetailOverride">
-/// 覆盖第三行那句话。空着就走 <see cref="DetailText"/> 的默认算法 ——
+/// 覆盖说明那句话（旧卡片的第三行，现在挂在 ToolTip 上）。空着就走 <see cref="DetailText"/> 的默认算法 ——
 /// **只有"默认算法说不出那件事"的时候才用它**。
 /// （第一个用它的是引擎那一项：你填 UnrealEditor.exe 时工具实际用的是同目录的
 /// UnrealEditor-Cmd.exe，这件事默认算法表达不出来。）
@@ -94,6 +94,22 @@ internal sealed record UnrealSyncCheckItem(
     /// <summary>右侧那两个字。不合规时直接显示原因，比"不合规"三个字有用。</summary>
     public string StatusText =>
         IsCompliant ? "合规" : string.IsNullOrWhiteSpace(Problem) ? "不合规" : Problem;
+
+    /// <summary>
+    /// 整行按钮的第二行：**类型标识**（文件夹 / 文件 / 资产 · WidgetBlueprint）。
+    ///
+    /// 【为什么给文件夹也写】以前只有资产在第二行带了「类型 X」，文件夹那行只写了路径，
+    /// 看上去像"文件夹没类型"。这里把三类都点名，用户一眼知道这是要建目录还是建资产。
+    /// 资产用**期望类型**（Unreal 报的类名），实际类型对不上时右侧值会染红。
+    /// </summary>
+    public string TypeLabel => Kind switch
+    {
+        UnrealSyncCheckKind.Asset => string.IsNullOrWhiteSpace(ExpectedType)
+            ? "资产"
+            : $"资产 · {ExpectedType}",
+        UnrealSyncCheckKind.File => "文件",
+        _ => "文件夹",
+    };
 
     /// <summary>
     /// **复制用的「正确名称」** —— 这是整张卡点击后复制的东西。
@@ -156,11 +172,11 @@ internal sealed record UnrealSyncCheckItem(
     }
 
     /// <summary>
-    /// 卡片第二行。
+    /// 悬停提示里的期望摘要（原卡片的第二行）。
     ///
     /// 资产类**必须拆成"建在 / 名称"** —— 直接甩对象路径就是上面
     /// <see cref="FolderPath"/> 说的那个坑。目录和文件照原样显示路径就够了。
-    /// 期望类型按需附在后面，规则见实现里那段注释（合规时第三行已经报了类型，不重复）。
+    /// 期望类型按需附在后面，规则见实现里那段注释（合规时 DetailText 已经报了类型，不重复）。
     /// </summary>
     public string ExpectedSummaryText
     {
@@ -175,9 +191,9 @@ internal sealed record UnrealSyncCheckItem(
             var summary = string.IsNullOrWhiteSpace(folder)
                 ? $"名称 {CorrectName}"
                 : $"建在 {folder} · 名称 {CorrectName}";
-            // 期望类型只在**第三行没说类型**的时候才跟在后面：
-            //   · 合规且类型读到了 → 第三行就是「资产类型：X」，再说一遍是重复（用户 2026-10-16 指出的）；
-            //   · 不合规（尤其"类型不对"）→ 第三行报的是**实际**类型，期望值必须留在这儿，
+            // 期望类型只在**DetailText 没说类型**的时候才跟在后面：
+            //   · 合规且类型读到了 → DetailText 就是「资产类型：X」，再说一遍是重复（用户 2026-10-16 指出的）；
+            //   · 不合规（尤其"类型不对"）→ DetailText 报的是**实际**类型，期望值必须留在这儿，
             //     否则最难看懂的那类错（期望 WidgetBlueprint / 实际 Blueprint）就没有对照了。
             if (IsCompliant && !string.IsNullOrWhiteSpace(ActualType))
             {
@@ -189,7 +205,7 @@ internal sealed record UnrealSyncCheckItem(
     }
 
     /// <summary>
-    /// 卡片第三行：**查到了什么**（合规）或**哪里不对**（不合规）。
+    /// 悬停提示里的说明（原卡片的第三行）：**查到了什么**（合规）或**哪里不对**（不合规）。
     ///
     /// 合规的资产报类型、合规的目录报"目录已经存在。"、合规的文件报"已找到。" ——
     /// 资产那句让你一眼看出"它确实是我要的那种资产"，另外两句只是确认在。

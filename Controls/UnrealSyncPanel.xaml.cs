@@ -8,7 +8,7 @@ using Microsoft.UI.Xaml.Media;
 namespace GalExcleTools.Controls;
 
 /// <summary>
-/// 虚幻同步台的三层界面（项目绑定 / 检测合规 / 同步），从 MainWindow.xaml 整块搬出来。
+/// 虚幻同步台的界面（立绘形态 / 检测合规 / 同步），从 MainWindow.xaml 整块搬出来。
 ///
 /// 【它和窗口的分工】
 /// 面板对窗口**零依赖**：
@@ -36,35 +36,16 @@ public sealed partial class UnrealSyncPanel : UserControl
         // 里面那个检测层自己发事件；这里原样转发出去，
         // 让窗口只订阅一个对象就够了（不必知道面板内部还有个子控件）。
         SyncCheckPanel.CheckRequested += (_, _) => CheckRequested?.Invoke(this, EventArgs.Empty);
-        SyncCheckPanel.ReplaceRequested += (_, target) => ReplaceCheckRequested?.Invoke(this, target);
-        SyncCheckPanel.CheckItemActivated += (_, row) => CheckItemActivated?.Invoke(this, row);
+        SyncCheckPanel.CheckItemClicked += (_, row) => CheckItemClicked?.Invoke(this, row);
     }
 
     // ── 用户动作：面板只宣告"点了什么" ──────────────────────────────
 
     /// <summary>
-    /// 点了「选择 .uproject」。
-    /// 选择器要窗口句柄、选完还要落盘，所以这件事归窗口，面板只发事件。
+    /// 检测层点了某一行（转发上来的）；参数是那一行。
+    /// 怎么处理归窗口：引擎 / 工程重选文件，其余复制正确名称。
     /// </summary>
-    public event EventHandler? ChooseProjectRequested;
-
-    /// <summary>
-    /// 点了检测层某一项的「更换」（转发上来的）；参数是换什么（现在只有引擎）。
-    /// 引擎住在检测层里，所以它的选择动作也从那儿发出来；
-    /// 工程的选择已经挪到顶部「项目绑定」那一行。
-    ///
-    /// 这个事件是 <c>internal</c> 而不是 public：参数类型
-    /// <see cref="UnrealSyncCheckReplaceTarget"/> 本身是 internal，
-    /// public 事件用它就是 CS7025（可访问性不一致）。
-    /// 订阅方都在同一个程序集里，internal 够用。
-    /// </summary>
-    internal event EventHandler<UnrealSyncCheckReplaceTarget>? ReplaceCheckRequested;
-
-    /// <summary>
-    /// 检测层点了某一项（转发上来的）；参数是那一行。
-    /// 窗口拿它弹窗说清"该建在哪"，并给两个动作：建文件夹 / 复制名称。
-    /// </summary>
-    internal event EventHandler<UnrealSyncCheckRow>? CheckItemActivated;
+    internal event EventHandler<UnrealSyncCheckRow>? CheckItemClicked;
 
     /// <summary>点了「开始检测」（检测层转发上来的）。</summary>
     public event EventHandler? CheckRequested;
@@ -77,7 +58,7 @@ public sealed partial class UnrealSyncPanel : UserControl
 
     // ── 窗口 → 面板：路径 ──────────────────────────────────────────
     //
-    // 引擎在「同步前检测」那层（点「更换」重选）；工程显示在顶部的「项目绑定」按钮上。
+    // 引擎与工程都显示在「同步前检测」那层（点整行重选）。
     // 窗口读这两条是要拿去校验的，所以它们必须是原始值 —— 不能混进界面上的占位句。
 
     private string _enginePath = string.Empty;
@@ -90,28 +71,11 @@ public sealed partial class UnrealSyncPanel : UserControl
         set => _enginePath = value ?? string.Empty;
     }
 
-    /// <summary>
-    /// 虚幻工程 .uproject 路径；铺到顶部「项目绑定」的「虚幻工程」整行按钮上。
-    ///
-    /// 【为什么值是路径 / 「选择 .uproject…」】按 SettingRowButton 的规矩，动作行不能留空：
-    /// 已绑定时当前路径就是它的状态，没绑时下一句就是"点这一行去选"。
-    /// 路径长会被单行省略，完整值挂到 ToolTip 里。
-    /// </summary>
+    /// <summary>虚幻工程 .uproject 路径（显示与更换都在检测层）。</summary>
     public string ProjectPath
     {
         get => _projectPath;
-        set
-        {
-            _projectPath = value ?? string.Empty;
-            UnrealProjectRow.Value = string.IsNullOrWhiteSpace(_projectPath)
-                ? "选择 .uproject…"
-                : _projectPath;
-            ToolTipService.SetToolTip(
-                UnrealProjectRow,
-                string.IsNullOrWhiteSpace(_projectPath)
-                    ? "选择当前工作台项目对应的 .uproject；选一次就记住。"
-                    : $"{_projectPath}{Environment.NewLine}点这一行换一个 .uproject。");
-        }
+        set => _projectPath = value ?? string.Empty;
     }
 
     // ── 窗口 → 面板：立绘形态 ──────────────────────────────────────
@@ -136,7 +100,7 @@ public sealed partial class UnrealSyncPanel : UserControl
     /// <para><b>internal 而不是 public</b>：<see cref="LustrationSyncMode"/> 本身是 internal
     /// （它是工具箱内部的口径，不该成为对外契约），面板类是 public —— 拿 internal 类型当
     /// public 成员的类型就是 CS0053。同一个文件里的
-    /// <see cref="ReplaceCheckRequested"/> 也是这么处理的。</para>
+    /// <see cref="CheckItemClicked"/> 也是这么处理的。</para>
     /// </summary>
     internal LustrationSyncMode LustrationMode
     {
@@ -272,11 +236,8 @@ public sealed partial class UnrealSyncPanel : UserControl
 
     // ── 按钮的处理函数：只转发，不做事 ────────────────────────────
     //
-    // 引擎的"选择"处理函数不在这里：它跟着引擎那一项搬进了检测层
-    // （检测层发 ReplaceRequested，这里再转发出去）。
-
-    private void ChooseUnrealProjectRow_Click(object sender, RoutedEventArgs e) =>
-        ChooseProjectRequested?.Invoke(this, EventArgs.Empty);
+    // 引擎 / 工程的"选择"处理函数不在这里：它们在检测层那两行上
+    // （检测层发 CheckItemClicked，这里再转发出去）。
 
     private void CheckUnrealSyncButton_Click(object sender, RoutedEventArgs e) =>
         CheckRequested?.Invoke(this, EventArgs.Empty);

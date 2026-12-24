@@ -81,6 +81,11 @@ namespace GalExcleTools.Controls;
 /// 示例（引用列表）：汇总行 Value 写 <c>1421 处</c>；下面每条用独立按钮
 /// （左对齐两行：章节 · 第 n 句 / 台词摘要），不占 Value、不用右对齐。
 /// </para>
+/// <para>
+/// <b>第二行（<see cref="Detail"/>）</b>：左侧标签下面那行小字，用来放**类型标识**或副标题
+/// （文件夹 / 文件 / 资产 · WidgetBlueprint）。没有就留空、不占高度；
+/// 它**不替代 Value** —— 右边那个仍然是"当前值 / 状态"。
+/// </para>
 /// </remarks>
 public sealed class SettingRowButton : Button
 {
@@ -92,6 +97,13 @@ public sealed class SettingRowButton : Button
 
     public static readonly DependencyProperty ValueProperty = DependencyProperty.Register(
         nameof(Value),
+        typeof(string),
+        typeof(SettingRowButton),
+        new PropertyMetadata(string.Empty, OnContentChanged));
+
+    /// <summary>标签下面那行小字（第二行）：类型标识 / 副标题；空着就不显示。</summary>
+    public static readonly DependencyProperty DetailProperty = DependencyProperty.Register(
+        nameof(Detail),
         typeof(string),
         typeof(SettingRowButton),
         new PropertyMetadata(string.Empty, OnContentChanged));
@@ -108,6 +120,14 @@ public sealed class SettingRowButton : Button
         FontSize = 12,
         Opacity = 0.72,
         VerticalAlignment = VerticalAlignment.Center
+    };
+
+    private readonly TextBlock _detailText = new()
+    {
+        FontSize = 12,
+        Opacity = 0.6,
+        VerticalAlignment = VerticalAlignment.Center,
+        Visibility = Visibility.Collapsed
     };
 
     private readonly TextBlock _valueText = new()
@@ -133,8 +153,13 @@ public sealed class SettingRowButton : Button
     /// <summary>内容格：多文本模式切换时改它的行列定义（见 <see cref="ApplyMultilineLayout"/>）。</summary>
     private Grid? _contentGrid;
 
+    /// <summary>左列：标签 + 第二行小字（类型标识）。</summary>
+    private StackPanel? _labelPanel;
+
     /// <summary>染红之前的标签/值前景色，用于还原（危险行取消时）。</summary>
     private Brush? _labelForegroundBeforeDanger;
+
+    private Brush? _detailForegroundBeforeDanger;
 
     private Brush? _valueForegroundBeforeDanger;
 
@@ -171,6 +196,19 @@ public sealed class SettingRowButton : Button
     {
         get => (string)GetValue(ValueProperty);
         set => SetValue(ValueProperty, value);
+    }
+
+    /// <summary>
+    /// 标签下面那行小字（第二行）：类型标识 / 副标题。
+    /// 留空就不显示、不占高度。**不要拿它当 Value 用** —— 右边那个才是当前值 / 状态。
+    ///
+    /// 【排版】就是「引用」列表那种左对齐两行按钮的排法（上行标题、下行小字），
+    /// 区别是这一颗右边还带着 <see cref="Value"/>；所以左列包了一层 StackPanel。
+    /// </summary>
+    public string Detail
+    {
+        get => (string)GetValue(DetailProperty);
+        set => SetValue(DetailProperty, value);
     }
 
     /// <summary>
@@ -261,12 +299,23 @@ public sealed class SettingRowButton : Button
 
     private void BuildContent()
     {
+        // 左列是「标签 + 第二行小字」，右列是值 / 色块。
+        // 之前标签是直接进 Grid 的；现在包一层 StackPanel 才能叠出第二行。
+        var labelPanel = new StackPanel
+        {
+            Spacing = 2,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        labelPanel.Children.Add(_labelText);
+        labelPanel.Children.Add(_detailText);
+        _labelPanel = labelPanel;
+
         var grid = new Grid { ColumnSpacing = 12 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Grid.SetColumn(_valueText, 1);
         Grid.SetColumn(_valueSwatch, 1);
-        grid.Children.Add(_labelText);
+        grid.Children.Add(labelPanel);
         grid.Children.Add(_valueText);
         grid.Children.Add(_valueSwatch);
         Content = grid;
@@ -285,6 +334,10 @@ public sealed class SettingRowButton : Button
         }
 
         button._labelText.Text = button.Label ?? string.Empty;
+        // 第二行：空串 → 收起来，不占高度（和 Value 的「（未设置）」兜底不一样，那是数据行缺值用的）。
+        var detail = button.Detail ?? string.Empty;
+        button._detailText.Text = detail;
+        button._detailText.Visibility = string.IsNullOrWhiteSpace(detail) ? Visibility.Collapsed : Visibility.Visible;
         // 空值 → 「（未设置）」是数据行的缺值兜底；动作行请务必赋值（规则见类注释的 remarks）。
         button._valueText.Text = string.IsNullOrWhiteSpace(button.Value) ? "（未设置）" : button.Value;
     }
@@ -362,15 +415,19 @@ public sealed class SettingRowButton : Button
             }
 
             button._labelForegroundBeforeDanger = button._labelText.Foreground;
+            button._detailForegroundBeforeDanger = button._detailText.Foreground;
             button._valueForegroundBeforeDanger = button._valueText.Foreground;
             button._labelText.Foreground = danger;
+            button._detailText.Foreground = danger;
             button._valueText.Foreground = danger;
             return;
         }
 
         button._labelText.Foreground = button._labelForegroundBeforeDanger;
+        button._detailText.Foreground = button._detailForegroundBeforeDanger;
         button._valueText.Foreground = button._valueForegroundBeforeDanger;
         button._labelForegroundBeforeDanger = null;
+        button._detailForegroundBeforeDanger = null;
         button._valueForegroundBeforeDanger = null;
     }
 
@@ -419,9 +476,9 @@ public sealed class SettingRowButton : Button
             _contentGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             _contentGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            _labelText.HorizontalAlignment = HorizontalAlignment.Left;
-            Grid.SetColumn(_labelText, 0);
-            Grid.SetRow(_labelText, 0);
+            _labelPanel!.HorizontalAlignment = HorizontalAlignment.Left;
+            Grid.SetColumn(_labelPanel, 0);
+            Grid.SetRow(_labelPanel, 0);
             Grid.SetColumn(_valueText, 0);
             Grid.SetRow(_valueText, 1);
             Grid.SetColumn(_valueSwatch, 0);
@@ -433,9 +490,9 @@ public sealed class SettingRowButton : Button
         _contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         _contentGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        _labelText.HorizontalAlignment = HorizontalAlignment.Left;
-        Grid.SetColumn(_labelText, 0);
-        Grid.SetRow(_labelText, 0);
+        _labelPanel!.HorizontalAlignment = HorizontalAlignment.Left;
+        Grid.SetColumn(_labelPanel, 0);
+        Grid.SetRow(_labelPanel, 0);
         Grid.SetColumn(_valueText, 1);
         Grid.SetRow(_valueText, 0);
         Grid.SetColumn(_valueSwatch, 1);
