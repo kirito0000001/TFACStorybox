@@ -251,7 +251,8 @@ internal static class UnrealSyncPreflightCheck
             exists,
             exists ? string.Empty : "目录不存在",
             Kind: UnrealSyncCheckKind.Directory,
-            DetailOverride: exists ? $"目录已经存在：{diskPath}" : $"没有这个目录：{diskPath}");
+            DetailOverride: exists ? $"目录已经存在：{diskPath}" : $"没有这个目录：{diskPath}",
+            FullPath: diskPath);
     }
 
     /// <summary>
@@ -294,7 +295,8 @@ internal static class UnrealSyncPreflightCheck
             actualType,
             severity,
             UnrealSyncCheckReplaceTarget.None,
-            UnrealSyncCheckKind.Asset);
+            UnrealSyncCheckKind.Asset,
+            FullPath: diskPath);
     }
 
     private static string ResolveActualType(

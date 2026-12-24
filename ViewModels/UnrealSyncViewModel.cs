@@ -23,8 +23,8 @@ internal sealed record UnrealSyncCheckRow(UnrealSyncCheckItem Item, Brush? Statu
     /// <summary>整行按钮的第二行：类型标识（文件夹 / 文件 / 资产 · WidgetBlueprint）。</summary>
     public string TypeLabel => Item.TypeLabel;
 
-    /// <summary>整行按钮的右侧值：当前位置（.uproject / 目录 / 对象路径）。</summary>
-    public string ValueText => Item.ExpectedPath;
+    /// <summary>整行按钮的右侧值：当前位置（有完整磁盘路径就给完整的）。</summary>
+    public string ValueText => Item.DisplayPath;
 
     public bool IsCompliant => Item.IsCompliant;
 

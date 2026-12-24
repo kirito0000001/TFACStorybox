@@ -85,6 +85,8 @@ namespace GalExcleTools.Controls;
 /// <b>第二行（<see cref="Detail"/>）</b>：左侧标签下面那行小字，用来放**类型标识**或副标题
 /// （文件夹 / 文件 / 资产 · WidgetBlueprint）。没有就留空、不占高度；
 /// 它**不替代 Value** —— 右边那个仍然是"当前值 / 状态"。
+/// 给了第二行时，第一行自动按**标题**样式显示（14px、主题色、半粗），第二行 11px / 60% ——
+/// 就是「引用」列表那种"上行标题、下行小字"的层级，避免两行一样淡看不出主次。
 /// </para>
 /// </remarks>
 public sealed class SettingRowButton : Button
@@ -124,7 +126,7 @@ public sealed class SettingRowButton : Button
 
     private readonly TextBlock _detailText = new()
     {
-        FontSize = 12,
+        FontSize = 11,
         Opacity = 0.6,
         VerticalAlignment = VerticalAlignment.Center,
         Visibility = Visibility.Collapsed
@@ -338,6 +340,12 @@ public sealed class SettingRowButton : Button
         var detail = button.Detail ?? string.Empty;
         button._detailText.Text = detail;
         button._detailText.Visibility = string.IsNullOrWhiteSpace(detail) ? Visibility.Collapsed : Visibility.Visible;
+        // 有第二行时，第一行是"标题"（名称），不是别的行那种"动作小标签"：
+        // 放大、恢复主题色（不压暗）、半粗，和第二行的小字拉开层级。
+        var hasDetail = !string.IsNullOrWhiteSpace(detail);
+        button._labelText.FontSize = hasDetail ? 14 : 12;
+        button._labelText.Opacity = hasDetail ? 1 : 0.72;
+        button._labelText.FontWeight = hasDetail ? FontWeights.SemiBold : FontWeights.Normal;
         // 空值 → 「（未设置）」是数据行的缺值兜底；动作行请务必赋值（规则见类注释的 remarks）。
         button._valueText.Text = string.IsNullOrWhiteSpace(button.Value) ? "（未设置）" : button.Value;
     }

@@ -78,6 +78,11 @@ internal enum UnrealSyncCheckKind
 /// （第一个用它的是引擎那一项：你填 UnrealEditor.exe 时工具实际用的是同目录的
 /// UnrealEditor-Cmd.exe，这件事默认算法表达不出来。）
 /// </param>
+/// <param name="FullPath">
+/// 给人看的**完整磁盘路径**（右侧值）。目录 / 资产在 ExpectedPath 里存的是相对路径或
+/// <c>/Game</c> 对象路径，拼不出完整路径，所以由检测那边算好塞进来；
+/// 其余项（引擎、.uproject、Content 等）ExpectedPath 本身已经是完整路径，空着即可。
+/// </param>
 internal sealed record UnrealSyncCheckItem(
     string DisplayName,
     string ExpectedPath,
@@ -89,11 +94,20 @@ internal sealed record UnrealSyncCheckItem(
     UnrealSyncCheckSeverity Severity = UnrealSyncCheckSeverity.Error,
     UnrealSyncCheckReplaceTarget ReplaceTarget = UnrealSyncCheckReplaceTarget.None,
     UnrealSyncCheckKind Kind = UnrealSyncCheckKind.Directory,
-    string DetailOverride = "")
+    string DetailOverride = "",
+    string FullPath = "")
 {
     /// <summary>右侧那两个字。不合规时直接显示原因，比"不合规"三个字有用。</summary>
     public string StatusText =>
         IsCompliant ? "合规" : string.IsNullOrWhiteSpace(Problem) ? "不合规" : Problem;
+
+    /// <summary>
+    /// 整行按钮右侧显示的位置：有完整磁盘路径就用它，否则退回 <see cref="ExpectedPath"/>。
+    ///
+    /// 【为什么给完整路径】同步台的横向空间够，素材总目录 / 背景图这些原本只写相对路径，
+    /// 看的人还得自己拼上工程目录；现在直接给 <c>D:\...\Content\...</c>。
+    /// </summary>
+    public string DisplayPath => string.IsNullOrWhiteSpace(FullPath) ? ExpectedPath : FullPath;
 
     /// <summary>
     /// 整行按钮的第二行：**类型标识**（文件夹 / 文件 / 资产 · WidgetBlueprint）。
