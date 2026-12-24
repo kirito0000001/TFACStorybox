@@ -344,17 +344,6 @@ namespace GalExcleTools
             bool forceFullSync = false,
             LustrationAtlasPreparation? atlasPreparation = null)
         {
-            // 读之前先把**工具箱侧**的分类目录补齐。
-            //
-            // 分类目录是懒建的（建库 / 导入素材时才建），所以"还没有素材的分类"根本没有目录；
-            // 而下面每一个枚举都假设目录存在。2026-10-16 用户报的那条
-            // 「找不到路径 …\素材库-白恋-…\道具图片」就是这么来的 —— 道具图片是新增分类，
-            // 当时建目录的清单里漏了它，检测差异走到这里直接抛。
-            // 放在这里是因为"检测差异"和"完整同步"两条路都从这里读素材库（各自唯一的那次）。
-            // ⚠️ 传整个 AssetLibraryInfo：项目自包含之后 .Path 是项目根，
-            // 传路径会在根下建出九个分类文件夹（位置全错）。
-            ProjectWorkspaceService.EnsureAssetLibraryCategoryFolders(context.AssetLibrary);
-
             // ⚠️ 这里传**全部**角色（含别名），不要在这里过滤。
             //   · 立绘信息表要给别名建自己的行（Code/Name/Color 是别名的），
             //     否则游戏里 TalkChar = QiTwilight 查不到立绘；
@@ -508,7 +497,6 @@ namespace GalExcleTools
 
         private IReadOnlyDictionary<string, string> GetPortraitPreviewPathsByLayerFileName(CharacterInfo character)
         {
-            _characterLayerAssetService.CleanupPortraitPreviewMeta(character);
             return _characterLayerAssetService.GetPortraitPreviewPathsByLayerFileName(character);
         }
 

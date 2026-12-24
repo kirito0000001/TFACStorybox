@@ -4833,11 +4833,7 @@ internal sealed class UnrealSyncService
             var rows = _storyCsvService.ReadRows(sectionFile.Path);
             if (rows.Count == 0)
             {
-                if (sectionFile.Section > 1 && File.Exists(sectionFile.Path))
-                {
-                    File.Delete(sectionFile.Path);
-                }
-
+                // 空小节文件由同步前的剧情导出按当前文档清理；计划构建只读磁盘。
                 continue;
             }
 
