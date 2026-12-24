@@ -40,7 +40,7 @@ internal sealed record UnrealSyncCheckRow(UnrealSyncCheckItem Item, Brush? Statu
         {
             var action = Item.ReplaceTarget switch
             {
-                UnrealSyncCheckReplaceTarget.Engine => "点击更换 Unreal 编辑器。",
+                UnrealSyncCheckReplaceTarget.Engine => "点击更换引擎文件夹。",
                 UnrealSyncCheckReplaceTarget.Project => "点击更换 .uproject。",
                 _ => $"点击复制正确名称：{Item.CorrectName}",
             };

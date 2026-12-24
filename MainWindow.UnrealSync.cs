@@ -18,7 +18,6 @@ using GalExcleTools.Views;
 using static GalExcleTools.Services.ColorUtility;
 using static GalExcleTools.Services.FileSystemUtility;
 using static GalExcleTools.Services.TextUtility;
-using static GalExcleTools.Services.WorkspacePathUtility;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
@@ -87,28 +86,28 @@ namespace GalExcleTools
             SyncPanel.ProjectPath = binding.ProjectPath ?? string.Empty;
         }
 
-        /// <summary>点检测层「Unreal 编辑器」那一行。</summary>
+        /// <summary>点检测层「UNREAL虚幻引擎」那一行：选引擎文件夹（里面的 cmd 由路径推导）。</summary>
         private async Task ChooseUnrealEngineAsync()
         {
-            var picker = new FileOpenPicker
+            var picker = new FolderPicker
             {
                 SuggestedStartLocation = PickerLocationId.ComputerFolder
             };
-            picker.FileTypeFilter.Add(".exe");
+            picker.FileTypeFilter.Add("*");
             InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
 
-            var selectedFile = await picker.PickSingleFileAsync();
-            if (selectedFile is null)
+            var selectedFolder = await picker.PickSingleFolderAsync();
+            if (selectedFolder is null)
             {
                 return;
             }
 
-            SyncPanel.EnginePath = selectedFile.Path;
+            SyncPanel.EnginePath = selectedFolder.Path;
             SaveUnrealSyncSettingsFromUi();
             RefreshUnrealSyncStatus();
         }
 
-        /// <summary>点检测层「Unreal 工程」那一行。</summary>
+        /// <summary>点检测层「项目工程」那一行。</summary>
         private async Task ChooseUnrealProjectAsync()
         {
             var picker = new FileOpenPicker
@@ -950,19 +949,6 @@ namespace GalExcleTools
             var enginePath = SyncPanel.EnginePath.Trim();
             var unrealProjectPath = SyncPanel.ProjectPath.Trim();
 
-            // 素材库是从项目推导的（同步台不单独选它），拿不到就算了 ——
-            // 检测会把这一项跳过，而不是报一条假的"目录不存在"。
-            //
-            // ⚠️ 项目自包含之后 AssetLibrary.Path 是**项目根**，直接传过去会让
-            // 「素材库目录存在」这项永远通过（项目根当然存在），失去检查意义。
-            // 这里改传真正的素材根 <项目>/Assets。
-            var syncAssetLibrary = ValidateUnrealSync().Context?.AssetLibrary;
-            var assetLibraryPath = syncAssetLibrary is null
-                ? string.Empty
-                : syncAssetLibrary.IsProjectScoped
-                    ? WorkspacePathUtility.GetProjectAssetsFolderPath(syncAssetLibrary.ProjectPath!)
-                    : syncAssetLibrary.Path;
-
             // 视频固定落 Content/Movies；预检会检查这个目录，缺了就自动建。
             try
             {
@@ -982,11 +968,11 @@ namespace GalExcleTools
 
             try
             {
-                // 注意参数顺序：Run(unrealProjectPath, enginePath, assetLibraryPath)。
+                // 注意参数顺序：Run(unrealProjectPath, enginePath)。
                 // 这里原先传反了（引擎在前），后果不只是两行显示错 ——
                 // 检测发现"工程不存在"就会**提前返回**，后面十几项目录/资产检查根本没跑，
                 // 于是整层只剩两条"不合规"。2026-10-12 从截图上看出来的。
-                var result = UnrealSyncPreflightCheck.Run(unrealProjectPath, enginePath, assetLibraryPath);
+                var result = UnrealSyncPreflightCheck.Run(unrealProjectPath, enginePath);
                 _applicationViewModel.UnrealSync.ApplyCheckResult(result);
             }
             catch (Exception exception)

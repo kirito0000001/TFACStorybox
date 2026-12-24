@@ -345,8 +345,6 @@ internal static class UnrealSyncPathPolicy
         "AssetMaterial/Lustration_Image",
         "AssetMaterial/LustrationPreview_Image",
         "AssetMaterial/ExcelTexts",
-        "BaseC/EXActor",
-        "UIWidget/PlotUIs",
         "Movies",
     ];
 
@@ -417,8 +415,6 @@ internal static class UnrealSyncPathPolicy
         (LustrationRoot, "立绘素材"),
         (ExcelTextsRoot, "剧情表"),
         (AssetMaterialRoot, "素材总目录"),
-        (MoviesFolder, "过场视频"),
-        (GameRoot + "/UIWidget/PlotUIs", "剧情 UI 蓝图目录"),
-        (GameRoot + "/BaseC/EXActor", "MusicActor 蓝图目录")
+        (MoviesFolder, "视频资源")
     ];
 }

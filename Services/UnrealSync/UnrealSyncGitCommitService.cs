@@ -87,35 +87,6 @@ internal static class UnrealSyncGitCommitService
     private static readonly TimeSpan StageAddReference = TimeSpan.FromSeconds(25);
 
     /// <summary>
-    /// 纯磁盘判断：这个目录（或它的任一祖先）有没有 <c>.git</c>。
-    ///
-    /// 给同步前检测用的 —— 那一步是同步的、跑在界面上，不该为一条提示去起进程。
-    /// 真正的提交走 <see cref="CommitEverythingAsync"/>，那里会用 git 自己再确认一次。
-    /// 注意 <c>.git</c> 可能是**文件**（worktree / submodule），所以两种都认。
-    /// </summary>
-    public static bool HasGitRepositoryOnDisk(string directoryPath)
-    {
-        if (string.IsNullOrWhiteSpace(directoryPath))
-        {
-            return false;
-        }
-
-        var current = new DirectoryInfo(Path.GetFullPath(directoryPath));
-        while (current is not null)
-        {
-            var gitPath = Path.Combine(current.FullName, ".git");
-            if (Directory.Exists(gitPath) || File.Exists(gitPath))
-            {
-                return true;
-            }
-
-            current = current.Parent;
-        }
-
-        return false;
-    }
-
-    /// <summary>
     /// 把工作区里的全部改动提交一次（<c>git add -A</c> + <c>git commit</c>）。
     /// </summary>
     /// <param name="workspaceDirectory">要提交的目录（Unreal 工程根）。</param>

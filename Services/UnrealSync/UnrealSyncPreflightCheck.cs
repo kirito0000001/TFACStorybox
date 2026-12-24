@@ -27,8 +27,7 @@ internal static class UnrealSyncPreflightCheck
 {
     public static UnrealSyncPreflightResult Run(
         string? unrealProjectPath,
-        string? enginePath,
-        string? assetLibraryPath)
+        string? enginePath)
     {
         var items = new List<UnrealSyncCheckItem>();
 
@@ -51,20 +50,9 @@ internal static class UnrealSyncPreflightCheck
             return BuildResult(items);
         }
 
+        // Content 目录不再单列一项：工程选对了它必然存在（用户 2026-12-24 定）。
+        // 真缺了也不用早退 —— 下面每个目录 / 资产都会如实报"不存在"，比"只剩两条全绿"诚实。
         var contentPath = UnrealSyncPathPolicy.ResolveContentFolderPath(unrealProjectPath!);
-        var hasContent = Directory.Exists(contentPath);
-        items.Add(new UnrealSyncCheckItem(
-            "Content 目录",
-            contentPath,
-            hasContent ? contentPath : string.Empty,
-            hasContent,
-            hasContent ? string.Empty : "工程下没有 Content 目录",
-            Kind: UnrealSyncCheckKind.Directory));
-
-        if (!hasContent)
-        {
-            return BuildResult(items);
-        }
 
         // ── 2. 落点目录：逐个点名 ────────────────────────────────────
         // 这是这一步的主要价值：把"素材要去的每一个目录"列出来，缺哪个说哪个。
@@ -84,14 +72,16 @@ internal static class UnrealSyncPreflightCheck
             contentPath,
             assetTypes,
             UnrealSyncPathPolicy.StoryWidgetAsset,
-            "剧情 UI 蓝图（背景图列表的落点）",
-            "WidgetBlueprint"));
+            "剧情UI蓝图（需要配置专属变量）",
+            "WidgetBlueprint",
+            typeLabelOverride: "蓝图"));
         items.Add(CheckAsset(
             contentPath,
             assetTypes,
             UnrealSyncPathPolicy.MusicPlayerAsset,
-            "MusicActor 蓝图（BGM / 环境音 / 语音的落点）",
-            "Blueprint"));
+            "MusicActor音乐播放器（需要配置专属C++）",
+            "Blueprint",
+            typeLabelOverride: "蓝图"));
         // ⚠️ 期望类型写的是 **Unreal 会报的那个类名**，不是"它逻辑上是什么"。
         // 数据资产那一项尤其容易写错：DA_LustrationInfor 是**蓝图化的数据资产**
         // （父类 PDA_LustrationData 是个蓝图），Unreal 对它报的 asset_class 就是
@@ -122,42 +112,9 @@ internal static class UnrealSyncPreflightCheck
             "DataTable",
             UnrealSyncCheckSeverity.Warning));
 
-        // ── 4. 同步前的回退点：git 仓库 ──────────────────────────────
-        // 没有仓库**不拦路**，只提醒 —— 用户可能故意不用版本控制；
-        // 但"这次没有可回退的提交点"得让人看见。
-        items.Add(CheckGitRepository(unrealProjectPath!));
-
-        // ── 5. Python 远程执行（在线执行要用）────────────────────────
-        // 不开的话**在线那条路永远连不上**，每次同步都退回离线：慢十倍，
-        // 而且从现象上完全看不出来 —— 2026-10-13 就是被这个坑掉一整轮：
-        // 报的是"没有写出同步结果"，真因却藏在这一层设置后面。
-        //
-        // **不拦路**（Warning）：离线照样能同步，只是慢。但必须说出来，
-        // 否则"为什么总是这么慢"永远没有答案。
-        var remoteExecutionEnabled = UnrealRemoteExecutionSetting.IsEnabled(unrealProjectPath);
-        items.Add(new UnrealSyncCheckItem(
-            "Python 远程执行（在线执行要用）",
-            Path.Combine(
-                Path.GetDirectoryName(Path.GetFullPath(unrealProjectPath!)) ?? string.Empty,
-                "Config",
-                "DefaultEngine.ini"),
-            remoteExecutionEnabled ? "bRemoteExecution=True" : string.Empty,
-            remoteExecutionEnabled,
-            remoteExecutionEnabled ? string.Empty : "没开，同步会退回离线（慢十倍）",
-            Severity: UnrealSyncCheckSeverity.Warning,
-            Kind: UnrealSyncCheckKind.File,
-            DetailOverride: remoteExecutionEnabled
-                ? "已开启，编辑器开着时走在线执行。"
-                : "没开 —— 在 Unreal 里 Project Settings > Plugins > Python > Python Remote Execution 打勾，"
-                  + "或在工程 Config/DefaultEngine.ini 的 "
-                  + "[/Script/PythonScriptPlugin.PythonScriptPluginSettings] 段写 bRemoteExecution=True。"
-                  + "改完**立刻生效**，不用重启编辑器（2026-10-13 实测）。"));
-
-        // ── 6. 素材库（从项目推导出来的那个）─────────────────────────
-        if (!string.IsNullOrWhiteSpace(assetLibraryPath))
-        {
-            items.Add(CheckAssetLibrary(assetLibraryPath));
-        }
+        // git 仓库、Python 远程执行、素材库目录都不在这里查了（用户 2026-12-24 定）：
+        // 它们要么能从工程 / 工作台直接推断，要么不该占一行检测项。
+        // 同步前的本地提交与在线执行各自在跑的时候自己确认。
 
         return BuildResult(items);
     }
@@ -165,18 +122,18 @@ internal static class UnrealSyncPreflightCheck
     // ── 各类检查 ──────────────────────────────────────────────────────
 
     /// <summary>
-    /// 引擎那一项。**只看配置里那个路径** —— 那一行是让人填
-    /// <c>UnrealEditor.exe</c> / <c>UnrealEditor-Cmd.exe</c> 的，填错就该报错，
+    /// 引擎那一项。**只看配置里那个路径** —— 那一行选的是**引擎文件夹**
+    /// （也认老的 <c>UnrealEditor.exe</c> / <c>UnrealEditor-Cmd.exe</c> 写法），填错就该报错，
     /// 而不是悄悄换一个引擎去用（那样更难查）。
     ///
-    /// ⚠️ 卡片上显示**解析出来的那个可执行文件**，不是"你填的那个"。
-    /// 你填 <c>UnrealEditor.exe</c> 时，工具会优先用同目录的
-    /// <c>UnrealEditor-Cmd.exe</c>（离线执行走的是它）—— 这一点必须看得见。
-    /// 2026-10-12：我重写成卡片时把这条信息弄丢了，界面上一直显示 .exe，
-    /// 看起来就像"没在用 cmd"。
+    /// 文件夹里推 <c>Engine/Binaries/Win64/UnrealEditor-Cmd.exe</c> 的逻辑在
+    /// <see cref="UnrealSyncService.ResolveEditorExecutable"/>：选文件夹即可，不用挑到 exe。
     ///
-    /// 失败原因分三种说：还没选 / 路径不存在 / 不是那两个 exe。
-    /// 原来三种共用一句"没找到 UnrealEditor-Cmd.exe"，照那句话去找会白费功夫。
+    /// ⚠️ 右侧显示的是**你选的那个路径**（引擎文件夹 / 老的 exe）；实际用的可执行文件
+    /// 写在悬停提示里 —— 选文件夹时它和选中的路径不是同一个字符串，
+    /// 不写出来就没人知道"它到底跑了哪个 exe"。
+    ///
+    /// 失败原因分三种说：还没选 / 路径不存在 / 路径不对（文件夹里找不到引擎、或文件不是那两个 exe）。
     /// </summary>
     private static UnrealSyncCheckItem CheckEngine(string? enginePath)
     {
@@ -188,30 +145,32 @@ internal static class UnrealSyncPreflightCheck
             ? string.Empty
             : string.IsNullOrWhiteSpace(configured)
                 ? "还没有选择引擎"
-                : File.Exists(configured) || Directory.Exists(configured)
-                    ? "这不是 UnrealEditor.exe 或 UnrealEditor-Cmd.exe"
-                    : "这个路径不存在";
+                : Directory.Exists(configured)
+                    ? "这个文件夹里没有 Engine/Binaries/Win64/UnrealEditor-Cmd.exe"
+                    : File.Exists(configured)
+                        ? "这不是 UnrealEditor.exe 或 UnrealEditor-Cmd.exe"
+                        : "这个路径不存在";
 
-        // 解析出来和你填的不是同一个时，说一句 —— 否则"我填的是 UnrealEditor.exe，
+        // 解析出来和你选的不是同一个时，说一句 —— 否则"我选的是引擎文件夹 / UnrealEditor.exe，
         // 它却用了 UnrealEditor-Cmd.exe"这件事没人知道。
         var note = !found
             ? problem
             : string.Equals(executable, configured, StringComparison.OrdinalIgnoreCase)
                 ? "已找到。"
-                : $"已找到。实际用的是同目录的 {Path.GetFileName(executable!)}（离线执行走它）。";
+                : $"已找到。实际使用：{executable}（离线执行走它）。";
 
         return new UnrealSyncCheckItem(
-            "Unreal 编辑器",
-            // 显示**解析出来的那个**（通常就是 UnrealEditor-Cmd.exe），
-            // 而不是"你填的那个" —— 工具用的是前者，界面就该说前者。
-            found ? executable! : configured,
+            "UNREAL虚幻引擎（任意版本，选择引擎文件夹即可）",
+            // 右侧显示**你选的那个绑定位置**（引擎文件夹）；实际 exe 在悬停提示里。
+            configured,
             found ? executable! : string.Empty,
             found,
             found ? string.Empty : problem,
             Severity: UnrealSyncCheckSeverity.Error,
             ReplaceTarget: UnrealSyncCheckReplaceTarget.Engine,
             Kind: UnrealSyncCheckKind.File,
-            DetailOverride: note);
+            DetailOverride: note,
+            TypeLabelOverride: "EXE");
     }
 
     private static UnrealSyncCheckItem CheckProjectFile(string? unrealProjectPath)
@@ -219,14 +178,15 @@ internal static class UnrealSyncPreflightCheck
         var configured = unrealProjectPath ?? string.Empty;
         var exists = !string.IsNullOrWhiteSpace(configured) && File.Exists(configured);
         return new UnrealSyncCheckItem(
-            "Unreal 工程",
+            "项目工程（选择uproject）",
             configured,
             exists ? configured : string.Empty,
             exists,
             exists ? string.Empty : "找不到 .uproject 文件",
             Severity: UnrealSyncCheckSeverity.Error,
             ReplaceTarget: UnrealSyncCheckReplaceTarget.Project,
-            Kind: UnrealSyncCheckKind.File);
+            Kind: UnrealSyncCheckKind.File,
+            TypeLabelOverride: "uproject");
     }
 
     /// <summary>
@@ -235,8 +195,8 @@ internal static class UnrealSyncPreflightCheck
     /// 【这一项的三段信息去哪了】
     /// 标题：**中文名**（「背景图」「道具图片」…）—— 原来直接把英文相对路径当标题，
     ///       十几项排下来是一屏 ASCII，看不出哪项是哪项。
-    /// 整行按钮的右侧值：**相对路径**（`AssetMaterial/ImageS/PlotUse/Background`）——
-    ///       这本来就是"该建在哪"的答案，用户在内容浏览器里看到的就是这一段，不能丢。
+    /// 整行按钮的右侧值：**完整磁盘路径**（`D:\...\Content\AssetMaterial\...`）——
+    ///       横向空间够，直接给完整路径；相对路径在 ExpectedPath / 悬停提示里。
     /// 第二行（类型标识）由 <see cref="UnrealSyncCheckItem.TypeLabel"/> 给「文件夹」；
     /// **磁盘实况**（`目录已经存在：D:\...`）还在 DetailText 里，现在挂在悬停提示上。
     /// </summary>
@@ -271,7 +231,8 @@ internal static class UnrealSyncPreflightCheck
         string assetObjectPath,
         string displayName,
         string expectedType,
-        UnrealSyncCheckSeverity severity = UnrealSyncCheckSeverity.Error)
+        UnrealSyncCheckSeverity severity = UnrealSyncCheckSeverity.Error,
+        string typeLabelOverride = "")
     {
         var diskPath = ResolveAssetDiskPath(contentPath, assetObjectPath);
         var exists = File.Exists(diskPath);
@@ -296,7 +257,8 @@ internal static class UnrealSyncPreflightCheck
             severity,
             UnrealSyncCheckReplaceTarget.None,
             UnrealSyncCheckKind.Asset,
-            FullPath: diskPath);
+            FullPath: diskPath,
+            TypeLabelOverride: typeLabelOverride);
     }
 
     private static string ResolveActualType(
@@ -312,32 +274,6 @@ internal static class UnrealSyncPreflightCheck
         }
 
         return exists ? UnrealAssetTypeProbe.Detect(diskPath) : string.Empty;
-    }
-
-    private static UnrealSyncCheckItem CheckGitRepository(string unrealProjectPath)
-    {
-        var projectDirectory = Path.GetDirectoryName(Path.GetFullPath(unrealProjectPath)) ?? string.Empty;
-        var hasRepository = UnrealSyncGitCommitService.HasGitRepositoryOnDisk(projectDirectory);
-        return new UnrealSyncCheckItem(
-            "git 仓库（同步前的本地提交用）",
-            projectDirectory,
-            hasRepository ? projectDirectory : string.Empty,
-            hasRepository,
-            hasRepository ? string.Empty : "这个工程不在 git 仓库里",
-            Severity: UnrealSyncCheckSeverity.Warning,
-            Kind: UnrealSyncCheckKind.Directory);
-    }
-
-    private static UnrealSyncCheckItem CheckAssetLibrary(string assetLibraryPath)
-    {
-        var exists = Directory.Exists(assetLibraryPath);
-        return new UnrealSyncCheckItem(
-            "素材库目录",
-            assetLibraryPath,
-            exists ? assetLibraryPath : string.Empty,
-            exists,
-            exists ? string.Empty : "素材库目录不存在",
-            Kind: UnrealSyncCheckKind.Directory);
     }
 
     // ── 汇总 ──────────────────────────────────────────────────────────

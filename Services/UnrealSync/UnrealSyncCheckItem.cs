@@ -83,6 +83,10 @@ internal enum UnrealSyncCheckKind
 /// <c>/Game</c> 对象路径，拼不出完整路径，所以由检测那边算好塞进来；
 /// 其余项（引擎、.uproject、Content 等）ExpectedPath 本身已经是完整路径，空着即可。
 /// </param>
+/// <param name="TypeLabelOverride">
+/// 覆盖第二行的类型标识。默认按 <see cref="Kind"/> 走（文件夹 / 文件 / 资产 · X）；
+/// 引擎（EXE）、工程（uproject）、蓝图（蓝图）这几项要和默认说法不一样，就传这个。
+/// </param>
 internal sealed record UnrealSyncCheckItem(
     string DisplayName,
     string ExpectedPath,
@@ -95,7 +99,8 @@ internal sealed record UnrealSyncCheckItem(
     UnrealSyncCheckReplaceTarget ReplaceTarget = UnrealSyncCheckReplaceTarget.None,
     UnrealSyncCheckKind Kind = UnrealSyncCheckKind.Directory,
     string DetailOverride = "",
-    string FullPath = "")
+    string FullPath = "",
+    string TypeLabelOverride = "")
 {
     /// <summary>右侧那两个字。不合规时直接显示原因，比"不合规"三个字有用。</summary>
     public string StatusText =>
@@ -116,14 +121,16 @@ internal sealed record UnrealSyncCheckItem(
     /// 看上去像"文件夹没类型"。这里把三类都点名，用户一眼知道这是要建目录还是建资产。
     /// 资产用**期望类型**（Unreal 报的类名），实际类型对不上时右侧值会染红。
     /// </summary>
-    public string TypeLabel => Kind switch
-    {
-        UnrealSyncCheckKind.Asset => string.IsNullOrWhiteSpace(ExpectedType)
-            ? "资产"
-            : $"资产 · {ExpectedType}",
-        UnrealSyncCheckKind.File => "文件",
-        _ => "文件夹",
-    };
+    public string TypeLabel => !string.IsNullOrWhiteSpace(TypeLabelOverride)
+        ? TypeLabelOverride
+        : Kind switch
+        {
+            UnrealSyncCheckKind.Asset => string.IsNullOrWhiteSpace(ExpectedType)
+                ? "资产"
+                : $"资产 · {ExpectedType}",
+            UnrealSyncCheckKind.File => "文件",
+            _ => "文件夹",
+        };
 
     /// <summary>
     /// **复制用的「正确名称」** —— 这是整张卡点击后复制的东西。
