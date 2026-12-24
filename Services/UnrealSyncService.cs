@@ -2369,66 +2369,41 @@ internal sealed class UnrealSyncService
     {
         cancellationToken.ThrowIfCancellationRequested();
         var savedFolder = Path.Combine(Path.GetDirectoryName(context.UnrealProjectPath)!, "Saved", "GalExcleTools");
-        Directory.CreateDirectory(savedFolder);
         var manifestPath = Path.Combine(savedFolder, "gal-sync-manifest.json");
         var scriptPath = Path.Combine(savedFolder, "gal_sync_import.py");
         var progressPath = Path.Combine(savedFolder, "gal-sync-progress.json");
         var resultPath = Path.Combine(savedFolder, "gal-sync-result.json");
 
-        // 上一轮的进度/结果文件先清掉。删不掉不是致命错误 —— 判成败看的是
-        // 「结果文件是不是这一轮写的」（下面 verdict 里的 IsFreshOutput），那才是兜底。
-        UnrealSyncProcessRunner.TryClearStaleFile(progressPath);
-        UnrealSyncProcessRunner.TryClearStaleFile(resultPath);
-
-        // 这三条是 **C# 侧的准备段**，统一带 Stage=prepare，让界面把它们放进
-        // Prepare 那一段（见 UnrealSyncProgressPlan）。以前它们分别是 40/48/55，
-        // 而窗口把收到的一切都当 Execute 段的子进度 —— 于是进度条会在"写清单"
-        // 这一瞬间从提交完的 ~44% 直接跳到 ~66%，看起来像跳过了整个准备阶段。
-        progress?.Report(new UnrealSyncProgressUpdate("正在写入同步清单...", 0)
+        // 清单 / 脚本 / 启动参数都是同步写盘：放到后台线程，避免调用方在 UI 线程上卡住。
+        var (launch, offlineStartInfo) = await Task.Run(() =>
         {
-            Stage = UnrealSyncProgressPlan.Prepare
-        });
-        WriteManifest(context, changePlan, manifestPath, progressPath, resultPath);
-        cancellationToken.ThrowIfCancellationRequested();
-        progress?.Report(new UnrealSyncProgressUpdate("正在写入 Unreal Python 脚本...", 40)
-        {
-            Stage = UnrealSyncProgressPlan.Prepare
-        });
-        WritePythonScript(scriptPath, manifestPath);
-        cancellationToken.ThrowIfCancellationRequested();
+            Directory.CreateDirectory(savedFolder);
+            // 上一轮的结果先清掉；删不掉时由「结果文件是否本轮写入」的新鲜度判定兜住。
+            UnrealSyncProcessRunner.TryClearStaleFile(progressPath);
+            UnrealSyncProcessRunner.TryClearStaleFile(resultPath);
 
-        // 离线的启动参数：冷启一个无头编辑器跑同一份脚本（这条路一直有，
-        // 也是唯一一条"编辑器没开"时能走的路）。
-        var offlineStartInfo = new ProcessStartInfo
-        {
-            FileName = context.EditorPath,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true
-        };
-        offlineStartInfo.ArgumentList.Add(context.UnrealProjectPath);
-        // ⚠️ 用 `-run=pythonscript -script=<路径>`，**不是** `-ExecutePythonScript=<路径>`。
-        //
-        // 后者是"编辑器启动选项"，在 UnrealEditor-Cmd 这条无头路径下不一定被处理 ——
-        // 表现就是"进程跑完了、脚本根本没执行、所以没写结果文件"，
-        // 然后被"结果文件新鲜度"那条判成败的规则判成失败。现象绕得很，不好往回推。
-        //
-        // 2026-10-13 实测撞上，去零境那边对了一眼才发现命令形式不同
-        // （它一直是 `-run=pythonscript -script=...`，还多一个 `-nosound`）。
-        offlineStartInfo.ArgumentList.Add("-run=pythonscript");
-        offlineStartInfo.ArgumentList.Add($"-script={scriptPath}");
-        offlineStartInfo.ArgumentList.Add("-unattended");
-        offlineStartInfo.ArgumentList.Add("-nosplash");
-        offlineStartInfo.ArgumentList.Add("-nosound");
-        offlineStartInfo.ArgumentList.Add("-nop4");
+            progress?.Report(new UnrealSyncProgressUpdate("正在写入同步清单...", 0)
+            {
+                Stage = UnrealSyncProgressPlan.Prepare
+            });
+            WriteManifest(context, changePlan, manifestPath, progressPath, resultPath);
+            cancellationToken.ThrowIfCancellationRequested();
+            progress?.Report(new UnrealSyncProgressUpdate("正在写入 Unreal Python 脚本...", 40)
+            {
+                Stage = UnrealSyncProgressPlan.Prepare
+            });
+            WritePythonScript(scriptPath, manifestPath);
+            cancellationToken.ThrowIfCancellationRequested();
 
-        var launch = _taskExecutionService.BuildLaunch(
-            context.EditorPath,
-            context.UnrealProjectPath,
-            scriptPath,
-            Path.Combine(savedFolder, "gal-sync-remote-job.json"),
-            offlineStartInfo);
+            var offlineStart = CreateOfflineStartInfo(context, scriptPath);
+            var preparedLaunch = _taskExecutionService.BuildLaunch(
+                context.EditorPath,
+                context.UnrealProjectPath,
+                scriptPath,
+                Path.Combine(savedFolder, "gal-sync-remote-job.json"),
+                offlineStart);
+            return (preparedLaunch, offlineStart);
+        }, cancellationToken);
 
         progress?.Report(new UnrealSyncProgressUpdate(
             launch.UsesRunningEditor
@@ -2480,6 +2455,31 @@ internal sealed class UnrealSyncService
         var output = processResult.Output + ReadLatestLogSnippet(context);
         var report = ReadExecutionReport(resultPath);
         return new UnrealSyncResult(processResult.ExitCode, manifestPath, scriptPath, progressPath, resultPath, output, report);
+    }
+
+    /// <summary>
+    /// 离线执行参数：冷启一个无头编辑器运行同一份脚本。
+    /// 必须用 <c>-run=pythonscript -script=...</c>；<c>-ExecutePythonScript=...</c> 在无头 commandlet 路径下
+    /// 不保证被执行，脚本不执行就不会写结果文件。
+    /// </summary>
+    private static ProcessStartInfo CreateOfflineStartInfo(UnrealSyncContext context, string scriptPath)
+    {
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = context.EditorPath,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        startInfo.ArgumentList.Add(context.UnrealProjectPath);
+        startInfo.ArgumentList.Add("-run=pythonscript");
+        startInfo.ArgumentList.Add($"-script={scriptPath}");
+        startInfo.ArgumentList.Add("-unattended");
+        startInfo.ArgumentList.Add("-nosplash");
+        startInfo.ArgumentList.Add("-nosound");
+        startInfo.ArgumentList.Add("-nop4");
+        return startInfo;
     }
 
     public UnrealSyncChangePlan BuildChangePlan(

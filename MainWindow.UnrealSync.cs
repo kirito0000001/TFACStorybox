@@ -787,7 +787,7 @@ namespace GalExcleTools
 
                 if (reportSuccess)
                 {
-                    _unrealSyncService.WriteState(validation.Context, changePlan);
+                    await Task.Run(() => _unrealSyncService.WriteState(validation.Context, changePlan));
                     SetUnrealSyncProgress(true, "同步完成 100%", false, 100);
                     // 成功文案不再带退出码：退出码只是参考值，可能因为工程别处的编译错误
                     // 返回非 0。既然判据已经不采信它，就别把它摆在"完成"的结论旁边，
@@ -827,12 +827,12 @@ namespace GalExcleTools
                         .ToList();
                     var tablesComplete = report is not null &&
                         report.StoryTableCount == changePlan.StoryTables.Count;
-                    _unrealSyncService.WriteState(
+                    await Task.Run(() => _unrealSyncService.WriteState(
                         validation.Context,
                         changePlan,
                         failedImportPaths,
                         tablesComplete: tablesComplete,
-                        wholeRunSucceeded: false);
+                        wholeRunSucceeded: false));
 
                     var totalImports = changePlan.ImportGroups.Sum(group => group.Files.Count);
                     var recorded = Math.Max(totalImports - (failedImportPaths?.Count ?? 0), 0);
@@ -868,7 +868,7 @@ namespace GalExcleTools
                 CompleteGlobalProgress("虚幻同步已取消", "已停止当前同步步骤；如果 Unreal 命令进程已经启动，工具箱会尝试一并终止。");
                 SetUnrealSyncStatus(InfoBarSeverity.Warning, "同步已取消", "本次虚幻同步没有完成。已写入的临时清单或 Unreal 侧中途导入结果可能会保留。");
                 AppendLog(LogKind.Warning, "虚幻同步已取消。");
-                TryRecordPartialImports(validation.Context, planForRecovery, runStartedAtUtc);
+                await TryRecordPartialImportsAsync(validation.Context, planForRecovery, runStartedAtUtc);
                 EndLogStep("已取消");
             }
             catch (Exception ex)
@@ -879,7 +879,7 @@ namespace GalExcleTools
                 AppendLog(LogKind.Error, "虚幻同步失败。", ex);
                 // 崩溃时结果文件根本没有，正常那条 WriteState 走不到 ——
                 // 不在这儿补一刀，这一轮已经导好的东西下次会原样重导一遍。
-                TryRecordPartialImports(validation.Context, planForRecovery, runStartedAtUtc);
+                await TryRecordPartialImportsAsync(validation.Context, planForRecovery, runStartedAtUtc);
                 EndLogStep($"失败：{ex.Message}");
             }
             finally
@@ -994,7 +994,7 @@ namespace GalExcleTools
         ///
         /// 这一步失败只记一条警告：整次同步已经失败了，补偿记不上几条不该再抛。
         /// </summary>
-        private void TryRecordPartialImports(
+        private async Task TryRecordPartialImportsAsync(
             UnrealSyncContext? context,
             UnrealSyncChangePlan? changePlan,
             DateTime startedAtUtc)
@@ -1006,7 +1006,8 @@ namespace GalExcleTools
 
             try
             {
-                var recorded = _unrealSyncService.RecordImportsWrittenSince(context, changePlan, startedAtUtc);
+                var recorded = await Task.Run(
+                    () => _unrealSyncService.RecordImportsWrittenSince(context, changePlan, startedAtUtc));
                 if (recorded > 0)
                 {
                     AppendLog(
