@@ -2244,9 +2244,12 @@ internal sealed class UnrealSyncService
             write_progress("Verify", "正在复扫验证同步结果", 99)
             for display_name, package_path in task_targets:
                 present = bool(unreal.EditorAssetLibrary.does_asset_exist(package_path))
+                # ObjectPath 与 C# 的 SourceHashes 用同一口径（包路径 + .资产名）：
+                # C# 拿复扫失败的路径从状态里剔除，写成短包名会永远对不上。
+                object_path = "{}.{}".format(package_path, package_path.rsplit("/", 1)[-1])
                 verification.append({
                     "DisplayName": display_name,
-                    "ObjectPath": package_path,
+                    "ObjectPath": object_path,
                     "ExpectPresent": True,
                     "Present": present,
                     "Ok": present
@@ -2303,7 +2306,7 @@ internal sealed class UnrealSyncService
                 target_present = bool(unreal.EditorAssetLibrary.does_asset_exist(rename_target))
                 verification.append({
                     "DisplayName": "改名 {}".format(rename_display),
-                    "ObjectPath": rename_target,
+                    "ObjectPath": "{}.{}".format(rename_target, rename_target.rsplit("/", 1)[-1]),
                     "ExpectPresent": True,
                     "Present": target_present and not source_still_there,
                     "Ok": target_present and not source_still_there

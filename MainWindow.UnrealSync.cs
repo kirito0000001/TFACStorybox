@@ -813,9 +813,26 @@ namespace GalExcleTools
                     //
                     // 现在把这次**确实成功了的**记下来：
                     // 失败的下次还会来（不会漏），成功的下次不再重做（不再全量）。
-                    var failedImportPaths = report?.Verification
+                    // 部分成功只记「复扫确实通过」的导入 —— 计划里的导入项减掉它们就是：
+                    // 复扫失败的、以及根本不在复扫结果里的（脚本提前退出 / 源文件缺失）。
+                    // 不能只拿 Ok=false 的条目当失败清单：复扫条目少了同样意味着没导入，
+                    // 记进状态后下一轮会被当成「已同步」永久跳过。
+                    var plannedImportPaths = changePlan.ImportGroups
+                        .SelectMany(group => group.Files.Select(file =>
+                            UnrealSyncService.BuildAssetObjectPath(group.Destination, file)))
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var failedVerificationPaths = report?.Verification
                         .Where(entry => !entry.Ok)
                         .Select(entry => entry.ObjectPath)
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase)
+                        ?? [];
+                    var verifiedImportPaths = report?.Verification
+                        .Where(entry => entry.Ok && !failedVerificationPaths.Contains(entry.ObjectPath))
+                        .Select(entry => entry.ObjectPath)
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase)
+                        ?? [];
+                    var failedImportPaths = plannedImportPaths
+                        .Where(path => !verifiedImportPaths.Contains(path))
                         .ToList();
                     var tablesComplete = report is not null &&
                         report.StoryTableCount == changePlan.StoryTables.Count;
