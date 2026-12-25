@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
@@ -37,6 +38,30 @@ public sealed partial class MainWindow : IUpdateHost, IUpdaterProcessLauncher, I
         ToolboxLog.SetSink(this);
         // 组件那一侧也有自己的日志出口（它不依赖任何宿主的日志类），这里把它接到同一个输出框。
         UpdateKitLog.SetSink(this);
+        Update.PropertyChanged += Update_PropertyChanged;
+        RefreshUpdateStatusPanel();
+    }
+
+    private void Update_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(Update.StatusText) or nameof(Update.DetailText))
+        {
+            RefreshUpdateStatusPanel();
+        }
+    }
+
+    /// <summary>没有检查结果时不占位；开始检查或得到结果后才展开说明区。</summary>
+    private void RefreshUpdateStatusPanel()
+    {
+        if (UpdateStatusPanel is null)
+        {
+            return;
+        }
+
+        var hasContent =
+            !string.IsNullOrWhiteSpace(Update.StatusText) ||
+            !string.IsNullOrWhiteSpace(Update.DetailText);
+        UpdateStatusPanel.Visibility = hasContent ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>更新组件的日志出口：与 <see cref="IToolboxLogSink"/> 走同一条 AppendLog 路。</summary>
