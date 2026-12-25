@@ -627,6 +627,8 @@ namespace GalExcleTools
 
                 try
                 {
+                    // 合成器滑块是 400ms 防抖保存；关窗时先把还没落盘的最后一次调整刷掉。
+                    PersistPendingMixerSettings();
                     FlushStoryBeforeExit();
                 }
                 catch (Exception ex)

@@ -44,8 +44,15 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
+        private bool _isWorkspaceMigrationBusy;
+
         private async void ChooseProjectRootButton_Click(object sender, RoutedEventArgs e)
         {
+            if (_isWorkspaceMigrationBusy)
+            {
+                return;
+            }
+
             var picker = new FolderPicker
             {
                 SuggestedStartLocation = PickerLocationId.ComputerFolder
@@ -76,6 +83,7 @@ namespace GalExcleTools
                 return;
             }
 
+            _isWorkspaceMigrationBusy = true;
             try
             {
                 AppendLog(LogKind.Info, $"开始迁移整体项目目录：{oldProjectRootPath} -> {newProjectRootPath}");
@@ -104,6 +112,10 @@ namespace GalExcleTools
                 EnsureProjectRootDirectory(Settings.ProjectRootPath);
                 AppendLog(LogKind.Error, "整体项目目录迁移失败。", ex);
                 SetProjectRootStatus(InfoBarSeverity.Error, "目录迁移失败", $"已保留原目录和设置，未删除旧目录。错误：{ex.Message}");
+            }
+            finally
+            {
+                _isWorkspaceMigrationBusy = false;
             }
         }
 
@@ -180,6 +192,7 @@ namespace GalExcleTools
         }
 
         private DispatcherQueueTimer? _mixerSaveTimer;
+        private bool _hasPendingMixerSettingsSave;
         private readonly UISettings _systemThemeSettings = new();
 
         /// <summary>
@@ -356,6 +369,7 @@ namespace GalExcleTools
         /// </summary>
         private void ScheduleMixerSettingsSave()
         {
+            _hasPendingMixerSettingsSave = true;
             _mixerSaveTimer ??= DispatcherQueue.CreateTimer();
             _mixerSaveTimer.Interval = TimeSpan.FromMilliseconds(400);
             _mixerSaveTimer.IsRepeating = false;
@@ -367,8 +381,28 @@ namespace GalExcleTools
 
         private void MixerSaveTimer_Tick(DispatcherQueueTimer sender, object args)
         {
-            sender.Stop();
-            SaveAppSettings();
+            PersistPendingMixerSettings();
+        }
+
+        /// <summary>音频合成器滑块的防抖落盘；窗口关闭前也走这里，避免最后一次拖动丢在 400ms 防抖窗口里。</summary>
+        private void PersistPendingMixerSettings()
+        {
+            if (!_hasPendingMixerSettingsSave)
+            {
+                return;
+            }
+
+            _hasPendingMixerSettingsSave = false;
+            _mixerSaveTimer?.Stop();
+            try
+            {
+                SaveAppSettings();
+            }
+            catch (Exception error) when (
+                error is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                AppendLog(LogKind.Warning, "保存音频合成器设置失败，本次更改可能只在当前运行中有效。", error);
+            }
         }
 
         private void SaveAppSettings()
@@ -829,7 +863,6 @@ namespace GalExcleTools
                 var result = await ToolLinkService.FindInFolderAsync(kind, selectedFolder.Path, linked.Token);
                 if (!result.Found || string.IsNullOrWhiteSpace(result.ExecutablePath))
                 {
-                    ApplyToolLinkState(kind, new ToolLinkState(false, null, "未找到", result.Detail));
                     AppendLog(LogKind.Warning, $"工具连结 · {definition.Title}：{result.Detail}");
                     CompleteGlobalProgress($"没有找到 {definition.Title}", selectedFolder.Path);
                     ShowFloatingTip(InfoBarSeverity.Warning, $"没有找到 {definition.Title}", result.Detail);
@@ -934,27 +967,62 @@ namespace GalExcleTools
         {
             var version = ++_maintenanceRefreshVersion;
             var layout = AppCachePathService.CurrentLayout;
-            var sizes = await Task.Run(() =>
+            (long Thumbnails, long Posters, long UpdateCaches, long LogArchives) sizes;
+            try
             {
-                var logs = AppMaintenanceService.LogsDirectory;
-                long archiveBytes = 0;
-                foreach (var archive in RuntimeLogFile.ListArchives(logs))
+                sizes = await Task.Run(() =>
                 {
-                    try
+                    var logs = AppMaintenanceService.LogsDirectory;
+                    long archiveBytes = 0;
+                    foreach (var archive in RuntimeLogFile.ListArchives(logs))
                     {
-                        archiveBytes += new FileInfo(archive).Length;
+                        try
+                        {
+                            archiveBytes += new FileInfo(archive).Length;
+                        }
+                        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                        {
+                        }
                     }
-                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                    {
-                    }
+
+                    return (
+                        Thumbnails: AppMaintenanceService.GetDirectorySizeBytes(layout.ThumbnailCacheDirectory),
+                        Posters: AppMaintenanceService.GetDirectorySizeBytes(layout.VideoPosterCacheDirectory),
+                        UpdateCaches: AppMaintenanceService.GetUpdateCacheSizeBytes(layout),
+                        LogArchives: archiveBytes);
+                });
+            }
+            catch (Exception error) when (
+                error is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                if (version != _maintenanceRefreshVersion)
+                {
+                    return;
                 }
 
-                return (
-                    Thumbnails: AppMaintenanceService.GetDirectorySizeBytes(layout.ThumbnailCacheDirectory),
-                    Posters: AppMaintenanceService.GetDirectorySizeBytes(layout.VideoPosterCacheDirectory),
-                    UpdateCaches: AppMaintenanceService.GetUpdateCacheSizeBytes(layout),
-                    LogArchives: archiveBytes);
-            });
+                AppendLog(LogKind.Warning, "刷新储存管理占用失败。", error);
+                if (ThumbnailCacheRow is not null)
+                {
+                    ThumbnailCacheRow.Value = "读取失败";
+                }
+
+                if (VideoPosterCacheRow is not null)
+                {
+                    VideoPosterCacheRow.Value = "读取失败";
+                }
+
+                if (UpdateCacheRow is not null)
+                {
+                    UpdateCacheRow.Value = "读取失败";
+                }
+
+                if (LogArchiveRow is not null)
+                {
+                    LogArchiveRow.Value = "读取失败";
+                }
+
+                return;
+            }
 
             if (version != _maintenanceRefreshVersion)
             {
