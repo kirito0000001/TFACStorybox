@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using GalExcleTools.Controls;
 using GalExcleTools.Services;
 using GalExcleTools.ViewModels;
 using GalExcleTools.Views;
@@ -16,15 +18,14 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
-        // ============================== 工具连结 ==============================
-
         private bool _isToolLinkBusy;
         private int _toolLinkRefreshVersion;
+        private readonly Dictionary<ToolLinkKind, int> _toolLinkRowVersions = [];
 
         private static string BrushKey(bool usable) =>
             usable ? "SystemFillColorSuccessBrush" : "SystemFillColorCriticalBrush";
 
-        private GalExcleTools.Controls.SettingRowButton? GetToolLinkRow(ToolLinkKind kind) => kind switch
+        private SettingRowButton? GetToolLinkRow(ToolLinkKind kind) => kind switch
         {
             ToolLinkKind.Ffmpeg => ToolLinkFfmpegRow,
             ToolLinkKind.AtlasPython => ToolLinkAtlasPythonRow,
@@ -42,10 +43,19 @@ namespace GalExcleTools
             Settings.AudioAuditionEditorPath,
             Settings.AudioSoundCraftEditorPath);
 
+        private int GetToolLinkRowVersion(ToolLinkKind kind) =>
+            _toolLinkRowVersions.TryGetValue(kind, out var version) ? version : 0;
+
+        private bool IsCurrentToolLinkRowVersion(ToolLinkKind kind, int version) =>
+            GetToolLinkRowVersion(kind) == version;
+
         private async Task RefreshToolLinksAsync()
         {
             var version = ++_toolLinkRefreshVersion;
             var config = CaptureToolLinkConfig();
+            var rowVersions = ToolLinkService.Definitions.ToDictionary(
+                definition => definition.Kind,
+                definition => GetToolLinkRowVersion(definition.Kind));
             (ToolLinkKind Kind, ToolLinkState State)[] states;
             try
             {
@@ -55,16 +65,20 @@ namespace GalExcleTools
             }
             catch (Exception error)
             {
-                AppendLog(LogKind.Warning, "刷新工具连结状态失败。", error);
-                if (version == _toolLinkRefreshVersion)
+                if (version != _toolLinkRefreshVersion)
                 {
-                    foreach (var definition in ToolLinkService.Definitions)
+                    return;
+                }
+
+                AppendLog(LogKind.Warning, "刷新工具连结状态失败。", error);
+                foreach (var definition in ToolLinkService.Definitions)
+                {
+                    if (rowVersions[definition.Kind] == GetToolLinkRowVersion(definition.Kind))
                     {
-                        ApplyToolLinkState(
-                            definition.Kind,
-                            new ToolLinkState(false, null, "检测失败", error.Message));
+                        ApplyToolLinkState(definition.Kind, DetectionFailedState(error));
                     }
                 }
+
                 return;
             }
 
@@ -75,9 +89,43 @@ namespace GalExcleTools
 
             foreach (var (kind, state) in states)
             {
-                ApplyToolLinkState(kind, state);
+                if (rowVersions[kind] == GetToolLinkRowVersion(kind))
+                {
+                    ApplyToolLinkState(kind, state);
+                }
             }
         }
+
+        private async Task RefreshToolLinkAsync(ToolLinkKind kind)
+        {
+            var version = GetToolLinkRowVersion(kind) + 1;
+            _toolLinkRowVersions[kind] = version;
+            var config = CaptureToolLinkConfig();
+            try
+            {
+                var state = await Task.Run(() => ToolLinkService.Resolve(kind, config));
+                if (IsCurrentToolLinkRowVersion(kind, version))
+                {
+                    ApplyToolLinkState(kind, state);
+                }
+            }
+            catch (Exception error)
+            {
+                if (!IsCurrentToolLinkRowVersion(kind, version))
+                {
+                    return;
+                }
+
+                AppendLog(
+                    LogKind.Warning,
+                    $"工具连结 · {ToolLinkService.Get(kind).Title}：检测状态失败。",
+                    error);
+                ApplyToolLinkState(kind, DetectionFailedState(error));
+            }
+        }
+
+        private static ToolLinkState DetectionFailedState(Exception error) =>
+            new(false, null, "检测失败", error.Message);
 
         private void ApplyToolLinkState(ToolLinkKind kind, ToolLinkState state)
         {
@@ -114,6 +162,7 @@ namespace GalExcleTools
 
             _isToolLinkBusy = true;
             var definition = ToolLinkService.Get(kind);
+            var progressStarted = false;
             try
             {
                 var picker = new FolderPicker
@@ -125,19 +174,24 @@ namespace GalExcleTools
                 var selectedFolder = await picker.PickSingleFolderAsync();
                 if (selectedFolder is null)
                 {
+                    AppendLog(LogKind.User, $"工具连结 · {definition.Title}：取消选择安装文件夹。");
                     return;
                 }
 
                 ShowGlobalProgress($"连结 {definition.Title}", $"正在 {selectedFolder.Path} 中寻找对应软件…");
+                progressStarted = true;
                 var progressToken = GetGlobalProgressCancellationToken();
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-                using var linked = CancellationTokenSource.CreateLinkedTokenSource(progressToken, timeout.Token);
+                using var linked = new CancellationTokenSource.CreateLinkedTokenSource(progressToken, timeout.Token);
                 var result = await ToolLinkService.FindInFolderAsync(kind, selectedFolder.Path, linked.Token);
                 if (!result.Found || string.IsNullOrWhiteSpace(result.ExecutablePath))
                 {
-                    AppendLog(LogKind.Warning, $"工具连结 · {definition.Title}：{result.Detail}");
                     CompleteGlobalProgress($"没有找到 {definition.Title}", selectedFolder.Path);
-                    ShowFloatingTip(InfoBarSeverity.Warning, $"没有找到 {definition.Title}", result.Detail);
+                    ShowFloatingTip(
+                        InfoBarSeverity.Warning,
+                        $"没有找到 {definition.Title}",
+                        result.Detail,
+                        logMessage: $"工具连结 · {definition.Title}：{result.Detail}");
                     await HideGlobalProgressAfterDelayAsync(1400);
                     return;
                 }
@@ -145,29 +199,65 @@ namespace GalExcleTools
                 var executablePath = result.ExecutablePath;
                 if (!SaveToolLinkPath(kind, executablePath))
                 {
-                    throw new IOException("程序已找到，但工具连结设置写入失败。");
+                    AppendLog(
+                        LogKind.Warning,
+                        $"工具连结 · {definition.Title}：程序已找到，但设置写入失败，连结未保存：{executablePath}");
+                    CompleteGlobalProgress($"连结 {definition.Title} 未保存", "工具设置写入失败，详情已写入日志。");
+                    await HideGlobalProgressAfterDelayAsync(1400);
+                    return;
                 }
-                AppendLog(
-                    LogKind.User,
-                    $"工具连结 · {definition.Title}：{selectedFolder.Path} → {executablePath}");
-                await RefreshToolLinksAsync();
+
+                await RefreshToolLinkAsync(kind);
                 CompleteGlobalProgress($"已连结 {definition.Title}", executablePath);
-                ShowFloatingTip(InfoBarSeverity.Success, $"已连结 {definition.Title}", executablePath);
+                ShowFloatingTip(
+                    InfoBarSeverity.Success,
+                    $"已连结 {definition.Title}",
+                    executablePath,
+                    logMessage: $"工具连结 · {definition.Title}：{selectedFolder.Path} → {executablePath}");
                 await HideGlobalProgressAfterDelayAsync(900);
             }
             catch (OperationCanceledException)
             {
-                AppendLog(LogKind.Info, $"工具连结 · {definition.Title}：查找已取消或超时。");
+                if (!progressStarted)
+                {
+                    ShowFloatingTip(
+                        InfoBarSeverity.Informational,
+                        "已取消选择",
+                        "没有修改任何连结。",
+                        logMessage: $"工具连结 · {definition.Title}：已取消选择安装文件夹。");
+                    return;
+                }
+
                 CompleteGlobalProgress("查找已停止", "没有修改任何连结。");
-                ShowFloatingTip(InfoBarSeverity.Warning, "查找已停止", "查找超时或被取消，没有修改原有连结。");
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "查找已停止",
+                    "查找超时或被取消，没有修改原有连结。",
+                    logMessage: $"工具连结 · {definition.Title}：查找已取消或超时，没有修改原有连结。");
                 await HideGlobalProgressAfterDelayAsync(1000);
             }
             catch (Exception error)
             {
-                AppendLog(LogKind.Error, $"工具连结 · {definition.Title}：查找失败。", error);
-                CompleteGlobalProgress("查找失败", error.Message);
-                ShowFloatingTip(InfoBarSeverity.Error, $"{definition.Title} 连结失败", error.Message, error);
-                await HideGlobalProgressAfterDelayAsync(1400);
+                if (!progressStarted)
+                {
+                    ShowFloatingTip(
+                        InfoBarSeverity.Error,
+                        $"{definition.Title} 连结失败",
+                        error.Message,
+                        error,
+                        $"工具连结 · {definition.Title}：打开文件夹选择器失败。");
+                }
+                else
+                {
+                    CompleteGlobalProgress("查找失败", error.Message);
+                    ShowFloatingTip(
+                        InfoBarSeverity.Error,
+                        $"{definition.Title} 连结失败",
+                        error.Message,
+                        error,
+                        $"工具连结 · {definition.Title}：查找或保存连结失败。");
+                    await HideGlobalProgressAfterDelayAsync(1400);
+                }
             }
             finally
             {
@@ -191,19 +281,24 @@ namespace GalExcleTools
                 case ToolLinkKind.SoundCraft:
                     Settings.AudioSoundCraftEditorPath = executablePath;
                     return Settings.LastSaveSucceeded;
-                case ToolLinkKind.Photoshop:
-                    PaintingAppLauncher.SetConfiguredExecutablePath(PaintingApp.Photoshop, executablePath);
-                    return true;
-                case ToolLinkKind.Sai:
-                    PaintingAppLauncher.SetConfiguredExecutablePath(PaintingApp.Sai, executablePath);
-                    return true;
-                case ToolLinkKind.Huashijie:
-                    PaintingAppLauncher.SetConfiguredExecutablePath(PaintingApp.Huashijie, executablePath);
-                    return true;
-                default:
-                    return false;
             }
+
+            if (ToPaintingApp(kind) is { } paintingApp)
+            {
+                PaintingAppLauncher.SetConfiguredExecutablePath(paintingApp, executablePath);
+                return true;
+            }
+
+            return false;
         }
+
+        private static PaintingApp? ToPaintingApp(ToolLinkKind kind) => kind switch
+        {
+            ToolLinkKind.Photoshop => PaintingApp.Photoshop,
+            ToolLinkKind.Sai => PaintingApp.Sai,
+            ToolLinkKind.Huashijie => PaintingApp.Huashijie,
+            _ => null
+        };
 
         private async void ToolLinkRow_ContextRequested(
             UIElement sender,
@@ -225,7 +320,8 @@ namespace GalExcleTools
             }
             catch (Exception error)
             {
-                state = new ToolLinkState(false, null, "检测失败", error.Message);
+                AppendLog(LogKind.Warning, $"工具连结 · {definition.Title}：检测状态失败。", error);
+                state = DetectionFailedState(error);
             }
 
             var canClearOverride = ToolLinkService.HasManualOverride(kind, config);
@@ -240,80 +336,40 @@ namespace GalExcleTools
                 return;
             }
 
-            // 即便落盘失败（已由 SaveFailed 报错），内存里的当前连结也已变化；刷新行以反映本次运行的真实状态。
             ClearToolLinkOverride(kind);
-            await RefreshToolLinksAsync();
+            await RefreshToolLinkAsync(kind);
         }
 
         private bool ClearToolLinkOverride(ToolLinkKind kind)
         {
             var definition = ToolLinkService.Get(kind);
-            try
+            var paintingApp = ToPaintingApp(kind);
+            if (paintingApp is { } app)
             {
-                switch (kind)
+                if (!PaintingAppLauncher.ClearConfiguredExecutablePath(app))
                 {
-                    case ToolLinkKind.Ffmpeg:
-                        Settings.FFmpegPath = string.Empty;
-                        if (!Settings.LastSaveSucceeded)
-                        {
-                            return false;
-                        }
-                        break;
-                    case ToolLinkKind.AtlasPython:
-                        Settings.AtlasPythonPath = string.Empty;
-                        if (!Settings.LastSaveSucceeded)
-                        {
-                            return false;
-                        }
-                        break;
-                    case ToolLinkKind.Audition:
-                        Settings.AudioAuditionEditorPath = string.Empty;
-                        if (!Settings.LastSaveSucceeded)
-                        {
-                            return false;
-                        }
-                        break;
-                    case ToolLinkKind.SoundCraft:
-                        Settings.AudioSoundCraftEditorPath = string.Empty;
-                        if (!Settings.LastSaveSucceeded)
-                        {
-                            return false;
-                        }
-                        break;
-                    case ToolLinkKind.Photoshop:
-                        if (!PaintingAppLauncher.ClearConfiguredExecutablePath(PaintingApp.Photoshop))
-                        {
-                            ShowFloatingTip(InfoBarSeverity.Error, $"{definition.Title} 清除失败", "画图软件连结配置写不进去，详情已写入日志。");
-                            return false;
-                        }
-                        break;
-                    case ToolLinkKind.Sai:
-                        if (!PaintingAppLauncher.ClearConfiguredExecutablePath(PaintingApp.Sai))
-                        {
-                            ShowFloatingTip(InfoBarSeverity.Error, $"{definition.Title} 清除失败", "画图软件连结配置写不进去，详情已写入日志。");
-                            return false;
-                        }
-                        break;
-                    case ToolLinkKind.Huashijie:
-                        if (!PaintingAppLauncher.ClearConfiguredExecutablePath(PaintingApp.Huashijie))
-                        {
-                            ShowFloatingTip(InfoBarSeverity.Error, $"{definition.Title} 清除失败", "画图软件连结配置写不进去，详情已写入日志。");
-                            return false;
-                        }
-                        break;
+                    ShowFloatingTip(
+                        InfoBarSeverity.Error,
+                        $"{definition.Title} 清除失败",
+                        "画图软件连结配置写不进去，详情已写入日志。",
+                        logMessage: $"工具连结 · {definition.Title}：清除手动连结失败。");
+                    return false;
                 }
-
-                AppendLog(LogKind.User, $"工具连结 · {definition.Title}：已清除手动连结，恢复自动探测 / 随包优先。");
-                ShowFloatingTip(InfoBarSeverity.Success, "已恢复自动", $"{definition.Title} 的手动连结已清除。");
-                return true;
             }
-            catch (Exception error) when (
-                error is IOException or UnauthorizedAccessException or NotSupportedException)
+            else if (!SaveToolLinkPath(kind, string.Empty))
             {
-                AppendLog(LogKind.Error, $"工具连结 · {definition.Title}：清除手动连结失败。", error);
-                ShowFloatingTip(InfoBarSeverity.Error, $"{definition.Title} 清除失败", error.Message, error);
+                AppendLog(
+                    LogKind.Warning,
+                    $"工具连结 · {definition.Title}：设置写入失败；当前运行中已恢复自动，但下次启动可能仍使用旧连结。");
                 return false;
             }
+
+            ShowFloatingTip(
+                InfoBarSeverity.Success,
+                "已恢复自动",
+                $"{definition.Title} 的手动连结已清除。",
+                logMessage: $"工具连结 · {definition.Title}：已清除手动连结，恢复自动探测 / 随包优先。");
+            return true;
         }
     }
 }
