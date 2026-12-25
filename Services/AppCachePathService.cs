@@ -18,7 +18,9 @@ internal sealed record WorkspaceCacheLayout(
     string VideoPosterCacheDirectory,
     string PythonCacheDirectory,
     string TempDirectory,
-    string UpdateWorkDirectory);
+    string UpdateWorkDirectory,
+    string UpdatePackagesDirectory,
+    string UpdateStagingDirectory);
 
 /// <summary>
 /// 工具箱级缓存的位置（唯一口径）。
@@ -42,6 +44,8 @@ internal static class AppCachePathService
     public const string ThumbnailCacheFolderName = "ThumbnailCache";
     public const string VideoPosterFolderName = "VideoPosters";
     public const string PythonCacheFolderName = "Python";
+    public const string UpdatePackagesFolderName = "Updates";
+    public const string UpdateStagingFolderName = "UpdateStaging";
 
     private static WorkspaceCacheLayout _layout = BuildLayout(NormalizeWorkspaceRoot(null));
 
@@ -60,6 +64,10 @@ internal static class AppCachePathService
     public static string TempDirectory => Volatile.Read(ref _layout).TempDirectory;
 
     public static string UpdateWorkDirectory => Volatile.Read(ref _layout).UpdateWorkDirectory;
+
+    public static string UpdatePackagesDirectory => Volatile.Read(ref _layout).UpdatePackagesDirectory;
+
+    public static string UpdateStagingDirectory => Volatile.Read(ref _layout).UpdateStagingDirectory;
 
     /// <summary>把当前缓存根切到工作区；空值或坏路径回落到默认工作区（与设置服务同一口径）。</summary>
     public static void SetWorkspaceRoot(string? workspaceRoot)
@@ -101,6 +109,7 @@ internal static class AppCachePathService
     {
         var dataDirectory = Path.Combine(workspaceRoot, WorkspaceDataFolderName);
         var cacheDirectory = Path.Combine(dataDirectory, CacheFolderName);
+        var updateWorkDirectory = Path.Combine(dataDirectory, UpdateWorkFolderName);
         return new WorkspaceCacheLayout(
             workspaceRoot,
             dataDirectory,
@@ -109,6 +118,8 @@ internal static class AppCachePathService
             Path.Combine(cacheDirectory, VideoPosterFolderName),
             Path.Combine(cacheDirectory, PythonCacheFolderName),
             Path.Combine(dataDirectory, TempFolderName),
-            Path.Combine(dataDirectory, UpdateWorkFolderName));
+            updateWorkDirectory,
+            Path.Combine(updateWorkDirectory, UpdatePackagesFolderName),
+            Path.Combine(updateWorkDirectory, UpdateStagingFolderName));
     }
 }

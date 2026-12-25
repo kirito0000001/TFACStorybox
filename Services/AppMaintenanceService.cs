@@ -24,6 +24,14 @@ internal static class AppMaintenanceService
 
     public static string VideoPosterCacheDirectory => AppCachePathService.VideoPosterCacheDirectory;
 
+    public static string UpdateWorkDirectory => AppCachePathService.UpdateWorkDirectory;
+
+    /// <summary>已下载的更新包（含半截 .download）；和 UpdateKit 的 UpdateCacheStore 同一个目录。</summary>
+    public static string UpdatePackagesDirectory => AppCachePathService.UpdatePackagesDirectory;
+
+    /// <summary>覆盖器解包更新时的暂存目录（由热更新脚本清理；失败退出时可能留下）。</summary>
+    public static string UpdateStagingDirectory => AppCachePathService.UpdateStagingDirectory;
+
     /// <summary>目录体积；不存在 / 读不动都返回 0，不抛。</summary>
     public static long GetDirectorySizeBytes(string path)
     {
@@ -124,6 +132,17 @@ internal static class AppMaintenanceService
         }
 
         return (files, bytes);
+    }
+
+    /// <summary>热更新可清理缓存：已下载的更新包 + 解包暂存；不含运行器、更新日志和启动标记。</summary>
+    public static long GetUpdateCacheSizeBytes() =>
+        GetDirectorySizeBytes(UpdatePackagesDirectory) + GetDirectorySizeBytes(UpdateStagingDirectory);
+
+    public static (int Files, long Bytes) ClearUpdateCache()
+    {
+        var packages = ClearDirectory(UpdatePackagesDirectory);
+        var staging = ClearDirectory(UpdateStagingDirectory);
+        return (packages.Files + staging.Files, packages.Bytes + staging.Bytes);
     }
 
     public static bool OpenDirectory(string path)

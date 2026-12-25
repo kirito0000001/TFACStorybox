@@ -3615,7 +3615,7 @@
                         <StackPanel Padding="16" Spacing="12">
                             <TextBlock Text="储存管理" Style="{StaticResource SectionTitleStyle}" />
                             <TextBlock
-                                Text="缩略图与视频海报缓存位于工作区的 .GalExcleTools 目录；这里只清理这两类缓存与日志归档，不触碰项目素材，缓存会在需要时重新生成。"
+                                Text="缩略图、视频海报与热更新缓存都位于工作区的 .GalExcleTools 目录；左键清理可再生缓存与日志归档，不触碰项目素材和更新运行器。"
                                 Style="{StaticResource SubtleTextStyle}"
                                 TextWrapping="Wrap" />
                             <controls:SettingRowButton
@@ -3635,6 +3635,14 @@
                                 ContextRequested="MaintenanceRow_ContextRequested"
                                 ToolTipService.ToolTip="位于工作区 .GalExcleTools\Cache\VideoPosters。左键清理，右键打开位置；视频卡片会按需重新抽帧。" />
                             <controls:SettingRowButton
+                                x:Name="UpdateCacheRow"
+                                Label="热更新缓存"
+                                Value="读取中…"
+                                Tag="UpdateCaches"
+                                Click="ClearUpdateCacheButton_Click"
+                                ContextRequested="MaintenanceRow_ContextRequested"
+                                ToolTipService.ToolTip="位于工作区 .GalExcleTools\Update：已下载的更新包与解包暂存。左键清理，右键打开位置；下次更新会重新下载。" />
+                            <controls:SettingRowButton
                                 x:Name="LogArchiveRow"
                                 Label="运行日志归档"
                                 Value="读取中…"
@@ -3642,10 +3650,6 @@
                                 Click="ClearLogArchivesButton_Click"
                                 ContextRequested="MaintenanceRow_ContextRequested"
                                 ToolTipService.ToolTip="左键清理历史日志归档，右键打开日志位置。当前正在写的 runtime.log 会保留；日志属于诊断数据，仍位于系统应用数据目录。" />
-                            <TextBlock
-                                x:Name="SettingsFilePathText"
-                                Style="{StaticResource SubtleTextStyle}"
-                                TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
 

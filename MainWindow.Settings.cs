@@ -951,6 +951,7 @@ namespace GalExcleTools
                 return (
                     Thumbnails: AppMaintenanceService.GetDirectorySizeBytes(AppMaintenanceService.ThumbnailCacheDirectory),
                     Posters: AppMaintenanceService.GetDirectorySizeBytes(AppMaintenanceService.VideoPosterCacheDirectory),
+                    UpdateCaches: AppMaintenanceService.GetUpdateCacheSizeBytes(),
                     LogArchives: archiveBytes);
             });
 
@@ -969,14 +970,14 @@ namespace GalExcleTools
                 VideoPosterCacheRow.Value = FormatStorageSize(sizes.Posters);
             }
 
+            if (UpdateCacheRow is not null)
+            {
+                UpdateCacheRow.Value = FormatStorageSize(sizes.UpdateCaches);
+            }
+
             if (LogArchiveRow is not null)
             {
                 LogArchiveRow.Value = FormatStorageSize(sizes.LogArchives);
-            }
-
-            if (SettingsFilePathText is not null)
-            {
-                SettingsFilePathText.Text = _appSettingsService.SettingsFilePath;
             }
         }
 
@@ -1009,6 +1010,7 @@ namespace GalExcleTools
             {
                 "Thumbnails" => (Path: AppMaintenanceService.ThumbnailCacheDirectory, Label: "缩略图缓存目录"),
                 "VideoPosters" => (Path: AppMaintenanceService.VideoPosterCacheDirectory, Label: "视频海报缓存目录"),
+                "UpdateCaches" => (Path: AppMaintenanceService.UpdateWorkDirectory, Label: "热更新目录"),
                 "LogArchives" => (Path: AppMaintenanceService.LogsDirectory, Label: "日志目录"),
                 _ => (Path: (string?)null, Label: (string?)null)
             };
@@ -1084,6 +1086,44 @@ namespace GalExcleTools
             var cleared = await Task.Run(AppMaintenanceService.ClearRuntimeLogArchives);
             ReportCacheCleared("日志归档", cleared);
             await RefreshMaintenanceInfoAsync();
+        }
+
+        private async void ClearUpdateCacheButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (!CanClearUpdateCacheNow())
+            {
+                return;
+            }
+
+            if (!await ConfirmClearCacheAsync(
+                    "清理热更新缓存",
+                    "会删除已经下载的更新包和解包暂存；下次热更新会重新下载。更新运行器、更新日志和启动标记会保留，确定清理？"))
+            {
+                return;
+            }
+
+            if (!CanClearUpdateCacheNow())
+            {
+                return;
+            }
+
+            var cleared = await Task.Run(AppMaintenanceService.ClearUpdateCache);
+            ReportCacheCleared("热更新缓存", cleared);
+            await RefreshMaintenanceInfoAsync();
+        }
+
+        private bool CanClearUpdateCacheNow()
+        {
+            if (!Update.IsDownloading)
+            {
+                return true;
+            }
+
+            ShowFloatingTip(
+                InfoBarSeverity.Warning,
+                "正在下载更新",
+                "下载完成前不能清理热更新缓存，请等下载结束或先在进度条上取消。");
+            return false;
         }
 
         private async Task<bool> ConfirmClearCacheAsync(string title, string message)

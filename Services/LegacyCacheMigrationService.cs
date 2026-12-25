@@ -91,7 +91,7 @@ internal static class LegacyCacheMigrationService
                  {
                      UpdateCacheStore.UpdatesFolderName,
                      UpdateLaunchService.RunnerDirectoryName,
-                     "UpdateStaging",
+                     AppCachePathService.UpdateStagingFolderName,
                      "UpdateLogs",
                  })
         {
