@@ -3285,6 +3285,7 @@
                                         Grid.Column="1"
                                         HorizontalAlignment="Right"
                                         VerticalAlignment="Center"
+                                        MinWidth="0"
                                         MinHeight="0"
                                         IsOn="{Binding Settings.UpdateAutoCheckEnabled, Mode=TwoWay}"
                                         ToolTipService.ToolTip="开启后，每次启动会先检查一次线上更新。">
