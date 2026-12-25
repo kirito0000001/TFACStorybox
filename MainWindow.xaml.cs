@@ -764,7 +764,7 @@ namespace GalExcleTools
         {
             if (StoryTextTextBox is not null)
             {
-                StoryTextTextBox.FontSize = AppUiDefaults.StoryTextFontSize;
+                StoryTextTextBox.FontSize = 20;
                 // 字号固定为默认值；字体仍随主题/界面统一走。
                 ApplyStoryTextFontFamily(StoryTextTextBox);
             }
