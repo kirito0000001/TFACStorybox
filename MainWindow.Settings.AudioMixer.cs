@@ -19,20 +19,9 @@ namespace GalExcleTools
             Action<VoiceMixerSettings, double> SetVolume);
 
         private DispatcherQueueTimer? _mixerSaveTimer;
-        private MixerChannelControl[]? _mixerControls;
+        private MixerChannelControl[] _mixerControls = [];
         private bool _hasPendingMixerSettingsSave;
         private bool _isInitializingMixer;
-
-        private MixerChannelControl[] MixerControls => _mixerControls ??=
-        [
-            new("主音量", MixerMasterSlider, MixerMasterValue, mixer => mixer.Master, (mixer, value) => mixer.Master = value),
-            new("语音", MixerVoiceSlider, MixerVoiceValue, mixer => mixer.Voice, (mixer, value) => mixer.Voice = value),
-            new("BGM", MixerBgmSlider, MixerBgmValue, mixer => mixer.Bgm, (mixer, value) => mixer.Bgm = value),
-            new("语音播放时 BGM", MixerBgmDuringVoiceSlider, MixerBgmDuringVoiceValue, mixer => mixer.BgmDuringVoice, (mixer, value) => mixer.BgmDuringVoice = value),
-            new("剧情音效", MixerSceneSeSlider, MixerSceneSeValue, mixer => mixer.SceneSe, (mixer, value) => mixer.SceneSe = value),
-            new("影像", MixerMovieSlider, MixerMovieValue, mixer => mixer.Movie, (mixer, value) => mixer.Movie = value),
-            new("环境音", MixerBgvNormalSlider, MixerBgvNormalValue, mixer => mixer.BgvNormal, (mixer, value) => mixer.BgvNormal = value)
-        ];
 
         /// <summary>读取混音设置；旧存档缺少该段或显式保存为 null 时补默认值。</summary>
         private VoiceMixerSettings EnsureMixerSettings()
@@ -50,7 +39,7 @@ namespace GalExcleTools
 
         private MixerChannelControl? FindMixerChannel(Slider slider)
         {
-            foreach (var channel in MixerControls)
+            foreach (var channel in _mixerControls)
             {
                 if (ReferenceEquals(channel.Slider, slider))
                 {
@@ -64,11 +53,22 @@ namespace GalExcleTools
         /// <summary>启动时把已保存的混音参数写入控件。</summary>
         private void InitializeMixerControls()
         {
+            _mixerControls =
+            [
+                new("主音量", MixerMasterSlider, MixerMasterValue, mixer => mixer.Master, (mixer, value) => mixer.Master = value),
+                new("语音", MixerVoiceSlider, MixerVoiceValue, mixer => mixer.Voice, (mixer, value) => mixer.Voice = value),
+                new("BGM", MixerBgmSlider, MixerBgmValue, mixer => mixer.Bgm, (mixer, value) => mixer.Bgm = value),
+                new("语音播放时 BGM", MixerBgmDuringVoiceSlider, MixerBgmDuringVoiceValue, mixer => mixer.BgmDuringVoice, (mixer, value) => mixer.BgmDuringVoice = value),
+                new("剧情音效", MixerSceneSeSlider, MixerSceneSeValue, mixer => mixer.SceneSe, (mixer, value) => mixer.SceneSe = value),
+                new("影像", MixerMovieSlider, MixerMovieValue, mixer => mixer.Movie, (mixer, value) => mixer.Movie = value),
+                new("环境音", MixerBgvNormalSlider, MixerBgvNormalValue, mixer => mixer.BgvNormal, (mixer, value) => mixer.BgvNormal = value)
+            ];
+
             var mixer = EnsureMixerSettings();
             _isInitializingMixer = true;
             try
             {
-                foreach (var channel in MixerControls)
+                foreach (var channel in _mixerControls)
                 {
                     channel.Slider.Value = Math.Clamp(channel.GetVolume(mixer), 0, 100);
                     channel.ValueText.Text = FormatMixerVolume(channel.Slider.Value);
