@@ -528,7 +528,6 @@ namespace GalExcleTools
                     LogKind.User,
                     _applicationViewModel.Settings.ShowLogPanel ? "已开启日志显示。" : "已关闭日志显示。");
             };
-            _applicationViewModel.Settings.StoryTextFontSizeChanged += (_, _) => ApplyStoryTextFontSizeToUi();
             _applicationViewModel.Settings.ShowFullStoryChapterLengthChanged += (_, _) => UpdateStoryRowIndexInput();
             _applicationViewModel.Settings.StoryPreviewDisplayChanged += (_, _) => ApplyStoryPreviewDisplaySettingsToUi();
             _storyEditorViewModel.ConfigureCommands(
@@ -677,7 +676,7 @@ namespace GalExcleTools
             InitializeMixerControls();
             UpdateBottomPanelsVisibility();
             ApplyUnrealSyncSettingsToUi();
-            ApplyStoryTextFontSizeToUi();
+            ApplyStoryTextStyleToUi();
             ApplyStoryPreviewDisplaySettingsToUi();
             var projectRootAvailable = EnsureProjectRootDirectory(Settings.ProjectRootPath);
             if (projectRootAvailable)
@@ -756,47 +755,17 @@ namespace GalExcleTools
                 : Visibility.Collapsed;
         }
 
-        private void AssetLibraryScrollSpeedSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
-        {
-            if (AssetLibraryScrollSpeedValueText is null)
-            {
-                return;
-            }
-
-            Settings.AssetLibraryScrollSpeedMultiplier = AssetLibraryScrollSpeedSlider.Value;
-        }
-
-        private void UpdateAssetLibraryScrollSpeedText()
-        {
-            AssetLibraryScrollSpeedValueText.Text = Settings.AssetLibraryScrollSpeedText;
-        }
-
-        private void StoryTextFontSizeSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
-        {
-            if (StoryTextFontSizeValueText is null)
-            {
-                return;
-            }
-
-            Settings.StoryTextFontSize = StoryTextFontSizeSlider.Value;
-        }
-
         private void StoryChapterLengthDisplayCheckBox_Changed(object sender, RoutedEventArgs e)
         {
             Settings.ShowFullStoryChapterLength = ShowFullChapterLengthCheckBox?.IsChecked == true;
         }
 
-        private void UpdateStoryTextFontSizeText()
-        {
-            StoryTextFontSizeValueText.Text = Settings.StoryTextFontSizeText;
-        }
-
-        private void ApplyStoryTextFontSizeToUi()
+        private void ApplyStoryTextStyleToUi()
         {
             if (StoryTextTextBox is not null)
             {
-                StoryTextTextBox.FontSize = Math.Clamp(Settings.StoryTextFontSize, 16, 32);
-                // 字体也在这里给：和字号同一个入口，切主题/改设置都走一遍。
+                StoryTextTextBox.FontSize = AppUiDefaults.StoryTextFontSize;
+                // 字号固定为默认值；字体仍随主题/界面统一走。
                 ApplyStoryTextFontFamily(StoryTextTextBox);
             }
         }

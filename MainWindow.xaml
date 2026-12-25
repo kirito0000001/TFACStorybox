@@ -3593,54 +3593,6 @@
                         </StackPanel>
                     </Border>
 
-                    <Expander>
-                        <Expander.Header>
-                            <TextBlock Text="素材库显示" Style="{StaticResource SectionTitleStyle}" />
-                        </Expander.Header>
-
-                        <StackPanel Padding="18" Spacing="12">
-                            <TextBlock Text="整体页面滚动速度" />
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <Slider
-                                    x:Name="AssetLibraryScrollSpeedSlider"
-                                    Minimum="0.5"
-                                    Maximum="3"
-                                    StepFrequency="0.1"
-                                    Value="{Binding Settings.AssetLibraryScrollSpeedMultiplier, Mode=TwoWay}"
-                                    ValueChanged="AssetLibraryScrollSpeedSlider_ValueChanged" />
-                                <TextBlock
-                                    x:Name="AssetLibraryScrollSpeedValueText"
-                                    Grid.Column="1"
-                                    Text="{Binding Settings.AssetLibraryScrollSpeedText, Mode=OneWay}"
-                                    VerticalAlignment="Center" />
-                            </Grid>
-                            <TextBlock Text="剧情文本字号" Margin="0,10,0,0" />
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <Slider
-                                    x:Name="StoryTextFontSizeSlider"
-                                    Minimum="16"
-                                    Maximum="32"
-                                    StepFrequency="1"
-                                    Value="{Binding Settings.StoryTextFontSize, Mode=TwoWay}"
-                                    ValueChanged="StoryTextFontSizeSlider_ValueChanged" />
-                                <TextBlock
-                                    x:Name="StoryTextFontSizeValueText"
-                                    Grid.Column="1"
-                                    MinWidth="44"
-                                    Text="{Binding Settings.StoryTextFontSizeText, Mode=OneWay}"
-                                    VerticalAlignment="Center" />
-                            </Grid>
-                        </StackPanel>
-                    </Expander>
-
                     <Border HorizontalAlignment="Stretch" Style="{StaticResource PanelBorderStyle}">
                         <StackPanel Padding="16" Spacing="12">
                             <TextBlock Text="外部音频编辑器" Style="{StaticResource SectionTitleStyle}" />

@@ -23,8 +23,6 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     private bool _showLogPanel = true;
     private int _themeModeIndex = 1;
     private int _startupBehaviorIndex;
-    private double _assetLibraryScrollSpeedMultiplier = 1.5;
-    private double _storyTextFontSize = 20;
     private bool _showFullStoryChapterLength;
     private bool _showFullStoryCharacterArt;
     private bool _showStoryCharacterSlot4;
@@ -54,8 +52,6 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     public event EventHandler? ProjectRootStatusChanged;
 
     public event EventHandler? LogPanelVisibilityChanged;
-
-    public event EventHandler? StoryTextFontSizeChanged;
 
     public event EventHandler? ShowFullStoryChapterLengthChanged;
 
@@ -198,47 +194,6 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
             }
         }
     }
-
-    public double AssetLibraryScrollSpeedMultiplier
-    {
-        get => _assetLibraryScrollSpeedMultiplier;
-        set
-        {
-            var roundedValue = Math.Round(value, 1);
-            if (SetProperty(ref _assetLibraryScrollSpeedMultiplier, roundedValue))
-            {
-                _settings.AssetLibraryScrollSpeedMultiplier = roundedValue;
-                OnPropertyChanged(nameof(AssetLibraryScrollSpeedText));
-                if (!_isLoadingSettings)
-                {
-                    Save();
-                }
-            }
-        }
-    }
-
-    public string AssetLibraryScrollSpeedText => $"{AssetLibraryScrollSpeedMultiplier:0.0}x";
-
-    public double StoryTextFontSize
-    {
-        get => _storyTextFontSize;
-        set
-        {
-            var roundedValue = Math.Round(value);
-            if (SetProperty(ref _storyTextFontSize, roundedValue))
-            {
-                _settings.StoryTextFontSize = roundedValue;
-                OnPropertyChanged(nameof(StoryTextFontSizeText));
-                if (!_isLoadingSettings)
-                {
-                    Save();
-                    StoryTextFontSizeChanged?.Invoke(this, EventArgs.Empty);
-                }
-            }
-        }
-    }
-
-    public string StoryTextFontSizeText => $"{Math.Round(StoryTextFontSize)}";
 
     /// <summary>
     /// 语音规整用的 ffmpeg.exe。空串 = 用随包副本（<c>Tools\Audio\ffmpeg\ffmpeg.exe</c>）。
@@ -549,11 +504,6 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         imported.UpdateLastStatus = _settings.UpdateLastStatus;
         imported.Mixer ??= new VoiceMixerSettings();
         NormalizeMixer(imported.Mixer);
-        imported.AssetLibraryScrollSpeedMultiplier = Math.Clamp(
-            Math.Round(imported.AssetLibraryScrollSpeedMultiplier, 1),
-            0.5,
-            3);
-        imported.StoryTextFontSize = Math.Clamp(imported.StoryTextFontSize, 16, 32);
         imported.UpdateConnectionTimeoutSeconds = Math.Clamp(imported.UpdateConnectionTimeoutSeconds, 10, 180);
 
         _settings = imported;
@@ -645,8 +595,6 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
             ThemeModeIndex = ThemeModeService.ToIndex(normalizedThemeMode, settings.NightModeEnabled);
             StartupBehaviorIndex = Enum.IsDefined(settings.StartupBehavior) ? (int)settings.StartupBehavior : 0;
             ShowLogPanel = settings.ShowLogPanel;
-            AssetLibraryScrollSpeedMultiplier = settings.AssetLibraryScrollSpeedMultiplier;
-            StoryTextFontSize = Math.Clamp(settings.StoryTextFontSize, 16, 32);
             ShowFullStoryChapterLength = settings.ShowFullStoryChapterLength;
             ShowFullStoryCharacterArt = settings.ShowFullStoryCharacterArt;
             ShowStoryCharacterSlot4 = settings.ShowStoryCharacterSlot4;

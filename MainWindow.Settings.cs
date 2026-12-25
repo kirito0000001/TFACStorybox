@@ -1231,7 +1231,7 @@ namespace GalExcleTools
             {
                 RenderLogItems();
             }
-            ApplyStoryTextFontSizeToUi();
+            ApplyStoryTextStyleToUi();
             UpdateStoryRowIndexInput();
             ApplyStoryPreviewDisplaySettingsToUi();
             UpdateFFmpegStatusText();

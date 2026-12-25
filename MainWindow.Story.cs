@@ -108,7 +108,7 @@ namespace GalExcleTools
             }
             ClearStoryAssetPathCache();
             _storyBgmPlaybackSuppressed = false;
-            ApplyStoryTextFontSizeToUi();
+            ApplyStoryTextStyleToUi();
             UpdateStoryEditorHeader();
             _storyEditorViewModel.AssetStatusText = _currentStoryAssetLibrary is null
                 ? "当前项目未关联素材库。"

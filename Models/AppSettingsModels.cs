@@ -86,10 +86,6 @@ internal sealed class AppSettings
     /// <summary>音频合成器各通道音量；老存档没有这一段时用默认值。</summary>
     public VoiceMixerSettings Mixer { get; set; } = new();
 
-    public double AssetLibraryScrollSpeedMultiplier { get; set; } = 1.5;
-
-    public double StoryTextFontSize { get; set; } = 20;
-
     public bool ShowFullStoryChapterLength { get; set; }
 
     /// <summary>剧情编辑器预览默认显示完整立绘（不勾就只显示上半身）。</summary>
