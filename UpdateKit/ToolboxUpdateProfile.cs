@@ -37,10 +37,18 @@ public sealed record ToolboxUpdateProfile
     public required string UserAgent { get; init; }
 
     /// <summary>
-    /// 本机工作目录名（<c>%LOCALAPPDATA%</c> 下）：<c>Updates</c> / <c>UpdateRunners</c> /
+    /// 默认本机工作目录名（<c>%LOCALAPPDATA%</c> 下）：<c>Updates</c> / <c>UpdateRunners</c> /
     /// <c>update-startup.json</c> / <c>PendingCleanup.txt</c> 都在这里面。
+    /// 宿主提供 <see cref="WorkRootDirectory"/> 时只是回退值。
     /// </summary>
     public required string LocalAppDataFolder { get; init; }
+
+    /// <summary>
+    /// 可选的本机工作根绝对路径。留空沿用 <c>%LOCALAPPDATA%\{LocalAppDataFolder}</c>；
+    /// 宿主（如 GalExcleTools）把它指到工作区私有目录，更新包缓存、覆盖器与启动标记就都不占系统盘。
+    /// 默认缓存目录按当前 profile 实时解析，工作区切换后重新 Initialize 即可生效。
+    /// </summary>
+    public string? WorkRootDirectory { get; init; }
 
     /// <summary>客户端覆盖器在程序目录里的相对路径。</summary>
     public string UpdaterRelativePath { get; init; } = @"Scripts\热更新覆盖.ps1";
@@ -61,10 +69,12 @@ public sealed record ToolboxUpdateProfile
     /// <summary>Release 页面地址（界面上「打开 Release 页面」用）。</summary>
     public string ReleasesPageUrl => $"https://gitee.com/{GiteeOwner}/{GiteeRepository}/releases";
 
-    /// <summary>本机工作根：<c>%LOCALAPPDATA%\{LocalAppDataFolder}</c>。</summary>
-    public string LocalWorkRoot => System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        LocalAppDataFolder);
+    /// <summary>本机工作根：显式 <see cref="WorkRootDirectory"/>，否则 <c>%LOCALAPPDATA%\{LocalAppDataFolder}</c>。</summary>
+    public string LocalWorkRoot => string.IsNullOrWhiteSpace(WorkRootDirectory)
+        ? System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            LocalAppDataFolder)
+        : WorkRootDirectory.Trim();
 }
 
 /// <summary>

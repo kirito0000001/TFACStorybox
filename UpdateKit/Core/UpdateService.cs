@@ -35,7 +35,7 @@ internal sealed class UpdateService
     /// <param name="toolboxStableKey">
     /// 只在联调/测试里覆盖（默认就是本工具的固定标识）。生产路径永远走默认值。
     /// </param>
-    /// <param name="cacheStore">缓存目录；测试可以指到临时目录，不去碰 <c>%LOCALAPPDATA%</c>。</param>
+    /// <param name="cacheStore">缓存目录；测试可以指到临时目录，不去碰 profile 的工作根。</param>
     public UpdateService(
         GiteeReleaseClient? client = null,
         string? toolboxStableKey = null,

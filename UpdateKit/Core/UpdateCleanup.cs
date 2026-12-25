@@ -27,7 +27,8 @@ internal sealed record UpdateCleanupOutcome(
 ///
 /// 什么时候才算「新版真的能用」？<b>它自己启动过一次</b>。所以：
 /// <list type="number">
-///   <item>每次启动都在 <c>%LOCALAPPDATA%\{LocalAppDataFolder}\update-startup.json</c> 写一份
+///   <item>每次启动都在 <c>{profile.LocalWorkRoot}\update-startup.json</c>（默认在
+///         <c>%LOCALAPPDATA%\{LocalAppDataFolder}</c>，宿主可覆盖）写一份
 ///         「我以版本 X 启动过」的标记；</item>
 ///   <item>下次启动读这份标记：标记里的版本 == 当前版本 ⇒ 上一轮那个版本确实跑起来过 ⇒
 ///         这时才删 <c>*.old-*</c>、处理待清理清单、淘汰过期包；</item>
@@ -55,7 +56,7 @@ internal sealed class UpdateCleanup
     private readonly UpdateCacheStore _cacheStore;
 
     /// <param name="installDirectory">程序目录；默认 <c>AppContext.BaseDirectory</c>。</param>
-    /// <param name="workRootDirectory">工作根（标记与待清理清单住这儿）；默认 <c>%LOCALAPPDATA%\{LocalAppDataFolder}</c>。</param>
+    /// <param name="workRootDirectory">工作根（标记与待清理清单住这儿）；默认 <see cref="UpdateKitProfile.Current"/> 的 <c>LocalWorkRoot</c>（未覆盖时是 <c>%LOCALAPPDATA%\{LocalAppDataFolder}</c>）。</param>
     public UpdateCleanup(
         string? installDirectory = null,
         string? workRootDirectory = null,
@@ -72,7 +73,7 @@ internal sealed class UpdateCleanup
         _cacheStore = cacheStore ?? new UpdateCacheStore(Path.Combine(WorkRootDirectory, UpdateCacheStore.UpdatesFolderName));
     }
 
-    /// <summary>设计 §9.5 指定的工作根：<c>%LOCALAPPDATA%\{profile.LocalAppDataFolder}</c>。</summary>
+    /// <summary>设计 §9.5 的工作根：profile 指定的 <c>LocalWorkRoot</c>；未覆盖时仍是 <c>%LOCALAPPDATA%\{profile.LocalAppDataFolder}</c>。</summary>
     public static string DefaultWorkRootDirectory => UpdateKitProfile.Current.LocalWorkRoot;
 
     public string InstallDirectory { get; }

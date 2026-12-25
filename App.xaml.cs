@@ -65,6 +65,7 @@ namespace GalExcleTools
         internal static void ConfigureWorkspaceStorage(string? workspaceRoot)
         {
             AppCachePathService.SetWorkspaceRoot(workspaceRoot);
+            InitializeUpdateKitProfile();
         }
 
         /// <summary>
@@ -87,6 +88,7 @@ namespace GalExcleTools
                 GiteeRepository = "TFACStorybox",
                 UserAgent = "GalExcleTools-Updater/1.0",
                 LocalAppDataFolder = "GalExcleTools",
+                WorkRootDirectory = AppCachePathService.UpdateWorkDirectory,
             });
         }
 

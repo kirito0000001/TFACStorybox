@@ -542,7 +542,7 @@ internal sealed record UpdateDownloadProgress(string Stage, long BytesReceived, 
 /// <summary>一次「下载并校验」的结果（设计 §8.1）。<see cref="Reused"/> 为真表示走的是缓存复用分支。</summary>
 internal sealed record UpdateDownloadResult(bool Ok, bool Reused, string Message)
 {
-    /// <summary>校验通过的包路径（<c>%LOCALAPPDATA%\{LocalAppDataFolder}\Updates\{fileName}</c>）。</summary>
+    /// <summary>校验通过的包路径（<c>{profile.LocalWorkRoot}\Updates\{fileName}</c>，默认工作根在 <c>%LOCALAPPDATA%\{LocalAppDataFolder}</c>）。</summary>
     public string? PackagePath { get; init; }
 
     /// <summary>给日志看的细节，不直接显示给用户。</summary>

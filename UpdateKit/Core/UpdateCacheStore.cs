@@ -11,9 +11,9 @@ namespace AxTools.UpdateKit;
 /// 旧包怎么淘汰。「这个包能不能用」是 <see cref="UpdatePackageValidator"/> 的事，
 /// 「怎么把它下下来」是 <see cref="UpdateDownloader"/> 的事。
 ///
-/// 目录固定为 <c>%LOCALAPPDATA%\{LocalAppDataFolder}\Updates</c>（设计 §8.1）：放进
-/// <c>LOCALAPPDATA</c> 而不是安装目录，是因为安装目录可能在 Program Files 下（写不进去），
-/// 而且 updater 覆盖安装目录时也不希望被这一百兆的包碍事。
+/// 默认目录为 <c>{profile.LocalWorkRoot}\Updates</c>（设计 §8.1）。不放在安装目录，是因为
+/// 安装目录可能在 Program Files 下（写不进去），updater 覆盖时也不希望被这一百兆的包碍事。
+/// 宿主可通过 <see cref="ToolboxUpdateProfile.WorkRootDirectory"/> 把它指到用户数据盘/工作区。
 /// </summary>
 internal sealed class UpdateCacheStore
 {
@@ -26,16 +26,19 @@ internal sealed class UpdateCacheStore
     /// <summary>只保留最近几个包（设计 §8.1 ⑩）。留一点余量是为了「回滚到上一版」时不用重新下。</summary>
     public const int DefaultKeepPackageCount = 2;
 
+    private readonly string? _explicitRootDirectory;
+
     public UpdateCacheStore(string? rootDirectory = null)
     {
-        RootDirectory = string.IsNullOrWhiteSpace(rootDirectory) ? DefaultRootDirectory : rootDirectory;
+        // 留空时不把默认路径抄死在这里：调用方可能先构造 Service，随后工作区路径才切换。
+        _explicitRootDirectory = string.IsNullOrWhiteSpace(rootDirectory) ? null : rootDirectory;
     }
 
-    /// <summary>默认目录：<c>%LOCALAPPDATA%\{profile.LocalAppDataFolder}\Updates</c>（设计 §8.1）。</summary>
+    /// <summary>默认目录：<c>{profile.LocalWorkRoot}\Updates</c>（设计 §8.1）。</summary>
     public static string DefaultRootDirectory =>
         Path.Combine(UpdateKitProfile.Current.LocalWorkRoot, UpdatesFolderName);
 
-    public string RootDirectory { get; }
+    public string RootDirectory => _explicitRootDirectory ?? DefaultRootDirectory;
 
     /// <summary>
     /// 包名是不是「一个纯文件名」。清单里的 <c>fileName</c> 是远端输入，<b>不能被当成路径</b>：

@@ -25,7 +25,7 @@ internal sealed record UpdateLaunchOutcome(
 /// <summary>
 /// 把「下载校验完成的更新包」交给覆盖器（设计 §9.3 / §9.7 / §9.9）：
 /// <list type="number">
-///   <item>把覆盖脚本与生效中的白名单放进 <c>%LOCALAPPDATA%\{LocalAppDataFolder}\UpdateRunners\</c>；</item>
+///   <item>把覆盖脚本与生效中的白名单放进 <c>{profile.LocalWorkRoot}\UpdateRunners\</c>（默认在 <c>%LOCALAPPDATA%\{LocalAppDataFolder}</c>，宿主可覆盖）；</item>
 ///   <item>用参数列表（**不经过 cmd.exe**）起 powershell 跑那个脚本，工作目录也设在 UpdateRunners；</item>
 ///   <item>轮询等待 READY 信号 —— 拿到了才轮到主程序退出。</item>
 /// </list>
@@ -34,7 +34,7 @@ internal sealed record UpdateLaunchOutcome(
 /// </summary>
 internal sealed class UpdateLaunchService
 {
-    /// <summary>覆盖器的工作目录名（在 <c>%LOCALAPPDATA%\{LocalAppDataFolder}\</c> 下）。</summary>
+    /// <summary>覆盖器的工作目录名（在 <c>profile.LocalWorkRoot</c> 下）。</summary>
     public const string RunnerDirectoryName = "UpdateRunners";
 
     /// <summary>覆盖脚本的文件名。它随包发布，也住在安装目录的 <c>Scripts\</c> 里。</summary>
@@ -61,7 +61,7 @@ internal sealed class UpdateLaunchService
     /// <param name="clock">取当前时间的口子，用例要压信号文件名的日期部分。</param>
     /// <param name="runnerDirectory">
     /// UpdateRunners 目录。默认 <see cref="ResolveRunnerDirectory"/>；用例传临时目录，
-    /// 免得把演练文件写进真实的 <c>%LOCALAPPDATA%</c>。
+    /// 免得把演练文件写进真实的工作根。
     /// </param>
     public UpdateLaunchService(
         IUpdaterProcessLauncher? launcher = null,

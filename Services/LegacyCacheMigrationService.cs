@@ -2,15 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
+using AxTools.UpdateKit;
 
 namespace GalExcleTools.Services;
 
 /// <summary>
-/// 一次性把旧版留在 <c>%LOCALAPPDATA%\GalExcleTools</c> 的缩略图/视频海报缓存搬到当前工作区。
+/// 一次性把旧版留在 <c>%LOCALAPPDATA%\GalExcleTools</c> 的缓存（缩略图/视频海报）与热更新工作文件搬到当前工作区。
 ///
-/// <para>旧位置只留日志（不属于缓存），搬完即删源文件；跨盘不直接 Move，而是先在目标目录写带唯一
+/// <para>旧位置只留日志（不属于缓存），搬完即删源文件；热更新工作文件也不再在系统盘产生新写入。
+/// 跨盘不直接 Move，而是先在目标目录写带唯一
 /// 后缀的临时文件再改名，避免应用正在读/写同名新缓存时看到半截文件。目标已有同名文件时以新文件
 /// 为准（缓存键相同，内容等价），删掉旧副本即可。</para>
 ///
@@ -74,11 +75,34 @@ internal static class LegacyCacheMigrationService
             Path.Combine(legacyRoot, "VideoPosters"),
             layout.VideoPosterCacheDirectory,
             counters);
+        var updateWorkDirectory = layout.UpdateWorkDirectory;
+        foreach (var folderName in new[]
+                 {
+                     UpdateCacheStore.UpdatesFolderName,
+                     UpdateLaunchService.RunnerDirectoryName,
+                     "UpdateStaging",
+                     "UpdateLogs",
+                 })
+        {
+            MigrateDirectory(
+                Path.Combine(legacyRoot, folderName),
+                Path.Combine(updateWorkDirectory, folderName),
+                counters);
+        }
+
+        MigrateFile(
+            Path.Combine(legacyRoot, UpdateCleanup.StartupMarkFileName),
+            Path.Combine(updateWorkDirectory, UpdateCleanup.StartupMarkFileName),
+            counters);
+        MigrateFile(
+            Path.Combine(legacyRoot, UpdateCleanup.PendingCleanupFileName),
+            Path.Combine(updateWorkDirectory, UpdateCleanup.PendingCleanupFileName),
+            counters);
 
         if (counters.Migrated > 0 || counters.ExistingCleaned > 0)
         {
             ToolboxLog.Info(
-                $"旧缓存已迁入工作区 {layout.CacheDirectory}：搬运 {counters.Migrated} 个文件"
+                $"旧缓存与更新工作文件已迁入工作区 {layout.DataDirectory}：搬运 {counters.Migrated} 个文件"
                 + (counters.ExistingCleaned > 0 ? $"，清理目标已存在的旧副本 {counters.ExistingCleaned} 个" : string.Empty)
                 + "。");
         }
@@ -133,6 +157,11 @@ internal static class LegacyCacheMigrationService
         var tempPath = string.Empty;
         try
         {
+            if (!File.Exists(sourcePath))
+            {
+                return;
+            }
+
             if (File.Exists(targetPath))
             {
                 File.Delete(sourcePath);

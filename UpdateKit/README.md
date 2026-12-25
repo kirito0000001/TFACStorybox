@@ -41,7 +41,7 @@
 
 ## 一个工具接入要做的事（正好四处）
 
-1. **profile** —— 在 `App.xaml.cs` 启动时、建主窗口之前初始化七条差异值：
+1. **profile** —— 在 `App.xaml.cs` 启动时、建主窗口之前初始化七条差异值（另有可选的 `WorkRootDirectory`，见下）：
 
    ```csharp
    AxTools.UpdateKit.UpdateKitProfile.Initialize(new AxTools.UpdateKit.ToolboxUpdateProfile
@@ -55,6 +55,10 @@
        LocalAppDataFolder = "GalExcleTools",
    });
    ```
+
+   `WorkRootDirectory` 可选，不填仍沿用 `%LOCALAPPDATA%\{LocalAppDataFolder}`；填绝对路径后，
+   `Updates` / `UpdateRunners` / `UpdateStaging` / `UpdateLogs` / 启动标记全部落到该工作根。
+   工作根随用户设置切换时，重新 `Initialize` 一份新 profile 即可，默认缓存目录会实时跟随。
 
 2. **日志出口** —— 让宿主实现 `IUpdateKitLogSink` 并 `UpdateKitLog.SetSink(...)`（通常就是包一层已有的 ToolboxLog）
 3. **设置层实现接口** —— `SettingsViewModel : ObservableObject, IUpdateSettings`（八个成员，语义照旧）
