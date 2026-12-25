@@ -210,6 +210,7 @@ namespace GalExcleTools
 
         private async Task RunClearCacheAsync(string label, Func<(int Files, long Bytes)> clear)
         {
+            AppendLog(LogKind.User, $"开始清理{label}。");
             try
             {
                 var cleared = await Task.Run(clear);

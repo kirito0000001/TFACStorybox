@@ -181,6 +181,9 @@ namespace GalExcleTools
 
                 ShowGlobalProgress($"连结 {definition.Title}", $"正在 {selectedFolder.Path} 中寻找对应软件…");
                 progressStarted = true;
+                AppendLog(
+                    LogKind.User,
+                    $"工具连结 · {definition.Title}：开始在 {selectedFolder.Path} 查找程序。");
                 var progressToken = GetGlobalProgressCancellationToken();
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
                 using var linked = new CancellationTokenSource.CreateLinkedTokenSource(progressToken, timeout.Token);
