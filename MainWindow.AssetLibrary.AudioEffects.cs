@@ -76,7 +76,7 @@ namespace GalExcleTools
         ];
 
         /// <summary>单选列表弹窗：列表直接展开，底部说明当前项。返回选中下标，取消返回 null。</summary>
-        private async Task<int?> ShowAudioChoiceListAsync(
+        private async Task<int?> ShowSingleChoiceListAsync(
             string title,
             IReadOnlyList<string> options,
             IReadOnlyList<string> summaries,
@@ -131,7 +131,7 @@ namespace GalExcleTools
             var defaultIndex = Math.Max(0, AudioEffectPresets
                 .Select((preset, index) => (preset, index))
                 .FirstOrDefault(item => item.preset.Label == "房间回声").index);
-            var selectedIndex = await ShowAudioChoiceListAsync(
+            var selectedIndex = await ShowSingleChoiceListAsync(
                 "声效模拟", names, summaries, defaultIndex);
             return selectedIndex is { } index && index < AudioEffectPresets.Count
                 ? AudioEffectPresets[index]

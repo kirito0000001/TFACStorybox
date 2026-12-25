@@ -1054,7 +1054,7 @@ namespace GalExcleTools
             var summaries = SoundEffectCategoryInfo.All
                 .Select(SoundEffectCategoryInfo.Examples)
                 .ToList();
-            var selectedIndex = await ShowAudioChoiceListAsync(
+            var selectedIndex = await ShowSingleChoiceListAsync(
                 "声音种类",
                 names,
                 summaries,

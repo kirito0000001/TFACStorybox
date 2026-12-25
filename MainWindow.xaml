@@ -3244,7 +3244,7 @@
 
                     <Border HorizontalAlignment="Stretch" Style="{StaticResource PanelBorderStyle}">
                         <StackPanel Padding="16" Spacing="12">
-                            <TextBlock Text="工作区设置" Style="{StaticResource SectionTitleStyle}" />
+                            <TextBlock Text="程序偏好设置" Style="{StaticResource SectionTitleStyle}" />
                             <controls:SettingRowButton
                                 x:Name="WorkspaceSettingsRow"
                                 Label="工作区路径"
@@ -3252,26 +3252,11 @@
                                 Click="ChooseProjectRootButton_Click"
                                 ContextRequested="WorkspaceSettingsRow_ContextRequested"
                                 ToolTipService.ToolTip="左键更改工作区位置，右键查看工作区设置说明" />
-                        </StackPanel>
-                    </Border>
-
-                    <Border HorizontalAlignment="Stretch" Style="{StaticResource PanelBorderStyle}">
-                        <StackPanel Padding="16" Spacing="12">
-                            <TextBlock Text="启动" Style="{StaticResource SectionTitleStyle}" />
-                            <TextBlock
-                                Text="程序启动完成、检查完工作区之后停在哪一页。"
-                                Style="{StaticResource SubtleTextStyle}"
-                                TextWrapping="Wrap" />
-                            <ComboBox
-                                x:Name="StartupBehaviorComboBox"
-                                Header="启动后"
-                                MinWidth="280"
-                                HorizontalAlignment="Left"
-                                SelectedIndex="{Binding Settings.StartupBehaviorIndex, Mode=TwoWay}">
-                                <ComboBoxItem Content="恢复上次的项目和分区" />
-                                <ComboBoxItem Content="恢复上次的项目，停在项目概览" />
-                                <ComboBoxItem Content="总是先显示项目列表" />
-                            </ComboBox>
+                            <controls:SettingRowButton
+                                Label="启动后打开页面"
+                                Value="{Binding Settings.StartupBehaviorText, Mode=OneWay}"
+                                Click="StartupBehaviorRow_Click"
+                                ToolTipService.ToolTip="点击选择程序启动后默认打开的页面" />
                         </StackPanel>
                     </Border>
 

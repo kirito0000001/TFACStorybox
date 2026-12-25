@@ -145,7 +145,7 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     /// <summary>按当前主题口径（含跟随系统的实时系统值）是否深色。</summary>
     public bool IsDarkTheme => ThemeModeService.IsDark(_settings.ThemeMode, _settings.NightModeEnabled);
 
-    /// <summary>0 = 恢复上次项目和分区 / 1 = 恢复上次项目但停概览 / 2 = 总是显示项目列表。</summary>
+    /// <summary>0 = 恢复上次项目与分区 / 1 = 恢复上次项目到详情页 / 2 = 默认项目页。</summary>
     public int StartupBehaviorIndex
     {
         get => _startupBehaviorIndex;
@@ -155,10 +155,29 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
             if (SetProperty(ref _startupBehaviorIndex, normalized))
             {
                 _settings.StartupBehavior = (StartupBehavior)normalized;
+                OnPropertyChanged(nameof(StartupBehaviorText));
                 SaveUnlessLoading();
             }
         }
     }
+
+    /// <summary>单选列表与行内显示共用的启动页面名称，顺序与 <see cref="StartupBehavior"/> 对齐。</summary>
+    public static IReadOnlyList<string> StartupBehaviorLabels { get; } =
+    [
+        "恢复上次项目与分区",
+        "恢复上次项目到详情页",
+        "默认项目页"
+    ];
+
+    public static IReadOnlyList<string> StartupBehaviorSummaries { get; } =
+    [
+        "启动后回到上次打开的项目和上次所在的分区。",
+        "启动后恢复上次打开的项目，停在项目详情页。",
+        "每次启动都先显示项目列表（默认项目页）。"
+    ];
+
+    public string StartupBehaviorText =>
+        StartupBehaviorLabels[Math.Clamp(_startupBehaviorIndex, 0, StartupBehaviorLabels.Count - 1)];
 
     public bool LogEnabled
     {

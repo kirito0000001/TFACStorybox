@@ -116,6 +116,22 @@ namespace GalExcleTools
             AppendLog(logKind, $"{title}：{message}");
         }
 
+        private async void StartupBehaviorRow_Click(object sender, RoutedEventArgs e)
+        {
+            var selectedIndex = await ShowSingleChoiceListAsync(
+                "启动后打开页面",
+                SettingsViewModel.StartupBehaviorLabels,
+                SettingsViewModel.StartupBehaviorSummaries,
+                Settings.StartupBehaviorIndex);
+            if (selectedIndex is not int index || index == Settings.StartupBehaviorIndex)
+            {
+                return;
+            }
+
+            Settings.StartupBehaviorIndex = index;
+            AppendLog(LogKind.User, $"启动后打开页面：{Settings.StartupBehaviorText}");
+        }
+
         /// <summary>
         /// 工作区设置那一行：右侧值按状态染色。已就绪/已确认走成功绿；失败走错误红；
         /// 警告按组件规范走黄。路径本身不在这里赋值，由 XAML 绑定到 ProjectRootPath。
