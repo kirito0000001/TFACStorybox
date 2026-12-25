@@ -31,8 +31,7 @@ public sealed partial class MainWindow
                 _sourceRelativePath = relativePath;
                 RememberSourceFolder(relativePath);
             },
-            logAction: (kind, message) => AppendLog(kind, message),
-            showArchive: IsSourceArchiveVisible);
+            logAction: (kind, message) => AppendLog(kind, message));
         AppendLog(
             LogKind.User,
             $"[打开] 源文件独立窗口：{(_sourceRelativePath.Length == 0 ? "根目录" : _sourceRelativePath)}");

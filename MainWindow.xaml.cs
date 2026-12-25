@@ -755,9 +755,9 @@ namespace GalExcleTools
 
         private void UpdateBottomPanelsVisibility()
         {
-            var showWorkspacePath = Settings.ShowWorkspacePath ? Visibility.Visible : Visibility.Collapsed;
-            WorkspaceStatusBorder.Visibility = showWorkspacePath;
-            AssetLibraryStatusBorder.Visibility = showWorkspacePath;
+            // 旧「辅助显示」开关已下线：路径栏固定显示，只由「开启日志显示」控制日志面板。
+            WorkspaceStatusBorder.Visibility = Visibility.Visible;
+            AssetLibraryStatusBorder.Visibility = Visibility.Visible;
             LogPanelBorder.Visibility = Settings.ShowLogPanel || _autoLogPanelVisible
                 ? Visibility.Visible
                 : Visibility.Collapsed;

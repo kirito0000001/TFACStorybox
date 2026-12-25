@@ -19,7 +19,6 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     private string _projectRootStatusTitle = "工作区就绪";
     private string _projectRootStatusMessage = string.Empty;
     private InfoBarSeverity _projectRootStatusSeverity = InfoBarSeverity.Success;
-    private bool _showWorkspacePath = true;
     private bool _showLogPanel = true;
     private int _themeModeIndex = 1;
     private int _startupBehaviorIndex;
@@ -89,12 +88,6 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     {
         get => _projectRootStatusSeverity;
         private set => SetProperty(ref _projectRootStatusSeverity, value);
-    }
-
-    public bool ShowWorkspacePath
-    {
-        get => _showWorkspacePath;
-        private set => SetProperty(ref _showWorkspacePath, value);
     }
 
     /// <summary>0 = 跟随系统 / 1 = 浅色 / 2 = 深色。点击界面主题行后弹单选列表。</summary>
@@ -482,7 +475,6 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         _isLoadingSettings = true;
         try
         {
-            ShowWorkspacePath = settings.ShowWorkspacePath;
             var normalizedThemeMode = ThemeModeService.Normalize(settings.ThemeMode, settings.NightModeEnabled);
             settings.ThemeMode = normalizedThemeMode;
             ThemeModeIndex = ThemeModeService.ToIndex(normalizedThemeMode, settings.NightModeEnabled);

@@ -19,8 +19,6 @@ public sealed partial class MainWindow
     /// <summary>当前目录，相对 <c>Assets/源文件</c>；空串表示根。</summary>
     private string _sourceRelativePath = string.Empty;
 
-    private bool IsSourceArchiveVisible => _appSettings.ShowSourceArchive;
-
     private void LeaveSourceFilesPartition()
     {
         if (_browsingSourceFiles)
@@ -56,7 +54,6 @@ public sealed partial class MainWindow
             return;
         }
 
-        EmbeddedSourceBrowser.ShowArchive = IsSourceArchiveVisible;
         EmbeddedSourceBrowser.SetPathBarVisible(false);
         EmbeddedSourceBrowser.NavigationChanged -= EmbeddedSourceBrowser_NavigationChanged;
         EmbeddedSourceBrowser.NavigationChanged += EmbeddedSourceBrowser_NavigationChanged;
@@ -102,12 +99,6 @@ public sealed partial class MainWindow
             ? null
             : relativePath.Trim().Replace('\\', '/').Trim('/');
         UpdateProjectViewState(state => state.SourceFolderPath = normalized);
-    }
-
-    private void RefreshSourceArchiveVisibility()
-    {
-        EmbeddedSourceBrowser?.SetShowArchive(IsSourceArchiveVisible);
-        _sourceBrowserWindow?.SetShowArchive(IsSourceArchiveVisible);
     }
 
     private void UpdateSourceBrowserPathBar()

@@ -149,35 +149,11 @@ public sealed partial class SourceBrowserView : UserControl
     /// </summary>
     public string RelativePath => _relativePath;
 
-    /// <summary>是否显示只读的「规整前原件」目录（整体设置里的开关）。</summary>
-    public bool ShowArchive { get; set; }
+    /// <summary>只读的「规整前原件」目录固定不显示；旧辅助显示开关已下线，避免历史配置把它意外露出来。</summary>
+    public bool ShowArchive => false;
 
     /// <summary>当前目录是否可以接收导入（未在只读归档中）。</summary>
     public bool CanImport => !string.IsNullOrEmpty(_sourceRoot) && !IsInsideArchive(_relativePath);
-
-    /// <summary>
-    /// 更新「显示规整前原件」开关；可见时重铺，若正停在归档内且开关关闭则回到根目录。
-    /// 不可见或尚未加载时只记录开关值。
-    /// </summary>
-    public void SetShowArchive(bool showArchive)
-    {
-        ShowArchive = showArchive;
-        if (Visibility != Visibility.Visible || string.IsNullOrEmpty(_sourceRoot))
-        {
-            return;
-        }
-
-        InvalidateFolderSummaries();
-        if (!showArchive && IsInsideArchive(_relativePath))
-        {
-            _relativePath = string.Empty;
-            ClearSelectionSilently();
-            Fill(preserveScroll: false);
-            return;
-        }
-
-        Fill();
-    }
 
     /// <summary>把外面传进来的路径收拾干净：反斜杠折成 <c>/</c>、去掉首尾分隔符。</summary>
     private static string NormalizeRelative(string? path)

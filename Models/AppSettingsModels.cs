@@ -50,9 +50,6 @@ internal sealed class AppSettings
 
     public bool NightModeEnabled { get; set; }
 
-    /// <summary>是否显示底部工作区路径栏（保留历史值；设置页不再提供开关）。</summary>
-    public bool ShowWorkspacePath { get; set; } = true;
-
     /// <summary>
     /// 是否显示底部输出日志面板。
     ///
@@ -71,11 +68,6 @@ internal sealed class AppSettings
     /// <summary>启动完成时停在项目列表、上次项目概览，还是完整恢复上次项目和分区。</summary>
     public StartupBehavior StartupBehavior { get; set; } = StartupBehavior.RestoreLastSession;
 
-    /// <summary>
-    /// 源文件分区里要不要显示「规整前原件」目录（设计 §9.7）。
-    /// 设置页不再提供开关；保留历史配置值，默认隐藏只读旧版本目录。
-    /// </summary>
-    public bool ShowSourceArchive { get; set; }
     /// <summary>音频合成器各通道音量；老存档没有这一段时用默认值。</summary>
     public VoiceMixerSettings Mixer { get; set; } = new();
 
