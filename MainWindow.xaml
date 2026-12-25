@@ -3305,18 +3305,6 @@
                                 Value="Release 页面"
                                 Command="{Binding Update.OpenReleasePageCommand}"
                                 ToolTipService.ToolTip="在浏览器打开 Release 下载页面。" />
-                            <StackPanel x:Name="UpdateStatusPanel" Spacing="4" Visibility="Collapsed">
-                                <TextBlock
-                                    Text="{Binding Update.StatusText, Mode=OneWay}"
-                                    FontSize="13"
-                                    FontWeight="SemiBold"
-                                    TextWrapping="Wrap" />
-                                <TextBlock
-                                    Text="{Binding Update.DetailText, Mode=OneWay}"
-                                    Style="{StaticResource SubtleTextStyle}"
-                                    FontSize="12"
-                                    TextWrapping="Wrap" />
-                            </StackPanel>
                         </StackPanel>
                     </Border>
 

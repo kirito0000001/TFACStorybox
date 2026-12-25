@@ -26,6 +26,9 @@ public sealed partial class MainWindow : IUpdateHost, IUpdaterProcessLauncher, I
     /// <summary>启动后延时多久做那一次自动检查（每次启动只做一次，没有定时器）。</summary>
     private static readonly TimeSpan UpdateStartupCheckDelay = TimeSpan.FromSeconds(5);
 
+    private string _lastUpdateTipStatus = string.Empty;
+    private bool _updateTipQueued;
+
     private UpdateViewModel Update => _applicationViewModel.Update;
 
     /// <summary>
@@ -39,29 +42,99 @@ public sealed partial class MainWindow : IUpdateHost, IUpdaterProcessLauncher, I
         // 组件那一侧也有自己的日志出口（它不依赖任何宿主的日志类），这里把它接到同一个输出框。
         UpdateKitLog.SetSink(this);
         Update.PropertyChanged += Update_PropertyChanged;
-        RefreshUpdateStatusPanel();
     }
 
-    private void Update_PropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName is nameof(Update.StatusText) or nameof(Update.DetailText))
-        {
-            RefreshUpdateStatusPanel();
-        }
-    }
+    private void Update_PropertyChanged(object? sender, PropertyChangedEventArgs e) =>
+        QueueUpdateOutcomeTip();
 
-    /// <summary>没有检查结果时不占位；开始检查或得到结果后才展开说明区。</summary>
-    private void RefreshUpdateStatusPanel()
+    /// <summary>
+    /// 更新状态可能连续改几个属性（Phase → StatusText → DetailText），等本轮通知结束再弹一条，
+    /// 避免出现半截文案或连弹多条。热更新卡本身是固定四行，不再承载会伸缩的状态区。
+    /// </summary>
+    private void QueueUpdateOutcomeTip()
     {
-        if (UpdateStatusPanel is null)
+        if (_updateTipQueued)
         {
             return;
         }
 
-        var hasContent =
-            !string.IsNullOrWhiteSpace(Update.StatusText) ||
-            !string.IsNullOrWhiteSpace(Update.DetailText);
-        UpdateStatusPanel.Visibility = hasContent ? Visibility.Visible : Visibility.Collapsed;
+        _updateTipQueued = true;
+        if (!DispatcherQueue.TryEnqueue(() =>
+            {
+                _updateTipQueued = false;
+                ShowUpdateOutcomeTipIfNeeded();
+            }))
+        {
+            _updateTipQueued = false;
+        }
+    }
+
+    /// <summary>
+    /// 检查结果、取消和失败走顶部轻提示；下载/准备进度由全局进度条负责，不在这里刷提示。
+    /// </summary>
+    private void ShowUpdateOutcomeTipIfNeeded()
+    {
+        var status = Update.StatusText?.Trim() ?? string.Empty;
+        if (status.Length == 0)
+        {
+            return;
+        }
+
+        // 检查中、自动检查被关闭、下载/覆盖进行中：都不是需要弹结果提示的终态。
+        if (Update.IsChecking ||
+            (Update.IsDownloading && Update.Phase != UpdatePhase.Failed) ||
+            status.StartsWith("正在", StringComparison.Ordinal) ||
+            status.StartsWith("自动检查更新已关闭", StringComparison.Ordinal))
+        {
+            // 下一次检查/下载开始时清掉去重键，这样重试再次得到同样失败文案仍会提示。
+            _lastUpdateTipStatus = string.Empty;
+            return;
+        }
+
+        if (string.Equals(status, _lastUpdateTipStatus, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        InfoBarSeverity severity;
+        string title;
+        var message = status;
+        switch (Update.Phase)
+        {
+            case UpdatePhase.Failed:
+                severity = InfoBarSeverity.Error;
+                title = "热更新失败";
+                if (!string.IsNullOrWhiteSpace(Update.DetailText))
+                {
+                    message = $"{status}\n{Update.DetailText}";
+                }
+                break;
+            case UpdatePhase.Ready:
+                severity = InfoBarSeverity.Success;
+                title = "检查更新完成";
+                break;
+            case UpdatePhase.UpdateAvailable when status.StartsWith("发现新版本", StringComparison.Ordinal):
+                severity = InfoBarSeverity.Success;
+                title = "发现新版本";
+                break;
+            case UpdatePhase.UpdateAvailable when status.Contains("已取消", StringComparison.Ordinal):
+                severity = InfoBarSeverity.Informational;
+                title = "更新已取消";
+                break;
+            case UpdatePhase.UpdateAvailable:
+                severity = InfoBarSeverity.Warning;
+                title = "更新提示";
+                break;
+            case UpdatePhase.Idle when status.Contains("已取消", StringComparison.Ordinal):
+                severity = InfoBarSeverity.Informational;
+                title = status.Contains("检查", StringComparison.Ordinal) ? "检查已取消" : "操作已取消";
+                break;
+            default:
+                return;
+        }
+
+        _lastUpdateTipStatus = status;
+        ShowFloatingTip(severity, title, message, logMessage: $"{title}：{message}");
     }
 
     /// <summary>更新组件的日志出口：与 <see cref="IToolboxLogSink"/> 走同一条 AppendLog 路。</summary>
@@ -141,7 +214,8 @@ public sealed partial class MainWindow : IUpdateHost, IUpdaterProcessLauncher, I
     }
 
     /// <summary>
-    /// 启动时那一次自动检查。延时是为了让主界面先画出来；**失败绝不弹窗、绝不影响启动**。
+    /// 启动时那一次自动检查。延时是为了让主界面先画出来；**失败绝不弹模态窗、绝不影响启动**，
+    /// 检查结果与失败只通过顶部轻提示（Tips）告诉用户。
     ///
     /// 检查之前先做一次**延迟一轮的清理**：只有上一轮那个版本确实启动过，
     /// 才轮到删 <c>*.old-{版本号}</c> 与待清理清单。它跑在后台线程上、自己也从不抛异常。
@@ -165,6 +239,7 @@ public sealed partial class MainWindow : IUpdateHost, IUpdaterProcessLauncher, I
         {
             // 自动检查失败不能牵动启动流程：这里吞掉，但一定留痕。
             ToolboxLog.Warn("启动时的自动检查更新失败，已忽略。", error);
+            ShowFloatingTip(InfoBarSeverity.Error, "自动检查更新失败", error.Message, error);
         }
 #endif
     }
