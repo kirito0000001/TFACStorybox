@@ -4074,54 +4074,60 @@
                                 </StackPanel>
                             </Grid>
                             <StackPanel Spacing="5">
-                                <TextBlock Text="视觉小说 / 剧情项目的本地制作工具箱" FontWeight="SemiBold" TextWrapping="Wrap" />
                                 <TextBlock
-                                    Text="把剧情、素材、文本语音与 Unreal 同步收进同一套稳定口径；让高频编辑更轻，让危险动作更可见、可回退。"
-                                    Style="{StaticResource SubtleTextStyle}"
+                                    Text="面向 Unreal Engine 视觉小说 / 剧情项目的本地制作工具箱"
+                                    FontWeight="SemiBold"
                                     TextWrapping="Wrap" />
-                            </StackPanel>
-                            <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
-                            <StackPanel Spacing="6">
-                                <TextBlock Text="覆盖范围" Style="{StaticResource SectionTitleStyle}" />
                                 <TextBlock
-                                    Text="项目资料 · 素材与立绘 · 剧情编辑 · 文本 / 语音 / 本地化 · 源文件 · Unreal 同步 · 协作"
+                                    Text="从项目资料、素材与立绘，到剧情、文本、语音与本地化，再到 Unreal 同步与协作，把常用制作流程收进一个 Windows 桌面应用。"
                                     Style="{StaticResource SubtleTextStyle}"
                                     TextWrapping="Wrap" />
                             </StackPanel>
                             <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
                             <StackPanel Spacing="8">
-                                <TextBlock Text="制作" Style="{StaticResource SectionTitleStyle}" />
-                                <Grid ColumnSpacing="10">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="企划 / 使用设计" Style="{StaticResource SubtleTextStyle}" />
-                                    <TextBlock Grid.Column="1" Text="柳雨" TextWrapping="Wrap" />
-                                </Grid>
-                                <Grid ColumnSpacing="10">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="程序协作" Style="{StaticResource SubtleTextStyle}" />
-                                    <TextBlock Grid.Column="1" Text="Codex" TextWrapping="Wrap" />
-                                </Grid>
+                                <TextBlock Text="主要功能" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock
+                                    Text="• 项目与素材：项目资料、素材分类、立绘分层、音频与视频规整"
+                                    Style="{StaticResource SubtleTextStyle}"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    Text="• 剧情与文本：可视化剧情编辑、文本体检、批量替换与定位"
+                                    Style="{StaticResource SubtleTextStyle}"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    Text="• 语音与本地化：多语种语音、响度检查与批量规整"
+                                    Style="{StaticResource SubtleTextStyle}"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    Text="• 工程与协作：Unreal 差异同步、本地 Git 协作、备份还原"
+                                    Style="{StaticResource SubtleTextStyle}"
+                                    TextWrapping="Wrap" />
                             </StackPanel>
+                            <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
                             <StackPanel Spacing="6">
-                                <TextBlock Text="设计取向" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock Text="设计特点" Style="{StaticResource SectionTitleStyle}" />
                                 <TextBlock
                                     Text="少按钮 · 强快捷键 · 规整布局 · 清晰进度 · 操作可回退"
                                     Style="{StaticResource SubtleTextStyle}"
                                     TextWrapping="Wrap" />
                             </StackPanel>
                             <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
-                            <TextBlock
-                                x:Name="SettingsVersionNamingText"
-                                FontSize="12"
-                                Opacity="0.82"
-                                Style="{StaticResource SubtleTextStyle}"
-                                TextWrapping="Wrap" />
+                            <StackPanel Spacing="6">
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="作者" Style="{StaticResource SubtleTextStyle}" />
+                                    <TextBlock Grid.Column="1" Text="TFAC-晓桀" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                </Grid>
+                                <TextBlock
+                                    Text="运行环境：Windows 10 1809+ · WinUI 3 · .NET 8"
+                                    FontSize="12"
+                                    Opacity="0.82"
+                                    Style="{StaticResource SubtleTextStyle}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                     </ScrollViewer>
