@@ -178,8 +178,7 @@ namespace GalExcleTools
                 "知道了",
                 string.Empty,
                 result.ChangeCount > 0 ? "复制变更清单" : null,
-                DefaultButton: ContentDialogButton.Primary,
-                CloseSound: DialogSoundIntent.None));
+                DefaultButton: ContentDialogButton.Primary));
             if (dialogResult == DialogResultKind.Secondary)
             {
                 CopyTextToClipboard(BuildAssetIndexSyncClipboardText(result), flush: true);

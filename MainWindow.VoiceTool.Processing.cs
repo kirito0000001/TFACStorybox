@@ -447,7 +447,6 @@ namespace GalExcleTools
             var chapterCode = _selectedTextToolChapter.Code;
 
             // 已有原始版兜底，规整前不再弹确认框。
-            PlaySelectionSound();
             StopProjectVoicePreview();
 
             // 只给本轮要改的文件补存唯一一份原始版；已有原始版不覆盖，补存失败则中止。
@@ -595,7 +594,6 @@ namespace GalExcleTools
                 string.Empty,
                 "关闭",
                 DefaultButton: ContentDialogButton.Close,
-                PrimarySound: DialogSoundIntent.None,
                 ConfigureDialog: dialog => dialog.MaxWidth = 760));
         }
 

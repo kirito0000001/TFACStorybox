@@ -446,9 +446,7 @@ namespace GalExcleTools
                 + $"· 把 ffmpeg 放到随包目录：{locator.BundledExecutablePath}\n"
                 + "· 或者在「整体设置 → 音频工具（ffmpeg）」里指定 ffmpeg.exe 的位置。",
                 "去设置",
-                "关闭",
-                PrimarySound: DialogSoundIntent.None,
-                CloseSound: DialogSoundIntent.None));
+                "关闭"));
 
             if (result == DialogResultKind.Primary)
             {
@@ -505,7 +503,6 @@ namespace GalExcleTools
             }
 
             Settings.FFmpegPath = selectedPath;
-            PlaySelectionSound();
             UpdateFFmpegStatusText();
             ShowFloatingTip(
                 InfoBarSeverity.Success,
@@ -517,7 +514,6 @@ namespace GalExcleTools
         private void ClearFFmpegPathButton_Click(object sender, RoutedEventArgs e)
         {
             Settings.FFmpegPath = string.Empty;
-            PlaySelectionSound();
             UpdateFFmpegStatusText();
             ShowFloatingTip(
                 InfoBarSeverity.Success,

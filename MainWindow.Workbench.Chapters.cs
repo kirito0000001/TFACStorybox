@@ -477,7 +477,6 @@ namespace GalExcleTools
                 string.Empty,
                 "取消",
                 DefaultButton: ContentDialogButton.Close,
-                PrimarySound: DialogSoundIntent.None,
                 ConfigureDialog: dialog => activeDialog = dialog));
             return selectedPaths.Count > 0 ? selectedPaths : null;
         }

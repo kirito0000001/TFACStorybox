@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using GalExcleTools.Services;
+using GalExcleTools.Services.Atlas;
 using Microsoft.UI.Xaml.Controls;
 using AxTools.UpdateKit;
 
@@ -18,19 +20,28 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     private string _projectRootStatusMessage = string.Empty;
     private InfoBarSeverity _projectRootStatusSeverity = InfoBarSeverity.Success;
     private bool _showWorkspacePath = true;
-    private bool _nightModeEnabled;
     private bool _logEnabled = true;
     private bool _logUserOperations = true;
     private bool _logWarnings = true;
     private bool _logErrors = true;
-    private bool _uiSoundEnabled;
+    private int _themeModeIndex = 1;
+    private int _startupBehaviorIndex;
     private double _assetLibraryScrollSpeedMultiplier = 1.5;
     private double _storyTextFontSize = 20;
     private bool _showFullStoryChapterLength;
+    private bool _showFullStoryCharacterArt;
+    private bool _showStoryCharacterSlot4;
+    private bool _showStoryCharacterSlot5;
     private UpdateChannel _updateChannel = UpdateChannel.Stable;
     private bool _updateAutoCheckEnabled = true;
     private double _updateConnectionTimeoutSeconds = 60;
     private string _ffmpegPath = string.Empty;
+    private string _audioAuditionEditorPath = string.Empty;
+    private string _audioSoundCraftEditorPath = string.Empty;
+    private string _atlasPythonPath = string.Empty;
+    private string _gitUserName = string.Empty;
+    private string _gitUserEmail = string.Empty;
+    private string _gitHubOAuthClientId = string.Empty;
     private bool _isLoadingSettings;
 
     public SettingsViewModel(
@@ -47,11 +58,11 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
 
     public event EventHandler? LogSettingsChanged;
 
-    public event EventHandler? UiSoundSettingChanged;
-
     public event EventHandler? StoryTextFontSizeChanged;
 
     public event EventHandler? ShowFullStoryChapterLengthChanged;
+
+    public event EventHandler? StoryPreviewDisplayChanged;
 
     public AppSettings CurrentSettings => _settings;
 
@@ -107,19 +118,42 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         }
     }
 
-    public bool NightModeEnabled
+    /// <summary>0 = 跟随系统 / 1 = 浅色 / 2 = 深色。界面下拉框直接绑它。</summary>
+    public int ThemeModeIndex
     {
-        get => _nightModeEnabled;
+        get => _themeModeIndex;
         set
         {
-            if (SetProperty(ref _nightModeEnabled, value))
+            var normalized = Math.Clamp(value, 0, 2);
+            if (SetProperty(ref _themeModeIndex, normalized))
             {
-                _settings.NightModeEnabled = value;
+                var mode = ThemeModeService.FromIndex(normalized);
+                _settings.ThemeMode = mode;
+                // 老字段同步写成"实际深色否"，别让尚未升级的同配置回退时又翻回浅色。
+                _settings.NightModeEnabled = ThemeModeService.IsDark(mode, _settings.NightModeEnabled);
                 if (!_isLoadingSettings)
                 {
                     Save();
                     ThemeSettingsChanged?.Invoke(this, EventArgs.Empty);
                 }
+            }
+        }
+    }
+
+    /// <summary>按当前主题口径（含跟随系统的实时系统值）是否深色。</summary>
+    public bool IsDarkTheme => ThemeModeService.IsDark(_settings.ThemeMode, _settings.NightModeEnabled);
+
+    /// <summary>0 = 恢复上次项目和分区 / 1 = 恢复上次项目但停概览 / 2 = 总是显示项目列表。</summary>
+    public int StartupBehaviorIndex
+    {
+        get => _startupBehaviorIndex;
+        set
+        {
+            var normalized = Math.Clamp(value, 0, 2);
+            if (SetProperty(ref _startupBehaviorIndex, normalized))
+            {
+                _settings.StartupBehavior = (StartupBehavior)normalized;
+                SaveUnlessLoading();
             }
         }
     }
@@ -192,23 +226,6 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         }
     }
 
-    public bool UiSoundEnabled
-    {
-        get => _uiSoundEnabled;
-        set
-        {
-            if (SetProperty(ref _uiSoundEnabled, value))
-            {
-                _settings.UiSoundEnabled = value;
-                if (!_isLoadingSettings)
-                {
-                    Save();
-                    UiSoundSettingChanged?.Invoke(this, EventArgs.Empty);
-                }
-            }
-        }
-    }
-
     public double AssetLibraryScrollSpeedMultiplier
     {
         get => _assetLibraryScrollSpeedMultiplier;
@@ -267,6 +284,97 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         }
     }
 
+    /// <summary>Adobe Audition 的 exe 路径；空串 = 没配置。</summary>
+    public string AudioAuditionEditorPath
+    {
+        get => _audioAuditionEditorPath;
+        set
+        {
+            var normalized = (value ?? string.Empty).Trim();
+            if (SetProperty(ref _audioAuditionEditorPath, normalized))
+            {
+                _settings.AudioAuditionEditorPath = normalized.Length == 0 ? null : normalized;
+                SaveUnlessLoading();
+            }
+        }
+    }
+
+    /// <summary>SoundCraft 的 exe 路径；空串 = 没配置。</summary>
+    public string AudioSoundCraftEditorPath
+    {
+        get => _audioSoundCraftEditorPath;
+        set
+        {
+            var normalized = (value ?? string.Empty).Trim();
+            if (SetProperty(ref _audioSoundCraftEditorPath, normalized))
+            {
+                _settings.AudioSoundCraftEditorPath = normalized.Length == 0 ? null : normalized;
+                SaveUnlessLoading();
+            }
+        }
+    }
+
+    /// <summary>图集打包解释器；空串 = 自动（随包优先，其次 PATH）。</summary>
+    public string AtlasPythonPath
+    {
+        get => _atlasPythonPath;
+        set
+        {
+            var normalized = (value ?? string.Empty).Trim();
+            if (SetProperty(ref _atlasPythonPath, normalized))
+            {
+                _settings.AtlasPythonPath = normalized.Length == 0 ? null : normalized;
+                AtlasPythonLocator.InvalidateCache();
+                SaveUnlessLoading();
+            }
+        }
+    }
+
+    /// <summary>协作 · 默认提交身份；仓库自己的 .git/config 仍优先，这里只是新仓库/兜底。</summary>
+    public string GitUserName
+    {
+        get => _gitUserName;
+        set
+        {
+            var normalized = (value ?? string.Empty).Trim();
+            if (SetProperty(ref _gitUserName, normalized))
+            {
+                _settings.GitUserName = normalized.Length == 0 ? null : normalized;
+                SaveUnlessLoading();
+            }
+        }
+    }
+
+    /// <summary>协作 · 默认提交邮箱。</summary>
+    public string GitUserEmail
+    {
+        get => _gitUserEmail;
+        set
+        {
+            var normalized = (value ?? string.Empty).Trim();
+            if (SetProperty(ref _gitUserEmail, normalized))
+            {
+                _settings.GitUserEmail = normalized.Length == 0 ? null : normalized;
+                SaveUnlessLoading();
+            }
+        }
+    }
+
+    /// <summary>GitHub Device Flow 用的 OAuth App client_id（公开值，不是 secret）。</summary>
+    public string GitHubOAuthClientId
+    {
+        get => _gitHubOAuthClientId;
+        set
+        {
+            var normalized = (value ?? string.Empty).Trim();
+            if (SetProperty(ref _gitHubOAuthClientId, normalized))
+            {
+                _settings.GitHubOAuthClientId = normalized.Length == 0 ? null : normalized;
+                SaveUnlessLoading();
+            }
+        }
+    }
+
     public bool ShowFullStoryChapterLength
     {
         get => _showFullStoryChapterLength;
@@ -279,6 +387,57 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
                 {
                     Save();
                     ShowFullStoryChapterLengthChanged?.Invoke(this, EventArgs.Empty);
+                }
+            }
+        }
+    }
+
+    public bool ShowFullStoryCharacterArt
+    {
+        get => _showFullStoryCharacterArt;
+        set
+        {
+            if (SetProperty(ref _showFullStoryCharacterArt, value))
+            {
+                _settings.ShowFullStoryCharacterArt = value;
+                if (!_isLoadingSettings)
+                {
+                    Save();
+                    StoryPreviewDisplayChanged?.Invoke(this, EventArgs.Empty);
+                }
+            }
+        }
+    }
+
+    public bool ShowStoryCharacterSlot4
+    {
+        get => _showStoryCharacterSlot4;
+        set
+        {
+            if (SetProperty(ref _showStoryCharacterSlot4, value))
+            {
+                _settings.ShowStoryCharacterSlot4 = value;
+                if (!_isLoadingSettings)
+                {
+                    Save();
+                    StoryPreviewDisplayChanged?.Invoke(this, EventArgs.Empty);
+                }
+            }
+        }
+    }
+
+    public bool ShowStoryCharacterSlot5
+    {
+        get => _showStoryCharacterSlot5;
+        set
+        {
+            if (SetProperty(ref _showStoryCharacterSlot5, value))
+            {
+                _settings.ShowStoryCharacterSlot5 = value;
+                if (!_isLoadingSettings)
+                {
+                    Save();
+                    StoryPreviewDisplayChanged?.Invoke(this, EventArgs.Empty);
                 }
             }
         }
@@ -402,6 +561,51 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         SetBindableSettings(_settings);
     }
 
+    /// <summary>
+    /// 导入设置或恢复默认时，把偏好整份换成 <paramref name="imported"/>。
+    /// 本机专用字段（工作区路径、最近项目/分区、更新检查时间）保留当前值，避免换掉设置却找不到项目。
+    /// </summary>
+    public void ApplyPreferences(AppSettings imported, IReadOnlyDictionary<string, string>? paintingApps)
+    {
+        ArgumentNullException.ThrowIfNull(imported);
+
+        imported.ProjectRootPath = _settings.ProjectRootPath;
+        imported.LastProjectPath = _settings.LastProjectPath;
+        imported.LastModuleKey = _settings.LastModuleKey;
+        imported.UpdateLastCheckAt = _settings.UpdateLastCheckAt;
+        imported.UpdateLastStatus = _settings.UpdateLastStatus;
+        imported.Mixer ??= new VoiceMixerSettings();
+        NormalizeMixer(imported.Mixer);
+        imported.AssetLibraryScrollSpeedMultiplier = Math.Clamp(
+            Math.Round(imported.AssetLibraryScrollSpeedMultiplier, 1),
+            0.5,
+            3);
+        imported.StoryTextFontSize = Math.Clamp(imported.StoryTextFontSize, 16, 32);
+        imported.UpdateConnectionTimeoutSeconds = Math.Clamp(imported.UpdateConnectionTimeoutSeconds, 10, 180);
+
+        _settings = imported;
+        ProjectRootPath = _settingsService.ResolveProjectRootPath(_settings);
+        SetBindableSettings(_settings);
+        PaintingAppLauncher.ReplaceConfiguredPaths(paintingApps);
+        Save();
+    }
+
+    private static void NormalizeMixer(VoiceMixerSettings mixer)
+    {
+        static double Percent(double value) => double.IsFinite(value) ? Math.Clamp(value, 0, 100) : 100;
+
+        mixer.Master = Percent(mixer.Master);
+        mixer.Voice = Percent(mixer.Voice);
+        mixer.SystemVoice = Percent(mixer.SystemVoice);
+        mixer.Bgm = Percent(mixer.Bgm);
+        mixer.BgmDuringVoice = Percent(mixer.BgmDuringVoice);
+        mixer.SceneSe = Percent(mixer.SceneSe);
+        mixer.Movie = Percent(mixer.Movie);
+        mixer.Performance = Percent(mixer.Performance);
+        mixer.BgvNormal = Percent(mixer.BgvNormal);
+        mixer.BgvScene = Percent(mixer.BgvScene);
+    }
+
     public string BuildProjectRootPathFromParent(string parentPath)
     {
         return _settingsService.BuildProjectRootPathFromParent(parentPath);
@@ -488,19 +692,30 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         try
         {
             ShowWorkspacePath = settings.ShowWorkspacePath;
-            NightModeEnabled = settings.NightModeEnabled;
+            var normalizedThemeMode = ThemeModeService.Normalize(settings.ThemeMode, settings.NightModeEnabled);
+            settings.ThemeMode = normalizedThemeMode;
+            ThemeModeIndex = ThemeModeService.ToIndex(normalizedThemeMode, settings.NightModeEnabled);
+            StartupBehaviorIndex = Enum.IsDefined(settings.StartupBehavior) ? (int)settings.StartupBehavior : 0;
             LogEnabled = settings.LogEnabled;
             LogUserOperations = settings.LogUserOperations;
             LogWarnings = settings.LogWarnings;
             LogErrors = settings.LogErrors;
-            UiSoundEnabled = settings.UiSoundEnabled;
             AssetLibraryScrollSpeedMultiplier = settings.AssetLibraryScrollSpeedMultiplier;
             StoryTextFontSize = Math.Clamp(settings.StoryTextFontSize, 16, 32);
             ShowFullStoryChapterLength = settings.ShowFullStoryChapterLength;
+            ShowFullStoryCharacterArt = settings.ShowFullStoryCharacterArt;
+            ShowStoryCharacterSlot4 = settings.ShowStoryCharacterSlot4;
+            ShowStoryCharacterSlot5 = settings.ShowStoryCharacterSlot5;
             UpdateChannel = Enum.IsDefined(settings.UpdateChannel) ? settings.UpdateChannel : UpdateChannel.Stable;
             UpdateAutoCheckEnabled = settings.UpdateAutoCheckEnabled;
             UpdateConnectionTimeoutSeconds = Math.Clamp(settings.UpdateConnectionTimeoutSeconds, 10, 180);
             FFmpegPath = settings.FFmpegPath ?? string.Empty;
+            AudioAuditionEditorPath = settings.AudioAuditionEditorPath ?? string.Empty;
+            AudioSoundCraftEditorPath = settings.AudioSoundCraftEditorPath ?? string.Empty;
+            AtlasPythonPath = settings.AtlasPythonPath ?? string.Empty;
+            GitUserName = settings.GitUserName ?? string.Empty;
+            GitUserEmail = settings.GitUserEmail ?? string.Empty;
+            GitHubOAuthClientId = settings.GitHubOAuthClientId ?? string.Empty;
         }
         finally
         {

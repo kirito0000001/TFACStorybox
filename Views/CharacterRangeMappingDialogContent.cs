@@ -36,7 +36,6 @@ internal sealed class CharacterRangeMappingDialogContent
     private readonly List<CharacterRangePartOption> _parts;
     private readonly IReadOnlyList<CharacterRangeOutfitOption> _outfits;
     private readonly Func<CharacterRangePartOption, CharacterPartRange> _readRange;
-    private readonly Action _playSelectionSound;
     private readonly Dictionary<string, CharacterRangeSelection> _selections =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly ListView _partList;
@@ -52,13 +51,11 @@ internal sealed class CharacterRangeMappingDialogContent
         IReadOnlyList<CharacterRangeOutfitOption> outfits,
         Func<CharacterRangePartOption, CharacterPartRange> readRange,
         Func<string, UIElement> createThumbnail,
-        Action playSelectionSound,
         bool singlePart = false)
     {
         _parts = parts.ToList();
         _outfits = outfits;
         _readRange = readRange;
-        _playSelectionSound = playSelectionSound;
 
         _partList = new ListView
         {
@@ -175,8 +172,6 @@ internal sealed class CharacterRangeMappingDialogContent
                 Tag = outfit.Id,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            checkBox.Checked += (_, _) => NotifySelectionChanged();
-            checkBox.Unchecked += (_, _) => NotifySelectionChanged();
             _outfitChecks.Add((checkBox, outfit.Id));
 
             var row = new Grid
@@ -229,7 +224,6 @@ internal sealed class CharacterRangeMappingDialogContent
         }
 
         _currentPart = part;
-        NotifySelectionChanged();
         LoadSelection(part);
     }
 
@@ -269,15 +263,6 @@ internal sealed class CharacterRangeMappingDialogContent
             checkBox.IsEnabled = !all;
         }
 
-        NotifySelectionChanged();
-    }
-
-    private void NotifySelectionChanged()
-    {
-        if (!_loading)
-        {
-            _playSelectionSound();
-        }
     }
 
     private void CommitCurrent()

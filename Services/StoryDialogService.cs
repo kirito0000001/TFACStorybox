@@ -133,7 +133,6 @@ internal sealed class StoryDialogService
             StoryDialogContentFactory.CreateCurrentStoryChoicesContent(choices, noteMap),
             string.Empty,
             "关闭",
-            DefaultButton: ContentDialogButton.Close,
-            PrimarySound: DialogSoundIntent.None));
+            DefaultButton: ContentDialogButton.Close));
     }
 }

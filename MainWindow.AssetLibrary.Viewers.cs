@@ -233,7 +233,6 @@ namespace GalExcleTools
 
         private void BackgroundImageViewerPage_RightTapped(object sender, RightTappedRoutedEventArgs e)
         {
-            PlayNegativeSound();
             CloseBackgroundImageViewer();
             e.Handled = true;
         }

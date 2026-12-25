@@ -85,7 +85,6 @@ namespace GalExcleTools
         private readonly ProjectIdentityMigrationService _projectIdentityMigrationService;
         private readonly StoryAssetIndexSyncService _storyAssetIndexSyncService;
         private readonly IDialogService _dialogService;
-        private readonly IUiSoundService _uiSoundService;
         private readonly StoryDialogService _storyDialogService;
         private readonly FunctionDialogService _functionDialogService;
         private readonly StoryAudioPlaybackService _storyBgmPlayback = new(looping: true);
@@ -472,10 +471,8 @@ namespace GalExcleTools
             StoryEditorPage.DataContext = _storyEditorViewModel;
             _characterWorkspaceService = new CharacterWorkspaceService(_jsonOptions);
             _folderBackupService = new FolderBackupService(_jsonOptions);
-            _uiSoundService = new UiSoundService();
             _dialogService = new WinUiDialogService(
                 () => Content.XamlRoot,
-                _uiSoundService,
                 // 选择弹窗试听素材时压低编辑器 BGM（试听结束恢复）。
                 SetStoryPreviewAudioDucking,
                 // 弹窗生命周期日志（排查"点了没反应"用）。
@@ -486,6 +483,7 @@ namespace GalExcleTools
             StoryFunctionService.DiagnosticLog = message => AppendLog(LogKind.Info, message);
             _applicationViewModel.Settings.AuxiliaryDisplayChanged += (_, _) => UpdateAuxiliaryDisplayVisibility();
             _applicationViewModel.Settings.ThemeSettingsChanged += (_, _) => ApplyThemeSettings();
+            _systemThemeSettings.ColorValuesChanged += SystemThemeSettings_ColorValuesChanged;
             // 项目列表的搜索/排序事件等 _applicationViewModel 就绪后再挂：
             // SelectionChanged 会在 InitializeComponent 解析 SelectedIndex 时同步触发，过早挂会读到空的 Settings。
             ProjectSearchBox.TextChanged += ProjectSearchBox_TextChanged;
@@ -528,12 +526,9 @@ namespace GalExcleTools
                     AppendLog(LogKind.User, "已更新日志输出设置。");
                 }
             };
-            _applicationViewModel.Settings.UiSoundSettingChanged += (_, _) =>
-            {
-                _uiSoundService.IsEnabled = _applicationViewModel.Settings.UiSoundEnabled;
-            };
             _applicationViewModel.Settings.StoryTextFontSizeChanged += (_, _) => ApplyStoryTextFontSizeToUi();
             _applicationViewModel.Settings.ShowFullStoryChapterLengthChanged += (_, _) => UpdateStoryRowIndexInput();
+            _applicationViewModel.Settings.StoryPreviewDisplayChanged += (_, _) => ApplyStoryPreviewDisplaySettingsToUi();
             _storyEditorViewModel.ConfigureCommands(
                 UndoStoryEditorOperation,
                 RedoStoryEditorOperation,
@@ -677,12 +672,12 @@ namespace GalExcleTools
             Settings.Load();
             ApplyThemeSettings();
             AttachUpdateHost();
-            _uiSoundService.IsEnabled = Settings.UiSoundEnabled;
             InitializeMixerControls();
             UpdateLogOptionEnabledState();
             UpdateAuxiliaryDisplayVisibility();
             ApplyUnrealSyncSettingsToUi();
             ApplyStoryTextFontSizeToUi();
+            ApplyStoryPreviewDisplaySettingsToUi();
             var projectRootAvailable = EnsureProjectRootDirectory(Settings.ProjectRootPath);
             if (projectRootAvailable)
             {
@@ -706,21 +701,6 @@ namespace GalExcleTools
         private void MainWindow_Activated(object sender, WindowActivatedEventArgs args)
         {
             _isWindowActive = args.WindowActivationState != WindowActivationState.Deactivated;
-        }
-
-        private void PlayPositiveSound()
-        {
-            _uiSoundService.Play(UiSoundKind.Positive);
-        }
-
-        private void PlayNegativeSound()
-        {
-            _uiSoundService.Play(UiSoundKind.Negative);
-        }
-
-        private void PlaySelectionSound()
-        {
-            _uiSoundService.Play(UiSoundKind.Selection);
         }
 
         private void DisableListItemEntranceTransitions()
@@ -794,7 +774,6 @@ namespace GalExcleTools
             Settings.LogUserOperations = LogUserOperationsCheckBox.IsChecked == true;
             Settings.LogWarnings = LogWarningCheckBox.IsChecked == true;
             Settings.LogErrors = LogErrorCheckBox.IsChecked == true;
-            Settings.UiSoundEnabled = UiSoundEnabledCheckBox.IsChecked == true;
             UpdateLogOptionEnabledState();
             UpdateAuxiliaryDisplayVisibility();
 

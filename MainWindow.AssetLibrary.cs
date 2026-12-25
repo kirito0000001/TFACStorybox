@@ -50,27 +50,23 @@ namespace GalExcleTools
 
         private void RefreshProjectsButton_Click(object sender, RoutedEventArgs e)
         {
-            PlaySelectionSound();
             LoadProjects();
             AppendLog(LogKind.User, "手动刷新项目列表。");
         }
 
         private void RefreshAssetLibrariesButton_Click(object sender, RoutedEventArgs e)
         {
-            PlaySelectionSound();
             LoadAssetLibraries();
             AppendLog(LogKind.User, "手动刷新素材库列表。");
         }
 
         private void CancelCreateAssetLibraryButton_Click(object sender, RoutedEventArgs e)
         {
-            PlayNegativeSound();
             ShowAssetLibraryPage();
         }
 
         private async void ChooseAssetLibraryThumbnailButton_Click(object sender, RoutedEventArgs e)
         {
-            PlaySelectionSound();
             var selectedPath = await PickThumbnailPathAsync();
             if (selectedPath is null)
             {
@@ -136,7 +132,6 @@ namespace GalExcleTools
 
         private void CreateAssetLibraryButton_Click(object sender, RoutedEventArgs e)
         {
-            PlayPositiveSound();
             var assetLibraryName = CreateAssetLibraryNameTextBox.Text.Trim();
 
             try
@@ -193,7 +188,6 @@ namespace GalExcleTools
                 return;
             }
 
-            PlayPositiveSound();
             var sourcePaths = await PickImageFilesAsync();
             if (sourcePaths.Count == 0)
             {
@@ -288,7 +282,6 @@ namespace GalExcleTools
                 return;
             }
 
-            PlayPositiveSound();
             var sourcePaths = await PickImageFilesAsync();
             if (sourcePaths.Count == 0)
             {

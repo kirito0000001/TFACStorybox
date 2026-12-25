@@ -133,6 +133,64 @@ internal static class PaintingAppLauncher
         return detected;
     }
 
+    /// <summary>设置页用：返回用户显式配置过的 exe；没配或文件已不在返回 null。</summary>
+    public static string? GetConfiguredExecutablePath(PaintingApp app)
+    {
+        var remembered = LoadRemembered().GetValueOrDefault(app.ToString());
+        return IsExecutable(remembered) ? remembered : null;
+    }
+
+    /// <summary>设置页用：把用户选择的 exe 记进配置文件（覆盖自动探测）。</summary>
+    public static void SetConfiguredExecutablePath(PaintingApp app, string executablePath)
+    {
+        if (!IsExecutable(executablePath))
+        {
+            throw new InvalidOperationException("请选择存在的 .exe 程序。");
+        }
+
+        var map = LoadRemembered();
+        map[app.ToString()] = executablePath;
+        SaveRemembered(map);
+        ToolboxLog.Info($"[画图软件] 设置页配置 {DisplayName(app)}：{executablePath}");
+    }
+
+    /// <summary>设置页用：清掉显式配置，之后恢复自动探测。</summary>
+    public static void ClearConfiguredExecutablePath(PaintingApp app)
+    {
+        var map = LoadRemembered();
+        if (map.Remove(app.ToString()))
+        {
+            SaveRemembered(map);
+            ToolboxLog.Info($"[画图软件] 设置页清除 {DisplayName(app)} 的显式路径。");
+        }
+    }
+
+    /// <summary>供设置导出使用的显式配置快照（不含自动探测结果）。</summary>
+    public static Dictionary<string, string> ExportConfiguredPaths()
+    {
+        return new Dictionary<string, string>(LoadRemembered(), StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>导入或恢复默认时整份替换显式配置；非法键/失效路径直接忽略。</summary>
+    public static void ReplaceConfiguredPaths(IReadOnlyDictionary<string, string>? paths)
+    {
+        var next = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (paths is not null)
+        {
+            foreach (var pair in paths)
+            {
+                if (Enum.TryParse<PaintingApp>(pair.Key, ignoreCase: true, out var app) &&
+                    IsExecutable(pair.Value))
+                {
+                    next[app.ToString()] = pair.Value;
+                }
+            }
+        }
+
+        _remembered = next;
+        SaveRemembered(next);
+    }
+
     // ---------------- 记住用户选的路径 ----------------
 
     private static string ConfigFilePath => Path.Combine(
@@ -170,12 +228,15 @@ internal static class PaintingAppLauncher
     {
         var map = LoadRemembered();
         map[app.ToString()] = executable;
+        SaveRemembered(map);
+        ToolboxLog.Info($"[画图软件] 记住 {DisplayName(app)}：{executable}");
+    }
 
+    private static void SaveRemembered(Dictionary<string, string> map)
+    {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(ConfigFilePath)!);
-            File.WriteAllText(ConfigFilePath, JsonSerializer.Serialize(map, JsonOptions));
-            ToolboxLog.Info($"[画图软件] 记住 {DisplayName(app)}：{executable}");
+            AtomicFileWriter.WriteAllText(ConfigFilePath, JsonSerializer.Serialize(map, JsonOptions));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

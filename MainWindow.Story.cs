@@ -166,7 +166,6 @@ namespace GalExcleTools
         private async void CloseStoryEditorButton_Click(object sender, RoutedEventArgs e)
         {
             var chapter = _currentStoryChapter;
-            PlayNegativeSound();
             try
             {
                 SaveCurrentStoryRow();

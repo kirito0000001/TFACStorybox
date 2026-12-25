@@ -284,7 +284,6 @@ namespace GalExcleTools
             }
 
             BgmPlayPauseButton.Content = isPlaying ? "播放" : "暂停";
-            PlaySelectionSound();
             AppendLog(
                 LogKind.User,
                 $"{(isPlaying ? "暂停" : "播放")}音频：{Path.GetFileName(_playingMusicPath ?? string.Empty)}");
@@ -433,14 +432,13 @@ namespace GalExcleTools
             }
 
             var editorTag = (sender as FrameworkElement)?.Tag as string;
-            var editorPath = editorTag switch
-            {
-                "soundcraft" => SoundCraftAudioEditorPath,
-                "audition" => AuditionAudioEditorPath,
-                _ => null
-            };
+            var editorPath = ResolveAudioEditorPath(editorTag);
             if (string.IsNullOrWhiteSpace(editorPath))
             {
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "还没有配置外部音频编辑器",
+                    "请到「整体设置 → 外部音频编辑器」选择对应的 exe。");
                 return;
             }
 
@@ -603,7 +601,6 @@ namespace GalExcleTools
                 return;
             }
 
-            PlaySelectionSound();
             await ShowBgmDetailPageAsync(orderedPaths[nextIndex], _playingAudioKind);
         }
     }

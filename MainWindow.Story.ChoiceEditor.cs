@@ -175,7 +175,6 @@ public sealed partial class MainWindow
 
     private void StoryChoiceEditorAddButton_Click(object sender, RoutedEventArgs e)
     {
-        PlayPositiveSound();
         var option = new StoryChoiceEditorOptionViewModel(
             StoryBranchService.GetOptionKey(_storyChoiceEditorOptions.Count),
             string.Empty,
@@ -196,7 +195,6 @@ public sealed partial class MainWindow
             return;
         }
 
-        PlayNegativeSound();
         var removedIndex = _storyChoiceEditorOptions.IndexOf(option);
         _storyChoiceEditorOptions.Remove(option);
         if (_storyChoiceEditorOptions.Count == 0)
@@ -220,7 +218,6 @@ public sealed partial class MainWindow
 
     private void StoryChoiceEditorConfirmButton_Click(object sender, RoutedEventArgs e)
     {
-        PlayPositiveSound();
         CompleteStoryChoiceEditor(new StoryChoiceEditorResult(
             _storyChoiceEditorOptions
                 .Select(option => new StoryChoiceEditorOption(option.Text, option.TargetSectionFirstRowId))
@@ -229,7 +226,6 @@ public sealed partial class MainWindow
 
     private void StoryChoiceEditorCancelButton_Click(object sender, RoutedEventArgs e)
     {
-        PlayNegativeSound();
         CompleteStoryChoiceEditor(null);
     }
 
@@ -279,7 +275,6 @@ public sealed partial class MainWindow
         }
 
         e.Handled = true;
-        PlayNegativeSound();
         CompleteStoryChoiceEditor(null);
     }
 
@@ -288,7 +283,6 @@ public sealed partial class MainWindow
         if (ReferenceEquals(e.OriginalSource, StoryChoiceEditorHost))
         {
             e.Handled = true;
-            PlayNegativeSound();
             CompleteStoryChoiceEditor(null);
         }
     }

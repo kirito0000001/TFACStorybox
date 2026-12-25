@@ -33,7 +33,6 @@ public sealed partial class MainWindow
             return;
         }
 
-        PlaySelectionSound();
         var project = _currentProject;
         var label = editCode ? "英文代号" : "中文代号";
         var fieldLabel = $"项目{label}";

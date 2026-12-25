@@ -397,7 +397,6 @@ namespace GalExcleTools
                 outfits,
                 selected => _characterLayerAssetService.GetPartRange(character, selected.Path, selected.Kind),
                 path => ThumbnailFactory.CreateThumbnail(path, 72, 90, showAddIcon: false),
-                PlaySelectionSound,
                 singlePart: true);
             var result = await _dialogService.ShowContentAsync(new ContentDialogRequest(
                 $"范围适配 · {part.DisplayName}",
@@ -607,7 +606,6 @@ namespace GalExcleTools
                 return;
             }
 
-            PlaySelectionSound();
             ShowCharacterLayerViewerPage(orderedPaths[nextIndex], layerKind);
         }
 

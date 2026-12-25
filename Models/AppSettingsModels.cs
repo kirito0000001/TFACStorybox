@@ -26,8 +26,6 @@ internal sealed class VoiceMixerSettings
 
     public double SceneSe { get; set; } = 80;
 
-    public double SystemSe { get; set; } = 50;
-
     public double SystemVoice { get; set; } = 100;
 
     public double Movie { get; set; } = 70;
@@ -37,6 +35,19 @@ internal sealed class VoiceMixerSettings
     public double BgvNormal { get; set; } = 70;
 
     public double BgvScene { get; set; } = 70;
+}
+
+/// <summary>启动完成时停在哪一页。</summary>
+internal enum StartupBehavior
+{
+    /// <summary>恢复上次打开的项目和分区（原有行为）。</summary>
+    RestoreLastSession = 0,
+
+    /// <summary>恢复上次打开的项目，但停在项目概览。</summary>
+    OpenLastProjectOverview = 1,
+
+    /// <summary>总是先看到项目列表。</summary>
+    ShowProjectList = 2
 }
 
 internal sealed class AppSettings
@@ -55,7 +66,15 @@ internal sealed class AppSettings
 
     public bool LogErrors { get; set; } = true;
 
-    public bool UiSoundEnabled { get; set; }
+    /// <summary>
+    /// 界面主题：<c>System</c> / <c>Light</c> / <c>Dark</c>。
+    /// 老版本没有这个字段，读到时按 <see cref="NightModeEnabled"/> 兼容。
+    /// </summary>
+    public string? ThemeMode { get; set; }
+
+    /// <summary>启动完成时停在项目列表、上次项目概览，还是完整恢复上次项目和分区。</summary>
+    public StartupBehavior StartupBehavior { get; set; } = StartupBehavior.RestoreLastSession;
+
     /// <summary>
     /// 源文件分区里要不要显示「规整前原件」目录（设计 §9.7）。
     ///
@@ -71,6 +90,24 @@ internal sealed class AppSettings
     public double StoryTextFontSize { get; set; } = 20;
 
     public bool ShowFullStoryChapterLength { get; set; }
+
+    /// <summary>剧情编辑器预览默认显示完整立绘（不勾就只显示上半身）。</summary>
+    public bool ShowFullStoryCharacterArt { get; set; }
+
+    /// <summary>剧情编辑器预览默认显示 4 号位。</summary>
+    public bool ShowStoryCharacterSlot4 { get; set; }
+
+    /// <summary>剧情编辑器预览默认显示 5 号位。</summary>
+    public bool ShowStoryCharacterSlot5 { get; set; }
+
+    /// <summary>外部音频编辑器：Audition 的 exe 路径；留空时对应菜单项提示去配置。</summary>
+    public string? AudioAuditionEditorPath { get; set; }
+
+    /// <summary>外部音频编辑器：SoundCraft 的 exe 路径。</summary>
+    public string? AudioSoundCraftEditorPath { get; set; }
+
+    /// <summary>图集打包用 Python；留空走随包解释器 / 系统 Python。</summary>
+    public string? AtlasPythonPath { get; set; }
 
     public UpdateChannel UpdateChannel { get; set; } = UpdateChannel.Stable;
 

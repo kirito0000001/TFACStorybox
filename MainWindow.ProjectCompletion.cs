@@ -255,7 +255,6 @@ public sealed partial class MainWindow
             return;
         }
 
-        PlaySelectionSound();
         var project = _currentProject;
         var completion = (project.Completion ?? new ProjectCompletionSettings()).Normalize();
         _isProjectCompletionDialogOpen = true;

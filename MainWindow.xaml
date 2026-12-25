@@ -3283,6 +3283,26 @@
 
                     <Border HorizontalAlignment="Stretch" Style="{StaticResource PanelBorderStyle}">
                         <StackPanel Padding="16" Spacing="12">
+                            <TextBlock Text="启动" Style="{StaticResource SectionTitleStyle}" />
+                            <TextBlock
+                                Text="程序启动完成、检查完工作区之后停在哪一页。"
+                                Style="{StaticResource SubtleTextStyle}"
+                                TextWrapping="Wrap" />
+                            <ComboBox
+                                x:Name="StartupBehaviorComboBox"
+                                Header="启动后"
+                                MinWidth="280"
+                                HorizontalAlignment="Left"
+                                SelectedIndex="{Binding Settings.StartupBehaviorIndex, Mode=TwoWay}">
+                                <ComboBoxItem Content="恢复上次的项目和分区" />
+                                <ComboBoxItem Content="恢复上次的项目，停在项目概览" />
+                                <ComboBoxItem Content="总是先显示项目列表" />
+                            </ComboBox>
+                        </StackPanel>
+                    </Border>
+
+                    <Border HorizontalAlignment="Stretch" Style="{StaticResource PanelBorderStyle}">
+                        <StackPanel Padding="16" Spacing="12">
                             <TextBlock Text="剧情编辑器" Style="{StaticResource SectionTitleStyle}" />
                             <TextBlock
                                 Text="剧情编辑器里试听哪一套语音。选中的语种没配语音的句子就不播放，不会自动换语种。"
@@ -3294,6 +3314,24 @@
                                 MinWidth="240"
                                 HorizontalAlignment="Left"
                                 SelectionChanged="StoryVoiceLanguageComboBox_SelectionChanged" />
+                            <TextBlock
+                                Text="预览默认显示（设置页与剧情编辑器里的复选框共用同一份偏好）"
+                                Style="{StaticResource SubtleTextStyle}"
+                                TextWrapping="Wrap" />
+                            <StackPanel Spacing="4">
+                                <CheckBox
+                                    Content="显示完整立绘"
+                                    IsChecked="{Binding Settings.ShowFullStoryCharacterArt, Mode=TwoWay}" />
+                                <CheckBox
+                                    Content="显示 4 号位"
+                                    IsChecked="{Binding Settings.ShowStoryCharacterSlot4, Mode=TwoWay}" />
+                                <CheckBox
+                                    Content="显示 5 号位"
+                                    IsChecked="{Binding Settings.ShowStoryCharacterSlot5, Mode=TwoWay}" />
+                                <CheckBox
+                                    Content="显示完整章节长度"
+                                    IsChecked="{Binding Settings.ShowFullStoryChapterLength, Mode=TwoWay}" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
 
@@ -3449,23 +3487,6 @@
                                         Tag="BgmDuringVoice"
                                         ValueChanged="MixerSlider_ValueChanged" />
                                 </StackPanel>
-                                <StackPanel Grid.Row="1" Grid.Column="2" Spacing="2">
-                                    <Grid>
-                                        <TextBlock Text="SE（系统音效）" Style="{StaticResource SubtleTextStyle}" />
-                                        <TextBlock
-                                            x:Name="MixerSystemSeValue"
-                                            HorizontalAlignment="Right"
-                                            Style="{StaticResource SubtleTextStyle}"
-                                            Text="50" />
-                                    </Grid>
-                                    <Slider
-                                        x:Name="MixerSystemSeSlider"
-                                        Maximum="100"
-                                        Minimum="0"
-                                        StepFrequency="1"
-                                        Tag="SystemSe"
-                                        ValueChanged="MixerSlider_ValueChanged" />
-                                </StackPanel>
                                 <StackPanel Grid.Row="2" Grid.Column="0" Spacing="2">
                                     <Grid>
                                         <TextBlock Text="SE（剧情内音效）" Style="{StaticResource SubtleTextStyle}" />
@@ -3595,11 +3616,17 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="夜晚模式" VerticalAlignment="Center" />
-                                <ToggleSwitch
+                                <TextBlock Text="界面主题" VerticalAlignment="Center" />
+                                <ComboBox
+                                    x:Name="ThemeModeComboBox"
                                     Grid.Column="1"
+                                    MinWidth="150"
                                     VerticalAlignment="Center"
-                                    IsOn="{Binding Settings.NightModeEnabled, Mode=TwoWay}" />
+                                    SelectedIndex="{Binding Settings.ThemeModeIndex, Mode=TwoWay}">
+                                    <ComboBoxItem Content="跟随系统" />
+                                    <ComboBoxItem Content="浅色" />
+                                    <ComboBoxItem Content="深色" />
+                                </ComboBox>
                             </Grid>
                             <Grid MinHeight="44" ColumnSpacing="12">
                                 <Grid.ColumnDefinitions>
@@ -3671,20 +3698,6 @@
                                     Checked="LogSettingControl_Changed"
                                     Unchecked="LogSettingControl_Changed" />
                             </Grid>
-                            <Grid MinHeight="44" ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="&#x64AD;&#x653E;&#x754C;&#x9762;&#x97F3;&#x6548;" VerticalAlignment="Center" />
-                                <CheckBox
-                                    x:Name="UiSoundEnabledCheckBox"
-                                    Grid.Column="1"
-                                    VerticalAlignment="Center"
-                                    IsChecked="{Binding Settings.UiSoundEnabled, Mode=TwoWay}"
-                                    Checked="LogSettingControl_Changed"
-                                    Unchecked="LogSettingControl_Changed" />
-                            </Grid>
                         </StackPanel>
                     </Expander>
 
@@ -3742,6 +3755,303 @@
                             </Grid>
                         </StackPanel>
                     </Expander>
+
+                    <Border HorizontalAlignment="Stretch" Style="{StaticResource PanelBorderStyle}">
+                        <StackPanel Padding="16" Spacing="12">
+                            <TextBlock Text="外部音频编辑器" Style="{StaticResource SectionTitleStyle}" />
+                            <TextBlock
+                                Text="语音页和素材库音频详情的「编辑音频」使用。未配置时点击会提示先来这里选择 exe。"
+                                Style="{StaticResource SubtleTextStyle}"
+                                TextWrapping="Wrap" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox
+                                    x:Name="AudioAuditionPathTextBox"
+                                    Header="Adobe Audition 路径"
+                                    IsReadOnly="True"
+                                    PlaceholderText="未配置" />
+                                <Button
+                                    Grid.Column="1"
+                                    Margin="0,28,0,0"
+                                    Content="选择"
+                                    Tag="audition"
+                                    Click="ChooseAudioEditorButton_Click"
+                                    ToolTipService.ToolTip="选择 Adobe Audition 的 exe" />
+                                <Button
+                                    Grid.Column="2"
+                                    Margin="0,28,0,0"
+                                    Content="清除"
+                                    Tag="audition"
+                                    Click="ClearAudioEditorButton_Click"
+                                    ToolTipService.ToolTip="清空这条路径" />
+                            </Grid>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox
+                                    x:Name="AudioSoundCraftPathTextBox"
+                                    Header="SoundCraft 路径"
+                                    IsReadOnly="True"
+                                    PlaceholderText="未配置" />
+                                <Button
+                                    Grid.Column="1"
+                                    Margin="0,28,0,0"
+                                    Content="选择"
+                                    Tag="soundcraft"
+                                    Click="ChooseAudioEditorButton_Click"
+                                    ToolTipService.ToolTip="选择 SoundCraft 的 exe" />
+                                <Button
+                                    Grid.Column="2"
+                                    Margin="0,28,0,0"
+                                    Content="清除"
+                                    Tag="soundcraft"
+                                    Click="ClearAudioEditorButton_Click"
+                                    ToolTipService.ToolTip="清空这条路径" />
+                            </Grid>
+                            <TextBlock
+                                x:Name="AudioEditorsStatusText"
+                                Style="{StaticResource SubtleTextStyle}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border HorizontalAlignment="Stretch" Style="{StaticResource PanelBorderStyle}">
+                        <StackPanel Padding="16" Spacing="12">
+                            <TextBlock Text="画图软件" Style="{StaticResource SectionTitleStyle}" />
+                            <TextBlock
+                                Text="PSD 右键「用指定画图软件打开」与立绘规整使用。这里配置的路径优先于自动探测；清空后恢复自动探测。"
+                                Style="{StaticResource SubtleTextStyle}"
+                                TextWrapping="Wrap" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox
+                                    x:Name="PaintingPhotoshopPathTextBox"
+                                    Header="Photoshop"
+                                    IsReadOnly="True" />
+                                <Button
+                                    Grid.Column="1"
+                                    Margin="0,28,0,0"
+                                    Content="选择"
+                                    Tag="Photoshop"
+                                    Click="ChoosePaintingAppButton_Click" />
+                                <Button
+                                    Grid.Column="2"
+                                    Margin="0,28,0,0"
+                                    Content="恢复自动"
+                                    Tag="Photoshop"
+                                    Click="ClearPaintingAppButton_Click" />
+                            </Grid>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox
+                                    x:Name="PaintingSaiPathTextBox"
+                                    Header="SAI"
+                                    IsReadOnly="True" />
+                                <Button
+                                    Grid.Column="1"
+                                    Margin="0,28,0,0"
+                                    Content="选择"
+                                    Tag="Sai"
+                                    Click="ChoosePaintingAppButton_Click" />
+                                <Button
+                                    Grid.Column="2"
+                                    Margin="0,28,0,0"
+                                    Content="恢复自动"
+                                    Tag="Sai"
+                                    Click="ClearPaintingAppButton_Click" />
+                            </Grid>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox
+                                    x:Name="PaintingHuashijiePathTextBox"
+                                    Header="画世界"
+                                    IsReadOnly="True" />
+                                <Button
+                                    Grid.Column="1"
+                                    Margin="0,28,0,0"
+                                    Content="选择"
+                                    Tag="Huashijie"
+                                    Click="ChoosePaintingAppButton_Click" />
+                                <Button
+                                    Grid.Column="2"
+                                    Margin="0,28,0,0"
+                                    Content="恢复自动"
+                                    Tag="Huashijie"
+                                    Click="ClearPaintingAppButton_Click" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <Border HorizontalAlignment="Stretch" Style="{StaticResource PanelBorderStyle}">
+                        <StackPanel Padding="16" Spacing="12">
+                            <TextBlock Text="图集打包（Python）" Style="{StaticResource SectionTitleStyle}" />
+                            <TextBlock
+                                Text="立绘合集图集与同步前的图集打包使用。留空 = 优先用随包 Tools\Atlas\python；这里指定的解释器必须能 import PIL。"
+                                Style="{StaticResource SubtleTextStyle}"
+                                TextWrapping="Wrap" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox
+                                    x:Name="AtlasPythonPathTextBox"
+                                    Header="python.exe 路径"
+                                    IsReadOnly="True"
+                                    PlaceholderText="留空 = 自动探测" />
+                                <Button
+                                    Grid.Column="1"
+                                    Margin="0,28,0,0"
+                                    Content="选择"
+                                    Click="ChooseAtlasPythonButton_Click"
+                                    ToolTipService.ToolTip="选择 python.exe；保存前会真的 import PIL 验证。" />
+                                <Button
+                                    Grid.Column="2"
+                                    Margin="0,28,0,0"
+                                    Content="清除"
+                                    Click="ClearAtlasPythonButton_Click"
+                                    ToolTipService.ToolTip="清空后恢复自动探测。" />
+                            </Grid>
+                            <TextBlock
+                                x:Name="AtlasPythonStatusText"
+                                Style="{StaticResource SubtleTextStyle}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border HorizontalAlignment="Stretch" Style="{StaticResource PanelBorderStyle}">
+                        <StackPanel Padding="16" Spacing="12">
+                            <TextBlock Text="存储与维护" Style="{StaticResource SectionTitleStyle}" />
+                            <TextBlock
+                                Text="只清理应用自己的缓存与日志归档，不触碰项目文件；缓存会在需要时重新生成。"
+                                Style="{StaticResource SubtleTextStyle}"
+                                TextWrapping="Wrap" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="缩略图缓存" VerticalAlignment="Center" />
+                                <TextBlock
+                                    x:Name="ThumbnailCacheSizeText"
+                                    Grid.Column="1"
+                                    MinWidth="76"
+                                    VerticalAlignment="Center"
+                                    TextAlignment="Right"
+                                    Style="{StaticResource SubtleTextStyle}" />
+                                <Button
+                                    Grid.Column="2"
+                                    Content="清理"
+                                    Click="ClearThumbnailCacheButton_Click"
+                                    ToolTipService.ToolTip="清空 ThumbnailCache，下次打开素材时重新生成。" />
+                            </Grid>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="视频海报缓存" VerticalAlignment="Center" />
+                                <TextBlock
+                                    x:Name="VideoPosterCacheSizeText"
+                                    Grid.Column="1"
+                                    MinWidth="76"
+                                    VerticalAlignment="Center"
+                                    TextAlignment="Right"
+                                    Style="{StaticResource SubtleTextStyle}" />
+                                <Button
+                                    Grid.Column="2"
+                                    Content="清理"
+                                    Click="ClearVideoPosterCacheButton_Click"
+                                    ToolTipService.ToolTip="清空 VideoPosters，视频卡片按需重新抽帧。" />
+                            </Grid>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="运行日志归档" VerticalAlignment="Center" />
+                                <TextBlock
+                                    x:Name="LogArchiveSizeText"
+                                    Grid.Column="1"
+                                    MinWidth="76"
+                                    VerticalAlignment="Center"
+                                    TextAlignment="Right"
+                                    Style="{StaticResource SubtleTextStyle}" />
+                                <Button
+                                    Grid.Column="2"
+                                    Content="清理"
+                                    Click="ClearLogArchivesButton_Click"
+                                    ToolTipService.ToolTip="只删历史归档，当前 runtime.log 保留。" />
+                            </Grid>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="打开配置目录" Click="OpenSettingsConfigDirectoryButton_Click" />
+                                <Button Content="打开缓存目录" Click="OpenAppCacheDirectoryButton_Click" />
+                                <Button Content="打开日志目录" Click="OpenSettingsLogsDirectoryButton_Click" />
+                            </StackPanel>
+                            <TextBlock
+                                x:Name="SettingsFilePathText"
+                                Style="{StaticResource SubtleTextStyle}"
+                                TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="导出设置…" Click="ExportSettingsButton_Click" />
+                                <Button Content="导入设置…" Click="ImportSettingsButton_Click" />
+                                <Button Content="恢复默认设置…" Click="ResetSettingsButton_Click" />
+                            </StackPanel>
+                            <TextBlock
+                                x:Name="MaintenanceStatusText"
+                                Style="{StaticResource SubtleTextStyle}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border HorizontalAlignment="Stretch" Style="{StaticResource PanelBorderStyle}">
+                        <StackPanel Padding="16" Spacing="12">
+                            <TextBlock Text="协作 · 默认身份" Style="{StaticResource SectionTitleStyle}" />
+                            <TextBlock
+                                Text="默认提交名/邮箱只在仓库自己没有配置时兜底；GitHub OAuth App Client ID 用于设备码登录（公开值，不是密钥）。登录令牌保存在 Windows 凭据管理器，不在这里显示或随设置导出。"
+                                Style="{StaticResource SubtleTextStyle}"
+                                TextWrapping="Wrap" />
+                            <TextBox
+                                x:Name="DefaultGitUserNameTextBox"
+                                Header="默认提交名"
+                                PlaceholderText="例如：YourName"
+                                Text="{Binding Settings.GitUserName, Mode=TwoWay}" />
+                            <TextBox
+                                x:Name="DefaultGitUserEmailTextBox"
+                                Header="默认提交邮箱"
+                                PlaceholderText="例如：name@example.com"
+                                Text="{Binding Settings.GitUserEmail, Mode=TwoWay}" />
+                            <TextBox
+                                x:Name="GitHubOAuthClientIdTextBox"
+                                Header="GitHub OAuth App Client ID（可选）"
+                                PlaceholderText="留空则 GitHub 登录退化为粘贴私人令牌"
+                                Text="{Binding Settings.GitHubOAuthClientId, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Border>
+
                     </StackPanel>
 
                     <Border Grid.Column="1" VerticalAlignment="Top" Style="{StaticResource PanelBorderStyle}">

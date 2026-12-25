@@ -72,7 +72,6 @@ namespace GalExcleTools
                 return;
             }
 
-            PlaySelectionSound();
             StopProjectVoicePreview();
             _voiceRowFilter = filter;
             _voiceRowFilterSpeaker = speakerKey;

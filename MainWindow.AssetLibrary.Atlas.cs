@@ -21,6 +21,10 @@ namespace GalExcleTools;
 /// </summary>
 public sealed partial class MainWindow
 {
+    /// <summary>设置里填了图集 Python 就只认它；留空交给定位器按随包 → PATH 探测。</summary>
+    private string? ConfiguredAtlasPythonPath =>
+        string.IsNullOrWhiteSpace(_appSettings.AtlasPythonPath) ? null : _appSettings.AtlasPythonPath;
+
     /// <summary>
     /// 打当前图层类型的**全部合集**图集。
     ///
@@ -67,7 +71,7 @@ public sealed partial class MainWindow
                 layerKind,
                 AtlasDestination.Export,
                 libraryRootPath,
-                configuredPythonPath: null,
+                configuredPythonPath: ConfiguredAtlasPythonPath,
                 progress,
                 GetGlobalProgressCancellationToken());
 

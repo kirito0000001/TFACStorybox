@@ -191,7 +191,6 @@ public sealed partial class MainWindow
                 return;
             }
 
-            PlaySelectionSound();
             await ShowVideoDetailPageAsync(path);
         };
         card.PointerMoved += Card_PointerMoved;

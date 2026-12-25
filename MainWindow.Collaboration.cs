@@ -2478,9 +2478,8 @@ public sealed partial class MainWindow
         if (!string.Equals(_appSettings.GitUserName, identity.Name, StringComparison.Ordinal)
             || !string.Equals(_appSettings.GitUserEmail, identity.Email, StringComparison.Ordinal))
         {
-            _appSettings.GitUserName = identity.Name;
-            _appSettings.GitUserEmail = identity.Email;
-            SaveAppSettings();
+            Settings.GitUserName = identity.Name;
+            Settings.GitUserEmail = identity.Email;
         }
 
         if (_currentProject is { } project && GitService.IsRepository(project.Path))

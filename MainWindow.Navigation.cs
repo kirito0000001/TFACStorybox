@@ -49,8 +49,7 @@ namespace GalExcleTools
                 DialogContentFactory.CreateProjectRootHelpContent(),
                 string.Empty,
                 "关闭",
-                DefaultButton: ContentDialogButton.Close,
-                PrimarySound: DialogSoundIntent.None));
+                DefaultButton: ContentDialogButton.Close));
         }
 
         private async void ShowLogHelpButton_Click(object sender, RoutedEventArgs e)
@@ -60,8 +59,7 @@ namespace GalExcleTools
                 DialogContentFactory.CreateLogHelpContent(),
                 string.Empty,
                 "关闭",
-                DefaultButton: ContentDialogButton.Close,
-                PrimarySound: DialogSoundIntent.None));
+                DefaultButton: ContentDialogButton.Close));
         }
 
         /// <summary>
@@ -241,6 +239,8 @@ namespace GalExcleTools
             ShowShellPage(SettingsPage, GlobalSettingsNavItem);
             UpdateFFmpegStatusText();
             RefreshStoryVoiceLanguageOptions();
+            RefreshExternalToolSettings();
+            _ = RefreshMaintenanceInfoAsync();
             PlayPageEntrance(SettingsPage);
         }
 

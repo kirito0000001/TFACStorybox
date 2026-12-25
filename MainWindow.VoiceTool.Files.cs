@@ -176,9 +176,13 @@ namespace GalExcleTools
             AppendLog(LogKind.User, $"定位语音文件：{Path.GetFileName(voicePath)}");
         }
 
-        /// <summary>语音右键「编辑音频」可用的外部编辑器路径。</summary>
-        private const string SoundCraftAudioEditorPath = @"E:\ARTcraft\SoundCraft\soundcraft.exe";
-        private const string AuditionAudioEditorPath = @"E:\AU\Adobe Audition 2026\Adobe Audition.exe";
+        /// <summary>按菜单标识取当前配置的外部音频编辑器路径；空串 = 还没在整体设置里配置。</summary>
+        private string ResolveAudioEditorPath(string? editorTag) => editorTag switch
+        {
+            "soundcraft" => Settings.AudioSoundCraftEditorPath,
+            "audition" => Settings.AudioAuditionEditorPath,
+            _ => string.Empty
+        };
 
         /// <summary>
         /// 用指定的外部编辑器打开这一行的语音。
@@ -186,7 +190,7 @@ namespace GalExcleTools
         /// 编辑器由调用方给（右键「编辑音频 → Adobe Audition / SoundCraft」）：
         /// 语音默认用 SoundCraft，需要精细处理（频谱修复、批量效果）时用 AU。
         /// </summary>
-        private void EditProjectVoiceAudio(ProjectTextRow row, string editorPath)
+        private void EditProjectVoiceAudio(ProjectTextRow row, string editorTag)
         {
             var voicePath = _projectVoiceMapState.GetPath(row.Id, VoiceLanguage);
             if (string.IsNullOrWhiteSpace(voicePath) || !File.Exists(voicePath))
@@ -201,7 +205,7 @@ namespace GalExcleTools
                 return;
             }
 
-            OpenInExternalAudioEditor(voicePath, editorPath);
+            OpenInExternalAudioEditor(voicePath, ResolveAudioEditorPath(editorTag));
         }
 
         /// <summary>用外部音频编辑器打开一条音频；语音页与素材库音频详情共用此入口。</summary>
@@ -217,9 +221,11 @@ namespace GalExcleTools
             {
                 ShowFloatingTip(
                     InfoBarSeverity.Error,
-                    "找不到音频编辑器",
-                    $"路径：{editorPath}{Environment.NewLine}"
-                    + "程序挪了位置的话，改 MainWindow.VoiceTool.cs 里的编辑器路径常量。");
+                    "外部音频编辑器不可用",
+                    string.IsNullOrWhiteSpace(editorPath)
+                        ? "还没有配置这个编辑器。请到「整体设置 → 外部音频编辑器」选择对应的 exe。"
+                        : $"路径不存在：{editorPath}{Environment.NewLine}"
+                            + "请到「整体设置 → 外部音频编辑器」重新选择。");
                 return;
             }
 
@@ -316,7 +322,6 @@ namespace GalExcleTools
                 {
                     AppendLog(LogKind.User, $"已还原语音原始版：{Path.GetFileName(voicePath)}");
                 }
-                PlaySelectionSound();
                 ShowFloatingTip(
                     InfoBarSeverity.Success,
                     "已还原为最初版",
@@ -495,7 +500,6 @@ namespace GalExcleTools
 
                 RebindVoiceDbCell(row.Id, importedPath);
 
-                PlaySelectionSound();
                 AppendLog(
                     LogKind.Info,
                     $"{(isReplacing ? "更换" : "设置")}语音文件：{row.Id} <- {Path.GetFileName(sourcePath)}");

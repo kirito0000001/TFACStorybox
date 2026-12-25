@@ -712,7 +712,6 @@ namespace GalExcleTools
                 return;
             }
 
-            PlayPositiveSound();
             var picker = new FileOpenPicker
             {
                 SuggestedStartLocation = PickerLocationId.MusicLibrary

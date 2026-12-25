@@ -644,7 +644,6 @@ namespace GalExcleTools
                 return;
             }
 
-            PlaySelectionSound();
             StopProjectVoicePreview();
 
             var preset = VoiceLoudnessPreset.GameDialogue;

@@ -529,7 +529,7 @@ namespace GalExcleTools
             {
                 if (FindVisibleVoiceRow(rowId) is { } current)
                 {
-                    EditProjectVoiceAudio(current, AuditionAudioEditorPath);
+                    EditProjectVoiceAudio(current, "audition");
                 }
             };
             var editWithSoundCraft = new MenuFlyoutItem { Text = "SoundCraft" };
@@ -537,7 +537,7 @@ namespace GalExcleTools
             {
                 if (FindVisibleVoiceRow(rowId) is { } current)
                 {
-                    EditProjectVoiceAudio(current, SoundCraftAudioEditorPath);
+                    EditProjectVoiceAudio(current, "soundcraft");
                 }
             };
             editAudioMenu.Items.Add(editWithAudition);

@@ -351,7 +351,6 @@ namespace GalExcleTools
             };
             badge.Click += async (_, args) =>
             {
-                PlaySelectionSound();
                 await ShowPortraitPreviewWarningAsync(message);
             };
 
@@ -372,9 +371,7 @@ namespace GalExcleTools
                 "缺少小预览",
                 message,
                 PrimaryButtonText: string.Empty,
-                CloseButtonText: "知道了",
-                PrimarySound: DialogSoundIntent.None,
-                CloseSound: DialogSoundIntent.Selection));
+                CloseButtonText: "知道了"));
         }
 
         /// <summary>函数卡：标题、摘要，介绍与选项备注放进 ToolTip。</summary>

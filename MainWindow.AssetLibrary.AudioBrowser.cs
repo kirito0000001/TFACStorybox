@@ -201,7 +201,6 @@ namespace GalExcleTools
                     return;
                 }
 
-                PlaySelectionSound();
                 await ShowBgmDetailPageAsync(path, kind);
             };
             card.PointerMoved += Card_PointerMoved;

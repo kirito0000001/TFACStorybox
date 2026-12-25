@@ -181,7 +181,7 @@ namespace GalExcleTools
                 () => _unrealSyncService.PrepareLustrationAtlasesAsync(
                     context,
                     characters,
-                    configuredPythonPath: null,
+                    configuredPythonPath: ConfiguredAtlasPythonPath,
                     progress,
                     cancellationToken),
                 cancellationToken);

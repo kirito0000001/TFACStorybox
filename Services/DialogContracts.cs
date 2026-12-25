@@ -13,22 +13,12 @@ public enum DialogResultKind
     Cancel
 }
 
-public enum DialogSoundIntent
-{
-    None,
-    Positive,
-    Negative,
-    Selection
-}
-
 public sealed record DialogRequest(
     string Title,
     string Message,
     string PrimaryButtonText = "OK",
     string CloseButtonText = "Cancel",
     string? SecondaryButtonText = null,
-    DialogSoundIntent PrimarySound = DialogSoundIntent.Positive,
-    DialogSoundIntent CloseSound = DialogSoundIntent.Negative,
     Style? PrimaryButtonStyle = null);
 
 public sealed record TextInputDialogRequest(
@@ -49,8 +39,6 @@ public sealed record ContentDialogRequest(
     string CloseButtonText = "Cancel",
     string? SecondaryButtonText = null,
     ContentDialogButton DefaultButton = ContentDialogButton.Primary,
-    DialogSoundIntent PrimarySound = DialogSoundIntent.Positive,
-    DialogSoundIntent CloseSound = DialogSoundIntent.Negative,
     Style? PrimaryButtonStyle = null,
     Action<ContentDialog>? ConfigureDialog = null);
 

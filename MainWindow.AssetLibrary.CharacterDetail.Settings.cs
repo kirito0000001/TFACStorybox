@@ -695,7 +695,6 @@ namespace GalExcleTools
                 return;
             }
 
-            PlayPositiveSound();
             await RenameCharacterAsync(_currentCharacter, input);
         }
 

@@ -203,8 +203,7 @@ namespace GalExcleTools
                         : Environment.NewLine)
                     + "可以用 Ctrl+Z 撤回。",
                 "删除",
-                "取消",
-                PrimarySound: DialogSoundIntent.Negative));
+                "取消"));
             if (!confirmed)
             {
                 return;

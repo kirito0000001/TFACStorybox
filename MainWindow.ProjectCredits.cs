@@ -90,7 +90,6 @@ public sealed partial class MainWindow
             return;
         }
 
-        PlaySelectionSound();
         var project = _currentProject;
         var document = _projectCreditsService.Load(project);
 

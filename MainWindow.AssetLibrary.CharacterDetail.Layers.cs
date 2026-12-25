@@ -295,7 +295,6 @@ namespace GalExcleTools
                     return;
                 }
 
-                PlaySelectionSound();
                 ShowCharacterLayerViewerPage(imagePath, layerKind);
             };
             card.PointerMoved += Card_PointerMoved;
@@ -337,7 +336,6 @@ namespace GalExcleTools
         {
             TappedEventHandler? tappedHandler = async (_, args) =>
             {
-                PlaySelectionSound();
                 if (await TryCompleteMoveAssetAsync(imagePath))
                 {
                     args.Handled = true;
@@ -351,7 +349,6 @@ namespace GalExcleTools
             {
                 tappedHandler = async (_, args) =>
                 {
-                    PlaySelectionSound();
                     SetSelectedCharacterLayer(layerKind, imagePath);
                     var index = _currentCharacter is { } character
                         ? CharacterLayerAssetService.GetLayerPaths(character, layerKind)

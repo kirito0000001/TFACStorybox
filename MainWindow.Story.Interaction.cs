@@ -9,6 +9,8 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
+        private bool _isApplyingStoryPreviewDisplaySettings;
+
         private void StoryInspectorTabButton_Click(object sender, RoutedEventArgs e)
         {
             var showState = ReferenceEquals(sender, StoryInspectorStateTabButton);
@@ -21,24 +23,67 @@ namespace GalExcleTools
 
         private void StorySlotVisibilityCheckBox_Changed(object sender, RoutedEventArgs e)
         {
+            if (_isApplyingStoryPreviewDisplaySettings)
+            {
+                return;
+            }
+
             if (sender is CheckBox checkBox)
             {
                 var slotIndex = ReferenceEquals(checkBox, ShowCharacterSlot5CheckBox) ? 5 : 4;
                 AppendLog(LogKind.User, $"立绘显示设置：{slotIndex} 号位{(checkBox.IsChecked == true ? "显示" : "隐藏")}");
+                if (slotIndex == 5)
+                {
+                    Settings.ShowStoryCharacterSlot5 = checkBox.IsChecked == true;
+                }
+                else
+                {
+                    Settings.ShowStoryCharacterSlot4 = checkBox.IsChecked == true;
+                }
             }
-
-            UpdateStoryCharacterSlotLayout();
-            _storyCharacterPreviewKeys.Clear();
-            _ = RefreshStoryPreviewAsync();
         }
 
         private void StoryCharacterDisplayCheckBox_Changed(object sender, RoutedEventArgs e)
         {
+            if (_isApplyingStoryPreviewDisplaySettings)
+            {
+                return;
+            }
+
             AppendLog(
                 LogKind.User,
                 $"显示设置：完整立绘{(ShowFullCharacterArtCheckBox?.IsChecked == true ? "开启" : "关闭")}");
+            Settings.ShowFullStoryCharacterArt = ShowFullCharacterArtCheckBox?.IsChecked == true;
+        }
+
+        /// <summary>把已保存的预览显示偏好铺到编辑器复选框与画布；设置页改了也走这里。</summary>
+        private void ApplyStoryPreviewDisplaySettingsToUi()
+        {
+            if (ShowFullCharacterArtCheckBox is null ||
+                ShowCharacterSlot4CheckBox is null ||
+                ShowCharacterSlot5CheckBox is null)
+            {
+                return;
+            }
+
+            _isApplyingStoryPreviewDisplaySettings = true;
+            try
+            {
+                ShowFullCharacterArtCheckBox.IsChecked = Settings.ShowFullStoryCharacterArt;
+                ShowCharacterSlot4CheckBox.IsChecked = Settings.ShowStoryCharacterSlot4;
+                ShowCharacterSlot5CheckBox.IsChecked = Settings.ShowStoryCharacterSlot5;
+            }
+            finally
+            {
+                _isApplyingStoryPreviewDisplaySettings = false;
+            }
+
+            UpdateStoryCharacterSlotLayout();
             _storyCharacterPreviewKeys.Clear();
-            _ = RefreshStoryPreviewAsync();
+            if (_currentStoryChapter is not null)
+            {
+                _ = RefreshStoryPreviewAsync();
+            }
         }
 
         /// <summary>

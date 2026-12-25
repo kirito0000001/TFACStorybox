@@ -121,9 +121,21 @@ public sealed partial class MainWindow
     /// </summary>
     private void RestoreStartupLocation()
     {
+        if (Settings.StartupBehaviorIndex == (int)StartupBehavior.ShowProjectList)
+        {
+            ShowWorkbenchPage();
+            return;
+        }
+
         if (!TryRestoreLastOpenedProject())
         {
             ShowWorkbenchPage();
+            return;
+        }
+
+        if (Settings.StartupBehaviorIndex == (int)StartupBehavior.OpenLastProjectOverview)
+        {
+            ShowProjectOverviewPage();
             return;
         }
 

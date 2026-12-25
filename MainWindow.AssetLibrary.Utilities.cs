@@ -407,7 +407,6 @@ namespace GalExcleTools
                     return;
                 }
 
-                PlaySelectionSound();
                 ShowBackgroundImageViewerPage(path);
             };
             card.PointerMoved += Card_PointerMoved;
@@ -633,7 +632,6 @@ namespace GalExcleTools
                     return;
                 }
 
-                PlaySelectionSound();
                 openCover(group.CoverPath);
             };
 

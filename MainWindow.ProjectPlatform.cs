@@ -43,7 +43,6 @@ public sealed partial class MainWindow
             return;
         }
 
-        PlaySelectionSound();
         var project = _currentProject;
         var parsed = ProjectPlatformCatalog.Parse(project.Platform);
         var content = new StackPanel { Spacing = 12, MinWidth = 440 };

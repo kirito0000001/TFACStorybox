@@ -136,7 +136,6 @@ namespace GalExcleTools
 
             _chapterDetailMode = null;
             _chapterDetailChapter = null;
-            PlayNegativeSound();
             ShowChapterBrowser(mode, preserveScroll: true);
         }
 
@@ -407,7 +406,6 @@ namespace GalExcleTools
                 return;
             }
 
-            PlaySelectionSound();
             var selectedPath = await PickThumbnailPathAsync();
             if (selectedPath is null)
             {

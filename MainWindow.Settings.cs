@@ -11,6 +11,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using GalExcleTools.Services;
+using GalExcleTools.Services.Atlas;
 using GalExcleTools.ViewModels;
 using GalExcleTools.Views;
 using static GalExcleTools.Services.ColorUtility;
@@ -37,6 +38,7 @@ using Windows.Media.Playback;
 using Windows.Storage;
 using Windows.Storage.Pickers;
 using Windows.Storage.Streams;
+using Windows.UI.ViewManagement;
 using WinRT.Interop;
 
 namespace GalExcleTools
@@ -115,6 +117,7 @@ namespace GalExcleTools
         }
 
         private DispatcherQueueTimer? _mixerSaveTimer;
+        private readonly UISettings _systemThemeSettings = new();
 
         /// <summary>
         /// 取混音设置。老存档里没有这一段（或显式写了 null）时补一个默认值 ——
@@ -153,7 +156,6 @@ namespace GalExcleTools
             Apply(mixer.SystemVoice, MixerSystemVoiceSlider, MixerSystemVoiceValue);
             Apply(mixer.Bgm, MixerBgmSlider, MixerBgmValue);
             Apply(mixer.BgmDuringVoice, MixerBgmDuringVoiceSlider, MixerBgmDuringVoiceValue);
-            Apply(mixer.SystemSe, MixerSystemSeSlider, MixerSystemSeValue);
             Apply(mixer.SceneSe, MixerSceneSeSlider, MixerSceneSeValue);
             Apply(mixer.Movie, MixerMovieSlider, MixerMovieValue);
             Apply(mixer.Performance, MixerPerformanceSlider, MixerPerformanceValue);
@@ -181,7 +183,6 @@ namespace GalExcleTools
                 case "SystemVoice": mixer.SystemVoice = percent; break;
                 case "Bgm": mixer.Bgm = percent; break;
                 case "BgmDuringVoice": mixer.BgmDuringVoice = percent; break;
-                case "SystemSe": mixer.SystemSe = percent; break;
                 case "SceneSe": mixer.SceneSe = percent; break;
                 case "Movie": mixer.Movie = percent; break;
                 case "Performance": mixer.Performance = percent; break;
@@ -212,7 +213,6 @@ namespace GalExcleTools
                 case "SystemVoice": MixerSystemVoiceValue.Text = text; break;
                 case "Bgm": MixerBgmValue.Text = text; break;
                 case "BgmDuringVoice": MixerBgmDuringVoiceValue.Text = text; break;
-                case "SystemSe": MixerSystemSeValue.Text = text; break;
                 case "SceneSe": MixerSceneSeValue.Text = text; break;
                 case "Movie": MixerMovieValue.Text = text; break;
                 case "Performance": MixerPerformanceValue.Text = text; break;
@@ -241,8 +241,6 @@ namespace GalExcleTools
                     : mixer.Bgm;
                 musicPlayer.Volume = master * P(bgmPercent);
             }
-
-            _uiSoundService.Volume = master * P(mixer.SystemSe);
 
             // 剧情编辑器的四路音频（BGM / 环境音 / 音效 / 语音）各自对到混音器通道，
             // 这样在编辑器里切分区、播 BGM 就能直接试出音量是否合适。
@@ -317,7 +315,7 @@ namespace GalExcleTools
 
         private void ApplyThemeSettings()
         {
-            var isDark = Settings.NightModeEnabled;
+            var isDark = Settings.IsDarkTheme;
             // 先盖画笔再换元素主题：这一页之后建出来的东西（卡片、对比表那些**在代码里**
             // 取画笔的地方）都得取到"工具正在显示的那一套"。
             // 返回 0 表示一个画笔都没取到 —— 那条路这次没兜住，留一行日志好排查。
@@ -333,6 +331,17 @@ namespace GalExcleTools
                 ? ElementTheme.Dark
                 : ElementTheme.Light;
             ApplyTitleBarTheme(isDark);
+        }
+
+        private void SystemThemeSettings_ColorValuesChanged(UISettings sender, object args)
+        {
+            if (Settings.ThemeModeIndex != 0)
+            {
+                return;
+            }
+
+            // 系统主题事件可能从后台线程来；切主题会碰界面与资源字典，统一排回 UI 线程。
+            DispatcherQueue.TryEnqueue(ApplyThemeSettings);
         }
 
         /// <summary>
@@ -446,7 +455,6 @@ namespace GalExcleTools
             }
 
             var navigationRequestId = ++_shellNavigationRequestId;
-            PlaySelectionSound();
 
             if (module is not null)
             {
@@ -649,6 +657,548 @@ namespace GalExcleTools
             // 左栏「项目概览」= 它自己的页面（有项目看概览，没有看列表），
             // 不是"回到工作台里上次停的地方"。见 ShowProjectOverviewPage 的注释。
             ShowProjectOverviewPage();
+        }
+
+        // ============================== 外部工具路径 ==============================
+
+        private static bool IsUsableExecutable(string? path) =>
+            !string.IsNullOrWhiteSpace(path) &&
+            path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
+            File.Exists(path);
+
+        private async Task<string?> PickExecutableFileAsync(string commitButtonText)
+        {
+            var picker = new FileOpenPicker
+            {
+                SuggestedStartLocation = PickerLocationId.ComputerFolder,
+                ViewMode = PickerViewMode.List,
+                CommitButtonText = commitButtonText
+            };
+            picker.FileTypeFilter.Add(".exe");
+            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+            var file = await picker.PickSingleFileAsync();
+            return file?.Path;
+        }
+
+        private void RefreshExternalToolSettings()
+        {
+            if (AudioAuditionPathTextBox is not null)
+            {
+                AudioAuditionPathTextBox.Text = Settings.AudioAuditionEditorPath;
+            }
+
+            if (AudioSoundCraftPathTextBox is not null)
+            {
+                AudioSoundCraftPathTextBox.Text = Settings.AudioSoundCraftEditorPath;
+            }
+
+            RefreshAudioEditorsStatus();
+            RefreshPaintingAppRows();
+            if (AtlasPythonPathTextBox is not null)
+            {
+                AtlasPythonPathTextBox.Text = Settings.AtlasPythonPath;
+            }
+
+            _ = RefreshAtlasPythonStatusAsync();
+        }
+
+        private void RefreshAudioEditorsStatus()
+        {
+            if (AudioEditorsStatusText is null)
+            {
+                return;
+            }
+
+            static string State(string path) => string.IsNullOrWhiteSpace(path)
+                ? "未配置"
+                : IsUsableExecutable(path) ? "可用" : "路径不存在";
+            AudioEditorsStatusText.Text =
+                $"Audition：{State(Settings.AudioAuditionEditorPath)}　·　"
+                + $"SoundCraft：{State(Settings.AudioSoundCraftEditorPath)}";
+        }
+
+        private void ChooseAudioEditorButton_Click(object sender, RoutedEventArgs e)
+        {
+            _ = ChooseAudioEditorAsync((sender as FrameworkElement)?.Tag as string);
+        }
+
+        private async Task ChooseAudioEditorAsync(string? editorTag)
+        {
+            if (editorTag is not ("audition" or "soundcraft"))
+            {
+                return;
+            }
+
+            var displayName = editorTag == "audition" ? "Adobe Audition" : "SoundCraft";
+            var path = await PickExecutableFileAsync($"选择 {displayName} 的 exe");
+            if (path is null)
+            {
+                return;
+            }
+
+            if (!IsUsableExecutable(path))
+            {
+                ShowFloatingTip(InfoBarSeverity.Error, "不是可用的程序", path);
+                return;
+            }
+
+            if (editorTag == "audition")
+            {
+                Settings.AudioAuditionEditorPath = path;
+            }
+            else
+            {
+                Settings.AudioSoundCraftEditorPath = path;
+            }
+
+            AppendLog(LogKind.User, $"设置外部音频编辑器：{displayName} → {path}");
+            RefreshExternalToolSettings();
+        }
+
+        private void ClearAudioEditorButton_Click(object sender, RoutedEventArgs e)
+        {
+            var editorTag = (sender as FrameworkElement)?.Tag as string;
+            if (editorTag == "audition")
+            {
+                Settings.AudioAuditionEditorPath = string.Empty;
+            }
+            else if (editorTag == "soundcraft")
+            {
+                Settings.AudioSoundCraftEditorPath = string.Empty;
+            }
+
+            AppendLog(LogKind.User, $"清空外部音频编辑器路径：{editorTag}");
+            RefreshExternalToolSettings();
+        }
+
+        private void RefreshPaintingAppRows()
+        {
+            SetPaintingAppPathText(PaintingPhotoshopPathTextBox, PaintingApp.Photoshop);
+            SetPaintingAppPathText(PaintingSaiPathTextBox, PaintingApp.Sai);
+            SetPaintingAppPathText(PaintingHuashijiePathTextBox, PaintingApp.Huashijie);
+        }
+
+        private static void SetPaintingAppPathText(TextBox? textBox, PaintingApp app)
+        {
+            if (textBox is null)
+            {
+                return;
+            }
+
+            var configured = PaintingAppLauncher.GetConfiguredExecutablePath(app);
+            var path = configured ?? PaintingAppLauncher.Resolve(app) ?? string.Empty;
+            textBox.Text = path.Length > 0 ? path : "未找到 / 未配置";
+            ToolTipService.SetToolTip(
+                textBox,
+                configured is not null ? "来源：本页手动选择" : "来源：自动探测（点右侧「选择」可覆盖）");
+        }
+
+        private void ChoosePaintingAppButton_Click(object sender, RoutedEventArgs e)
+        {
+            _ = ChoosePaintingAppAsync((sender as FrameworkElement)?.Tag as string);
+        }
+
+        private async Task ChoosePaintingAppAsync(string? appName)
+        {
+            if (!Enum.TryParse<PaintingApp>(appName, ignoreCase: true, out var app))
+            {
+                return;
+            }
+
+            var path = await PickExecutableFileAsync($"选择 {PaintingAppLauncher.DisplayName(app)} 的 exe");
+            if (path is null)
+            {
+                return;
+            }
+
+            try
+            {
+                PaintingAppLauncher.SetConfiguredExecutablePath(app, path);
+                AppendLog(LogKind.User, $"设置画图软件：{PaintingAppLauncher.DisplayName(app)} → {path}");
+                RefreshPaintingAppRows();
+            }
+            catch (Exception error)
+            {
+                ShowFloatingTip(InfoBarSeverity.Error, "保存画图软件路径失败", error.Message, error, "保存画图软件路径失败");
+            }
+        }
+
+        private void ClearPaintingAppButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (!Enum.TryParse<PaintingApp>(
+                    (sender as FrameworkElement)?.Tag as string,
+                    ignoreCase: true,
+                    out var app))
+            {
+                return;
+            }
+
+            PaintingAppLauncher.ClearConfiguredExecutablePath(app);
+            AppendLog(LogKind.User, $"清除画图软件配置：{PaintingAppLauncher.DisplayName(app)}（恢复自动探测）");
+            RefreshPaintingAppRows();
+        }
+
+        private async Task RefreshAtlasPythonStatusAsync()
+        {
+            if (AtlasPythonStatusText is null)
+            {
+                return;
+            }
+
+            var configured = Settings.AtlasPythonPath;
+            if (configured.Length > 0 && !File.Exists(configured))
+            {
+                AtlasPythonStatusText.Text = $"已配置但文件不存在：{configured}";
+                return;
+            }
+
+            string message;
+            try
+            {
+                message = await Task.Run(() =>
+                {
+                    var candidate = AtlasPythonLocator.Resolve(configured.Length == 0 ? null : configured);
+                    return $"当前使用：{candidate.FilePath}（{candidate.Source}）";
+                });
+            }
+            catch (Exception error)
+            {
+                message = "自动探测失败：" + error.Message;
+            }
+
+            if (AtlasPythonStatusText is not null)
+            {
+                AtlasPythonStatusText.Text = message;
+            }
+        }
+
+        private async void ChooseAtlasPythonButton_Click(object sender, RoutedEventArgs e)
+        {
+            var path = await PickExecutableFileAsync("选择图集打包用 python.exe");
+            if (path is null)
+            {
+                return;
+            }
+
+            var probe = await Task.Run(() =>
+            {
+                var ok = AtlasPythonLocator.Probe(path, out var version, out var failureReason);
+                return (Ok: ok, Version: version, FailureReason: failureReason);
+            });
+            if (!probe.Ok)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    "这个 Python 不能用于图集打包",
+                    probe.FailureReason);
+                return;
+            }
+
+            Settings.AtlasPythonPath = path;
+            AppendLog(LogKind.User, $"设置图集 Python：{path}（{probe.Version}）");
+            AtlasPythonPathTextBox.Text = path;
+            await RefreshAtlasPythonStatusAsync();
+        }
+
+        private async void ClearAtlasPythonButton_Click(object sender, RoutedEventArgs e)
+        {
+            Settings.AtlasPythonPath = string.Empty;
+            AppendLog(LogKind.User, "清空图集 Python；恢复自动探测。");
+            AtlasPythonPathTextBox.Text = string.Empty;
+            await RefreshAtlasPythonStatusAsync();
+        }
+
+        // ============================== 存储与维护 ==============================
+
+        private int _maintenanceRefreshVersion;
+
+        private async Task RefreshMaintenanceInfoAsync()
+        {
+            var version = ++_maintenanceRefreshVersion;
+            var sizes = await Task.Run(() =>
+            {
+                var logs = AppMaintenanceService.LogsDirectory;
+                long archiveBytes = 0;
+                foreach (var archive in RuntimeLogFile.ListArchives(logs))
+                {
+                    try
+                    {
+                        archiveBytes += new FileInfo(archive).Length;
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                    }
+                }
+
+                return (
+                    Thumbnails: AppMaintenanceService.GetDirectorySizeBytes(AppMaintenanceService.ThumbnailCacheDirectory),
+                    Posters: AppMaintenanceService.GetDirectorySizeBytes(AppMaintenanceService.VideoPosterCacheDirectory),
+                    LogArchives: archiveBytes);
+            });
+
+            if (version != _maintenanceRefreshVersion)
+            {
+                return;
+            }
+
+            if (ThumbnailCacheSizeText is not null)
+            {
+                ThumbnailCacheSizeText.Text = FormatStorageSize(sizes.Thumbnails);
+            }
+
+            if (VideoPosterCacheSizeText is not null)
+            {
+                VideoPosterCacheSizeText.Text = FormatStorageSize(sizes.Posters);
+            }
+
+            if (LogArchiveSizeText is not null)
+            {
+                LogArchiveSizeText.Text = FormatStorageSize(sizes.LogArchives);
+            }
+
+            if (SettingsFilePathText is not null)
+            {
+                SettingsFilePathText.Text = _appSettingsService.SettingsFilePath;
+            }
+        }
+
+        private static string FormatStorageSize(long bytes)
+        {
+            if (bytes < 1024)
+            {
+                return $"{bytes} B";
+            }
+
+            if (bytes < 1024 * 1024)
+            {
+                return $"{bytes / 1024d:0.0} KB";
+            }
+
+            if (bytes < 1024L * 1024 * 1024)
+            {
+                return $"{bytes / (1024d * 1024):0.0} MB";
+            }
+
+            return $"{bytes / (1024d * 1024 * 1024):0.00} GB";
+        }
+
+        private void OpenSettingsConfigDirectoryButton_Click(object sender, RoutedEventArgs e) =>
+            OpenMaintenanceDirectory(AppMaintenanceService.RoamingDirectory, "配置目录");
+
+        private void OpenSettingsLogsDirectoryButton_Click(object sender, RoutedEventArgs e) =>
+            OpenMaintenanceDirectory(AppMaintenanceService.LogsDirectory, "日志目录");
+
+        private void OpenAppCacheDirectoryButton_Click(object sender, RoutedEventArgs e) =>
+            OpenMaintenanceDirectory(AppMaintenanceService.LocalDirectory, "应用缓存目录");
+
+        private void OpenMaintenanceDirectory(string path, string label)
+        {
+            if (!AppMaintenanceService.OpenDirectory(path))
+            {
+                ShowFloatingTip(InfoBarSeverity.Error, "打开目录失败", path);
+                return;
+            }
+
+            AppendLog(LogKind.User, $"打开{label}：{path}");
+        }
+
+        private async void ClearThumbnailCacheButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (!await ConfirmClearCacheAsync(
+                    "清理缩略图缓存",
+                    "缩略图会在下次打开素材时重新生成，确定清理？"))
+            {
+                return;
+            }
+
+            var cleared = await Task.Run(() =>
+                AppMaintenanceService.ClearDirectory(AppMaintenanceService.ThumbnailCacheDirectory));
+            ReportCacheCleared("缩略图缓存", cleared);
+            await RefreshMaintenanceInfoAsync();
+        }
+
+        private async void ClearVideoPosterCacheButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (!await ConfirmClearCacheAsync(
+                    "清理视频海报缓存",
+                    "视频卡片会按需重新抽帧生成海报，确定清理？"))
+            {
+                return;
+            }
+
+            var cleared = await Task.Run(() =>
+                AppMaintenanceService.ClearDirectory(AppMaintenanceService.VideoPosterCacheDirectory));
+            ReportCacheCleared("视频海报缓存", cleared);
+            await RefreshMaintenanceInfoAsync();
+        }
+
+        private async void ClearLogArchivesButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (!await ConfirmClearCacheAsync(
+                    "清理日志归档",
+                    "只删除历史归档，当前正在写的 runtime.log 保留。确定清理？"))
+            {
+                return;
+            }
+
+            var cleared = await Task.Run(AppMaintenanceService.ClearRuntimeLogArchives);
+            ReportCacheCleared("日志归档", cleared);
+            await RefreshMaintenanceInfoAsync();
+        }
+
+        private async Task<bool> ConfirmClearCacheAsync(string title, string message)
+        {
+            return await _dialogService.ConfirmAsync(new DialogRequest(title, message, "清理", "取消"));
+        }
+
+        private void ReportCacheCleared(string label, (int Files, long Bytes) cleared)
+        {
+            var message = cleared.Files == 0
+                ? "没有可清理的文件（可能正被占用或目录为空）。"
+                : $"已清理 {cleared.Files} 个文件，释放 {FormatStorageSize(cleared.Bytes)}。";
+            if (MaintenanceStatusText is not null)
+            {
+                MaintenanceStatusText.Text = $"{label}：{message}";
+            }
+
+            AppendLog(LogKind.User, $"{label}：{message}");
+            ShowFloatingTip(InfoBarSeverity.Success, "清理完成", $"{label}：{message}");
+        }
+
+        private async void ExportSettingsButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var picker = new FileSavePicker
+                {
+                    SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                    SuggestedFileName = $"GalExcleTools-设置-{DateTime.Now:yyyyMMdd-HHmm}"
+                };
+                picker.FileTypeChoices.Add("JSON 设置文件", new List<string> { ".json" });
+                InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+                var file = await picker.PickSaveFileAsync();
+                if (file is null)
+                {
+                    return;
+                }
+
+                var json = AppMaintenanceService.SerializeSettingsExport(
+                    Settings.CurrentSettings,
+                    PaintingAppLauncher.ExportConfiguredPaths());
+                await File.WriteAllTextAsync(file.Path, json, new UTF8Encoding(false));
+                SetMaintenanceStatus($"已导出设置：{file.Path}");
+                AppendLog(LogKind.User, $"导出设置：{file.Path}");
+                ShowFloatingTip(InfoBarSeverity.Success, "设置已导出", Path.GetFileName(file.Path));
+            }
+            catch (Exception error)
+            {
+                AppendLog(LogKind.Error, "导出设置失败。", error);
+                SetMaintenanceStatus("导出失败：" + error.Message);
+                await ShowSettingsMessageAsync("导出设置失败", error.Message);
+            }
+        }
+
+        private async void ImportSettingsButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var picker = new FileOpenPicker
+                {
+                    SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                    ViewMode = PickerViewMode.List
+                };
+                picker.FileTypeFilter.Add(".json");
+                InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+                var file = await picker.PickSingleFileAsync();
+                if (file is null)
+                {
+                    return;
+                }
+
+                var json = await File.ReadAllTextAsync(file.Path);
+                var imported = AppMaintenanceService.DeserializeSettingsImport(json);
+                var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
+                    "导入设置",
+                    "将用这份文件覆盖本机的界面、音频、显示、外部工具与协作默认身份等偏好。\n"
+                    + "工作区路径、最近打开的项目、项目文件与已保存的登录令牌都不会改变。",
+                    "导入",
+                    "取消"));
+                if (!confirmed)
+                {
+                    return;
+                }
+
+                Settings.ApplyPreferences(imported.Settings, imported.PaintingApps);
+                ApplyBulkSettingsChangeToUi();
+                SetMaintenanceStatus($"已导入设置：{Path.GetFileName(file.Path)}");
+                AppendLog(LogKind.User, $"导入设置：{file.Path}");
+                ShowFloatingTip(InfoBarSeverity.Success, "设置已导入", Path.GetFileName(file.Path));
+            }
+            catch (Exception error)
+            {
+                AppendLog(LogKind.Error, "导入设置失败。", error);
+                SetMaintenanceStatus("导入失败：" + error.Message);
+                await ShowSettingsMessageAsync("导入设置失败", error.Message);
+            }
+        }
+
+        private async void ResetSettingsButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
+                    "恢复默认设置",
+                    "界面、字体、混音、外部工具路径、协作默认身份等偏好都会恢复默认。\n"
+                    + "工作区路径、最近打开的项目、项目文件与登录令牌不会被修改。",
+                    "恢复默认",
+                    "取消"));
+                if (!confirmed)
+                {
+                    return;
+                }
+
+                Settings.ApplyPreferences(
+                    new AppSettings(),
+                    new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
+                ApplyBulkSettingsChangeToUi();
+                SetMaintenanceStatus("已恢复默认设置（工作区与最近项目已保留）。");
+                AppendLog(LogKind.User, "恢复默认设置（保留工作区位置与最近项目）。");
+                ShowFloatingTip(InfoBarSeverity.Success, "已恢复默认设置", "工作区位置与最近项目已保留。");
+            }
+            catch (Exception error)
+            {
+                AppendLog(LogKind.Error, "恢复默认设置失败。", error);
+                SetMaintenanceStatus("恢复默认失败：" + error.Message);
+                await ShowSettingsMessageAsync("恢复默认设置失败", error.Message);
+            }
+        }
+
+        private void ApplyBulkSettingsChangeToUi()
+        {
+            ApplyThemeSettings();
+            InitializeMixerControls();
+            UpdateLogOptionEnabledState();
+            UpdateAuxiliaryDisplayVisibility();
+            ApplyStoryTextFontSizeToUi();
+            UpdateStoryRowIndexInput();
+            ApplyStoryPreviewDisplaySettingsToUi();
+            UpdateFFmpegStatusText();
+            ApplyUnrealSyncSettingsToUi();
+            RefreshExternalToolSettings();
+            _ = RefreshMaintenanceInfoAsync();
+        }
+
+        private void SetMaintenanceStatus(string message)
+        {
+            if (MaintenanceStatusText is not null)
+            {
+                MaintenanceStatusText.Text = message;
+            }
+        }
+
+        private async Task ShowSettingsMessageAsync(string title, string message)
+        {
+            await _dialogService.ShowAsync(new DialogRequest(title, message, "知道了", "关闭"));
         }
 
     }

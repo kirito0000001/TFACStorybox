@@ -446,7 +446,6 @@ public sealed partial class MainWindow
                 BuildCharacterCardToolTip(character, null));
             card.Click += (_, _) =>
             {
-                PlaySelectionSound();
                 ShowCharacterDetailPage(character);
             };
             card.ContextFlyout = GridViewItemFactory.CreateMenu(

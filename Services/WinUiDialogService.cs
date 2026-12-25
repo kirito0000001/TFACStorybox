@@ -23,7 +23,6 @@ internal sealed class WinUiDialogService : IDialogService
     private const int SelectionToolTipHoverDelayMs = 250;
 
     private readonly Func<XamlRoot> _getXamlRoot;
-    private readonly IUiSoundService? _uiSoundService;
 
     /// <summary>
     /// 试听开始 / 结束时通知宿主（true = 开始，false = 结束）。
@@ -36,12 +35,10 @@ internal sealed class WinUiDialogService : IDialogService
 
     public WinUiDialogService(
         Func<XamlRoot> getXamlRoot,
-        IUiSoundService? uiSoundService = null,
         Action<bool>? previewAudioDuckingChanged = null,
         Action<string>? log = null)
     {
         _getXamlRoot = getXamlRoot;
-        _uiSoundService = uiSoundService;
         _previewAudioDuckingChanged = previewAudioDuckingChanged;
         _log = log;
     }
@@ -55,8 +52,7 @@ internal sealed class WinUiDialogService : IDialogService
             request.CloseButtonText,
             request.SecondaryButtonText);
         dialog.PrimaryButtonStyle = request.PrimaryButtonStyle;
-        AttachButtonSounds(dialog, request.PrimarySound, request.CloseSound);
-        AttachCancelShortcuts(dialog, request.CloseSound);
+        AttachCancelShortcuts(dialog);
         var result = MapResult(await ShowDialogAsync(dialog, cancellationToken));
         return result;
     }
@@ -101,8 +97,7 @@ internal sealed class WinUiDialogService : IDialogService
             content,
             request.PrimaryButtonText,
             request.CloseButtonText);
-        AttachButtonSounds(dialog, DialogSoundIntent.Positive, DialogSoundIntent.Negative);
-        AttachCancelShortcuts(dialog, DialogSoundIntent.Negative);
+        AttachCancelShortcuts(dialog);
 
         var result = await ShowDialogAsync(dialog, cancellationToken);
         return result == ContentDialogResult.Primary ? textBox.Text.Trim() : null;
@@ -119,8 +114,7 @@ internal sealed class WinUiDialogService : IDialogService
         dialog.DefaultButton = request.DefaultButton;
         dialog.PrimaryButtonStyle = request.PrimaryButtonStyle;
         request.ConfigureDialog?.Invoke(dialog);
-        AttachButtonSounds(dialog, request.PrimarySound, request.CloseSound);
-        AttachCancelShortcuts(dialog, request.CloseSound);
+        AttachCancelShortcuts(dialog);
         return MapResult(await ShowDialogAsync(dialog, cancellationToken));
     }
 
@@ -308,16 +302,6 @@ internal sealed class WinUiDialogService : IDialogService
             listView.SelectedIndex = 0;
         }
 
-        // 筛选期间会重排 Items，选中音只给"用户自己改选中"的那一下，别在过滤时连响。
-        var isFiltering = false;
-        listView.SelectionChanged += (_, _) =>
-        {
-            if (!isFiltering)
-            {
-                _uiSoundService?.Play(UiSoundKind.Selection);
-            }
-        };
-
         TextBox? searchBox = null;
         TextBlock? emptyText = null;
         if (request.EnableSearch)
@@ -388,37 +372,29 @@ internal sealed class WinUiDialogService : IDialogService
             // 被筛掉的那一行如果正在试听，先停掉，别让声音跟着消失的行继续放。
             audioPreview?.Stop();
 
-            isFiltering = true;
-            try
+            listView.Items.Clear();
+            foreach (var listItem in allItems)
             {
-                listView.Items.Clear();
-                foreach (var listItem in allItems)
+                if (MatchesSearch(listItem, searchTexts[listItem], tokens))
                 {
-                    if (MatchesSearch(listItem, searchTexts[listItem], tokens))
-                    {
-                        listView.Items.Add(listItem);
-                    }
-                }
-
-                if (selected is not null && listView.Items.Contains(selected))
-                {
-                    listView.SelectedItem = selected;
-                }
-                else if (listView.Items.Count > 0)
-                {
-                    listView.SelectedIndex = 0;
-                }
-
-                if (emptyText is not null)
-                {
-                    emptyText.Visibility = listView.Items.Count == 0 && tokens.Count > 0
-                        ? Visibility.Visible
-                        : Visibility.Collapsed;
+                    listView.Items.Add(listItem);
                 }
             }
-            finally
+
+            if (selected is not null && listView.Items.Contains(selected))
             {
-                isFiltering = false;
+                listView.SelectedItem = selected;
+            }
+            else if (listView.Items.Count > 0)
+            {
+                listView.SelectedIndex = 0;
+            }
+
+            if (emptyText is not null)
+            {
+                emptyText.Visibility = listView.Items.Count == 0 && tokens.Count > 0
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
             }
         }
 
@@ -427,8 +403,7 @@ internal sealed class WinUiDialogService : IDialogService
             panel,
             request.PrimaryButtonText,
             request.CloseButtonText);
-        AttachButtonSounds(dialog, DialogSoundIntent.Positive, DialogSoundIntent.Negative);
-        AttachCancelShortcuts(dialog, DialogSoundIntent.Negative);
+        AttachCancelShortcuts(dialog);
 
         var result = await ShowDialogWithLogAsync(dialog, cancellationToken, request.Title);
         // 弹窗关了就停掉试听并释放播放器（别让声音跟着关窗继续放）。
@@ -472,7 +447,6 @@ internal sealed class WinUiDialogService : IDialogService
             Height = Math.Max(420, request.MaxHeight)
         };
         picker.SetItems(items, initialIndex);
-        picker.SelectionChanged += (_, _) => _uiSoundService?.Play(UiSoundKind.Selection);
 
         var panel = new StackPanel
         {
@@ -492,8 +466,7 @@ internal sealed class WinUiDialogService : IDialogService
             panel,
             request.PrimaryButtonText,
             request.CloseButtonText);
-        AttachButtonSounds(dialog, DialogSoundIntent.Positive, DialogSoundIntent.Negative);
-        AttachCancelShortcuts(dialog, DialogSoundIntent.Negative);
+        AttachCancelShortcuts(dialog);
 
         var result = await ShowDialogAsync(dialog, cancellationToken);
         return result == ContentDialogResult.Primary && picker.SelectedValue is T selectedValue
@@ -560,21 +533,10 @@ internal sealed class WinUiDialogService : IDialogService
         };
     }
 
-    private void AttachButtonSounds(
-        ContentDialog dialog,
-        DialogSoundIntent primarySound,
-        DialogSoundIntent closeSound)
-    {
-        dialog.PrimaryButtonClick += (_, _) => PlayDialogSound(primarySound);
-        dialog.SecondaryButtonClick += (_, _) => PlayDialogSound(DialogSoundIntent.Selection);
-        dialog.CloseButtonClick += (_, _) => PlayDialogSound(closeSound);
-    }
-
-    private void AttachCancelShortcuts(ContentDialog dialog, DialogSoundIntent closeSound)
+    private static void AttachCancelShortcuts(ContentDialog dialog)
     {
         dialog.RightTapped += (_, args) =>
         {
-            PlayDialogSound(closeSound);
             dialog.Hide();
             args.Handled = true;
         };
@@ -582,7 +544,6 @@ internal sealed class WinUiDialogService : IDialogService
         {
             if (args.Key == Windows.System.VirtualKey.Escape)
             {
-                PlayDialogSound(closeSound);
                 dialog.Hide();
                 args.Handled = true;
             }
@@ -638,19 +599,4 @@ internal sealed class WinUiDialogService : IDialogService
         };
     }
 
-    private void PlayDialogSound(DialogSoundIntent intent)
-    {
-        var kind = intent switch
-        {
-            DialogSoundIntent.Positive => UiSoundKind.Positive,
-            DialogSoundIntent.Negative => UiSoundKind.Negative,
-            DialogSoundIntent.Selection => UiSoundKind.Selection,
-            _ => (UiSoundKind?)null
-        };
-
-        if (kind is not null)
-        {
-            _uiSoundService?.Play(kind.Value);
-        }
-    }
 }

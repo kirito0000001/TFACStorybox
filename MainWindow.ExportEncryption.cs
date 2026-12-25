@@ -75,7 +75,6 @@ namespace GalExcleTools
                 var data = new DataPackage();
                 data.SetText(keyMaterial.RecoveryCode);
                 Clipboard.SetContent(data);
-                PlayPositiveSound();
                 ShowFloatingTip(InfoBarSeverity.Success, "已复制恢复码", "记得单独交给对方。");
             };
             buttons.Children.Add(copyButton);

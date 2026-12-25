@@ -76,7 +76,7 @@ namespace GalExcleTools
         ///   · 素材库里图片名字取到 <c>TextFillColorSecondaryBrush</c> 的深色值（#C5FFFFFF），
         ///     压在浅色卡片上就是看不见的白字；
         ///   · 同步对比表的行取到纯白，整片空白。
-        /// 界面主题（<c>RootGrid.RequestedTheme</c>，由「夜间模式」开关定）只管 XAML 那半边，
+        /// 界面主题（<c>RootGrid.RequestedTheme</c>，由设置里的三种主题口径定）只管 XAML 那半边，
         /// 管不到这条路 —— 两边就这么分了家。
         ///
         /// 【为什么在这里】<c>Application.RequestedTheme</c> 只能在**第一个窗口建出来之前**设，
@@ -88,7 +88,7 @@ namespace GalExcleTools
             try
             {
                 var settings = new AppSettingsService().Load();
-                RequestedTheme = settings.NightModeEnabled
+                RequestedTheme = ThemeModeService.IsDark(settings.ThemeMode, settings.NightModeEnabled)
                     ? ApplicationTheme.Dark
                     : ApplicationTheme.Light;
             }

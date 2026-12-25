@@ -292,7 +292,6 @@ namespace GalExcleTools
             // 从剧情编辑器的「语音」行跳过来的：回去时回到原来那一句，而不是项目详情。
             if (_textToolOpenedFromStoryEditor && _textToolStoryReturnChapter is { } storyChapter)
             {
-                PlayNegativeSound();
                 var stableId = _textToolStoryReturnStableId;
                 _textToolOpenedFromStoryEditor = false;
                 _textToolStoryReturnChapter = null;
@@ -330,7 +329,6 @@ namespace GalExcleTools
                 return;
             }
 
-            PlayNegativeSound();
             // 语音/本地化的上一级是**章节卡页**（对应分区），不是项目详情。
             // 跳到项目详情会一次退两级，把"章节卡"这层绕过去。
             ShowChapterBrowser(_projectTextToolMode == ProjectTextToolMode.Voice
@@ -351,7 +349,6 @@ namespace GalExcleTools
                 return;
             }
 
-            PlaySelectionSound();
             StopProjectVoicePreview();
             _selectedTextToolChapter = selected;
             _selectedVoiceChapter = selected;
@@ -373,7 +370,6 @@ namespace GalExcleTools
                 return;
             }
 
-            PlaySelectionSound();
             StopProjectVoicePreview();
             // 和进页面同一条路：先占位，再后台重读数据。
             // 「重新加载」的语义就是全部重来：角色目录缓存也一起作废。
@@ -469,7 +465,6 @@ namespace GalExcleTools
                 return false;
             }
 
-            PlaySelectionSound();
             _selectedLocalizationLanguage = language.Trim();
             // 语种属于项目的浏览位置：换机器/重装后还该是同一个语言。
             UpdateProjectViewState(state => state.LocalizationLanguage = _selectedLocalizationLanguage);

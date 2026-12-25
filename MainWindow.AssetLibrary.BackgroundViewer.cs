@@ -507,7 +507,6 @@ public sealed partial class MainWindow
             return;
         }
 
-        PlaySelectionSound();
         ShowBackgroundImageViewerPage(orderedPaths[nextIndex]);
     }
 }

@@ -29,7 +29,6 @@ public sealed partial class MainWindow
             return;
         }
 
-        PlaySelectionSound();
         var project = _currentProject;
         var document = _projectReleaseService.Load(project);
         var content = new StackPanel { Spacing = 12, MinWidth = 500 };
@@ -152,7 +151,6 @@ public sealed partial class MainWindow
             return;
         }
 
-        PlaySelectionSound();
         var project = _currentProject;
         var document = _projectReleaseService.Load(project);
         var content = new StackPanel { Spacing = 12, MinWidth = 460 };

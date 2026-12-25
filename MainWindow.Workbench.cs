@@ -243,7 +243,6 @@ namespace GalExcleTools
 
             card.Click += (_, _) =>
             {
-                PlaySelectionSound();
                 _projectWorkspaceService.TouchProjectLastOpenedAt(project);
                 ShowProjectDetailPage(_projectWorkspaceService.ReadProjectInfo(project.Path));
                 RequestDelayedRefresh();
@@ -305,7 +304,6 @@ namespace GalExcleTools
             ToolTipService.SetToolTip(card, "建一个空项目（名字用时间戳），或从项目包导入内容");
             card.Click += async (_, _) =>
             {
-                PlayPositiveSound();
                 await CreateProjectFromAddCardAsync();
             };
 
@@ -665,7 +663,6 @@ namespace GalExcleTools
                 return;
             }
 
-            PlaySelectionSound();
             await ExportProjectWithSelectionAsync(_currentProject);
         }
 
@@ -957,7 +954,6 @@ namespace GalExcleTools
         /// <summary>导入项目。</summary>
         private async void ProjectDetailImportRow_Click(object sender, RoutedEventArgs e)
         {
-            PlaySelectionSound();
             await ImportProjectFromUiAsync();
         }
 
@@ -975,7 +971,6 @@ namespace GalExcleTools
             }
 
             var project = _currentProject;
-            PlayNegativeSound();
 
             // 确认 + 删除 + 刷新列表，都走项目卡右键「删除」那条既有实现。
             await DeleteProjectAsync(project);
@@ -1081,7 +1076,6 @@ namespace GalExcleTools
 
         private void AddAssetLibraryCard_Tapped(object sender, TappedRoutedEventArgs e)
         {
-            PlayPositiveSound();
             ShowCreateAssetLibraryPage();
             AppendLog(LogKind.User, "打开创建素材库页面。");
             e.Handled = true;
@@ -1091,7 +1085,6 @@ namespace GalExcleTools
         {
             if (sender is GridViewItem { Tag: AssetLibraryInfo assetLibrary })
             {
-                PlaySelectionSound();
                 TouchAssetLibraryLastEditedAt(assetLibrary);
                 ShowAssetLibraryDetailPage(assetLibrary);
                 AppendLog(LogKind.User, $"打开素材库：{assetLibrary.Name}");
@@ -1207,7 +1200,6 @@ namespace GalExcleTools
                 return;
             }
 
-            PlaySelectionSound();
             var selectedPath = await PickThumbnailPathAsync();
             if (selectedPath is null)
             {
@@ -1252,7 +1244,6 @@ namespace GalExcleTools
 
         private void CloseProjectDetailButton_Click(object sender, RoutedEventArgs e)
         {
-            PlayNegativeSound();
             // 覆盖式详情：关掉 = 回到下面的项目卡列表，**不重载列表**
             // （重载会把滚动位置冲掉，而且没有必要 —— 数据没变）。
             CloseProjectOverviewOverlay();

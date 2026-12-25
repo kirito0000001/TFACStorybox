@@ -41,7 +41,8 @@ internal sealed class AppSettingsService
     public void Save(AppSettings settings)
     {
         Directory.CreateDirectory(SettingsDirectoryPath);
-        File.WriteAllText(SettingsFilePath, JsonSerializer.Serialize(settings, JsonOptions));
+        // 整份设置写得频繁（拖动滑块等），临时文件 + 原子替换，写到一半崩溃不会把旧设置毁掉。
+        AtomicFileWriter.WriteAllText(SettingsFilePath, JsonSerializer.Serialize(settings, JsonOptions));
     }
 
     public string ResolveProjectRootPath(AppSettings settings)
