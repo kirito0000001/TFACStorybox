@@ -996,15 +996,6 @@ namespace GalExcleTools
             return $"{bytes / (1024d * 1024 * 1024):0.00} GB";
         }
 
-        private void OpenSettingsConfigDirectoryButton_Click(object sender, RoutedEventArgs e) =>
-            OpenMaintenanceDirectory(AppMaintenanceService.RoamingDirectory, "配置目录");
-
-        private void OpenSettingsLogsDirectoryButton_Click(object sender, RoutedEventArgs e) =>
-            OpenMaintenanceDirectory(AppMaintenanceService.LogsDirectory, "日志目录");
-
-        private void OpenAppCacheDirectoryButton_Click(object sender, RoutedEventArgs e) =>
-            OpenMaintenanceDirectory(AppMaintenanceService.LocalDirectory, "应用缓存目录");
-
         private void MaintenanceRow_ContextRequested(
             UIElement sender,
             Microsoft.UI.Xaml.Input.ContextRequestedEventArgs args)

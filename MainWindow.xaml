@@ -3642,11 +3642,6 @@
                                 Click="ClearLogArchivesButton_Click"
                                 ContextRequested="MaintenanceRow_ContextRequested"
                                 ToolTipService.ToolTip="左键清理历史日志归档，右键打开日志位置。当前正在写的 runtime.log 会保留。" />
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Content="打开配置目录" Click="OpenSettingsConfigDirectoryButton_Click" />
-                                <Button Content="打开缓存目录" Click="OpenAppCacheDirectoryButton_Click" />
-                                <Button Content="打开日志目录" Click="OpenSettingsLogsDirectoryButton_Click" />
-                            </StackPanel>
                             <TextBlock
                                 x:Name="SettingsFilePathText"
                                 Style="{StaticResource SubtleTextStyle}"
