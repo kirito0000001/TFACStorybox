@@ -1,12 +1,10 @@
 using System;
 using System.Diagnostics;
 using System.Threading;
-using System.Threading.Tasks;
 using GalExcleTools.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Windows.ApplicationModel.DataTransfer;
 
 namespace GalExcleTools.Controls;
 
@@ -24,18 +22,16 @@ namespace GalExcleTools.Controls;
 /// </para>
 ///
 /// <para>
-/// 【两条登录路径】GitHub 配了 OAuth App 就走正式的设备码轮询（显示代码、等授权，
-/// 自动继续）；Gitee 目前没有公开的设备码端点，退化成「打开令牌页 → 粘贴回来」。
-/// 两条路最后都汇到 <see cref="CompleteLogin"/>，界面不变。
+/// 【登录路径】Gitee 与 GitHub 都走「打开官方令牌页 → 生成后粘贴回来」的私人令牌登录；
+/// 不再依赖 GitHub OAuth App client_id，也不内置任何应用凭据。登录成功后统一汇到
+/// <see cref="CompleteLogin"/>。
 /// </para>
 /// </summary>
 public sealed partial class CollaborationLoginPage : UserControl
 {
     private readonly GitAccountService _accountService = new();
-    private readonly GitHubDeviceFlowService _gitHubDeviceFlowService = new();
 
     private GitPlatform _selectedPlatform = GitPlatform.Gitee;
-    private CancellationTokenSource? _cancellation;
     private bool _busy;
 
     /// <summary>
@@ -54,9 +50,6 @@ public sealed partial class CollaborationLoginPage : UserControl
         InitializeComponent();
         RebuildPageDots(0);
     }
-
-    /// <summary>GitHub 设备码流程要用；没配就退化成粘贴令牌。</summary>
-    public string? GitHubClientId { get; set; }
 
     // ============================== 页点 ==============================
 
@@ -94,7 +87,7 @@ public sealed partial class CollaborationLoginPage : UserControl
 
     // ============================== 选平台 ==============================
 
-    private async void PlatformButton_Click(object sender, RoutedEventArgs e)
+    private void PlatformButton_Click(object sender, RoutedEventArgs e)
     {
         if (_busy || sender is not Button { Tag: string tag })
         {
@@ -119,79 +112,25 @@ public sealed partial class CollaborationLoginPage : UserControl
         }
 
         ShowWaiting($"正在打开 {info.DisplayName}…", "在浏览器里完成授权，回来自动继续。");
-        await BeginBrowserLoginAsync(info);
+        BeginBrowserLogin(info);
     }
 
-    private async Task BeginBrowserLoginAsync(GitPlatformInfo info)
+    private void BeginBrowserLogin(GitPlatformInfo info)
     {
-        _cancellation?.Dispose();
-        var cancellation = new CancellationTokenSource();
-        _cancellation = cancellation;
-        _busy = true;
-
-        try
-        {
-            if (info.Platform == GitPlatform.GitHub)
-            {
-                await RunGitHubDeviceFlowAsync(info, cancellation.Token);
-                return;
-            }
-
-            // Gitee：没有设备码端点，打开令牌页让用户建好再粘贴回来。
-            OpenInBrowser("https://gitee.com/profile/personal_access_tokens");
-            ShowWaiting(
-                "在浏览器里生成令牌",
-                "已打开 Gitee 私人令牌页。生成后复制令牌，回到这里粘贴。");
-            WaitingHint.Text = "勾选 projects、pull_requests、issues，生成后复制令牌。";
-            ShowPastePanel(showServerUrl: false);
-        }
-        catch (OperationCanceledException)
-        {
-            BackToChooser();
-        }
-        catch (Exception error)
-        {
-            StatusText.Text = "登录失败：" + error.Message;
-            ShowPastePanel(showServerUrl: false);
-        }
-        finally
-        {
-            _busy = false;
-        }
-    }
-
-    /// <summary>GitHub 设备码：显示代码、打开网页、轮询到授权为止。</summary>
-    private async Task RunGitHubDeviceFlowAsync(GitPlatformInfo info, CancellationToken cancellationToken)
-    {
-        var clientId = GitHubClientId;
-        if (string.IsNullOrWhiteSpace(clientId))
-        {
-            // 没配 OAuth App：退化成粘贴令牌，不让用户卡住。
-            OpenInBrowser("https://github.com/settings/tokens");
-            ShowWaiting(
-                "在浏览器里生成令牌",
-                "已打开 GitHub 令牌页。勾选 repo，生成后复制令牌粘贴回来。");
-            ShowPastePanel(showServerUrl: false);
-            return;
-        }
-
-        var deviceCode = await _gitHubDeviceFlowService.StartAsync(clientId, cancellationToken);
-        CopyToClipboard(deviceCode.UserCode);
-        OpenInBrowser(deviceCode.VerificationUri);
-
+        var isGitHub = info.Platform == GitPlatform.GitHub;
         ShowWaiting(
-            "等待浏览器授权…",
-            $"在打开的页面里输入代码 {deviceCode.UserCode}（已复制到剪贴板）。");
-        WaitingHint.Text = "授权完成后这里会自动继续，不用手动刷新。";
-
-        var progress = new Progress<string>(message => WaitingDetail.Text = message);
-        var login = await _gitHubDeviceFlowService.PollAsync(
-            clientId,
-            deviceCode,
-            progress,
-            cancellationToken);
-
-        CompleteLogin(info, login.Login, login.Token, serverUrl: null);
+            "在浏览器里生成令牌",
+            isGitHub
+                ? "已打开 GitHub 令牌页。勾选 repo，生成后复制令牌粘贴回来。"
+                : "已打开 Gitee 私人令牌页。生成后复制令牌，回到这里粘贴。");
+        WaitingHint.Text = isGitHub
+            ? "勾选 repo，生成后复制令牌。"
+            : "勾选 projects、pull_requests、issues，生成后复制令牌。";
+        ShowPastePanel(showServerUrl: false);
+        // 先铺好粘贴界面再开浏览器：OpenInBrowser 失败时写进 StatusText 的提示才不会被清掉。
+        OpenInBrowser(isGitHub
+            ? "https://github.com/settings/tokens"
+            : "https://gitee.com/profile/personal_access_tokens");
     }
 
     // ============================== 粘贴令牌 ==============================
@@ -313,22 +252,10 @@ public sealed partial class CollaborationLoginPage : UserControl
 
     private void BackToChooser()
     {
-        _cancellation?.Cancel();
         PlatformChooser.Visibility = Visibility.Visible;
         WaitingPanel.Visibility = Visibility.Collapsed;
         PastePanel.Visibility = Visibility.Collapsed;
         StatusText.Text = string.Empty;
-    }
-
-    /// <summary>宿主想重新开始（换账号、重进分区）时调。</summary>
-    public void Reset()
-    {
-        _cancellation?.Cancel();
-        _selectedPlatform = GitPlatform.Gitee;
-        TokenBox.Password = string.Empty;
-        SelfHostedUrlBox.Text = string.Empty;
-        StatusText.Text = string.Empty;
-        BackToChooser();
     }
 
     private void OpenInBrowser(string url)
@@ -348,17 +275,4 @@ public sealed partial class CollaborationLoginPage : UserControl
         }
     }
 
-    private void CopyToClipboard(string text)
-    {
-        try
-        {
-            var package = new DataPackage();
-            package.SetText(text);
-            Clipboard.SetContent(package);
-        }
-        catch (Exception)
-        {
-            // 剪贴板被占用不影响流程。
-        }
-    }
 }

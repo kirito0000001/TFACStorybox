@@ -3653,31 +3653,6 @@
                         </StackPanel>
                     </Border>
 
-                    <Border HorizontalAlignment="Stretch" Style="{StaticResource PanelBorderStyle}">
-                        <StackPanel Padding="16" Spacing="12">
-                            <TextBlock Text="协作 · 默认身份" Style="{StaticResource SectionTitleStyle}" />
-                            <TextBlock
-                                Text="默认提交名/邮箱只在仓库自己没有配置时兜底；GitHub OAuth App Client ID 用于设备码登录（公开值，不是密钥）。登录令牌保存在 Windows 凭据管理器，不在这里显示或随设置导出。"
-                                Style="{StaticResource SubtleTextStyle}"
-                                TextWrapping="Wrap" />
-                            <TextBox
-                                x:Name="DefaultGitUserNameTextBox"
-                                Header="默认提交名"
-                                PlaceholderText="例如：YourName"
-                                Text="{Binding Settings.GitUserName, Mode=TwoWay}" />
-                            <TextBox
-                                x:Name="DefaultGitUserEmailTextBox"
-                                Header="默认提交邮箱"
-                                PlaceholderText="例如：name@example.com"
-                                Text="{Binding Settings.GitUserEmail, Mode=TwoWay}" />
-                            <TextBox
-                                x:Name="GitHubOAuthClientIdTextBox"
-                                Header="GitHub OAuth App Client ID（可选）"
-                                PlaceholderText="留空则 GitHub 登录退化为粘贴私人令牌"
-                                Text="{Binding Settings.GitHubOAuthClientId, Mode=TwoWay}" />
-                        </StackPanel>
-                    </Border>
-
                     </StackPanel>
                     </ScrollViewer>
 

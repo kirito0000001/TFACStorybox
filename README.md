@@ -15,6 +15,7 @@
 - 修正项目头图悬停提示中的存放路径（`Assets/项目图标`）。
 - 工具箱缓存、处理中转与热更新工作文件统一迁入工作区 `.GalExcleTools/`，不再写入 `%LOCALAPPDATA%\GalExcleTools` 或 `%TEMP%`；旧版缓存会在启动时后台搬到当前工作区。
 - 储存管理新增「热更新缓存」行：统计并清理已下载的更新包与解包暂存，保留更新运行器、更新日志和启动标记；同时移除卡片底部显示的 `settings.json` 系统盘路径。
+- 设置清理收尾：移除「协作 · 默认身份」卡及 `GitUserName` / `GitUserEmail` / `GitHubOAuthClientId` 应用配置；协作提交身份只取仓库本地 Git 配置，缺失字段由当前登录账号派生；GitHub 登录统一走官方令牌页后粘贴私人令牌。
 
 ### 2.3.0
 
@@ -108,7 +109,8 @@ TFAC剧情箱-轮椅版是一个面向 Unreal Engine 视觉小说 / 剧情项目
 - 项目包导出与导入：只有项目详情页这一对入口（2026-12-08 收敛，其余导出导入路径已退役）。
 - Unreal 同步：校验 Unreal 路径，生成差异同步计划，可备份 Unreal 项目，调用 Unreal Editor 命令行导入素材、剧情表和立绘信息。
 - 工具箱：目前是「音频规整」——按项目音频规范（语音 / BGM 有或无滑块 / 音效剧情或系统 / 自定义口径）测量 LUFS、真峰值、LRA 并规整任意音频；不依赖项目、章节或语音映射。可统一成 wav / 48 kHz / 16 bit（非 wav 另存一份，原文件保留），规整前默认备份到源目录 `_AudioNormalizeBackups/`。
-- 整体设置：支持程序偏好设置（工作区路径、启动后打开页面、界面主题的选择弹窗、开启日志显示）、热更新、工具连结（FFmpeg / 图集 Python / Audition / SoundCraft / Photoshop / SAI / 画世界；左键选安装文件夹自动寻找程序，右键看用途与下载链接）、音频合成器、储存管理（缩略图缓存 / 视频海报缓存位于工作区 `.GalExcleTools/Cache`，热更新缓存位于 `.GalExcleTools/Update`，运行日志归档仍在系统应用数据目录；四者左键清理、右键打开位置）、协作默认身份。
+- 整体设置：支持程序偏好设置（工作区路径、启动后打开页面、界面主题的选择弹窗、开启日志显示）、热更新、工具连结（FFmpeg / 图集 Python / Audition / SoundCraft / Photoshop / SAI / 画世界；左键选安装文件夹自动寻找程序，右键看用途与下载链接）、音频合成器、储存管理（缩略图缓存 / 视频海报缓存位于工作区 `.GalExcleTools/Cache`，热更新缓存位于 `.GalExcleTools/Update`，运行日志归档仍在系统应用数据目录；四者左键清理、右键打开位置）。不再提供本机默认提交身份或 GitHub OAuth Client ID 设置。
+- 协作提交身份：优先读取仓库本地 `.git/config` 的 `user.name` / `user.email`，缺的字段由当前登录账号派生（Gitee `users.noreply.gitee.com`、GitHub `users.noreply.github.com`、自建服务器用账号登录主机名），首次提交时写回仓库本地配置；不再写应用级默认身份。登录令牌仍只保存在 Windows 凭据管理器，Gitee / GitHub 都在浏览器官方令牌页生成私人令牌后粘贴回来，不再提供 GitHub Device Flow 的 OAuth App Client ID 配置。
 
 ## 项目包导出与导入
 

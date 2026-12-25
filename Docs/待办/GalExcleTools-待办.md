@@ -144,12 +144,12 @@
 
 ### 已实现（P0–P8 客户端主干都在代码里）
 
-代码主入口 `MainWindow.Collaboration.cs`（约 2569 行）+ `Controls/CollaborationLoginPage.*`、`CollaborationSetupPage.*`；服务主要在 `Services/Git*.cs / Gitee*.cs / GitHubDeviceFlowService.cs / IssueService.cs / ChapterClaimService.cs / AssetManifestService.cs / AssetPackService.cs / HttpAssetTransport.cs / HttpClaimService.cs / ServerSettingsService.cs / TeamRoleService.cs`。设计原文：`Docs/2026-12-09-多人协作与版本管理-设计.md`（头部「未开工」过期，看 §16 已落地）。
+代码主入口 `MainWindow.Collaboration.cs`（约 2569 行）+ `Controls/CollaborationLoginPage.*`、`CollaborationSetupPage.*`；服务主要在 `Services/Git*.cs / Gitee*.cs / IssueService.cs / ChapterClaimService.cs / AssetManifestService.cs / AssetPackService.cs / HttpAssetTransport.cs / HttpClaimService.cs / ServerSettingsService.cs / TeamRoleService.cs`。设计原文：`Docs/2026-12-09-多人协作与版本管理-设计.md`（头部「未开工」过期，看 §16 已落地）。
 
 - **P0 本地 git**：LibGit2Sharp。初始化 `main`、生成 `.gitignore`/`.gitattributes`、状态/勾选提交、历史、单文件还原、建工作分支。
   - 进 git：`Chapters/`（JSON 等文本）、`Tools/` 配置/清单、认领、角色表、`.team/roles.json` 等。
   - 不进 git：`Assets/`、`Voice/`、`Derived/`、各种 `*Backups/`、CSV、本机缓存（`.asset-hash-cache.json`、`.asset-cache`、`.issue-cache.json`、`.issue-drafts.json`、`.server.json`、last-view/package-selection 等）；文本统一 LF。
-- **P1 账号**：Gitee / GitHub / 自建服务器（Gitea/Forgejo）私人令牌验证；Windows 凭据管理器保存 token（资源名 `GalExcleTools.Git`，按平台+账号区分）；GitHub 额外支持 Device Flow（OAuth App `client_id` 由用户填，程序不内置）；git remote 只存账号名不落 token。
+- **P1 账号**：Gitee / GitHub / 自建服务器（Gitea/Forgejo）私人令牌验证；Windows 凭据管理器保存 token（资源名 `GalExcleTools.Git`，按平台+账号区分）；Gitee / GitHub 都在浏览器官方令牌页生成后粘贴回来（2026-12-25 移除 GitHub OAuth App `client_id` 与设备码入口）；git remote 只存账号名不落 token。
 - **P2 远端**：连接/测试、fetch、pull（已允许普通合并）、push、建仓/克隆到项目、对象级传输进度；`GitService` 统一后台线程调用。
 - **P3 素材清单**：`Tools/asset-manifest.json`（路径 → 大小 + sha256），哈希缓存 `.asset-hash-cache.json`（按大小+mtime），首次扫 21GB 会慢；扫描写盘与前后数量提示。
 - **P4 素材增量包**：并进「项目包导出与导入」整页（`ProjectPackagePage` / `MainWindow.PackageExport.AssetPack.cs`），按「上次导出提交」的清单差异打包，可加密/分卷/校验；导入走事务回滚。包是一次性传输物，成功导入后删包（旧版本不可从包回滚，是已定取舍）。
@@ -202,7 +202,7 @@
 - 素材包导入成功即删；旧版本素材不可由应用恢复（本机若仍有旧文件或接了服务器除外）。
 - GitHub 镜像只作备份/展示，普通成员只推 Gitee；管理员角色缺失时一律按非管理员。
 - 远程合并文本会走冲突页，但非故事 JSON / 二进制/大文件并不做自动语义合并；素材本体按清单/包比较，不走 git。
-- 提交身份由登录账号派生（可设置里改），不要恢复「提交署名单页」。
+- 提交身份优先读仓库本地 `.git/config`，缺的字段由当前登录账号派生并在首次提交写回仓库配置；不再提供本机默认身份设置，也不要恢复「提交署名单页」。
 
 ### 最小回归
 

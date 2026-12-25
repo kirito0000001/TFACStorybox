@@ -45,9 +45,8 @@ public sealed partial class MainWindow
     /// <summary>
     /// 当前提交署名（名字 + 邮箱）。
     ///
-    /// 【为什么是字段不是输入框】原来靠「提交署名」那一页的两个 TextBox 读，
-    /// 用户 2026-12-10 要求省掉那页：署名直接由登录账号派生。要改的话走
-    /// <see cref="SetCollaborationIdentity"/>（设置页里也能改）。
+    /// 仓库本地配置完整时直接用它；缺失字段由当前登录账号派生，首次提交时写回仓库本地配置。
+    /// 不再提供设置页的「本机默认身份」；每次刷新重新解析，账号或仓库配置变化会立刻生效。
     /// </summary>
     private GitIdentity _collaborationIdentity = GitIdentity.Empty;
     private string? _serverLoadedForPath;
@@ -56,7 +55,6 @@ public sealed partial class MainWindow
         new(StringComparer.OrdinalIgnoreCase);
     private bool _collaborationBusy;
     private ProjectInfo? _collaborationProject;
-    private string? _collaborationIdentityLoadedForPath;
     private string? _collaborationRemoteLoadedForPath;
 
     private GitRepositoryService GitService => _gitRepositoryService ??= new GitRepositoryService();
@@ -78,8 +76,6 @@ public sealed partial class MainWindow
 
         PlayPageEntrance(CollaborationPage);
 
-        // 登录页要用 GitHub 的 OAuth App client_id；有就传进去，没有它会退化成粘贴令牌。
-        CollaborationLoginHost.GitHubClientId = _appSettings.GitHubOAuthClientId;
         CollaborationLoginHost.RebuildPageDots(0);
 
         RefreshLoginUi();
@@ -237,40 +233,37 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 身份：仓库里配过就用仓库的，否则用本机设置。
+    /// 身份：仓库本地配置优先，缺的字段用当前登录账号派生。
     ///
-    /// 【为什么仓库优先】同一台电脑可能被两个人用；仓库里的 user.name 是
-    /// 「这个项目的提交人」，本机设置只是默认值。
+    /// 【为什么不再读本机设置】同一台电脑可能被两个人用，仓库里的 user.name/user.email
+    /// 才是「这个项目的提交人」；本机默认身份兜底已移除。每次刷新重算，避免登录切换后
+    /// 还抱着旧账号的空身份缓存。
     /// </summary>
     private void LoadCollaborationIdentity(ProjectInfo project)
     {
-        // 同一项目只灌一次：刷新状态不该把用户正在输入的名字/邮箱冲掉。
-        if (string.Equals(
-                _collaborationIdentityLoadedForPath,
-                project.Path,
-                StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
         var repositoryIdentity = GitService.ReadIdentity(project.Path);
-        var identity = repositoryIdentity.IsComplete
-            ? repositoryIdentity
-            : new GitIdentity(
-                _appSettings.GitUserName ?? string.Empty,
-                _appSettings.GitUserEmail ?? string.Empty);
-
-        // 没填过署名时，直接用登录账号派生（用户 2026-12-10：能省步骤就省）。
-        // 不再单独做「提交署名」那一页。
-        if (!identity.IsComplete && CollaborationLoginHost?.CurrentAccount is { } session)
+        var name = repositoryIdentity.Name;
+        var email = repositoryIdentity.Email;
+        if (CollaborationLoginHost?.CurrentAccount is { } session)
         {
-            identity = new GitIdentity(
-                session.Login,
-                $"{session.Login}@users.noreply.gitee.com");
+            if (name.Length == 0)
+            {
+                name = session.Login;
+            }
+
+            if (email.Length == 0)
+            {
+                var domain = session.Platform switch
+                {
+                    GitPlatform.Gitee => "users.noreply.gitee.com",
+                    GitPlatform.GitHub => "users.noreply.github.com",
+                    _ => string.IsNullOrWhiteSpace(session.Host) ? "localhost" : session.Host
+                };
+                email = $"{session.Login}@{domain}";
+            }
         }
 
-        _collaborationIdentity = identity;
-        _collaborationIdentityLoadedForPath = project.Path;
+        _collaborationIdentity = new GitIdentity(name, email);
     }
 
     /// <summary>把仓库里记的远端地址和账号灌进输入框（同一项目只灌一次）。</summary>
@@ -2457,14 +2450,14 @@ public sealed partial class MainWindow
         if (name.Length == 0)
         {
             identity = GitIdentity.Empty;
-            error = "先填一个名字，它会写进每条提交记录。";
+            error = "当前没有可用的提交身份：先登录协作账号，或在仓库本地 Git 配置里设置 user.name。";
             return false;
         }
 
         if (email.Length == 0 || !email.Contains('@'))
         {
             identity = GitIdentity.Empty;
-            error = "邮箱看起来不对，填一个能联系到你的邮箱。";
+            error = "当前提交身份缺少有效邮箱：请登录协作账号，或在仓库本地 Git 配置里设置 user.email。";
             return false;
         }
 
@@ -2475,13 +2468,6 @@ public sealed partial class MainWindow
 
     private void SaveCollaborationIdentity(GitIdentity identity)
     {
-        if (!string.Equals(_appSettings.GitUserName, identity.Name, StringComparison.Ordinal)
-            || !string.Equals(_appSettings.GitUserEmail, identity.Email, StringComparison.Ordinal))
-        {
-            Settings.GitUserName = identity.Name;
-            Settings.GitUserEmail = identity.Email;
-        }
-
         if (_currentProject is { } project && GitService.IsRepository(project.Path))
         {
             try

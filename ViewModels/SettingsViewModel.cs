@@ -34,9 +34,6 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     private string _audioAuditionEditorPath = string.Empty;
     private string _audioSoundCraftEditorPath = string.Empty;
     private string _atlasPythonPath = string.Empty;
-    private string _gitUserName = string.Empty;
-    private string _gitUserEmail = string.Empty;
-    private string _gitHubOAuthClientId = string.Empty;
     private bool _isLoadingSettings;
 
     public SettingsViewModel(
@@ -253,51 +250,6 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
             {
                 _settings.AtlasPythonPath = normalized.Length == 0 ? null : normalized;
                 AtlasPythonLocator.InvalidateCache();
-                SaveUnlessLoading();
-            }
-        }
-    }
-
-    /// <summary>协作 · 默认提交身份；仓库自己的 .git/config 仍优先，这里只是新仓库/兜底。</summary>
-    public string GitUserName
-    {
-        get => _gitUserName;
-        set
-        {
-            var normalized = (value ?? string.Empty).Trim();
-            if (SetProperty(ref _gitUserName, normalized))
-            {
-                _settings.GitUserName = normalized.Length == 0 ? null : normalized;
-                SaveUnlessLoading();
-            }
-        }
-    }
-
-    /// <summary>协作 · 默认提交邮箱。</summary>
-    public string GitUserEmail
-    {
-        get => _gitUserEmail;
-        set
-        {
-            var normalized = (value ?? string.Empty).Trim();
-            if (SetProperty(ref _gitUserEmail, normalized))
-            {
-                _settings.GitUserEmail = normalized.Length == 0 ? null : normalized;
-                SaveUnlessLoading();
-            }
-        }
-    }
-
-    /// <summary>GitHub Device Flow 用的 OAuth App client_id（公开值，不是 secret）。</summary>
-    public string GitHubOAuthClientId
-    {
-        get => _gitHubOAuthClientId;
-        set
-        {
-            var normalized = (value ?? string.Empty).Trim();
-            if (SetProperty(ref _gitHubOAuthClientId, normalized))
-            {
-                _settings.GitHubOAuthClientId = normalized.Length == 0 ? null : normalized;
                 SaveUnlessLoading();
             }
         }
@@ -568,9 +520,6 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
             AudioAuditionEditorPath = settings.AudioAuditionEditorPath ?? string.Empty;
             AudioSoundCraftEditorPath = settings.AudioSoundCraftEditorPath ?? string.Empty;
             AtlasPythonPath = settings.AtlasPythonPath ?? string.Empty;
-            GitUserName = settings.GitUserName ?? string.Empty;
-            GitUserEmail = settings.GitUserEmail ?? string.Empty;
-            GitHubOAuthClientId = settings.GitHubOAuthClientId ?? string.Empty;
         }
         finally
         {
