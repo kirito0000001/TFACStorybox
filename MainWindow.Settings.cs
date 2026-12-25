@@ -141,7 +141,7 @@ namespace GalExcleTools
                 : $"{Settings.ProjectRootStatusTitle}：{Settings.ProjectRootStatusMessage}";
             ToolTipService.SetToolTip(
                 WorkspaceSettingsRow,
-                $"{Settings.ProjectRootPath}\n{status}\n点击更改工作区位置");
+                $"{Settings.ProjectRootPath}\n{status}\n左键更改工作区位置，右键查看工作区设置说明");
         }
 
         private DispatcherQueueTimer? _mixerSaveTimer;

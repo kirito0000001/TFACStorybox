@@ -42,7 +42,15 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
-        private async void ShowProjectRootHelpButton_Click(object sender, RoutedEventArgs e)
+        private async void WorkspaceSettingsRow_ContextRequested(
+            UIElement sender,
+            Microsoft.UI.Xaml.Input.ContextRequestedEventArgs args)
+        {
+            args.Handled = true;
+            await ShowWorkspaceSettingsHelpAsync();
+        }
+
+        private async Task ShowWorkspaceSettingsHelpAsync()
         {
             await _dialogService.ShowContentAsync(new ContentDialogRequest(
                 "工作区设置说明",

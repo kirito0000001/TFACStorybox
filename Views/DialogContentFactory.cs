@@ -13,19 +13,20 @@ internal static class DialogContentFactory
     public static ScrollViewer CreateProjectRootHelpContent()
     {
         var panel = CreateHelpPanel();
-        panel.Children.Add(CreateHelpHeading("工作区设置"));
-        panel.Children.Add(CreateHelpParagraph("这里设置的是所有 GalExcleTools 项目的总存放目录（工作区）。程序启动时会检查这个目录，不存在就自动创建。"));
-        panel.Children.Add(CreateHelpHeading("更改位置"));
-        panel.Children.Add(CreateHelpParagraph("点击「工作区路径」这一行，选择父目录。程序会自动在该目录下追加 GalExcelProject 文件夹名。右侧显示当前设置的路径：就绪时显示绿色，失败时显示红色。"));
+        panel.Children.Add(CreateHelpHeading("工作区是什么"));
+        panel.Children.Add(CreateHelpParagraph("工作区是所有 GalExcleTools 项目的总存放目录。项目文件都保存在这里；程序启动时会先检查它，目录不存在会自动创建。"));
+        panel.Children.Add(CreateHelpHeading("怎么更改"));
+        panel.Children.Add(CreateHelpParagraph("左键点击「工作区路径」这一行，选择新的父目录。程序会在所选目录下使用 GalExcelProject 文件夹，路径显示在这一行右侧。"));
         panel.Children.Add(CreateHelpCodeBlock("""
             示例：
             选择父目录：E:\VNWork
             实际工作区：E:\VNWork\GalExcelProject
             """));
+        panel.Children.Add(CreateHelpParagraph("右侧路径为绿色表示已就绪，为红色表示路径不可用、需要重新选择；悬停可查看完整路径和状态说明。右键点击这一行可再次打开本说明。"));
         panel.Children.Add(CreateHelpHeading("迁移规则"));
-        panel.Children.Add(CreateHelpParagraph("如果你更换了目录，程序会把旧目录里的所有文件复制到新目录，逐个校验文件大小和 SHA-256 内容哈希。全部确认无误后，才会保存新路径并删除旧目录。"));
-        panel.Children.Add(CreateHelpHeading("安全限制"));
-        panel.Children.Add(CreateHelpParagraph("新目录不能放在旧目录里面。这样可以避免迁移后删除旧目录时，把新目录也一起删除。"));
+        panel.Children.Add(CreateHelpParagraph("更换工作区时，程序会先把旧目录里的所有文件复制到新目录并逐个校验，确认无误后才保存新路径并删除旧目录。中途失败或取消会保留原目录和原设置。"));
+        panel.Children.Add(CreateHelpHeading("注意事项"));
+        panel.Children.Add(CreateHelpParagraph("新工作区不能放在旧工作区里面；迁移大量文件期间请不要关机、拔盘或强行结束程序。"));
 
         return CreateHelpScrollViewer(panel);
     }
