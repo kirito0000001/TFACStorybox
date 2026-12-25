@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Threading.Tasks;
+using GalExcleTools.Controls;
 using GalExcleTools.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -9,8 +10,6 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
-        // ============================== 存储与维护 ==============================
-
         private int _maintenanceRefreshVersion;
 
         private async Task RefreshMaintenanceInfoAsync()
@@ -20,27 +19,11 @@ namespace GalExcleTools
             (long Thumbnails, long Posters, long UpdateCaches, long LogArchives) sizes;
             try
             {
-                sizes = await Task.Run(() =>
-                {
-                    var logs = AppMaintenanceService.LogsDirectory;
-                    long archiveBytes = 0;
-                    foreach (var archive in RuntimeLogFile.ListArchives(logs))
-                    {
-                        try
-                        {
-                            archiveBytes += new FileInfo(archive).Length;
-                        }
-                        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                        {
-                        }
-                    }
-
-                    return (
-                        Thumbnails: AppMaintenanceService.GetDirectorySizeBytes(layout.ThumbnailCacheDirectory),
-                        Posters: AppMaintenanceService.GetDirectorySizeBytes(layout.VideoPosterCacheDirectory),
-                        UpdateCaches: AppMaintenanceService.GetUpdateCacheSizeBytes(layout),
-                        LogArchives: archiveBytes);
-                });
+                sizes = await Task.Run(() => (
+                    Thumbnails: AppMaintenanceService.GetDirectorySizeBytes(layout.ThumbnailCacheDirectory),
+                    Posters: AppMaintenanceService.GetDirectorySizeBytes(layout.VideoPosterCacheDirectory),
+                    UpdateCaches: AppMaintenanceService.GetUpdateCacheSizeBytes(layout),
+                    LogArchives: AppMaintenanceService.GetRuntimeLogArchiveSizeBytes()));
             }
             catch (Exception error) when (
                 error is IOException or UnauthorizedAccessException or NotSupportedException)
@@ -51,26 +34,7 @@ namespace GalExcleTools
                 }
 
                 AppendLog(LogKind.Warning, "刷新储存管理占用失败。", error);
-                if (ThumbnailCacheRow is not null)
-                {
-                    ThumbnailCacheRow.Value = "读取失败";
-                }
-
-                if (VideoPosterCacheRow is not null)
-                {
-                    VideoPosterCacheRow.Value = "读取失败";
-                }
-
-                if (UpdateCacheRow is not null)
-                {
-                    UpdateCacheRow.Value = "读取失败";
-                }
-
-                if (LogArchiveRow is not null)
-                {
-                    LogArchiveRow.Value = "读取失败";
-                }
-
+                SetMaintenanceRowValues("读取失败", "读取失败", "读取失败", "读取失败");
                 return;
             }
 
@@ -79,24 +43,30 @@ namespace GalExcleTools
                 return;
             }
 
-            if (ThumbnailCacheRow is not null)
-            {
-                ThumbnailCacheRow.Value = FormatStorageSize(sizes.Thumbnails);
-            }
+            SetMaintenanceRowValues(
+                FormatStorageSize(sizes.Thumbnails),
+                FormatStorageSize(sizes.Posters),
+                FormatStorageSize(sizes.UpdateCaches),
+                FormatStorageSize(sizes.LogArchives));
+        }
 
-            if (VideoPosterCacheRow is not null)
-            {
-                VideoPosterCacheRow.Value = FormatStorageSize(sizes.Posters);
-            }
+        private void SetMaintenanceRowValues(
+            string thumbnails,
+            string posters,
+            string updateCaches,
+            string logArchives)
+        {
+            SetMaintenanceRowValue(ThumbnailCacheRow, thumbnails);
+            SetMaintenanceRowValue(VideoPosterCacheRow, posters);
+            SetMaintenanceRowValue(UpdateCacheRow, updateCaches);
+            SetMaintenanceRowValue(LogArchiveRow, logArchives);
+        }
 
-            if (UpdateCacheRow is not null)
+        private static void SetMaintenanceRowValue(SettingRowButton? row, string value)
+        {
+            if (row is not null)
             {
-                UpdateCacheRow.Value = FormatStorageSize(sizes.UpdateCaches);
-            }
-
-            if (LogArchiveRow is not null)
-            {
-                LogArchiveRow.Value = FormatStorageSize(sizes.LogArchives);
+                row.Value = value;
             }
         }
 
@@ -138,7 +108,7 @@ namespace GalExcleTools
                 return;
             }
 
-            // 不在 ContextRequested 回调栈内同步起 Explorer：等事件返回后再开，避免输入分发重入。
+            // 回调结束后再启动资源管理器，避免在输入事件栈内重入。
             DispatcherQueue.TryEnqueue(
                 Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
                 () => OpenMaintenanceDirectory(path, label));
@@ -158,8 +128,12 @@ namespace GalExcleTools
             }
             catch (Exception error)
             {
-                AppendLog(LogKind.Error, $"打开{label}失败：{path}", error);
-                ShowFloatingTip(InfoBarSeverity.Error, "打开目录失败", error.Message, error);
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    "打开目录失败",
+                    error.Message,
+                    error,
+                    $"打开{label}失败：{path}");
             }
         }
 
@@ -167,44 +141,45 @@ namespace GalExcleTools
         {
             if (!await ConfirmClearCacheAsync(
                     "清理缩略图缓存",
-                    "缩略图会在下次打开素材时重新生成，确定清理？"))
+                    "缩略图会在下次打开素材时重新生成，确定清理？",
+                    "缩略图缓存"))
             {
                 return;
             }
 
-            var cleared = await Task.Run(() =>
-                AppMaintenanceService.ClearDirectory(AppMaintenanceService.ThumbnailCacheDirectory));
-            ReportCacheCleared("缩略图缓存", cleared);
-            await RefreshMaintenanceInfoAsync();
+            var directory = AppCachePathService.CurrentLayout.ThumbnailCacheDirectory;
+            await RunClearCacheAsync(
+                "缩略图缓存",
+                () => AppMaintenanceService.ClearDirectory(directory));
         }
 
         private async void ClearVideoPosterCacheButton_Click(object sender, RoutedEventArgs e)
         {
             if (!await ConfirmClearCacheAsync(
                     "清理视频海报缓存",
-                    "视频卡片会按需重新抽帧生成海报，确定清理？"))
+                    "视频卡片会按需重新抽帧生成海报，确定清理？",
+                    "视频海报缓存"))
             {
                 return;
             }
 
-            var cleared = await Task.Run(() =>
-                AppMaintenanceService.ClearDirectory(AppMaintenanceService.VideoPosterCacheDirectory));
-            ReportCacheCleared("视频海报缓存", cleared);
-            await RefreshMaintenanceInfoAsync();
+            var directory = AppCachePathService.CurrentLayout.VideoPosterCacheDirectory;
+            await RunClearCacheAsync(
+                "视频海报缓存",
+                () => AppMaintenanceService.ClearDirectory(directory));
         }
 
         private async void ClearLogArchivesButton_Click(object sender, RoutedEventArgs e)
         {
             if (!await ConfirmClearCacheAsync(
                     "清理日志归档",
-                    "只删除历史归档，当前正在写的 runtime.log 保留。确定清理？"))
+                    "只删除历史归档，当前正在写的 runtime.log 保留。确定清理？",
+                    "日志归档"))
             {
                 return;
             }
 
-            var cleared = await Task.Run(AppMaintenanceService.ClearRuntimeLogArchives);
-            ReportCacheCleared("日志归档", cleared);
-            await RefreshMaintenanceInfoAsync();
+            await RunClearCacheAsync("日志归档", AppMaintenanceService.ClearRuntimeLogArchives);
         }
 
         private async void ClearUpdateCacheButton_Click(object sender, RoutedEventArgs e)
@@ -216,7 +191,8 @@ namespace GalExcleTools
 
             if (!await ConfirmClearCacheAsync(
                     "清理热更新缓存",
-                    "会删除已经下载的更新包和解包暂存；下次热更新会重新下载。更新运行器、更新日志和启动标记会保留，确定清理？"))
+                    "会删除已经下载的更新包和解包暂存；下次热更新会重新下载。更新运行器、更新日志和启动标记会保留，确定清理？",
+                    "热更新缓存"))
             {
                 return;
             }
@@ -226,9 +202,40 @@ namespace GalExcleTools
                 return;
             }
 
-            var cleared = await Task.Run(AppMaintenanceService.ClearUpdateCache);
-            ReportCacheCleared("热更新缓存", cleared);
-            await RefreshMaintenanceInfoAsync();
+            var layout = AppCachePathService.CurrentLayout;
+            await RunClearCacheAsync(
+                "热更新缓存",
+                () => AppMaintenanceService.ClearUpdateCache(layout));
+        }
+
+        private async Task RunClearCacheAsync(string label, Func<(int Files, long Bytes)> clear)
+        {
+            try
+            {
+                var cleared = await Task.Run(clear);
+                var message = cleared.Files == 0
+                    ? "没有可清理的文件（可能正被占用或目录为空）。"
+                    : $"已清理 {cleared.Files} 个文件，释放 {FormatStorageSize(cleared.Bytes)}。";
+                ShowFloatingTip(
+                    InfoBarSeverity.Success,
+                    "清理完成",
+                    $"{label}：{message}",
+                    logMessage: $"{label}：{message}");
+            }
+            catch (Exception error) when (
+                error is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Error,
+                    "清理失败",
+                    $"{label}未能清理：{error.Message}",
+                    error,
+                    $"{label}清理失败。");
+            }
+            finally
+            {
+                await RefreshMaintenanceInfoAsync();
+            }
         }
 
         private bool CanClearUpdateCacheNow()
@@ -248,18 +255,15 @@ namespace GalExcleTools
             return false;
         }
 
-        private async Task<bool> ConfirmClearCacheAsync(string title, string message)
+        private async Task<bool> ConfirmClearCacheAsync(string title, string message, string label)
         {
-            return await _dialogService.ConfirmAsync(new DialogRequest(title, message, "清理", "取消"));
-        }
+            var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(title, message, "清理", "取消"));
+            if (!confirmed)
+            {
+                AppendLog(LogKind.User, $"取消清理{label}。");
+            }
 
-        private void ReportCacheCleared(string label, (int Files, long Bytes) cleared)
-        {
-            var message = cleared.Files == 0
-                ? "没有可清理的文件（可能正被占用或目录为空）。"
-                : $"已清理 {cleared.Files} 个文件，释放 {FormatStorageSize(cleared.Bytes)}。";
-            AppendLog(LogKind.User, $"{label}：{message}");
-            ShowFloatingTip(InfoBarSeverity.Success, "清理完成", $"{label}：{message}");
+            return confirmed;
         }
     }
 }

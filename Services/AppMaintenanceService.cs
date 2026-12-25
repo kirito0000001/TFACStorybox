@@ -32,7 +32,7 @@ internal static class AppMaintenanceService
     /// <summary>覆盖器解包更新时的暂存目录（由热更新脚本清理；失败退出时可能留下）。</summary>
     public static string UpdateStagingDirectory => AppCachePathService.UpdateStagingDirectory;
 
-    /// <summary>目录体积；不存在 / 读不动都返回 0，不抛。</summary>
+    /// <summary>统计目录内文件总字节数；目录不存在返回 0，读取失败由调用方处理。</summary>
     public static long GetDirectorySizeBytes(string path)
     {
         if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
@@ -41,21 +41,20 @@ internal static class AppMaintenanceService
         }
 
         long total = 0;
-        try
+        foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
         {
-            foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
-            {
-                try
-                {
-                    total += new FileInfo(file).Length;
-                }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                }
-            }
+            total += new FileInfo(file).Length;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+
+        return total;
+    }
+
+    public static long GetRuntimeLogArchiveSizeBytes()
+    {
+        long total = 0;
+        foreach (var archive in RuntimeLogFile.ListArchives(LogsDirectory))
         {
+            total += new FileInfo(archive).Length;
         }
 
         return total;
@@ -71,6 +70,8 @@ internal static class AppMaintenanceService
 
         var files = 0;
         long bytes = 0;
+        var skippedFiles = 0;
+        var skippedDirectories = 0;
         try
         {
             foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories).ToList())
@@ -84,7 +85,7 @@ internal static class AppMaintenanceService
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
-                    // 被占用 / 没权限的单文件跳过，其余继续清。
+                    skippedFiles++;
                 }
             }
 
@@ -102,11 +103,19 @@ internal static class AppMaintenanceService
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
+                    skippedDirectories++;
                 }
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
+            ToolboxLog.Warn($"清理目录中断，已删除 {files} 个文件：{path}", error);
+        }
+
+        if (skippedFiles > 0 || skippedDirectories > 0)
+        {
+            ToolboxLog.Warn(
+                $"清理目录时跳过 {skippedFiles} 个文件、{skippedDirectories} 个子目录：{path}");
         }
 
         return (files, bytes);
@@ -117,6 +126,7 @@ internal static class AppMaintenanceService
     {
         var files = 0;
         long bytes = 0;
+        var skipped = 0;
         foreach (var archive in RuntimeLogFile.ListArchives(LogsDirectory))
         {
             try
@@ -128,7 +138,13 @@ internal static class AppMaintenanceService
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
+                skipped++;
             }
+        }
+
+        if (skipped > 0)
+        {
+            ToolboxLog.Warn($"清理日志归档时跳过 {skipped} 个无法删除的文件：{LogsDirectory}");
         }
 
         return (files, bytes);
@@ -138,10 +154,11 @@ internal static class AppMaintenanceService
     public static long GetUpdateCacheSizeBytes(WorkspaceCacheLayout layout) =>
         GetDirectorySizeBytes(layout.UpdatePackagesDirectory) + GetDirectorySizeBytes(layout.UpdateStagingDirectory);
 
-    public static (int Files, long Bytes) ClearUpdateCache()
+    public static (int Files, long Bytes) ClearUpdateCache() =>
+        ClearUpdateCache(AppCachePathService.CurrentLayout);
+
+    public static (int Files, long Bytes) ClearUpdateCache(WorkspaceCacheLayout layout)
     {
-        // 清理在后台线程跑：先固定布局，避免中途换工作区时清一半旧目录、一半新目录。
-        var layout = AppCachePathService.CurrentLayout;
         var packages = ClearDirectory(layout.UpdatePackagesDirectory);
         var staging = ClearDirectory(layout.UpdateStagingDirectory);
         return (packages.Files + staging.Files, packages.Bytes + staging.Bytes);
