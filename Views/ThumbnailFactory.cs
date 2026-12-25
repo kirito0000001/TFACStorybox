@@ -286,6 +286,7 @@ internal static class ThumbnailFactory
 
     private static async Task<bool> TryCreateThumbnailCacheAsync(string sourcePath, string cachePath)
     {
+        var tempPath = $"{cachePath}.{Guid.NewGuid():N}.tmp";
         try
         {
             var cacheFolder = Path.GetDirectoryName(cachePath);
@@ -318,27 +319,35 @@ internal static class ThumbnailFactory
                 ExifOrientationMode.RespectExifOrientation,
                 ColorManagementMode.ColorManageToSRgb);
 
-            var folder = await StorageFolder.GetFolderFromPathAsync(cacheFolder);
-            var cacheFile = await folder.CreateFileAsync(
-                Path.GetFileName(cachePath),
-                CreationCollisionOption.ReplaceExisting);
-            using var cacheStream = await cacheFile.OpenAsync(FileAccessMode.ReadWrite);
-            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, cacheStream);
-            encoder.SetPixelData(
-                BitmapPixelFormat.Bgra8,
-                BitmapAlphaMode.Premultiplied,
-                (uint)ThumbnailCacheWidth,
-                targetHeight,
-                96,
-                96,
-                pixelData.DetachPixelData());
-            await encoder.FlushAsync();
+            // 先完整写到同目录临时文件，再原子替换正式缓存：后台旧缓存搬迁与首屏缩略图
+            // 可能同时处理同一个键，直接写正式文件会让读到半截 PNG，写入失败也会留下坏缓存。
+            File.Create(tempPath).Dispose();
+            var tempFile = await StorageFile.GetFileFromPathAsync(tempPath);
+            using (var cacheStream = await tempFile.OpenAsync(FileAccessMode.ReadWrite))
+            {
+                var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, cacheStream);
+                encoder.SetPixelData(
+                    BitmapPixelFormat.Bgra8,
+                    BitmapAlphaMode.Premultiplied,
+                    (uint)ThumbnailCacheWidth,
+                    targetHeight,
+                    96,
+                    96,
+                    pixelData.DetachPixelData());
+                await encoder.FlushAsync();
+            }
+
+            File.Move(tempPath, cachePath, overwrite: true);
             return true;
         }
         catch
         {
             // 写不进缓存（权限/占用/格式不支持）不是错误：回落到直接解码。
             return false;
+        }
+        finally
+        {
+            AtomicFileWriter.TryDelete(tempPath);
         }
     }
 
