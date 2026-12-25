@@ -164,14 +164,14 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     /// <summary>单选列表与行内显示共用的启动页面名称，顺序与 <see cref="StartupBehavior"/> 对齐。</summary>
     public static IReadOnlyList<string> StartupBehaviorLabels { get; } =
     [
-        "恢复上次项目与分区",
+        "恢复上次项目与分区（默认）",
         "恢复上次项目到详情页",
         "默认项目页"
     ];
 
     public static IReadOnlyList<string> StartupBehaviorSummaries { get; } =
     [
-        "启动后回到上次打开的项目和上次所在的分区。",
+        "启动后回到上次打开的项目和上次所在的分区（默认）。",
         "启动后恢复上次打开的项目，停在项目详情页。",
         "每次启动都先显示项目列表（默认项目页）。"
     ];
