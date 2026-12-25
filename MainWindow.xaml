@@ -4059,34 +4059,69 @@
                         HorizontalScrollBarVisibility="Disabled"
                         VerticalScrollBarVisibility="Auto">
                     <Border VerticalAlignment="Top" Style="{StaticResource PanelBorderStyle}">
-                        <StackPanel Padding="16" Spacing="12">
-                            <Border Width="86" Height="86" CornerRadius="16" HorizontalAlignment="Left">
-                                <Image Source="ms-appx:///Assets/AppIcon.png" Stretch="UniformToFill" />
-                            </Border>
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="关于" Style="{StaticResource SectionTitleStyle}" FontSize="20" />
-                                <TextBlock Text="TFAC剧情箱-轮椅版" FontWeight="SemiBold" FontSize="18" TextWrapping="Wrap" />
-                                <TextBlock x:Name="SettingsAppVersionText" Style="{StaticResource SubtleTextStyle}" />
-                            </StackPanel>
-                            <TextBlock
-                                Text="面向视觉小说项目的剧情表、素材库、章节修复与 Unreal 同步工具。目标是把高频编辑动作做得更轻，把危险同步动作做得更可见。"
-                                Style="{StaticResource SubtleTextStyle}" />
-                            <StackPanel Spacing="8">
-                                <TextBlock Text="版本命名" Style="{StaticResource SectionTitleStyle}" />
+                        <StackPanel Padding="16" Spacing="14">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Width="56" Height="56" CornerRadius="14" VerticalAlignment="Top">
+                                    <Image Source="ms-appx:///Assets/AppIcon.png" Stretch="UniformToFill" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                                    <TextBlock Text="TFAC剧情箱-轮椅版" FontWeight="SemiBold" FontSize="16" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="SettingsAppVersionText" Style="{StaticResource SubtleTextStyle}" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Grid>
+                            <StackPanel Spacing="5">
+                                <TextBlock Text="视觉小说 / 剧情项目的本地制作工具箱" FontWeight="SemiBold" TextWrapping="Wrap" />
                                 <TextBlock
-                                    x:Name="SettingsVersionNamingText"
-                                    Style="{StaticResource SubtleTextStyle}" />
+                                    Text="把剧情、素材、文本语音与 Unreal 同步收进同一套稳定口径；让高频编辑更轻，让危险动作更可见、可回退。"
+                                    Style="{StaticResource SubtleTextStyle}"
+                                    TextWrapping="Wrap" />
                             </StackPanel>
+                            <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="覆盖范围" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock
+                                    Text="项目资料 · 素材与立绘 · 剧情编辑 · 文本 / 语音 / 本地化 · 源文件 · Unreal 同步 · 协作"
+                                    Style="{StaticResource SubtleTextStyle}"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
                             <StackPanel Spacing="8">
-                                <TextBlock Text="制作人员" Style="{StaticResource SectionTitleStyle}" />
-                                <TextBlock Text="企划 / 使用设计：柳雨" Style="{StaticResource SubtleTextStyle}" />
-                                <TextBlock Text="程序协作：Codex" Style="{StaticResource SubtleTextStyle}" />
-                                <TextBlock Text="项目方向：少按钮、强快捷键、规整布局、清晰进度与可回退操作。" Style="{StaticResource SubtleTextStyle}" />
+                                <TextBlock Text="制作" Style="{StaticResource SectionTitleStyle}" />
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="企划 / 使用设计" Style="{StaticResource SubtleTextStyle}" />
+                                    <TextBlock Grid.Column="1" Text="柳雨" TextWrapping="Wrap" />
+                                </Grid>
+                                <Grid ColumnSpacing="10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="程序协作" Style="{StaticResource SubtleTextStyle}" />
+                                    <TextBlock Grid.Column="1" Text="Codex" TextWrapping="Wrap" />
+                                </Grid>
                             </StackPanel>
-                            <StackPanel Spacing="8">
-                                <TextBlock Text="当前重点" Style="{StaticResource SectionTitleStyle}" />
-                                <TextBlock Text="章节编辑、素材索引同步、虚幻数据表对接、备份还原、修复提示。" Style="{StaticResource SubtleTextStyle}" />
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="设计取向" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock
+                                    Text="少按钮 · 强快捷键 · 规整布局 · 清晰进度 · 操作可回退"
+                                    Style="{StaticResource SubtleTextStyle}"
+                                    TextWrapping="Wrap" />
                             </StackPanel>
+                            <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                            <TextBlock
+                                x:Name="SettingsVersionNamingText"
+                                FontSize="12"
+                                Opacity="0.82"
+                                Style="{StaticResource SubtleTextStyle}"
+                                TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
                     </ScrollViewer>

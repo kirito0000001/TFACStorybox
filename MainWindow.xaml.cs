@@ -464,7 +464,11 @@ namespace GalExcleTools
             var displayVersion = AppVersionService.GetDisplayVersion();
             AppTitleVersionText.Text = displayVersion;
             SettingsAppVersionText.Text = $"版本 {displayVersion}";
-            SettingsVersionNamingText.Text = $"采用 主版本.功能版本.修订版本。{displayVersion} 表示当前功能版本；当天同一批修补合并进同一个版本号。";
+            SettingsVersionNamingText.Text =
+                $"版本规则：主版本.功能版本.修订版本（当前 {displayVersion} 为功能版本）。";
+            ToolTipService.SetToolTip(
+                SettingsVersionNamingText,
+                "当天同一批修补合并进同一个版本号；破坏性重构升主版本，成组功能升功能版本，小修补升修订版本。");
             _applicationViewModel = new ApplicationViewModel(
                 new SettingsViewModel(_appSettingsService, _projectRootMigrationService));
             RootGrid.DataContext = _applicationViewModel;
