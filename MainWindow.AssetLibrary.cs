@@ -48,12 +48,6 @@ namespace GalExcleTools
             AppendLog(LogKind.User, "打开创建素材库页面。");
         }
 
-        private void RefreshProjectsButton_Click(object sender, RoutedEventArgs e)
-        {
-            LoadProjects();
-            AppendLog(LogKind.User, "手动刷新项目列表。");
-        }
-
         private void RefreshAssetLibrariesButton_Click(object sender, RoutedEventArgs e)
         {
             LoadAssetLibraries();

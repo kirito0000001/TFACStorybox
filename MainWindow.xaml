@@ -168,7 +168,6 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <!--
@@ -197,28 +196,6 @@
                             SelectionMode="None" />
                     </ScrollViewer>
 
-                    <Border Grid.Row="3" Style="{StaticResource PanelBorderStyle}">
-                        <StackPanel
-                            Margin="14,10"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Center"
-                            Orientation="Horizontal"
-                            Spacing="8">
-                            <TextBox
-                                x:Name="ProjectSearchBox"
-                                Width="190"
-                                PlaceholderText="搜索项目名称 / 英文代号" />
-                            <ComboBox
-                                x:Name="ProjectSortBox"
-                                MinWidth="132"
-                                SelectedIndex="0">
-                                <ComboBoxItem Content="最近活动" Tag="activity" />
-                                <ComboBoxItem Content="上次修改" Tag="edited" />
-                                <ComboBoxItem Content="项目名称" Tag="name" />
-                            </ComboBox>
-                            <Button Content="刷新项目" Click="RefreshProjectsButton_Click" />
-                        </StackPanel>
-                    </Border>
                     <!--
                         项目概览的**覆盖式详情**（施工计划第 5 步）。
                         它嵌在 WorkbenchPage 里、盖在项目卡列表上，所以必须

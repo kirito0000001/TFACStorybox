@@ -100,31 +100,6 @@ namespace GalExcleTools
             _projectCardWidthForLayout = cardWidth;
 
             var projects = GetProjects();
-            var query = ProjectSearchBox?.Text?.Trim();
-            if (!string.IsNullOrEmpty(query))
-            {
-                projects = projects
-                    .Where(project =>
-                        project.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                        project.Code.Contains(query, StringComparison.OrdinalIgnoreCase))
-                    .ToList();
-            }
-
-            var sortMode = (ProjectSortBox?.SelectedItem as ComboBoxItem)?.Tag as string ?? "activity";
-            if (string.Equals(sortMode, "name", StringComparison.OrdinalIgnoreCase))
-            {
-                projects = projects
-                    .OrderBy(project => project.Name, StringComparer.CurrentCultureIgnoreCase)
-                    .ThenBy(project => project.Code, StringComparer.OrdinalIgnoreCase)
-                    .ToList();
-            }
-            else if (string.Equals(sortMode, "edited", StringComparison.OrdinalIgnoreCase))
-            {
-                projects = projects
-                    .OrderByDescending(project => project.LastEditedAt)
-                    .ThenBy(project => project.Name, StringComparer.CurrentCultureIgnoreCase)
-                    .ToList();
-            }
 
             foreach (var project in projects)
             {
@@ -132,16 +107,6 @@ namespace GalExcleTools
             }
 
             ProjectsGridView.Items.Add(CreateProjectAddCard(cardWidth));
-        }
-
-        private void ProjectSearchBox_TextChanged(object sender, TextChangedEventArgs e)
-        {
-            LoadProjects();
-        }
-
-        private void ProjectSortBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            LoadProjects();
         }
 
         /// <summary>
