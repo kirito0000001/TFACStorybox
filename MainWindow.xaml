@@ -197,29 +197,27 @@
                             SelectionMode="None" />
                     </ScrollViewer>
 
-                    <Border x:Name="WorkspaceStatusBorder" Grid.Row="3" Style="{StaticResource PanelBorderStyle}">
-                        <Grid Padding="14,10" ColumnSpacing="12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="WorkspaceStatusText" VerticalAlignment="Center" Style="{StaticResource SubtleTextStyle}" Text="{Binding Settings.WorkspaceStatusText, Mode=OneWay}" />
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                <TextBox
-                                    x:Name="ProjectSearchBox"
-                                    Width="190"
-                                    PlaceholderText="搜索项目名称 / 英文代号" />
-                                <ComboBox
-                                    x:Name="ProjectSortBox"
-                                    MinWidth="132"
-                                    SelectedIndex="0">
-                                    <ComboBoxItem Content="最近活动" Tag="activity" />
-                                    <ComboBoxItem Content="上次修改" Tag="edited" />
-                                    <ComboBoxItem Content="项目名称" Tag="name" />
-                                </ComboBox>
-                                <Button Content="刷新项目" Click="RefreshProjectsButton_Click" />
-                            </StackPanel>
-                        </Grid>
+                    <Border Grid.Row="3" Style="{StaticResource PanelBorderStyle}">
+                        <StackPanel
+                            Margin="14,10"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            Orientation="Horizontal"
+                            Spacing="8">
+                            <TextBox
+                                x:Name="ProjectSearchBox"
+                                Width="190"
+                                PlaceholderText="搜索项目名称 / 英文代号" />
+                            <ComboBox
+                                x:Name="ProjectSortBox"
+                                MinWidth="132"
+                                SelectedIndex="0">
+                                <ComboBoxItem Content="最近活动" Tag="activity" />
+                                <ComboBoxItem Content="上次修改" Tag="edited" />
+                                <ComboBoxItem Content="项目名称" Tag="name" />
+                            </ComboBox>
+                            <Button Content="刷新项目" Click="RefreshProjectsButton_Click" />
+                        </StackPanel>
                     </Border>
                     <!--
                         项目概览的**覆盖式详情**（施工计划第 5 步）。
@@ -2040,13 +2038,13 @@
                             SelectionMode="None" />
                     </ScrollViewer>
 
-                    <Border x:Name="AssetLibraryStatusBorder" Grid.Row="2" Style="{StaticResource PanelBorderStyle}">
+                    <Border Grid.Row="2" Style="{StaticResource PanelBorderStyle}">
                         <Grid Padding="14,10" ColumnSpacing="16">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="AssetLibraryStatusText" VerticalAlignment="Center" Style="{StaticResource SubtleTextStyle}" Text="{Binding Settings.AssetLibraryStatusText, Mode=OneWay}" />
+                            <TextBlock x:Name="AssetLibraryStatusText" VerticalAlignment="Center" Style="{StaticResource SubtleTextStyle}" />
                             <Button Grid.Column="1" Content="刷新素材库" Click="RefreshAssetLibrariesButton_Click" />
                         </Grid>
                     </Border>

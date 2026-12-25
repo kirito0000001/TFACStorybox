@@ -64,19 +64,8 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     public string ProjectRootPath
     {
         get => _projectRootPath;
-        private set
-        {
-            if (SetProperty(ref _projectRootPath, value))
-            {
-                OnPropertyChanged(nameof(WorkspaceStatusText));
-                OnPropertyChanged(nameof(AssetLibraryStatusText));
-            }
-        }
+        private set => SetProperty(ref _projectRootPath, value);
     }
-
-    public string WorkspaceStatusText => $"工作区路径：{ProjectRootPath}";
-
-    public string AssetLibraryStatusText => $"素材库根目录：{ProjectRootPath}";
 
     public string ProjectRootStatusTitle
     {

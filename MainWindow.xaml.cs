@@ -529,7 +529,7 @@ namespace GalExcleTools
             {
                 // 用户亲手拨了显示开关，以他的选择为准；报错触发的临时展开到此结束。
                 _autoLogPanelVisible = false;
-                UpdateBottomPanelsVisibility();
+                UpdateLogPanelVisibility();
                 AppendLog(
                     LogKind.User,
                     _applicationViewModel.Settings.ShowLogPanel ? "已开启日志显示。" : "已关闭日志显示。");
@@ -685,7 +685,7 @@ namespace GalExcleTools
             ApplyThemeSettings();
             AttachUpdateHost();
             InitializeMixerControls();
-            UpdateBottomPanelsVisibility();
+            UpdateLogPanelVisibility();
             ApplyUnrealSyncSettingsToUi();
             ApplyStoryTextStyleToUi();
             ApplyStoryPreviewDisplaySettingsToUi();
@@ -759,11 +759,8 @@ namespace GalExcleTools
             }
         }
 
-        private void UpdateBottomPanelsVisibility()
+        private void UpdateLogPanelVisibility()
         {
-            // 旧「辅助显示」开关已下线：路径栏固定显示，只由「开启日志显示」控制日志面板。
-            WorkspaceStatusBorder.Visibility = Visibility.Visible;
-            AssetLibraryStatusBorder.Visibility = Visibility.Visible;
             LogPanelBorder.Visibility = Settings.ShowLogPanel || _autoLogPanelVisible
                 ? Visibility.Visible
                 : Visibility.Collapsed;
