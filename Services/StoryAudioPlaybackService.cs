@@ -11,32 +11,23 @@ internal sealed class StoryAudioPlaybackService : IDisposable
 {
     private readonly MediaPlayer _player = new();
     private int _requestId;
-    private volatile bool _isPlaying;
+    private int _isPlaying;
     private volatile bool _disposed;
 
     public StoryAudioPlaybackService(bool looping)
     {
         _player.IsLoopingEnabled = looping;
-        _player.MediaEnded += (_, _) =>
-        {
-            if (_isPlaying && !_disposed)
-            {
-                _isPlaying = false;
-                PlaybackStateChanged?.Invoke(this, EventArgs.Empty);
-            }
-        };
+        _player.MediaEnded += (_, _) => ReportPlaybackStopped();
+        _player.MediaFailed += (_, _) => ReportPlaybackStopped();
     }
 
-    /// <summary>语音或其它播放器当前是否真的在出声（供音频合成器处理 BGM ducking）。</summary>
-    public bool IsPlaying => _isPlaying;
+    /// <summary>当前是否处于播放状态：已请求播放，且尚未暂停、停止、结束或失败。</summary>
+    public bool IsPlaying => Volatile.Read(ref _isPlaying) != 0;
 
-    /// <summary>开始 / 暂停 / 停止 / 自然播完时触发；可能来自媒体线程，宿主需自行排回 UI 线程。</summary>
+    /// <summary>播放状态改变时触发；可能来自媒体线程，订阅方访问界面前需切回 UI 线程。</summary>
     public event EventHandler? PlaybackStateChanged;
 
-    /// <summary>
-    /// 0~1 的音量，由「音频合成器」按 主音量 × 通道 算好再塞进来。
-    /// 播放器是这里私有的，所以必须由服务转发，外部拿不到 MediaPlayer。
-    /// </summary>
+    /// <summary>播放器的线性音量（0-1）。</summary>
     public double Volume
     {
         get => _player.Volume;
@@ -61,9 +52,9 @@ internal sealed class StoryAudioPlaybackService : IDisposable
             return false;
         }
 
-        var requestId = ++_requestId;
+        var requestId = Interlocked.Increment(ref _requestId);
         var file = await StorageFile.GetFileFromPathAsync(path);
-        if (requestId != _requestId)
+        if (requestId != Volatile.Read(ref _requestId))
         {
             return false;
         }
@@ -71,16 +62,15 @@ internal sealed class StoryAudioPlaybackService : IDisposable
         CurrentPath = path;
         _player.Source = MediaSource.CreateFromStorageFile(file);
         _player.Play();
-        _isPlaying = true;
+        Volatile.Write(ref _isPlaying, 1);
         PlaybackStateChanged?.Invoke(this, EventArgs.Empty);
         return true;
     }
 
     public void Pause()
     {
-        _requestId++;
-        var wasPlaying = _isPlaying;
-        _isPlaying = false;
+        Interlocked.Increment(ref _requestId);
+        var wasPlaying = Interlocked.Exchange(ref _isPlaying, 0) != 0;
         _player.Pause();
         if (wasPlaying && !_disposed)
         {
@@ -90,9 +80,8 @@ internal sealed class StoryAudioPlaybackService : IDisposable
 
     public void Stop()
     {
-        _requestId++;
-        var wasPlaying = _isPlaying;
-        _isPlaying = false;
+        Interlocked.Increment(ref _requestId);
+        var wasPlaying = Interlocked.Exchange(ref _isPlaying, 0) != 0;
         _player.Pause();
         _player.Source = null;
         CurrentPath = null;
@@ -107,5 +96,13 @@ internal sealed class StoryAudioPlaybackService : IDisposable
         _disposed = true;
         Stop();
         _player.Dispose();
+    }
+
+    private void ReportPlaybackStopped()
+    {
+        if (Interlocked.Exchange(ref _isPlaying, 0) != 0 && !_disposed)
+        {
+            PlaybackStateChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 }
