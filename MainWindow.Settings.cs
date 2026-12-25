@@ -1201,5 +1201,36 @@ namespace GalExcleTools
             await _dialogService.ShowAsync(new DialogRequest(title, message, "知道了", "关闭"));
         }
 
+        /// <summary>打开「关于」栏里的外部链接（个人主页 / 仓库 / Issues / 技术交流群）。</summary>
+        private void AboutLinkButton_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.Tag is not string url ||
+                !Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+                uri.Scheme != Uri.UriSchemeHttps)
+            {
+                return;
+            }
+
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = uri.AbsoluteUri,
+                    UseShellExecute = true
+                });
+                AppendLog(LogKind.User, $"打开外部链接：{uri.AbsoluteUri}");
+            }
+            catch (Exception error)
+            {
+                AppendLog(LogKind.Warning, $"打开外部链接失败：{uri.AbsoluteUri}", error);
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "打不开链接",
+                    error.Message,
+                    error,
+                    $"打开外部链接失败：{uri.AbsoluteUri}");
+            }
+        }
+
     }
 }

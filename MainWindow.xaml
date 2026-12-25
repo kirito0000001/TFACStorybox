@@ -4121,6 +4121,32 @@
                                     <TextBlock Text="作者" Style="{StaticResource SubtleTextStyle}" />
                                     <TextBlock Grid.Column="1" Text="TFAC-晓桀" FontWeight="SemiBold" TextWrapping="Wrap" />
                                 </Grid>
+                                <StackPanel Spacing="6" Margin="0,4,0,2">
+                                    <controls:SettingRowButton
+                                        Label="个人主页"
+                                        Value="Bilibili"
+                                        Tag="https://space.bilibili.com/385531871/"
+                                        Click="AboutLinkButton_Click"
+                                        ToolTipService.ToolTip="在浏览器打开 Bilibili 个人主页：https://space.bilibili.com/385531871/" />
+                                    <controls:SettingRowButton
+                                        Label="GitHub 仓库"
+                                        Value="TFACStorybox"
+                                        Tag="https://github.com/kirito0000001/TFACStorybox"
+                                        Click="AboutLinkButton_Click"
+                                        ToolTipService.ToolTip="在浏览器打开 GitHub 仓库：https://github.com/kirito0000001/TFACStorybox" />
+                                    <controls:SettingRowButton
+                                        Label="问题反馈"
+                                        Value="Issues"
+                                        Tag="https://github.com/kirito0000001/TFACStorybox/issues"
+                                        Click="AboutLinkButton_Click"
+                                        ToolTipService.ToolTip="在浏览器打开 GitHub Issues，查看或提交问题" />
+                                    <controls:SettingRowButton
+                                        Label="技术交流群"
+                                        Value="AI UNREAL GIRLS CRY"
+                                        Tag="https://qm.qq.com/q/wAqe1Y1piE"
+                                        Click="AboutLinkButton_Click"
+                                        ToolTipService.ToolTip="点击链接加入群聊【AI UNREAL GIRLS CRY】：https://qm.qq.com/q/wAqe1Y1piE" />
+                                </StackPanel>
                                 <TextBlock
                                     Text="运行环境：Windows 10 1809+ · WinUI 3 · .NET 8"
                                     FontSize="12"
