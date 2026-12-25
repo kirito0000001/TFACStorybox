@@ -106,7 +106,7 @@ internal static class AtlasPythonLocator
         throw new InvalidOperationException(
             "找不到能用的 Python 运行图集工具。已经试过这些位置："
             + string.Join("；", failures)
-            + "。可以在「整体设置」里指定一个 Python 路径，"
+            + "。可以在「整体设置 → 工具连结 → 图集 Python」重新连结，"
             + @"或确认工具箱目录下的 Tools\Atlas\python\ 是否完整。");
     }
 

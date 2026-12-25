@@ -707,253 +707,220 @@ namespace GalExcleTools
             ShowProjectOverviewPage();
         }
 
-        // ============================== 外部工具路径 ==============================
+        // ============================== 工具连结 ==============================
 
-        private static bool IsUsableExecutable(string? path) =>
-            !string.IsNullOrWhiteSpace(path) &&
-            path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
-            File.Exists(path);
+        private bool _isToolLinkBusy;
+        private int _toolLinkRefreshVersion;
 
-        private async Task<string?> PickExecutableFileAsync(string commitButtonText)
+        private static string BrushKey(bool usable) =>
+            usable ? "SystemFillColorSuccessBrush" : "SystemFillColorCriticalBrush";
+
+        private GalExcleTools.Controls.SettingRowButton? GetToolLinkRow(ToolLinkKind kind) => kind switch
         {
-            var picker = new FileOpenPicker
-            {
-                SuggestedStartLocation = PickerLocationId.ComputerFolder,
-                ViewMode = PickerViewMode.List,
-                CommitButtonText = commitButtonText
-            };
-            picker.FileTypeFilter.Add(".exe");
-            InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-            var file = await picker.PickSingleFileAsync();
-            return file?.Path;
-        }
+            ToolLinkKind.Ffmpeg => ToolLinkFfmpegRow,
+            ToolLinkKind.AtlasPython => ToolLinkAtlasPythonRow,
+            ToolLinkKind.Audition => ToolLinkAuditionRow,
+            ToolLinkKind.SoundCraft => ToolLinkSoundCraftRow,
+            ToolLinkKind.Photoshop => ToolLinkPhotoshopRow,
+            ToolLinkKind.Sai => ToolLinkSaiRow,
+            ToolLinkKind.Huashijie => ToolLinkHuashijieRow,
+            _ => null
+        };
 
-        private void RefreshExternalToolSettings()
+        private ToolLinkConfig CaptureToolLinkConfig() => new(
+            Settings.FFmpegPath,
+            Settings.AtlasPythonPath,
+            Settings.AudioAuditionEditorPath,
+            Settings.AudioSoundCraftEditorPath);
+
+        private async Task RefreshToolLinksAsync()
         {
-            if (AudioAuditionPathTextBox is not null)
-            {
-                AudioAuditionPathTextBox.Text = Settings.AudioAuditionEditorPath;
-            }
-
-            if (AudioSoundCraftPathTextBox is not null)
-            {
-                AudioSoundCraftPathTextBox.Text = Settings.AudioSoundCraftEditorPath;
-            }
-
-            RefreshAudioEditorsStatus();
-            RefreshPaintingAppRows();
-            if (AtlasPythonPathTextBox is not null)
-            {
-                AtlasPythonPathTextBox.Text = Settings.AtlasPythonPath;
-            }
-
-            _ = RefreshAtlasPythonStatusAsync();
-        }
-
-        private void RefreshAudioEditorsStatus()
-        {
-            if (AudioEditorsStatusText is null)
-            {
-                return;
-            }
-
-            static string State(string path) => string.IsNullOrWhiteSpace(path)
-                ? "未配置"
-                : IsUsableExecutable(path) ? "可用" : "路径不存在";
-            AudioEditorsStatusText.Text =
-                $"Audition：{State(Settings.AudioAuditionEditorPath)}　·　"
-                + $"SoundCraft：{State(Settings.AudioSoundCraftEditorPath)}";
-        }
-
-        private void ChooseAudioEditorButton_Click(object sender, RoutedEventArgs e)
-        {
-            _ = ChooseAudioEditorAsync((sender as FrameworkElement)?.Tag as string);
-        }
-
-        private async Task ChooseAudioEditorAsync(string? editorTag)
-        {
-            if (editorTag is not ("audition" or "soundcraft"))
-            {
-                return;
-            }
-
-            var displayName = editorTag == "audition" ? "Adobe Audition" : "SoundCraft";
-            var path = await PickExecutableFileAsync($"选择 {displayName} 的 exe");
-            if (path is null)
-            {
-                return;
-            }
-
-            if (!IsUsableExecutable(path))
-            {
-                ShowFloatingTip(InfoBarSeverity.Error, "不是可用的程序", path);
-                return;
-            }
-
-            if (editorTag == "audition")
-            {
-                Settings.AudioAuditionEditorPath = path;
-            }
-            else
-            {
-                Settings.AudioSoundCraftEditorPath = path;
-            }
-
-            AppendLog(LogKind.User, $"设置外部音频编辑器：{displayName} → {path}");
-            RefreshExternalToolSettings();
-        }
-
-        private void ClearAudioEditorButton_Click(object sender, RoutedEventArgs e)
-        {
-            var editorTag = (sender as FrameworkElement)?.Tag as string;
-            if (editorTag == "audition")
-            {
-                Settings.AudioAuditionEditorPath = string.Empty;
-            }
-            else if (editorTag == "soundcraft")
-            {
-                Settings.AudioSoundCraftEditorPath = string.Empty;
-            }
-
-            AppendLog(LogKind.User, $"清空外部音频编辑器路径：{editorTag}");
-            RefreshExternalToolSettings();
-        }
-
-        private void RefreshPaintingAppRows()
-        {
-            SetPaintingAppPathText(PaintingPhotoshopPathTextBox, PaintingApp.Photoshop);
-            SetPaintingAppPathText(PaintingSaiPathTextBox, PaintingApp.Sai);
-            SetPaintingAppPathText(PaintingHuashijiePathTextBox, PaintingApp.Huashijie);
-        }
-
-        private static void SetPaintingAppPathText(TextBox? textBox, PaintingApp app)
-        {
-            if (textBox is null)
-            {
-                return;
-            }
-
-            var configured = PaintingAppLauncher.GetConfiguredExecutablePath(app);
-            var path = configured ?? PaintingAppLauncher.Resolve(app) ?? string.Empty;
-            textBox.Text = path.Length > 0 ? path : "未找到 / 未配置";
-            ToolTipService.SetToolTip(
-                textBox,
-                configured is not null ? "来源：本页手动选择" : "来源：自动探测（点右侧「选择」可覆盖）");
-        }
-
-        private void ChoosePaintingAppButton_Click(object sender, RoutedEventArgs e)
-        {
-            _ = ChoosePaintingAppAsync((sender as FrameworkElement)?.Tag as string);
-        }
-
-        private async Task ChoosePaintingAppAsync(string? appName)
-        {
-            if (!Enum.TryParse<PaintingApp>(appName, ignoreCase: true, out var app))
-            {
-                return;
-            }
-
-            var path = await PickExecutableFileAsync($"选择 {PaintingAppLauncher.DisplayName(app)} 的 exe");
-            if (path is null)
-            {
-                return;
-            }
-
+            var version = ++_toolLinkRefreshVersion;
+            var config = CaptureToolLinkConfig();
+            (ToolLinkKind Kind, ToolLinkState State)[] states;
             try
             {
-                PaintingAppLauncher.SetConfiguredExecutablePath(app, path);
-                AppendLog(LogKind.User, $"设置画图软件：{PaintingAppLauncher.DisplayName(app)} → {path}");
-                RefreshPaintingAppRows();
+                states = await Task.Run(() => ToolLinkService.Definitions
+                    .Select(definition => (definition.Kind, State: ToolLinkService.Resolve(definition.Kind, config)))
+                    .ToArray());
             }
             catch (Exception error)
             {
-                ShowFloatingTip(InfoBarSeverity.Error, "保存画图软件路径失败", error.Message, error, "保存画图软件路径失败");
-            }
-        }
-
-        private void ClearPaintingAppButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (!Enum.TryParse<PaintingApp>(
-                    (sender as FrameworkElement)?.Tag as string,
-                    ignoreCase: true,
-                    out var app))
-            {
-                return;
-            }
-
-            PaintingAppLauncher.ClearConfiguredExecutablePath(app);
-            AppendLog(LogKind.User, $"清除画图软件配置：{PaintingAppLauncher.DisplayName(app)}（恢复自动探测）");
-            RefreshPaintingAppRows();
-        }
-
-        private async Task RefreshAtlasPythonStatusAsync()
-        {
-            if (AtlasPythonStatusText is null)
-            {
-                return;
-            }
-
-            var configured = Settings.AtlasPythonPath;
-            if (configured.Length > 0 && !File.Exists(configured))
-            {
-                AtlasPythonStatusText.Text = $"已配置但文件不存在：{configured}";
-                return;
-            }
-
-            string message;
-            try
-            {
-                message = await Task.Run(() =>
+                AppendLog(LogKind.Warning, "刷新工具连结状态失败。", error);
+                if (version == _toolLinkRefreshVersion)
                 {
-                    var candidate = AtlasPythonLocator.Resolve(configured.Length == 0 ? null : configured);
-                    return $"当前使用：{candidate.FilePath}（{candidate.Source}）";
-                });
+                    foreach (var definition in ToolLinkService.Definitions)
+                    {
+                        ApplyToolLinkState(
+                            definition.Kind,
+                            new ToolLinkState(false, null, "检测失败", error.Message));
+                    }
+                }
+                return;
+            }
+
+            if (version != _toolLinkRefreshVersion)
+            {
+                return;
+            }
+
+            foreach (var (kind, state) in states)
+            {
+                ApplyToolLinkState(kind, state);
+            }
+        }
+
+        private void ApplyToolLinkState(ToolLinkKind kind, ToolLinkState state)
+        {
+            var row = GetToolLinkRow(kind);
+            if (row is null)
+            {
+                return;
+            }
+
+            row.Value = state.Value;
+            row.ValueForeground = Application.Current.Resources[BrushKey(state.IsUsable)] as Brush;
+            ToolTipService.SetToolTip(
+                row,
+                $"{state.Detail}\n\n左键：选择安装文件夹并自动寻找程序\n右键：查看用途与下载链接");
+        }
+
+        private async void ToolLinkRow_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.Tag is not string tag ||
+                !Enum.TryParse<ToolLinkKind>(tag, ignoreCase: true, out var kind))
+            {
+                return;
+            }
+
+            await ChooseToolLinkFolderAsync(kind);
+        }
+
+        private async Task ChooseToolLinkFolderAsync(ToolLinkKind kind)
+        {
+            if (_isToolLinkBusy)
+            {
+                return;
+            }
+
+            _isToolLinkBusy = true;
+            var definition = ToolLinkService.Get(kind);
+            try
+            {
+                var picker = new FolderPicker
+                {
+                    SuggestedStartLocation = PickerLocationId.ComputerFolder
+                };
+                picker.FileTypeFilter.Add("*");
+                InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+                var selectedFolder = await picker.PickSingleFolderAsync();
+                if (selectedFolder is null)
+                {
+                    return;
+                }
+
+                ShowGlobalProgress($"连结 {definition.Title}", $"正在 {selectedFolder.Path} 中寻找对应软件…");
+                var progressToken = GetGlobalProgressCancellationToken();
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(progressToken, timeout.Token);
+                var result = await ToolLinkService.FindInFolderAsync(kind, selectedFolder.Path, linked.Token);
+                if (!result.Found || string.IsNullOrWhiteSpace(result.ExecutablePath))
+                {
+                    ApplyToolLinkState(kind, new ToolLinkState(false, null, "未找到", result.Detail));
+                    AppendLog(LogKind.Warning, $"工具连结 · {definition.Title}：{result.Detail}");
+                    CompleteGlobalProgress($"没有找到 {definition.Title}", selectedFolder.Path);
+                    ShowFloatingTip(InfoBarSeverity.Warning, $"没有找到 {definition.Title}", result.Detail);
+                    await HideGlobalProgressAfterDelayAsync(1400);
+                    return;
+                }
+
+                var executablePath = result.ExecutablePath;
+                SaveToolLinkPath(kind, executablePath);
+                AppendLog(
+                    LogKind.User,
+                    $"工具连结 · {definition.Title}：{selectedFolder.Path} → {executablePath}");
+                await RefreshToolLinksAsync();
+                CompleteGlobalProgress($"已连结 {definition.Title}", executablePath);
+                ShowFloatingTip(InfoBarSeverity.Success, $"已连结 {definition.Title}", executablePath);
+                await HideGlobalProgressAfterDelayAsync(900);
+            }
+            catch (OperationCanceledException)
+            {
+                AppendLog(LogKind.Info, $"工具连结 · {definition.Title}：查找已取消或超时。");
+                CompleteGlobalProgress("查找已停止", "没有修改任何连结。");
+                ShowFloatingTip(InfoBarSeverity.Warning, "查找已停止", "查找超时或被取消，没有修改原有连结。");
+                await HideGlobalProgressAfterDelayAsync(1000);
             }
             catch (Exception error)
             {
-                message = "自动探测失败：" + error.Message;
+                AppendLog(LogKind.Error, $"工具连结 · {definition.Title}：查找失败。", error);
+                CompleteGlobalProgress("查找失败", error.Message);
+                ShowFloatingTip(InfoBarSeverity.Error, $"{definition.Title} 连结失败", error.Message, error);
+                await HideGlobalProgressAfterDelayAsync(1400);
             }
-
-            if (AtlasPythonStatusText is not null)
+            finally
             {
-                AtlasPythonStatusText.Text = message;
+                _isToolLinkBusy = false;
             }
         }
 
-        private async void ChooseAtlasPythonButton_Click(object sender, RoutedEventArgs e)
+        private void SaveToolLinkPath(ToolLinkKind kind, string executablePath)
         {
-            var path = await PickExecutableFileAsync("选择图集打包用 python.exe");
-            if (path is null)
+            switch (kind)
+            {
+                case ToolLinkKind.Ffmpeg:
+                    Settings.FFmpegPath = executablePath;
+                    break;
+                case ToolLinkKind.AtlasPython:
+                    Settings.AtlasPythonPath = executablePath;
+                    break;
+                case ToolLinkKind.Audition:
+                    Settings.AudioAuditionEditorPath = executablePath;
+                    break;
+                case ToolLinkKind.SoundCraft:
+                    Settings.AudioSoundCraftEditorPath = executablePath;
+                    break;
+                case ToolLinkKind.Photoshop:
+                    PaintingAppLauncher.SetConfiguredExecutablePath(PaintingApp.Photoshop, executablePath);
+                    break;
+                case ToolLinkKind.Sai:
+                    PaintingAppLauncher.SetConfiguredExecutablePath(PaintingApp.Sai, executablePath);
+                    break;
+                case ToolLinkKind.Huashijie:
+                    PaintingAppLauncher.SetConfiguredExecutablePath(PaintingApp.Huashijie, executablePath);
+                    break;
+            }
+        }
+
+        private async void ToolLinkRow_ContextRequested(
+            UIElement sender,
+            Microsoft.UI.Xaml.Input.ContextRequestedEventArgs args)
+        {
+            args.Handled = true;
+            if ((sender as FrameworkElement)?.Tag is not string tag ||
+                !Enum.TryParse<ToolLinkKind>(tag, ignoreCase: true, out var kind))
             {
                 return;
             }
 
-            var probe = await Task.Run(() =>
+            var definition = ToolLinkService.Get(kind);
+            var config = CaptureToolLinkConfig();
+            ToolLinkState state;
+            try
             {
-                var ok = AtlasPythonLocator.Probe(path, out var version, out var failureReason);
-                return (Ok: ok, Version: version, FailureReason: failureReason);
-            });
-            if (!probe.Ok)
+                state = await Task.Run(() => ToolLinkService.Resolve(kind, config));
+            }
+            catch (Exception error)
             {
-                ShowFloatingTip(
-                    InfoBarSeverity.Error,
-                    "这个 Python 不能用于图集打包",
-                    probe.FailureReason);
-                return;
+                state = new ToolLinkState(false, null, "检测失败", error.Message);
             }
 
-            Settings.AtlasPythonPath = path;
-            AppendLog(LogKind.User, $"设置图集 Python：{path}（{probe.Version}）");
-            AtlasPythonPathTextBox.Text = path;
-            await RefreshAtlasPythonStatusAsync();
-        }
-
-        private async void ClearAtlasPythonButton_Click(object sender, RoutedEventArgs e)
-        {
-            Settings.AtlasPythonPath = string.Empty;
-            AppendLog(LogKind.User, "清空图集 Python；恢复自动探测。");
-            AtlasPythonPathTextBox.Text = string.Empty;
-            await RefreshAtlasPythonStatusAsync();
+            await _dialogService.ShowContentAsync(new ContentDialogRequest(
+                definition.Title,
+                DialogContentFactory.CreateToolLinkInfoContent(definition, state),
+                string.Empty,
+                "关闭",
+                DefaultButton: ContentDialogButton.Close));
         }
 
         // ============================== 存储与维护 ==============================
@@ -1196,7 +1163,7 @@ namespace GalExcleTools
             {
                 var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
                     "恢复默认设置",
-                    "界面、字体、混音、外部工具路径、协作默认身份等偏好都会恢复默认。\n"
+                    "界面、字体、混音、工具连结、协作默认身份等偏好都会恢复默认。\n"
                     + "工作区路径、最近打开的项目、项目文件与登录令牌不会被修改。",
                     "恢复默认",
                     "取消"));
@@ -1234,9 +1201,8 @@ namespace GalExcleTools
             ApplyStoryTextStyleToUi();
             UpdateStoryRowIndexInput();
             ApplyStoryPreviewDisplaySettingsToUi();
-            UpdateFFmpegStatusText();
             ApplyUnrealSyncSettingsToUi();
-            RefreshExternalToolSettings();
+            _ = RefreshToolLinksAsync();
             _ = RefreshMaintenanceInfoAsync();
         }
 

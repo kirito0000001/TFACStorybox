@@ -223,9 +223,9 @@ namespace GalExcleTools
                     InfoBarSeverity.Error,
                     "外部音频编辑器不可用",
                     string.IsNullOrWhiteSpace(editorPath)
-                        ? "还没有配置这个编辑器。请到「整体设置 → 外部音频编辑器」选择对应的 exe。"
+                        ? "还没有连结这个编辑器。请到「整体设置 → 工具连结」选择它的安装文件夹。"
                         : $"路径不存在：{editorPath}{Environment.NewLine}"
-                            + "请到「整体设置 → 外部音频编辑器」重新选择。");
+                            + "请到「整体设置 → 工具连结」重新选择安装文件夹。");
                 return;
             }
 

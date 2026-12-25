@@ -444,7 +444,7 @@ namespace GalExcleTools
                 $"{resolution.Detail}\n\n"
                 + "两条出路：\n"
                 + $"· 把 ffmpeg 放到随包目录：{locator.BundledExecutablePath}\n"
-                + "· 或者在「整体设置 → 音频工具（ffmpeg）」里指定 ffmpeg.exe 的位置。",
+                + "· 或者在「整体设置 → 工具连结 → FFmpeg」选择包含 ffmpeg.exe 的文件夹。",
                 "去设置",
                 "关闭"));
 
@@ -462,63 +462,5 @@ namespace GalExcleTools
 
 
 
-        // ---------------------------------------------------------------------
-        // 设置页：ffmpeg 路径
-        // ---------------------------------------------------------------------
-
-        private void UpdateFFmpegStatusText()
-        {
-            if (FFmpegStatusText is null)
-            {
-                return;
-            }
-
-            var locator = new FfmpegLocator(() => _appSettings.FFmpegPath);
-            var resolution = locator.Resolve();
-            FFmpegStatusText.Text = resolution.IsFound
-                ? $"当前使用：{resolution.ExecutablePath}"
-                : resolution.Detail;
-            FFmpegStatusText.Foreground = Application.Current.Resources[
-                resolution.IsFound ? "TextFillColorSecondaryBrush" : "SystemFillColorCautionBrush"] as Brush;
-        }
-
-        private async void ChooseFFmpegPathButton_Click(object sender, RoutedEventArgs e)
-        {
-            var selectedPath = await PickReplacementFileAsync([".exe"], PickerLocationId.ComputerFolder);
-            if (string.IsNullOrWhiteSpace(selectedPath))
-            {
-                return;
-            }
-
-            // 存之前验一次：一个改了名的假 exe 现在挡下来，比批量跑到一半炸便宜得多。
-            var locator = new FfmpegLocator(() => null);
-            var probe = await locator.ProbeAsync(selectedPath, default);
-            if (!probe.IsUsable)
-            {
-                ShowFloatingTip(
-                    InfoBarSeverity.Warning,
-                    "这个文件不是可用的 ffmpeg",
-                    probe.FailureReason ?? "探测失败。");
-                return;
-            }
-
-            Settings.FFmpegPath = selectedPath;
-            UpdateFFmpegStatusText();
-            ShowFloatingTip(
-                InfoBarSeverity.Success,
-                "已指定 ffmpeg",
-                probe.VersionText,
-                logMessage: $"ffmpeg 路径已更新：{selectedPath}");
-        }
-
-        private void ClearFFmpegPathButton_Click(object sender, RoutedEventArgs e)
-        {
-            Settings.FFmpegPath = string.Empty;
-            UpdateFFmpegStatusText();
-            ShowFloatingTip(
-                InfoBarSeverity.Success,
-                "已改回随包 ffmpeg",
-                "设置里的路径已清空，之后按 Tools\\Audio\\ffmpeg 里的副本查找。");
-        }
     }
 }

@@ -438,7 +438,7 @@ namespace GalExcleTools
                 ShowFloatingTip(
                     InfoBarSeverity.Warning,
                     "还没有配置外部音频编辑器",
-                    "请到「整体设置 → 外部音频编辑器」选择对应的 exe。");
+                    "请到「整体设置 → 工具连结」选择该软件的安装文件夹。");
                 return;
             }
 

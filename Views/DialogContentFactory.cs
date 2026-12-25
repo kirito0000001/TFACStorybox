@@ -31,6 +31,40 @@ internal static class DialogContentFactory
         return CreateHelpScrollViewer(panel);
     }
 
+    public static ScrollViewer CreateToolLinkInfoContent(ToolLinkDefinition definition, ToolLinkState state)
+    {
+        var panel = CreateHelpPanel();
+        panel.Children.Add(CreateHelpHeading("这个工具做什么"));
+        panel.Children.Add(CreateHelpParagraph(definition.Description));
+        panel.Children.Add(CreateHelpHeading("当前状态"));
+        panel.Children.Add(CreateHelpParagraph(state.Detail));
+        panel.Children.Add(CreateHelpParagraph(
+            "左键点击设置里的这一行：选择安装文件夹，程序会在其中寻找对应的可执行文件。"));
+        panel.Children.Add(CreateHelpHeading("获取与下载"));
+        foreach (var download in definition.Downloads)
+        {
+            var linkPanel = new StackPanel { Spacing = 2 };
+            linkPanel.Children.Add(new HyperlinkButton
+            {
+                Content = download.Label,
+                NavigateUri = new Uri(download.Url),
+                Padding = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Left
+            });
+            linkPanel.Children.Add(new TextBlock
+            {
+                Text = download.Url,
+                FontSize = 11,
+                Opacity = 0.62,
+                TextWrapping = TextWrapping.Wrap,
+                Width = 420
+            });
+            panel.Children.Add(linkPanel);
+        }
+
+        return CreateHelpScrollViewer(panel);
+    }
+
     public static UIElement CreateAssetIndexSyncResultContent(AssetIndexSyncResult result)
     {
         var panel = CreateResultPanel();

@@ -3343,47 +3343,65 @@
                         </StackPanel>
                     </Border>
 
-                    <!--
-                        语音响度规范依赖 ffmpeg（随包 Tools\Audio\ffmpeg，150 MB，不进仓库）。
-                        设置里填了路径就**只认填的那个**，不偷偷回落到随包版本 ——
-                        否则「明明改了路径却没生效」这种问题根本查不出来。
-                    -->
                     <Border HorizontalAlignment="Stretch" Style="{StaticResource PanelBorderStyle}">
                         <StackPanel Padding="16" Spacing="12">
-                            <TextBlock Text="音频工具（ffmpeg）" Style="{StaticResource SectionTitleStyle}" />
-                            <TextBlock
-                                Text="「检查DB规范」与「一键规整语音」都要用 ffmpeg。留空则使用随包副本。"
-                                Style="{StaticResource SubtleTextStyle}"
-                                TextWrapping="Wrap" />
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox
-                                    x:Name="FFmpegPathTextBox"
-                                    Header="ffmpeg.exe 路径"
-                                    IsReadOnly="True"
-                                    Text="{Binding Settings.FFmpegPath, Mode=OneWay}"
-                                    PlaceholderText="留空 = 使用 Tools\Audio\ffmpeg\ffmpeg.exe" />
-                                <Button
-                                    Grid.Column="1"
-                                    Margin="0,28,0,0"
-                                    Content="选择"
-                                    Click="ChooseFFmpegPathButton_Click"
-                                    ToolTipService.ToolTip="指定 ffmpeg.exe；保存前会真起一次 -version 验明正身。" />
-                                <Button
-                                    Grid.Column="2"
-                                    Margin="0,28,0,0"
-                                    Content="清除"
-                                    Click="ClearFFmpegPathButton_Click"
-                                    ToolTipService.ToolTip="清空设置里的路径，改回随包副本。" />
-                            </Grid>
-                            <TextBlock
-                                x:Name="FFmpegStatusText"
-                                Style="{StaticResource SubtleTextStyle}"
-                                TextWrapping="Wrap" />
+                            <TextBlock Text="工具连结" Style="{StaticResource SectionTitleStyle}" />
+                            <controls:SettingRowButton
+                                x:Name="ToolLinkFfmpegRow"
+                                Label="FFmpeg"
+                                Value="检测中…"
+                                Tag="Ffmpeg"
+                                Click="ToolLinkRow_Click"
+                                ContextRequested="ToolLinkRow_ContextRequested"
+                                ToolTipService.ToolTip="左键选择安装文件夹，右键查看用途与下载链接。" />
+                            <controls:SettingRowButton
+                                x:Name="ToolLinkAtlasPythonRow"
+                                Label="图集 Python"
+                                Value="检测中…"
+                                Tag="AtlasPython"
+                                Click="ToolLinkRow_Click"
+                                ContextRequested="ToolLinkRow_ContextRequested"
+                                ToolTipService.ToolTip="左键选择安装文件夹，右键查看用途与下载链接。" />
+                            <controls:SettingRowButton
+                                x:Name="ToolLinkAuditionRow"
+                                Label="Adobe Audition"
+                                Value="检测中…"
+                                Tag="Audition"
+                                Click="ToolLinkRow_Click"
+                                ContextRequested="ToolLinkRow_ContextRequested"
+                                ToolTipService.ToolTip="左键选择安装文件夹，右键查看用途与下载链接。" />
+                            <controls:SettingRowButton
+                                x:Name="ToolLinkSoundCraftRow"
+                                Label="SoundCraft"
+                                Value="检测中…"
+                                Tag="SoundCraft"
+                                Click="ToolLinkRow_Click"
+                                ContextRequested="ToolLinkRow_ContextRequested"
+                                ToolTipService.ToolTip="左键选择安装文件夹，右键查看用途与下载链接。" />
+                            <controls:SettingRowButton
+                                x:Name="ToolLinkPhotoshopRow"
+                                Label="Photoshop"
+                                Value="检测中…"
+                                Tag="Photoshop"
+                                Click="ToolLinkRow_Click"
+                                ContextRequested="ToolLinkRow_ContextRequested"
+                                ToolTipService.ToolTip="左键选择安装文件夹，右键查看用途与下载链接。" />
+                            <controls:SettingRowButton
+                                x:Name="ToolLinkSaiRow"
+                                Label="SAI"
+                                Value="检测中…"
+                                Tag="Sai"
+                                Click="ToolLinkRow_Click"
+                                ContextRequested="ToolLinkRow_ContextRequested"
+                                ToolTipService.ToolTip="左键选择安装文件夹，右键查看用途与下载链接。" />
+                            <controls:SettingRowButton
+                                x:Name="ToolLinkHuashijieRow"
+                                Label="画世界"
+                                Value="检测中…"
+                                Tag="Huashijie"
+                                Click="ToolLinkRow_Click"
+                                ContextRequested="ToolLinkRow_ContextRequested"
+                                ToolTipService.ToolTip="左键选择安装文件夹，右键查看用途与下载链接。" />
                         </StackPanel>
                     </Border>
                     <!--
@@ -3590,189 +3608,6 @@
                                     Checked="MixerKeepBgmCheckBox_Changed"
                                     Unchecked="MixerKeepBgmCheckBox_Changed" />
                             </Grid>
-                        </StackPanel>
-                    </Border>
-
-                    <Border HorizontalAlignment="Stretch" Style="{StaticResource PanelBorderStyle}">
-                        <StackPanel Padding="16" Spacing="12">
-                            <TextBlock Text="外部音频编辑器" Style="{StaticResource SectionTitleStyle}" />
-                            <TextBlock
-                                Text="语音页和素材库音频详情的「编辑音频」使用。未配置时点击会提示先来这里选择 exe。"
-                                Style="{StaticResource SubtleTextStyle}"
-                                TextWrapping="Wrap" />
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox
-                                    x:Name="AudioAuditionPathTextBox"
-                                    Header="Adobe Audition 路径"
-                                    IsReadOnly="True"
-                                    PlaceholderText="未配置" />
-                                <Button
-                                    Grid.Column="1"
-                                    Margin="0,28,0,0"
-                                    Content="选择"
-                                    Tag="audition"
-                                    Click="ChooseAudioEditorButton_Click"
-                                    ToolTipService.ToolTip="选择 Adobe Audition 的 exe" />
-                                <Button
-                                    Grid.Column="2"
-                                    Margin="0,28,0,0"
-                                    Content="清除"
-                                    Tag="audition"
-                                    Click="ClearAudioEditorButton_Click"
-                                    ToolTipService.ToolTip="清空这条路径" />
-                            </Grid>
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox
-                                    x:Name="AudioSoundCraftPathTextBox"
-                                    Header="SoundCraft 路径"
-                                    IsReadOnly="True"
-                                    PlaceholderText="未配置" />
-                                <Button
-                                    Grid.Column="1"
-                                    Margin="0,28,0,0"
-                                    Content="选择"
-                                    Tag="soundcraft"
-                                    Click="ChooseAudioEditorButton_Click"
-                                    ToolTipService.ToolTip="选择 SoundCraft 的 exe" />
-                                <Button
-                                    Grid.Column="2"
-                                    Margin="0,28,0,0"
-                                    Content="清除"
-                                    Tag="soundcraft"
-                                    Click="ClearAudioEditorButton_Click"
-                                    ToolTipService.ToolTip="清空这条路径" />
-                            </Grid>
-                            <TextBlock
-                                x:Name="AudioEditorsStatusText"
-                                Style="{StaticResource SubtleTextStyle}"
-                                TextWrapping="Wrap" />
-                        </StackPanel>
-                    </Border>
-
-                    <Border HorizontalAlignment="Stretch" Style="{StaticResource PanelBorderStyle}">
-                        <StackPanel Padding="16" Spacing="12">
-                            <TextBlock Text="画图软件" Style="{StaticResource SectionTitleStyle}" />
-                            <TextBlock
-                                Text="PSD 右键「用指定画图软件打开」与立绘规整使用。这里配置的路径优先于自动探测；清空后恢复自动探测。"
-                                Style="{StaticResource SubtleTextStyle}"
-                                TextWrapping="Wrap" />
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox
-                                    x:Name="PaintingPhotoshopPathTextBox"
-                                    Header="Photoshop"
-                                    IsReadOnly="True" />
-                                <Button
-                                    Grid.Column="1"
-                                    Margin="0,28,0,0"
-                                    Content="选择"
-                                    Tag="Photoshop"
-                                    Click="ChoosePaintingAppButton_Click" />
-                                <Button
-                                    Grid.Column="2"
-                                    Margin="0,28,0,0"
-                                    Content="恢复自动"
-                                    Tag="Photoshop"
-                                    Click="ClearPaintingAppButton_Click" />
-                            </Grid>
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox
-                                    x:Name="PaintingSaiPathTextBox"
-                                    Header="SAI"
-                                    IsReadOnly="True" />
-                                <Button
-                                    Grid.Column="1"
-                                    Margin="0,28,0,0"
-                                    Content="选择"
-                                    Tag="Sai"
-                                    Click="ChoosePaintingAppButton_Click" />
-                                <Button
-                                    Grid.Column="2"
-                                    Margin="0,28,0,0"
-                                    Content="恢复自动"
-                                    Tag="Sai"
-                                    Click="ClearPaintingAppButton_Click" />
-                            </Grid>
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox
-                                    x:Name="PaintingHuashijiePathTextBox"
-                                    Header="画世界"
-                                    IsReadOnly="True" />
-                                <Button
-                                    Grid.Column="1"
-                                    Margin="0,28,0,0"
-                                    Content="选择"
-                                    Tag="Huashijie"
-                                    Click="ChoosePaintingAppButton_Click" />
-                                <Button
-                                    Grid.Column="2"
-                                    Margin="0,28,0,0"
-                                    Content="恢复自动"
-                                    Tag="Huashijie"
-                                    Click="ClearPaintingAppButton_Click" />
-                            </Grid>
-                        </StackPanel>
-                    </Border>
-
-                    <Border HorizontalAlignment="Stretch" Style="{StaticResource PanelBorderStyle}">
-                        <StackPanel Padding="16" Spacing="12">
-                            <TextBlock Text="图集打包（Python）" Style="{StaticResource SectionTitleStyle}" />
-                            <TextBlock
-                                Text="立绘合集图集与同步前的图集打包使用。留空 = 优先用随包 Tools\Atlas\python；这里指定的解释器必须能 import PIL。"
-                                Style="{StaticResource SubtleTextStyle}"
-                                TextWrapping="Wrap" />
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox
-                                    x:Name="AtlasPythonPathTextBox"
-                                    Header="python.exe 路径"
-                                    IsReadOnly="True"
-                                    PlaceholderText="留空 = 自动探测" />
-                                <Button
-                                    Grid.Column="1"
-                                    Margin="0,28,0,0"
-                                    Content="选择"
-                                    Click="ChooseAtlasPythonButton_Click"
-                                    ToolTipService.ToolTip="选择 python.exe；保存前会真的 import PIL 验证。" />
-                                <Button
-                                    Grid.Column="2"
-                                    Margin="0,28,0,0"
-                                    Content="清除"
-                                    Click="ClearAtlasPythonButton_Click"
-                                    ToolTipService.ToolTip="清空后恢复自动探测。" />
-                            </Grid>
-                            <TextBlock
-                                x:Name="AtlasPythonStatusText"
-                                Style="{StaticResource SubtleTextStyle}"
-                                TextWrapping="Wrap" />
                         </StackPanel>
                     </Border>
 

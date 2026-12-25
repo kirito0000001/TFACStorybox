@@ -235,8 +235,7 @@ namespace GalExcleTools
         {
             _currentAssetLibrary = null;
             ShowShellPage(SettingsPage, GlobalSettingsNavItem);
-            UpdateFFmpegStatusText();
-            RefreshExternalToolSettings();
+            _ = RefreshToolLinksAsync();
             _ = RefreshMaintenanceInfoAsync();
             UpdateWorkspaceSettingsRow();
             PlayPageEntrance(SettingsPage);
