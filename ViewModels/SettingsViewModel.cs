@@ -103,19 +103,17 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         set
         {
             var normalized = Math.Clamp(value, 0, 2);
-            if (SetProperty(ref _themeModeIndex, normalized))
-            {
-                OnPropertyChanged(nameof(ThemeModeText));
-                var mode = ThemeModeService.FromIndex(normalized);
-                _settings.ThemeMode = mode;
-                // 老字段同步写成"实际深色否"，别让尚未升级的同配置回退时又翻回浅色。
-                _settings.NightModeEnabled = ThemeModeService.IsDark(mode, _settings.NightModeEnabled);
-                if (!_isLoadingSettings)
+            UpdateSetting(
+                ref _themeModeIndex,
+                normalized,
+                settings =>
                 {
-                    Save();
-                    ThemeSettingsChanged?.Invoke(this, EventArgs.Empty);
-                }
-            }
+                    var mode = ThemeModeService.FromIndex(normalized);
+                    settings.ThemeMode = mode;
+                    settings.NightModeEnabled = ThemeModeService.IsDark(mode, settings.NightModeEnabled);
+                },
+                () => OnPropertyChanged(nameof(ThemeModeText)),
+                () => ThemeSettingsChanged?.Invoke(this, EventArgs.Empty));
         }
     }
 
@@ -146,12 +144,11 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         set
         {
             var normalized = Math.Clamp(value, 0, 2);
-            if (SetProperty(ref _startupBehaviorIndex, normalized))
-            {
-                _settings.StartupBehavior = (StartupBehavior)normalized;
-                OnPropertyChanged(nameof(StartupBehaviorText));
-                SaveUnlessLoading();
-            }
+            UpdateSetting(
+                ref _startupBehaviorIndex,
+                normalized,
+                settings => settings.StartupBehavior = (StartupBehavior)normalized,
+                () => OnPropertyChanged(nameof(StartupBehaviorText)));
         }
     }
 
@@ -179,15 +176,11 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         get => _showLogPanel;
         set
         {
-            if (SetProperty(ref _showLogPanel, value))
-            {
-                _settings.ShowLogPanel = value;
-                if (!_isLoadingSettings)
-                {
-                    Save();
-                    LogPanelVisibilityChanged?.Invoke(this, EventArgs.Empty);
-                }
-            }
+            UpdateSetting(
+                ref _showLogPanel,
+                value,
+                settings => settings.ShowLogPanel = value,
+                afterSave: () => LogPanelVisibilityChanged?.Invoke(this, EventArgs.Empty));
         }
     }
 
@@ -200,11 +193,11 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         get => _ffmpegPath;
         set
         {
-            if (SetProperty(ref _ffmpegPath, value ?? string.Empty))
-            {
-                _settings.FFmpegPath = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-                SaveUnlessLoading();
-            }
+            var rawPath = value ?? string.Empty;
+            UpdateSetting(
+                ref _ffmpegPath,
+                rawPath,
+                settings => settings.FFmpegPath = string.IsNullOrWhiteSpace(rawPath) ? null : rawPath.Trim());
         }
     }
 
@@ -215,11 +208,10 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         set
         {
             var normalized = (value ?? string.Empty).Trim();
-            if (SetProperty(ref _audioAuditionEditorPath, normalized))
-            {
-                _settings.AudioAuditionEditorPath = normalized.Length == 0 ? null : normalized;
-                SaveUnlessLoading();
-            }
+            UpdateSetting(
+                ref _audioAuditionEditorPath,
+                normalized,
+                settings => settings.AudioAuditionEditorPath = normalized.Length == 0 ? null : normalized);
         }
     }
 
@@ -230,11 +222,10 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         set
         {
             var normalized = (value ?? string.Empty).Trim();
-            if (SetProperty(ref _audioSoundCraftEditorPath, normalized))
-            {
-                _settings.AudioSoundCraftEditorPath = normalized.Length == 0 ? null : normalized;
-                SaveUnlessLoading();
-            }
+            UpdateSetting(
+                ref _audioSoundCraftEditorPath,
+                normalized,
+                settings => settings.AudioSoundCraftEditorPath = normalized.Length == 0 ? null : normalized);
         }
     }
 
@@ -245,12 +236,11 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         set
         {
             var normalized = (value ?? string.Empty).Trim();
-            if (SetProperty(ref _atlasPythonPath, normalized))
-            {
-                _settings.AtlasPythonPath = normalized.Length == 0 ? null : normalized;
-                AtlasPythonLocator.InvalidateCache();
-                SaveUnlessLoading();
-            }
+            UpdateSetting(
+                ref _atlasPythonPath,
+                normalized,
+                settings => settings.AtlasPythonPath = normalized.Length == 0 ? null : normalized,
+                invalidateAtlasCache: true);
         }
     }
 
@@ -259,15 +249,11 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         get => _showFullStoryChapterLength;
         set
         {
-            if (SetProperty(ref _showFullStoryChapterLength, value))
-            {
-                _settings.ShowFullStoryChapterLength = value;
-                if (!_isLoadingSettings)
-                {
-                    Save();
-                    ShowFullStoryChapterLengthChanged?.Invoke(this, EventArgs.Empty);
-                }
-            }
+            UpdateSetting(
+                ref _showFullStoryChapterLength,
+                value,
+                settings => settings.ShowFullStoryChapterLength = value,
+                afterSave: () => ShowFullStoryChapterLengthChanged?.Invoke(this, EventArgs.Empty));
         }
     }
 
@@ -276,15 +262,11 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         get => _showFullStoryCharacterArt;
         set
         {
-            if (SetProperty(ref _showFullStoryCharacterArt, value))
-            {
-                _settings.ShowFullStoryCharacterArt = value;
-                if (!_isLoadingSettings)
-                {
-                    Save();
-                    StoryPreviewDisplayChanged?.Invoke(this, EventArgs.Empty);
-                }
-            }
+            UpdateSetting(
+                ref _showFullStoryCharacterArt,
+                value,
+                settings => settings.ShowFullStoryCharacterArt = value,
+                afterSave: () => StoryPreviewDisplayChanged?.Invoke(this, EventArgs.Empty));
         }
     }
 
@@ -293,15 +275,11 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         get => _showStoryCharacterSlot4;
         set
         {
-            if (SetProperty(ref _showStoryCharacterSlot4, value))
-            {
-                _settings.ShowStoryCharacterSlot4 = value;
-                if (!_isLoadingSettings)
-                {
-                    Save();
-                    StoryPreviewDisplayChanged?.Invoke(this, EventArgs.Empty);
-                }
-            }
+            UpdateSetting(
+                ref _showStoryCharacterSlot4,
+                value,
+                settings => settings.ShowStoryCharacterSlot4 = value,
+                afterSave: () => StoryPreviewDisplayChanged?.Invoke(this, EventArgs.Empty));
         }
     }
 
@@ -310,15 +288,11 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         get => _showStoryCharacterSlot5;
         set
         {
-            if (SetProperty(ref _showStoryCharacterSlot5, value))
-            {
-                _settings.ShowStoryCharacterSlot5 = value;
-                if (!_isLoadingSettings)
-                {
-                    Save();
-                    StoryPreviewDisplayChanged?.Invoke(this, EventArgs.Empty);
-                }
-            }
+            UpdateSetting(
+                ref _showStoryCharacterSlot5,
+                value,
+                settings => settings.ShowStoryCharacterSlot5 = value,
+                afterSave: () => StoryPreviewDisplayChanged?.Invoke(this, EventArgs.Empty));
         }
     }
 
@@ -327,13 +301,15 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         get => _updateChannel;
         set
         {
-            if (SetProperty(ref _updateChannel, value))
-            {
-                _settings.UpdateChannel = value;
-                OnPropertyChanged(nameof(UpdateChannelText));
-                OnPropertyChanged(nameof(UpdateChannelIndex));
-                SaveUnlessLoading();
-            }
+            UpdateSetting(
+                ref _updateChannel,
+                value,
+                settings => settings.UpdateChannel = value,
+                () =>
+                {
+                    OnPropertyChanged(nameof(UpdateChannelText));
+                    OnPropertyChanged(nameof(UpdateChannelIndex));
+                });
         }
     }
 
@@ -367,11 +343,10 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         get => _updateAutoCheckEnabled;
         set
         {
-            if (SetProperty(ref _updateAutoCheckEnabled, value))
-            {
-                _settings.UpdateAutoCheckEnabled = value;
-                SaveUnlessLoading();
-            }
+            UpdateSetting(
+                ref _updateAutoCheckEnabled,
+                value,
+                settings => settings.UpdateAutoCheckEnabled = value);
         }
     }
 
@@ -381,11 +356,10 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         set
         {
             var normalized = Math.Clamp(Math.Round(value), 10, 180);
-            if (SetProperty(ref _updateConnectionTimeoutSeconds, normalized))
-            {
-                _settings.UpdateConnectionTimeoutSeconds = (int)normalized;
-                SaveUnlessLoading();
-            }
+            UpdateSetting(
+                ref _updateConnectionTimeoutSeconds,
+                normalized,
+                settings => settings.UpdateConnectionTimeoutSeconds = (int)normalized);
         }
     }
 
@@ -427,12 +401,13 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
 
     public bool IsCurrentProjectRoot(string candidateProjectRootPath)
     {
-        return PathsEqual(ProjectRootPath, candidateProjectRootPath);
+        return FileSystemUtility.PathsEqual(ProjectRootPath, candidateProjectRootPath);
     }
 
     public bool IsCandidateInsideCurrentRoot(string candidateProjectRootPath)
     {
-        return IsPathInsideDirectory(candidateProjectRootPath, ProjectRootPath);
+        return !FileSystemUtility.PathsEqual(ProjectRootPath, candidateProjectRootPath)
+            && FileSystemUtility.IsPathInsideDirectory(candidateProjectRootPath, ProjectRootPath);
     }
 
     public void EnsureCurrentProjectRoot()
@@ -523,27 +498,33 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         }
     }
 
-    private void SaveUnlessLoading()
+    private bool UpdateSetting<T>(
+        ref T field,
+        T value,
+        Action<AppSettings> writeSetting,
+        Action? beforeSave = null,
+        Action? afterSave = null,
+        bool invalidateAtlasCache = false)
     {
-        if (!_isLoadingSettings)
+        if (!SetProperty(ref field, value))
         {
-            Save();
+            return false;
         }
-    }
 
-    private static bool PathsEqual(string firstPath, string secondPath)
-    {
-        var firstFullPath = Path.GetFullPath(firstPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        var secondFullPath = Path.GetFullPath(secondPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        return string.Equals(firstFullPath, secondFullPath, StringComparison.OrdinalIgnoreCase);
-    }
+        writeSetting(_settings);
+        if (invalidateAtlasCache)
+        {
+            AtlasPythonLocator.InvalidateCache();
+        }
+        beforeSave?.Invoke();
 
-    private static bool IsPathInsideDirectory(string candidatePath, string parentDirectoryPath)
-    {
-        var candidateFullPath = Path.GetFullPath(candidatePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        var parentFullPath = Path.GetFullPath(parentDirectoryPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        return candidateFullPath.StartsWith(
-            parentFullPath + Path.DirectorySeparatorChar,
-            StringComparison.OrdinalIgnoreCase);
+        if (_isLoadingSettings)
+        {
+            return true;
+        }
+
+        Save();
+        afterSave?.Invoke();
+        return true;
     }
 }
