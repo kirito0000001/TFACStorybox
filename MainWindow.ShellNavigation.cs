@@ -1,6 +1,3 @@
-using System;
-using System.Threading.Tasks;
-using GalExcleTools.ViewModels;
 using Microsoft.UI.Xaml.Controls;
 
 namespace GalExcleTools
