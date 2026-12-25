@@ -349,7 +349,7 @@ namespace GalExcleTools
         ///
         /// 【为什么非有这一步】代码里取画笔只能写 <c>Application.Current.Resources["…Brush"]</c>，
         /// 而那个索引器按**应用主题**解析（<c>Application.RequestedTheme</c>），
-        /// 跟 <c>RootGrid.RequestedTheme</c>（「整体设置 → 夜间模式」定的界面主题）**是两回事**：
+        /// 跟 <c>RootGrid.RequestedTheme</c>（「整体设置 → 界面主题」定的主题）**是两回事**：
         ///   · XAML 里的 <c>{ThemeResource}</c> 跟着**元素**主题走 → 对；
         ///   · 代码里取的却是那条应用级的路 → 另一套 → 错。
         /// 2026-10-16 实测（系统白天、界面也浅色）那条路落在**深色**那套上：素材库里图片名字
