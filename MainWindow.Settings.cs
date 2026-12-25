@@ -1001,29 +1001,41 @@ namespace GalExcleTools
             Microsoft.UI.Xaml.Input.ContextRequestedEventArgs args)
         {
             args.Handled = true;
-            switch ((sender as FrameworkElement)?.Tag as string)
+            var target = ((sender as FrameworkElement)?.Tag as string) switch
             {
-                case "Thumbnails":
-                    OpenMaintenanceDirectory(AppMaintenanceService.ThumbnailCacheDirectory, "缩略图缓存目录");
-                    break;
-                case "VideoPosters":
-                    OpenMaintenanceDirectory(AppMaintenanceService.VideoPosterCacheDirectory, "视频海报缓存目录");
-                    break;
-                case "LogArchives":
-                    OpenMaintenanceDirectory(AppMaintenanceService.LogsDirectory, "日志目录");
-                    break;
+                "Thumbnails" => (Path: AppMaintenanceService.ThumbnailCacheDirectory, Label: "缩略图缓存目录"),
+                "VideoPosters" => (Path: AppMaintenanceService.VideoPosterCacheDirectory, Label: "视频海报缓存目录"),
+                "LogArchives" => (Path: AppMaintenanceService.LogsDirectory, Label: "日志目录"),
+                _ => (Path: (string?)null, Label: (string?)null)
+            };
+            if (target.Path is not { } path || target.Label is not { } label)
+            {
+                return;
             }
+
+            // 不在 ContextRequested 回调栈内同步起 Explorer：等事件返回后再开，避免输入分发重入。
+            DispatcherQueue.TryEnqueue(
+                Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                () => OpenMaintenanceDirectory(path, label));
         }
 
         private void OpenMaintenanceDirectory(string path, string label)
         {
-            if (!AppMaintenanceService.OpenDirectory(path))
+            try
             {
-                ShowFloatingTip(InfoBarSeverity.Error, "打开目录失败", path);
-                return;
-            }
+                if (!AppMaintenanceService.OpenDirectory(path))
+                {
+                    ShowFloatingTip(InfoBarSeverity.Error, "打开目录失败", path);
+                    return;
+                }
 
-            AppendLog(LogKind.User, $"打开{label}：{path}");
+                AppendLog(LogKind.User, $"打开{label}：{path}");
+            }
+            catch (Exception error)
+            {
+                AppendLog(LogKind.Error, $"打开{label}失败：{path}", error);
+                ShowFloatingTip(InfoBarSeverity.Error, "打开目录失败", error.Message, error);
+            }
         }
 
         private async void ClearThumbnailCacheButton_Click(object sender, RoutedEventArgs e)

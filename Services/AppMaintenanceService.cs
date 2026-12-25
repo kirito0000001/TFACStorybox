@@ -141,9 +141,7 @@ internal static class AppMaintenanceService
             });
             return true;
         }
-        catch (Exception error) when (
-            error is IOException or UnauthorizedAccessException
-                or System.ComponentModel.Win32Exception or InvalidOperationException)
+        catch (Exception error)
         {
             ToolboxLog.Warn($"打开目录失败：{path}", error);
             return false;
