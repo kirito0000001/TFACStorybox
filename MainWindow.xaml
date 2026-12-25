@@ -3223,22 +3223,21 @@
 
                 <controls:UnrealSyncPanel x:Name="SyncPanel" Visibility="Collapsed" />
 
-                <ScrollViewer
+                <Grid
                     x:Name="SettingsPage"
                     Visibility="Collapsed"
-                    VerticalScrollBarVisibility="Auto"
-                    HorizontalScrollBarVisibility="Disabled">
-                    <Grid
-                        MaxWidth="1280"
-                        HorizontalAlignment="Left"
-                        VerticalAlignment="Top"
-                        ColumnSpacing="12">
+                    ColumnSpacing="16">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="300" />
                     </Grid.ColumnDefinitions>
 
-                    <StackPanel Grid.Column="0" Spacing="10">
+                    <ScrollViewer
+                        Grid.Column="0"
+                        HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Auto"
+                        Padding="0,0,8,0">
+                    <StackPanel Spacing="10">
                         <StackPanel Spacing="4" Margin="0,0,0,2">
                             <TextBlock Text="整体设置" Style="{StaticResource PageTitleStyle}" />
                             <TextBlock Text="这些设置影响所有项目。程序启动时会先检查整体项目位置，不存在则自动创建。" Style="{StaticResource SubtleTextStyle}" />
@@ -4053,8 +4052,13 @@
                     </Border>
 
                     </StackPanel>
+                    </ScrollViewer>
 
-                    <Border Grid.Column="1" VerticalAlignment="Top" Style="{StaticResource PanelBorderStyle}">
+                    <ScrollViewer
+                        Grid.Column="1"
+                        HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Auto">
+                    <Border VerticalAlignment="Top" Style="{StaticResource PanelBorderStyle}">
                         <StackPanel Padding="16" Spacing="12">
                             <Border Width="86" Height="86" CornerRadius="16" HorizontalAlignment="Left">
                                 <Image Source="ms-appx:///Assets/AppIcon.png" Stretch="UniformToFill" />
@@ -4085,8 +4089,8 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
-                    </Grid>
-                </ScrollViewer>
+                    </ScrollViewer>
+                </Grid>
 
                 <Border x:Name="LogPanelBorder" Grid.Row="1" Style="{StaticResource PanelBorderStyle}">
                     <Grid Padding="12" RowSpacing="8">
