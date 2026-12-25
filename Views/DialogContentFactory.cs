@@ -13,14 +13,14 @@ internal static class DialogContentFactory
     public static ScrollViewer CreateProjectRootHelpContent()
     {
         var panel = CreateHelpPanel();
-        panel.Children.Add(CreateHelpHeading("整体项目位置"));
-        panel.Children.Add(CreateHelpParagraph("这里设置的是所有 GalExcleTools 项目的总存放目录。程序启动时会检查这个目录，不存在就自动创建。"));
-        panel.Children.Add(CreateHelpHeading("选择位置"));
-        panel.Children.Add(CreateHelpParagraph("点击“选择位置”时，你选择的是父目录。程序会自动在该目录下追加 GalExcelProject 文件夹名。"));
+        panel.Children.Add(CreateHelpHeading("工作区设置"));
+        panel.Children.Add(CreateHelpParagraph("这里设置的是所有 GalExcleTools 项目的总存放目录（工作区）。程序启动时会检查这个目录，不存在就自动创建。"));
+        panel.Children.Add(CreateHelpHeading("更改位置"));
+        panel.Children.Add(CreateHelpParagraph("点击「工作区路径」这一行，选择父目录。程序会自动在该目录下追加 GalExcelProject 文件夹名。右侧显示当前设置的路径：就绪时显示绿色，失败时显示红色。"));
         panel.Children.Add(CreateHelpCodeBlock("""
             示例：
-            选择：E:\VNWork
-            实际使用：E:\VNWork\GalExcelProject
+            选择父目录：E:\VNWork
+            实际工作区：E:\VNWork\GalExcelProject
             """));
         panel.Children.Add(CreateHelpHeading("迁移规则"));
         panel.Children.Add(CreateHelpParagraph("如果你更换了目录，程序会把旧目录里的所有文件复制到新目录，逐个校验文件大小和 SHA-256 内容哈希。全部确认无误后，才会保存新路径并删除旧目录。"));

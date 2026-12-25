@@ -485,6 +485,7 @@ namespace GalExcleTools
             StoryFunctionService.DiagnosticLog = message => AppendLog(LogKind.Info, message);
             _applicationViewModel.Settings.AuxiliaryDisplayChanged += (_, _) => UpdateAuxiliaryDisplayVisibility();
             _applicationViewModel.Settings.ThemeSettingsChanged += (_, _) => ApplyThemeSettings();
+            _applicationViewModel.Settings.ProjectRootStatusChanged += (_, _) => UpdateWorkspaceSettingsRow();
             _systemThemeSettings.ColorValuesChanged += SystemThemeSettings_ColorValuesChanged;
             // 项目列表的搜索/排序事件等 _applicationViewModel 就绪后再挂：
             // SelectionChanged 会在 InitializeComponent 解析 SelectedIndex 时同步触发，过早挂会读到空的 Settings。
@@ -872,7 +873,7 @@ namespace GalExcleTools
                 Settings.SetProjectRootStatus(
                     InfoBarSeverity.Error,
                     "目录不可用",
-                    $"{path} 不存在或无法创建（磁盘没连？路径变了？）。请在下面重新指定整体项目目录。");
+                    $"{path} 不存在或无法创建（磁盘没连？路径变了？）。请点击「工作区路径」重新指定工作区。");
 
                 return false;
             }

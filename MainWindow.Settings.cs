@@ -116,6 +116,34 @@ namespace GalExcleTools
             AppendLog(logKind, $"{title}：{message}");
         }
 
+        /// <summary>
+        /// 工作区设置那一行：右侧值按状态染色。已就绪/已确认走成功绿；失败走错误红；
+        /// 警告按组件规范走黄。路径本身不在这里赋值，由 XAML 绑定到 ProjectRootPath。
+        /// </summary>
+        private void UpdateWorkspaceSettingsRow()
+        {
+            if (WorkspaceSettingsRow is null)
+            {
+                return;
+            }
+
+            static Brush? LookupBrush(string key) =>
+                Application.Current.Resources.TryGetValue(key, out var value) ? value as Brush : null;
+
+            WorkspaceSettingsRow.ValueForeground = Settings.ProjectRootStatusSeverity switch
+            {
+                InfoBarSeverity.Error => LookupBrush("SystemFillColorCriticalBrush"),
+                InfoBarSeverity.Warning => LookupBrush("SystemFillColorCautionBrush"),
+                _ => LookupBrush("SystemFillColorSuccessBrush")
+            };
+            var status = string.IsNullOrWhiteSpace(Settings.ProjectRootStatusMessage)
+                ? Settings.ProjectRootStatusTitle
+                : $"{Settings.ProjectRootStatusTitle}：{Settings.ProjectRootStatusMessage}";
+            ToolTipService.SetToolTip(
+                WorkspaceSettingsRow,
+                $"{Settings.ProjectRootPath}\n{status}\n点击更改工作区位置");
+        }
+
         private DispatcherQueueTimer? _mixerSaveTimer;
         private readonly UISettings _systemThemeSettings = new();
 
@@ -331,6 +359,7 @@ namespace GalExcleTools
                 ? ElementTheme.Dark
                 : ElementTheme.Light;
             ApplyTitleBarTheme(isDark);
+            UpdateWorkspaceSettingsRow();
         }
 
         private void SystemThemeSettings_ColorValuesChanged(UISettings sender, object args)

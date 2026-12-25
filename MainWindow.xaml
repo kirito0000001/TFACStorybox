@@ -3240,43 +3240,25 @@
                     <StackPanel Spacing="10">
                         <StackPanel Spacing="4" Margin="0,0,0,2">
                             <TextBlock Text="整体设置" Style="{StaticResource PageTitleStyle}" />
-                            <TextBlock Text="这些设置影响所有项目。程序启动时会先检查整体项目位置，不存在则自动创建。" Style="{StaticResource SubtleTextStyle}" />
                         </StackPanel>
 
                     <Border HorizontalAlignment="Stretch" Style="{StaticResource PanelBorderStyle}">
                         <StackPanel Padding="16" Spacing="12">
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <TextBlock Text="整体项目位置" Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock Text="工作区设置" Style="{StaticResource SectionTitleStyle}" />
                                 <Button
                                     Style="{StaticResource HelpIconButtonStyle}"
                                     Click="ShowProjectRootHelpButton_Click"
-                                    ToolTipService.ToolTip="查看整体项目位置说明">
+                                    ToolTipService.ToolTip="查看工作区设置说明">
                                     <FontIcon FontSize="15" Glyph="&#xE11B;" />
                                 </Button>
                             </StackPanel>
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBox
-                                    x:Name="ProjectRootPathTextBox"
-                                    Header="文件目录"
-                                    IsReadOnly="True"
-                                    Text="{Binding Settings.ProjectRootPath, Mode=OneWay}" />
-                                <Button
-                                    Grid.Column="1"
-                                    Margin="0,28,0,0"
-                                    Content="选择位置"
-                                    Click="ChooseProjectRootButton_Click"
-                                    ToolTipService.ToolTip="选择父目录，程序会自动在其中创建 GalExcelProject 文件夹。" />
-                            </Grid>
-                            <InfoBar
-                                x:Name="ProjectRootStatusInfoBar"
-                                IsOpen="True"
-                                Message="{Binding Settings.ProjectRootStatusMessage, Mode=OneWay}"
-                                Severity="{Binding Settings.ProjectRootStatusSeverity, Mode=OneWay}"
-                                Title="{Binding Settings.ProjectRootStatusTitle, Mode=OneWay}" />
+                            <controls:SettingRowButton
+                                x:Name="WorkspaceSettingsRow"
+                                Label="工作区路径"
+                                Value="{Binding Settings.ProjectRootPath, Mode=OneWay}"
+                                Click="ChooseProjectRootButton_Click"
+                                ToolTipService.ToolTip="点击更改工作区位置" />
                         </StackPanel>
                     </Border>
 

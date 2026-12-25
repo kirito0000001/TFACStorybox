@@ -45,7 +45,7 @@ namespace GalExcleTools
         private async void ShowProjectRootHelpButton_Click(object sender, RoutedEventArgs e)
         {
             await _dialogService.ShowContentAsync(new ContentDialogRequest(
-                "整体项目位置说明",
+                "工作区设置说明",
                 DialogContentFactory.CreateProjectRootHelpContent(),
                 string.Empty,
                 "关闭",
@@ -241,6 +241,7 @@ namespace GalExcleTools
             RefreshStoryVoiceLanguageOptions();
             RefreshExternalToolSettings();
             _ = RefreshMaintenanceInfoAsync();
+            UpdateWorkspaceSettingsRow();
             PlayPageEntrance(SettingsPage);
         }
 

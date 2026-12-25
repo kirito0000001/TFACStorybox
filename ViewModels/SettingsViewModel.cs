@@ -16,7 +16,7 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     private readonly ProjectRootMigrationService _migrationService;
     private AppSettings _settings = new();
     private string _projectRootPath = AppSettingsService.DefaultProjectRootPath;
-    private string _projectRootStatusTitle = "目录已就绪";
+    private string _projectRootStatusTitle = "工作区就绪";
     private string _projectRootStatusMessage = string.Empty;
     private InfoBarSeverity _projectRootStatusSeverity = InfoBarSeverity.Success;
     private bool _showWorkspacePath = true;
@@ -55,6 +55,8 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     public event EventHandler? AuxiliaryDisplayChanged;
 
     public event EventHandler? ThemeSettingsChanged;
+
+    public event EventHandler? ProjectRootStatusChanged;
 
     public event EventHandler? LogSettingsChanged;
 
@@ -624,7 +626,7 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     public void EnsureCurrentProjectRoot()
     {
         _settingsService.EnsureProjectRootDirectory(ProjectRootPath);
-        SetProjectRootStatus(InfoBarSeverity.Success, "目录已就绪", $"已确认目录存在：{ProjectRootPath}");
+        SetProjectRootStatus(InfoBarSeverity.Success, "工作区就绪", $"已确认目录存在：{ProjectRootPath}");
     }
 
     public void SetProjectRootStatus(InfoBarSeverity severity, string title, string message)
@@ -632,6 +634,7 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         ProjectRootStatusSeverity = severity;
         ProjectRootStatusTitle = title;
         ProjectRootStatusMessage = message;
+        ProjectRootStatusChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public async Task<MigrationResult> ChangeProjectRootAsync(
