@@ -27,6 +27,7 @@ namespace GalExcleTools
         /// <summary>播放状态变了：确认真的出声了，才让绿条开始走。</summary>
         private void HandleVoicePlaybackStateChanged()
         {
+            ApplyMixerVolumes();
             if (!_voiceAwaitingPlayback)
             {
                 return;
@@ -46,6 +47,7 @@ namespace GalExcleTools
         {
             _voiceAwaitingPlayback = false;
             _voiceStartWatchdog?.Stop();
+            ApplyMixerVolumes();
 
             // 先对齐一次：缓冲期间 Position 可能已经挪了一点，直接让绿条跳到位，
             // 而不是从 0 慢慢追（那样又会"看着比声音快"）。
@@ -513,6 +515,7 @@ namespace GalExcleTools
                 StopVoiceProgressTimer();
                 _voicePreviewPaused = true;
                 SetVoicePreviewButtonGlyph(row.Id, isPlaying: false);
+                ApplyMixerVolumes();
                 return;
             }
 
@@ -524,6 +527,7 @@ namespace GalExcleTools
                 StartVoiceProgressTimer();
                 _voicePreviewPaused = false;
                 SetVoicePreviewButtonGlyph(row.Id, isPlaying: true);
+                ApplyMixerVolumes();
                 return;
             }
 

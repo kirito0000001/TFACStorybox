@@ -669,6 +669,9 @@ namespace GalExcleTools
             // 改由 _voiceProgressTimer 驱动；「真正出声了没有」靠状态变化判断。
             _projectVoicePreviewPlayer.PlaybackSession.PlaybackStateChanged += (_, _) =>
                 DispatcherQueue.TryEnqueue(HandleVoicePlaybackStateChanged);
+            // 剧情台词自然播完时 MediaPlayer 在媒体线程回调；统一回 UI 重算 BGM ducking。
+            _storyVoicePlayback.PlaybackStateChanged += (_, _) =>
+                DispatcherQueue.TryEnqueue(ApplyMixerVolumes);
             // 参考层（F1/F2）：加速器挂在 RootGrid 上，所以任何页面都按得动。
             RegisterReferenceOverlayShortcuts();
 

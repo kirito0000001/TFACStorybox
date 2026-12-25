@@ -7,9 +7,8 @@ namespace GalExcleTools;
 /// <summary>
 /// 「音频合成器」的通道音量（0~100，百分比）。
 ///
-/// 口径对齐商业 GAL 的设置页（2026-11-07 参考《ライムライト・レモネード・ジャム》）：
-/// 每个通道都是**独立百分比**，实际音量 = 主音量 × 通道音量。
-/// 默认值也照抄他们：语音 100、BGM 50、SE（系统）50、影像 70。
+/// 每个通道都是**独立百分比**，实际音量 = 主音量 × 通道音量。只保留工具箱真的有
+/// 播放器消费的通道：语音、BGM、语音时 BGM、剧情音效、影像、环境音（BGV）。
 /// </summary>
 internal sealed class VoiceMixerSettings
 {
@@ -27,15 +26,9 @@ internal sealed class VoiceMixerSettings
 
     public double SceneSe { get; set; } = 80;
 
-    public double SystemVoice { get; set; } = 100;
-
     public double Movie { get; set; } = 70;
 
-    public double Performance { get; set; } = 100;
-
     public double BgvNormal { get; set; } = 70;
-
-    public double BgvScene { get; set; } = 70;
 }
 
 /// <summary>启动完成时停在哪一页。</summary>

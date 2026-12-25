@@ -213,7 +213,7 @@ namespace GalExcleTools
 
 
         // ---------------------------------------------------------------------
-        // 音频合成器：11 个通道，实际音量 = 主音量 × 通道音量
+        // 音频合成器：主音量 × 各有效播放通道；只保留真的接到播放器的滑块
         // ---------------------------------------------------------------------
 
         /// <summary>把设置里的值灌进界面（启动、切换项目后都要刷一次）。</summary>
@@ -229,14 +229,11 @@ namespace GalExcleTools
 
             Apply(mixer.Master, MixerMasterSlider, MixerMasterValue);
             Apply(mixer.Voice, MixerVoiceSlider, MixerVoiceValue);
-            Apply(mixer.SystemVoice, MixerSystemVoiceSlider, MixerSystemVoiceValue);
             Apply(mixer.Bgm, MixerBgmSlider, MixerBgmValue);
             Apply(mixer.BgmDuringVoice, MixerBgmDuringVoiceSlider, MixerBgmDuringVoiceValue);
             Apply(mixer.SceneSe, MixerSceneSeSlider, MixerSceneSeValue);
             Apply(mixer.Movie, MixerMovieSlider, MixerMovieValue);
-            Apply(mixer.Performance, MixerPerformanceSlider, MixerPerformanceValue);
             Apply(mixer.BgvNormal, MixerBgvNormalSlider, MixerBgvNormalValue);
-            Apply(mixer.BgvScene, MixerBgvSceneSlider, MixerBgvSceneValue);
 
             MixerKeepBgmCheckBox.IsChecked = mixer.KeepBgmDuringVoice;
             ApplyMixerVolumes();
@@ -256,14 +253,11 @@ namespace GalExcleTools
             {
                 case "Master": mixer.Master = percent; break;
                 case "Voice": mixer.Voice = percent; break;
-                case "SystemVoice": mixer.SystemVoice = percent; break;
                 case "Bgm": mixer.Bgm = percent; break;
                 case "BgmDuringVoice": mixer.BgmDuringVoice = percent; break;
                 case "SceneSe": mixer.SceneSe = percent; break;
                 case "Movie": mixer.Movie = percent; break;
-                case "Performance": mixer.Performance = percent; break;
                 case "BgvNormal": mixer.BgvNormal = percent; break;
-                case "BgvScene": mixer.BgvScene = percent; break;
                 default: return;
             }
 
@@ -286,16 +280,22 @@ namespace GalExcleTools
             {
                 case "Master": MixerMasterValue.Text = text; break;
                 case "Voice": MixerVoiceValue.Text = text; break;
-                case "SystemVoice": MixerSystemVoiceValue.Text = text; break;
                 case "Bgm": MixerBgmValue.Text = text; break;
                 case "BgmDuringVoice": MixerBgmDuringVoiceValue.Text = text; break;
                 case "SceneSe": MixerSceneSeValue.Text = text; break;
                 case "Movie": MixerMovieValue.Text = text; break;
-                case "Performance": MixerPerformanceValue.Text = text; break;
                 case "BgvNormal": MixerBgvNormalValue.Text = text; break;
-                case "BgvScene": MixerBgvSceneValue.Text = text; break;
             }
         }
+
+        /// <summary>当前是否真的有语音在播（剧情台词或试听），决定 BGM 是否进 ducking 档位。</summary>
+        private bool IsVoiceAudible =>
+            _storyVoicePlayback.IsPlaying ||
+            (_voicePlayingRowId is not null
+             && !_voicePreviewPaused
+             && !_voiceAwaitingPlayback
+             && _projectVoicePreviewPlayer.PlaybackSession.PlaybackState == MediaPlaybackState.Playing
+             && !string.Equals(_voiceCompletedRowId, _voicePlayingRowId, StringComparison.Ordinal));
 
         /// <summary>
         /// 把百分比算成 0~1 的媒体音量。**主音量是乘数**，各通道再乘一次 ——
@@ -310,17 +310,17 @@ namespace GalExcleTools
 
             _projectVoicePreviewPlayer.Volume = master * P(mixer.Voice);
 
+            var bgmPercent = IsVoiceAudible && !mixer.KeepBgmDuringVoice
+                ? mixer.BgmDuringVoice
+                : mixer.Bgm;
             if (BgmPlayerElement?.MediaPlayer is { } musicPlayer)
             {
-                var bgmPercent = _voicePlayingRowId is not null && !mixer.KeepBgmDuringVoice
-                    ? mixer.BgmDuringVoice
-                    : mixer.Bgm;
                 musicPlayer.Volume = master * P(bgmPercent);
             }
 
             // 剧情编辑器的四路音频（BGM / 环境音 / 音效 / 语音）各自对到混音器通道，
             // 这样在编辑器里切分区、播 BGM 就能直接试出音量是否合适。
-            var storyBgmVolume = master * P(mixer.Bgm);
+            var storyBgmVolume = master * P(bgmPercent);
             if (_isStoryPreviewAudioDucking)
             {
                 // 正在弹窗里试听素材：BGM 压到 40%，不压住试听那首。

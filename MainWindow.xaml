@@ -3406,8 +3406,7 @@
                     </Border>
                     <!--
                         音频合成器：每个通道一个百分比，实际音量 = 主音量 × 通道音量。
-                        口径与商业 GAL 的设置页一致（2026-11-07 对照 LLLJ 的设置截图），
-                        默认值也照抄：语音 100、BGM 50、SE（系统）50、影像 70。
+                        只保留真的接到播放器的通道，改这里的滑块前先确认有消费方。
                     -->
                     <Border HorizontalAlignment="Stretch" Style="{StaticResource PanelBorderStyle}">
                         <StackPanel Padding="16" Spacing="12">
@@ -3418,7 +3417,6 @@
                                 TextWrapping="Wrap" />
                             <Grid ColumnSpacing="24" RowSpacing="12">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
@@ -3447,7 +3445,7 @@
                                 </StackPanel>
                                 <StackPanel Grid.Row="0" Grid.Column="1" Spacing="2">
                                     <Grid>
-                                        <TextBlock Text="语音（剧情内）" Style="{StaticResource SubtleTextStyle}" />
+                                        <TextBlock Text="语音（试听 / 剧情）" Style="{StaticResource SubtleTextStyle}" />
                                         <TextBlock
                                             x:Name="MixerVoiceValue"
                                             HorizontalAlignment="Right"
@@ -3460,23 +3458,6 @@
                                         Minimum="0"
                                         StepFrequency="1"
                                         Tag="Voice"
-                                        ValueChanged="MixerSlider_ValueChanged" />
-                                </StackPanel>
-                                <StackPanel Grid.Row="0" Grid.Column="2" Spacing="2">
-                                    <Grid>
-                                        <TextBlock Text="系统语音" Style="{StaticResource SubtleTextStyle}" />
-                                        <TextBlock
-                                            x:Name="MixerSystemVoiceValue"
-                                            HorizontalAlignment="Right"
-                                            Style="{StaticResource SubtleTextStyle}"
-                                            Text="100" />
-                                    </Grid>
-                                    <Slider
-                                        x:Name="MixerSystemVoiceSlider"
-                                        Maximum="100"
-                                        Minimum="0"
-                                        StepFrequency="1"
-                                        Tag="SystemVoice"
                                         ValueChanged="MixerSlider_ValueChanged" />
                                 </StackPanel>
                                 <StackPanel Grid.Row="1" Grid.Column="0" Spacing="2">
@@ -3547,26 +3528,9 @@
                                         Tag="Movie"
                                         ValueChanged="MixerSlider_ValueChanged" />
                                 </StackPanel>
-                                <StackPanel Grid.Row="2" Grid.Column="2" Spacing="2">
-                                    <Grid>
-                                        <TextBlock Text="演奏" Style="{StaticResource SubtleTextStyle}" />
-                                        <TextBlock
-                                            x:Name="MixerPerformanceValue"
-                                            HorizontalAlignment="Right"
-                                            Style="{StaticResource SubtleTextStyle}"
-                                            Text="100" />
-                                    </Grid>
-                                    <Slider
-                                        x:Name="MixerPerformanceSlider"
-                                        Maximum="100"
-                                        Minimum="0"
-                                        StepFrequency="1"
-                                        Tag="Performance"
-                                        ValueChanged="MixerSlider_ValueChanged" />
-                                </StackPanel>
                                 <StackPanel Grid.Row="3" Grid.Column="0" Spacing="2">
                                     <Grid>
-                                        <TextBlock Text="BGV（通常剧情）" Style="{StaticResource SubtleTextStyle}" />
+                                        <TextBlock Text="BGV（环境音）" Style="{StaticResource SubtleTextStyle}" />
                                         <TextBlock
                                             x:Name="MixerBgvNormalValue"
                                             HorizontalAlignment="Right"
@@ -3581,27 +3545,10 @@
                                         Tag="BgvNormal"
                                         ValueChanged="MixerSlider_ValueChanged" />
                                 </StackPanel>
-                                <StackPanel Grid.Row="3" Grid.Column="1" Spacing="2">
-                                    <Grid>
-                                        <TextBlock Text="BGV（场景）" Style="{StaticResource SubtleTextStyle}" />
-                                        <TextBlock
-                                            x:Name="MixerBgvSceneValue"
-                                            HorizontalAlignment="Right"
-                                            Style="{StaticResource SubtleTextStyle}"
-                                            Text="70" />
-                                    </Grid>
-                                    <Slider
-                                        x:Name="MixerBgvSceneSlider"
-                                        Maximum="100"
-                                        Minimum="0"
-                                        StepFrequency="1"
-                                        Tag="BgvScene"
-                                        ValueChanged="MixerSlider_ValueChanged" />
-                                </StackPanel>
                                 <CheckBox
                                     Grid.Row="3"
-                                    Grid.Column="2"
-                                    VerticalAlignment="Bottom"
+                                    Grid.Column="1"
+                                    VerticalAlignment="Center"
                                     x:Name="MixerKeepBgmCheckBox"
                                     Content="语音播放时不降低 BGM"
                                     IsChecked="False"
