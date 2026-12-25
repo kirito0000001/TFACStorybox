@@ -3307,10 +3307,11 @@
                                 </Grid>
                             </Border>
                             <controls:SettingRowButton
+                                x:Name="DownloadInstallerRow"
                                 Label="下载新版本安装器"
-                                Value="暂未开放"
-                                IsReadOnly="True"
-                                ToolTipService.ToolTip="新版本安装器下载暂未接入，后续发布后开放。" />
+                                Value="install.cmd"
+                                Click="DownloadInstallerRow_Click"
+                                ToolTipService.ToolTip="下载最新版本安装器 install.cmd 到系统「下载」文件夹；运行后按提示选择安装位置。" />
                             <controls:SettingRowButton
                                 Label="打开下载页面"
                                 Value="Release 页面"

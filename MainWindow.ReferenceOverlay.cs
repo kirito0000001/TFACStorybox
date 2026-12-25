@@ -152,7 +152,7 @@ namespace GalExcleTools
                     string.Empty,
                     "【热更新】",
                     "「检查更新」立即检查线上 Release；「自动检查更新」控制每次启动是否自动检查。",
-                    "「下载新版本安装器」目前是只读占位（暂未开放）；「打开下载页面」会在浏览器打开 Release 页。",
+                    "「下载新版本安装器」会把最新版的 install.cmd 下载到系统「下载」文件夹，运行后按脚本提示选择安装位置；「打开下载页面」会在浏览器打开 Release 页。",
                     string.Empty,
                     "【工具连结】",
                     "FFmpeg 与图集 Python 随包内置，通常默认绿色可用；Audition、SoundCraft、Photoshop、SAI、画世界需要本机安装后连结。",

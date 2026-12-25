@@ -1,6 +1,8 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using GalExcleTools.Services;
@@ -26,10 +28,72 @@ public sealed partial class MainWindow : IUpdateHost, IUpdaterProcessLauncher, I
     /// <summary>启动后延时多久做那一次自动检查（每次启动只做一次，没有定时器）。</summary>
     private static readonly TimeSpan UpdateStartupCheckDelay = TimeSpan.FromSeconds(5);
 
+    private const string UpdateInstallerUrl =
+        "https://github.com/kirito0000001/TFACStorybox/releases/latest/download/install.cmd";
+
+    private static readonly HttpClient UpdateInstallerHttpClient = new()
+    {
+        Timeout = TimeSpan.FromSeconds(30)
+    };
+
     private string _lastUpdateTipStatus = string.Empty;
     private bool _updateTipQueued;
+    private bool _isDownloadingUpdateInstaller;
 
     private UpdateViewModel Update => _applicationViewModel.Update;
+
+    private async void DownloadInstallerRow_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isDownloadingUpdateInstaller)
+        {
+            return;
+        }
+
+        _isDownloadingUpdateInstaller = true;
+        DownloadInstallerRow.IsEnabled = false;
+        DownloadInstallerRow.Value = "下载中…";
+        AppendLog(LogKind.User, $"开始下载安装器：{UpdateInstallerUrl}");
+        try
+        {
+            using var response = await UpdateInstallerHttpClient.GetAsync(
+                UpdateInstallerUrl,
+                HttpCompletionOption.ResponseHeadersRead);
+            response.EnsureSuccessStatusCode();
+            var installerBytes = await response.Content.ReadAsByteArrayAsync();
+
+            var downloadsDirectory = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                "Downloads");
+            Directory.CreateDirectory(downloadsDirectory);
+            var destinationPath = Path.Combine(downloadsDirectory, "install.cmd");
+            var temporaryPath = destinationPath + ".download";
+            await File.WriteAllBytesAsync(temporaryPath, installerBytes);
+            File.Move(temporaryPath, destinationPath, overwrite: true);
+
+            ShowFloatingTip(
+                InfoBarSeverity.Success,
+                "安装器已下载",
+                destinationPath,
+                logMessage: $"安装器已下载：{destinationPath}");
+        }
+        catch (Exception error) when (
+            error is HttpRequestException or TaskCanceledException or IOException
+                or UnauthorizedAccessException or NotSupportedException)
+        {
+            ShowFloatingTip(
+                InfoBarSeverity.Error,
+                "安装器下载失败",
+                error.Message,
+                error,
+                $"下载安装器失败：{UpdateInstallerUrl}");
+        }
+        finally
+        {
+            _isDownloadingUpdateInstaller = false;
+            DownloadInstallerRow.IsEnabled = true;
+            DownloadInstallerRow.Value = "install.cmd";
+        }
+    }
 
     /// <summary>
     /// 把窗口接成更新流程的宿主。必须在 <c>_applicationViewModel</c> 建好之后调，
