@@ -20,10 +20,7 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     private string _projectRootStatusMessage = string.Empty;
     private InfoBarSeverity _projectRootStatusSeverity = InfoBarSeverity.Success;
     private bool _showWorkspacePath = true;
-    private bool _logEnabled = true;
-    private bool _logUserOperations = true;
-    private bool _logWarnings = true;
-    private bool _logErrors = true;
+    private bool _showLogPanel = true;
     private int _themeModeIndex = 1;
     private int _startupBehaviorIndex;
     private double _assetLibraryScrollSpeedMultiplier = 1.5;
@@ -52,13 +49,11 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         _migrationService = migrationService;
     }
 
-    public event EventHandler? AuxiliaryDisplayChanged;
-
     public event EventHandler? ThemeSettingsChanged;
 
     public event EventHandler? ProjectRootStatusChanged;
 
-    public event EventHandler? LogSettingsChanged;
+    public event EventHandler? LogPanelVisibilityChanged;
 
     public event EventHandler? StoryTextFontSizeChanged;
 
@@ -106,21 +101,10 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     public bool ShowWorkspacePath
     {
         get => _showWorkspacePath;
-        set
-        {
-            if (SetProperty(ref _showWorkspacePath, value))
-            {
-                _settings.ShowWorkspacePath = value;
-                if (!_isLoadingSettings)
-                {
-                    Save();
-                    AuxiliaryDisplayChanged?.Invoke(this, EventArgs.Empty);
-                }
-            }
-        }
+        private set => SetProperty(ref _showWorkspacePath, value);
     }
 
-    /// <summary>0 = 跟随系统 / 1 = 浅色 / 2 = 深色。界面下拉框直接绑它。</summary>
+    /// <summary>0 = 跟随系统 / 1 = 浅色 / 2 = 深色。点击界面主题行后弹单选列表。</summary>
     public int ThemeModeIndex
     {
         get => _themeModeIndex;
@@ -129,6 +113,7 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
             var normalized = Math.Clamp(value, 0, 2);
             if (SetProperty(ref _themeModeIndex, normalized))
             {
+                OnPropertyChanged(nameof(ThemeModeText));
                 var mode = ThemeModeService.FromIndex(normalized);
                 _settings.ThemeMode = mode;
                 // 老字段同步写成"实际深色否"，别让尚未升级的同配置回退时又翻回浅色。
@@ -144,6 +129,23 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
 
     /// <summary>按当前主题口径（含跟随系统的实时系统值）是否深色。</summary>
     public bool IsDarkTheme => ThemeModeService.IsDark(_settings.ThemeMode, _settings.NightModeEnabled);
+
+    public static IReadOnlyList<string> ThemeModeLabels { get; } =
+    [
+        "跟随系统",
+        "浅色",
+        "深色"
+    ];
+
+    public static IReadOnlyList<string> ThemeModeSummaries { get; } =
+    [
+        "跟随 Windows 的浅色或深色设置。",
+        "始终使用浅色界面。",
+        "始终使用深色界面。"
+    ];
+
+    public string ThemeModeText =>
+        ThemeModeLabels[Math.Clamp(_themeModeIndex, 0, ThemeModeLabels.Count - 1)];
 
     /// <summary>0 = 恢复上次项目与分区 / 1 = 恢复上次项目到详情页 / 2 = 默认项目页。</summary>
     public int StartupBehaviorIndex
@@ -179,69 +181,19 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     public string StartupBehaviorText =>
         StartupBehaviorLabels[Math.Clamp(_startupBehaviorIndex, 0, StartupBehaviorLabels.Count - 1)];
 
-    public bool LogEnabled
+    /// <summary>只控制底部日志面板是否显示；日志始终写入文件并进入本次运行的队列。</summary>
+    public bool ShowLogPanel
     {
-        get => _logEnabled;
+        get => _showLogPanel;
         set
         {
-            if (SetProperty(ref _logEnabled, value))
+            if (SetProperty(ref _showLogPanel, value))
             {
-                _settings.LogEnabled = value;
+                _settings.ShowLogPanel = value;
                 if (!_isLoadingSettings)
                 {
                     Save();
-                    LogSettingsChanged?.Invoke(this, EventArgs.Empty);
-                }
-            }
-        }
-    }
-
-    public bool LogUserOperations
-    {
-        get => _logUserOperations;
-        set
-        {
-            if (SetProperty(ref _logUserOperations, value))
-            {
-                _settings.LogUserOperations = value;
-                if (!_isLoadingSettings)
-                {
-                    Save();
-                    LogSettingsChanged?.Invoke(this, EventArgs.Empty);
-                }
-            }
-        }
-    }
-
-    public bool LogWarnings
-    {
-        get => _logWarnings;
-        set
-        {
-            if (SetProperty(ref _logWarnings, value))
-            {
-                _settings.LogWarnings = value;
-                if (!_isLoadingSettings)
-                {
-                    Save();
-                    LogSettingsChanged?.Invoke(this, EventArgs.Empty);
-                }
-            }
-        }
-    }
-
-    public bool LogErrors
-    {
-        get => _logErrors;
-        set
-        {
-            if (SetProperty(ref _logErrors, value))
-            {
-                _settings.LogErrors = value;
-                if (!_isLoadingSettings)
-                {
-                    Save();
-                    LogSettingsChanged?.Invoke(this, EventArgs.Empty);
+                    LogPanelVisibilityChanged?.Invoke(this, EventArgs.Empty);
                 }
             }
         }
@@ -677,32 +629,6 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         return result;
     }
 
-    public bool ShouldWriteLog(LogKind kind)
-    {
-        if (!LogEnabled)
-        {
-            return false;
-        }
-
-        return kind switch
-        {
-            // ⚠️ 错误和警告**永远写**，不受开关影响。
-            //
-            // 原来它们各自有一个开关，而用户那边正好关着 ——
-            // 于是同步报错时面板上一条都没有，只剩一句「第 4 步 · 失败」，
-            // 看不出到底为什么失败。2026-10-12 实测就是这个后果：
-            // 「报错没有接入 log 日志，我没办法把报错给你」。
-            //
-            // 把错误藏起来是**最糟的默认值**，那两个开关就不该存在。
-            // （日志文件那边更彻底：连 LogEnabled 都不看，全量写 ——
-            //   所以就算这里关着，%LOCALAPPDATA% 里的 runtime.log 也有。）
-            LogKind.Error => true,
-            LogKind.Warning => true,
-            LogKind.User => LogUserOperations,
-            _ => true
-        };
-    }
-
     public void Save()
     {
         _settingsService.Save(_settings);
@@ -718,10 +644,7 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
             settings.ThemeMode = normalizedThemeMode;
             ThemeModeIndex = ThemeModeService.ToIndex(normalizedThemeMode, settings.NightModeEnabled);
             StartupBehaviorIndex = Enum.IsDefined(settings.StartupBehavior) ? (int)settings.StartupBehavior : 0;
-            LogEnabled = settings.LogEnabled;
-            LogUserOperations = settings.LogUserOperations;
-            LogWarnings = settings.LogWarnings;
-            LogErrors = settings.LogErrors;
+            ShowLogPanel = settings.ShowLogPanel;
             AssetLibraryScrollSpeedMultiplier = settings.AssetLibraryScrollSpeedMultiplier;
             StoryTextFontSize = Math.Clamp(settings.StoryTextFontSize, 16, 32);
             ShowFullStoryChapterLength = settings.ShowFullStoryChapterLength;

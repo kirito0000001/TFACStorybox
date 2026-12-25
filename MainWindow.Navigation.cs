@@ -60,16 +60,6 @@ namespace GalExcleTools
                 DefaultButton: ContentDialogButton.Close));
         }
 
-        private async void ShowLogHelpButton_Click(object sender, RoutedEventArgs e)
-        {
-            await _dialogService.ShowContentAsync(new ContentDialogRequest(
-                "辅助显示说明",
-                DialogContentFactory.CreateLogHelpContent(),
-                string.Empty,
-                "关闭",
-                DefaultButton: ContentDialogButton.Close));
-        }
-
         /// <summary>
         /// 左栏「项目概览」的入口。
         ///

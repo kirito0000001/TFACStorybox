@@ -483,7 +483,6 @@ namespace GalExcleTools
             _functionDialogService = new FunctionDialogService(_dialogService);
             // 函数目录的读/写/归一化耗时直接进运行时日志，卡顿排查不用猜。
             StoryFunctionService.DiagnosticLog = message => AppendLog(LogKind.Info, message);
-            _applicationViewModel.Settings.AuxiliaryDisplayChanged += (_, _) => UpdateAuxiliaryDisplayVisibility();
             _applicationViewModel.Settings.ThemeSettingsChanged += (_, _) => ApplyThemeSettings();
             _applicationViewModel.Settings.ProjectRootStatusChanged += (_, _) => UpdateWorkspaceSettingsRow();
             _systemThemeSettings.ColorValuesChanged += SystemThemeSettings_ColorValuesChanged;
@@ -520,14 +519,14 @@ namespace GalExcleTools
             SyncPanel.CheckItemClicked += (_, row) =>
                 RunUnrealSyncActionAsync(() => OnUnrealSyncCheckItemClickedAsync(row));
 
-            _applicationViewModel.Settings.LogSettingsChanged += (_, _) =>
+            _applicationViewModel.Settings.LogPanelVisibilityChanged += (_, _) =>
             {
-                UpdateLogOptionEnabledState();
-                UpdateAuxiliaryDisplayVisibility();
-                if (_applicationViewModel.Settings.LogEnabled)
-                {
-                    AppendLog(LogKind.User, "已更新日志输出设置。");
-                }
+                // 用户亲手拨了显示开关，以他的选择为准；报错触发的临时展开到此结束。
+                _autoLogPanelVisible = false;
+                UpdateBottomPanelsVisibility();
+                AppendLog(
+                    LogKind.User,
+                    _applicationViewModel.Settings.ShowLogPanel ? "已开启日志显示。" : "已关闭日志显示。");
             };
             _applicationViewModel.Settings.StoryTextFontSizeChanged += (_, _) => ApplyStoryTextFontSizeToUi();
             _applicationViewModel.Settings.ShowFullStoryChapterLengthChanged += (_, _) => UpdateStoryRowIndexInput();
@@ -676,8 +675,7 @@ namespace GalExcleTools
             ApplyThemeSettings();
             AttachUpdateHost();
             InitializeMixerControls();
-            UpdateLogOptionEnabledState();
-            UpdateAuxiliaryDisplayVisibility();
+            UpdateBottomPanelsVisibility();
             ApplyUnrealSyncSettingsToUi();
             ApplyStoryTextFontSizeToUi();
             ApplyStoryPreviewDisplaySettingsToUi();
@@ -748,42 +746,14 @@ namespace GalExcleTools
             }
         }
 
-        private void UpdateLogOptionEnabledState()
-        {
-            var enabled = Settings.LogEnabled;
-            LogUserOperationsCheckBox.IsEnabled = enabled;
-            LogWarningCheckBox.IsEnabled = enabled;
-            LogErrorCheckBox.IsEnabled = enabled;
-        }
-
-        private void UpdateAuxiliaryDisplayVisibility()
+        private void UpdateBottomPanelsVisibility()
         {
             var showWorkspacePath = Settings.ShowWorkspacePath ? Visibility.Visible : Visibility.Collapsed;
             WorkspaceStatusBorder.Visibility = showWorkspacePath;
             AssetLibraryStatusBorder.Visibility = showWorkspacePath;
-            LogPanelBorder.Visibility = Settings.LogEnabled || _autoLogPanelVisible
+            LogPanelBorder.Visibility = Settings.ShowLogPanel || _autoLogPanelVisible
                 ? Visibility.Visible
                 : Visibility.Collapsed;
-        }
-
-        private void LogSettingControl_Changed(object sender, RoutedEventArgs e)
-        {
-            // 用户自己动了开关，就以他的选择为准 —— 别让"报错自动打开"那个标记
-            // 继续把面板顶着（他把勾去掉就是想收起来）。
-            _autoLogPanelVisible = false;
-
-            Settings.ShowWorkspacePath = WorkspacePathVisibleCheckBox.IsChecked == true;
-            Settings.LogEnabled = LogEnabledCheckBox.IsChecked == true;
-            Settings.LogUserOperations = LogUserOperationsCheckBox.IsChecked == true;
-            Settings.LogWarnings = LogWarningCheckBox.IsChecked == true;
-            Settings.LogErrors = LogErrorCheckBox.IsChecked == true;
-            UpdateLogOptionEnabledState();
-            UpdateAuxiliaryDisplayVisibility();
-
-            if (Settings.LogEnabled)
-            {
-                AppendLog(LogKind.User, "已更新日志输出设置。");
-            }
         }
 
         private void AssetLibraryScrollSpeedSlider_ValueChanged(object sender, Microsoft.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)

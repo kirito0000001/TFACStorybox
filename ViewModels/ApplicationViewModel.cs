@@ -84,7 +84,7 @@ internal sealed class ApplicationViewModel : ObservableObject
             Group = ToolboxModuleGroup.Footer,
             RequiresProject = false
         },
-        new(ToolboxModuleKey.Settings, "Settings", "整体设置", ToolboxModuleCategory.Settings, "全局路径、辅助显示与工具箱偏好")
+        new(ToolboxModuleKey.Settings, "Settings", "整体设置", ToolboxModuleCategory.Settings, "全局路径、程序偏好与工具箱设置")
         {
             Group = ToolboxModuleGroup.Footer,
             RequiresProject = false

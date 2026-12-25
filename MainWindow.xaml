@@ -3256,6 +3256,40 @@
                                 Value="{Binding Settings.StartupBehaviorText, Mode=OneWay}"
                                 Click="StartupBehaviorRow_Click"
                                 ToolTipService.ToolTip="点击选择程序启动后默认打开的页面" />
+                            <controls:SettingRowButton
+                                Label="界面主题"
+                                Value="{Binding Settings.ThemeModeText, Mode=OneWay}"
+                                Click="ThemeModeRow_Click"
+                                ToolTipService.ToolTip="点击选择跟随系统、浅色或深色界面。" />
+                            <Border
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6">
+                                <Grid Padding="12,9" ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock
+                                        Text="开启日志显示"
+                                        FontSize="12"
+                                        Opacity="0.72"
+                                        VerticalAlignment="Center" />
+                                    <ToggleSwitch
+                                        Grid.Column="1"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Center"
+                                        MinWidth="0"
+                                        MinHeight="0"
+                                        IsOn="{Binding Settings.ShowLogPanel, Mode=TwoWay}"
+                                        ToolTipService.ToolTip="只控制底部日志面板是否显示；日志始终写入 runtime.log 并保留在本次运行中。">
+                                        <ToggleSwitch.Resources>
+                                            <x:Double x:Key="ToggleSwitchPreContentMargin">0</x:Double>
+                                            <x:Double x:Key="ToggleSwitchPostContentMargin">0</x:Double>
+                                        </ToggleSwitch.Resources>
+                                    </ToggleSwitch>
+                                </Grid>
+                            </Border>
                         </StackPanel>
                     </Border>
 
@@ -3558,122 +3592,6 @@
                             </Grid>
                         </StackPanel>
                     </Border>
-
-                    <Expander>
-                        <Expander.Header>
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <TextBlock Text="辅助显示" Style="{StaticResource SectionTitleStyle}" />
-                                <Button
-                                    Style="{StaticResource HelpIconButtonStyle}"
-                                    Click="ShowLogHelpButton_Click"
-                                    ToolTipService.ToolTip="查看辅助显示说明">
-                                    <FontIcon FontSize="15" Glyph="&#xE11B;" />
-                                </Button>
-                            </StackPanel>
-                        </Expander.Header>
-
-                        <StackPanel Padding="18" Spacing="0">
-                            <Grid MinHeight="44" ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="显示源文件的「规整前原件」" VerticalAlignment="Center" />
-                                <ToggleSwitch
-                                    Grid.Column="1"
-                                    VerticalAlignment="Center"
-                                    IsOn="{Binding Settings.ShowSourceArchive, Mode=TwoWay}"
-                                    Toggled="ShowSourceArchiveToggleSwitch_Toggled" />
-                            </Grid>
-                            <Grid MinHeight="44" ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="界面主题" VerticalAlignment="Center" />
-                                <ComboBox
-                                    x:Name="ThemeModeComboBox"
-                                    Grid.Column="1"
-                                    MinWidth="150"
-                                    VerticalAlignment="Center"
-                                    SelectedIndex="{Binding Settings.ThemeModeIndex, Mode=TwoWay}">
-                                    <ComboBoxItem Content="跟随系统" />
-                                    <ComboBoxItem Content="浅色" />
-                                    <ComboBoxItem Content="深色" />
-                                </ComboBox>
-                            </Grid>
-                            <Grid MinHeight="44" ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="显示工作区路径" VerticalAlignment="Center" />
-                                <CheckBox
-                                    x:Name="WorkspacePathVisibleCheckBox"
-                                    Grid.Column="1"
-                                    VerticalAlignment="Center"
-                                    IsChecked="{Binding Settings.ShowWorkspacePath, Mode=TwoWay}"
-                                    Checked="LogSettingControl_Changed"
-                                    Unchecked="LogSettingControl_Changed" />
-                            </Grid>
-                            <Grid MinHeight="44" ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="开启 log 功能" VerticalAlignment="Center" />
-                                <CheckBox
-                                    x:Name="LogEnabledCheckBox"
-                                    Grid.Column="1"
-                                    VerticalAlignment="Center"
-                                    IsChecked="{Binding Settings.LogEnabled, Mode=TwoWay}"
-                                    Checked="LogSettingControl_Changed"
-                                    Unchecked="LogSettingControl_Changed" />
-                            </Grid>
-                            <Grid MinHeight="44" ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="log 输出用户操作" VerticalAlignment="Center" />
-                                <CheckBox
-                                    x:Name="LogUserOperationsCheckBox"
-                                    Grid.Column="1"
-                                    VerticalAlignment="Center"
-                                    IsChecked="{Binding Settings.LogUserOperations, Mode=TwoWay}"
-                                    Checked="LogSettingControl_Changed"
-                                    Unchecked="LogSettingControl_Changed" />
-                            </Grid>
-                            <Grid MinHeight="44" ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="log 输出提示" VerticalAlignment="Center" />
-                                <CheckBox
-                                    x:Name="LogWarningCheckBox"
-                                    Grid.Column="1"
-                                    VerticalAlignment="Center"
-                                    IsChecked="{Binding Settings.LogWarnings, Mode=TwoWay}"
-                                    Checked="LogSettingControl_Changed"
-                                    Unchecked="LogSettingControl_Changed" />
-                            </Grid>
-                            <Grid MinHeight="44" ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="log 输出错误提示" VerticalAlignment="Center" />
-                                <CheckBox
-                                    x:Name="LogErrorCheckBox"
-                                    Grid.Column="1"
-                                    VerticalAlignment="Center"
-                                    IsChecked="{Binding Settings.LogErrors, Mode=TwoWay}"
-                                    Checked="LogSettingControl_Changed"
-                                    Unchecked="LogSettingControl_Changed" />
-                            </Grid>
-                        </StackPanel>
-                    </Expander>
 
                     <Expander>
                         <Expander.Header>
@@ -4148,7 +4066,7 @@
                                 <Button Click="CopyAllLogButton_Click" Content="复制全部" />
                                 <!--
                                     「打开日志文件夹」：日志**每条都会落到文件**（全量，
-                                    不受上面那些过滤开关影响），所以出了事可以直接把文件发出去 ——
+                                    不随面板显示开关停写），所以出了事可以直接把文件发出去 ——
                                     比"提示一闪没看清、回头也查不到"靠谱得多。
                                 -->
                                 <Button Click="OpenLogFolderButton_Click" Content="打开日志文件夹" />

@@ -1,4 +1,5 @@
 using System;
+using System.Text.Json.Serialization;
 using AxTools.UpdateKit;
 
 namespace GalExcleTools;
@@ -56,15 +57,17 @@ internal sealed class AppSettings
 
     public bool NightModeEnabled { get; set; }
 
+    /// <summary>是否显示底部工作区路径栏（保留历史值；设置页不再提供开关）。</summary>
     public bool ShowWorkspacePath { get; set; } = true;
 
-    public bool LogEnabled { get; set; } = true;
-
-    public bool LogUserOperations { get; set; } = true;
-
-    public bool LogWarnings { get; set; } = true;
-
-    public bool LogErrors { get; set; } = true;
+    /// <summary>
+    /// 是否显示底部输出日志面板。
+    ///
+    /// 日志记录本身始终开启：每条日志照常写入 runtime.log 并留在本次运行的内存队列里；
+    /// 这个值只决定面板是否显示。JSON 键继续用旧名 <c>LogEnabled</c>，保证老设置可直接读入。
+    /// </summary>
+    [JsonPropertyName("LogEnabled")]
+    public bool ShowLogPanel { get; set; } = true;
 
     /// <summary>
     /// 界面主题：<c>System</c> / <c>Light</c> / <c>Dark</c>。
@@ -77,9 +80,7 @@ internal sealed class AppSettings
 
     /// <summary>
     /// 源文件分区里要不要显示「规整前原件」目录（设计 §9.7）。
-    ///
-    /// 默认关：那里是工具替换/规整时自动收的旧版本，**只读**、不该参与日常整理，
-    /// 平时看不见才不会被误当成可编辑的目录。要看的时候在整体设置里打开。
+    /// 设置页不再提供开关；保留历史配置值，默认隐藏只读旧版本目录。
     /// </summary>
     public bool ShowSourceArchive { get; set; }
     /// <summary>音频合成器各通道音量；老存档没有这一段时用默认值。</summary>

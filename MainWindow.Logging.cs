@@ -20,7 +20,7 @@ namespace GalExcleTools
         /// <summary>
         /// 「这次运行临时打开日志面板」的标记。
         ///
-        /// 只活在内存里，**不写 settings**：用户平时把日志关掉是为了省地方，
+        /// 只活在内存里，**不写 settings**：用户平时把日志显示收起只是不想看面板，
         /// 自动打开如果落了盘，下次启动还是开着的 —— 等于把人的选择悄悄改掉。
         /// </summary>
         private bool _autoLogPanelVisible;
@@ -51,7 +51,7 @@ namespace GalExcleTools
             ShowFloatingTip(
                 InfoBarSeverity.Warning,
                 "已自动打开日志",
-                "检测到报错，这次运行的日志已经留在下面的面板里（含报错之前那几条）。点「复制全部」就能发出来；重启后恢复你的日志设置。");
+                "检测到报错，这次运行的日志已经留在下面的面板里（含报错之前那几条）。点「复制全部」就能发出来；重启后恢复你的日志显示设置。");
         }
 
         private void ClearLogButton_Click(object sender, RoutedEventArgs e)
@@ -89,11 +89,6 @@ namespace GalExcleTools
                 LogScrollViewer.ScrollableHeight);
             LogScrollViewer.ChangeView(null, targetOffset, null, disableAnimation: false);
             e.Handled = true;
-        }
-
-        private bool ShouldWriteLog(LogKind kind)
-        {
-            return Settings.ShouldWriteLog(kind);
         }
 
         /// <summary>
@@ -292,21 +287,15 @@ namespace GalExcleTools
 
             var (displayText, copyText) = CreateLogText(kind, message, exception, DateTimeOffset.Now);
 
-            // ⚠️ 顺序很要紧：**先写文件，再看面板开关**。
-            // 文件写的是全量 —— 面板按等级过滤是"给人看的取舍"，
-            // 文件是"出了事能查的证据"。被过滤掉的那条在文件里必须还在，
-            // 否则"提示一闪没看清、回头也查不到"那个毛病就还在（2026-10-12 就是这个）。
+            // ⚠️ 顺序很要紧：**先写文件，再看面板是否显示**。
+            // 日志记录始终全量：文件与内存队列不因面板开关停写，也不按等级挑选；
+            // 开关只决定要不要把已经记下的内容显示出来。
             PrepareLogFileOnce();
             RuntimeLogFile.AppendLine(LogFilePath, copyText);
 
             // ⚠️ 队列**永远收**（环形 300 条），不再由开关决定要不要留。
             //
-            // 【为什么】日志开关关着时，ShouldWriteLog 把 Info/User 一起拦掉，
-            // 内存里一条都不剩 —— 而报错时最要紧的恰恰是"报错之前那几条"。
-            // 文件那边一直全量写，可面板拿不到上下文，用户只能看到孤零零一条错误，
-            // 想说明"到底出了什么事"无从下手（2026-11-03 用户提的就是这个）。
-            //
-            // 所以：**收归收，显示归显示**。开关只决定渲染，不该决定要不要留证据。
+            // 文件与内存队列永远全量记录；「开启日志显示」只决定要不要渲染这块面板。
             _logLines.Enqueue((kind, displayText, copyText));
 
             const int maxLogCount = 300;
@@ -316,13 +305,13 @@ namespace GalExcleTools
             }
 
             // 报错而且面板没开 → 这次运行里把面板打开，让上下文直接可复制。
-            if (kind == LogKind.Error && !Settings.LogEnabled && !_autoLogPanelVisible)
+            if (kind == LogKind.Error && !Settings.ShowLogPanel && !_autoLogPanelVisible)
             {
                 EnableLogPanelForSession();
                 return;
             }
 
-            if (!_autoLogPanelVisible && !ShouldWriteLog(kind))
+            if (!_autoLogPanelVisible && !Settings.ShowLogPanel)
             {
                 return;
             }
@@ -340,13 +329,6 @@ namespace GalExcleTools
             LogItemsControl.Items.Clear();
             foreach (var (kind, displayText, copyText) in _logLines)
             {
-                // 过滤挪到渲染这一层：队列里留着全部，显示的仍按用户的开关走。
-                // 自动打开那一档例外 —— 用户要的是"完整现场"，不再按等级挑。
-                if (!_autoLogPanelVisible && !ShouldWriteLog(kind))
-                {
-                    continue;
-                }
-
                 LogItemsControl.Items.Add(CreateLogBlock(kind, displayText, copyText));
             }
 

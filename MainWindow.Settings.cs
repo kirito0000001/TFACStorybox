@@ -132,6 +132,22 @@ namespace GalExcleTools
             AppendLog(LogKind.User, $"启动后打开页面：{Settings.StartupBehaviorText}");
         }
 
+        private async void ThemeModeRow_Click(object sender, RoutedEventArgs e)
+        {
+            var selectedIndex = await ShowSingleChoiceListAsync(
+                "界面主题",
+                SettingsViewModel.ThemeModeLabels,
+                SettingsViewModel.ThemeModeSummaries,
+                Settings.ThemeModeIndex);
+            if (selectedIndex is not int index || index == Settings.ThemeModeIndex)
+            {
+                return;
+            }
+
+            Settings.ThemeModeIndex = index;
+            AppendLog(LogKind.User, $"界面主题：{Settings.ThemeModeText}");
+        }
+
         /// <summary>
         /// 工作区设置那一行：右侧值按状态染色。已就绪/已确认走成功绿；失败走错误红；
         /// 警告按组件规范走黄。路径本身不在这里赋值，由 XAML 绑定到 ProjectRootPath。
@@ -456,19 +472,6 @@ namespace GalExcleTools
             titleBar.ButtonPressedBackgroundColor = isDark
                 ? Windows.UI.Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)
                 : Windows.UI.Color.FromArgb(0x40, 0x00, 0x00, 0x00);
-        }
-
-        /// <summary>
-        /// 「显示源文件的规整前原件」开关（设计 §9.7）。
-        ///
-        /// 打开/关闭只影响**可见性**：那里始终只读（不提供改名/移动/删除），
-        /// 打开只是为了能翻一眼工具收走的旧版本。
-        /// </summary>
-        private void ShowSourceArchiveToggleSwitch_Toggled(object sender, RoutedEventArgs e)
-        {
-            SaveAppSettings();
-            AppendLog(LogKind.User, $"[设置] 显示规整前原件：{(_appSettings.ShowSourceArchive ? "开" : "关")}");
-            RefreshSourceArchiveVisibility();
         }
 
         private async void ShellNavigation_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)        {
@@ -1222,8 +1225,12 @@ namespace GalExcleTools
         {
             ApplyThemeSettings();
             InitializeMixerControls();
-            UpdateLogOptionEnabledState();
-            UpdateAuxiliaryDisplayVisibility();
+            _autoLogPanelVisible = false;
+            UpdateBottomPanelsVisibility();
+            if (Settings.ShowLogPanel)
+            {
+                RenderLogItems();
+            }
             ApplyStoryTextFontSizeToUi();
             UpdateStoryRowIndexInput();
             ApplyStoryPreviewDisplaySettingsToUi();
