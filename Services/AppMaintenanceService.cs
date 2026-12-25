@@ -13,19 +13,16 @@ namespace GalExcleTools.Services;
 /// </summary>
 internal static class AppMaintenanceService
 {
-    public static string RoamingDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "GalExcleTools");
-
     public static string LocalDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "GalExcleTools");
 
+    /// <summary>运行日志属于诊断数据，仍留在系统应用数据目录，不随工作区迁移。</summary>
     public static string LogsDirectory => Path.Combine(LocalDirectory, "Logs");
 
-    public static string ThumbnailCacheDirectory => Path.Combine(LocalDirectory, "ThumbnailCache");
+    public static string ThumbnailCacheDirectory => AppCachePathService.ThumbnailCacheDirectory;
 
-    public static string VideoPosterCacheDirectory => Path.Combine(LocalDirectory, "VideoPosters");
+    public static string VideoPosterCacheDirectory => AppCachePathService.VideoPosterCacheDirectory;
 
     /// <summary>目录体积；不存在 / 读不动都返回 0，不抛。</summary>
     public static long GetDirectorySizeBytes(string path)

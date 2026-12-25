@@ -36,11 +36,35 @@ namespace GalExcleTools
         /// </summary>
         public App()
         {
+            InitializeWorkspaceStorageFromSettings();
             InitializeUpdateKitProfile();
             ApplySavedThemeBeforeFirstWindow();
 
             InitializeComponent();
             UnhandledException += App_UnhandledException;
+        }
+
+        /// <summary>把缓存根对齐到已保存的工作区；设置读取失败时用默认工作区，绝不拦启动。</summary>
+        private static void InitializeWorkspaceStorageFromSettings()
+        {
+            try
+            {
+                var settingsService = new AppSettingsService();
+                AppCachePathService.SetWorkspaceRoot(
+                    settingsService.ResolveProjectRootPath(settingsService.Load()));
+            }
+            catch
+            {
+                AppCachePathService.SetWorkspaceRoot(AppSettingsService.DefaultProjectRootPath);
+            }
+        }
+
+        /// <summary>
+        /// 工作区路径变化后同步更新缓存根（设置加载 / 迁移成功各调一次）。
+        /// </summary>
+        internal static void ConfigureWorkspaceStorage(string? workspaceRoot)
+        {
+            AppCachePathService.SetWorkspaceRoot(workspaceRoot);
         }
 
         /// <summary>

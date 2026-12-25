@@ -486,6 +486,7 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     {
         _settings = _settingsService.Load();
         ProjectRootPath = _settingsService.ResolveProjectRootPath(_settings);
+        App.ConfigureWorkspaceStorage(ProjectRootPath);
         SetBindableSettings(_settings);
     }
 
@@ -533,6 +534,7 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
             cancellationToken);
 
         ProjectRootPath = newProjectRootPath;
+        App.ConfigureWorkspaceStorage(ProjectRootPath);
         _settings.ProjectRootPath = ProjectRootPath;
         Save();
         EnsureCurrentProjectRoot();

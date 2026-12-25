@@ -3615,7 +3615,7 @@
                         <StackPanel Padding="16" Spacing="12">
                             <TextBlock Text="储存管理" Style="{StaticResource SectionTitleStyle}" />
                             <TextBlock
-                                Text="只清理应用自己的缓存与日志归档，不触碰项目文件；缓存会在需要时重新生成。"
+                                Text="缩略图与视频海报缓存位于工作区的 .GalExcleTools 目录；这里只清理这两类缓存与日志归档，不触碰项目素材，缓存会在需要时重新生成。"
                                 Style="{StaticResource SubtleTextStyle}"
                                 TextWrapping="Wrap" />
                             <controls:SettingRowButton

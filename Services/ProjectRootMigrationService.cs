@@ -29,7 +29,13 @@ internal sealed class ProjectRootMigrationService
         progress?.Report(new ProgressUpdate("正在准备迁移目录...", 2, $"{oldProjectRootPath} -> {newProjectRootPath}", true));
         Directory.CreateDirectory(newProjectRootPath);
 
-        var sourceDirectories = Directory.EnumerateDirectories(oldProjectRootPath, "*", SearchOption.AllDirectories).ToList();
+        // 工具箱自己的缓存/中转/热更新工作目录是机器级的可丢弃数据，而且缩略图、海报键里带
+        // 绝对路径 —— 搬过去也全部命中不了。跳过它，省得复制几百 MB 甚至因文件占用卡住搬迁；
+        // 迁移成功后当前缓存根切到新工作区，需要时自动重建。
+        var sourceDirectories = Directory
+            .EnumerateDirectories(oldProjectRootPath, "*", SearchOption.AllDirectories)
+            .Where(path => !IsWorkspacePrivatePath(oldProjectRootPath, path))
+            .ToList();
         for (var index = 0; index < sourceDirectories.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -42,7 +48,10 @@ internal sealed class ProjectRootMigrationService
             progress?.Report(new ProgressUpdate("正在创建目录结构...", percent, targetDirectory));
         }
 
-        var sourceFiles = Directory.EnumerateFiles(oldProjectRootPath, "*", SearchOption.AllDirectories).ToList();
+        var sourceFiles = Directory
+            .EnumerateFiles(oldProjectRootPath, "*", SearchOption.AllDirectories)
+            .Where(path => !IsWorkspacePrivatePath(oldProjectRootPath, path))
+            .ToList();
         for (var index = 0; index < sourceFiles.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -69,6 +78,15 @@ internal sealed class ProjectRootMigrationService
         progress?.Report(new ProgressUpdate("目录迁移完成", 100, newProjectRootPath));
 
         return new MigrationResult(sourceFiles.Count, sourceDirectories.Count);
+    }
+
+    private static bool IsWorkspacePrivatePath(string workspaceRoot, string path)
+    {
+        var relative = Path.GetRelativePath(workspaceRoot, path);
+        return string.Equals(relative, AppCachePathService.WorkspaceDataFolderName, StringComparison.OrdinalIgnoreCase) ||
+               relative.StartsWith(
+                   AppCachePathService.WorkspaceDataFolderName + Path.DirectorySeparatorChar,
+                   StringComparison.OrdinalIgnoreCase);
     }
 
     private static void VerifyMigratedFiles(

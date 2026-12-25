@@ -99,8 +99,8 @@ internal sealed class VideoAssetService
     }
 
     /// <summary>
-    /// 视频海报缓存：<c>%LOCALAPPDATA%\GalExcleTools\VideoPosters\{hash}.jpg</c>。
-    /// 键 = 源路径 + 大小 + 最后写入时间；不往素材库里丢图。
+    /// 视频海报缓存：<c>&lt;工作区&gt;\.GalExcleTools\Cache\VideoPosters\{hash}.jpg</c>。
+    /// 键 = 源路径 + 大小 + 最后写入时间；不往素材库或项目里丢图，也不占系统盘应用数据目录。
     /// </summary>
     public static string? GetPosterCachePath(string videoPath)
     {
@@ -114,10 +114,7 @@ internal sealed class VideoAssetService
 
             var key = $"{videoPath.ToLowerInvariant()}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
             var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
-            var folder = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "GalExcleTools",
-                "VideoPosters");
+            var folder = AppCachePathService.VideoPosterCacheDirectory;
             Directory.CreateDirectory(folder);
             return Path.Combine(folder, hash[..32] + ".jpg");
         }

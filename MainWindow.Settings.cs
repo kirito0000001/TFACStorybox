@@ -89,6 +89,8 @@ namespace GalExcleTools
                     GetGlobalProgressCancellationToken());
 
                 LoadAllCards();
+                _ = RefreshMaintenanceInfoAsync();
+                LegacyCacheMigrationService.StartInBackground(Settings.ProjectRootPath);
                 CompleteGlobalProgress("目录迁移完成", $"已迁移 {result.FileCount} 个文件、{result.DirectoryCount} 个文件夹");
                 await HideGlobalProgressAfterDelayAsync();
                 SetProjectRootStatus(InfoBarSeverity.Success, "目录迁移完成", $"已迁移并校验 {result.FileCount} 个文件、{result.DirectoryCount} 个文件夹。旧目录已删除：{oldProjectRootPath}");

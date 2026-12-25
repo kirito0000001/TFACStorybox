@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using GalExcleTools.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -124,7 +125,7 @@ internal static class ThumbnailFactory
     /// 把一张图加载进 <see cref="Image"/>。
     ///
     /// <paramref name="decodePixelWidth"/> &gt; 0 时走**缩略图**这条路：
-    /// 先看磁盘缓存（LocalAppData\GalExcleTools\ThumbnailCache），命中直接读小图；
+    /// 先看磁盘缓存（工作区下 <c>.GalExcleTools\Cache\ThumbnailCache</c>），命中直接读小图；
     /// 没命中就按 854 宽解码一次、顺便写一份缓存，下次打开素材库就是秒开。
     /// 传 0 保持原尺寸（看大图、立绘预览这些需要原分辨率的地方）。
     /// </summary>
@@ -258,14 +259,10 @@ internal static class ThumbnailFactory
     // ---------------- 缩略图磁盘缓存 ----------------
     //
     // 键 = 源文件全路径 + 大小 + 最后写入时间 —— 源图换了/改了，键就变，旧缓存自动失效（留着不读）。
-    // 缓存放 LocalAppData，不往素材库里丢文件（避免被同步/备份当成素材）。
+    // 缓存放工作区的工具箱私有目录，既不往素材库/项目里丢文件（避免被同步/备份当成素材），
+    // 也不占系统盘的用户应用数据目录。
 
     public const int ThumbnailCacheWidth = 854;
-
-    private static readonly string ThumbnailCacheFolder = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "GalExcleTools",
-        "ThumbnailCache");
 
     private static string? TryGetThumbnailCachePath(string sourcePath)
     {
@@ -279,7 +276,7 @@ internal static class ThumbnailFactory
 
             var key = $"{sourcePath.ToLowerInvariant()}|{info.Length}|{info.LastWriteTimeUtc.Ticks}";
             var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
-            return Path.Combine(ThumbnailCacheFolder, hash[..32] + ".png");
+            return Path.Combine(AppCachePathService.ThumbnailCacheDirectory, hash[..32] + ".png");
         }
         catch
         {
@@ -291,7 +288,13 @@ internal static class ThumbnailFactory
     {
         try
         {
-            Directory.CreateDirectory(ThumbnailCacheFolder);
+            var cacheFolder = Path.GetDirectoryName(cachePath);
+            if (string.IsNullOrWhiteSpace(cacheFolder))
+            {
+                return false;
+            }
+
+            Directory.CreateDirectory(cacheFolder);
             var sourceFile = await StorageFile.GetFileFromPathAsync(sourcePath);
             using var sourceStream = await sourceFile.OpenReadAsync();
             var decoder = await BitmapDecoder.CreateAsync(sourceStream);
@@ -315,7 +318,7 @@ internal static class ThumbnailFactory
                 ExifOrientationMode.RespectExifOrientation,
                 ColorManagementMode.ColorManageToSRgb);
 
-            var folder = await StorageFolder.GetFolderFromPathAsync(ThumbnailCacheFolder);
+            var folder = await StorageFolder.GetFolderFromPathAsync(cacheFolder);
             var cacheFile = await folder.CreateFileAsync(
                 Path.GetFileName(cachePath),
                 CreationCollisionOption.ReplaceExisting);
