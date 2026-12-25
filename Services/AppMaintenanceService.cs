@@ -135,13 +135,15 @@ internal static class AppMaintenanceService
     }
 
     /// <summary>热更新可清理缓存：已下载的更新包 + 解包暂存；不含运行器、更新日志和启动标记。</summary>
-    public static long GetUpdateCacheSizeBytes() =>
-        GetDirectorySizeBytes(UpdatePackagesDirectory) + GetDirectorySizeBytes(UpdateStagingDirectory);
+    public static long GetUpdateCacheSizeBytes(WorkspaceCacheLayout layout) =>
+        GetDirectorySizeBytes(layout.UpdatePackagesDirectory) + GetDirectorySizeBytes(layout.UpdateStagingDirectory);
 
     public static (int Files, long Bytes) ClearUpdateCache()
     {
-        var packages = ClearDirectory(UpdatePackagesDirectory);
-        var staging = ClearDirectory(UpdateStagingDirectory);
+        // 清理在后台线程跑：先固定布局，避免中途换工作区时清一半旧目录、一半新目录。
+        var layout = AppCachePathService.CurrentLayout;
+        var packages = ClearDirectory(layout.UpdatePackagesDirectory);
+        var staging = ClearDirectory(layout.UpdateStagingDirectory);
         return (packages.Files + staging.Files, packages.Bytes + staging.Bytes);
     }
 

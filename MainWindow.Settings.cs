@@ -933,6 +933,7 @@ namespace GalExcleTools
         private async Task RefreshMaintenanceInfoAsync()
         {
             var version = ++_maintenanceRefreshVersion;
+            var layout = AppCachePathService.CurrentLayout;
             var sizes = await Task.Run(() =>
             {
                 var logs = AppMaintenanceService.LogsDirectory;
@@ -949,9 +950,9 @@ namespace GalExcleTools
                 }
 
                 return (
-                    Thumbnails: AppMaintenanceService.GetDirectorySizeBytes(AppMaintenanceService.ThumbnailCacheDirectory),
-                    Posters: AppMaintenanceService.GetDirectorySizeBytes(AppMaintenanceService.VideoPosterCacheDirectory),
-                    UpdateCaches: AppMaintenanceService.GetUpdateCacheSizeBytes(),
+                    Thumbnails: AppMaintenanceService.GetDirectorySizeBytes(layout.ThumbnailCacheDirectory),
+                    Posters: AppMaintenanceService.GetDirectorySizeBytes(layout.VideoPosterCacheDirectory),
+                    UpdateCaches: AppMaintenanceService.GetUpdateCacheSizeBytes(layout),
                     LogArchives: archiveBytes);
             });
 
@@ -1114,15 +1115,18 @@ namespace GalExcleTools
 
         private bool CanClearUpdateCacheNow()
         {
-            if (!Update.IsDownloading)
+            if (!Update.IsDownloading && !Update.IsUpdaterBusy)
             {
                 return true;
             }
 
+            var updaterBusy = Update.IsUpdaterBusy;
             ShowFloatingTip(
                 InfoBarSeverity.Warning,
-                "正在下载更新",
-                "下载完成前不能清理热更新缓存，请等下载结束或先在进度条上取消。");
+                updaterBusy ? "热更新程序正在运行" : "正在下载更新",
+                updaterBusy
+                    ? "热更新程序可能正在预检或解包；请等它结束，或确认它已退出后再清理缓存。"
+                    : "下载完成前不能清理热更新缓存，请等下载结束或先在进度条上取消。");
             return false;
         }
 

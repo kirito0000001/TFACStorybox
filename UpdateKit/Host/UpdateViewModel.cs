@@ -30,6 +30,7 @@ public sealed class UpdateViewModel : ObservableObject
     private DateTimeOffset? _lastCheckAt;
     private bool _autoCheckAttempted;
     private bool _isDownloading;
+    private int _updaterProcessId;
 
     internal UpdateViewModel(
         IUpdateSettings settings,
@@ -127,6 +128,30 @@ public sealed class UpdateViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// 已经启动的覆盖器进程是否仍在运行。预检超时或取消等待后主程序会留下，
+    /// 它可能仍在读更新包/写解包暂存，不能只凭 <see cref="IsDownloading"/> 判断可以清缓存。
+    /// </summary>
+    public bool IsUpdaterBusy
+    {
+        get
+        {
+            var processId = Volatile.Read(ref _updaterProcessId);
+            if (processId <= 0)
+            {
+                return false;
+            }
+
+            if (UpdateLaunchService.IsProcessAlive(processId))
+            {
+                return true;
+            }
+
+            Interlocked.CompareExchange(ref _updaterProcessId, 0, processId);
+            return false;
+        }
+    }
+
     /// <summary>这一次/最近一次的状态文案（失败原因原样显示，不美化）。</summary>
     public string StatusText
     {
@@ -188,7 +213,7 @@ public sealed class UpdateViewModel : ObservableObject
 
     private bool CanCheck => !IsChecking;
 
-    private bool CanDownload => HasUpdate && !IsDownloading;
+    private bool CanDownload => HasUpdate && !IsDownloading && !IsUpdaterBusy;
 
     private Task ExecuteCheckCommandAsync(CancellationToken commandToken) => RunCheckAsync(isManual: true, commandToken);
 
@@ -321,7 +346,7 @@ public sealed class UpdateViewModel : ObservableObject
     /// </summary>
     private async Task ExecuteDownloadCommandAsync(CancellationToken commandToken)
     {
-        if (IsDownloading || IsChecking)
+        if (IsDownloading || IsChecking || IsUpdaterBusy)
         {
             return;
         }
@@ -478,6 +503,7 @@ public sealed class UpdateViewModel : ObservableObject
                 host.UpdateGlobalProgress(message, 0, null);
             },
             cancellationToken);
+        _updaterProcessId = outcome.ProcessStarted ? outcome.ProcessId : 0;
 
         if (!outcome.Ready)
         {

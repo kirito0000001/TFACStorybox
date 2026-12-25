@@ -361,7 +361,7 @@ internal sealed class UpdateLaunchService
         return string.IsNullOrWhiteSpace(name) ? null : name;
     }
 
-    private static bool IsProcessAlive(int processId)
+    internal static bool IsProcessAlive(int processId)
     {
         try
         {

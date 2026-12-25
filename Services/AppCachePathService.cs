@@ -51,6 +51,9 @@ internal static class AppCachePathService
 
     public static string WorkspaceRoot => Volatile.Read(ref _layout).WorkspaceRoot;
 
+    /// <summary>当前整份布局的快照；一次复合操作（统计/清理多个目录）只取一次，避免跨工作区混读。</summary>
+    public static WorkspaceCacheLayout CurrentLayout => Volatile.Read(ref _layout);
+
     public static string DataDirectory => Volatile.Read(ref _layout).DataDirectory;
 
     public static string CacheDirectory => Volatile.Read(ref _layout).CacheDirectory;
