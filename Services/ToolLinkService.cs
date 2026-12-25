@@ -412,7 +412,8 @@ internal static class ToolLinkService
         try
         {
             var relative = Path.GetRelativePath(root, filePath);
-            return relative.Count(character => character is Path.DirectorySeparatorChar or Path.AltDirectorySeparatorChar);
+            return relative.Count(character =>
+                character == Path.DirectorySeparatorChar || character == Path.AltDirectorySeparatorChar);
         }
         catch (ArgumentException)
         {
