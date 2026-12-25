@@ -9,14 +9,33 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
-        private DispatcherQueueTimer? _mixerSaveTimer;
-        private bool _hasPendingMixerSettingsSave;
+        private const int MixerSaveDelayMilliseconds = 400;
 
-        /// <summary>
-        /// 取混音设置。老存档里没有这一段（或显式写了 null）时补一个默认值 ——
-        /// CurrentSettings.Mixer 是非空属性，这里集中兜底，调用处就不必各自判空。
-        /// </summary>
-        private VoiceMixerSettings GetOrCreateMixer()
+        private sealed record MixerChannelControl(
+            string Label,
+            Slider Slider,
+            TextBlock ValueText,
+            Func<VoiceMixerSettings, double> GetVolume,
+            Action<VoiceMixerSettings, double> SetVolume);
+
+        private DispatcherQueueTimer? _mixerSaveTimer;
+        private MixerChannelControl[]? _mixerControls;
+        private bool _hasPendingMixerSettingsSave;
+        private bool _isInitializingMixer;
+
+        private MixerChannelControl[] MixerControls => _mixerControls ??=
+        [
+            new("主音量", MixerMasterSlider, MixerMasterValue, mixer => mixer.Master, (mixer, value) => mixer.Master = value),
+            new("语音", MixerVoiceSlider, MixerVoiceValue, mixer => mixer.Voice, (mixer, value) => mixer.Voice = value),
+            new("BGM", MixerBgmSlider, MixerBgmValue, mixer => mixer.Bgm, (mixer, value) => mixer.Bgm = value),
+            new("语音播放时 BGM", MixerBgmDuringVoiceSlider, MixerBgmDuringVoiceValue, mixer => mixer.BgmDuringVoice, (mixer, value) => mixer.BgmDuringVoice = value),
+            new("剧情音效", MixerSceneSeSlider, MixerSceneSeValue, mixer => mixer.SceneSe, (mixer, value) => mixer.SceneSe = value),
+            new("影像", MixerMovieSlider, MixerMovieValue, mixer => mixer.Movie, (mixer, value) => mixer.Movie = value),
+            new("环境音", MixerBgvNormalSlider, MixerBgvNormalValue, mixer => mixer.BgvNormal, (mixer, value) => mixer.BgvNormal = value)
+        ];
+
+        /// <summary>读取混音设置；旧存档缺少该段或显式保存为 null 时补默认值。</summary>
+        private VoiceMixerSettings EnsureMixerSettings()
         {
             var settings = Settings.CurrentSettings;
             if (settings.Mixer is null)
@@ -27,86 +46,76 @@ namespace GalExcleTools
             return settings.Mixer;
         }
 
+        private static string FormatMixerVolume(double value) => ((int)Math.Round(value)).ToString();
 
-
-        // ---------------------------------------------------------------------
-        // 音频合成器：主音量 × 各有效播放通道；只保留真的接到播放器的滑块
-        // ---------------------------------------------------------------------
-
-        /// <summary>启动时把设置里的合成器档位灌进界面一次。</summary>
-        private void InitializeMixerControls()
+        private MixerChannelControl? FindMixerChannel(Slider slider)
         {
-            var mixer = GetOrCreateMixer();
-
-            void Apply(double value, Slider slider, TextBlock label)
+            foreach (var channel in MixerControls)
             {
-                slider.Value = Math.Clamp(value, 0, 100);
-                label.Text = ((int)Math.Round(slider.Value)).ToString();
+                if (ReferenceEquals(channel.Slider, slider))
+                {
+                    return channel;
+                }
             }
 
-            Apply(mixer.Master, MixerMasterSlider, MixerMasterValue);
-            Apply(mixer.Voice, MixerVoiceSlider, MixerVoiceValue);
-            Apply(mixer.Bgm, MixerBgmSlider, MixerBgmValue);
-            Apply(mixer.BgmDuringVoice, MixerBgmDuringVoiceSlider, MixerBgmDuringVoiceValue);
-            Apply(mixer.SceneSe, MixerSceneSeSlider, MixerSceneSeValue);
-            Apply(mixer.Movie, MixerMovieSlider, MixerMovieValue);
-            Apply(mixer.BgvNormal, MixerBgvNormalSlider, MixerBgvNormalValue);
+            return null;
+        }
 
-            MixerKeepBgmCheckBox.IsChecked = mixer.KeepBgmDuringVoice;
+        /// <summary>启动时把已保存的混音参数写入控件。</summary>
+        private void InitializeMixerControls()
+        {
+            var mixer = EnsureMixerSettings();
+            _isInitializingMixer = true;
+            try
+            {
+                foreach (var channel in MixerControls)
+                {
+                    channel.Slider.Value = Math.Clamp(channel.GetVolume(mixer), 0, 100);
+                    channel.ValueText.Text = FormatMixerVolume(channel.Slider.Value);
+                }
+
+                MixerKeepBgmCheckBox.IsChecked = mixer.KeepBgmDuringVoice;
+            }
+            finally
+            {
+                _isInitializingMixer = false;
+            }
+
             ApplyMixerVolumes();
         }
 
         private void MixerSlider_ValueChanged(object sender, RangeBaseValueChangedEventArgs e)
         {
-            if (sender is not Slider slider || slider.Tag is not string key)
+            if (_isInitializingMixer ||
+                sender is not Slider slider ||
+                FindMixerChannel(slider) is not { } channel)
             {
                 return;
             }
 
-            var percent = Math.Round(e.NewValue);
-            var mixer = GetOrCreateMixer();
-
-            switch (key)
-            {
-                case "Master": mixer.Master = percent; break;
-                case "Voice": mixer.Voice = percent; break;
-                case "Bgm": mixer.Bgm = percent; break;
-                case "BgmDuringVoice": mixer.BgmDuringVoice = percent; break;
-                case "SceneSe": mixer.SceneSe = percent; break;
-                case "Movie": mixer.Movie = percent; break;
-                case "BgvNormal": mixer.BgvNormal = percent; break;
-                default: return;
-            }
-
-            UpdateMixerValueLabel(key, percent);
+            var volume = Math.Round(e.NewValue);
+            channel.SetVolume(EnsureMixerSettings(), volume);
+            channel.ValueText.Text = FormatMixerVolume(volume);
             ApplyMixerVolumes();
             ScheduleMixerSettingsSave();
         }
 
         private void MixerKeepBgmCheckBox_Changed(object sender, RoutedEventArgs e)
         {
-            GetOrCreateMixer().KeepBgmDuringVoice = MixerKeepBgmCheckBox.IsChecked == true;
+            var keepBgm = MixerKeepBgmCheckBox.IsChecked == true;
+            var mixer = EnsureMixerSettings();
+            if (_isInitializingMixer || mixer.KeepBgmDuringVoice == keepBgm)
+            {
+                return;
+            }
+
+            mixer.KeepBgmDuringVoice = keepBgm;
             ApplyMixerVolumes();
             ScheduleMixerSettingsSave();
         }
 
-        private void UpdateMixerValueLabel(string key, double percent)
-        {
-            var text = ((int)percent).ToString();
-            switch (key)
-            {
-                case "Master": MixerMasterValue.Text = text; break;
-                case "Voice": MixerVoiceValue.Text = text; break;
-                case "Bgm": MixerBgmValue.Text = text; break;
-                case "BgmDuringVoice": MixerBgmDuringVoiceValue.Text = text; break;
-                case "SceneSe": MixerSceneSeValue.Text = text; break;
-                case "Movie": MixerMovieValue.Text = text; break;
-                case "BgvNormal": MixerBgvNormalValue.Text = text; break;
-            }
-        }
-
-        /// <summary>当前是否真的有语音在播（剧情台词或试听），决定 BGM 是否进 ducking 档位。</summary>
-        private bool IsVoiceAudible =>
+        /// <summary>剧情语音或试听语音正在播放时，BGM 改用语音播放档位。</summary>
+        private bool IsVoicePlaying =>
             _storyVoicePlayback.IsPlaying ||
             (_voicePlayingRowId is not null
              && !_voicePreviewPaused
@@ -114,84 +123,72 @@ namespace GalExcleTools
              && _projectVoicePreviewPlayer.PlaybackSession.PlaybackState == MediaPlaybackState.Playing
              && !string.Equals(_voiceCompletedRowId, _voicePlayingRowId, StringComparison.Ordinal));
 
-        /// <summary>
-        /// 把百分比算成 0~1 的媒体音量。**主音量是乘数**，各通道再乘一次 ——
-        /// 这样"主音量拉到 0 全部静音"和"单独调 BGM"同时成立。
-        /// </summary>
+        /// <summary>实际音量为百分比换算后的主音量乘以通道音量，并叠加弹窗试听时的 BGM 压低系数。</summary>
         private void ApplyMixerVolumes()
         {
-            var mixer = GetOrCreateMixer();
-            static double P(double percent) => Math.Clamp(percent / 100d, 0d, 1d);
+            var mixer = EnsureMixerSettings();
+            static double ToLinearVolume(double percent) => Math.Clamp(percent / 100d, 0d, 1d);
 
-            var master = P(mixer.Master);
+            var master = ToLinearVolume(mixer.Master);
 
-            _projectVoicePreviewPlayer.Volume = master * P(mixer.Voice);
+            _projectVoicePreviewPlayer.Volume = master * ToLinearVolume(mixer.Voice);
 
-            var bgmPercent = IsVoiceAudible && !mixer.KeepBgmDuringVoice
+            var bgmPercent = IsVoicePlaying && !mixer.KeepBgmDuringVoice
                 ? mixer.BgmDuringVoice
                 : mixer.Bgm;
             if (BgmPlayerElement?.MediaPlayer is { } musicPlayer)
             {
-                musicPlayer.Volume = master * P(bgmPercent);
+                musicPlayer.Volume = master * ToLinearVolume(bgmPercent);
             }
 
-            // 剧情编辑器的四路音频（BGM / 环境音 / 音效 / 语音）各自对到混音器通道，
-            // 这样在编辑器里切分区、播 BGM 就能直接试出音量是否合适。
-            var storyBgmVolume = master * P(bgmPercent);
+            var storyBgmVolume = master * ToLinearVolume(bgmPercent);
             if (_isStoryPreviewAudioDucking)
             {
-                // 正在弹窗里试听素材：BGM 压到 40%，不压住试听那首。
                 storyBgmVolume *= StoryPreviewBgmDuckingFactor;
             }
 
             _storyBgmPlayback.Volume = storyBgmVolume;
-            _storyScenePlayback.Volume = master * P(mixer.BgvNormal);
-            _storySoundEffectPlayback.Volume = master * P(mixer.SceneSe);
-            _storyVoicePlayback.Volume = master * P(mixer.Voice);
-            _videoAudioPlayer.Volume = master * P(mixer.Movie);
-            _videoPlayer.Volume = master * P(mixer.Movie);
-            _storyVideoAudioPlayer.Volume = master * P(mixer.Movie);
+            _storyScenePlayback.Volume = master * ToLinearVolume(mixer.BgvNormal);
+            _storySoundEffectPlayback.Volume = master * ToLinearVolume(mixer.SceneSe);
+            _storyVoicePlayback.Volume = master * ToLinearVolume(mixer.Voice);
+            _videoAudioPlayer.Volume = master * ToLinearVolume(mixer.Movie);
+            _videoPlayer.Volume = master * ToLinearVolume(mixer.Movie);
+            _storyVideoAudioPlayer.Volume = master * ToLinearVolume(mixer.Movie);
             if (_storyVideoPlayer is not null)
             {
-                _storyVideoPlayer.Volume = master * P(mixer.Movie);
+                _storyVideoPlayer.Volume = master * ToLinearVolume(mixer.Movie);
             }
         }
 
-        /// <summary>
-        /// 选择弹窗开始 / 结束试听时调用：把编辑器 BGM 压低 / 恢复。
-        /// 音量统一由 <see cref="ApplyMixerVolumes"/> 算，这里只改状态再让它重算一遍。
-        /// </summary>
-        private void SetStoryPreviewAudioDucking(bool ducking)
+        private void SetStoryPreviewAudioDucking(bool isDucking)
         {
-            // MediaPlayer 的事件不一定在 UI 线程上回调；这里要改 MediaPlayer 音量、
-            // 会连带碰 UI 相关服务，所以统一排回 UI 线程（幂等，重复进来会被状态拦掉）。
             if (!DispatcherQueue.HasThreadAccess)
             {
-                DispatcherQueue.TryEnqueue(() => SetStoryPreviewAudioDucking(ducking));
+                DispatcherQueue.TryEnqueue(() => SetStoryPreviewAudioDucking(isDucking));
                 return;
             }
 
-            if (_isStoryPreviewAudioDucking == ducking)
+            if (_isStoryPreviewAudioDucking == isDucking)
             {
                 return;
             }
 
-            _isStoryPreviewAudioDucking = ducking;
+            _isStoryPreviewAudioDucking = isDucking;
             ApplyMixerVolumes();
         }
 
-        /// <summary>
-        /// 滑块的 ValueChanged 会连发几十次，写盘必须防抖 ——
-        /// 否则拖一次音量条就是几十次 JSON 落盘。
-        /// </summary>
+        /// <summary>滑块拖动会连续触发变化事件，停止变化 400ms 后再写盘。</summary>
         private void ScheduleMixerSettingsSave()
         {
             _hasPendingMixerSettingsSave = true;
-            _mixerSaveTimer ??= DispatcherQueue.CreateTimer();
-            _mixerSaveTimer.Interval = TimeSpan.FromMilliseconds(400);
-            _mixerSaveTimer.IsRepeating = false;
-            _mixerSaveTimer.Tick -= MixerSaveTimer_Tick;
-            _mixerSaveTimer.Tick += MixerSaveTimer_Tick;
+            if (_mixerSaveTimer is null)
+            {
+                _mixerSaveTimer = DispatcherQueue.CreateTimer();
+                _mixerSaveTimer.Interval = TimeSpan.FromMilliseconds(MixerSaveDelayMilliseconds);
+                _mixerSaveTimer.IsRepeating = false;
+                _mixerSaveTimer.Tick += MixerSaveTimer_Tick;
+            }
+
             _mixerSaveTimer.Stop();
             _mixerSaveTimer.Start();
         }
@@ -201,7 +198,16 @@ namespace GalExcleTools
             PersistPendingMixerSettings();
         }
 
-        /// <summary>音频合成器滑块的防抖落盘；窗口关闭前也走这里，避免最后一次拖动丢在 400ms 防抖窗口里。</summary>
+        private static string DescribeMixerSettings(VoiceMixerSettings mixer)
+        {
+            return $"主音量 {FormatMixerVolume(mixer.Master)}%，语音 {FormatMixerVolume(mixer.Voice)}%，"
+                + $"BGM {FormatMixerVolume(mixer.Bgm)}%，语音播放时 BGM {FormatMixerVolume(mixer.BgmDuringVoice)}%，"
+                + $"剧情音效 {FormatMixerVolume(mixer.SceneSe)}%，影像 {FormatMixerVolume(mixer.Movie)}%，"
+                + $"环境音 {FormatMixerVolume(mixer.BgvNormal)}%，"
+                + $"语音播放时不降低 BGM：{(mixer.KeepBgmDuringVoice ? "开" : "关")}";
+        }
+
+        /// <summary>保存防抖中的混音参数；窗口关闭前也会调用，避免最后一次调整未落盘。</summary>
         private void PersistPendingMixerSettings()
         {
             if (!_hasPendingMixerSettingsSave)
@@ -211,14 +217,15 @@ namespace GalExcleTools
 
             _hasPendingMixerSettingsSave = false;
             _mixerSaveTimer?.Stop();
-            try
+            SaveAppSettings();
+            var summary = DescribeMixerSettings(EnsureMixerSettings());
+            if (Settings.LastSaveSucceeded)
             {
-                SaveAppSettings();
+                AppendLog(LogKind.User, $"音频合成器：{summary}");
             }
-            catch (Exception error) when (
-                error is IOException or UnauthorizedAccessException or NotSupportedException)
+            else
             {
-                AppendLog(LogKind.Warning, "保存音频合成器设置失败，本次更改可能只在当前运行中有效。", error);
+                AppendLog(LogKind.Warning, $"音频合成器设置未能写入，当前运行中仍生效：{summary}");
             }
         }
     }
