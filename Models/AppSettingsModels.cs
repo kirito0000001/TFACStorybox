@@ -4,12 +4,7 @@ using AxTools.UpdateKit;
 
 namespace GalExcleTools;
 
-/// <summary>
-/// 「音频合成器」的通道音量（0~100，百分比）。
-///
-/// 每个通道都是**独立百分比**，实际音量 = 主音量 × 通道音量。只保留工具箱真的有
-/// 播放器消费的通道：语音、BGM、语音时 BGM、剧情音效、影像、环境音（BGV）。
-/// </summary>
+/// <summary>音频合成器参数；各音量字段均为 0-100 的百分比。</summary>
 internal sealed class VoiceMixerSettings
 {
     public double Master { get; set; } = 100;
@@ -18,10 +13,10 @@ internal sealed class VoiceMixerSettings
 
     public double Bgm { get; set; } = 50;
 
-    /// <summary>语音播放时 BGM 降到的音量（游戏里的 ducking）。</summary>
+    /// <summary>语音播放期间 BGM 切换到的音量档位。</summary>
     public double BgmDuringVoice { get; set; } = 50;
 
-    /// <summary>勾上 = 语音播放时**不**降低 BGM（对应设置页那句「不降低BGM音量」）。</summary>
+    /// <summary>语音播放期间保持 <see cref="Bgm"/> 档位，不切换到 <see cref="BgmDuringVoice"/>。</summary>
     public bool KeepBgmDuringVoice { get; set; }
 
     public double SceneSe { get; set; } = 80;
@@ -31,16 +26,16 @@ internal sealed class VoiceMixerSettings
     public double BgvNormal { get; set; } = 70;
 }
 
-/// <summary>启动完成时停在哪一页。</summary>
+/// <summary>启动后恢复到的位置。</summary>
 internal enum StartupBehavior
 {
-    /// <summary>恢复上次打开的项目和分区（原有行为）。</summary>
+    /// <summary>恢复上次打开的项目和分区。</summary>
     RestoreLastSession = 0,
 
-    /// <summary>恢复上次打开的项目，但停在项目概览。</summary>
+    /// <summary>恢复上次打开的项目并停在项目概览。</summary>
     OpenLastProjectOverview = 1,
 
-    /// <summary>总是先看到项目列表。</summary>
+    /// <summary>停在项目列表。</summary>
     ShowProjectList = 2
 }
 
@@ -48,47 +43,40 @@ internal sealed class AppSettings
 {
     public string? ProjectRootPath { get; set; }
 
+    /// <summary>旧主题字段，与 <see cref="ThemeMode"/> 配合兼容旧存档。</summary>
     public bool NightModeEnabled { get; set; }
 
-    /// <summary>
-    /// 是否显示底部输出日志面板。
-    ///
-    /// 日志记录本身始终开启：每条日志照常写入 runtime.log 并留在本次运行的内存队列里；
-    /// 这个值只决定面板是否显示。JSON 键继续用旧名 <c>LogEnabled</c>，保证老设置可直接读入。
-    /// </summary>
+    /// <summary>是否显示底部日志面板；日志记录始终启用。持久化键沿用旧名 <c>LogEnabled</c>。</summary>
     [JsonPropertyName("LogEnabled")]
     public bool ShowLogPanel { get; set; } = true;
 
-    /// <summary>
-    /// 界面主题：<c>System</c> / <c>Light</c> / <c>Dark</c>。
-    /// 老版本没有这个字段，读到时按 <see cref="NightModeEnabled"/> 兼容。
-    /// </summary>
+    /// <summary>界面主题：<c>System</c> / <c>Light</c> / <c>Dark</c>；缺失时按 <see cref="NightModeEnabled"/> 解析。</summary>
     public string? ThemeMode { get; set; }
 
-    /// <summary>启动完成时停在项目列表、上次项目概览，还是完整恢复上次项目和分区。</summary>
+    /// <summary>启动后恢复到的位置。</summary>
     public StartupBehavior StartupBehavior { get; set; } = StartupBehavior.RestoreLastSession;
 
-    /// <summary>音频合成器各通道音量；老存档没有这一段时用默认值。</summary>
+    /// <summary>音频合成器参数；存档缺少该段或为 null 时使用默认值。</summary>
     public VoiceMixerSettings Mixer { get; set; } = new();
 
     public bool ShowFullStoryChapterLength { get; set; }
 
-    /// <summary>剧情编辑器预览默认显示完整立绘（不勾就只显示上半身）。</summary>
+    /// <summary>剧情编辑器预览是否默认显示完整立绘。</summary>
     public bool ShowFullStoryCharacterArt { get; set; }
 
-    /// <summary>剧情编辑器预览默认显示 4 号位。</summary>
+    /// <summary>剧情编辑器预览是否默认显示 4 号位。</summary>
     public bool ShowStoryCharacterSlot4 { get; set; }
 
-    /// <summary>剧情编辑器预览默认显示 5 号位。</summary>
+    /// <summary>剧情编辑器预览是否默认显示 5 号位。</summary>
     public bool ShowStoryCharacterSlot5 { get; set; }
 
-    /// <summary>外部音频编辑器：Audition 的 exe 路径；留空时对应菜单项提示去配置。</summary>
+    /// <summary>Adobe Audition 可执行文件路径；null 表示未配置。</summary>
     public string? AudioAuditionEditorPath { get; set; }
 
-    /// <summary>外部音频编辑器：SoundCraft 的 exe 路径。</summary>
+    /// <summary>SoundCraft 可执行文件路径；null 表示未配置。</summary>
     public string? AudioSoundCraftEditorPath { get; set; }
 
-    /// <summary>图集打包用 Python；留空走随包解释器 / 系统 Python。</summary>
+    /// <summary>图集打包使用的 Python 路径；null 表示自动选择随包解释器或系统 Python。</summary>
     public string? AtlasPythonPath { get; set; }
 
     public UpdateChannel UpdateChannel { get; set; } = UpdateChannel.Stable;
@@ -99,44 +87,16 @@ internal sealed class AppSettings
 
     public DateTimeOffset? UpdateLastCheckAt { get; set; }
 
-    /// <summary>
-    /// 立绘同步形态：<c>ImageOnly</c>（默认，一张图一张贴图）/ <c>Atlas</c>（合集打成图集、成员拆成精灵）。
-    ///
-    /// 【为什么存在这里、还存字符串】
-    /// 它是同步策略（不属于某个项目的绑定），所以放应用设置里，切一次以后都按它走。
-    /// 存字符串不存枚举数字：枚举以后加值、调顺序时，
-    /// 老配置里的 "Atlas" 还认得出，存数字就会指到别的形态上。
-    /// 认不出来的值一律按纯图片走（见 <see cref="LustrationSyncModeExtensions.Parse"/>）。
-    /// </summary>
+    /// <summary>立绘同步形态：<c>ImageOnly</c> 或 <c>Atlas</c>；以字符串持久化，未知值按 <c>ImageOnly</c> 解析。</summary>
     public string? LustrationSyncMode { get; set; }
 
-    /// <summary>
-    /// 语音规整用的 ffmpeg.exe。留空 = 用随包副本（<c>Tools\Audio\ffmpeg\ffmpeg.exe</c>）。
-    ///
-    /// 配过就**只认配的那个**、不偷偷回落到随包版本 —— 否则用户「明明改了路径却没生效」，
-    /// 而且不知道为什么。解析顺序的唯一实现在 <c>Services/Audio/FfmpegLocator</c>。
-    /// </summary>
+    /// <summary>FFmpeg 可执行文件路径；配置后仅使用该路径，null 时使用随包副本。解析逻辑见 <see cref="GalExcleTools.Services.FfmpegLocator"/>。</summary>
     public string? FFmpegPath { get; set; }
 
-    /// <summary>
-    /// **上次打开的项目**的绝对路径（机器级记忆）。
-    ///
-    /// 【它解决什么】以前重启后永远是空工作台，每次都要重新点一次项目卡。
-    /// 现在启动时按它恢复当前项目：左栏解锁、分区1 直接显示该项目概览。
-    ///
-    /// 【为什么是绝对路径而不是文件夹名】工作区根可以换；存路径最直白，
-    /// 找不到就当没有（静默清空，不打扰）。
-    ///
-    /// 【它不负责同步台的项目】同步台只跟当前打开的项目走，不再另存一个"同步台选的项目"；
-    /// 项目 → 虚幻工程的绑定写在各自 <c>project.meta.json</c> 里。
-    /// </summary>
+    /// <summary>上次打开的项目绝对路径；路径不存在时按未打开处理。</summary>
     public string? LastProjectPath { get; set; }
 
-    /// <summary>
-    /// 上次停在哪个左栏分区（<c>ToolboxModuleKey</c> 的名字）。
-    ///
-    /// 重启后直接回到那个分区，而不是永远回到项目概览。认不出来就回项目概览。
-    /// </summary>
+    /// <summary>上次停留的左栏分区键（<see cref="ToolboxModuleKey"/> 的名称）；未知值回退到项目概览。</summary>
     public string? LastModuleKey { get; set; }
 
 }

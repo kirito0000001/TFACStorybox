@@ -29,11 +29,13 @@ internal sealed class AppSettingsService
 
         try
         {
-            var settingsJson = File.ReadAllText(SettingsFilePath);
-            return JsonSerializer.Deserialize<AppSettings>(settingsJson) ?? new AppSettings();
+            var json = File.ReadAllText(SettingsFilePath);
+            return JsonSerializer.Deserialize<AppSettings>(json) ?? new AppSettings();
         }
-        catch
+        catch (Exception error) when (
+            error is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
         {
+            ToolboxLog.Warn($"读取整体设置失败，使用默认值：{SettingsFilePath}", error);
             return new AppSettings();
         }
     }
@@ -41,7 +43,7 @@ internal sealed class AppSettingsService
     public void Save(AppSettings settings)
     {
         Directory.CreateDirectory(SettingsDirectoryPath);
-        // 整份设置写得频繁（拖动滑块等），临时文件 + 原子替换，写到一半崩溃不会把旧设置毁掉。
+        // 设置按整份写回，先写临时文件再原子替换，避免中断写入损坏已有配置。
         AtomicFileWriter.WriteAllText(SettingsFilePath, JsonSerializer.Serialize(settings, JsonOptions));
     }
 

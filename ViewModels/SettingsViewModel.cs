@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using GalExcleTools.Services;
@@ -56,7 +55,7 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     /// <summary>非关键设置落盘失败时通知界面；不抛回属性 setter/绑定，避免一次磁盘错误把程序带崩。</summary>
     public event EventHandler<Exception>? SaveFailed;
 
-    /// <summary>最近一次偏好设置落盘是否成功；工具连结等“写了内存还要报成功”的流程用它决定是否继续。</summary>
+    /// <summary>最近一次设置写入是否成功，供工具连结等流程判断是否需要提示失败。</summary>
     public bool LastSaveSucceeded { get; private set; } = true;
 
     public AppSettings CurrentSettings => _settings;
@@ -96,7 +95,7 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         private set => SetProperty(ref _projectRootStatusSeverity, value);
     }
 
-    /// <summary>0 = 跟随系统 / 1 = 浅色 / 2 = 深色。点击界面主题行后弹单选列表。</summary>
+    /// <summary>0 = 跟随系统 / 1 = 浅色 / 2 = 深色。</summary>
     public int ThemeModeIndex
     {
         get => _themeModeIndex;
@@ -184,10 +183,7 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         }
     }
 
-    /// <summary>
-    /// 语音规整用的 ffmpeg.exe。空串 = 用随包副本（<c>Tools\Audio\ffmpeg\ffmpeg.exe</c>）。
-    /// 落到 <c>settings.json</c> 时把空串归一成 null，免得配置文件里留一个没意义的 ""。
-    /// </summary>
+    /// <summary>FFmpeg 可执行路径；空串表示使用随包副本。写入设置时归一成 null。</summary>
     public string FFmpegPath
     {
         get => _ffmpegPath;
@@ -369,16 +365,10 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         ? "最近检查：尚未检查"
         : $"最近检查：{_settings.UpdateLastCheckAt.Value.LocalDateTime:yyyy-MM-dd HH:mm}";
 
-    /// <summary>
-    /// 上次检查更新的时间（<c>settings.json</c> 里那一份）。热更新的「请求预算」靠它判断
-    /// 「手一抖点两下」——10 秒内重复手点直接复用上次结果，不再发请求。
-    /// </summary>
+    /// <summary>上次检查更新的时间，供更新流程判断是否可以复用最近一次检查结果。</summary>
     public DateTimeOffset? UpdateLastCheckAt => _settings.UpdateLastCheckAt;
 
-    /// <summary>
-    /// 记下这一次检查更新的时间。只写时间、不写结论：结论走
-    /// <c>UpdateViewModel.StatusText</c>（那一句是设计里定死的文案，不该由设置页改写）。
-    /// </summary>
+    /// <summary>记录检查时间并保存，不修改更新状态文案。</summary>
     public void RecordUpdateCheckResult(DateTimeOffset checkedAt)
     {
         _settings.UpdateLastCheckAt = checkedAt;
@@ -498,7 +488,7 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         }
     }
 
-    private bool UpdateSetting<T>(
+    private void UpdateSetting<T>(
         ref T field,
         T value,
         Action<AppSettings> writeSetting,
@@ -508,7 +498,7 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     {
         if (!SetProperty(ref field, value))
         {
-            return false;
+            return;
         }
 
         writeSetting(_settings);
@@ -520,11 +510,10 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
 
         if (_isLoadingSettings)
         {
-            return true;
+            return;
         }
 
         Save();
         afterSave?.Invoke();
-        return true;
     }
 }

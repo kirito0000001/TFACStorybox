@@ -18,6 +18,7 @@ namespace GalExcleTools
         /// <summary>整体设置低于这个内容宽度时收起右侧关于栏，把宽度让给设置控件（半屏/窄窗口仍可用）。</summary>
         private const double SettingsAboutHideWidth = 1060;
         private const double SettingsAboutWidth = 300;
+        private readonly UISettings _systemThemeSettings = new();
         private bool _isWorkspaceMigrationBusy;
 
         private void SettingsPage_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -60,6 +61,7 @@ namespace GalExcleTools
             var selectedFolder = await picker.PickSingleFolderAsync();
             if (selectedFolder is null)
             {
+                AppendLog(LogKind.User, "取消选择新的整体项目父目录。");
                 return;
             }
 
@@ -154,11 +156,12 @@ namespace GalExcleTools
         {
             Settings.SetProjectRootStatus(severity, title, message);
 
-            var logKind = severity == InfoBarSeverity.Error
-                ? LogKind.Error
-                : severity == InfoBarSeverity.Warning
-                    ? LogKind.Warning
-                    : LogKind.Info;
+            var logKind = severity switch
+            {
+                InfoBarSeverity.Error => LogKind.Error,
+                InfoBarSeverity.Warning => LogKind.Warning,
+                _ => LogKind.Info
+            };
             AppendLog(logKind, $"{title}：{message}");
         }
 
@@ -194,10 +197,7 @@ namespace GalExcleTools
             AppendLog(LogKind.User, $"界面主题：{Settings.ThemeModeText}");
         }
 
-        /// <summary>
-        /// 工作区设置那一行：右侧值按状态染色。已就绪/已确认走成功绿；失败走错误红；
-        /// 警告按组件规范走黄。路径本身不在这里赋值，由 XAML 绑定到 ProjectRootPath。
-        /// </summary>
+        /// <summary>按工作区状态更新行的值颜色和提示文字；路径值由 XAML 绑定到 ProjectRootPath。</summary>
         private void UpdateWorkspaceSettingsRow()
         {
             if (WorkspaceSettingsRow is null)
@@ -221,7 +221,6 @@ namespace GalExcleTools
                 WorkspaceSettingsRow,
                 $"{Settings.ProjectRootPath}\n{status}\n左键更改工作区位置，右键查看工作区设置说明");
         }
-        private readonly UISettings _systemThemeSettings = new();
 
         private void SaveAppSettings()
         {
@@ -231,15 +230,13 @@ namespace GalExcleTools
         private void ApplyThemeSettings()
         {
             var isDark = Settings.IsDarkTheme;
-            // 先盖画笔再换元素主题：这一页之后建出来的东西（卡片、对比表那些**在代码里**
-            // 取画笔的地方）都得取到"工具正在显示的那一套"。
-            // 返回 0 表示一个画笔都没取到 —— 那条路这次没兜住，留一行日志好排查。
+            // 先同步应用级 Brush，再切换元素主题，保证代码后续读取 Brush 时与界面使用同一套主题资源。
             if (ApplyThemeResourceOverride(isDark) == 0)
             {
                 AppendLog(
                     LogKind.Warning,
-                    $"主题画笔覆盖没取到任何画笔（themeKey={(isDark ? "Dark" : "Light")}）："
-                    + "应用级那条查找路可能摸不到系统主题字典，切换主题后颜色也许不会立刻跟上，重启即可。");
+                    $"未找到可覆盖的主题画笔资源（themeKey={(isDark ? "Dark" : "Light")}），"
+                    + "当前主题切换可能需重启后才会应用到全部代码读取的画笔。");
             }
 
             RootGrid.RequestedTheme = isDark
@@ -261,30 +258,10 @@ namespace GalExcleTools
         }
 
         /// <summary>
-        /// 把**当前主题那一套画笔**提到应用级资源里。
-        ///
-        /// 【为什么非有这一步】代码里取画笔只能写 <c>Application.Current.Resources["…Brush"]</c>，
-        /// 而那个索引器按**应用主题**解析（<c>Application.RequestedTheme</c>），
-        /// 跟 <c>RootGrid.RequestedTheme</c>（「整体设置 → 界面主题」定的主题）**是两回事**：
-        ///   · XAML 里的 <c>{ThemeResource}</c> 跟着**元素**主题走 → 对；
-        ///   · 代码里取的却是那条应用级的路 → 另一套 → 错。
-        /// 2026-10-16 实测（系统白天、界面也浅色）那条路落在**深色**那套上：素材库里图片名字
-        /// 取到 <c>TextFillColorSecondaryBrush</c> 的深色值（#C5FFFFFF，压在浅色卡片上就是
-        /// 看不见的白字），同步对比表的行取到纯白（整片空白）。截图取样核过：
-        /// 文字像素比底色**更亮**，正是深色主题那套笔画上去的结果。
-        ///
-        /// 【根治在别处】启动时 <c>App.ApplySavedThemeBeforeFirstWindow</c> 已经把
-        /// <c>Application.RequestedTheme</c> 钉成用户设置的主题了，所以开机那次本来就是对的。
-        /// 这里是**运行中切换开关**的兜底：那个属性过时就设不动，只能把目标主题的画笔盖上来。
-        ///
-        /// 【做法】把目标主题那份字典里的画笔逐个盖到应用级：之后无论 XAML 还是代码，
-        /// 取到的都是同一套（工具真正在显示的那套）。**值本来就相同时是空操作**，所以安全。
-        ///
-        /// ⚠️ 只覆盖 Brush：样式（AccentButtonStyle 之类）在应用级没有这个主题差异问题，
-        /// 复制一份出来反而会和控件模板打架。
-        /// ⚠️ 高对比度主题不受这里影响（工具本来就强制 Light/Dark，这是既有行为，没动它）。
-        /// ⚠️ 万一这份字典摸不到系统主题画笔（返回 0），调用方会记一条警告 —— 那种情况下
-        /// 切换主题得重启才彻底生效。
+        /// 把指定主题字典中的 Brush 复制到应用级资源。
+        /// 应用资源索引器按应用主题解析，而 RootGrid.RequestedTheme 使用用户选择的主题；
+        /// 逐项复制可让代码读取的 Brush 与当前元素主题一致。只覆盖 Brush，不复制样式资源；
+        /// 找不到主题字典时返回 0，由调用方记录警告。
         /// </summary>
         private static int ApplyThemeResourceOverride(bool isDark)
         {
@@ -308,9 +285,7 @@ namespace GalExcleTools
             return copied;
         }
 
-        // 最小化/最大化/关闭这三个按钮是系统画的，不跟 RootGrid.RequestedTheme 走，
-        // 而是按系统深浅色决定字形颜色。强制浅色时（系统可能正是深色）字形会保持浅色，
-        // 压在浅色标题栏上就看不见了，所以这里跟着主题显式指定。
+        // 标题栏的系统按钮按系统深浅色绘制，不跟随 RootGrid.RequestedTheme，需要显式设置各状态颜色。
         private void ApplyTitleBarTheme(bool isDark)
         {
             var titleBar = AppWindow.TitleBar;
@@ -349,7 +324,6 @@ namespace GalExcleTools
             }
             catch (Exception error)
             {
-                AppendLog(LogKind.Warning, $"打开外部链接失败：{uri.AbsoluteUri}", error);
                 ShowFloatingTip(
                     InfoBarSeverity.Warning,
                     "打不开链接",
