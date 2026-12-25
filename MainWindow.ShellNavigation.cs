@@ -7,7 +7,10 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
-        private async void ShellNavigation_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)        {
+        private async void ShellNavigation_SelectionChanged(
+            NavigationView sender,
+            NavigationViewSelectionChangedEventArgs args)
+        {
             if (args.SelectedItemContainer?.Tag is not string tag)
             {
                 return;
@@ -15,10 +18,8 @@ namespace GalExcleTools
 
             var module = _applicationViewModel.FindModuleByTag(tag);
 
-            // 程序自己拨的左栏（ShowShellPage 切页时同步 / 启动恢复 / 门禁回滚）：
-            // 页面已经由调用方切好了，这里**只更新"当前分区"的记忆**，不再跑一遍分区入口。
-            // 再跑会在跳转途中把目标页重新打开一次 —— 从素材库引用跳剧情时，
-            // 编辑器会被重新加载，滚动位置和刚定位好的那一行都被冲掉（2026-12-12）。
+            // 内部切页调用方已经切好页面，这里只更新当前分区记忆；
+            // 再次执行分区入口会重新打开页面并丢失定位。
             if (_isChangingShellSelectionInternally)
             {
                 if (module is not null)
@@ -40,11 +41,11 @@ namespace GalExcleTools
             if (module is not null)
             {
                 _applicationViewModel.SelectedModule = module.Key;
-                // 记住"我在哪个分区"：重启后回到这里，而不是永远回项目概览。
+                // 记录当前分区供重启恢复。
                 RememberLastModule(module.Key);
             }
 
-            // 离开素材库模块前记住库/层/滚动位置；项目、设置、同步都用同一份。
+            // 离开素材库前保存库、层和滚动位置。
             if (module?.Key != ToolboxModuleKey.AssetLibrary)
             {
                 RememberAssetLibrarySession();
@@ -78,8 +79,7 @@ namespace GalExcleTools
                 return;
             }
 
-            // 「素材」= 原来的素材库入口（合并成项目自包含之后不再是独立实体，
-            // 只是项目里的一批素材目录）。
+            // 素材分区浏览项目内的素材目录。
             if (module?.Key == ToolboxModuleKey.AssetLibrary)
             {
                 if (!CanEnterModule(ToolboxModuleKey.AssetLibrary))
@@ -103,7 +103,7 @@ namespace GalExcleTools
                 return;
             }
 
-            // 「剧情」先落在章节卡列表，再由用户点章节进编辑器（第 6 步）。
+            // 剧情分区先显示章节卡列表。
             if (module?.Key == ToolboxModuleKey.StoryEditor)
             {
                 if (!CanEnterModule(ToolboxModuleKey.StoryEditor))
@@ -121,9 +121,7 @@ namespace GalExcleTools
                 return;
             }
 
-            // 「文本」：表格形态的章节文本工作台（用户 2026-12-08）。
-            // 不需要章节卡这一层 —— 它直接显示"剧情编辑器当前那一章"，
-            // 换章节在页面顶部那个按钮里换。
+            // 文本分区直接显示剧情编辑器当前章节，无需章节卡层。
             if (module?.Key == ToolboxModuleKey.Text)
             {
                 if (!CanEnterModule(ToolboxModuleKey.Text))
@@ -176,8 +174,7 @@ namespace GalExcleTools
                 return;
             }
 
-            // 「源文件」：按素材用途分类的原始件（设计 §8）。
-            // 和其它分区同一个骨架：先过门禁，再切「工作台会话」，最后进页面。
+            // 源文件分区按素材用途分类；入口先过门禁、切换工作台会话，再打开页面。
             if (module?.Key == ToolboxModuleKey.SourceFiles)
             {
                 if (!CanEnterModule(ToolboxModuleKey.SourceFiles))
@@ -195,8 +192,7 @@ namespace GalExcleTools
                 return;
             }
 
-            // 「协作」：版本管理、推送、更新与合并请求（用户 2026-12-09）。
-            // 和别的分区同一个骨架：先过门禁，再切「工作台会话」，最后进页面。
+            // 协作分区入口。
             if (module?.Key == ToolboxModuleKey.Collaboration)
             {
                 if (!CanEnterModule(ToolboxModuleKey.Collaboration))
@@ -215,8 +211,7 @@ namespace GalExcleTools
                 return;
             }
 
-            // 「工具箱」：目前是音频规整（2026-12-12）。和别的分区同一个骨架：
-            // 先过门禁，再切「工作台会话」，最后进页面。
+            // 工具箱分区入口。
             if (module?.Key == ToolboxModuleKey.Toolbox)
             {
                 if (!CanEnterModule(ToolboxModuleKey.Toolbox))
@@ -235,8 +230,7 @@ namespace GalExcleTools
                 return;
             }
 
-            // 左栏「项目概览」= 它自己的页面（有项目看概览，没有看列表），
-            // 不是"回到工作台里上次停的地方"。见 ShowProjectOverviewPage 的注释。
+            // 项目概览由 ShowProjectOverviewPage 根据当前项目选择显示概览或项目列表。
             ShowProjectOverviewPage();
         }
     }

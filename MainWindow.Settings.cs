@@ -94,8 +94,8 @@ namespace GalExcleTools
                     progress,
                     GetGlobalProgressCancellationToken());
 
-                // 当前打开的项目对象仍指向已删除的旧根，继续留着会让左栏门禁和其它分区拿失效路径干活。
-                // 本次会话退回未选中项目状态；上次项目路径换算到新根，下次启动仍能恢复。
+                // 旧根已被迁移删除，当前项目的内存会话不再有效；
+                // 换算上次项目路径后重置本次会话，使下次启动可从新根恢复。
                 var projectSessionReset = ResetProjectSessionAfterWorkspaceMigration(
                     oldProjectRootPath,
                     newProjectRootPath);

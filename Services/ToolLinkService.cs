@@ -46,15 +46,12 @@ internal sealed record ToolFolderSearchResult(
     string? ExecutablePath,
     string Detail);
 
-/// <summary>
-/// 「工具连结」的目录、路径解析与文件夹扫描。
-///
-/// 界面只管画行：每行左侧是工具名，右侧是当前使用的 exe 路径；能用就染绿，未连结或路径失效就染红。
-/// 左键选择安装文件夹后由这里递归寻找对应的 exe；音视频运行时（FFmpeg / 图集 Python）扫描到候选后
-/// 还会真的运行一次功能探针，不能用的同名文件不会被误连结。
-/// </summary>
+/// <summary>工具连结的目录、路径解析与文件夹扫描；运行时工具会通过功能探针校验候选程序。</summary>
 internal static class ToolLinkService
 {
+    private static readonly string[] NoiseNameFragments =
+        ["unins", "uninst", "setup", "install", "upgrade", "update", "crash", "report", "helper", "redist"];
+
     public static IReadOnlyList<ToolLinkDefinition> Definitions { get; } =
     [
         new(
@@ -355,7 +352,7 @@ internal static class ToolLinkService
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            // 某些系统目录读到最后会跳访问错误；保留已经找到的候选。
+            // 部分子目录无访问权限时保留已经找到的候选。
         }
 
         return candidates
@@ -373,8 +370,7 @@ internal static class ToolLinkService
         }
 
         var lower = Path.GetFileNameWithoutExtension(fileName).ToLowerInvariant();
-        string[] noise = ["unins", "uninst", "setup", "install", "upgrade", "update", "crash", "report", "helper", "redist"];
-        if (noise.Any(word => lower.Contains(word, StringComparison.Ordinal)))
+        if (NoiseNameFragments.Any(word => lower.Contains(word, StringComparison.Ordinal)))
         {
             return false;
         }
@@ -422,15 +418,8 @@ internal static class ToolLinkService
 
     private static int RelativeDepth(string root, string filePath)
     {
-        try
-        {
-            var relative = Path.GetRelativePath(root, filePath);
-            return relative.Count(character =>
-                character == Path.DirectorySeparatorChar || character == Path.AltDirectorySeparatorChar);
-        }
-        catch (ArgumentException)
-        {
-            return int.MaxValue;
-        }
+        var relative = Path.GetRelativePath(root, filePath);
+        return relative.Count(character =>
+            character == Path.DirectorySeparatorChar || character == Path.AltDirectorySeparatorChar);
     }
 }
