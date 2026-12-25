@@ -36,19 +36,8 @@ internal enum PaintingAppOpenResult
 }
 
 /// <summary>
-/// 把文件交给指定的画图软件打开（用户 2026-12-02：PSD 右键菜单要能选「用哪个开」）。
-///
-/// 【为什么不是改文件关联】改 .psd 的系统关联是**机器级**的副作用，而且只能有一个默认值；
-/// 用户要的是"这次用 PS 看，下次用 SAI 改"——那是**每次点的时候选**，不是改默认。
-///
-/// 【程序路径哪来】优先级写死在 <see cref="Resolve"/> 里：
-///   1. 自己记的配置（第一次选过一次就记住，<c>%APPDATA%\GalExcleTools\painting-apps.json</c>）；
-///   2. 自动探测（App Paths 注册表 / .psd 当前关联 / Program Files 下的安装目录）；
-///   3. 都没有 → 让用户点一下那个 exe，然后记住。
-///
-/// 【为什么不塞进 settings.json】那是主窗口启动时读、改设置时**整份写回**的对象 ——
-/// 这里另写一个文件就不会被那一次整份写回冲掉（同一类"全量写入互相覆盖"的坑，
-/// 双开程序那次已经吃过）。
+/// 按 <see cref="Resolve"/> 的顺序解析画图软件可执行文件，并为每个程序启动独立进程打开指定文件。
+/// 手动连结保存在 <c>%APPDATA%\GalExcleTools\painting-apps.json</c>，与整份覆盖写入的 settings.json 分开。
 /// </summary>
 internal static class PaintingAppLauncher
 {
@@ -57,6 +46,7 @@ internal static class PaintingAppLauncher
     /// <summary>需要用户点一下 exe 时给什么样的筛选。</summary>
     private const string ExecutableFilter = ".exe";
 
+    private static readonly object RememberedLock = new();
     private static Dictionary<string, string>? _remembered;
 
     /// <summary>菜单里叫它什么。</summary>
@@ -112,7 +102,12 @@ internal static class PaintingAppLauncher
     /// <summary>解析出这个软件的 exe：配置 → 自动探测。</summary>
     public static string? Resolve(PaintingApp app)
     {
-        var remembered = LoadRemembered().GetValueOrDefault(app.ToString());
+        string? remembered;
+        lock (RememberedLock)
+        {
+            remembered = LoadRemembered().GetValueOrDefault(app.ToString());
+        }
+
         if (IsExecutable(remembered))
         {
             return remembered;
@@ -136,13 +131,23 @@ internal static class PaintingAppLauncher
     /// <summary>设置页用：返回用户显式配置过的 exe；没配或文件已不在返回 null。</summary>
     public static string? GetConfiguredExecutablePath(PaintingApp app)
     {
-        var remembered = LoadRemembered().GetValueOrDefault(app.ToString());
+        string? remembered;
+        lock (RememberedLock)
+        {
+            remembered = LoadRemembered().GetValueOrDefault(app.ToString());
+        }
+
         return IsExecutable(remembered) ? remembered : null;
     }
 
-    /// <summary>设置页用：是否还记着手动配置（即使文件已经不在，也要允许用户清除后回到自动探测）。</summary>
-    public static bool HasConfiguredExecutablePath(PaintingApp app) =>
-        LoadRemembered().ContainsKey(app.ToString());
+    /// <summary>是否保存着手动配置；即使对应文件已不存在也返回 true，以便清除后恢复自动探测。</summary>
+    public static bool HasConfiguredExecutablePath(PaintingApp app)
+    {
+        lock (RememberedLock)
+        {
+            return LoadRemembered().ContainsKey(app.ToString());
+        }
+    }
 
     /// <summary>设置页用：把用户选择的 exe 记进配置文件（覆盖自动探测）。</summary>
     public static void SetConfiguredExecutablePath(PaintingApp app, string executablePath)
@@ -152,23 +157,26 @@ internal static class PaintingAppLauncher
             throw new InvalidOperationException("请选择存在的 .exe 程序。");
         }
 
-        var map = LoadRemembered();
-        var key = app.ToString();
-        var hadPrevious = map.TryGetValue(key, out var previous);
-        map[key] = executablePath;
-        if (!SaveRemembered(map))
+        lock (RememberedLock)
         {
-            // 配置没落盘就别让设置页显示「已连结」：回滚内存，交给调用方报错。
-            if (hadPrevious)
+            var map = LoadRemembered();
+            var key = app.ToString();
+            var hadPrevious = map.TryGetValue(key, out var previous);
+            map[key] = executablePath;
+            if (!SaveRemembered(map))
             {
-                map[key] = previous!;
-            }
-            else
-            {
-                map.Remove(key);
-            }
+                // 配置没落盘就回滚内存，避免界面临时显示未持久化的连结。
+                if (hadPrevious)
+                {
+                    map[key] = previous!;
+                }
+                else
+                {
+                    map.Remove(key);
+                }
 
-            throw new IOException($"写入画图软件配置失败：{ConfigFilePath}");
+                throw new IOException($"写入画图软件配置失败：{ConfigFilePath}");
+            }
         }
 
         ToolboxLog.Info($"[画图软件] 设置页配置 {DisplayName(app)}：{executablePath}");
@@ -177,17 +185,20 @@ internal static class PaintingAppLauncher
     /// <summary>设置页「清除连结」：删掉手动配置，下次解析回到自动探测。配置写失败会回滚内存中的移除并返回 false。</summary>
     public static bool ClearConfiguredExecutablePath(PaintingApp app)
     {
-        var map = LoadRemembered();
-        var key = app.ToString();
-        if (!map.Remove(key, out var previous))
+        lock (RememberedLock)
         {
-            return true;
-        }
+            var map = LoadRemembered();
+            var key = app.ToString();
+            if (!map.Remove(key, out var previous))
+            {
+                return true;
+            }
 
-        if (!SaveRemembered(map))
-        {
-            map[key] = previous;
-            return false;
+            if (!SaveRemembered(map))
+            {
+                map[key] = previous;
+                return false;
+            }
         }
 
         ToolboxLog.Info($"[画图软件] 已清除设置页连结：{DisplayName(app)}，恢复自动探测");
@@ -229,9 +240,13 @@ internal static class PaintingAppLauncher
 
     private static void Remember(PaintingApp app, string executable)
     {
-        var map = LoadRemembered();
-        map[app.ToString()] = executable;
-        SaveRemembered(map);
+        lock (RememberedLock)
+        {
+            var map = LoadRemembered();
+            map[app.ToString()] = executable;
+            SaveRemembered(map);
+        }
+
         ToolboxLog.Info($"[画图软件] 记住 {DisplayName(app)}：{executable}");
     }
 
@@ -259,7 +274,7 @@ internal static class PaintingAppLauncher
             return null;
         }
 
-        // 提示先弹：文件选择器一开就是模态的，用户看到上面的字才知道在选什么。
+        // 记录选择程序的操作入口。
         ToolboxLog.Info($"[画图软件] 第一次用 {DisplayName(app)}，让用户选 exe。");
 
         var picker = new Windows.Storage.Pickers.FileOpenPicker
@@ -281,7 +296,7 @@ internal static class PaintingAppLauncher
 
     // ---------------- 自动探测 ----------------
 
-    /// <summary>Photoshop：先问注册表 App Paths，再扫 Adobe 安装目录（取版本号最大的那个）。</summary>
+    /// <summary>先查 App Paths 注册表，再按目录名降序扫描 Adobe 安装目录。</summary>
     private static string? DetectPhotoshop()
     {
         var fromRegistry = Registry.GetValue(
@@ -321,10 +336,7 @@ internal static class PaintingAppLauncher
         return null;
     }
 
-    /// <summary>
-    /// SAI：先看 .psd 现在绑的是谁（用户说默认就是 SAI，那条命令直接可用），
-    /// 再去 Program Files 下找 SAI 目录。
-    /// </summary>
+    /// <summary>先检查 .psd 默认关联是否指向 SAI，再扫描程序安装目录。</summary>
     private static string? DetectSai()
     {
         var defaultHandler = DetectDefaultPsdHandler();
@@ -400,7 +412,7 @@ internal static class PaintingAppLauncher
         return null;
     }
 
-    /// <summary>这些根目录下面找已安装的程序（用户级安装也常见，所以带 LocalAppData\Programs）。</summary>
+    /// <summary>返回程序安装目录的候选根，包括用户目录下的 LocalAppData\Programs。</summary>
     private static IEnumerable<string> ProgramRoots()
     {
         yield return Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
