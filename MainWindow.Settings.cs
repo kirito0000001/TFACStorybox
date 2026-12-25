@@ -44,7 +44,32 @@ namespace GalExcleTools
 {
     public sealed partial class MainWindow
     {
+        /// <summary>整体设置低于这个内容宽度时收起右侧关于栏，把宽度让给设置控件（半屏/窄窗口仍可用）。</summary>
+        private const double SettingsAboutHideWidth = 1060;
+        private const double SettingsAboutWidth = 300;
         private bool _isWorkspaceMigrationBusy;
+
+        private void SettingsPage_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            var compact = e.NewSize.Width < SettingsAboutHideWidth;
+            if (SettingsAboutScroll is not null)
+            {
+                SettingsAboutScroll.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            }
+
+            if (SettingsPage.ColumnDefinitions.Count >= 2)
+            {
+                SettingsPage.ColumnDefinitions[1].Width = compact
+                    ? new GridLength(0)
+                    : new GridLength(SettingsAboutWidth);
+            }
+
+            var spacing = compact ? 0d : 16d;
+            if (Math.Abs(SettingsPage.ColumnSpacing - spacing) > 0.1)
+            {
+                SettingsPage.ColumnSpacing = spacing;
+            }
+        }
 
         private async void ChooseProjectRootButton_Click(object sender, RoutedEventArgs e)
         {
@@ -216,7 +241,7 @@ namespace GalExcleTools
         // 音频合成器：主音量 × 各有效播放通道；只保留真的接到播放器的滑块
         // ---------------------------------------------------------------------
 
-        /// <summary>把设置里的值灌进界面（启动、切换项目后都要刷一次）。</summary>
+        /// <summary>启动时把设置里的合成器档位灌进界面一次。</summary>
         private void InitializeMixerControls()
         {
             var mixer = GetOrCreateMixer();

@@ -15,7 +15,7 @@ internal static class ThemeModeService
     public const string Light = "Light";
     public const string Dark = "Dark";
 
-    /// <summary>设置页下拉框顺序：跟随系统（0）/ 浅色（1）/ 深色（2）。</summary>
+    /// <summary>设置页主题单选弹窗的下标顺序：跟随系统（0）/ 浅色（1）/ 深色（2）。</summary>
     public static string FromIndex(int index) => index switch
     {
         0 => System,

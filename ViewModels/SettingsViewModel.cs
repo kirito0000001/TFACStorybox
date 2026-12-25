@@ -53,6 +53,9 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
 
     public event EventHandler? StoryPreviewDisplayChanged;
 
+    /// <summary>非关键设置落盘失败时通知界面；不抛回属性 setter/绑定，避免一次磁盘错误把程序带崩。</summary>
+    public event EventHandler<Exception>? SaveFailed;
+
     public AppSettings CurrentSettings => _settings;
 
     public string ProjectRootPath
@@ -460,14 +463,31 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         ProjectRootPath = newProjectRootPath;
         App.ConfigureWorkspaceStorage(ProjectRootPath);
         _settings.ProjectRootPath = ProjectRootPath;
-        Save();
+        _settingsService.Save(_settings);
         EnsureCurrentProjectRoot();
         return result;
     }
 
     public void Save()
     {
-        _settingsService.Save(_settings);
+        try
+        {
+            _settingsService.Save(_settings);
+        }
+        catch (Exception error) when (
+            error is IOException or UnauthorizedAccessException or NotSupportedException
+                or ArgumentException or System.Security.SecurityException)
+        {
+            var handler = SaveFailed;
+            if (handler is not null)
+            {
+                handler(this, error);
+            }
+            else
+            {
+                ToolboxLog.Warn("保存整体设置失败。", error);
+            }
+        }
     }
 
     private void SetBindableSettings(AppSettings settings)

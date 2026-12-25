@@ -220,7 +220,7 @@ public sealed partial class MainWindow : IUpdateHost, IUpdaterProcessLauncher, I
     /// 检查之前先做一次**延迟一轮的清理**：只有上一轮那个版本确实启动过，
     /// 才轮到删 <c>*.old-{版本号}</c> 与待清理清单。它跑在后台线程上、自己也从不抛异常。
     ///
-    /// AX 编译的 Debug 开发版**不做**自动检查（设置页那句说明就是这么写的）：
+    /// AX 编译的 Debug 开发版**不做**自动检查（设置页开关的悬浮提示已注明）：
     /// 开发版跑在 <c>bin\</c> 下，静默把 Release 包铺进去会把开发目录搅乱。
     /// 手动点「检查更新 / 下载并更新」不受影响。
     /// </summary>

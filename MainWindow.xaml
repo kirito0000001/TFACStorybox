@@ -3225,7 +3225,8 @@
                 <Grid
                     x:Name="SettingsPage"
                     Visibility="Collapsed"
-                    ColumnSpacing="16">
+                    ColumnSpacing="16"
+                    SizeChanged="SettingsPage_SizeChanged">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="300" />
@@ -3322,7 +3323,7 @@
                                         MinWidth="0"
                                         MinHeight="0"
                                         IsOn="{Binding Settings.UpdateAutoCheckEnabled, Mode=TwoWay}"
-                                        ToolTipService.ToolTip="开启后，每次启动会先检查一次线上更新。">
+                                        ToolTipService.ToolTip="开启后，每次启动会先检查一次线上更新；Debug 开发构建不自动检查。">
                                         <ToggleSwitch.Resources>
                                             <x:Double x:Key="ToggleSwitchPreContentMargin">0</x:Double>
                                             <x:Double x:Key="ToggleSwitchPostContentMargin">0</x:Double>
@@ -3604,6 +3605,7 @@
                     </ScrollViewer>
 
                     <ScrollViewer
+                        x:Name="SettingsAboutScroll"
                         Grid.Column="1"
                         HorizontalScrollBarVisibility="Disabled"
                         VerticalScrollBarVisibility="Auto">

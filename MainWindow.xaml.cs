@@ -485,6 +485,12 @@ namespace GalExcleTools
             StoryFunctionService.DiagnosticLog = message => AppendLog(LogKind.Info, message);
             _applicationViewModel.Settings.ThemeSettingsChanged += (_, _) => ApplyThemeSettings();
             _applicationViewModel.Settings.ProjectRootStatusChanged += (_, _) => UpdateWorkspaceSettingsRow();
+            _applicationViewModel.Settings.SaveFailed += (_, error) => ShowFloatingTip(
+                InfoBarSeverity.Error,
+                "设置未能保存",
+                "本次更改可能只在当前运行中有效，请检查设置目录是否可写；详情已写入日志。",
+                error,
+                "保存整体设置失败。");
             _systemThemeSettings.ColorValuesChanged += SystemThemeSettings_ColorValuesChanged;
             // 项目列表的搜索/排序事件等 _applicationViewModel 就绪后再挂：
             // SelectionChanged 会在 InitializeComponent 解析 SelectedIndex 时同步触发，过早挂会读到空的 Settings。
