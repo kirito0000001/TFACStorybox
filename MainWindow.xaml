@@ -3261,73 +3261,44 @@
 
                     <Border HorizontalAlignment="Stretch" Style="{StaticResource PanelBorderStyle}">
                         <StackPanel Padding="16" Spacing="12">
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="热更新" Style="{StaticResource SectionTitleStyle}" />
-                                <Border
-                                    Grid.Column="1"
-                                    Padding="8,2"
-                                    VerticalAlignment="Center"
-                                    CornerRadius="10"
-                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                    BorderThickness="1">
-                                    <TextBlock Text="{Binding Update.AboutVersionText, Mode=OneWay}" FontSize="11" />
-                                </Border>
-                            </Grid>
-                            <Grid ColumnSpacing="10" RowSpacing="10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <controls:SettingRowButton
-                                    Label="检查更新"
-                                    Value="{Binding Settings.UpdateLastCheckText, Mode=OneWay}"
-                                    Command="{Binding Update.CheckUpdateCommand}"
-                                    ToolTipService.ToolTip="点击检查线上 Release 是否有新版本。" />
-                                <Border
-                                    Grid.Column="1"
-                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="6">
-                                    <Grid Padding="12,9" ColumnSpacing="12">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock
-                                            Text="自动检查更新"
-                                            FontSize="12"
-                                            Opacity="0.72"
-                                            VerticalAlignment="Center" />
-                                        <ToggleSwitch
-                                            Grid.Column="1"
-                                            HorizontalAlignment="Right"
-                                            VerticalAlignment="Center"
-                                            IsOn="{Binding Settings.UpdateAutoCheckEnabled, Mode=TwoWay}"
-                                            ToolTipService.ToolTip="开启后，每次启动会先检查一次线上更新。" />
-                                    </Grid>
-                                </Border>
-                                <controls:SettingRowButton
-                                    Grid.Row="1"
-                                    Label="下载新版本安装器"
-                                    Value="暂未开放"
-                                    IsReadOnly="True"
-                                    ToolTipService.ToolTip="新版本安装器下载暂未接入，后续发布后开放。" />
-                                <controls:SettingRowButton
-                                    Grid.Row="1"
-                                    Grid.Column="1"
-                                    Label="打开下载页面"
-                                    Value="Release 页面"
-                                    Command="{Binding Update.OpenReleasePageCommand}"
-                                    ToolTipService.ToolTip="在浏览器打开 Release 下载页面。" />
-                            </Grid>
+                            <TextBlock Text="热更新" Style="{StaticResource SectionTitleStyle}" />
+                            <controls:SettingRowButton
+                                Label="检查更新"
+                                Value="{Binding Settings.UpdateLastCheckText, Mode=OneWay}"
+                                Command="{Binding Update.CheckUpdateCommand}"
+                                ToolTipService.ToolTip="点击检查线上 Release 是否有新版本。" />
+                            <Border
+                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6">
+                                <Grid Padding="12,9" ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock
+                                        Text="自动检查更新"
+                                        FontSize="12"
+                                        Opacity="0.72"
+                                        VerticalAlignment="Center" />
+                                    <ToggleSwitch
+                                        Grid.Column="1"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Center"
+                                        IsOn="{Binding Settings.UpdateAutoCheckEnabled, Mode=TwoWay}"
+                                        ToolTipService.ToolTip="开启后，每次启动会先检查一次线上更新。" />
+                                </Grid>
+                            </Border>
+                            <controls:SettingRowButton
+                                Label="下载新版本安装器"
+                                Value="暂未开放"
+                                IsReadOnly="True"
+                                ToolTipService.ToolTip="新版本安装器下载暂未接入，后续发布后开放。" />
+                            <controls:SettingRowButton
+                                Label="打开下载页面"
+                                Value="Release 页面"
+                                Command="{Binding Update.OpenReleasePageCommand}"
+                                ToolTipService.ToolTip="在浏览器打开 Release 下载页面。" />
                             <StackPanel x:Name="UpdateStatusPanel" Spacing="4" Visibility="Collapsed">
                                 <TextBlock
                                     Text="{Binding Update.StatusText, Mode=OneWay}"
