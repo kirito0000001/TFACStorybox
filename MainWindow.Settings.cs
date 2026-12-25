@@ -121,6 +121,11 @@ namespace GalExcleTools
                     progress,
                     GetGlobalProgressCancellationToken());
 
+                // 当前打开的项目对象仍指向已删除的旧根，继续留着会让左栏门禁和其它分区拿失效路径干活。
+                // 本次会话退回未选中项目状态；上次项目路径换算到新根，下次启动仍能恢复。
+                var projectSessionReset = ResetProjectSessionAfterWorkspaceMigration(
+                    oldProjectRootPath,
+                    newProjectRootPath);
                 LoadAllCards();
                 _ = RefreshMaintenanceInfoAsync();
                 LegacyCacheMigrationService.StartInBackground(
@@ -128,7 +133,11 @@ namespace GalExcleTools
                     () => DispatcherQueue.TryEnqueue(() => _ = RefreshMaintenanceInfoAsync()));
                 CompleteGlobalProgress("目录迁移完成", $"已迁移 {result.FileCount} 个文件、{result.DirectoryCount} 个文件夹");
                 await HideGlobalProgressAfterDelayAsync();
-                SetProjectRootStatus(InfoBarSeverity.Success, "目录迁移完成", $"已迁移并校验 {result.FileCount} 个文件、{result.DirectoryCount} 个文件夹。旧目录已删除：{oldProjectRootPath}");
+                SetProjectRootStatus(
+                    InfoBarSeverity.Success,
+                    "目录迁移完成",
+                    $"已迁移并校验 {result.FileCount} 个文件、{result.DirectoryCount} 个文件夹。旧目录已删除：{oldProjectRootPath}"
+                    + (projectSessionReset ? "。当前项目选择已重置，请从项目列表重新打开；下次启动也会恢复迁移后的项目。" : string.Empty));
             }
             catch (Exception ex)
             {
@@ -142,6 +151,32 @@ namespace GalExcleTools
             {
                 _isWorkspaceMigrationBusy = false;
             }
+        }
+
+        private bool ResetProjectSessionAfterWorkspaceMigration(string oldRoot, string newRoot)
+        {
+            var lastProjectPath = _appSettings.LastProjectPath;
+            if (!string.IsNullOrWhiteSpace(lastProjectPath)
+                && IsPathInsideDirectory(lastProjectPath, oldRoot))
+            {
+                _appSettings.LastProjectPath = Path.Combine(
+                    newRoot,
+                    Path.GetRelativePath(oldRoot, lastProjectPath));
+                SaveAppSettings();
+            }
+
+            if (_currentProject is null)
+            {
+                return false;
+            }
+
+            StopStoryEditorAudio();
+            _storyEditSaveTimer?.Stop();
+            _currentProject = null;
+            CloseSourceBrowserWindow();
+            _projectViewStateService.Invalidate();
+            SetNavigationHasProject(false);
+            return true;
         }
 
         private void SetProjectRootStatus(InfoBarSeverity severity, string title, string message)
