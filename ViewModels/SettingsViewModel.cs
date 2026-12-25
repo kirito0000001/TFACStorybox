@@ -56,6 +56,9 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     /// <summary>非关键设置落盘失败时通知界面；不抛回属性 setter/绑定，避免一次磁盘错误把程序带崩。</summary>
     public event EventHandler<Exception>? SaveFailed;
 
+    /// <summary>最近一次偏好设置落盘是否成功；工具连结等“写了内存还要报成功”的流程用它决定是否继续。</summary>
+    public bool LastSaveSucceeded { get; private set; } = true;
+
     public AppSettings CurrentSettings => _settings;
 
     public string ProjectRootPath
@@ -473,11 +476,13 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         try
         {
             _settingsService.Save(_settings);
+            LastSaveSucceeded = true;
         }
         catch (Exception error) when (
             error is IOException or UnauthorizedAccessException or NotSupportedException
                 or ArgumentException or System.Security.SecurityException)
         {
+            LastSaveSucceeded = false;
             var handler = SaveFailed;
             if (handler is not null)
             {

@@ -896,7 +896,10 @@ namespace GalExcleTools
                 }
 
                 var executablePath = result.ExecutablePath;
-                SaveToolLinkPath(kind, executablePath);
+                if (!SaveToolLinkPath(kind, executablePath))
+                {
+                    throw new IOException("程序已找到，但工具连结设置写入失败。");
+                }
                 AppendLog(
                     LogKind.User,
                     $"工具连结 · {definition.Title}：{selectedFolder.Path} → {executablePath}");
@@ -925,31 +928,33 @@ namespace GalExcleTools
             }
         }
 
-        private void SaveToolLinkPath(ToolLinkKind kind, string executablePath)
+        private bool SaveToolLinkPath(ToolLinkKind kind, string executablePath)
         {
             switch (kind)
             {
                 case ToolLinkKind.Ffmpeg:
                     Settings.FFmpegPath = executablePath;
-                    break;
+                    return Settings.LastSaveSucceeded;
                 case ToolLinkKind.AtlasPython:
                     Settings.AtlasPythonPath = executablePath;
-                    break;
+                    return Settings.LastSaveSucceeded;
                 case ToolLinkKind.Audition:
                     Settings.AudioAuditionEditorPath = executablePath;
-                    break;
+                    return Settings.LastSaveSucceeded;
                 case ToolLinkKind.SoundCraft:
                     Settings.AudioSoundCraftEditorPath = executablePath;
-                    break;
+                    return Settings.LastSaveSucceeded;
                 case ToolLinkKind.Photoshop:
                     PaintingAppLauncher.SetConfiguredExecutablePath(PaintingApp.Photoshop, executablePath);
-                    break;
+                    return true;
                 case ToolLinkKind.Sai:
                     PaintingAppLauncher.SetConfiguredExecutablePath(PaintingApp.Sai, executablePath);
-                    break;
+                    return true;
                 case ToolLinkKind.Huashijie:
                     PaintingAppLauncher.SetConfiguredExecutablePath(PaintingApp.Huashijie, executablePath);
-                    break;
+                    return true;
+                default:
+                    return false;
             }
         }
 
@@ -988,10 +993,9 @@ namespace GalExcleTools
                 return;
             }
 
-            if (ClearToolLinkOverride(kind))
-            {
-                await RefreshToolLinksAsync();
-            }
+            // 即便落盘失败（已由 SaveFailed 报错），内存里的当前连结也已变化；刷新行以反映本次运行的真实状态。
+            ClearToolLinkOverride(kind);
+            await RefreshToolLinksAsync();
         }
 
         private bool ClearToolLinkOverride(ToolLinkKind kind)
@@ -1003,15 +1007,31 @@ namespace GalExcleTools
                 {
                     case ToolLinkKind.Ffmpeg:
                         Settings.FFmpegPath = string.Empty;
+                        if (!Settings.LastSaveSucceeded)
+                        {
+                            return false;
+                        }
                         break;
                     case ToolLinkKind.AtlasPython:
                         Settings.AtlasPythonPath = string.Empty;
+                        if (!Settings.LastSaveSucceeded)
+                        {
+                            return false;
+                        }
                         break;
                     case ToolLinkKind.Audition:
                         Settings.AudioAuditionEditorPath = string.Empty;
+                        if (!Settings.LastSaveSucceeded)
+                        {
+                            return false;
+                        }
                         break;
                     case ToolLinkKind.SoundCraft:
                         Settings.AudioSoundCraftEditorPath = string.Empty;
+                        if (!Settings.LastSaveSucceeded)
+                        {
+                            return false;
+                        }
                         break;
                     case ToolLinkKind.Photoshop:
                         if (!PaintingAppLauncher.ClearConfiguredExecutablePath(PaintingApp.Photoshop))
