@@ -3,45 +3,16 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 
 namespace GalExcleTools.Services;
 
-internal sealed class AppSettingsExportDocument
-{
-    public string Format { get; set; } = AppMaintenanceService.SettingsExportFormat;
-
-    public int Version { get; set; } = AppMaintenanceService.SettingsExportVersion;
-
-    public AppSettings? Settings { get; set; }
-
-    /// <summary>画图软件的显式路径（自动探测结果不导出）。</summary>
-    public Dictionary<string, string>? PaintingApps { get; set; }
-}
-
-internal sealed record AppSettingsImportResult(
-    AppSettings Settings,
-    Dictionary<string, string> PaintingApps);
-
 /// <summary>
-/// 整体设置页的本机维护：缓存/日志大小与清理、设置导出导入。
+/// 储存管理：缓存/日志大小统计与清理。
 ///
 /// <para>这里只触碰应用自己的数据目录；项目文件、用户素材、同步目标永远不在这里清。</para>
 /// </summary>
 internal static class AppMaintenanceService
 {
-    public const string SettingsExportFormat = "GalExcleTools.Settings";
-
-    public const int SettingsExportVersion = 1;
-
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        PropertyNameCaseInsensitive = true
-    };
-
     public static string RoamingDirectory => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "GalExcleTools");
@@ -177,71 +148,5 @@ internal static class AppMaintenanceService
             ToolboxLog.Warn($"打开目录失败：{path}", error);
             return false;
         }
-    }
-
-    public static string SerializeSettingsExport(
-        AppSettings settings,
-        IReadOnlyDictionary<string, string>? paintingApps)
-    {
-        var clone = JsonSerializer.Deserialize<AppSettings>(
-                        JsonSerializer.Serialize(settings, JsonOptions),
-                        JsonOptions)
-                    ?? new AppSettings();
-
-        // 本机路径和运行状态不随偏好走；导入时也保留目标机器自己的值。
-        clone.ProjectRootPath = null;
-        clone.LastProjectPath = null;
-        clone.LastModuleKey = null;
-        clone.UpdateLastCheckAt = null;
-        clone.UpdateLastStatus = null;
-
-        var document = new AppSettingsExportDocument
-        {
-            Settings = clone,
-            PaintingApps = paintingApps?.ToDictionary(
-                pair => pair.Key,
-                pair => pair.Value,
-                StringComparer.OrdinalIgnoreCase)
-        };
-        return JsonSerializer.Serialize(document, JsonOptions);
-    }
-
-    public static AppSettingsImportResult DeserializeSettingsImport(string json)
-    {
-        AppSettingsExportDocument? document;
-        try
-        {
-            document = JsonSerializer.Deserialize<AppSettingsExportDocument>(json, JsonOptions);
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("这不是有效的设置文件：JSON 格式不正确。", error);
-        }
-
-        if (document is null ||
-            !string.Equals(document.Format, SettingsExportFormat, StringComparison.Ordinal) ||
-            document.Settings is null)
-        {
-            throw new InvalidDataException("这不是本工具导出的设置文件（缺少格式标识）。");
-        }
-
-        if (document.Version != SettingsExportVersion)
-        {
-            throw new InvalidDataException($"不支持的设置文件版本：{document.Version}。");
-        }
-
-        var paintingApps = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (document.PaintingApps is not null)
-        {
-            foreach (var pair in document.PaintingApps)
-            {
-                if (!string.IsNullOrWhiteSpace(pair.Key) && !string.IsNullOrWhiteSpace(pair.Value))
-                {
-                    paintingApps[pair.Key] = pair.Value;
-                }
-            }
-        }
-
-        return new AppSettingsImportResult(document.Settings, paintingApps);
     }
 }

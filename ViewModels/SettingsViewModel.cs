@@ -489,46 +489,6 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         SetBindableSettings(_settings);
     }
 
-    /// <summary>
-    /// 导入设置或恢复默认时，把偏好整份换成 <paramref name="imported"/>。
-    /// 本机专用字段（工作区路径、最近项目/分区、更新检查时间）保留当前值，避免换掉设置却找不到项目。
-    /// </summary>
-    public void ApplyPreferences(AppSettings imported, IReadOnlyDictionary<string, string>? paintingApps)
-    {
-        ArgumentNullException.ThrowIfNull(imported);
-
-        imported.ProjectRootPath = _settings.ProjectRootPath;
-        imported.LastProjectPath = _settings.LastProjectPath;
-        imported.LastModuleKey = _settings.LastModuleKey;
-        imported.UpdateLastCheckAt = _settings.UpdateLastCheckAt;
-        imported.UpdateLastStatus = _settings.UpdateLastStatus;
-        imported.Mixer ??= new VoiceMixerSettings();
-        NormalizeMixer(imported.Mixer);
-        imported.UpdateConnectionTimeoutSeconds = Math.Clamp(imported.UpdateConnectionTimeoutSeconds, 10, 180);
-
-        _settings = imported;
-        ProjectRootPath = _settingsService.ResolveProjectRootPath(_settings);
-        SetBindableSettings(_settings);
-        PaintingAppLauncher.ReplaceConfiguredPaths(paintingApps);
-        Save();
-    }
-
-    private static void NormalizeMixer(VoiceMixerSettings mixer)
-    {
-        static double Percent(double value) => double.IsFinite(value) ? Math.Clamp(value, 0, 100) : 100;
-
-        mixer.Master = Percent(mixer.Master);
-        mixer.Voice = Percent(mixer.Voice);
-        mixer.SystemVoice = Percent(mixer.SystemVoice);
-        mixer.Bgm = Percent(mixer.Bgm);
-        mixer.BgmDuringVoice = Percent(mixer.BgmDuringVoice);
-        mixer.SceneSe = Percent(mixer.SceneSe);
-        mixer.Movie = Percent(mixer.Movie);
-        mixer.Performance = Percent(mixer.Performance);
-        mixer.BgvNormal = Percent(mixer.BgvNormal);
-        mixer.BgvScene = Percent(mixer.BgvScene);
-    }
-
     public string BuildProjectRootPathFromParent(string parentPath)
     {
         return _settingsService.BuildProjectRootPathFromParent(parentPath);

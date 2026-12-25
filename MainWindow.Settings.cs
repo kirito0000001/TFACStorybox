@@ -6,7 +6,6 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -956,19 +955,19 @@ namespace GalExcleTools
                 return;
             }
 
-            if (ThumbnailCacheSizeText is not null)
+            if (ThumbnailCacheRow is not null)
             {
-                ThumbnailCacheSizeText.Text = FormatStorageSize(sizes.Thumbnails);
+                ThumbnailCacheRow.Value = FormatStorageSize(sizes.Thumbnails);
             }
 
-            if (VideoPosterCacheSizeText is not null)
+            if (VideoPosterCacheRow is not null)
             {
-                VideoPosterCacheSizeText.Text = FormatStorageSize(sizes.Posters);
+                VideoPosterCacheRow.Value = FormatStorageSize(sizes.Posters);
             }
 
-            if (LogArchiveSizeText is not null)
+            if (LogArchiveRow is not null)
             {
-                LogArchiveSizeText.Text = FormatStorageSize(sizes.LogArchives);
+                LogArchiveRow.Value = FormatStorageSize(sizes.LogArchives);
             }
 
             if (SettingsFilePathText is not null)
@@ -1005,6 +1004,25 @@ namespace GalExcleTools
 
         private void OpenAppCacheDirectoryButton_Click(object sender, RoutedEventArgs e) =>
             OpenMaintenanceDirectory(AppMaintenanceService.LocalDirectory, "应用缓存目录");
+
+        private void MaintenanceRow_ContextRequested(
+            UIElement sender,
+            Microsoft.UI.Xaml.Input.ContextRequestedEventArgs args)
+        {
+            args.Handled = true;
+            switch ((sender as FrameworkElement)?.Tag as string)
+            {
+                case "Thumbnails":
+                    OpenMaintenanceDirectory(AppMaintenanceService.ThumbnailCacheDirectory, "缩略图缓存目录");
+                    break;
+                case "VideoPosters":
+                    OpenMaintenanceDirectory(AppMaintenanceService.VideoPosterCacheDirectory, "视频海报缓存目录");
+                    break;
+                case "LogArchives":
+                    OpenMaintenanceDirectory(AppMaintenanceService.LogsDirectory, "日志目录");
+                    break;
+            }
+        }
 
         private void OpenMaintenanceDirectory(string path, string label)
         {
@@ -1071,152 +1089,8 @@ namespace GalExcleTools
             var message = cleared.Files == 0
                 ? "没有可清理的文件（可能正被占用或目录为空）。"
                 : $"已清理 {cleared.Files} 个文件，释放 {FormatStorageSize(cleared.Bytes)}。";
-            if (MaintenanceStatusText is not null)
-            {
-                MaintenanceStatusText.Text = $"{label}：{message}";
-            }
-
             AppendLog(LogKind.User, $"{label}：{message}");
             ShowFloatingTip(InfoBarSeverity.Success, "清理完成", $"{label}：{message}");
-        }
-
-        private async void ExportSettingsButton_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                var picker = new FileSavePicker
-                {
-                    SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
-                    SuggestedFileName = $"GalExcleTools-设置-{DateTime.Now:yyyyMMdd-HHmm}"
-                };
-                picker.FileTypeChoices.Add("JSON 设置文件", new List<string> { ".json" });
-                InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-                var file = await picker.PickSaveFileAsync();
-                if (file is null)
-                {
-                    return;
-                }
-
-                var json = AppMaintenanceService.SerializeSettingsExport(
-                    Settings.CurrentSettings,
-                    PaintingAppLauncher.ExportConfiguredPaths());
-                await File.WriteAllTextAsync(file.Path, json, new UTF8Encoding(false));
-                SetMaintenanceStatus($"已导出设置：{file.Path}");
-                AppendLog(LogKind.User, $"导出设置：{file.Path}");
-                ShowFloatingTip(InfoBarSeverity.Success, "设置已导出", Path.GetFileName(file.Path));
-            }
-            catch (Exception error)
-            {
-                AppendLog(LogKind.Error, "导出设置失败。", error);
-                SetMaintenanceStatus("导出失败：" + error.Message);
-                await ShowSettingsMessageAsync("导出设置失败", error.Message);
-            }
-        }
-
-        private async void ImportSettingsButton_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                var picker = new FileOpenPicker
-                {
-                    SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
-                    ViewMode = PickerViewMode.List
-                };
-                picker.FileTypeFilter.Add(".json");
-                InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
-                var file = await picker.PickSingleFileAsync();
-                if (file is null)
-                {
-                    return;
-                }
-
-                var json = await File.ReadAllTextAsync(file.Path);
-                var imported = AppMaintenanceService.DeserializeSettingsImport(json);
-                var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
-                    "导入设置",
-                    "将用这份文件覆盖本机的界面、音频、显示、外部工具与协作默认身份等偏好。\n"
-                    + "工作区路径、最近打开的项目、项目文件与已保存的登录令牌都不会改变。",
-                    "导入",
-                    "取消"));
-                if (!confirmed)
-                {
-                    return;
-                }
-
-                Settings.ApplyPreferences(imported.Settings, imported.PaintingApps);
-                ApplyBulkSettingsChangeToUi();
-                SetMaintenanceStatus($"已导入设置：{Path.GetFileName(file.Path)}");
-                AppendLog(LogKind.User, $"导入设置：{file.Path}");
-                ShowFloatingTip(InfoBarSeverity.Success, "设置已导入", Path.GetFileName(file.Path));
-            }
-            catch (Exception error)
-            {
-                AppendLog(LogKind.Error, "导入设置失败。", error);
-                SetMaintenanceStatus("导入失败：" + error.Message);
-                await ShowSettingsMessageAsync("导入设置失败", error.Message);
-            }
-        }
-
-        private async void ResetSettingsButton_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                var confirmed = await _dialogService.ConfirmAsync(new DialogRequest(
-                    "恢复默认设置",
-                    "界面、字体、混音、工具连结、协作默认身份等偏好都会恢复默认。\n"
-                    + "工作区路径、最近打开的项目、项目文件与登录令牌不会被修改。",
-                    "恢复默认",
-                    "取消"));
-                if (!confirmed)
-                {
-                    return;
-                }
-
-                Settings.ApplyPreferences(
-                    new AppSettings(),
-                    new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
-                ApplyBulkSettingsChangeToUi();
-                SetMaintenanceStatus("已恢复默认设置（工作区与最近项目已保留）。");
-                AppendLog(LogKind.User, "恢复默认设置（保留工作区位置与最近项目）。");
-                ShowFloatingTip(InfoBarSeverity.Success, "已恢复默认设置", "工作区位置与最近项目已保留。");
-            }
-            catch (Exception error)
-            {
-                AppendLog(LogKind.Error, "恢复默认设置失败。", error);
-                SetMaintenanceStatus("恢复默认失败：" + error.Message);
-                await ShowSettingsMessageAsync("恢复默认设置失败", error.Message);
-            }
-        }
-
-        private void ApplyBulkSettingsChangeToUi()
-        {
-            ApplyThemeSettings();
-            InitializeMixerControls();
-            _autoLogPanelVisible = false;
-            UpdateBottomPanelsVisibility();
-            if (Settings.ShowLogPanel)
-            {
-                RenderLogItems();
-            }
-            ApplyStoryTextStyleToUi();
-            UpdateStoryRowIndexInput();
-            ApplyStoryPreviewDisplaySettingsToUi();
-            ApplyUnrealSyncSettingsToUi();
-            _ = RefreshToolLinksAsync();
-            _ = RefreshMaintenanceInfoAsync();
-        }
-
-        private void SetMaintenanceStatus(string message)
-        {
-            if (MaintenanceStatusText is not null)
-            {
-                MaintenanceStatusText.Text = message;
-            }
-        }
-
-        private async Task ShowSettingsMessageAsync(string title, string message)
-        {
-            await _dialogService.ShowAsync(new DialogRequest(title, message, "知道了", "关闭"));
         }
 
         /// <summary>打开「关于」栏里的外部链接（个人主页 / 仓库 / Issues / 技术交流群）。</summary>
