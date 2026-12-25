@@ -213,10 +213,10 @@ namespace GalExcleTools
             AppendLog(LogKind.User, $"开始清理{label}。");
             try
             {
-                var cleared = await Task.Run(clear);
-                var message = cleared.Files == 0
+                var (files, bytes) = await Task.Run(clear);
+                var message = files == 0
                     ? "没有可清理的文件（可能正被占用或目录为空）。"
-                    : $"已清理 {cleared.Files} 个文件，释放 {FormatStorageSize(cleared.Bytes)}。";
+                    : $"已清理 {files} 个文件，释放 {FormatStorageSize(bytes)}。";
                 ShowFloatingTip(
                     InfoBarSeverity.Success,
                     "清理完成",
