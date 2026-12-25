@@ -951,12 +951,77 @@ namespace GalExcleTools
                 state = new ToolLinkState(false, null, "检测失败", error.Message);
             }
 
-            await _dialogService.ShowContentAsync(new ContentDialogRequest(
+            var canClearOverride = ToolLinkService.HasManualOverride(kind, config);
+            var result = await _dialogService.ShowContentAsync(new ContentDialogRequest(
                 definition.Title,
-                DialogContentFactory.CreateToolLinkInfoContent(definition, state),
-                string.Empty,
+                DialogContentFactory.CreateToolLinkInfoContent(definition, state, canClearOverride),
+                canClearOverride ? "清除连结（恢复自动）" : string.Empty,
                 "关闭",
                 DefaultButton: ContentDialogButton.Close));
+            if (result != DialogResultKind.Primary || !canClearOverride)
+            {
+                return;
+            }
+
+            if (ClearToolLinkOverride(kind))
+            {
+                await RefreshToolLinksAsync();
+            }
+        }
+
+        private bool ClearToolLinkOverride(ToolLinkKind kind)
+        {
+            var definition = ToolLinkService.Get(kind);
+            try
+            {
+                switch (kind)
+                {
+                    case ToolLinkKind.Ffmpeg:
+                        Settings.FFmpegPath = string.Empty;
+                        break;
+                    case ToolLinkKind.AtlasPython:
+                        Settings.AtlasPythonPath = string.Empty;
+                        break;
+                    case ToolLinkKind.Audition:
+                        Settings.AudioAuditionEditorPath = string.Empty;
+                        break;
+                    case ToolLinkKind.SoundCraft:
+                        Settings.AudioSoundCraftEditorPath = string.Empty;
+                        break;
+                    case ToolLinkKind.Photoshop:
+                        if (!PaintingAppLauncher.ClearConfiguredExecutablePath(PaintingApp.Photoshop))
+                        {
+                            ShowFloatingTip(InfoBarSeverity.Error, $"{definition.Title} 清除失败", "画图软件连结配置写不进去，详情已写入日志。");
+                            return false;
+                        }
+                        break;
+                    case ToolLinkKind.Sai:
+                        if (!PaintingAppLauncher.ClearConfiguredExecutablePath(PaintingApp.Sai))
+                        {
+                            ShowFloatingTip(InfoBarSeverity.Error, $"{definition.Title} 清除失败", "画图软件连结配置写不进去，详情已写入日志。");
+                            return false;
+                        }
+                        break;
+                    case ToolLinkKind.Huashijie:
+                        if (!PaintingAppLauncher.ClearConfiguredExecutablePath(PaintingApp.Huashijie))
+                        {
+                            ShowFloatingTip(InfoBarSeverity.Error, $"{definition.Title} 清除失败", "画图软件连结配置写不进去，详情已写入日志。");
+                            return false;
+                        }
+                        break;
+                }
+
+                AppendLog(LogKind.User, $"工具连结 · {definition.Title}：已清除手动连结，恢复自动探测 / 随包优先。");
+                ShowFloatingTip(InfoBarSeverity.Success, "已恢复自动", $"{definition.Title} 的手动连结已清除。");
+                return true;
+            }
+            catch (Exception error) when (
+                error is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                AppendLog(LogKind.Error, $"工具连结 · {definition.Title}：清除手动连结失败。", error);
+                ShowFloatingTip(InfoBarSeverity.Error, $"{definition.Title} 清除失败", error.Message, error);
+                return false;
+            }
         }
 
         // ============================== 存储与维护 ==============================

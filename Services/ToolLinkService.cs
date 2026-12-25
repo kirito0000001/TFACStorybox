@@ -130,6 +130,19 @@ internal static class ToolLinkService
         };
     }
 
+    /// <summary>这个工具当前是否有可清除的手动连结（含路径已失效的画图软件配置）。</summary>
+    public static bool HasManualOverride(ToolLinkKind kind, ToolLinkConfig config) => kind switch
+    {
+        ToolLinkKind.Ffmpeg => !string.IsNullOrWhiteSpace(config.FfmpegPath),
+        ToolLinkKind.AtlasPython => !string.IsNullOrWhiteSpace(config.AtlasPythonPath),
+        ToolLinkKind.Audition => !string.IsNullOrWhiteSpace(config.AuditionPath),
+        ToolLinkKind.SoundCraft => !string.IsNullOrWhiteSpace(config.SoundCraftPath),
+        ToolLinkKind.Photoshop => PaintingAppLauncher.HasConfiguredExecutablePath(PaintingApp.Photoshop),
+        ToolLinkKind.Sai => PaintingAppLauncher.HasConfiguredExecutablePath(PaintingApp.Sai),
+        ToolLinkKind.Huashijie => PaintingAppLauncher.HasConfiguredExecutablePath(PaintingApp.Huashijie),
+        _ => false
+    };
+
     /// <summary>
     /// 在用户选中的文件夹及其子目录里寻找对应的 exe。
     /// FFmpeg 与图集 Python 会额外验证 -version / import PIL；同一个文件夹里存在多个同名 exe 时逐个试。

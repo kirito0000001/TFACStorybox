@@ -140,6 +140,10 @@ internal static class PaintingAppLauncher
         return IsExecutable(remembered) ? remembered : null;
     }
 
+    /// <summary>设置页用：是否还记着手动配置（即使文件已经不在，也要允许用户清除后回到自动探测）。</summary>
+    public static bool HasConfiguredExecutablePath(PaintingApp app) =>
+        LoadRemembered().ContainsKey(app.ToString());
+
     /// <summary>设置页用：把用户选择的 exe 记进配置文件（覆盖自动探测）。</summary>
     public static void SetConfiguredExecutablePath(PaintingApp app, string executablePath)
     {
@@ -149,9 +153,45 @@ internal static class PaintingAppLauncher
         }
 
         var map = LoadRemembered();
-        map[app.ToString()] = executablePath;
-        SaveRemembered(map);
+        var key = app.ToString();
+        var hadPrevious = map.TryGetValue(key, out var previous);
+        map[key] = executablePath;
+        if (!SaveRemembered(map))
+        {
+            // 配置没落盘就别让设置页显示「已连结」：回滚内存，交给调用方报错。
+            if (hadPrevious)
+            {
+                map[key] = previous!;
+            }
+            else
+            {
+                map.Remove(key);
+            }
+
+            throw new IOException($"写入画图软件配置失败：{ConfigFilePath}");
+        }
+
         ToolboxLog.Info($"[画图软件] 设置页配置 {DisplayName(app)}：{executablePath}");
+    }
+
+    /// <summary>设置页「清除连结」：删掉手动配置，下次解析回到自动探测。配置写失败会回滚内存中的移除并返回 false。</summary>
+    public static bool ClearConfiguredExecutablePath(PaintingApp app)
+    {
+        var map = LoadRemembered();
+        var key = app.ToString();
+        if (!map.Remove(key, out var previous))
+        {
+            return true;
+        }
+
+        if (!SaveRemembered(map))
+        {
+            map[key] = previous;
+            return false;
+        }
+
+        ToolboxLog.Info($"[画图软件] 已清除设置页连结：{DisplayName(app)}，恢复自动探测");
+        return true;
     }
 
     // ---------------- 记住用户选的路径 ----------------
@@ -195,16 +235,18 @@ internal static class PaintingAppLauncher
         ToolboxLog.Info($"[画图软件] 记住 {DisplayName(app)}：{executable}");
     }
 
-    private static void SaveRemembered(Dictionary<string, string> map)
+    private static bool SaveRemembered(Dictionary<string, string> map)
     {
         try
         {
             AtomicFileWriter.WriteAllText(ConfigFilePath, JsonSerializer.Serialize(map, JsonOptions));
+            return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             // 记不住不影响这次打开，下次再问一遍而已。
             ToolboxLog.Warn("[画图软件] 写入 painting-apps.json 失败。", error);
+            return false;
         }
     }
 

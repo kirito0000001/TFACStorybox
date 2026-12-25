@@ -33,7 +33,10 @@ internal static class DialogContentFactory
         return CreateHelpScrollViewer(panel);
     }
 
-    public static ScrollViewer CreateToolLinkInfoContent(ToolLinkDefinition definition, ToolLinkState state)
+    public static ScrollViewer CreateToolLinkInfoContent(
+        ToolLinkDefinition definition,
+        ToolLinkState state,
+        bool canClearOverride = false)
     {
         var panel = CreateHelpPanel();
         panel.Children.Add(CreateHelpHeading("这个工具做什么"));
@@ -42,6 +45,11 @@ internal static class DialogContentFactory
         panel.Children.Add(CreateHelpParagraph(state.Detail));
         panel.Children.Add(CreateHelpParagraph(
             "左键点击设置里的这一行：选择安装文件夹，程序会在其中寻找对应的可执行文件。"));
+        if (canClearOverride)
+        {
+            panel.Children.Add(CreateHelpParagraph(
+                "当前是手动连结。点下方「清除连结（恢复自动）」会删除手动路径，回到随包优先或自动探测。"));
+        }
         panel.Children.Add(CreateHelpHeading("获取与下载"));
         foreach (var download in definition.Downloads)
         {
