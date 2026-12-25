@@ -82,7 +82,8 @@ public sealed record ToolboxUpdateProfile
 ///
 /// 为什么用静态而不是层层传参：<c>UpdateCacheStore</c> / <c>UpdateCleanup</c> /
 /// <c>UpdateLaunchService</c> 都是由别的服务 new 出来的，一路传下去要改五六个构造函数；
-/// 而这个值在一台机器上一个进程里恒定，做成静态最省事，也不容易漏传。
+/// 做成静态最省事，也不容易漏传。宿主通常启动时初始化一次；若工作根随工作区切换，
+/// 重新 Initialize 即可，默认缓存目录按当前值实时解析。
 /// 忘初始化会明确抛错，不会静默走到某个默认值上。
 /// </summary>
 public static class UpdateKitProfile

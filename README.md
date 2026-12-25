@@ -13,6 +13,7 @@
 - 项目「上次打开」与「上次修改」分开记录：点项目卡只更新 `LastOpenedAt`，列表按最近活动排序，详情仍显示真实的「上次修改时间」。
 - 公共弹窗组件 `Controls/ToolboxDialog.cs` 补齐各类弹窗 / 表单 / 分组勾选样式与适用场景注释；项目平台、类型标签、语言、内容提示共用分组勾选编辑器。
 - 修正项目头图悬停提示中的存放路径（`Assets/项目图标`）。
+- 工具箱缓存、处理中转与热更新工作文件统一迁入工作区 `.GalExcleTools/`，不再写入 `%LOCALAPPDATA%\GalExcleTools` 或 `%TEMP%`；旧版缓存会在启动时后台搬到当前工作区。
 
 ### 2.3.0
 
@@ -106,7 +107,7 @@ TFAC剧情箱-轮椅版是一个面向 Unreal Engine 视觉小说 / 剧情项目
 - 项目包导出与导入：只有项目详情页这一对入口（2026-12-08 收敛，其余导出导入路径已退役）。
 - Unreal 同步：校验 Unreal 路径，生成差异同步计划，可备份 Unreal 项目，调用 Unreal Editor 命令行导入素材、剧情表和立绘信息。
 - 工具箱：目前是「音频规整」——按项目音频规范（语音 / BGM 有或无滑块 / 音效剧情或系统 / 自定义口径）测量 LUFS、真峰值、LRA 并规整任意音频；不依赖项目、章节或语音映射。可统一成 wav / 48 kHz / 16 bit（非 wav 另存一份，原文件保留），规整前默认备份到源目录 `_AudioNormalizeBackups/`。
-- 整体设置：支持程序偏好设置（工作区路径、启动后打开页面、界面主题的选择弹窗、开启日志显示）、热更新、工具连结（FFmpeg / 图集 Python / Audition / SoundCraft / Photoshop / SAI / 画世界；左键选安装文件夹自动寻找程序，右键看用途与下载链接）、音频合成器、储存管理（缩略图缓存 / 视频海报缓存 / 运行日志归档，左键清理、右键打开位置）、协作默认身份。
+- 整体设置：支持程序偏好设置（工作区路径、启动后打开页面、界面主题的选择弹窗、开启日志显示）、热更新、工具连结（FFmpeg / 图集 Python / Audition / SoundCraft / Photoshop / SAI / 画世界；左键选安装文件夹自动寻找程序，右键看用途与下载链接）、音频合成器、储存管理（缩略图缓存 / 视频海报缓存位于工作区 `.GalExcleTools/Cache`，运行日志归档仍在系统应用数据目录；三者左键清理、右键打开位置）、协作默认身份。
 
 ## 项目包导出与导入
 
@@ -169,6 +170,14 @@ D:\GalExcelProject
 
 ```text
 GalExcelProject/
+  .GalExcleTools/               ← 工具箱私有工作数据（跨项目，不是项目，不进项目列表/导出/同步）
+    Cache/
+      ThumbnailCache/           ← 全局缩略图缓存
+      VideoPosters/             ← 视频海报缓存
+      Python/                   ← 图集 Python 的字节码缓存（__pycache__）
+    Temp/                       ← 导入、音频/视频规整、Git 克隆、回滚备份等处理中转
+    Update/                     ← 热更新包缓存、UpdateRunners、UpdateLogs、UpdateStaging、启动标记
+
   新项目_20261209_120600/       ← 项目名就是文件夹名（导入后会改成包里的名字）
     Tools/project.meta.json
     Tools/story.voice-map.json
@@ -190,6 +199,14 @@ GalExcelProject/
 
   # 旧工作区里可能还有未迁移的 素材库-xxx/ 目录；新项目不再绑定它。
 ```
+
+### 缓存、临时文件与更新工作区
+
+- **统一落在工作区**：工具箱级缓存与处理中转全部在 `<工作区>/.GalExcleTools`，不写系统盘的 `%LOCALAPPDATA%\GalExcleTools` 或 `%TEMP%`。项目自己的可丢弃数据（响度、图集构建缓存、剧情预览等）仍在项目内 `Derived/` 或 `Assets/立绘/<角色>/tool/`，不混进这里。
+- **旧缓存自动搬迁**：首次启动新版本时，旧 `%LOCALAPPDATA%\GalExcleTools` 下的 `ThumbnailCache`、`VideoPosters`、`Updates`、`UpdateRunners`、`UpdateLogs`、`UpdateStaging` 和更新启动标记会后台搬到当前工作区，完成后清理旧文件；搬不走的（被占用等）下次启动重试，不影响启动。缓存丢失只会按需重建。
+- **改工作区不搬缓存**：`.GalExcleTools` 是机器级可丢弃数据，且缩略图/海报缓存键含源文件绝对路径；更改工作区位置时迁移会跳过它，到新工作区按需重建，省掉复制大量缓存及文件占用风险。热更新工作根随工作区切换实时更新。
+- **仍留在系统应用数据目录的内容**：`settings.json`、协作账号列表、画图工具路径配置属于配置；`runtime.log` 及其归档、`crash.log` 属于诊断数据，分别在 `%LOCALAPPDATA%\GalExcleTools\Logs` 与 `%APPDATA%\GalExcleTools`，不随工作区迁移。这样工作区所在盘暂时不可用时程序仍能读到设置并在日志/崩溃记录里留下原因，它们不是缓存。
+- **储存管理**：左键清理缩略图缓存 / 视频海报缓存 / 日志归档；右键打开对应位置。缩略图与海报行显示的是工作区内缓存的实际大小，清理只删除对应缓存文件，不碰项目素材。
 
 ## Story 数据规则
 

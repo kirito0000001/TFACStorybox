@@ -3625,7 +3625,7 @@
                                 Tag="Thumbnails"
                                 Click="ClearThumbnailCacheButton_Click"
                                 ContextRequested="MaintenanceRow_ContextRequested"
-                                ToolTipService.ToolTip="左键清理缩略图缓存，右键打开缓存位置。缓存会在下次打开素材时重新生成。" />
+                                ToolTipService.ToolTip="位于工作区 .GalExcleTools\Cache\ThumbnailCache。左键清理，右键打开位置；下次打开素材时按需重建。" />
                             <controls:SettingRowButton
                                 x:Name="VideoPosterCacheRow"
                                 Label="视频海报缓存"
@@ -3633,7 +3633,7 @@
                                 Tag="VideoPosters"
                                 Click="ClearVideoPosterCacheButton_Click"
                                 ContextRequested="MaintenanceRow_ContextRequested"
-                                ToolTipService.ToolTip="左键清理视频海报缓存，右键打开缓存位置。视频卡片会按需重新抽帧。" />
+                                ToolTipService.ToolTip="位于工作区 .GalExcleTools\Cache\VideoPosters。左键清理，右键打开位置；视频卡片会按需重新抽帧。" />
                             <controls:SettingRowButton
                                 x:Name="LogArchiveRow"
                                 Label="运行日志归档"
@@ -3641,7 +3641,7 @@
                                 Tag="LogArchives"
                                 Click="ClearLogArchivesButton_Click"
                                 ContextRequested="MaintenanceRow_ContextRequested"
-                                ToolTipService.ToolTip="左键清理历史日志归档，右键打开日志位置。当前正在写的 runtime.log 会保留。" />
+                                ToolTipService.ToolTip="左键清理历史日志归档，右键打开日志位置。当前正在写的 runtime.log 会保留；日志属于诊断数据，仍位于系统应用数据目录。" />
                             <TextBlock
                                 x:Name="SettingsFilePathText"
                                 Style="{StaticResource SubtleTextStyle}"
