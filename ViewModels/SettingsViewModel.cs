@@ -338,15 +338,10 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
         }
     }
 
-    /// <summary>通道下拉框的选中下标（0 = 正式版 / 1 = 测试版），热更新面板直接绑它。</summary>
+    /// <summary>旧通道接口的只读下标；当前设置页不再展示通道选择。</summary>
     public int UpdateChannelIndex => UpdateChannel == UpdateChannel.Beta ? 1 : 0;
 
-    /// <summary>
-    /// 按界面下标切换通道（<see cref="IUpdateSettings"/> 要的）。ComboBox 只负责显示，
-    /// 真正的值仍写进 <see cref="UpdateChannel"/> → 落盘，跟别的设置一条路。
-    /// </summary>
-    // ── UpdateKit.IUpdateSettings：更新源 ────────────────────────────────
-    // 档案里没配 GitHub 坐标时 CanChooseSource 为 false，界面上那一行不显示。
+    // ── UpdateKit.IUpdateSettings：更新源 / 旧通道接口的兼容成员 ─────────────
     private UpdateSource _updateSource = UpdateSource.Gitee;
 
     UpdateSource IUpdateSettings.UpdateSource
@@ -390,15 +385,12 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
             if (SetProperty(ref _updateConnectionTimeoutSeconds, normalized))
             {
                 _settings.UpdateConnectionTimeoutSeconds = (int)normalized;
-                OnPropertyChanged(nameof(UpdateConnectionTimeoutText));
                 SaveUnlessLoading();
             }
         }
     }
 
     public int UpdateConnectionTimeoutSecondsValue => (int)UpdateConnectionTimeoutSeconds;
-
-    public string UpdateConnectionTimeoutText => $"连接超时：{UpdateConnectionTimeoutSecondsValue} 秒";
 
     public string UpdateLastCheckText => _settings.UpdateLastCheckAt is null
         ? "最近检查：尚未检查"
@@ -409,19 +401,6 @@ internal sealed class SettingsViewModel : ObservableObject, IUpdateSettings
     /// 「手一抖点两下」——10 秒内重复手点直接复用上次结果，不再发请求。
     /// </summary>
     public DateTimeOffset? UpdateLastCheckAt => _settings.UpdateLastCheckAt;
-
-    public string UpdateLastStatus => string.IsNullOrWhiteSpace(_settings.UpdateLastStatus)
-        ? "更新状态：尚未检查。"
-        : _settings.UpdateLastStatus;
-
-    public void SetUpdateStatus(string message)
-    {
-        _settings.UpdateLastCheckAt = DateTimeOffset.Now;
-        _settings.UpdateLastStatus = message;
-        Save();
-        OnPropertyChanged(nameof(UpdateLastCheckText));
-        OnPropertyChanged(nameof(UpdateLastStatus));
-    }
 
     /// <summary>
     /// 记下这一次检查更新的时间。只写时间、不写结论：结论走

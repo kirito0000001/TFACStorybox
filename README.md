@@ -209,7 +209,7 @@ GalExcelProject/
 - **旧缓存自动搬迁**：首次启动新版本时，旧 `%LOCALAPPDATA%\GalExcleTools` 下的 `ThumbnailCache`、`VideoPosters`、`Updates`、`UpdateRunners`、`UpdateLogs`、`UpdateStaging` 和更新启动标记会后台搬到当前工作区，完成后清理旧文件；搬不走的（被占用等）下次启动重试，不影响启动。缓存丢失只会按需重建。
 - **改工作区不搬缓存**：`.GalExcleTools` 是机器级可丢弃数据，且缩略图/海报缓存键含源文件绝对路径；更改工作区位置时迁移会跳过它，到新工作区按需重建，省掉复制大量缓存及文件占用风险。热更新工作根随工作区切换实时更新。
 - **仍留在系统应用数据目录的内容**：`settings.json`、协作账号列表、画图工具路径配置属于配置；`runtime.log` 及其归档、`crash.log` 属于诊断数据，分别在 `%LOCALAPPDATA%\GalExcleTools\Logs` 与 `%APPDATA%\GalExcleTools`，不随工作区迁移。这样工作区所在盘暂时不可用时程序仍能读到设置并在日志/崩溃记录里留下原因，它们不是缓存。
-- **储存管理**：左键清理缩略图缓存 / 视频海报缓存 / 热更新缓存 / 日志归档；右键打开对应位置。缩略图与海报行显示工作区内的缓存实际大小；热更新缓存汇总 `Update/Updates` 与 `Update/UpdateStaging`，清理时只删更新包与解包暂存，保留 `UpdateRunners`、`UpdateLogs`、`update-startup.json`、`PendingCleanup.txt`，更新下载中会拒绝清理。热更新缓存、缩略图、海报和日志归档都只删除各自对应目录内的文件，不碰项目素材。
+- **储存管理**：左键清理缩略图缓存 / 视频海报缓存 / 热更新缓存 / 历史日志归档（不删当前正在写的 `runtime.log`）；右键打开对应位置。缩略图与海报行显示同一份工作区快照内各缓存的实际大小；热更新缓存汇总 `Update/Updates` 与 `Update/UpdateStaging`，清理时只删更新包与解包暂存，保留 `UpdateRunners`、`UpdateLogs`、`update-startup.json`、`PendingCleanup.txt`，更新下载中或已启动的覆盖器仍在预检/解包时会拒绝清理。热更新缓存、缩略图、海报和日志归档都只删除各自对应目录内的文件，不碰项目素材。
 - **没有单列的缓存**：`Cache/Python` 是自动重建的 Python 字节码缓存（目前约 0.2 MB），`Temp` 是各操作自己收尾清理的中转目录（当前为空，崩溃才可能遗留）；两者太小/太技术化，不单独占储存管理的行，避免设置页冗长和误清正在处理的临时文件。项目自己的 `Derived/`、`Log_Preview`、图集 `tool/` 等属于项目级数据，仍由对应功能按需清理。储存管理卡片不再展示 `settings.json` 路径。
 
 ## Story 数据规则

@@ -25,7 +25,8 @@ internal static class DialogContentFactory
             """));
         panel.Children.Add(CreateHelpParagraph("右侧路径为绿色表示已就绪，为红色表示路径不可用、需要重新选择；悬停可查看完整路径和状态说明。右键点击这一行可再次打开本说明。"));
         panel.Children.Add(CreateHelpHeading("迁移规则"));
-        panel.Children.Add(CreateHelpParagraph("更换工作区时，程序会先把旧目录里的所有文件复制到新目录并逐个校验，确认无误后才保存新路径并删除旧目录。中途失败或取消会保留原目录和原设置。"));
+        panel.Children.Add(CreateHelpParagraph("更换工作区时，程序会先把旧目录里的项目文件复制到新目录并逐个校验，确认无误后才保存新路径并删除旧目录。中途失败或取消会保留原目录和原设置。"));
+        panel.Children.Add(CreateHelpParagraph("工作区里的 .GalExcleTools 是工具箱私有缓存、临时处理和更新工作目录，不会跟着搬迁；到新位置后按需重建，不占搬迁时间。"));
         panel.Children.Add(CreateHelpHeading("注意事项"));
         panel.Children.Add(CreateHelpParagraph("新工作区不能放在旧工作区里面；迁移大量文件期间请不要关机、拔盘或强行结束程序。"));
 

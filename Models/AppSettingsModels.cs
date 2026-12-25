@@ -114,8 +114,6 @@ internal sealed class AppSettings
 
     public DateTimeOffset? UpdateLastCheckAt { get; set; }
 
-    public string? UpdateLastStatus { get; set; }
-
     /// <summary>
     /// 立绘同步形态：<c>ImageOnly</c>（默认，一张图一张贴图）/ <c>Atlas</c>（合集打成图集、成员拆成精灵）。
     ///
