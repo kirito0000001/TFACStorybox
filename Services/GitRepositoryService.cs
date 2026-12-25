@@ -159,11 +159,7 @@ internal sealed class GitRepositoryService
             throw new InvalidOperationException("当前项目已经是 git 仓库，不再克隆。");
         }
 
-        var tempRoot = Path.Combine(
-            Path.GetTempPath(),
-            "GalExcleTools",
-            "Clone",
-            Guid.NewGuid().ToString("N"));
+        var tempRoot = AppCachePathService.GetTempSubdirectoryPath("Clone");
         Directory.CreateDirectory(tempRoot);
         try
         {

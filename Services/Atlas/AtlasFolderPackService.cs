@@ -349,6 +349,8 @@ internal sealed class AtlasFolderPackService
             startInfo.Environment["PYTHONUTF8"] = "1";
             startInfo.Environment["PYTHONIOENCODING"] = "utf-8";
             startInfo.Environment["PYTHONPATH"] = string.Empty;
+            // Python 的 __pycache__ 是纯加速缓存：统一落到工作区，不写程序目录或系统盘用户目录。
+            startInfo.Environment["PYTHONPYCACHEPREFIX"] = AppCachePathService.PythonCacheDirectory;
             // 输出一律按 UTF-8 解：中文 Windows 的控制台代码页是 936，而 Python 侧写的是 UTF-8，
             // 不固定就必然乱码 —— 偏偏这些输出只在出错时才会被翻出来看。
             startInfo.StandardOutputEncoding = Encoding.UTF8;

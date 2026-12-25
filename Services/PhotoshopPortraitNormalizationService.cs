@@ -50,11 +50,7 @@ internal sealed class PhotoshopPortraitNormalizationService
             return false;
         }
 
-        var tempRoot = Path.Combine(
-            Path.GetTempPath(),
-            "GalExcleTools",
-            "PhotoshopNormalize",
-            Guid.NewGuid().ToString("N"));
+        var tempRoot = AppCachePathService.GetTempSubdirectoryPath("PhotoshopNormalize");
         var jsxPath = Path.Combine(tempRoot, "normalize.jsx");
         var ps1Path = Path.Combine(tempRoot, "run.ps1");
         // 输出放在目标同盘：5282×4500 的 PNG 可能有几十 MB，跨盘 File.Move 会变成整份复制。

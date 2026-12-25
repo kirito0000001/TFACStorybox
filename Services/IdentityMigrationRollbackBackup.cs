@@ -35,11 +35,7 @@ internal sealed class IdentityMigrationRollbackBackup : IDisposable
         string projectPath,
         IEnumerable<string> metadataRelativePaths)
     {
-        var backupRoot = Path.Combine(
-            Path.GetTempPath(),
-            "GalExcleTools",
-            "IdentityMigrationBackup",
-            Guid.NewGuid().ToString("N"));
+        var backupRoot = AppCachePathService.GetTempSubdirectoryPath("IdentityMigrationBackup");
         var backup = new IdentityMigrationRollbackBackup(projectPath, backupRoot);
         try
         {

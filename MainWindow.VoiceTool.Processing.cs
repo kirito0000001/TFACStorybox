@@ -69,15 +69,11 @@ namespace GalExcleTools
             }
 
             var service = new PymssDenoiseService();
-            // 去噪的中间工作目录**必须在系统临时目录**，不能放在项目里：
+            // 去噪的中间工作目录**必须放在工作区私有临时目录**，不能放在项目或素材目录里：
             //   · 放项目里意味着中途崩溃会留下垃圾文件；
             //   · 而且会被备份 / 导出打包进去（设计 §9.5）。
             // 用 GUID 子目录，和另外 11 处临时目录保持同一套写法。
-            var workDir = Path.Combine(
-                Path.GetTempPath(),
-                "GalExcleTools",
-                "VoiceDenoise",
-                Guid.NewGuid().ToString("N"));
+            var workDir = AppCachePathService.GetTempSubdirectoryPath("VoiceDenoise");
             var done = 0;
             var failed = 0;
             var denoisedPaths = new List<string>();

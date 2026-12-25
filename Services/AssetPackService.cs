@@ -543,7 +543,7 @@ internal sealed class AssetPackService
             throw new InvalidOperationException("这个素材包是加密的，需要口令或恢复码。");
         }
 
-        var tempRoot = Path.Combine(Path.GetTempPath(), "GalExcleTools", "AssetPack");
+        var tempRoot = Path.Combine(AppCachePathService.TempDirectory, "AssetPack");
         Directory.CreateDirectory(tempRoot);
         tempZip = Path.Combine(tempRoot, Guid.NewGuid().ToString("N") + ".zip");
         _encryptionService
@@ -584,7 +584,7 @@ internal sealed class AssetPackService
 
     private static string ExtractToTemp(ZipArchiveEntry entry)
     {
-        var tempRoot = Path.Combine(Path.GetTempPath(), "GalExcleTools", "AssetPack");
+        var tempRoot = Path.Combine(AppCachePathService.TempDirectory, "AssetPack");
         Directory.CreateDirectory(tempRoot);
         var tempPath = Path.Combine(tempRoot, Guid.NewGuid().ToString("N") + ".bin");
 

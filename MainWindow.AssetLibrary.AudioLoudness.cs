@@ -804,7 +804,7 @@ namespace GalExcleTools
                         audibilityFloorApplied = true;
                     }
                 }
-                // 临时文件放系统临时目录：放素材目录里时它会匹配 *.wav，残留会被当成音频素材。
+                // 临时文件放工作区私有临时目录：放素材目录里时它会匹配 *.wav，残留会被当成音频素材。
                 tempFolder = CreateOperationTempFolder("AudioNormalize");
                 var filter = "volume=" + gain.ToString("0.00", CultureInfo.InvariantCulture)
                     + "dB,alimiter=limit=" + GetLimiterLimit(profile).ToString("0.000", CultureInfo.InvariantCulture)
@@ -851,7 +851,7 @@ namespace GalExcleTools
                     return;
                 }
 
-                // 临时目录在系统盘、素材库可能在别的盘：Copy + Delete 比 File.Move 稳。
+                // 临时目录与素材库可能不在同一个盘：Copy + Delete 比直接 File.Move 稳。
                 await Task.Run(() => File.Copy(tempPath, path, overwrite: true));
                 contentWritten = true;
                 new BgmLoudnessCacheService().Remove(library.Path, displayName, fileName);

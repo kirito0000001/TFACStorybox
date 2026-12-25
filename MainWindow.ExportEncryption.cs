@@ -289,7 +289,7 @@ namespace GalExcleTools
         /// <summary>把加密包解密到临时目录，返回临时 zip 路径；调用方负责删。</summary>
         private async Task<string> DecryptPackageToTempAsync(string packagePath, byte[] key)
         {
-            var tempRoot = Path.Combine(Path.GetTempPath(), "GalExcleTools", "ImportPlain");
+            var tempRoot = Path.Combine(AppCachePathService.TempDirectory, "ImportPlain");
             Directory.CreateDirectory(tempRoot);
             var tempPath = Path.Combine(tempRoot, Guid.NewGuid().ToString("N") + ".zip");
 

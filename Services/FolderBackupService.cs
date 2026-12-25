@@ -115,7 +115,7 @@ internal sealed class FolderBackupService
             throw new FileNotFoundException("选择的备份文件不存在。", backup.Path);
         }
 
-        var tempPath = Path.Combine(Path.GetTempPath(), "GalExcleTools", "FolderRestore", Guid.NewGuid().ToString("N"));
+        var tempPath = AppCachePathService.GetTempSubdirectoryPath("FolderRestore");
         Directory.CreateDirectory(tempPath);
         try
         {

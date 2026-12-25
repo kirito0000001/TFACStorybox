@@ -174,6 +174,8 @@ internal static class AtlasPythonLocator
             RedirectStandardError = true,
         };
         startInfo.Environment["PYTHONUTF8"] = "1";
+        // 探测也会 import PIL；把字节码缓存指到工作区，别在程序目录/用户目录留下 __pycache__。
+        startInfo.Environment["PYTHONPYCACHEPREFIX"] = AppCachePathService.PythonCacheDirectory;
         // embeddable 包不读环境变量，但系统 Python 会 —— 显式隔离，免得用户的 PYTHONPATH
         // 把别的 Pillow 灌进来，测出来的「能跑」和实际跑的不是同一个。
         startInfo.Environment["PYTHONPATH"] = string.Empty;

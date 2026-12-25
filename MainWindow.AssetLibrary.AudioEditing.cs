@@ -71,9 +71,9 @@ namespace GalExcleTools
             }
         }
 
-        /// <summary>为素材处理在系统临时目录下创建独立子目录，避免污染素材目录。</summary>
+        /// <summary>为素材处理在工作区私有临时目录下取独立子目录路径，避免污染素材目录，也不落系统盘。</summary>
         private static string CreateOperationTempFolder(string category)
-            => Path.Combine(Path.GetTempPath(), "GalExcleTools", category, Guid.NewGuid().ToString("N"));
+            => AppCachePathService.GetTempSubdirectoryPath(category);
 
         private static void DeleteOperationTempFolder(string? folderPath, string operation)
         {
@@ -751,7 +751,7 @@ namespace GalExcleTools
 
         /// <summary>
         /// 导入音频：接受 ffmpeg 能解码的多种格式（含视频音轨），统一转成 PCM WAV 再落库。
-        /// 已经是 PCM WAV 的直接复制，不重新编码；转换在系统临时目录完成，不污染素材目录。
+        /// 已经是 PCM WAV 的直接复制，不重新编码；转换在工作区私有临时目录完成，不污染素材目录。
         /// </summary>
         private async Task<int> ImportAudioFilesAsync(AudioAssetKind kind, IEnumerable<string> sourcePaths)
         {

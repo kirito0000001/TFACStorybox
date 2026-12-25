@@ -186,11 +186,7 @@ internal sealed class ProjectPackageImportService
         }
 
         // ---------- 第一步：解压到临时目录（顺便把坏 zip 拦在这里）----------
-        var stagingRoot = Path.Combine(
-            Path.GetTempPath(),
-            "GalExcleTools",
-            "ProjectImport",
-            Guid.NewGuid().ToString("N"));
+        var stagingRoot = AppCachePathService.GetTempSubdirectoryPath("ProjectImport");
         Directory.CreateDirectory(stagingRoot);
 
         // 这几项在 Task.Run 里累加、在外面的第四步里用，所以提到 lambda 外声明。

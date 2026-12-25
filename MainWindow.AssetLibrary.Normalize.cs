@@ -580,11 +580,7 @@ public sealed partial class MainWindow
             return false;
         }
 
-        var rollbackFolder = Path.Combine(
-            Path.GetTempPath(),
-            "GalExcleTools",
-            "PortraitNormalizeRollback",
-            Guid.NewGuid().ToString("N"));
+        var rollbackFolder = AppCachePathService.GetTempSubdirectoryPath("PortraitNormalizeRollback");
         var rollbackFiles = new List<(string Target, string Backup)>();
         try
         {
