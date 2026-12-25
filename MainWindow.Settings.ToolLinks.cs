@@ -56,40 +56,41 @@ namespace GalExcleTools
             var rowVersions = ToolLinkService.Definitions.ToDictionary(
                 definition => definition.Kind,
                 definition => GetToolLinkRowVersion(definition.Kind));
-            (ToolLinkKind Kind, ToolLinkState State)[] states;
-            try
+            var results = await Task.WhenAll(ToolLinkService.Definitions.Select(async definition =>
             {
-                states = await Task.Run(() => ToolLinkService.Definitions
-                    .Select(definition => (definition.Kind, State: ToolLinkService.Resolve(definition.Kind, config)))
-                    .ToArray());
-            }
-            catch (Exception error)
-            {
-                if (version != _toolLinkRefreshVersion)
+                try
                 {
-                    return;
+                    var state = await Task.Run(() => ToolLinkService.Resolve(definition.Kind, config))
+                        .ConfigureAwait(false);
+                    return (definition.Kind, State: (ToolLinkState?)state, Error: (Exception?)null);
                 }
-
-                AppendLog(LogKind.Warning, "刷新工具连结状态失败。", error);
-                foreach (var definition in ToolLinkService.Definitions)
+                catch (Exception error)
                 {
-                    if (rowVersions[definition.Kind] == GetToolLinkRowVersion(definition.Kind))
-                    {
-                        ApplyToolLinkState(definition.Kind, DetectionFailedState(error));
-                    }
+                    return (definition.Kind, State: (ToolLinkState?)null, Error: (Exception?)error);
                 }
-
-                return;
-            }
+            }));
 
             if (version != _toolLinkRefreshVersion)
             {
                 return;
             }
 
-            foreach (var (kind, state) in states)
+            foreach (var (kind, state, error) in results)
             {
-                if (rowVersions[kind] == GetToolLinkRowVersion(kind))
+                if (rowVersions[kind] != GetToolLinkRowVersion(kind))
+                {
+                    continue;
+                }
+
+                if (error is not null)
+                {
+                    AppendLog(
+                        LogKind.Warning,
+                        $"工具连结 · {ToolLinkService.Get(kind).Title}：检测状态失败。",
+                        error);
+                    ApplyToolLinkState(kind, DetectionFailedState(error));
+                }
+                else if (state is not null)
                 {
                     ApplyToolLinkState(kind, state);
                 }
