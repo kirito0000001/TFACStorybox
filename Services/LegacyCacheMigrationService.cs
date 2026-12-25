@@ -25,8 +25,8 @@ internal static class LegacyCacheMigrationService
     private static readonly object SyncRoot = new();
     private static Task? _running;
 
-    /// <summary>启动后台搬迁；已有任务在跑就不重复起。</summary>
-    public static void StartInBackground(string? workspaceRoot)
+    /// <summary>启动后台搬迁；已有任务在跑就不重复起。<paramref name="onCompleted"/> 在后台线程收尾时调用。</summary>
+    public static void StartInBackground(string? workspaceRoot, Action? onCompleted = null)
     {
         if (string.IsNullOrWhiteSpace(workspaceRoot))
         {
@@ -49,6 +49,17 @@ internal static class LegacyCacheMigrationService
                 catch (Exception error)
                 {
                     ToolboxLog.Warn("旧缓存迁移到工作区失败，下次启动再试。", error);
+                }
+                finally
+                {
+                    try
+                    {
+                        onCompleted?.Invoke();
+                    }
+                    catch (Exception)
+                    {
+                        // 通知界面刷新只是锦上添花，不能影响启动或埋掉上面已经写出的迁移结果。
+                    }
                 }
             });
         }
@@ -260,10 +271,12 @@ internal static class LegacyCacheMigrationService
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
+                // 还有没搬走/被占用的文件，保留目录让下次启动重试。
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
+            // 扫描不到旧目录就留给下次启动，绝不影响启动。
         }
     }
 

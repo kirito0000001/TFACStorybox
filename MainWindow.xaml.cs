@@ -682,7 +682,9 @@ namespace GalExcleTools
             if (projectRootAvailable)
             {
                 AppendLog(LogKind.Info, "程序启动，已检查整体项目目录。");
-                LegacyCacheMigrationService.StartInBackground(Settings.ProjectRootPath);
+                LegacyCacheMigrationService.StartInBackground(
+                    Settings.ProjectRootPath,
+                    () => DispatcherQueue.TryEnqueue(() => _ = RefreshMaintenanceInfoAsync()));
             }
 
             // 启动落点：恢复上次的项目与分区；没有就回项目列表。
