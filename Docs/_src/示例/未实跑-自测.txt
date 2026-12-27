@@ -1,0 +1,2 @@
+$ dotnet run --project Tests\LogicSelfTest\LogicSelfTest.csproj
+（未实跑；按用户约定，本次采集中不执行编译、构建或测试，无真实输出。）
