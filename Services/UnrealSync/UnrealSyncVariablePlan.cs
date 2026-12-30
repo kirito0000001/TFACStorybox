@@ -38,6 +38,16 @@ internal enum UnrealVariableValueKind
     FloatList,
 }
 
+/// <summary>引用数组在 Unreal 导出文本里的形态。</summary>
+internal enum UnrealVariableReferenceKind
+{
+    /// <summary>软引用数组（TSoftObjectPtr）：元素是带引号的对象路径。</summary>
+    SoftObject,
+
+    /// <summary>硬引用数组（TArray&lt;UObject*&gt;）：元素是 <c>"类路径'对象路径'"</c>。</summary>
+    HardObject,
+}
+
 /// <summary>
 /// 一条变量写入请求。
 ///
@@ -50,12 +60,13 @@ internal enum UnrealVariableValueKind
 /// <param name="Route">走哪条路写。</param>
 /// <param name="Kind">载荷种类。</param>
 /// <param name="ReferenceClassName">
-/// <see cref="UnrealVariableValueKind.AssetList"/> 拼导出文本时的类名前缀（<c>Texture2D</c> / <c>SoundWave</c>）。
-/// 它同时是"这批资产该以什么类型引用"的声明。
+/// 软引用数组：类名（<c>Texture2D</c> / <c>SoundWave</c>），用于说明与计划哈希。
+/// 硬引用数组：实际对象的类路径（例如 <c>/Script/MediaAssets.FileMediaSource</c>），用于导出文本。
 /// </param>
 /// <param name="AssetObjectPaths">规范对象路径，**顺序即数组顺序**（游戏侧按下标取用）。</param>
 /// <param name="Numbers">浮点数组的值。</param>
 /// <param name="Description">给人看的说明，进日志和界面。</param>
+/// <param name="ReferenceKind">引用数组在导出文本里的形态。</param>
 internal sealed record UnrealVariableWriteRequest(
     string TargetAssetPath,
     string VariableName,
@@ -64,7 +75,8 @@ internal sealed record UnrealVariableWriteRequest(
     string ReferenceClassName,
     IReadOnlyList<string> AssetObjectPaths,
     IReadOnlyList<float> Numbers,
-    string Description)
+    string Description,
+    UnrealVariableReferenceKind ReferenceKind = UnrealVariableReferenceKind.SoftObject)
 {
     /// <summary>
     /// 按 <see cref="Route"/> 需要的形态产出载荷文本。
@@ -77,8 +89,9 @@ internal sealed record UnrealVariableWriteRequest(
     public string BuildPayloadText() => Kind switch
     {
         UnrealVariableValueKind.AssetList when Route == UnrealVariableWriteRoute.BlueprintDefault =>
-            UnrealVariableExportText.BuildReferenceArray(
-                AssetObjectPaths.Select(path => $"{ReferenceClassName}'{path}'").ToArray()),
+            ReferenceKind == UnrealVariableReferenceKind.HardObject
+                ? UnrealVariableExportText.BuildHardReferenceArray(ReferenceClassName, AssetObjectPaths)
+                : UnrealVariableExportText.BuildSoftReferenceArray(AssetObjectPaths),
         UnrealVariableValueKind.FloatList when Route == UnrealVariableWriteRoute.BlueprintDefault =>
             UnrealVariableExportText.BuildFloatArray(Numbers),
         _ => string.Empty,
@@ -164,17 +177,19 @@ internal static class UnrealSyncVariablePlanBuilder
             // 3. 视频源 → 同蓝图上的 MediaMaps。
             //
             // ⚠️ 这个变量是**硬引用**（TArray<MediaSource*>，PinCategory=object），
-            // 不像背景/道具那样是 softobject。导出文本照样是 `MediaSource'/Game/…'`，
-            // 但别把它当成软引用去"顺手统一"——那会改坏类型。
+            // 不像背景/道具那样是 softobject。UE 的默认值导出形态是
+            //   ("/Script/MediaAssets.FileMediaSource'/Game/…'", ...)；
+            // 类路径必须填实际对象类，别把它当软引用去“顺手统一”。
             new(
                 UnrealSyncPathPolicy.StoryWidgetAsset,
                 UnrealSyncPathPolicy.StoryWidgetMediaListVariable,
                 UnrealVariableWriteRoute.BlueprintDefault,
                 UnrealVariableValueKind.AssetList,
-                "MediaSource",
+                "/Script/MediaAssets.FileMediaSource",
                 BuildObjectPaths(UnrealSyncPathPolicy.MoviesFolder, videoPaths),
                 [],
-                "视频源列表（剧情 UI 按下标取视频）"),
+                "视频源列表（剧情 UI 按下标取视频）",
+                UnrealVariableReferenceKind.HardObject),
 
             // 4. 视频音轨 → MediaAudioMaps。
             //
@@ -264,7 +279,7 @@ internal static class UnrealSyncVariablePlanBuilder
 
     private static string ComputeHash(IReadOnlyList<UnrealVariableWriteRequest> requests)
     {
-        var builder = new StringBuilder("unreal-variable-plan-v2");
+        var builder = new StringBuilder("unreal-variable-plan-v3");
         foreach (var request in requests)
         {
             builder.Append('\n')
@@ -273,6 +288,7 @@ internal static class UnrealSyncVariablePlanBuilder
                 .Append(request.Route).Append('|')
                 .Append(request.Kind).Append('|')
                 .Append(request.ReferenceClassName).Append('|')
+                .Append(request.ReferenceKind).Append('|')
                 .Append(string.Join(',', request.AssetObjectPaths)).Append('|')
                 .Append(string.Join(',', request.Numbers));
         }

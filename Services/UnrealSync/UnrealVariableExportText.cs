@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 
 namespace GalExcleTools.Services;
@@ -14,21 +15,50 @@ namespace GalExcleTools.Services;
 /// 所以格式集中在这里，一处改、一处看。
 ///
 /// 【格式依据】
-/// 软引用数组用 `ClassName'Path'` 这种写法不是猜的：现有工具箱的
-/// <c>UnrealSyncService.BuildTextureReference</c> / <c>BuildSoundWaveReference</c>
-/// 就是这么拼的（`Texture2D'{目录}/{资产名}.{资产名}'`），而那条链路是跑通过的。
+/// 按 UE 对该属性类型的 DefaultValue 导出形态输出，而不是任意一种 ImportText 认得的写法：
+/// 软引用数组元素是带引号的对象路径；硬引用数组元素是带双引号的 `类路径'对象路径'`。
+/// 这样写进引擎的值与引擎回读出的文本一致，落盘校验才不会把规范化差异当成失败。
 /// </summary>
 internal static class UnrealVariableExportText
 {
-    /// <summary>软引用数组：`(Texture2D'/Game/.../A.A',Texture2D'/Game/.../B.B')`。</summary>
+    /// <summary>软引用数组：<c>("/Game/.../A.A","/Game/.../B.B")</c>。</summary>
     /// <remarks>
     /// 空数组拼成 `()` 而不是空串 —— `FArrayProperty` 自己导出的空数组就是 `()`，
     /// 空串会让导入方以为"这个字段没给"，从而保留旧值。
     /// </remarks>
-    public static string BuildReferenceArray(IReadOnlyList<string> references)
+    public static string BuildSoftReferenceArray(IReadOnlyList<string> objectPaths) =>
+        BuildArray(objectPaths, path => $"\"{path}\"");
+
+    /// <summary>硬引用数组：<c>("/Script/MediaAssets.FileMediaSource'/Game/.../A.A'",...)</c>。</summary>
+    public static string BuildHardReferenceArray(string classPath, IReadOnlyList<string> objectPaths)
     {
-        ArgumentNullException.ThrowIfNull(references);
-        return references.Count == 0 ? "()" : "(" + string.Join(",", references) + ")";
+        ArgumentException.ThrowIfNullOrWhiteSpace(classPath);
+        return BuildArray(objectPaths, path => $"\"{classPath}'{path}'\"");
+    }
+
+    private static string BuildArray(IReadOnlyList<string> objectPaths, Func<string, string> format)
+    {
+        ArgumentNullException.ThrowIfNull(objectPaths);
+        ArgumentNullException.ThrowIfNull(format);
+        if (objectPaths.Count == 0)
+        {
+            return "()";
+        }
+
+        var builder = new StringBuilder(objectPaths.Sum(path => path.Length + 4) + 2);
+        builder.Append('(');
+        for (var index = 0; index < objectPaths.Count; index++)
+        {
+            if (index > 0)
+            {
+                builder.Append(',');
+            }
+
+            builder.Append(format(objectPaths[index]));
+        }
+
+        builder.Append(')');
+        return builder.ToString();
     }
 
     /// <summary>
