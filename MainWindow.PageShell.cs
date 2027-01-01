@@ -47,6 +47,12 @@ public sealed partial class MainWindow
     /// </summary>
     private void ShowShellPage(FrameworkElement page, NavigationViewItem navItem)
     {
+        // 离开语音页前记下筛选与滚动位置；返回同一章时由打开语音页的路径恢复。
+        if (!ReferenceEquals(page, ProjectTextToolPage))
+        {
+            RememberProjectTextVoiceViewState();
+        }
+
         // 离开文本分区：提交还在进行中的行内编辑，停掉没跑完的铺表批次。
         // 页面只是被隐藏，不提交就会丢正在输入的文字；不停批次就会继续替看不见的表格造行。
         if (TextTableHost is not null &&

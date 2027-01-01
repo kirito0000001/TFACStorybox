@@ -144,7 +144,11 @@ namespace GalExcleTools
             _textToolStoryReturnStableId = stableId;
             _pendingVoiceLocateTextRowId = null;
             StopStoryEditorAudio();
-            OpenProjectTextTool(ProjectTextToolMode.Voice, chapter, fromStoryEditor: true);
+            OpenProjectTextTool(
+                ProjectTextToolMode.Voice,
+                chapter,
+                fromStoryEditor: true,
+                restoreViewState: false);
             // 左栏跟到「语音」由 ShowShellPage 一并处理。
             LocateProjectTextVoiceRow(stableId, chapter.Code);
         }

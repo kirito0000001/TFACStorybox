@@ -47,12 +47,21 @@ namespace GalExcleTools
         private async void OpenProjectTextTool(
             ProjectTextToolMode mode,
             ChapterInfo chapter,
-            bool fromStoryEditor = false)
+            bool fromStoryEditor = false,
+            bool restoreViewState = true)
         {
             if (_currentProject is null)
             {
                 return;
             }
+
+            // 当前正停在语音页时先记下筛选与滚动位置（例如切去本地化后再回来）。
+            RememberProjectTextVoiceViewState();
+
+            // 必须在本函数把 VoiceChapterCode 改成新章节之前读取，才能判断记录是不是这一章的。
+            var savedVoiceViewState = mode == ProjectTextToolMode.Voice && restoreViewState
+                ? ReadProjectViewState()
+                : null;
 
             _workbenchReturnPage = WorkbenchReturnPage.ProjectTextTool;
             _textToolOpenedFromStoryEditor = fromStoryEditor;
@@ -101,9 +110,19 @@ namespace GalExcleTools
             _speakerDirectoryCache = null;
             _speakerDirectoryCacheProjectPath = null;
 
-            // 进页一律恢复全部行筛选。
-            _voiceRowFilter = VoiceRowFilter.All;
-            _voiceRowFilterSpeaker = null;
+            // 同一章从导航回来时恢复上次筛选；从剧情 / 文本页按本句定位跳转时强制全部行，
+            // 否则旧筛选会把目标行挡住。滚动位置等列表铺完后再恢复。
+            if (savedVoiceViewState is not null)
+            {
+                RestoreProjectTextVoiceViewState(savedVoiceViewState, chapter);
+            }
+            else
+            {
+                _voiceRowFilter = VoiceRowFilter.All;
+                _voiceRowFilterSpeaker = null;
+                _pendingVoiceScrollRestoreOffset = null;
+            }
+
             ShowProjectTextToolLoadingState();
             PlayPageEntrance(ProjectTextToolPage);
 
@@ -359,6 +378,19 @@ namespace GalExcleTools
             // 筛选是本章视角，换章后重置，避免沿用上一章说话人。
             _voiceRowFilter = VoiceRowFilter.All;
             _voiceRowFilterSpeaker = null;
+            _pendingVoiceScrollRestoreOffset = null;
+            if (_projectTextToolMode == ProjectTextToolMode.Voice)
+            {
+                // 换章也是浏览位置的一部分：否则切去别的分区再回语音，会跳回上一章。
+                UpdateProjectViewState(state =>
+                {
+                    state.VoiceChapterCode = selected.Code;
+                    state.VoiceInDetail = true;
+                    state.VoiceFilter = VoiceRowFilter.All.ToString();
+                    state.VoiceFilterSpeaker = null;
+                    state.VoiceScrollOffset = 0d;
+                });
+            }
 
             RefreshProjectTextToolPage();
         }
@@ -570,7 +602,7 @@ namespace GalExcleTools
             _voiceFileExistenceCache.Clear();
             // 语音表先摘旧 ItemsSource（旧视觉在回收回调里按引用清理）；占位与高亮一起复位。
             ProjectTextVoiceRepeater.ItemsSource = null;
-            // 重铺（切章 / 改筛选）回到顶部：不把上一章滚到的位置带进新列表。
+            // 重铺（切章 / 改筛选）先回到顶部；从导航回来待恢复的滚动位置在列表铺完后单独滚回去。
             if (ProjectTextVoiceScrollViewer.VerticalOffset > 0)
             {
                 ProjectTextVoiceScrollViewer.ChangeView(null, 0d, null, true);
@@ -620,6 +652,7 @@ namespace GalExcleTools
             UpdateProjectTextToolTableVisibility();
             if (_selectedTextToolChapter is null)
             {
+                _pendingVoiceScrollRestoreOffset = null;
                 ProjectTextToolTitleText.Text = _projectTextToolMode == ProjectTextToolMode.Voice ? "文本语音" : "文本本地化";
                 SetVisibleVoiceRows([]);
                 _voiceChapterRowCount = 0;
@@ -668,6 +701,7 @@ namespace GalExcleTools
                 ProjectTextToolTablePanel.Children.Clear();
                 if (rows.Count == 0)
                 {
+                    _pendingVoiceScrollRestoreOffset = null;
                     SetProjectTextVoicePlaceholder("这个章节还没有可编辑的文本。");
                     QueueUpdateVoiceNormalizeButtonsState();
                     return;
@@ -699,7 +733,13 @@ namespace GalExcleTools
                 // 从剧情编辑器 / 文本分区跳过来：行列表就位后定位。
                 if (_pendingVoiceLocateTextRowId is not null)
                 {
+                    _pendingVoiceScrollRestoreOffset = null;
                     TryLocatePendingVoiceRow();
+                }
+                else if (_pendingVoiceScrollRestoreOffset is double restoreOffset)
+                {
+                    _pendingVoiceScrollRestoreOffset = null;
+                    QueueRestoreProjectTextVoiceScroll(restoreOffset, renderGeneration);
                 }
 
                 return;

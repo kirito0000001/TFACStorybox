@@ -98,7 +98,11 @@ public sealed partial class MainWindow
         _textToolStoryReturnStableId = null;
         _pendingVoiceLocateTextRowId = null;
 
-        OpenProjectTextTool(ProjectTextToolMode.Voice, chapter, fromStoryEditor: false);
+        OpenProjectTextTool(
+            ProjectTextToolMode.Voice,
+            chapter,
+            fromStoryEditor: false,
+            restoreViewState: false);
 
         // 目标行已铺出时立即定位；尚未铺出时先挂 pending，由语音页铺完后继续定位。
         var targetId = ProjectTextDataService.BuildStableTextRowId(chapter.Code, row.StableRowId);

@@ -75,6 +75,9 @@ namespace GalExcleTools
             StopProjectVoicePreview();
             _voiceRowFilter = filter;
             _voiceRowFilterSpeaker = speakerKey;
+            _pendingVoiceScrollRestoreOffset = null;
+            // 筛选一变就会重铺并回到顶部，浏览位置记录也跟着归零。
+            RememberProjectTextVoiceViewState(scrollOffsetOverride: 0d);
             // 副标题去掉之后，筛选结果没有常驻说明 —— 点完给一条轻提示。
             ShowFloatingTip(
                 InfoBarSeverity.Informational,
@@ -86,7 +89,7 @@ namespace GalExcleTools
                     // 是按哪个语种判的，不然用户不知道在补哪一套。
                     VoiceRowFilter.LanguageMissing =>
                         $"「{VoiceLanguage}」没配、但别的语种已经配过的行。补齐这些就能对仗。",
-                    _ => "表格里只剩这一范围的行；切换章节 / 返回会恢复全部。"
+                    _ => "表格里只剩这一范围的行；离开再回来会保留，切章会重置。"
                 });
             RefreshProjectTextToolPage();
         }

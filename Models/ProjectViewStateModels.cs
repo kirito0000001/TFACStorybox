@@ -28,6 +28,15 @@ internal sealed class ProjectViewState
     /// <summary>语音分区上次打开的章节代号。</summary>
     public string? VoiceChapterCode { get; set; }
 
+    /// <summary>语音页上次的筛选范围（<c>VoiceRowFilter</c> 枚举名）；null / 空 = 全部行。</summary>
+    public string? VoiceFilter { get; set; }
+
+    /// <summary>语音页按说话人筛选时的归一化说话人键；仅 <see cref="VoiceFilter"/> 为 Speaker 时有意义。</summary>
+    public string? VoiceFilterSpeaker { get; set; }
+
+    /// <summary>语音页上次停在的纵向滚动位置（像素）；0 = 顶部。</summary>
+    public double VoiceScrollOffset { get; set; }
+
     /// <summary>本地化分区上次打开的章节代号。</summary>
     public string? LocalizationChapterCode { get; set; }
 
@@ -98,6 +107,9 @@ internal sealed class ProjectViewState
             Version = Version,
             StoryChapterCode = StoryChapterCode,
             VoiceChapterCode = VoiceChapterCode,
+            VoiceFilter = VoiceFilter,
+            VoiceFilterSpeaker = VoiceFilterSpeaker,
+            VoiceScrollOffset = VoiceScrollOffset,
             LocalizationChapterCode = LocalizationChapterCode,
             LocalizationLanguage = LocalizationLanguage,
             SourceFolderPath = SourceFolderPath,
@@ -118,6 +130,9 @@ internal sealed class ProjectViewState
 
         return string.Equals(StoryChapterCode, other.StoryChapterCode, StringComparison.Ordinal) &&
                string.Equals(VoiceChapterCode, other.VoiceChapterCode, StringComparison.Ordinal) &&
+               string.Equals(VoiceFilter, other.VoiceFilter, StringComparison.Ordinal) &&
+               string.Equals(VoiceFilterSpeaker, other.VoiceFilterSpeaker, StringComparison.OrdinalIgnoreCase) &&
+               VoiceScrollOffset.Equals(other.VoiceScrollOffset) &&
                string.Equals(LocalizationChapterCode, other.LocalizationChapterCode, StringComparison.Ordinal) &&
                string.Equals(LocalizationLanguage, other.LocalizationLanguage, StringComparison.Ordinal) &&
                string.Equals(SourceFolderPath, other.SourceFolderPath, StringComparison.Ordinal) &&
