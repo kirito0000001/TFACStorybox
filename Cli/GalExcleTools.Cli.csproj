@@ -44,6 +44,9 @@
     <Compile Include="..\Services\VoiceFileLockStore.cs" Link="Shared\Services\VoiceFileLockStore.cs" />
     <Compile Include="..\Services\VoiceTrackSettingsStore.cs" Link="Shared\Services\VoiceTrackSettingsStore.cs" />
     <Compile Include="..\Services\Audio\VoiceLoudnessCacheService.cs" Link="Shared\Services\Audio\VoiceLoudnessCacheService.cs" />
+    <Compile Include="..\Services\RecycleBinUtility.cs" Link="Shared\Services\RecycleBinUtility.cs" />
+    <Compile Include="..\Services\Audio\VoiceOriginalArchiveService.cs" Link="Shared\Services\Audio\VoiceOriginalArchiveService.cs" />
+    <Compile Include="..\Services\Audio\PymssDenoiseService.cs" Link="Shared\Services\Audio\PymssDenoiseService.cs" />
   </ItemGroup>
 
 </Project>

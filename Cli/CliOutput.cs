@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
+using GalExcleTools;
 using GalExcleTools.Services;
 
 namespace GalExcleTools.Cli;
@@ -123,6 +124,10 @@ internal sealed class CliItemReport
     public string? SuggestedName { get; set; }
 
     public bool? HasOriginal { get; set; }
+
+    public string? OriginalPath { get; set; }
+
+    public string? ResultPath { get; set; }
 
     public string? BackupPath { get; set; }
 

@@ -14,9 +14,19 @@ internal static class CliHelp
         当前命令：
           voice info              查看项目、章节、语种与语音设置
           voice list              列出语音文件、格式、锁与映射状态
-          voice format check      检查语音格式（WAV / 48 kHz / 16-bit）
-          voice loudness check    测量语音响度与真峰值
           voice check             检查规范：格式 + 响度/峰值
+          voice format check      检查语音格式（WAV / 48 kHz / 16-bit）
+          voice format fix        统一语音格式（需 --apply）
+          voice loudness check    测量语音响度与真峰值
+          voice filename check    检查 Unreal 非法文件名字符
+          voice filename fix      规范文件名并同步映射/原始版（需 --apply）
+          voice orphan list       列出没有映射的语音文件
+          voice orphan clean      把未映射文件移到备份目录（需 --apply）
+          voice lock list         查看文件锁
+          voice lock set|clear    设置/解除文件锁（需 --file 与 --apply）
+          voice original list     查看原始版
+          voice original restore  用原始版还原工作文件（需 --apply）
+          voice original purge    清理没有工作文件的原始版（需 --apply）
 
         通用选项：
           --project <目录>         项目根目录（含 Tools/project.meta.json）；必填
@@ -24,6 +34,7 @@ internal static class CliHelp
           --language <语种>        语音语种；语音文件命令必填
           --file <文件名>          只处理指定语音文件，可重复；必须是语音目录顶层文件
           --json                  输出 JSON；无输出时退出码仍有效
+          --apply                 写入磁盘；不加时只出计划
           --ffmpeg <路径>          指定 ffmpeg.exe（优先于整体设置里的路径）
           --help, -h              查看帮助
 
@@ -34,7 +45,7 @@ internal static class CliHelp
 
         退出码：
           0  通过 / 完成
-          1  有不合规项、待处理项或处理失败
+          1  有不合规项、待处理项、未应用的计划或处理失败
           2  参数、项目环境或前置条件错误
         """;
 
@@ -50,10 +61,21 @@ internal static class CliHelp
           voice format check
           voice loudness check
           voice check
+          voice filename check
+          voice orphan list
+          voice lock list
+          voice original list
+
+        写入（不带 --apply 只预览）：
+          voice format fix
+          voice filename fix
+          voice orphan clean
+          voice lock set / voice lock clear
+          voice original restore / voice original purge
 
         通用选项：
           --project <目录>   --chapter <代号>   --language <语种>
-          --file <文件名>   --json   --ffmpeg <路径>
+          --file <文件名>   --apply   --json   --ffmpeg <路径>
 
         用 `galex voice <子命令> --help` 查看具体说明。
         """;
@@ -82,6 +104,15 @@ internal static class CliHelp
         全部合规返回 0，否则返回 1。
         """;
 
+    private const string FormatFix = """
+        galex voice format fix --project <目录> --chapter <代号> --language <语种>
+                               [--file <文件名>]... [--apply]
+
+        把选中的非统一规格 .wav 转为 WAV / 48 kHz / 16-bit PCM。
+        每个被转换文件的原始版会备份到 Derived/Snapshots/VoiceFormat（老结构为 Tools/Backups/VoiceFormat）。
+        非 wav 与锁定文件跳过；不加 --apply 只列出计划。
+        """;
+
     private const string LoudnessCheck = """
         galex voice loudness check --project <目录> --chapter <代号> --language <语种>
                                    [--file <文件名>]... [--json]
@@ -100,17 +131,110 @@ internal static class CliHelp
         全部合规返回 0，否则返回 1。
         """;
 
+    private const string FilenameCheck = """
+        galex voice filename check --project <目录> --chapter <代号> --language <语种>
+                                   [--file <文件名>]... [--json]
+
+        检查文件名是否含 Unreal 不接受或会被替换的字符（空格、标点、斜杠等）。
+        只检查，不改文件。有需要改名的返回 1。
+        """;
+
+    private const string FilenameFix = """
+        galex voice filename fix --project <目录> --chapter <代号> --language <语种>
+                                 [--file <文件名>]... [--apply]
+
+        按桌面端同一规则把非法字符替换为 _；同步语音映射、原始版、去噪标记和响度缓存中的文件名。
+        锁定文件不碰；目标名已存在或多个文件会改成同一个名字时跳过并说明原因。
+        不加 --apply 只列出计划。
+        """;
+
+    private const string OrphanList = """
+        galex voice orphan list --project <目录> --chapter <代号> --language <语种>
+                                [--file <文件名>]... [--json]
+
+        列出该语种映射里没有任何行引用的音频文件。
+        不移动文件；返回 0（列表本身不算失败）。
+        """;
+
+    private const string OrphanClean = """
+        galex voice orphan clean --project <目录> --chapter <代号> --language <语种>
+                                 [--file <文件名>]... [--apply]
+
+        把未映射文件移到 Derived/Snapshots/VoiceOrphans（老结构为 Tools/Backups/VoiceOrphans）。
+        锁定文件跳过；不加 --apply 只列出计划。
+        """;
+
+    private const string LockList = """
+        galex voice lock list --project <目录> --chapter <代号> --language <语种>
+                              [--file <文件名>]... [--json]
+
+        列出选中语音文件的锁定状态。锁定文件不会被统一格式、改名、清理、响度规整或去噪修改。
+        """;
+
+    private const string LockSet = """
+        galex voice lock set --project <目录> --chapter <代号> --language <语种>
+                             --file <文件名> [--file <文件名>]... [--apply]
+
+        锁定指定语音文件。必须至少给一个 --file，避免误锁整章。
+        不加 --apply 只列计划。
+        """;
+
+    private const string LockClear = """
+        galex voice lock clear --project <目录> --chapter <代号> --language <语种>
+                               --file <文件名> [--file <文件名>]... [--apply]
+
+        解除指定语音文件的锁。必须至少给一个 --file。
+        不加 --apply 只列计划。
+        """;
+
+    private const string OriginalList = """
+        galex voice original list --project <目录> --chapter <代号> --language <语种>
+                                  [--file <文件名>]... [--json]
+
+        列出选中语音文件是否有原始版及原始版路径。只读。
+        """;
+
+    private const string OriginalRestore = """
+        galex voice original restore --project <目录> --chapter <代号> --language <语种>
+                                     [--file <文件名>]... [--apply]
+
+        用原始版覆盖选中语音文件。锁定文件跳过；没有原始版的条目也会报告。
+        不加 --apply 只列计划。
+        """;
+
+    private const string OriginalPurge = """
+        galex voice original purge --project <目录> --chapter <代号> --language <语种> [--apply]
+
+        把原始版目录里没有对应工作文件（同章 / 同语种递归 .wav）的原始版移入回收站。
+        不接受 --file；不加 --apply 只列出计划。
+        """;
+
     private static readonly Dictionary<string, string> Texts = new(StringComparer.OrdinalIgnoreCase)
     {
         [""] = Top,
         ["voice"] = Voice,
         ["voice info"] = Info,
         ["voice list"] = List,
-        ["voice format"] = "galex voice format check 是当前唯一的 format 子命令。",
+        ["voice format"] = "format 子命令：check（只读）与 fix（需 --apply）。用 `galex voice format <子命令> --help` 查看。",
         ["voice format check"] = FormatCheck,
+        ["voice format fix"] = FormatFix,
         ["voice loudness"] = "galex voice loudness check 是当前唯一的 loudness 子命令。",
         ["voice loudness check"] = LoudnessCheck,
-        ["voice check"] = Check
+        ["voice check"] = Check,
+        ["voice filename"] = "filename 子命令：check（只读）与 fix（需 --apply）。",
+        ["voice filename check"] = FilenameCheck,
+        ["voice filename fix"] = FilenameFix,
+        ["voice orphan"] = "orphan 子命令：list（只读）与 clean（需 --apply）。",
+        ["voice orphan list"] = OrphanList,
+        ["voice orphan clean"] = OrphanClean,
+        ["voice lock"] = "lock 子命令：list / set / clear。set 与 clear 必须明确给 --file。",
+        ["voice lock list"] = LockList,
+        ["voice lock set"] = LockSet,
+        ["voice lock clear"] = LockClear,
+        ["voice original"] = "original 子命令：list / restore（需 --apply）/ purge（需 --apply）。",
+        ["voice original list"] = OriginalList,
+        ["voice original restore"] = OriginalRestore,
+        ["voice original purge"] = OriginalPurge
     };
 
     public static string Get(string command)

@@ -6,13 +6,14 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using GalExcleTools;
 using GalExcleTools.Services;
 
 namespace GalExcleTools.Cli;
 
 internal static class VoiceCommands
 {
-    private static readonly VoiceLoudnessPreset Preset = VoiceLoudnessPreset.GameDialogue;
+    private static VoiceLoudnessPreset Preset => CliVoiceSupport.Preset;
 
     public static async Task<CliResult> ExecuteAsync(
         CliInvocation invocation,
@@ -37,10 +38,38 @@ internal static class VoiceCommands
                 return List(invocation);
             case "format check":
                 return FormatCheck(invocation);
+            case "format fix":
+                return await VoiceWriteCommands.FormatFixAsync(invocation, cancellationToken);
             case "loudness check":
                 return await LoudnessCheckAsync(invocation, cancellationToken);
             case "check":
                 return await CheckAsync(invocation, cancellationToken);
+            case "filename check":
+                return VoiceWriteCommands.FilenameCheck(invocation);
+            case "filename fix":
+                return VoiceWriteCommands.FilenameFix(invocation, cancellationToken);
+            case "orphan list":
+                return VoiceWriteCommands.OrphanList(invocation);
+            case "orphan clean":
+                return VoiceWriteCommands.OrphanClean(invocation, cancellationToken);
+            case "lock list":
+                return VoiceWriteCommands.LockList(invocation);
+            case "lock set":
+                return VoiceWriteCommands.LockSetOrClear(
+                    invocation,
+                    locked: true,
+                    cancellationToken: cancellationToken);
+            case "lock clear":
+                return VoiceWriteCommands.LockSetOrClear(
+                    invocation,
+                    locked: false,
+                    cancellationToken: cancellationToken);
+            case "original list":
+                return VoiceWriteCommands.OriginalList(invocation);
+            case "original restore":
+                return VoiceWriteCommands.OriginalRestore(invocation, cancellationToken);
+            case "original purge":
+                return VoiceWriteCommands.OriginalPurge(invocation, cancellationToken);
             default:
                 throw new CliUsageException($"不认识的语音命令：{subcommand}。用 `galex voice --help` 查看可用命令。");
         }
@@ -89,7 +118,7 @@ internal static class VoiceCommands
     private static CliResult List(CliInvocation invocation)
     {
         RejectApply(invocation, "voice list");
-        var scope = LoadScope(invocation);
+        var scope = CliVoiceSupport.LoadScope(invocation);
         var files = scope.SelectFiles(invocation.Files);
         var map = scope.Project.VoiceMapStore.Load();
         var languageEntries = map.EnumerateEntries()
@@ -163,7 +192,7 @@ internal static class VoiceCommands
             MissingMappings = missingMappings.Count
         };
 
-        var data = BaseData(scope);
+        var data = CliVoiceSupport.BaseData(scope);
         data["items"] = items;
         data["missingMappings"] = missingMappings;
         data["summary"] = summary;
@@ -223,7 +252,7 @@ internal static class VoiceCommands
     private static CliResult FormatCheck(CliInvocation invocation)
     {
         RejectApply(invocation, "voice format check");
-        var scope = LoadScope(invocation);
+        var scope = CliVoiceSupport.LoadScope(invocation);
         var files = scope.SelectFiles(invocation.Files);
         var items = files.Select(file => BuildFormatItem(scope.Project, file)).ToList();
         var summary = new
@@ -236,7 +265,7 @@ internal static class VoiceCommands
             Locked = items.Count(item => item.Locked == true)
         };
 
-        var data = BaseData(scope);
+        var data = CliVoiceSupport.BaseData(scope);
         data["items"] = items;
         data["summary"] = summary;
 
@@ -269,10 +298,10 @@ internal static class VoiceCommands
         CancellationToken cancellationToken)
     {
         RejectApply(invocation, "voice loudness check");
-        var scope = LoadScope(invocation);
+        var scope = CliVoiceSupport.LoadScope(invocation);
         var files = scope.SelectFiles(invocation.Files);
-        Dictionary<string, object?> data = BaseData(scope);
-        data["preset"] = PresetData();
+        Dictionary<string, object?> data = CliVoiceSupport.BaseData(scope);
+        data["preset"] = CliVoiceSupport.PresetData();
         data["items"] = new List<CliItemReport>();
         data["summary"] = new
         {
@@ -348,10 +377,10 @@ internal static class VoiceCommands
         CancellationToken cancellationToken)
     {
         RejectApply(invocation, "voice check");
-        var scope = LoadScope(invocation);
+        var scope = CliVoiceSupport.LoadScope(invocation);
         var files = scope.SelectFiles(invocation.Files);
-        Dictionary<string, object?> data = BaseData(scope);
-        data["preset"] = PresetData();
+        Dictionary<string, object?> data = CliVoiceSupport.BaseData(scope);
+        data["preset"] = CliVoiceSupport.PresetData();
         data["items"] = new List<CliItemReport>();
         data["summary"] = new
         {
@@ -424,41 +453,6 @@ internal static class VoiceCommands
             ExitCode = summary.NeedsFix == 0 ? 0 : 1,
             Text = text.ToString(),
             Data = data
-        };
-    }
-
-    private static CliVoiceScope LoadScope(CliInvocation invocation)
-    {
-        var project = CliProject.Load(invocation.RequireProject());
-        var chapter = project.ResolveChapter(invocation.RequireChapter());
-        var language = project.ResolveLanguage(chapter.Code, invocation.RequireLanguage());
-        return new CliVoiceScope(project, chapter, language);
-    }
-
-    private static Dictionary<string, object?> BaseData(CliVoiceScope scope)
-    {
-        return new Dictionary<string, object?>
-        {
-            ["project"] = scope.Project.RootPath,
-            ["projectName"] = scope.Project.Info.Name,
-            ["projectCode"] = scope.Project.Info.Code,
-            ["chapter"] = scope.Chapter.Code,
-            ["chapterName"] = scope.Chapter.Name,
-            ["language"] = scope.Language,
-            ["voiceFolder"] = scope.FolderPath,
-            ["voiceFolderExists"] = Directory.Exists(scope.FolderPath)
-        };
-    }
-
-    private static object PresetData()
-    {
-        return new
-        {
-            Name = Preset.DisplayName,
-            TargetLufs = Preset.TargetLufs,
-            ToleranceLu = Preset.ToleranceLu,
-            PeakCeilingDbtp = Preset.PeakCeilingDbtp,
-            Summary = Preset.Summary
         };
     }
 
