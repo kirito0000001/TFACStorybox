@@ -157,7 +157,7 @@ internal static class CliVoiceCache
 
                 entry.FileName = info.Name;
                 entry.Length = info.Length;
-                entry.LastWriteTimeUtcTicks = info.LastWriteTimeUtc.Ticks;
+                entry.LastWriteUtcTicks = info.LastWriteTimeUtc.Ticks;
                 entriesByName[info.Name] = entry;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
