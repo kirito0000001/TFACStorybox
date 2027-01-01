@@ -31,6 +31,12 @@ internal static class Program
         try
         {
             invocation = CliArguments.Parse(args);
+            if (invocation.VersionRequested)
+            {
+                WriteVersion(invocation, logSink);
+                return 0;
+            }
+
             if (invocation.Help)
             {
                 WriteHelp(invocation.Command);
@@ -41,6 +47,14 @@ internal static class Program
             {
                 WriteHelp([]);
                 return 0;
+            }
+
+            if (invocation.Command.Count > 0 &&
+                string.Equals(invocation.Command[0], "schema", StringComparison.Ordinal))
+            {
+                // schema 是给机器读的清单，即使没写 --json 也输出 JSON。
+                invocation = invocation.WithJson(true);
+                jsonRequested = true;
             }
 
             using var cancellation = new CancellationTokenSource();
@@ -105,6 +119,16 @@ internal static class Program
             return await VoiceCommands.ExecuteAsync(invocation, cancellationToken).ConfigureAwait(false);
         }
 
+        if (invocation.Command[0] == "schema")
+        {
+            if (invocation.Command.Count != 1)
+            {
+                throw new CliUsageException("`galex schema` 不接受额外子命令。");
+            }
+
+            return CliSchemaCommands.Execute(invocation);
+        }
+
         throw new CliUsageException($"不认识的命令：{invocation.Command[0]}。用 `galex --help` 查看可用命令。");
     }
 
@@ -116,6 +140,24 @@ internal static class Program
         {
             Console.Out.WriteLine();
         }
+    }
+
+    private static void WriteVersion(CliInvocation invocation, CliLogSink logSink)
+    {
+        if (invocation.Json)
+        {
+            var payload = BuildPayload(
+                "version",
+                0,
+                new Dictionary<string, object?>(),
+                logSink.Snapshot(),
+                errorCode: null,
+                errorMessage: null);
+            Console.Out.WriteLine(JsonSerializer.Serialize(payload, JsonOutputOptions));
+            return;
+        }
+
+        Console.Out.WriteLine($"galex {CliVersion.Current}");
     }
 
     private static void WriteResult(CliInvocation invocation, CliResult result, CliLogSink logSink)
@@ -184,6 +226,8 @@ internal static class Program
         var payload = new Dictionary<string, object?>
         {
             ["schemaVersion"] = 1,
+            ["tool"] = "galex",
+            ["version"] = CliVersion.Current,
             ["command"] = command,
             ["ok"] = exitCode == 0,
             ["exitCode"] = exitCode

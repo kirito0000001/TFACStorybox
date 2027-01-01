@@ -30,6 +30,10 @@ internal sealed class CliInvocation
 
     public bool Apply { get; init; }
 
+    public bool VersionRequested { get; init; }
+
+    public bool Force { get; init; }
+
     public string? Project { get; init; }
 
     public string? Chapter { get; init; }
@@ -43,6 +47,8 @@ internal sealed class CliInvocation
     public string? UvrCli { get; init; }
 
     public string? UvrModel { get; init; }
+
+    public string? SkillDirectory { get; init; }
 
     public string CommandName => Command.Count == 0 ? "help" : string.Join(".", Command);
 
@@ -83,13 +89,35 @@ internal sealed class CliInvocation
             Help = Help,
             Json = Json,
             Apply = apply,
+            VersionRequested = VersionRequested,
+            Force = Force,
             Project = Project,
             Chapter = Chapter,
             Language = Language,
             Files = Files,
             FfmpegPath = FfmpegPath,
             UvrCli = UvrCli,
-            UvrModel = UvrModel
+            UvrModel = UvrModel,
+            SkillDirectory = SkillDirectory
+        };
+
+    public CliInvocation WithJson(bool json) =>
+        new()
+        {
+            Command = Command,
+            Help = Help,
+            Json = json,
+            Apply = Apply,
+            VersionRequested = VersionRequested,
+            Force = Force,
+            Project = Project,
+            Chapter = Chapter,
+            Language = Language,
+            Files = Files,
+            FfmpegPath = FfmpegPath,
+            UvrCli = UvrCli,
+            UvrModel = UvrModel,
+            SkillDirectory = SkillDirectory
         };
 }
 
@@ -103,7 +131,8 @@ internal static class CliArguments
         "file",
         "ffmpeg",
         "uvr-cli",
-        "uvr-model"
+        "uvr-model",
+        "dir"
     };
 
     public static CliInvocation Parse(IReadOnlyList<string> args)
@@ -113,6 +142,8 @@ internal static class CliArguments
         var files = new List<string>();
         var json = false;
         var apply = false;
+        var force = false;
+        var versionRequested = false;
         var help = false;
 
         for (var index = 0; index < args.Count; index++)
@@ -121,6 +152,12 @@ internal static class CliArguments
             if (token is "--help" or "-h")
             {
                 help = true;
+                continue;
+            }
+
+            if (token is "--version" or "-V")
+            {
+                versionRequested = true;
                 continue;
             }
 
@@ -140,7 +177,7 @@ internal static class CliArguments
                     throw new CliUsageException("选项名不能为空。");
                 }
 
-                if (option is "json" or "apply")
+                if (option is "json" or "apply" or "force")
                 {
                     if (inlineValue is not null)
                     {
@@ -151,9 +188,13 @@ internal static class CliArguments
                     {
                         json = true;
                     }
-                    else
+                    else if (option == "apply")
                     {
                         apply = true;
+                    }
+                    else
+                    {
+                        force = true;
                     }
 
                     continue;
@@ -221,13 +262,16 @@ internal static class CliArguments
             Help = help,
             Json = json,
             Apply = apply,
+            VersionRequested = versionRequested,
+            Force = force,
             Project = scalars.GetValueOrDefault("project"),
             Chapter = scalars.GetValueOrDefault("chapter"),
             Language = scalars.GetValueOrDefault("language"),
             Files = files,
             FfmpegPath = scalars.GetValueOrDefault("ffmpeg"),
             UvrCli = scalars.GetValueOrDefault("uvr-cli"),
-            UvrModel = scalars.GetValueOrDefault("uvr-model")
+            UvrModel = scalars.GetValueOrDefault("uvr-model"),
+            SkillDirectory = scalars.GetValueOrDefault("dir")
         };
     }
 }

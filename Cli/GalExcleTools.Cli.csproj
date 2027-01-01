@@ -21,6 +21,18 @@
     <AssemblyName>galex</AssemblyName>
     <RootNamespace>GalExcleTools.Cli</RootNamespace>
     <InvariantGlobalization>false</InvariantGlobalization>
+    <!-- 与主程序 ax-app-version.json / 项目版本保持一致；发版时一起改。 -->
+    <Version>4.0.0</Version>
+    <AssemblyVersion>4.0.0.0</AssemblyVersion>
+    <FileVersion>4.0.0.0</FileVersion>
+    <InformationalVersion>4.0.0</InformationalVersion>
+    <!--
+      输出到工具箱内固定入口，方便人和 AI 找到；主工程的 Tools\** 内容规则会把它
+      连同 Tools\Cli\galex.cmd、skills\ 一起带进程序输出。
+    -->
+    <OutputPath>..\Tools\Cli\bin\</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
   </PropertyGroup>
 
   <ItemGroup>

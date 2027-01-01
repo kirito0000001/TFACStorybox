@@ -3,6 +3,9 @@ bin/
 obj/
 AppPackages/
 
+# 内置语音 CLI 的构建产物：固定输出到 Tools/Cli/bin（入口为 Tools/Cli/galex.cmd）。
+Tools/Cli/bin/
+
 # Visual Studio / IDE state
 .vs/
 .idea/

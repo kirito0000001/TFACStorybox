@@ -31,6 +31,7 @@ internal static class CliHelp
           voice original list     查看原始版
           voice original restore  用原始版还原工作文件（需 --apply）
           voice original purge    清理没有工作文件的原始版（需 --apply）
+          schema                  输出机器可读命令清单（JSON）
 
         通用选项：
           --project <目录>         项目根目录（含 Tools/project.meta.json）；必填
@@ -42,6 +43,7 @@ internal static class CliHelp
           --ffmpeg <路径>          指定 ffmpeg.exe（优先于整体设置里的路径）
           --uvr-cli <路径>         指定 Pymss UVR CLI（voice denoise / normalize）
           --uvr-model <目录>       指定 UVR 模型目录（voice denoise / normalize）
+          --version, -V           显示 galex 版本
           --help, -h              查看帮助
 
         说明：
@@ -53,6 +55,13 @@ internal static class CliHelp
           0  通过 / 完成
           1  有不合规项、待处理项、未应用的计划或处理失败
           2  参数、项目环境或前置条件错误
+        """;
+
+    private const string Schema = """
+        galex schema [--json]
+
+        输出机器可读清单：所有命令、参数性质、读写标记、退出码、响度口径和建议工作流。
+        总是以 JSON 输出；供 AI 或脚本发现 galex 的实际能力。
         """;
 
     private const string Voice = """
@@ -294,7 +303,8 @@ internal static class CliHelp
         ["voice original"] = "original 子命令：list / restore（需 --apply）/ purge（需 --apply）。",
         ["voice original list"] = OriginalList,
         ["voice original restore"] = OriginalRestore,
-        ["voice original purge"] = OriginalPurge
+        ["voice original purge"] = OriginalPurge,
+        ["schema"] = Schema
     };
 
     public static string Get(string command)
