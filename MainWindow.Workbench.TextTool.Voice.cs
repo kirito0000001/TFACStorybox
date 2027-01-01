@@ -917,30 +917,6 @@ namespace GalExcleTools
                 _ => "全部行"
             };
 
-        /// <summary>按章节与 StableId 在语音表中定位行：滚动居中并高亮 2.5 秒。</summary>
-        private void LocateProjectTextVoiceRow(string stableRowId, string chapterCode)
-        {
-            if (_projectTextToolMode != ProjectTextToolMode.Voice)
-            {
-                return;
-            }
-
-            var target = _projectTextRows.FirstOrDefault(row =>
-                string.Equals(row.ChapterCode, chapterCode, StringComparison.OrdinalIgnoreCase) &&
-                string.Equals(row.StableRowId, stableRowId, StringComparison.OrdinalIgnoreCase));
-            if (target is null)
-            {
-                ShowFloatingTip(
-                    InfoBarSeverity.Warning,
-                    "没定位到这一句",
-                    "这一句没有文本或还没保存，语音页里没有对应行。");
-                return;
-            }
-
-            _pendingVoiceLocateTextRowId = target.Id;
-            TryLocatePendingVoiceRow();
-        }
-
         private void TryLocatePendingVoiceRow()
         {
             var rowId = _pendingVoiceLocateTextRowId;

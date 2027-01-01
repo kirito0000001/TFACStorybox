@@ -61,8 +61,6 @@ public sealed partial class MainWindow
             return;
         }
 
-        LoadVoiceFileLocks(project);
-
         var chapter = FindTextTableChapter(project, row.ChapterCode);
         if (chapter is null)
         {
@@ -82,51 +80,11 @@ public sealed partial class MainWindow
             return;
         }
 
-        // 语音页从磁盘读取章节文档，先等剧情编辑器把待保存修改写完。
-        await _storySaveCoordinator.FlushAsync();
-
-        // 只重载这一章：语音页要按 StableId 找它，其余章节沿用已有行与指纹。
-        await ReloadProjectTextRowsForChapterAsync(chapter);
-
-        // 清掉语音页上一次留下的筛选 / 批量状态，避免目标行被筛掉或点击变成批量选中。
-        _voiceRowFilter = VoiceRowFilter.All;
-        _voiceRowFilterSpeaker = null;
-        ExitVoiceBatchMode();
-
-        // 不是从剧情编辑器来的：语音页返回时回章节卡页，不回编辑器。
-        _textToolStoryReturnChapter = null;
-        _textToolStoryReturnStableId = null;
-        _pendingVoiceLocateTextRowId = null;
-
-        OpenProjectTextTool(
-            ProjectTextToolMode.Voice,
+        await OpenVoiceToolForRowAsync(
+            project,
             chapter,
-            fromStoryEditor: false,
-            restoreViewState: false);
-
-        // 目标行已铺出时立即定位；尚未铺出时先挂 pending，由语音页铺完后继续定位。
-        var targetId = ProjectTextDataService.BuildStableTextRowId(chapter.Code, row.StableRowId);
-        if (!_projectTextRows.Any(item => string.Equals(item.Id, targetId, StringComparison.OrdinalIgnoreCase)))
-        {
-            AppendLog(LogKind.Warning, $"[文本] 打开语音：目标行没有正文，未定位（{row.Key}）");
-            ShowFloatingTip(
-                InfoBarSeverity.Warning,
-                "没定位到这一句",
-                "这一句没有正文或还没保存，语音页里没有对应行。");
-            return;
-        }
-
-        _pendingVoiceLocateTextRowId = targetId;
-        // 页面还挂在后台读取时，等 RefreshProjectTextToolPage 把行列表就位后再定位；
-        // 已经就位（指纹命中、无需再读盘）则直接走同一套定位入口。
-        if (_projectTextToolLoading)
-        {
-            AppendLog(LogKind.Info, $"[文本] 打开语音：等待语音页铺出目标行（{row.Key}）");
-        }
-        else
-        {
-            TryLocatePendingVoiceRow();
-        }
+            row.StableRowId,
+            fromStoryEditor: false);
     }
 
     /// <summary>

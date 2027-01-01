@@ -1400,15 +1400,16 @@
                                         <StackPanel Spacing="14">
                                         <!-- 和素材库立绘那边同一套整行按钮：左标签、右值，整行可点 -->
                                         <StackPanel Spacing="8">
-                                            <controls:SettingRowButton Label="背景" Tag="BGindex" Value="{Binding CurrentBackgroundValue, Mode=OneWay}" Command="{Binding ChangeBackgroundCommand}" ToolTipService.ToolTip="{Binding CurrentBackgroundText, Mode=OneWay}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" />
-                                            <controls:SettingRowButton Label="BGM" Tag="BGM" Value="{Binding CurrentBgmRowValue, Mode=OneWay}" Command="{Binding ChangeBgmCommand}" ToolTipService.ToolTip="{Binding CurrentBgmText, Mode=OneWay}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" />
-                                            <controls:SettingRowButton Label="环境音" Tag="Scene" Value="{Binding CurrentSceneRowValue, Mode=OneWay}" Command="{Binding ChangeSceneCommand}" ToolTipService.ToolTip="{Binding CurrentSceneText, Mode=OneWay}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" />
+                                            <controls:SettingRowButton Label="背景" Tag="BGindex" Value="{Binding CurrentBackgroundValue, Mode=OneWay}" Command="{Binding ChangeBackgroundCommand}" ToolTipService.ToolTip="{Binding CurrentBackgroundText, Mode=OneWay}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" RightTapped="StoryAssetRow_RightTapped" />
+                                            <controls:SettingRowButton Label="BGM" Tag="BGM" Value="{Binding CurrentBgmRowValue, Mode=OneWay}" Command="{Binding ChangeBgmCommand}" ToolTipService.ToolTip="{Binding CurrentBgmText, Mode=OneWay}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" RightTapped="StoryAssetRow_RightTapped" />
+                                            <controls:SettingRowButton Label="环境音" Tag="Scene" Value="{Binding CurrentSceneRowValue, Mode=OneWay}" Command="{Binding ChangeSceneCommand}" ToolTipService.ToolTip="{Binding CurrentSceneText, Mode=OneWay}" PointerMoved="StoryAssetShortcut_PointerMoved" PointerExited="StoryAssetShortcut_PointerExited" RightTapped="StoryAssetRow_RightTapped" />
                                             <controls:SettingRowButton Label="转场" Value="{Binding CurrentTransitionText, Mode=OneWay}" Click="StoryTransitionRow_Click" ToolTipService.ToolTip="点击切换背景过渡方式（0 游戏入场黑屏 / 1 正常黑屏转场 / 2 背景图渐变过渡）" />
                                             <controls:SettingRowButton
                                                 x:Name="StoryVoiceRow"
                                                 Label="语音"
                                                 Value="{Binding CurrentVoiceStatusText, Mode=OneWay}"
                                                 Click="StoryVoiceRow_Click"
+                                                RightTapped="StoryVoiceRow_RightTapped"
                                                 ToolTipService.ToolTip="{Binding CurrentVoiceStatusTip, Mode=OneWay}" />
                                             <TextBlock
                                                 Margin="2,0,0,0"

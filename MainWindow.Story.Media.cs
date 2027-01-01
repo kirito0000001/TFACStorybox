@@ -93,6 +93,22 @@ namespace GalExcleTools
                 return;
             }
 
+            await OpenVoiceToolForCurrentStoryRowFromUiAsync();
+        }
+
+        private async void StoryVoiceRow_RightTapped(object sender, RightTappedRoutedEventArgs e)
+        {
+            if (_isStoryDebugModeEnabled)
+            {
+                return;
+            }
+
+            e.Handled = true;
+            await OpenVoiceToolForCurrentStoryRowFromUiAsync();
+        }
+
+        private async Task OpenVoiceToolForCurrentStoryRowFromUiAsync()
+        {
             try
             {
                 await OpenVoiceToolForCurrentStoryRowAsync();
@@ -110,12 +126,13 @@ namespace GalExcleTools
 
         private async Task OpenVoiceToolForCurrentStoryRowAsync()
         {
-            if (_currentProject is null || _currentStoryChapter is null || _storyRows.Count == 0)
+            if (_currentProject is not { } project ||
+                _currentStoryChapter is not { } chapter ||
+                _storyRows.Count == 0)
             {
                 return;
             }
 
-            var chapter = _currentStoryChapter;
             var stableId = _storyRows[Math.Clamp(_currentStoryRowIndex, 0, _storyRows.Count - 1)].StableId;
             if (string.IsNullOrWhiteSpace(stableId))
             {
@@ -129,28 +146,12 @@ namespace GalExcleTools
             // 语音页读的是 story.document.json：先把当前句落盘，否则刚改的文本 / 新行还不在表里。
             SaveCurrentStoryRow();
             _storyEditSaveTimer?.Stop();
-            await _storySaveCoordinator.FlushAsync();
-
-            // 只重载当前章节的文本行，避免为了定位把整个项目重读一遍。
-            await ReloadProjectTextRowsForChapterAsync(chapter);
-
-            // 筛选是"上一次看的范围"，留着会把目标行藏起来。
-            _voiceRowFilter = VoiceRowFilter.All;
-            _voiceRowFilterSpeaker = null;
-            // 上一次如果停在批量模式，点这一行的语音按钮会变成"选中"而不是换文件。
-            ExitVoiceBatchMode();
-
-            _textToolStoryReturnChapter = chapter;
-            _textToolStoryReturnStableId = stableId;
-            _pendingVoiceLocateTextRowId = null;
-            StopStoryEditorAudio();
-            OpenProjectTextTool(
-                ProjectTextToolMode.Voice,
+            AppendLog(LogKind.User, $"打开语音并定位：{chapter.Code} 第 {_currentStoryRowIndex + 1} 句");
+            await OpenVoiceToolForRowAsync(
+                project,
                 chapter,
-                fromStoryEditor: true,
-                restoreViewState: false);
-            // 左栏跟到「语音」由 ShowShellPage 一并处理。
-            LocateProjectTextVoiceRow(stableId, chapter.Code);
+                stableId,
+                fromStoryEditor: true);
         }
 
         private async Task PlayCurrentStoryBgmFromUiAsync(IReadOnlyList<FunctionEntry>? functions = null)

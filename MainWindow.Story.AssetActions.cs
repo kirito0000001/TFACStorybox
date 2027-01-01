@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using GalExcleTools.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using static GalExcleTools.Services.TextUtility;
 
 namespace GalExcleTools
@@ -593,6 +595,157 @@ namespace GalExcleTools
                 "背景过渡方式已设置",
                 $"{StoryFunctionService.GetBackgroundTransitionModeDisplay(selected.Index)}（本句生效）");
             await ApplyCurrentStoryRowMediaAndFunctionAsync();
+        }
+
+        private sealed record StoryAssetDetailTarget(
+            string DisplayName,
+            string CategoryKey,
+            string Path,
+            AudioAssetKind? AudioKind);
+
+        /// <summary>右键本句的背景 / BGM / 环境音行：打开当前素材的素材详情页。</summary>
+        private async void StoryAssetRow_RightTapped(object sender, RightTappedRoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement { Tag: string fieldName })
+            {
+                return;
+            }
+
+            e.Handled = true;
+            await OpenCurrentStoryAssetDetailAsync(fieldName);
+        }
+
+        /// <summary>
+        /// 从本句素材行进入素材区对应详情：先落盘当前句，再按「素材分类 → 详情」的层栈打开，
+        /// 返回时回到该分类而不是素材分类根页。
+        /// </summary>
+        private async Task OpenCurrentStoryAssetDetailAsync(string fieldName)
+        {
+            try
+            {
+                if (_currentStoryAssetLibrary is not { } library)
+                {
+                    ShowStoryStatus(InfoBarSeverity.Warning, "无法打开素材详情", "当前项目没有可用的素材库。");
+                    return;
+                }
+
+                if (_storyRows.Count == 0)
+                {
+                    return;
+                }
+
+                var row = _storyRows[_currentStoryRowIndex];
+                var rowNumber = _currentStoryRowIndex + 1;
+                var target = fieldName switch
+                {
+                    "BGindex" => ResolveStoryAssetDetailTarget(
+                        fieldName,
+                        row,
+                        "BGindex",
+                        GetStoryBackgroundPaths(),
+                        "backgrounds",
+                        audioKind: null),
+                    "BGM" => ResolveStoryAssetDetailTarget(
+                        fieldName,
+                        row,
+                        "BGM",
+                        GetStoryBgmPaths(),
+                        "music",
+                        AudioAssetKind.Music),
+                    "Scene" => ResolveStoryAssetDetailTarget(
+                        fieldName,
+                        row,
+                        "Scene",
+                        GetStoryAmbientPaths(),
+                        "ambient",
+                        AudioAssetKind.Ambient),
+                    _ => null
+                };
+                if (target is null)
+                {
+                    var displayName = StoryAssetFieldService.GetDisplayName(fieldName);
+                    ShowStoryStatus(
+                        InfoBarSeverity.Warning,
+                        "当前句没有素材",
+                        $"当前句还没有选择可查看的{displayName}。");
+                    return;
+                }
+
+                if (!File.Exists(target.Path))
+                {
+                    ShowStoryStatus(
+                        InfoBarSeverity.Warning,
+                        "素材文件不存在",
+                        Path.GetFileName(target.Path));
+                    return;
+                }
+
+                AppendLog(
+                    LogKind.User,
+                    $"右键打开素材详情：第 {rowNumber} 句 · {target.DisplayName} · {Path.GetFileName(target.Path)}");
+
+                await PrepareWorkbenchSessionForModuleChangeAsync();
+                if (StoryEditorPage.Visibility != Visibility.Visible)
+                {
+                    // 保存期间已经切去别的页面，不再抢导航。
+                    return;
+                }
+
+                // 直达详情不铺分类首页、不跑后台规范化；用分类层压住详情，返回时落在该分类。
+                ResetAssetLayerStack();
+                ClearRememberedAssetLibrarySession();
+                ShowAssetLibraryDetailPage(library, restoreSession: true);
+                await OpenAssetCategoryAsync(target.CategoryKey);
+                var topLayer = _currentAssetLayerStackTop;
+                if (AssetLibraryDetailPage.Visibility != Visibility.Visible ||
+                    topLayer is null ||
+                    topLayer.Kind != AssetLibraryLayerKind.CategoryItems ||
+                    !string.Equals(topLayer.CategoryKey, target.CategoryKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    // 分类加载期间用户已离开或打开了别处，不覆盖新的导航结果。
+                    return;
+                }
+
+                if (target.AudioKind is { } audioKind)
+                {
+                    await ShowBgmDetailPageAsync(target.Path, audioKind);
+                }
+                else
+                {
+                    ShowBackgroundImageViewerPage(target.Path);
+                }
+            }
+            catch (Exception ex)
+            {
+                AppendLog(
+                    LogKind.Error,
+                    $"右键打开素材详情失败：{fieldName}",
+                    ex);
+                ShowStoryStatus(
+                    InfoBarSeverity.Error,
+                    "打开素材详情失败",
+                    "错误详情已复制到剪贴板，并写入 Log。",
+                    ex,
+                    "从剧情编辑器打开素材详情失败");
+            }
+        }
+
+        private static StoryAssetDetailTarget? ResolveStoryAssetDetailTarget(
+            string fieldName,
+            StoryRow row,
+            string columnName,
+            IReadOnlyList<string> paths,
+            string categoryKey,
+            AudioAssetKind? audioKind)
+        {
+            var index = ResolveStoryAssetIndex(ParseInt(row.Get(columnName)), paths.Count);
+            return index is null
+                ? null
+                : new StoryAssetDetailTarget(
+                    StoryAssetFieldService.GetDisplayName(fieldName),
+                    categoryKey,
+                    paths[index.Value],
+                    audioKind);
         }
     }
 }
