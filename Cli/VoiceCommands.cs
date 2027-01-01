@@ -42,8 +42,14 @@ internal static class VoiceCommands
                 return await VoiceWriteCommands.FormatFixAsync(invocation, cancellationToken);
             case "loudness check":
                 return await LoudnessCheckAsync(invocation, cancellationToken);
+            case "loudness fix":
+                return await VoiceDspCommands.LoudnessFixAsync(invocation, cancellationToken);
             case "check":
                 return await CheckAsync(invocation, cancellationToken);
+            case "fix":
+                return await VoiceCompositeCommands.FixAsync(invocation, cancellationToken);
+            case "normalize":
+                return await VoiceCompositeCommands.NormalizeAsync(invocation, cancellationToken);
             case "filename check":
                 return VoiceWriteCommands.FilenameCheck(invocation);
             case "filename fix":
@@ -70,6 +76,8 @@ internal static class VoiceCommands
                 return VoiceWriteCommands.OriginalRestore(invocation, cancellationToken);
             case "original purge":
                 return VoiceWriteCommands.OriginalPurge(invocation, cancellationToken);
+            case "denoise":
+                return await VoiceDspCommands.DenoiseAsync(invocation, cancellationToken);
             default:
                 throw new CliUsageException($"不认识的语音命令：{subcommand}。用 `galex voice --help` 查看可用命令。");
         }

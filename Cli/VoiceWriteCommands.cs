@@ -1101,7 +1101,7 @@ internal static class VoiceWriteCommands
         }
     }
 
-    private static MutationSummary Summarize(IReadOnlyList<CliItemReport> items)
+    internal static MutationSummary Summarize(IReadOnlyList<CliItemReport> items)
     {
         return new MutationSummary(
             items.Count,
@@ -1128,7 +1128,7 @@ internal static class VoiceWriteCommands
         }
     }
 
-    private static void AppendMutationSummary(StringBuilder text, MutationSummary summary)
+    internal static void AppendMutationSummary(StringBuilder text, MutationSummary summary)
     {
         text.AppendLine(
             $"合计 {summary.Total} 条：达标 {summary.Ok}，仍需处理 {summary.NeedsFix}"
@@ -1226,7 +1226,7 @@ internal static class VoiceWriteCommands
         return $"{Marker(item)} {name}  {detail}";
     }
 
-    private static string Marker(CliItemReport item) =>
+    internal static string Marker(CliItemReport item) =>
         item.Status switch
         {
             "ok" => "[OK]",
@@ -1263,7 +1263,7 @@ internal static class VoiceWriteCommands
         bool Locked,
         string? Conflict);
 
-    private sealed record MutationSummary(
+    internal sealed record MutationSummary(
         int Total,
         int Ok,
         int NeedsFix,

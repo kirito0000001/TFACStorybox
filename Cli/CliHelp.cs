@@ -15,9 +15,13 @@ internal static class CliHelp
           voice info              查看项目、章节、语种与语音设置
           voice list              列出语音文件、格式、锁与映射状态
           voice check             检查规范：格式 + 响度/峰值
+          voice fix               检查规范规整：格式 + 响度（组合，需 --apply）
+          voice normalize         整章一键规整（组合，需 --apply）
           voice format check      检查语音格式（WAV / 48 kHz / 16-bit）
           voice format fix        统一语音格式（需 --apply）
           voice loudness check    测量语音响度与真峰值
+          voice loudness fix      测量并规整响度/峰值（需 --apply）
+          voice denoise           UVR 去噪（需 --apply）
           voice filename check    检查 Unreal 非法文件名字符
           voice filename fix      规范文件名并同步映射/原始版（需 --apply）
           voice orphan list       列出没有映射的语音文件
@@ -34,14 +38,16 @@ internal static class CliHelp
           --language <语种>        语音语种；语音文件命令必填
           --file <文件名>          只处理指定语音文件，可重复；必须是语音目录顶层文件
           --json                  输出 JSON；无输出时退出码仍有效
-          --apply                 写入磁盘；不加时只出计划
+          --apply                 实际处理音频/文件；不加时只出计划
           --ffmpeg <路径>          指定 ffmpeg.exe（优先于整体设置里的路径）
+          --uvr-cli <路径>         指定 Pymss UVR CLI（voice denoise / normalize）
+          --uvr-model <目录>       指定 UVR 模型目录（voice denoise / normalize）
           --help, -h              查看帮助
 
         说明：
           · 处理范围是 <项目>/Voice/<章节>/<语种> 顶层的语音文件。
-          · 非 wav 音频会列出来并报告格式问题，但不会自动改扩展名。
-          · 不读取 PATH 里的 ffmpeg；只认 --ffmpeg、整体设置、命令行与桌面程序旁的随包副本。
+          · 自动规整只处理 wav；格式检查会列出非 wav，但不会自动改扩展名。
+          · 不读取 PATH 里的 ffmpeg；只认 --ffmpeg、整体设置和程序/仓库旁的工具目录。
 
         退出码：
           0  通过 / 完成
@@ -55,12 +61,16 @@ internal static class CliHelp
         用法：
           galex voice <子命令> [选项]
 
+        组合：
+          voice check            格式 + 响度检查（只读）
+          voice fix              格式规整 + 响度规整
+          voice normalize        整章：清孤儿 → 格式 → 文件名 → 原始版清理 → 响度 → UVR 去噪
+
         只读：
           voice info
           voice list
           voice format check
           voice loudness check
-          voice check
           voice filename check
           voice orphan list
           voice lock list
@@ -68,14 +78,17 @@ internal static class CliHelp
 
         写入（不带 --apply 只预览）：
           voice format fix
+          voice loudness fix
           voice filename fix
           voice orphan clean
           voice lock set / voice lock clear
           voice original restore / voice original purge
+          voice denoise
 
         通用选项：
           --project <目录>   --chapter <代号>   --language <语种>
           --file <文件名>   --apply   --json   --ffmpeg <路径>
+          --uvr-cli <路径>   --uvr-model <目录>
 
         用 `galex voice <子命令> --help` 查看具体说明。
         """;
@@ -122,6 +135,15 @@ internal static class CliHelp
         全部达标返回 0，否则返回 1。
         """;
 
+    private const string LoudnessFix = """
+        galex voice loudness fix --project <目录> --chapter <代号> --language <语种>
+                                 [--file <文件名>]... [--apply]
+
+        测量选中 wav，并把超差/峰值超标的条目规整到目标；只处理 .wav。
+        会先补原始版；锁定、测不出或规整后仍未达标的条目不会被计为完成。
+        测量结果写回响度缓存；不加 --apply 只列出计划。
+        """;
+
     private const string Check = """
         galex voice check --project <目录> --chapter <代号> --language <语种>
                           [--file <文件名>]... [--json]
@@ -129,6 +151,40 @@ internal static class CliHelp
         「检查规范」的只读组合：格式检查 + 响度/峰值检查。
         测量结果会写回响度缓存。
         全部合规返回 0，否则返回 1。
+        """;
+
+    private const string Fix = """
+        galex voice fix --project <目录> --chapter <代号> --language <语种>
+                        [--file <文件名>]... [--apply]
+
+        「检查规范后规整」的组合：格式统一 → 响度规整。
+        不含文件名、孤儿清理和 UVR 去噪；这些分别有独立命令，整章一键组合用 voice normalize。
+        不加 --apply 只列出计划。
+        """;
+
+    private const string Normalize = """
+        galex voice normalize --project <目录> --chapter <代号> --language <语种> [--apply]
+
+        整章一键规整，顺序与界面「规整语音」一致：
+          1. 未映射文件移入备份
+          2. 统一格式（VoiceFormat 快照）
+          3. 规范文件名（同步映射/原始版/缓存）
+          4. 清理无主原始版
+          5. 测量并规整响度
+          6. 语音设置开启 UVR 时去噪
+        不接受 --file。UVR 未安装时按桌面端行为跳过去噪并记录原因。
+        每个步骤的详情在 JSON 的 steps 里；最终是否全部达标可用 voice check 再验一次。
+        """;
+
+    private const string Denoise = """
+        galex voice denoise --project <目录> --chapter <代号> --language <语种>
+                            [--file <文件名>]... [--apply]
+
+        用 Pymss UVR-DeNoise 处理未去噪的 .wav；已去噪且文件未变的会跳过。
+        会先补原始版；锁定文件跳过。去噪后重新测量并更新响度缓存。
+        原子命令不受语音设置里的自动去噪开关限制；voice normalize 才遵循该开关。
+        默认查找 Pymss Studio 路径，可用 --uvr-cli / --uvr-model 覆盖。
+        不加 --apply 只列出计划。
         """;
 
     private const string FilenameCheck = """
@@ -218,9 +274,13 @@ internal static class CliHelp
         ["voice format"] = "format 子命令：check（只读）与 fix（需 --apply）。用 `galex voice format <子命令> --help` 查看。",
         ["voice format check"] = FormatCheck,
         ["voice format fix"] = FormatFix,
-        ["voice loudness"] = "galex voice loudness check 是当前唯一的 loudness 子命令。",
+        ["voice loudness"] = "loudness 子命令：check（只读）与 fix（需 --apply）。",
         ["voice loudness check"] = LoudnessCheck,
+        ["voice loudness fix"] = LoudnessFix,
         ["voice check"] = Check,
+        ["voice fix"] = Fix,
+        ["voice normalize"] = Normalize,
+        ["voice denoise"] = Denoise,
         ["voice filename"] = "filename 子命令：check（只读）与 fix（需 --apply）。",
         ["voice filename check"] = FilenameCheck,
         ["voice filename fix"] = FilenameFix,

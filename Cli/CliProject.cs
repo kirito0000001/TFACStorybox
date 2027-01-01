@@ -341,4 +341,34 @@ internal sealed class CliVoiceScope
             .OrderBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
+
+    /// <summary>只处理 .wav 的命令（响度规整、去噪）用的选择器；顶层没有 wav 时返回空。</summary>
+    public IReadOnlyList<string> SelectWavFiles(IReadOnlyList<string> requested)
+    {
+        if (requested.Count == 0)
+        {
+            if (!Directory.Exists(FolderPath))
+            {
+                return [];
+            }
+
+            return Directory
+                .EnumerateFiles(FolderPath, "*.wav", SearchOption.TopDirectoryOnly)
+                .OrderBy(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        var files = SelectFiles(requested);
+        var unsupported = files
+            .Where(file => !string.Equals(Path.GetExtension(file), ".wav", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (unsupported.Count > 0)
+        {
+            throw new CliException(
+                "file_type_unsupported",
+                "这个命令只支持 .wav：" + string.Join("、", unsupported.Select(Path.GetFileName)));
+        }
+
+        return files;
+    }
 }

@@ -75,6 +75,22 @@ internal sealed class CliInvocation
 
         return Language;
     }
+
+    public CliInvocation WithApply(bool apply) =>
+        new()
+        {
+            Command = Command,
+            Help = Help,
+            Json = Json,
+            Apply = apply,
+            Project = Project,
+            Chapter = Chapter,
+            Language = Language,
+            Files = Files,
+            FfmpegPath = FfmpegPath,
+            UvrCli = UvrCli,
+            UvrModel = UvrModel
+        };
 }
 
 internal static class CliArguments
