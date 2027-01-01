@@ -152,7 +152,12 @@ namespace GalExcleTools
             SyncPanel.SetStatus(severity, title, message);
         }
 
-        private void SetUnrealSyncProgress(bool isVisible, string message, bool isIndeterminate = true, double value = 0)
+        private void SetUnrealSyncProgress(
+            bool isVisible,
+            string message,
+            bool isIndeterminate = true,
+            double value = 0,
+            string? detail = null)
         {
             // 页面内没有独立进度条，进度统一走全局浮层。
             if (isVisible)
@@ -162,7 +167,13 @@ namespace GalExcleTools
                     ShowGlobalProgress("虚幻同步", message);
                 }
 
-                UpdateGlobalProgress(message, value, "正在同步工具箱项目、素材库和 Unreal 目标目录。", isIndeterminate);
+                UpdateGlobalProgress(
+                    message,
+                    value,
+                    string.IsNullOrWhiteSpace(detail)
+                        ? "正在同步工具箱项目、素材库和 Unreal 目标目录。"
+                        : detail,
+                    isIndeterminate);
             }
             else if (_isGlobalProgressVisible && string.Equals(_globalProgressOperationTitle, "虚幻同步", StringComparison.Ordinal))
             {
@@ -258,6 +269,16 @@ namespace GalExcleTools
                     group.Destination);
             }
 
+            var importReasonText = DescribeUnrealSyncImportReasons(changePlan);
+            if (importReasonText.Length > 0)
+            {
+                SyncPanel.AddDiffRow(
+                    "导入原因",
+                    importReasonText,
+                    "按目标资产是否存在、源文件哈希、同步状态记录判定");
+                AppendLog(LogKind.Info, $"导入原因：{importReasonText}");
+            }
+
             foreach (var group in changePlan.DeleteGroups)
             {
                 SyncPanel.AddDiffRow(
@@ -338,6 +359,18 @@ namespace GalExcleTools
         {
             var separatorIndex = assetPath.LastIndexOf('/');
             return separatorIndex > 0 ? assetPath[..separatorIndex] : assetPath;
+        }
+
+        /// <summary>把导入组里记的进组原因汇总成"目标资产缺失 12 个、源文件变化 3 个"这类文字。</summary>
+        private static string DescribeUnrealSyncImportReasons(UnrealSyncChangePlan changePlan)
+        {
+            var counts = changePlan.ImportGroups
+                .SelectMany(group => group.Files.Select(group.ReasonForSourceFile))
+                .Where(reason => reason != UnrealSyncImportReason.None)
+                .GroupBy(reason => reason)
+                .OrderByDescending(group => group.Count())
+                .Select(group => $"{group.Key.ToDisplayName()} {group.Count()} 个");
+            return string.Join("、", counts);
         }
     }
 }

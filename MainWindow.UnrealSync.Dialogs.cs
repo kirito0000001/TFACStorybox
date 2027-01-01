@@ -60,6 +60,13 @@ namespace GalExcleTools
                 ? $"本次同步处理 {changePlan.TotalChangedItems} 项。现在可以直接打开虚幻项目检查结果。"
                 : $"本次同步没有完整完成（退出码 {result.ExitCode}，仅作参考）。"
                   + "状态条里写了没过的项，日志里有逐条明细。";
+            var importDetailsPath = Path.Combine(
+                Path.GetDirectoryName(result.ResultPath) ?? string.Empty,
+                UnrealSyncService.ImportDetailsFileName);
+            if (File.Exists(importDetailsPath))
+            {
+                detail += $"\n逐项导入明细：{importDetailsPath}";
+            }
             var dialogResult = await _dialogService.ShowAsync(new DialogRequest(
                 succeeded ? "虚幻同步完成" : "虚幻同步未完整完成",
                 detail,

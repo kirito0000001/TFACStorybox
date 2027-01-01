@@ -33,6 +33,7 @@ internal sealed partial class UnrealSyncService
     private const int CurrentUnrealSyncStateVersion = 5;
     public const string MusicPlayerBlueprintAssetPath = UnrealSyncPathPolicy.MusicPlayerAsset;
     public const string StoryBranchDataTableAssetPath = UnrealSyncPathPolicy.StoryBranchTableAsset;
+    public const string ImportDetailsFileName = "gal-sync-import-details.json";
     private const string InvalidUnrealObjectNameCharacters = "\\:*?\"<>|' ,/.&!~@#(){}[]=;^%$`";
 
     /// <summary>
@@ -161,16 +162,35 @@ internal sealed partial class UnrealSyncService
                 localFileFingerprints[tableFilePath] = DescribeSourceFingerprint(tableFilePath);
             }
         }
-        var importGroups = allImportGroups
-            .Select(group => new UnrealSyncImportGroup(
-                group.Destination,
-                forceFullSync
-                    ? group.Files.ToList()
-                    : group.Files
-                        .Where(path => SourceFileNeedsImport(context, group.Destination, path, syncState, sourceHashes))
-                        .ToList()))
-            .Where(group => group.Files.Count > 0)
-            .ToList();
+        // 逐项算进组原因并记进组里：清单会带给脚本写进导入明细，
+        // 界面也用它汇总"这次为什么重导"。
+        var importGroups = new List<UnrealSyncImportGroup>();
+        foreach (var group in allImportGroups)
+        {
+            var selectedFiles = new List<string>();
+            var reasons = new Dictionary<string, UnrealSyncImportReason>(StringComparer.OrdinalIgnoreCase);
+            foreach (var sourcePath in group.Files)
+            {
+                var reason = ResolveImportReason(
+                    context, group.Destination, sourcePath, syncState, sourceHashes, forceFullSync);
+                if (reason == UnrealSyncImportReason.None)
+                {
+                    continue;
+                }
+
+                selectedFiles.Add(sourcePath);
+                reasons[BuildAssetObjectPath(group.Destination, sourcePath)] = reason;
+            }
+
+            if (selectedFiles.Count > 0)
+            {
+                importGroups.Add(new UnrealSyncImportGroup(
+                    group.Destination,
+                    selectedFiles,
+                    group.SoundClassPath,
+                    reasons));
+            }
+        }
 
         var deleteGroups = BuildDeleteGroups(
             context,

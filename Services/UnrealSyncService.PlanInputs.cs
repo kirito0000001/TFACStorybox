@@ -21,17 +21,49 @@ namespace GalExcleTools.Services;
 internal sealed partial class UnrealSyncService
 {
 
-    private static bool SourceFileNeedsImport(
+    /// <summary>
+    /// 判断一个导入源文件为什么要进这一轮导入组；返回 <see cref="UnrealSyncImportReason.None"/> 表示不用导入。
+    /// 判定顺序：全量同步 → 目标资产不存在 → 状态无记录 → 源哈希变化。
+    /// </summary>
+    private static UnrealSyncImportReason ResolveImportReason(
         UnrealSyncContext context,
         string destinationPath,
         string sourcePath,
         UnrealSyncState state,
-        IReadOnlyDictionary<string, string> sourceHashes)
+        IReadOnlyDictionary<string, string> sourceHashes,
+        bool forceFullSync)
     {
+        if (forceFullSync)
+        {
+            return UnrealSyncImportReason.ForceFullSync;
+        }
+
         var objectPath = BuildAssetObjectPath(destinationPath, sourcePath);
-        var legacyObjectPath = BuildLegacyAssetObjectPath(destinationPath, sourcePath);
-        var assetFilePath = AssetObjectPathToFilePath(context, objectPath);
-        return SourceFileNeedsAnyAssetUpdate(objectPath, legacyObjectPath, state, sourceHashes, assetFilePath);
+        if (!File.Exists(AssetObjectPathToFilePath(context, objectPath)))
+        {
+            return UnrealSyncImportReason.TargetMissing;
+        }
+
+        if (!sourceHashes.TryGetValue(objectPath, out var currentHash))
+        {
+            return UnrealSyncImportReason.NoPreviousRecord;
+        }
+
+        var hasPreviousHash = state.SourceHashes.TryGetValue(objectPath, out var previousHash);
+        if (!hasPreviousHash)
+        {
+            var legacyObjectPath = BuildLegacyAssetObjectPath(destinationPath, sourcePath);
+            hasPreviousHash = state.SourceHashes.TryGetValue(legacyObjectPath, out previousHash);
+        }
+
+        if (!hasPreviousHash)
+        {
+            return UnrealSyncImportReason.NoPreviousRecord;
+        }
+
+        return string.Equals(currentHash, previousHash, StringComparison.OrdinalIgnoreCase)
+            ? UnrealSyncImportReason.None
+            : UnrealSyncImportReason.SourceChanged;
     }
 
     private static bool SourceFileNeedsAssetUpdate(

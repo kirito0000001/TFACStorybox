@@ -40,6 +40,8 @@ internal sealed partial class UnrealSyncService
             progress_path = manifest.get("ProgressPath")
             result_path = manifest.get("ResultPath")
             asset_types_path = manifest.get("AssetTypesPath")
+            import_details_path = manifest.get("ImportDetailsPath")
+            import_reasons = manifest.get("ImportReasons", {}) or {}
             target_root = manifest.get("TargetRoot", "/Game")
             imports = manifest.get("Imports", [])
             deletes = manifest.get("Deletes", [])
@@ -95,11 +97,12 @@ internal sealed partial class UnrealSyncService
                             raise
                         time.sleep(0.05)
 
-            def write_progress(stage, message, percent, completed=0, total=0):
+            def write_progress(stage, message, percent, completed=0, total=0, detail=""):
                 atomic_write_json(progress_path, {
                     "ProtocolVersion": protocol_version,
                     "Stage": stage,
                     "Message": message,
+                    "Detail": str(detail or ""),
                     "Percent": float(percent),
                     "Completed": int(completed),
                     "Total": int(total)
@@ -111,7 +114,7 @@ internal sealed partial class UnrealSyncService
             _last_progress_write = 0.0
             _last_progress_stage = ""
 
-            def write_progress_throttled(stage, message, percent, completed=0, total=0):
+            def write_progress_throttled(stage, message, percent, completed=0, total=0, detail=""):
                 global _last_progress_write, _last_progress_stage
                 now = time.monotonic()
                 stage_changed = stage != _last_progress_stage
@@ -120,7 +123,7 @@ internal sealed partial class UnrealSyncService
                     return
                 _last_progress_write = now
                 _last_progress_stage = stage
-                write_progress(stage, message, percent, completed, total)
+                write_progress(stage, message, percent, completed, total, detail)
 
             def add_warning(message):
                 warnings.append(str(message))
@@ -401,7 +404,47 @@ internal sealed partial class UnrealSyncService
             task_targets = []
             task_import_reported = []
             task_sound_classes = []
+            task_source_files = []
+            task_labels = []
+            import_details = []
+            # 一批交给引擎多少个素材。import_asset_tasks 一次调用内没有逐项进度回调，
+            # 分批后每批之间写进度，界面才能看到当前批次与文件名；批次越小越细，
+            # 但每批都会多一次编辑器事务，取 16 在可见性与开销之间折中。
+            import_batch_size = 16
             has_movie_imports = False
+
+            def write_import_details(include_verification):
+                if not import_details_path:
+                    return
+                verified_ok = {}
+                if include_verification:
+                    for item in verification:
+                        object_path = item.get("ObjectPath") or ""
+                        if object_path:
+                            verified_ok[object_path] = bool(item.get("Ok"))
+                reason_counts = {}
+                for item in import_details:
+                    package_path = item.get("PackagePath") or ""
+                    object_path = (
+                        "{}.{}".format(package_path, package_path.rsplit("/", 1)[-1])
+                        if package_path else "")
+                    item["ObjectPath"] = object_path
+                    if include_verification:
+                        item["VerifiedOk"] = bool(verified_ok.get(object_path, False))
+                    reason = item.get("Reason") or "Unknown"
+                    reason_counts[reason] = reason_counts.get(reason, 0) + 1
+                payload = {
+                    "ProtocolVersion": protocol_version,
+                    "GeneratedAt": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                    "TotalImports": len(import_details),
+                    "Imported": sum(1 for item in import_details if item.get("ImportOk")),
+                    "ReasonCounts": reason_counts,
+                    "Items": import_details
+                }
+                if include_verification:
+                    payload["Verified"] = sum(
+                        1 for item in import_details if item.get("VerifiedOk"))
+                atomic_write_json(import_details_path, payload)
 
             # 资产名的清洗规则，从清单里带过来（见 C# 那边 ImportNameInvalidChars 的注释）。
             # **这边不自己维护一份** —— 两份就会走岔，走岔就是假红。
@@ -425,6 +468,7 @@ internal sealed partial class UnrealSyncService
                 files = group.get("Files", [])
                 if not destination:
                     continue
+                group_label = group.get("Label") or destination
                 if destination == "/Game/Movies" or destination.startswith("/Game/Movies/"):
                     has_movie_imports = True
                 # 这一组的资产导入后要把 SoundClass 设成谁（空 = 不设）。
@@ -432,6 +476,19 @@ internal sealed partial class UnrealSyncService
                 unreal.EditorAssetLibrary.make_directory(destination)
                 for filename in files:
                     if not filename or not os.path.exists(filename):
+                        missing_name = sanitize_asset_name(
+                            os.path.splitext(os.path.basename(filename or ""))[0])
+                        missing_package = "{}/{}".format(destination, missing_name)
+                        import_details.append({
+                            "DisplayName": "导入 {}".format(missing_name),
+                            "SourceFile": os.path.basename(filename or ""),
+                            "SourcePath": filename or "",
+                            "PackagePath": missing_package,
+                            "Label": group_label,
+                            "Reason": import_reasons.get(missing_package, ""),
+                            "ImportOk": False,
+                            "Detail": "源文件不存在"
+                        })
                         add_error("GalExcleTools missing source file: {}".format(filename))
                         continue
                     import_filename = filename
@@ -458,89 +515,116 @@ internal sealed partial class UnrealSyncService
                     # 而且导入不回填 imported_object_paths 时也要靠它兜底。
                     task_targets.append(("导入 {}".format(asset_name), "{}/{}".format(destination, asset_name)))
                     task_sound_classes.append(group_sound_class)
+                    task_source_files.append(filename)
+                    task_labels.append(group_label)
 
             write_progress("PrepareImports", "素材导入任务准备完成", 64, len(tasks), len(tasks))
             target_save_ok = True
             movies_save_ok = True
             if tasks:
                 asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
-                write_progress("ImportAssets", "正在导入素材（{} 个，一次提交给引擎）".format(len(tasks)), 65, 0, len(tasks))
-
-                # ⚠️ 一次性把全部任务交给引擎：import_asset_tasks 接受任务列表，
-                # 一个任务调一次会让每个素材各走一遍完整的编辑器事务流程。
-                # 逐项核对仍按单个任务的 imported_object_paths 进行。
-                # 整批失败时退回逐个导入，以便定位是哪个文件导致失败。
-                try:
-                    asset_tools.import_asset_tasks(tasks)
-                except Exception as exc:
-                    add_warning("GalExcleTools 整批导入失败，退回逐个导入：{}".format(exc))
-                    for task in tasks:
-                        try:
-                            asset_tools.import_asset_tasks([task])
-                        except Exception as item_exc:
-                            add_error("GalExcleTools failed to import source {}: {}".format(
-                                task.get_editor_property("filename"), item_exc))
-
-                # 逐项核对：这一步只是"读结果"，不动编辑器，所以再细也不费时间。
-                for task_index, task in enumerate(tasks):
-                    imported_paths = []
+                # ⚠️ 分批把任务交给引擎：import_asset_tasks 一次调用内没有逐项进度回调，
+                # 整批调用时界面只能停在"导入中"；拆成小批后每批之间写一次进度，
+                # 就能看到当前批次和文件名。每批失败时退回逐个导入，以便定位是哪个文件导致失败。
+                for batch_start in range(0, len(tasks), import_batch_size):
+                    batch_end = min(batch_start + import_batch_size, len(tasks))
+                    batch_tasks = tasks[batch_start:batch_end]
+                    batch_first_name = os.path.basename(task_source_files[batch_start])
+                    write_progress(
+                        "ImportAssets", "正在导入素材",
+                        65 + 15.0 * batch_start / len(tasks), batch_start, len(tasks),
+                        detail="第 {}-{} 个：{}".format(batch_start + 1, batch_end, batch_first_name))
                     try:
-                        imported_paths.extend(task.get_editor_property("imported_object_paths") or [])
-                    except Exception:
-                        pass
-                    if not imported_paths:
-                        # 有些导入或引擎版本不回填 imported_object_paths。此时必须看到
-                        # **本轮写盘**的证据，不能只看"目标资产存在" —— 旧资产本来就在，
-                        # 会把导入失败误判成成功，状态记上后下一轮就永久跳过更新。
-                        fallback_package = task_targets[task_index][1]
-                        fallback_disk_file = asset_path_to_disk_file(fallback_package)
-                        fallback_written = (
-                            bool(fallback_disk_file)
-                            and os.path.exists(fallback_disk_file)
-                            and os.path.getmtime(fallback_disk_file) >= script_started_at - 2.0)
-                        if fallback_written:
-                            imported_paths = [fallback_package]
-                        else:
-                            add_error(
-                                "GalExcleTools import produced no asset or did not write the target this run: {} -> {}".format(
-                                    task.get_editor_property("filename"), fallback_package))
-                    if imported_paths:
-                        imported_count += 1
-                        # 视频资产要指向 Content/Movies 里的裸文件（相对 Content 的路径），
-                        # 而不是素材库路径 —— 否则打包后找不到源文件。
-                        for imported_path in imported_paths:
+                        asset_tools.import_asset_tasks(batch_tasks)
+                    except Exception as exc:
+                        add_warning(
+                            "GalExcleTools 第 {}-{} 个素材整批导入失败，退回逐个导入：{}".format(
+                                batch_start + 1, batch_end, exc))
+                        for task in batch_tasks:
                             try:
-                                imported_asset = unreal.EditorAssetLibrary.load_asset(imported_path)
-                                if imported_asset and isinstance(imported_asset, unreal.FileMediaSource):
-                                    movie_file_name = os.path.basename(task.get_editor_property("filename"))
-                                    # ⚠️ 必须带 "./" 前缀。UFileMediaSource.FilePath 是相对 Content 的路径，
-                                    # UE 认的是 "./Movies/xxx.mp4"；写成 "Movies/xxx.mp4" 播放时会打不开。
-                                    imported_asset.set_editor_property("file_path", "./Movies/" + movie_file_name)
-                                # 视频音轨：音量分类必须是 BGM，否则游戏里音量级别和 BGM 对不上。
-                                # 分类由清单给（ImportGroup.SoundClassPath），脚本不认目录名。
-                                sound_class_path = task_sound_classes[task_index] if task_index < len(task_sound_classes) else ""
-                                if imported_asset and sound_class_path and isinstance(imported_asset, unreal.SoundWave):
-                                    sound_class = unreal.EditorAssetLibrary.load_asset(sound_class_path)
-                                    applied = False
-                                    if sound_class:
-                                        # 属性名在版本间叫法不一，挨个试；这里**不能**用下面那个
-                                        # set_first_editor_property —— 它定义在导入段之后，调用会 NameError。
-                                        for prop_name in ("sound_class", "SoundClass"):
-                                            try:
-                                                imported_asset.set_editor_property(prop_name, sound_class)
-                                                applied = True
-                                                break
-                                            except Exception:
-                                                continue
-                                    if applied:
-                                        unreal.log("GalExcleTools 音轨分类设为 {}：{}".format(sound_class_path, imported_path))
-                                    else:
-                                        add_warning("GalExcleTools 设置音轨分类失败 {}：{}".format(imported_path, sound_class_path))
-                            except Exception as movie_exc:
-                                add_warning("GalExcleTools 设置视频路径失败 {}：{}".format(imported_path, movie_exc))
-                    # 导入阶段不逐个保存；写盘统一在全部导入之后做一次。
-                    task_import_reported.append(bool(imported_paths))
-                    write_progress_throttled("ImportAssets", "正在导入并保存素材", 65 + 15.0 * (task_index + 1) / len(tasks), task_index + 1, len(tasks))
+                                asset_tools.import_asset_tasks([task])
+                            except Exception as item_exc:
+                                add_error("GalExcleTools failed to import source {}: {}".format(
+                                    task.get_editor_property("filename"), item_exc))
+
+                    # 逐项核对这一批的结果：这一步只是"读结果"，不动编辑器，所以再细也不费时间。
+                    for task_index in range(batch_start, batch_end):
+                        task = tasks[task_index]
+                        imported_paths = []
+                        import_failure = ""
+                        try:
+                            imported_paths.extend(task.get_editor_property("imported_object_paths") or [])
+                        except Exception as exc:
+                            import_failure = "读取导入结果失败：{}".format(exc)
+                        if not imported_paths:
+                            # 有些导入或引擎版本不回填 imported_object_paths。此时必须看到
+                            # **本轮写盘**的证据，不能只看"目标资产存在" —— 旧资产本来就在，
+                            # 会把导入失败误判成成功，状态记上后下一轮就永久跳过更新。
+                            fallback_package = task_targets[task_index][1]
+                            fallback_disk_file = asset_path_to_disk_file(fallback_package)
+                            fallback_written = (
+                                bool(fallback_disk_file)
+                                and os.path.exists(fallback_disk_file)
+                                and os.path.getmtime(fallback_disk_file) >= script_started_at - 2.0)
+                            if fallback_written:
+                                imported_paths = [fallback_package]
+                            else:
+                                import_failure = "导入未产生资产或未在本轮写盘"
+                                add_error(
+                                    "GalExcleTools import produced no asset or did not write the target this run: {} -> {}".format(
+                                        task.get_editor_property("filename"), fallback_package))
+                        if imported_paths:
+                            imported_count += 1
+                            # 视频资产要指向 Content/Movies 里的裸文件（相对 Content 的路径），
+                            # 而不是素材库路径 —— 否则打包后找不到源文件。
+                            for imported_path in imported_paths:
+                                try:
+                                    imported_asset = unreal.EditorAssetLibrary.load_asset(imported_path)
+                                    if imported_asset and isinstance(imported_asset, unreal.FileMediaSource):
+                                        movie_file_name = os.path.basename(task.get_editor_property("filename"))
+                                        # ⚠️ 必须带 "./" 前缀。UFileMediaSource.FilePath 是相对 Content 的路径，
+                                        # UE 认的是 "./Movies/xxx.mp4"；写成 "Movies/xxx.mp4" 播放时会打不开。
+                                        imported_asset.set_editor_property("file_path", "./Movies/" + movie_file_name)
+                                    # 视频音轨：音量分类必须是 BGM，否则游戏里音量级别和 BGM 对不上。
+                                    # 分类由清单给（ImportGroup.SoundClassPath），脚本不认目录名。
+                                    sound_class_path = task_sound_classes[task_index] if task_index < len(task_sound_classes) else ""
+                                    if imported_asset and sound_class_path and isinstance(imported_asset, unreal.SoundWave):
+                                        sound_class = unreal.EditorAssetLibrary.load_asset(sound_class_path)
+                                        applied = False
+                                        if sound_class:
+                                            # 属性名在版本间叫法不一，挨个试；这里**不能**用下面那个
+                                            # set_first_editor_property —— 它定义在导入段之后，调用会 NameError。
+                                            for prop_name in ("sound_class", "SoundClass"):
+                                                try:
+                                                    imported_asset.set_editor_property(prop_name, sound_class)
+                                                    applied = True
+                                                    break
+                                                except Exception:
+                                                    continue
+                                        if applied:
+                                            unreal.log("GalExcleTools 音轨分类设为 {}：{}".format(sound_class_path, imported_path))
+                                        else:
+                                            add_warning("GalExcleTools 设置音轨分类失败 {}：{}".format(imported_path, sound_class_path))
+                                except Exception as movie_exc:
+                                    add_warning("GalExcleTools 设置视频路径失败 {}：{}".format(imported_path, movie_exc))
+                        # 导入阶段不逐个保存；写盘统一在全部导入之后做一次。
+                        task_import_reported.append(bool(imported_paths))
+                        package_path = task_targets[task_index][1]
+                        import_details.append({
+                            "DisplayName": task_targets[task_index][0],
+                            "SourceFile": os.path.basename(task_source_files[task_index]),
+                            "SourcePath": task_source_files[task_index],
+                            "PackagePath": package_path,
+                            "Label": task_labels[task_index],
+                            "Reason": import_reasons.get(package_path, ""),
+                            "ImportOk": bool(imported_paths),
+                            "Detail": import_failure
+                        })
+                    write_progress(
+                        "ImportAssets", "正在导入素材",
+                        65 + 15.0 * batch_end / len(tasks), batch_end, len(tasks),
+                        detail="已完成 {}/{}".format(batch_end, len(tasks)))
+                write_import_details(False)
 
                 # 视频裸文件不做自动清理：增量同步时 manifest 只带"这次要导的"文件，
                 # 按它清理会把没变的 MV 文件误删。旧文件留着不影响播放，等全量同步/手工处理。
@@ -556,6 +640,9 @@ internal sealed partial class UnrealSyncService
                 # 保存失败**必须报出来**：导入的东西这时还只在内存里，
                 # 存不下去就等于没导（关掉编辑器就没了）。
                 save_root = manifest.get("TargetRoot") or "/Game"
+                write_progress(
+                    "ImportAssets", "正在保存素材", 80, len(tasks), len(tasks),
+                    detail="保存 {}".format(save_root))
                 target_save_ok = False
                 try:
                     target_save_ok = bool(unreal.EditorAssetLibrary.save_directory(
@@ -577,6 +664,10 @@ internal sealed partial class UnrealSyncService
                     except Exception as exc:
                         movies_save_ok = False
                         add_error("GalExcleTools 统一保存视频素材时出错：/Game/Movies —— {}".format(exc))
+                write_progress(
+                    "ImportAssets",
+                    "素材保存完成" if target_save_ok and movies_save_ok else "素材保存存在失败项",
+                    81, len(tasks), len(tasks))
             else:
                 write_progress("ImportAssets", "本次没有需要导入的素材", 80)
 
@@ -1722,6 +1813,8 @@ internal sealed partial class UnrealSyncService
             unreal.log("GalExcleTools verification: {} item(s), {} failed".format(
                 len(verification), len(failed_verifications)))
 
+            # 复扫之后把逐项结果补进导入明细：VerifiedOk 反映最终是否落盘并存在。
+            write_import_details(True)
             write_result(True)
             write_progress("Completed", "Unreal 同步已完成" if not errors else "Unreal 同步完成，但存在失败项", 100)
             unreal.log("GalExcleTools sync finished. Imported task count: {}, deleted extra asset count: {}".format(len(tasks), deleted_count))

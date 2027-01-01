@@ -37,11 +37,45 @@ internal sealed record UnrealSyncProgressUpdate(string Message, double Percent)
     /// <summary>总项数（脚本报的 <c>Total</c>）；0 表示这一步没有可数的项。</summary>
     public int Total { get; init; }
 
+    /// <summary>进度细节（例如当前正在导入的文件名）；没有时为空串。</summary>
+    public string Detail { get; init; } = string.Empty;
+
     /// <summary>「3/12」这种计数文案；脚本没报总数时是空串。</summary>
     public string CountText => Total > 0 ? $"{Completed}/{Total}" : string.Empty;
 }
 
 internal sealed record UnrealProjectBinding(string? EnginePath, string? ProjectPath);
+
+/// <summary>一个导入源文件为什么进入这一轮导入组。</summary>
+internal enum UnrealSyncImportReason
+{
+    /// <summary>不需要导入。</summary>
+    None,
+
+    /// <summary>目标 .uasset 不存在（被清理、首次导入，或资产路径随立绘形态变化）。</summary>
+    TargetMissing,
+
+    /// <summary>源文件内容哈希与上次记录不同。</summary>
+    SourceChanged,
+
+    /// <summary>状态里没有这个对象的记录（首次同步、状态被清空或换了目标工程）。</summary>
+    NoPreviousRecord,
+
+    /// <summary>点了「全部重新同步」。</summary>
+    ForceFullSync,
+}
+
+internal static class UnrealSyncImportReasonExtensions
+{
+    public static string ToDisplayName(this UnrealSyncImportReason reason) => reason switch
+    {
+        UnrealSyncImportReason.TargetMissing => "目标资产缺失",
+        UnrealSyncImportReason.SourceChanged => "源文件变化",
+        UnrealSyncImportReason.NoPreviousRecord => "首次同步或无记录",
+        UnrealSyncImportReason.ForceFullSync => "全部重新同步",
+        _ => "无变化",
+    };
+}
 
 internal sealed record UnrealSyncChangePlan(
     List<UnrealSyncImportGroup> ImportGroups,
@@ -140,7 +174,21 @@ internal sealed record UnrealSyncChangePlan(
 internal sealed record UnrealSyncImportGroup(
     string Destination,
     List<string> Files,
-    string? SoundClassPath = null);
+    string? SoundClassPath = null,
+    IReadOnlyDictionary<string, UnrealSyncImportReason>? Reasons = null)
+{
+    /// <summary>这个源文件为什么进导入组；没有记录时返回 <see cref="UnrealSyncImportReason.None"/>。</summary>
+    public UnrealSyncImportReason ReasonForSourceFile(string sourceFile)
+    {
+        if (Reasons is null)
+        {
+            return UnrealSyncImportReason.None;
+        }
+
+        var objectPath = UnrealSyncService.BuildAssetObjectPath(Destination, sourceFile);
+        return Reasons.TryGetValue(objectPath, out var reason) ? reason : UnrealSyncImportReason.None;
+    }
+}
 
 /// <summary>
 /// 一条"其实是同一个素材改了名"的项。

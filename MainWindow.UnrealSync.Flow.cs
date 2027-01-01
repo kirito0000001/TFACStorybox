@@ -388,7 +388,8 @@ namespace GalExcleTools
                         true,
                         progressPlan.Caption(phase, update.Message + countText),
                         false,
-                        phaseBand.At(subPercent));
+                        phaseBand.At(subPercent),
+                        update.Detail);
 
                     // 每换一个阶段记一行，报错时能看出走到了哪一段。
                     if (!string.IsNullOrWhiteSpace(update.Stage) &&
@@ -562,6 +563,15 @@ namespace GalExcleTools
 
                 // 日志颜色跟成败判据一致，不按退出码着色。
                 AppendLog(reportSuccess ? LogKind.User : LogKind.Warning, $"虚幻同步结束，退出码：{result.ExitCode}（仅作参考）");
+                var importDetailsPath = Path.Combine(
+                    Path.GetDirectoryName(result.ResultPath) ?? string.Empty,
+                    UnrealSyncService.ImportDetailsFileName);
+                if (changePlan.ImportGroups.Count > 0 && File.Exists(importDetailsPath))
+                {
+                    AppendLog(
+                        LogKind.User,
+                        $"导入明细已写入：{importDetailsPath}（共 {changePlan.ImportGroups.Sum(group => group.Files.Count)} 项）。");
+                }
                 // 收尾结论复用状态条上的同一套措辞。
                 EndLogStep(reportSuccess
                     ? $"完成，导入 {report!.ImportedCount} 项、复扫 {report.Verification.Count} 项全部通过"

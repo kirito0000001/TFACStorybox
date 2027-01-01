@@ -44,6 +44,20 @@ internal sealed partial class UnrealSyncService
             AssetTypesPath = Path.Combine(
                 Path.GetDirectoryName(resultPath) ?? string.Empty,
                 UnrealAssetTypeManifest.FileName),
+            // 逐项导入明细：脚本在导入结束后写出，记录每个源文件的进组原因与结果。
+            ImportDetailsPath = Path.Combine(
+                Path.GetDirectoryName(resultPath) ?? string.Empty,
+                ImportDetailsFileName),
+            // 每个导入项的进组原因（包路径 → 中文原因），脚本写明细时带上。
+            ImportReasons = changePlan.ImportGroups
+                .SelectMany(group => group.Files.Select(sourcePath =>
+                {
+                    var objectPath = BuildAssetObjectPath(group.Destination, sourcePath);
+                    return new KeyValuePair<string, string>(
+                        UnrealSyncPathPolicy.GetPackagePath(objectPath),
+                        group.ReasonForSourceFile(sourcePath).ToDisplayName());
+                }))
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase),
             GeneratedAt = DateTimeOffset.Now,
             ToolProject = new
             {
@@ -118,6 +132,7 @@ internal sealed partial class UnrealSyncService
             Imports = changePlan.ImportGroups.Select(group => new
             {
                 group.Destination,
+                Label = UnrealSyncPathPolicy.GetDestinationDisplayName(group.Destination),
                 group.Files,
                 // 键名用 SoundClass（脚本读的就是这个），源头是 SoundClassPath。
                 SoundClass = group.SoundClassPath

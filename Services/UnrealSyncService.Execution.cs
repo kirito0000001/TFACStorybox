@@ -57,6 +57,7 @@ internal sealed partial class UnrealSyncService
         var scriptPath = Path.Combine(savedFolder, "gal_sync_import.py");
         var progressPath = Path.Combine(savedFolder, "gal-sync-progress.json");
         var resultPath = Path.Combine(savedFolder, "gal-sync-result.json");
+        var importDetailsPath = Path.Combine(savedFolder, ImportDetailsFileName);
 
         // 清单 / 脚本 / 启动参数都是同步写盘：放到后台线程，避免调用方在 UI 线程上卡住。
         var (launch, offlineStartInfo) = await Task.Run(() =>
@@ -65,6 +66,7 @@ internal sealed partial class UnrealSyncService
             // 上一轮的结果先清掉；删不掉时由「结果文件是否本轮写入」的新鲜度判定兜住。
             UnrealSyncProcessRunner.TryClearStaleFile(progressPath);
             UnrealSyncProcessRunner.TryClearStaleFile(resultPath);
+            UnrealSyncProcessRunner.TryClearStaleFile(importDetailsPath);
 
             progress?.Report(new UnrealSyncProgressUpdate("正在写入同步清单...", 0)
             {
