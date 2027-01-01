@@ -80,6 +80,17 @@
     <None Remove="Tests\**\*" />
     <EmbeddedResource Remove="Tests\**\*" />
     <Page Remove="Tests\**\*" />
+
+    <!--
+      Cli/ 是独立的语音命令行工程（galex）。它不属于 WinUI 产品，但会被 SDK 默认
+      编译项扫进来（包含 Program 与生成的 AssemblyInfo），所以和 MigrateRunner、
+      Tests 一样，主工程要把这个目录排除在编译、内容与页面以外。
+    -->
+    <Compile Remove="Cli\**\*" />
+    <Content Remove="Cli\**\*" />
+    <None Remove="Cli\**\*" />
+    <EmbeddedResource Remove="Cli\**\*" />
+    <Page Remove="Cli\**\*" />
   </ItemGroup>
 
   <ItemGroup>
