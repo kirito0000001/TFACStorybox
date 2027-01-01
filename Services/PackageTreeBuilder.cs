@@ -51,7 +51,7 @@ internal static class PackageTreeBuilder
             Title = "项目数据",
             OwnPaths = ["Chapters", "Tools"],
             DefaultChecked = true,
-            Description = "章节正文、项目元数据、函数、标签、语音映射。最少要带的就是这一项。"
+            Description = "章节正文、项目元数据、函数、标签、语音映射、语音文件锁。最少要带的就是这一项。"
                 + "同步状态、AI 填表备份这些本机工件不进包。"
         });
 

@@ -543,6 +543,24 @@ namespace GalExcleTools
             editAudioMenu.Items.Add(editWithAudition);
             editAudioMenu.Items.Add(editWithSoundCraft);
 
+            var checkComplianceItem = GridViewItemFactory.CreateMenuItem(
+                "检查规范",
+                async (_, _) =>
+                {
+                    if (FindVisibleVoiceRow(rowId) is { } current)
+                    {
+                        await CheckVoiceFileComplianceAsync(current);
+                    }
+                });
+            checkComplianceItem.IsEnabled = hasVoiceFile;
+            ToolTipService.SetToolTip(
+                checkComplianceItem,
+                !hasVoiceFile
+                    ? "这一行还没有语音文件"
+                    : isLocked
+                        ? "只检查这一条语音的格式与 DB 规范（文件已锁定，不规整）"
+                        : "只检查这一条语音的格式与 DB 规范，并询问是否规整");
+
             var openInEditorItem = GridViewItemFactory.CreateMenuItem(
                 "在编辑器中打开",
                 async (_, _) =>
@@ -629,6 +647,7 @@ namespace GalExcleTools
             flyout.Items.Add(copyItem);
             flyout.Items.Add(locateItem);
             flyout.Items.Add(editAudioMenu);
+            flyout.Items.Add(checkComplianceItem);
             flyout.Items.Add(postProcessItem);
             flyout.Items.Add(restoreItem);
             flyout.Items.Add(lockItem);

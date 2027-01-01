@@ -549,12 +549,13 @@ namespace GalExcleTools
             }
 
             var library = _currentAssetLibrary;
-            var remark = await PromptAudioPlaceholderNameAsync(kind);
-            if (remark is null)
+            var promptResult = await PromptAudioPlaceholderNameAsync(kind);
+            if (promptResult is null)
             {
                 return;
             }
 
+            var remark = promptResult.Remark;
             if (_currentAssetLibrary is null ||
                 !PathsEqual(_currentAssetLibrary.Path, library.Path) ||
                 !IsCurrentAudioCategory(kind))
@@ -621,6 +622,10 @@ namespace GalExcleTools
                     "已创建占位音频",
                     $"{safeRemark}（SoundAir 占位，之后用替换素材实装）",
                     logMessage: $"创建{AudioAssetService.GetDisplayName(kind)}占位：{safeRemark}");
+                if (promptResult.SearchName is { Length: > 0 } searchName)
+                {
+                    OpenAudioPlaceholderSearch(searchName);
+                }
             }
             catch (Exception error)
             {
@@ -649,7 +654,7 @@ namespace GalExcleTools
             return null;
         }
 
-        private async Task<string?> PromptAudioPlaceholderNameAsync(AudioAssetKind kind)
+        private async Task<AudioPlaceholderPromptResult?> PromptAudioPlaceholderNameAsync(AudioAssetKind kind)
         {
             var englishBox = new TextBox
             {
@@ -675,6 +680,22 @@ namespace GalExcleTools
                     : $"文件名：{AudioAssetService.GetPrefix(kind)}99_{TextUtility.SanitizeRemark(composed)}.wav";
             }
 
+            bool HasSearchName()
+                => !string.IsNullOrWhiteSpace(chineseBox.Text) ||
+                   !string.IsNullOrWhiteSpace(englishBox.Text);
+
+            string? ResolveSearchName()
+            {
+                var chinese = chineseBox.Text.Trim();
+                if (chinese.Length > 0)
+                {
+                    return chinese;
+                }
+
+                var english = englishBox.Text.Trim();
+                return english.Length > 0 ? english : null;
+            }
+
             englishBox.TextChanged += (_, _) => UpdatePreview();
             chineseBox.TextChanged += (_, _) => UpdatePreview();
             UpdatePreview();
@@ -691,9 +712,42 @@ namespace GalExcleTools
                 Controls.ToolboxDialog.BuildField("中文", chineseBox, "显示为卡片标题；留空则只显示英文。"),
                 preview,
                 hint);
+
+            var title = $"新建{AudioAssetService.GetDisplayName(kind)}占位";
+            if (kind == AudioAssetKind.Ambient)
+            {
+                // ContentDialog 三个按钮的视觉顺序是 Primary → Secondary → Close。
+                // 要让「寻找素材」在「创建」左边，只能把前者放在 Primary 位、后者放在 Secondary 位；
+                // 默认按钮仍指定 Secondary，让「创建」保留强调样式，Enter 也仍然执行创建。
+                var result = await Controls.ToolboxDialog.ShowWithResultAsync(
+                    RootGrid.XamlRoot,
+                    title,
+                    form,
+                    "寻找素材",
+                    "取消",
+                    dialog =>
+                    {
+                        dialog.SecondaryButtonText = "创建";
+                        dialog.DefaultButton = ContentDialogButton.Secondary;
+                        dialog.IsPrimaryButtonEnabled = HasSearchName();
+                        englishBox.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = HasSearchName();
+                        chineseBox.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = HasSearchName();
+                    });
+                if (result == ContentDialogResult.None)
+                {
+                    return null;
+                }
+
+                var composed = AudioAssetService.ComposeRemark(chineseBox.Text, englishBox.Text);
+                var searchName = result == ContentDialogResult.Primary ? ResolveSearchName() : null;
+                return new AudioPlaceholderPromptResult(
+                    string.IsNullOrWhiteSpace(composed) ? "占位" : composed,
+                    searchName);
+            }
+
             if (!await Controls.ToolboxDialog.ShowAsync(
                     RootGrid.XamlRoot,
-                    $"新建{AudioAssetService.GetDisplayName(kind)}占位",
+                    title,
                     form,
                     "创建",
                     "取消"))
@@ -702,7 +756,45 @@ namespace GalExcleTools
             }
 
             var remark = AudioAssetService.ComposeRemark(chineseBox.Text, englishBox.Text);
-            return string.IsNullOrWhiteSpace(remark) ? "占位" : remark;
+            return new AudioPlaceholderPromptResult(
+                string.IsNullOrWhiteSpace(remark) ? "占位" : remark,
+                null);
+        }
+
+        private sealed record AudioPlaceholderPromptResult(string Remark, string? SearchName);
+
+        /// <summary>
+        /// 用占位弹窗里的名字搜环境音：中文名优先，中文为空时退回英文名。
+        /// 中文用户更容易在爱给网命中，所以不要把两个字段拼成一个关键词。
+        /// </summary>
+        private static string BuildAudioPlaceholderSearchUrl(string searchName)
+            => "https://www.aigei.com/s?type=sound&q=" + Uri.EscapeDataString(searchName);
+
+        private void OpenAudioPlaceholderSearch(string searchName)
+        {
+            var query = searchName.Trim();
+            if (query.Length == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                Process.Start(new ProcessStartInfo(BuildAudioPlaceholderSearchUrl(query))
+                {
+                    UseShellExecute = true
+                });
+                AppendLog(LogKind.User, $"寻找环境音素材：{query}");
+            }
+            catch (Exception error)
+            {
+                ShowFloatingTip(
+                    InfoBarSeverity.Warning,
+                    "占位已创建，但打不开素材搜索",
+                    "浏览器没有成功启动，可手动打开爱给网搜索。",
+                    error,
+                    $"打开环境音素材搜索失败：{query}");
+            }
         }
 
         private async Task AddAudioFilesAsync(AudioAssetKind kind)

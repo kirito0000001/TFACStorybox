@@ -862,19 +862,16 @@ namespace GalExcleTools
                 return;
             }
 
-            var updated = new HashSet<string>(_lockedVoiceFiles, StringComparer.OrdinalIgnoreCase);
+            // 以磁盘现状与当前页内存状态取并集再改一条，避免覆盖其它实例 / 导入刚写入的锁。
+            var updated = _voiceFileLockStore.Read(project);
+            updated.UnionWith(_lockedVoiceFiles);
             var changed = locked ? updated.Add(fullPath) : updated.Remove(fullPath);
-            if (!changed)
-            {
-                return;
-            }
-
-            if (!_voiceFileLockStore.Write(project, updated))
+            if (changed && !_voiceFileLockStore.Write(project, updated))
             {
                 ShowFloatingTip(
                     InfoBarSeverity.Error,
                     "文件锁保存失败",
-                    "没有改成锁定状态；详情已写入 Log。");
+                    "文件锁状态没有改变；详情已写入 Log。");
                 return;
             }
 
@@ -884,7 +881,10 @@ namespace GalExcleTools
                 _lockedVoiceFiles.Add(path);
             }
 
-            TouchProjectLastEditedAt(project);
+            if (changed)
+            {
+                TouchProjectLastEditedAt(project);
+            }
             InvalidateVoiceFormatScanOnly();
             UpdateVoiceNormalizeButtonsState();
 

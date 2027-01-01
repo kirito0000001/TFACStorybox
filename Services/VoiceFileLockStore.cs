@@ -20,6 +20,9 @@ internal sealed class VoiceFileLockStore
 {
     private const string FileName = "voice-locks.json";
 
+    /// <summary>锁文件相对项目根的正斜杠路径，供项目包等跨模块逻辑识别。</summary>
+    internal const string RelativePath = WorkspacePathUtility.ToolsFolderName + "/" + FileName;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -32,10 +35,18 @@ internal sealed class VoiceFileLockStore
     }
 
     /// <summary>读取锁集合，返回规范化后的绝对路径（不区分大小写）。</summary>
-    public HashSet<string> Read(ProjectInfo project)
+    public HashSet<string> Read(ProjectInfo project) =>
+        ReadFile(GetPath(project.Path), project.Path);
+
+    /// <summary>从项目路径读取锁集合，返回规范化后的绝对路径。</summary>
+    public HashSet<string> ReadFromProject(string projectPath) =>
+        ReadFile(GetPath(projectPath), projectPath);
+
+    /// <summary>按指定锁文件路径读取；相对路径以 <paramref name="projectPath"/> 为根解析。</summary>
+    public HashSet<string> ReadFile(string lockFilePath, string projectPath)
     {
         var locked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var path = GetPath(project);
+        var path = lockFilePath;
         if (!File.Exists(path))
         {
             return locked;
@@ -60,7 +71,7 @@ internal sealed class VoiceFileLockStore
                 {
                     var resolved = Path.IsPathRooted(raw)
                         ? raw
-                        : Path.Combine(project.Path, raw);
+                        : Path.Combine(projectPath, raw);
                     locked.Add(Path.GetFullPath(resolved));
                 }
                 catch (Exception error) when (error is IOException or ArgumentException or NotSupportedException)
@@ -79,12 +90,16 @@ internal sealed class VoiceFileLockStore
     }
 
     /// <summary>原子写入锁集合；成功返回 true。</summary>
-    public bool Write(ProjectInfo project, IEnumerable<string> lockedPaths)
+    public bool Write(ProjectInfo project, IEnumerable<string> lockedPaths) =>
+        WriteToProject(project.Path, lockedPaths);
+
+    /// <summary>按项目根路径原子写入锁集合；成功返回 true。</summary>
+    public bool WriteToProject(string projectPath, IEnumerable<string> lockedPaths)
     {
-        var path = GetPath(project);
+        var path = GetPath(projectPath);
         try
         {
-            var projectRoot = Path.GetFullPath(project.Path)
+            var projectRoot = Path.GetFullPath(projectPath)
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             var projectPrefix = projectRoot + Path.DirectorySeparatorChar;
             var portable = new List<string>();
@@ -121,7 +136,7 @@ internal sealed class VoiceFileLockStore
 
     /// <summary>
     /// 章节代号变更后，把锁路径里的旧语音目录同步到新代号。返回改动条数。
-    /// 写入失败时保留原文件并记警告，不让迁移因此中断。
+    /// 写入失败会抛出 IOException，让身份迁移回滚，避免迁移后锁文件指向旧目录。
     /// </summary>
     public int RemapChapterCodes(ProjectInfo project, IReadOnlyDictionary<string, string> chapterCodeMap)
     {
@@ -168,12 +183,12 @@ internal sealed class VoiceFileLockStore
 
         if (changed > 0 && !Write(project, remapped))
         {
-            ToolboxLog.Warn($"语音文件锁章节路径重映射失败，保留原锁文件：{GetPath(project)}");
+            throw new IOException($"语音文件锁路径随章节代号重映射失败：{GetPath(project.Path)}");
         }
 
         return changed;
     }
 
-    private static string GetPath(ProjectInfo project) =>
-        Path.Combine(project.Path, WorkspacePathUtility.ToolsFolderName, FileName);
+    private static string GetPath(string projectPath) =>
+        Path.Combine(projectPath, WorkspacePathUtility.ToolsFolderName, FileName);
 }

@@ -12,7 +12,7 @@ namespace GalExcleTools.Services;
 /// <summary>
 /// 项目包导入：**识别 → 按包建树 → 勾选 → 替换/合并**。
 ///
-/// 【两种模式的语义】两种模式**都覆盖同名文件**；差别只在结尾：
+/// 【两种模式的语义】两种模式**都覆盖同名文件**（`Tools/voice-locks.json` 例外：与本地锁取并集）；差别只在结尾：
 ///   · <b>替换</b>：勾选范围内、包里没有的文件**删掉**（让目标等于包）；
 ///   · <b>合并</b>：不删任何东西，只做"同名覆盖 + 补新增"。
 ///
@@ -23,6 +23,8 @@ namespace GalExcleTools.Services;
 /// 【写入与回滚】解压到临时目录 → 通过 <see cref="ImportFileTransaction"/> 写入并记录旧状态 →
 /// SHA-256 校验 → 替换模式通过事务删除多余文件 → 提交。任一步失败都回滚；
 /// 回滚本身失败时保留事务备份并在异常里带出路径。
+///
+/// 【语音文件锁】不随普通文件覆盖：导入时把包里的锁与本地锁取并集，替换模式也不会删除本地锁文件。
 /// </summary>
 internal sealed class ProjectPackageImportService
 {
@@ -154,6 +156,8 @@ internal sealed class ProjectPackageImportService
         }
 
         using var archive = ZipFile.OpenRead(packagePath);
+        var voiceLockExistedBefore = File.Exists(
+            Path.Combine(projectPath, VoiceFileLockStore.RelativePath.Replace('/', Path.DirectorySeparatorChar)));
 
         var entries = new List<(ZipArchiveEntry Entry, string RelativePath)>();
         foreach (var entry in archive.Entries)
@@ -194,6 +198,7 @@ internal sealed class ProjectPackageImportService
         var added = 0;
         var updated = 0;
         var unchanged = 0;
+        string? stagedVoiceLockFile = null;
         using var transaction = new ImportFileTransaction(projectPath);
 
         try
@@ -255,6 +260,16 @@ internal sealed class ProjectPackageImportService
                     cancellationToken.ThrowIfCancellationRequested();
                     var relativePath = Path.GetRelativePath(stagingRoot, file);
                     var normalizedRelativePath = relativePath.Replace(Path.DirectorySeparatorChar, '/');
+                    staged++;
+
+                    // 语音文件锁不直接覆盖目标：先留在暂存区，导入成功后再与本地锁合并。
+                    if (IsVoiceLockPath(normalizedRelativePath))
+                    {
+                        stagedVoiceLockFile = file;
+                        Report(staged);
+                        continue;
+                    }
+
                     packageRelativePaths.Add(normalizedRelativePath);
 
                     // 路径安全：条目名可能含 ".."，规范化后必须仍落在项目目录内。
@@ -263,8 +278,6 @@ internal sealed class ProjectPackageImportService
                         throw new InvalidDataException(
                             $"包里有非法路径，已停止导入（可能是损坏或被篡改的包）：{normalizedRelativePath}");
                     }
-
-                    staged++;
 
                     if (File.Exists(targetFile))
                     {
@@ -351,6 +364,21 @@ internal sealed class ProjectPackageImportService
 
             // 到这里写入、校验、替换删除全部成功；确认后才丢回滚备份。
             transaction.Commit();
+
+            // 锁文件取并集：包里的锁合并进来，本地已有的锁始终保留；文件写失败也不影响已成功的导入。
+            switch (MergeImportedVoiceLocks(projectPath, stagedVoiceLockFile, voiceLockExistedBefore))
+            {
+                case VoiceLockImportOutcome.Added:
+                    added++;
+                    break;
+                case VoiceLockImportOutcome.Updated:
+                    updated++;
+                    break;
+                case VoiceLockImportOutcome.Unchanged:
+                    unchanged++;
+                    break;
+            }
+
             progress?.Report(new ProjectPackageImportProgress("导入完成。", 100));
             return new ProjectPackageImportResult(added, updated, unchanged, deleted, replaceMode, projectPath);
         }
@@ -413,10 +441,8 @@ internal sealed class ProjectPackageImportService
     /// 确认框里把真实数字摆出来，比一句「会被删除」有用得多。
     ///
     /// 判定口径必须和 <see cref="DeleteFilesOutsidePackage"/> **逐条一致**：
-    /// 同样的范围根、同样的包内路径集合、同样不额外跳过任何文件。
-    /// 删除那边不跳备份/本机工件（它们靠「不在范围根下」自然避开），
-    /// 这里也就不能多跳 —— 否则会出现「说删 10 个、实际删 200 个」，
-    /// 那比不提示更坏。
+    /// 同样的范围根、同样的包内路径集合、同样只保留语音文件锁（两边都必须跳过它，
+    /// 否则会出现「说删 10 个、实际删 200 个」，那比不提示更坏）。
     /// </summary>
     public int CountFilesThatReplaceWouldDelete(
         string projectPath,
@@ -451,6 +477,11 @@ internal sealed class ProjectPackageImportService
                 cancellationToken.ThrowIfCancellationRequested();
                 var relativePath = Path.GetRelativePath(projectPath, file)
                     .Replace(Path.DirectorySeparatorChar, '/');
+                if (IsVoiceLockPath(relativePath))
+                {
+                    continue;
+                }
+
                 if (packageRelativePaths.Contains(relativePath))
                 {
                     continue;
@@ -526,6 +557,11 @@ internal sealed class ProjectPackageImportService
                 cancellationToken.ThrowIfCancellationRequested();
                 var relativePath = Path.GetRelativePath(projectPath, file)
                     .Replace(Path.DirectorySeparatorChar, '/');
+                if (IsVoiceLockPath(relativePath))
+                {
+                    continue;
+                }
+
                 if (packageRelativePaths.Contains(relativePath))
                 {
                     continue;
@@ -537,6 +573,47 @@ internal sealed class ProjectPackageImportService
         }
 
         return deleted;
+    }
+
+    private enum VoiceLockImportOutcome
+    {
+        Skipped,
+        Added,
+        Updated,
+        Unchanged
+    }
+
+    private static bool IsVoiceLockPath(string relativePath) =>
+        string.Equals(relativePath, VoiceFileLockStore.RelativePath, StringComparison.OrdinalIgnoreCase);
+
+    private static VoiceLockImportOutcome MergeImportedVoiceLocks(
+        string projectPath,
+        string? stagedLockFile,
+        bool lockExistedBefore)
+    {
+        if (stagedLockFile is null)
+        {
+            return VoiceLockImportOutcome.Skipped;
+        }
+
+        var store = new VoiceFileLockStore();
+        var current = store.ReadFromProject(projectPath);
+        var merged = new HashSet<string>(current, StringComparer.OrdinalIgnoreCase);
+        merged.UnionWith(store.ReadFile(stagedLockFile, projectPath));
+        if (merged.Count == current.Count)
+        {
+            return VoiceLockImportOutcome.Unchanged;
+        }
+
+        if (!store.WriteToProject(projectPath, merged))
+        {
+            ToolboxLog.Warn($"导入项目时合并语音文件锁失败，本地锁保持不变：{projectPath}");
+            return VoiceLockImportOutcome.Skipped;
+        }
+
+        return lockExistedBefore && current.Count > 0
+            ? VoiceLockImportOutcome.Updated
+            : VoiceLockImportOutcome.Added;
     }
 
     private static bool IsDirectoryEntry(string fullName)

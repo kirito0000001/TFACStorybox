@@ -98,6 +98,7 @@ internal sealed class ProjectImportContent
             TextWrapping = TextWrapping.Wrap,
             Text = "两种模式都会用包里的同名文件覆盖目标里的。"
                 + "差别只在结尾：替换会删掉勾选范围内、包里没有的文件；合并什么都不删。"
+                + "语音文件锁按并集合并，两种模式都不会删除本地已有的锁。"
         });
 
         _root = panel;

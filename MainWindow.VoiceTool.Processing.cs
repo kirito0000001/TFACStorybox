@@ -238,26 +238,13 @@ namespace GalExcleTools
                         $"{convertedIndex} / {candidates.Count} · {(double)(convertedIndex - 1) / Math.Max(1, candidates.Count) * 100:0}% · {Path.GetFileName(file)}");
                 }
 
-                var name = Path.GetFileName(file);
-                var tempPath = file + ".converting.wav";
-                try
+                if (await ConvertVoiceFileToCanonicalAsync(file, backupFolder, ffmpegPath))
                 {
-                    await Task.Run(() =>
-                    {
-                        Directory.CreateDirectory(backupFolder);
-                        File.Copy(file, Path.Combine(backupFolder, name), overwrite: true);
-                        VoiceAudioFormat.Convert(ffmpegPath, file, tempPath, out _);
-                        File.Move(tempPath, file, overwrite: true);
-                    });
-
-                    // 重采样对积分响度影响很小，保留现有测量值，缓存按新文件大小与时间重建。
                     converted++;
                 }
-                catch (Exception error)
+                else
                 {
                     failed++;
-                    AtomicFileWriter.TryDelete(tempPath);
-                    AppendLog(LogKind.Warning, $"统一规格失败：{name}", error);
                 }
             }
 
@@ -275,6 +262,35 @@ namespace GalExcleTools
             }
 
             return (converted, failed);
+        }
+
+        /// <summary>备份并转换单条语音为统一规格（WAV / 48 kHz / 16 bit）；失败时清理临时文件并返回 false。</summary>
+        private async Task<bool> ConvertVoiceFileToCanonicalAsync(
+            string filePath,
+            string backupFolder,
+            string ffmpegPath)
+        {
+            var name = Path.GetFileName(filePath);
+            var tempPath = filePath + ".converting.wav";
+            try
+            {
+                await Task.Run(() =>
+                {
+                    Directory.CreateDirectory(backupFolder);
+                    File.Copy(filePath, Path.Combine(backupFolder, name), overwrite: true);
+                    VoiceAudioFormat.Convert(ffmpegPath, filePath, tempPath, out _);
+                    File.Move(tempPath, filePath, overwrite: true);
+                });
+
+                // 重采样对积分响度影响很小，保留现有测量值，缓存按新文件大小与时间重建。
+                return true;
+            }
+            catch (Exception error)
+            {
+                AtomicFileWriter.TryDelete(tempPath);
+                AppendLog(LogKind.Warning, $"统一规格失败：{name}", error);
+                return false;
+            }
         }
 
         private async void NormalizeVoiceLoudnessButton_Click(object sender, RoutedEventArgs e)
