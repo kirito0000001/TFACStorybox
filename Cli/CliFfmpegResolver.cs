@@ -162,16 +162,22 @@ internal static class CliFfmpegResolver
 
     private static IEnumerable<string> EnumerateAncestors(string path)
     {
-        string? current;
+        string? resolved;
         try
         {
-            current = Path.GetFullPath(path);
+            resolved = Path.GetFullPath(path);
         }
         catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            resolved = null;
+        }
+
+        if (string.IsNullOrEmpty(resolved))
         {
             yield break;
         }
 
+        var current = resolved;
         while (!string.IsNullOrEmpty(current))
         {
             yield return current;

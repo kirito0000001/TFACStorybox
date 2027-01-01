@@ -338,7 +338,7 @@ internal static class VoiceCommands
             files,
             Preset,
             progress: null,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken: cancellationToken).ConfigureAwait(false);
         CliVoiceCache.UpdateLoudness(scope.Project, scope.Chapter.Code, scope.Language, Preset, report.Items);
 
         var items = new List<CliItemReport>(files.Count);
@@ -419,7 +419,7 @@ internal static class VoiceCommands
             files,
             Preset,
             progress: null,
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken: cancellationToken).ConfigureAwait(false);
         CliVoiceCache.UpdateLoudness(scope.Project, scope.Chapter.Code, scope.Language, Preset, report.Items);
 
         var items = new List<CliItemReport>(files.Count);

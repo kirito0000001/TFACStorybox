@@ -301,7 +301,7 @@ internal static class VoiceDspCommands
                     workDir,
                     onProgress: null,
                     onPhase: null,
-                    cancellationToken).ConfigureAwait(false);
+                    cancellationToken: cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {

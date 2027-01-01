@@ -245,6 +245,10 @@ internal sealed class CliProject
 
     private sealed class ProjectMetaFile
     {
+        public ProjectMetaFile()
+        {
+        }
+
         public string? ProjectName { get; set; }
 
         public string? ProjectCode { get; set; }
@@ -258,6 +262,10 @@ internal sealed class CliProject
 
     private sealed class ChapterMetaFile
     {
+        public ChapterMetaFile()
+        {
+        }
+
         public string? ChapterName { get; set; }
 
         public string? ChapterCode { get; set; }
@@ -366,7 +374,7 @@ internal sealed class CliVoiceScope
         {
             throw new CliException(
                 "file_type_unsupported",
-                "这个命令只支持 .wav：" + string.Join("、", unsupported.Select(Path.GetFileName)));
+                "这个命令只支持 .wav：" + string.Join("、", unsupported.Select(file => Path.GetFileName(file))));
         }
 
         return files;
