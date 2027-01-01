@@ -604,10 +604,9 @@ namespace GalExcleTools
             restoreItem.IsEnabled = !isLocked;
             removeItem.IsEnabled = !isLocked;
 
-            var lockItem = new ToggleMenuFlyoutItem
+            var lockItem = new MenuFlyoutItem
             {
-                Text = "文件锁",
-                IsChecked = isLocked,
+                Text = isLocked ? "文件锁（已锁）" : "文件锁",
                 IsEnabled = hasVoiceFile || isLocked
             };
             ToolTipService.SetToolTip(
