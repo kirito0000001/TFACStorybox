@@ -32,6 +32,7 @@ internal static class CliHelp
           voice original restore  用原始版还原工作文件（需 --apply）
           voice original purge    清理没有工作文件的原始版（需 --apply）
           schema                  输出机器可读命令清单（JSON）
+          skill                   打印内置 AI skill（`skill install` 安装/更新）
 
         通用选项：
           --project <目录>         项目根目录（含 Tools/project.meta.json）；必填
@@ -43,6 +44,8 @@ internal static class CliHelp
           --ffmpeg <路径>          指定 ffmpeg.exe（优先于整体设置里的路径）
           --uvr-cli <路径>         指定 Pymss UVR CLI（voice denoise / normalize）
           --uvr-model <目录>       指定 UVR 模型目录（voice denoise / normalize）
+          --dir <目录>             skill install：指定 AI 技能根目录
+          --force                 skill install：覆盖内容不同的已有文件
           --version, -V           显示 galex 版本
           --help, -h              查看帮助
 
@@ -50,6 +53,7 @@ internal static class CliHelp
           · 处理范围是 <项目>/Voice/<章节>/<语种> 顶层的语音文件。
           · 自动规整只处理 wav；格式检查会列出非 wav，但不会自动改扩展名。
           · 不读取 PATH 里的 ffmpeg；只认 --ffmpeg、整体设置和程序/仓库旁的工具目录。
+          · AI 先看 `galex skill` 或 `galex schema`，再决定用哪条命令。
 
         退出码：
           0  通过 / 完成
@@ -62,6 +66,26 @@ internal static class CliHelp
 
         输出机器可读清单：所有命令、参数性质、读写标记、退出码、响度口径和建议工作流。
         总是以 JSON 输出；供 AI 或脚本发现 galex 的实际能力。
+        """;
+
+    private const string Skill = """
+        galex skill [--json]
+
+        打印内置 AI skill 的 Markdown 全文（含标准流程与安全规则）。
+        用 galex skill install 安装可以避免每次手工复制。
+        --json 时内容放在 JSON 的 content 字段。
+        """;
+
+    private const string SkillInstall = """
+        galex skill install [--dir <skills 根目录>] [--force]
+
+        安装内置 skill 到已存在的 AI 宿主技能目录：
+          DSH（~/.dsh/skills）、Codex（~/.codex/skills）、
+          Claude（~/.claude/skills）、Agent Skills（~/.agents/skills）。
+        用 --dir 指定一个明确的父目录；用 GALEX_SKILLS_DIR 也可指定（支持分号分隔多个）。
+        目标文件：<skills 根目录>/galex/SKILL.md。
+        已存在且内容不同时需 --force；内容相同则不重写。
+        这是显式的安装命令，不使用 --apply。
         """;
 
     private const string Voice = """
@@ -304,7 +328,9 @@ internal static class CliHelp
         ["voice original list"] = OriginalList,
         ["voice original restore"] = OriginalRestore,
         ["voice original purge"] = OriginalPurge,
-        ["schema"] = Schema
+        ["schema"] = Schema,
+        ["skill"] = Skill,
+        ["skill install"] = SkillInstall
     };
 
     public static string Get(string command)

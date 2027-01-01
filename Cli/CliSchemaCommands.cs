@@ -240,6 +240,29 @@ internal static class CliSchemaCommands
                 RequiresLanguage: true,
                 UpdatesDerivedCache: false),
             new(
+                "skill",
+                "打印内置 AI skill 的 Markdown 全文。",
+                ReadOnly: true,
+                RequiresApply: false,
+                AcceptsFile: false,
+                RequiresFile: false,
+                RequiresProject: false,
+                RequiresChapter: false,
+                RequiresLanguage: false,
+                UpdatesDerivedCache: false),
+            new(
+                "skill install",
+                "把内置 AI skill 安装到检测到的宿主技能目录。",
+                ReadOnly: false,
+                RequiresApply: false,
+                AcceptsFile: false,
+                RequiresFile: false,
+                RequiresProject: false,
+                RequiresChapter: false,
+                RequiresLanguage: false,
+                UpdatesDerivedCache: false,
+                Notes: "直接写 AI 技能目录，不使用 --apply；--dir 指定 skills 根目录，内容不同时需 --force。"),
+            new(
                 "schema",
                 "输出这份机器可读命令清单。",
                 ReadOnly: true,
@@ -267,6 +290,8 @@ internal static class CliSchemaCommands
                 new CliOptionSchema("--ffmpeg", "<路径>", "指定 ffmpeg.exe。"),
                 new CliOptionSchema("--uvr-cli", "<路径>", "指定 Pymss UVR CLI。"),
                 new CliOptionSchema("--uvr-model", "<目录>", "指定 UVR 模型目录。"),
+                new CliOptionSchema("--dir", "<skills 根目录>", "skill install：显式指定 AI 技能根目录。"),
+                new CliOptionSchema("--force", null, "skill install：覆盖内容不同的已安装 skill。"),
                 new CliOptionSchema("--version, -V", null, "显示 galex 版本。"),
                 new CliOptionSchema("--help, -h", null, "显示帮助。")
             },
@@ -296,10 +321,41 @@ internal static class CliSchemaCommands
                     "整章一键规整",
                     "galex voice normalize --project <目录> --chapter <代号> --language <语种> --apply")
             },
+            ["skill"] = new
+            {
+                Name = CliSkillCommands.SkillName,
+                PrintCommand = "galex skill",
+                InstallCommand = "galex skill install [--dir <skills 根目录>] [--force]",
+                DefaultHostRoots = new[]
+                {
+                    "~/.dsh/skills",
+                    "~/.codex/skills",
+                    "~/.claude/skills",
+                    "~/.agents/skills"
+                },
+                Note = "只写入已存在的宿主目录；不想自动写入可用 --dir 指定一个明确的根目录。"
+            },
+            ["jsonEnvelope"] = new
+            {
+                SchemaVersion = 1,
+                Fields = new[]
+                {
+                    "schemaVersion",
+                    "tool",
+                    "version",
+                    "command",
+                    "ok",
+                    "exitCode",
+                    "logs",
+                    "error"
+                },
+                Note = "命令自己的字段与 logs 同级；error 只在整体失败时出现；ok=false 表示 exitCode 非 0。"
+            },
             ["notes"] = new[]
             {
                 "readOnly=true 仍可能写回派生响度缓存（见 updatesDerivedCache）。",
                 "语音写入命令不加 --apply 时只出计划；有待办项时返回退出码 1。",
+                "skill install 是显式安装命令，直接写技能目录，不使用 --apply。",
                 "格式、响度与去噪只自动处理 WAV；格式检查会报告非 WAV，但不会自动改扩展名。",
                 "文件锁会被规整与写入类命令跳过；不要用本 CLI 绕过锁。"
             }

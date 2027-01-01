@@ -61,4 +61,9 @@
     <Compile Include="..\Services\Audio\PymssDenoiseService.cs" Link="Shared\Services\Audio\PymssDenoiseService.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- galex skill 直接读 EmbeddedResource；Tools 下的同一份文件随工具箱发布，方便人或其它 AI 查看。 -->
+    <EmbeddedResource Include="..\Tools\Cli\skills\galex\SKILL.md" LogicalName="galex.skills.SKILL.md" />
+  </ItemGroup>
+
 </Project>

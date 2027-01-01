@@ -119,6 +119,11 @@ internal static class Program
             return await VoiceCommands.ExecuteAsync(invocation, cancellationToken).ConfigureAwait(false);
         }
 
+        if (invocation.Command[0] == "skill")
+        {
+            return CliSkillCommands.Execute(invocation);
+        }
+
         if (invocation.Command[0] == "schema")
         {
             if (invocation.Command.Count != 1)
