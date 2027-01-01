@@ -5,6 +5,10 @@ VisualStudioVersion = 17.14.36109.1 d17.14
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GalExcleTools", "GalExcleTools.csproj", "{5B3DEC03-AB63-418D-9643-2D1D0D184D99}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Cli", "Cli", "{342A349A-D343-8551-4064-2E2800C39E13}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "GalExcleTools.Cli", "Cli\GalExcleTools.Cli.csproj", "{69DB53C4-BC22-45F7-971B-10A805F916C6}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|ARM64 = Debug|ARM64
@@ -33,9 +37,24 @@ Global
 		{5B3DEC03-AB63-418D-9643-2D1D0D184D99}.Release|x86.ActiveCfg = Release|x86
 		{5B3DEC03-AB63-418D-9643-2D1D0D184D99}.Release|x86.Build.0 = Release|x86
 		{5B3DEC03-AB63-418D-9643-2D1D0D184D99}.Release|x86.Deploy.0 = Release|x86
+		{69DB53C4-BC22-45F7-971B-10A805F916C6}.Debug|ARM64.ActiveCfg = Debug|Any CPU
+		{69DB53C4-BC22-45F7-971B-10A805F916C6}.Debug|ARM64.Build.0 = Debug|Any CPU
+		{69DB53C4-BC22-45F7-971B-10A805F916C6}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{69DB53C4-BC22-45F7-971B-10A805F916C6}.Debug|x64.Build.0 = Debug|Any CPU
+		{69DB53C4-BC22-45F7-971B-10A805F916C6}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{69DB53C4-BC22-45F7-971B-10A805F916C6}.Debug|x86.Build.0 = Debug|Any CPU
+		{69DB53C4-BC22-45F7-971B-10A805F916C6}.Release|ARM64.ActiveCfg = Release|Any CPU
+		{69DB53C4-BC22-45F7-971B-10A805F916C6}.Release|ARM64.Build.0 = Release|Any CPU
+		{69DB53C4-BC22-45F7-971B-10A805F916C6}.Release|x64.ActiveCfg = Release|Any CPU
+		{69DB53C4-BC22-45F7-971B-10A805F916C6}.Release|x64.Build.0 = Release|Any CPU
+		{69DB53C4-BC22-45F7-971B-10A805F916C6}.Release|x86.ActiveCfg = Release|Any CPU
+		{69DB53C4-BC22-45F7-971B-10A805F916C6}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{69DB53C4-BC22-45F7-971B-10A805F916C6} = {342A349A-D343-8551-4064-2E2800C39E13}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {19A12826-A3A6-46EF-9FF9-1BE5FFA97202}

@@ -22,6 +22,11 @@
     <GenerateAppxPackageOnBuild>false</GenerateAppxPackageOnBuild>
     <AppxPackage>false</AppxPackage>
     <Nullable>enable</Nullable>
+    <!--
+      CLI 是独立、非自包含的可执行工程，只作为构建依赖（ReferenceOutputAssembly=false），
+      不作为程序集引用；因此跳过“自包含程序不能引用非自包含 exe”的 SDK 校验。
+    -->
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
   </PropertyGroup>
 
   <ItemGroup>
@@ -135,6 +140,18 @@
   </ItemGroup>
 
   <!--
+    galex 语音 CLI 作为构建依赖：主程序编译/发布前先构建 CLI。
+    只取构建顺序与输出文件，不把它作为程序集引用。
+    GlobalPropertiesToRemove 防止发布时主程序的自包含 / RID 设置把 CLI 也编成自带运行时的版本。
+  -->
+  <ItemGroup>
+    <ProjectReference Include="Cli\GalExcleTools.Cli.csproj"
+                      ReferenceOutputAssembly="false"
+                      Private="false"
+                      GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained" />
+  </ItemGroup>
+
+  <!--
     Defining the "HasPackageAndPublishMenuAddedByProject" property here allows the Solution
     Explorer "Package and Publish" context menu entry to be enabled for this project even if
     the Windows App SDK Nuget package has not yet been restored.
@@ -149,4 +166,32 @@
     <PublishReadyToRun Condition="'$(Configuration)' != 'Debug'">True</PublishReadyToRun>
     <PublishTrimmed>False</PublishTrimmed>
   </PropertyGroup>
+
+  <!--
+    主工程的 Tools\**\* 内容通配在项目求值时展开；干净构建时 CLI 还没产出，
+    单靠通配会漏掉 galex。这里在 Build / Publish 结束后显式补齐。
+  -->
+  <Target Name="CopyVoiceCliToOutput"
+          AfterTargets="Build"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <VoiceCliBuildFiles Include="$(MSBuildProjectDirectory)\Tools\Cli\bin\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(VoiceCliBuildFiles)"
+          DestinationFiles="@(VoiceCliBuildFiles->'$(OutDir)Tools\Cli\bin\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true"
+          Condition="'@(VoiceCliBuildFiles)' != ''" />
+  </Target>
+
+  <Target Name="CopyVoiceCliToPublish"
+          AfterTargets="Publish"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(PublishDir)' != ''">
+    <ItemGroup>
+      <VoiceCliPublishFiles Include="$(MSBuildProjectDirectory)\Tools\Cli\bin\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(VoiceCliPublishFiles)"
+          DestinationFiles="@(VoiceCliPublishFiles->'$(PublishDir)Tools\Cli\bin\%(RecursiveDir)%(Filename)%(Extension)')"
+          SkipUnchangedFiles="true"
+          Condition="'@(VoiceCliPublishFiles)' != ''" />
+  </Target>
 </Project>
