@@ -30,6 +30,8 @@ public sealed partial class MainWindow
         StoryEditorPage,
         // 文本：表格形态的章节文本工作台。
         TextTableHost,
+        // 配音台本：由语音章节详情进入的项目级台本页。
+        VoiceScriptHost,
         // 工具箱：音频规整页。
         AudioNormalizePage,
         AssetLibraryPage,
@@ -60,6 +62,14 @@ public sealed partial class MainWindow
             TextTableHost.Visibility == Visibility.Visible)
         {
             TextTableHost.CloseTransientState();
+        }
+
+        // 离开台本页：把正在编辑的一句先提交并落盘。页面自己有失败提示，不在这里抛。
+        if (VoiceScriptHost is not null &&
+            !ReferenceEquals(page, VoiceScriptHost) &&
+            VoiceScriptHost.Visibility == Visibility.Visible)
+        {
+            VoiceScriptHost.FlushPendingChanges();
         }
 
         _shellPageGeneration++;

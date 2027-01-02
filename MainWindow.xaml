@@ -615,6 +615,12 @@
                                                     Click="ChapterDetailOpenVoiceRow_Click"
                                                     ToolTipService.ToolTip="打开该章的文本语音页" />
                                                 <controls:SettingRowButton
+                                                    x:Name="ChapterDetailVoiceScriptRow"
+                                                    Label="配音台本"
+                                                    Value="补建 / 角色导出"
+                                                    Click="ChapterDetailVoiceScriptRow_Click"
+                                                    ToolTipService.ToolTip="打开配音台本：补完全书台词的制作信息、核对实录与角色导出。" />
+                                                <controls:SettingRowButton
                                                     x:Name="ChapterDetailVoiceSettingsRow"
                                                     Label="语音设置"
                                                     Value="语种 / 处理开关"
@@ -1279,6 +1285,14 @@
                 -->
                 <controls:TextTablePage
                     x:Name="TextTableHost"
+                    Visibility="Collapsed" />
+
+                <!--
+                    「配音台本」（2027-01-02）：由语音分区的章节详情进入，不占左栏。
+                    控件在 Controls/VoiceScriptPage，接线在 MainWindow.VoiceScript.cs。
+                -->
+                <controls:VoiceScriptPage
+                    x:Name="VoiceScriptHost"
                     Visibility="Collapsed" />
 
                 <!--

@@ -416,6 +416,9 @@ namespace GalExcleTools
             // 语音页表格按视口实例化（与文本分区同一套 ItemsRepeater 虚拟化）。
             InitializeProjectTextVoiceTable();
 
+            // 配音台本页的返回由宿主接：回到打开它的那一章章节详情。
+            VoiceScriptHost.BackRequested += VoiceScriptHost_BackRequested;
+
             // 源文件区独立窗口是"同一个进程的第二个 Window" ——
             // 主窗口一关就得把它也关掉，否则进程留着不退。
             Closed += (_, _) => CloseSourceBrowserWindow();
@@ -629,6 +632,9 @@ namespace GalExcleTools
 
                 try
                 {
+                    // 台本详情正在编辑的字段先提交；页面自己会报写入错误。
+                    VoiceScriptHost.FlushPendingChanges();
+
                     // 合成器滑块是 400ms 防抖保存；关窗时先把还没落盘的最后一次调整刷掉。
                     PersistPendingMixerSettings();
                     FlushStoryBeforeExit();
