@@ -612,7 +612,9 @@ public sealed partial class VoiceScriptPage
                 ["story"] = "Tools/story.document.json",
                 ["localization"] = "Tools/story.localization.json",
                 ["voiceMap"] = "Tools/story.voice-map.json",
-                ["voiceScript"] = VoiceScriptStore.FileName
+                ["voiceSettings"] = "Tools/voice.settings.json",
+                ["voiceLocks"] = "Tools/voice-locks.json",
+                ["voiceScript"] = $"Tools/{VoiceScriptStore.FileName}"
             },
             ["cast"] = BuildSnapshotCast(),
             ["appendix"] = BuildSnapshotAppendix(),
