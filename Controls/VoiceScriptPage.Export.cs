@@ -614,6 +614,8 @@ public sealed partial class VoiceScriptPage
                 ["voiceMap"] = "Tools/story.voice-map.json",
                 ["voiceScript"] = VoiceScriptStore.FileName
             },
+            ["cast"] = BuildSnapshotCast(),
+            ["appendix"] = BuildSnapshotAppendix(),
             ["summary"] = new Dictionary<string, object?>
             {
                 ["total"] = scope.Count,
@@ -629,6 +631,52 @@ public sealed partial class VoiceScriptPage
             },
             ["lines"] = rows
         };
+    }
+
+    private List<Dictionary<string, object?>> BuildSnapshotCast()
+    {
+        var result = new List<Dictionary<string, object?>>();
+        foreach (var row in GetCastRegistryRows())
+        {
+            var entry = row.Entry;
+            result.Add(new Dictionary<string, object?>
+            {
+                ["roleKey"] = row.RoleKey,
+                ["roleName"] = row.Label,
+                ["inStory"] = !row.IsOrphan,
+                ["registered"] = entry is not null,
+                ["sourceType"] = entry?.SourceType,
+                ["sourceTypeLabel"] = entry is null
+                    ? null
+                    : VoiceScriptSourceTypes.Label(entry.SourceType),
+                ["performer"] = entry?.Performer,
+                ["provider"] = entry?.Provider,
+                ["recordedOn"] = entry?.RecordedOn,
+                ["authorization"] = entry?.Authorization,
+                ["notes"] = entry?.Notes
+            });
+        }
+
+        return result;
+    }
+
+    private List<Dictionary<string, object?>> BuildSnapshotAppendix()
+    {
+        var result = new List<Dictionary<string, object?>>();
+        foreach (var entry in GetAppendixEntriesForExport())
+        {
+            result.Add(new Dictionary<string, object?>
+            {
+                ["id"] = entry.Id,
+                ["kind"] = entry.Kind,
+                ["kindLabel"] = VoiceScriptAppendixKinds.Label(entry.Kind),
+                ["term"] = entry.Term,
+                ["reading"] = entry.Reading,
+                ["note"] = entry.Note
+            });
+        }
+
+        return result;
     }
 
     private static string ChapterLabel(ProjectTextRow row) =>

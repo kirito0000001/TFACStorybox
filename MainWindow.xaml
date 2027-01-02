@@ -619,7 +619,7 @@
                                                     Label="配音台本"
                                                     Value="补建 / 角色导出"
                                                     Click="ChapterDetailVoiceScriptRow_Click"
-                                                    ToolTipService.ToolTip="打开配音台本：补完全书台词的制作信息、核对实录与角色导出。" />
+                                                    ToolTipService.ToolTip="打开配音台本：补全台词、核对实录、声源授权、附录与角色导出。" />
                                                 <controls:SettingRowButton
                                                     x:Name="ChapterDetailVoiceSettingsRow"
                                                     Label="语音设置"

@@ -706,7 +706,7 @@ public sealed partial class VoiceScriptPage
         var totalCharacters = stats.Sum(stat => stat.CharacterCount);
         var totalSeconds = stats.Sum(stat => stat.AudioDurationSeconds);
         SummaryText.Text =
-            $"香盘表 · {_language} · {SelectedChapterScopeLabel()} · " +
+            $"香盘表 · {_language} · {SelectedChapterDisplayLabel()} · " +
             $"{stats.Count} 个角色 / {totalLines} 句 / {totalCharacters} 字 / " +
             $"音频总时长 {VoiceLoudnessDisplay.FormatDuration(TimeSpan.FromSeconds(totalSeconds))}";
     }

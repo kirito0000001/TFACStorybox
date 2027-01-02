@@ -128,13 +128,25 @@
                         <Button
                             x:Name="ExportMenuButton"
                             Content="导出"
-                            ToolTipService.ToolTip="按当前语种、当前章节范围导出；搜索与状态筛选不会缩小导出范围。">
+                            ToolTipService.ToolTip="按当前语种导出；总表、核对、缺漏、香盘表和角色台本按当前章节范围。搜索与状态筛选不会缩小导出范围。">
                             <Button.Flyout>
                                 <MenuFlyout>
                                     <MenuFlyoutItem Text="导出全员总表 CSV" Click="ExportTotalCsv_Click" />
                                     <MenuFlyoutItem Text="导出核对档案 CSV" Click="ExportCheckCsv_Click" />
                                     <MenuFlyoutItem Text="导出核对快照 JSON" Click="ExportSnapshotJson_Click" />
                                     <MenuFlyoutItem Text="导出缺漏清单 CSV" Click="ExportCoverageCsv_Click" />
+                                    <MenuFlyoutSeparator />
+                                    <MenuFlyoutItem Text="导出香盘表 XLSX" Click="ExportStatsXlsx_Click" />
+                                    <MenuFlyoutItem Text="导出声源授权 CSV" Click="ExportCastCsv_Click" />
+                                    <MenuFlyoutItem Text="导出读音称谓附录 CSV" Click="ExportAppendixCsv_Click" />
+                                    <MenuFlyoutSeparator />
+                                    <MenuFlyoutSubItem Text="角色导出">
+                                        <MenuFlyoutItem Text="合并所选角色台词表 CSV…" Click="ExportMergedRolesCsv_Click" />
+                                        <MenuFlyoutItem Text="所选角色工作簿 XLSX…" Click="ExportSelectedRolesWorkbook_Click" />
+                                        <MenuFlyoutItem Text="所选角色打印版 HTML…" Click="ExportSelectedRolesPrintHtml_Click" />
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem Text="全部角色工作簿 XLSX" Click="ExportAllRolesWorkbook_Click" />
+                                    </MenuFlyoutSubItem>
                                 </MenuFlyout>
                             </Button.Flyout>
                         </Button>
