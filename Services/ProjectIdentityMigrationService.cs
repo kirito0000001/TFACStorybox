@@ -11,8 +11,9 @@ namespace GalExcleTools.Services;
 /// 项目英文代号 / 中文代号改动时的数据迁移。
 ///
 /// <para>【英文代号】不是只改 meta：章节代号前缀、章节文件夹与文档代号、
-/// 语音映射键和路径、本地化键、语音设置的章节说话人键、TODO 备注、认领记录、
-/// 浏览位置、完成度阶段目标，以及语音/原始件目录都要一起换，否则改完会静默失联。</para>
+/// 语音映射键和路径、本地化键、台本行键、语音设置的章节说话人键、TODO 备注、
+/// 认领记录、浏览位置、完成度阶段目标，以及语音/原始件目录都要一起换，
+/// 否则改完就静默失联。</para>
 ///
 /// <para>【中文代号】只改项目文件夹名；项目里的数据全是相对路径，跟着文件夹走。</para>
 ///
@@ -40,6 +41,7 @@ internal sealed class ProjectIdentityMigrationService
     [
         "Tools/project.meta.json",
         "Tools/story.voice-map.json",
+        "Tools/story.voice-script.json",
         "Tools/voice-locks.json",
         "Tools/story.localization.json",
         "Tools/voice.settings.json",
@@ -141,6 +143,7 @@ internal sealed class ProjectIdentityMigrationService
             RemapVoiceMap(updatedProject, chapterCodeMap);
             _voiceFileLockStore.RemapChapterCodes(updatedProject, chapterCodeMap);
             RemapLocalization(updatedProject, chapterCodeMap);
+            RemapVoiceScript(updatedProject, chapterCodeMap);
             RemapVoiceSettings(updatedProject, chapterCodeMap);
             RemapStoryTodos(updatedProject, chapterCodeMap);
             _chapterClaimService.RemapChapterCodes(updatedProject.Path, chapterCodeMap);
@@ -271,6 +274,7 @@ internal sealed class ProjectIdentityMigrationService
             RemapVoiceMap(project, chapterCodeMap);
             _voiceFileLockStore.RemapChapterCodes(project, chapterCodeMap);
             RemapLocalization(project, chapterCodeMap);
+            RemapVoiceScript(project, chapterCodeMap);
             RemapVoiceSettings(project, chapterCodeMap);
             RemapStoryTodos(project, chapterCodeMap);
             _chapterClaimService.RemapChapterCodes(project.Path, chapterCodeMap);
@@ -885,6 +889,44 @@ internal sealed class ProjectIdentityMigrationService
         }
 
         _projectTextDataService.WriteLocalization(project, remapped);
+    }
+
+    /// <summary>
+    /// 项目 / 章节代号变了：台本行键是以章节代号开头的稳定行 ID，必须一起重映射。
+    /// 文件不存在时不生成空台本；键没变化时不改文件时间。
+    /// </summary>
+    private void RemapVoiceScript(
+        ProjectInfo project,
+        IReadOnlyDictionary<string, string> chapterCodeMap)
+    {
+        var store = new VoiceScriptStore();
+        if (!File.Exists(store.GetPath(project)))
+        {
+            return;
+        }
+
+        var document = store.Load(project);
+        var changed = false;
+        var remapped = new Dictionary<string, Dictionary<string, VoiceScriptEntry>>(
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var (rowId, byLanguage) in document.Lines)
+        {
+            var newRowId = RemapChapterPrefixedKey(rowId, chapterCodeMap);
+            if (!string.Equals(newRowId, rowId, StringComparison.Ordinal))
+            {
+                changed = true;
+            }
+
+            remapped[newRowId] = byLanguage;
+        }
+
+        if (!changed)
+        {
+            return;
+        }
+
+        document.Lines = remapped;
+        store.Save(project, document);
     }
 
     private void RemapVoiceSettings(ProjectInfo project, IReadOnlyDictionary<string, string> chapterCodeMap)
