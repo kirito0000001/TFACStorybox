@@ -50,6 +50,8 @@ internal static class SourceCommands
                 return SourceNameCommands.Check(invocation);
             case "name fix":
                 return SourceNameCommands.Fix(invocation);
+            case "tree":
+                return SourceTreeCommands.Execute(invocation);
             case "tidy":
                 return await SourceTidyCommands.TidyAsync(invocation, cancellationToken).ConfigureAwait(false);
             default:

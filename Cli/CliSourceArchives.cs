@@ -22,6 +22,8 @@ internal sealed class CliSourceArchiveItem
 
     public bool? SourceProject { get; set; }
 
+    public bool? PackagedBuild { get; set; }
+
     public int? Entries { get; set; }
 
     public string? TargetPath { get; set; }
@@ -41,7 +43,7 @@ internal sealed class CliSourceArchiveScan
 
     public List<string> Warnings { get; } = new();
 
-    public int ProtectedProjectCount { get; set; }
+    public int ProtectedBundleCount { get; set; }
 }
 
 internal sealed class CliSourceArchiveOutcome
@@ -78,7 +80,7 @@ internal static class CliSourceArchives
     public static CliSourceArchiveScan Scan(
         CliSourceScope scope,
         string scanDirectory,
-        IReadOnlyCollection<string> projectRoots)
+        IReadOnlyCollection<string> protectedRoots)
     {
         var scan = new CliSourceArchiveScan();
         var reservedTargets = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
@@ -123,9 +125,9 @@ internal static class CliSourceArchives
                         continue;
                     }
 
-                    if (projectRoots.Contains(subdirectory.FullName))
+                    if (protectedRoots.Contains(subdirectory.FullName))
                     {
-                        scan.ProtectedProjectCount++;
+                        scan.ProtectedBundleCount++;
                         continue;
                     }
 
@@ -154,7 +156,7 @@ internal static class CliSourceArchives
         var outcome = new CliSourceArchiveOutcome();
         if (!apply)
         {
-            var scan = Scan(scope, directoryScope.FullPath, CliSourceProjects.FindProjectRoots(directoryScope.FullPath));
+            var scan = Scan(scope, directoryScope.FullPath, CliSourceProjects.FindProtectedRoots(directoryScope.FullPath));
             outcome.Warnings.AddRange(scan.Warnings);
             foreach (var item in scan.Items)
             {
@@ -174,8 +176,8 @@ internal static class CliSourceArchives
         for (; round < MaxExtractRounds; round++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var projectRoots = CliSourceProjects.FindProjectRoots(directoryScope.FullPath);
-            var scan = Scan(scope, directoryScope.FullPath, projectRoots);
+            var protectedRoots = CliSourceProjects.FindProtectedRoots(directoryScope.FullPath);
+            var scan = Scan(scope, directoryScope.FullPath, protectedRoots);
             foreach (var warning in scan.Warnings)
             {
                 if (!outcome.Warnings.Contains(warning))
@@ -304,6 +306,7 @@ internal static class CliSourceArchives
             var entries = BuildZipEntries(archive, Path.GetFileNameWithoutExtension(file.Name));
             item.Status = "ready";
             item.SourceProject = CliSourceProjects.LooksLikeProjectEntries(archive.Entries.Select(entry => entry.FullName));
+            item.PackagedBuild = CliSourceProjects.LooksLikePackagedBuildEntries(archive.Entries.Select(entry => entry.FullName));
             item.Entries = entries.Count(entry => !entry.IsDirectory);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException)

@@ -12,8 +12,8 @@ internal static class SourceNameCommands
         var scope = CliSourceSupport.LoadScope(invocation);
         scope.EnsureRootExists();
         var directoryScope = CliSourceSupport.ResolveDirectoryScope(scope, invocation, "source name check");
-        var projectRoots = CliSourceProjects.FindProjectRoots(directoryScope.FullPath);
-        var plan = CliSourceNames.BuildPlan(scope, directoryScope, projectRoots);
+        var protectedRoots = CliSourceProjects.FindProtectedRoots(directoryScope.FullPath);
+        var plan = CliSourceNames.BuildPlan(scope, directoryScope, protectedRoots);
         foreach (var item in plan.Items)
         {
             if (item.Status == "planned")
@@ -29,7 +29,7 @@ internal static class SourceNameCommands
             Total = plan.Items.Count,
             NeedsFix = needsFix,
             Skipped = skipped,
-            ProtectedProjects = plan.ProtectedProjectCount
+            ProtectedBundles = plan.ProtectedBundleCount
         };
 
         var data = BuildData(scope, directoryScope, plan, summary);
@@ -43,7 +43,7 @@ internal static class SourceNameCommands
         }
 
         text.AppendLine($"合计 {summary.Total} 项：需改名 {summary.NeedsFix}，跳过 {summary.Skipped}。");
-        AppendProtectedProjects(text, plan.ProtectedProjectCount);
+        AppendProtectedBundles(text, plan.ProtectedBundleCount);
         if (summary.NeedsFix > 0)
         {
             text.AppendLine("用 source name fix --apply 执行改名。");
@@ -62,8 +62,8 @@ internal static class SourceNameCommands
         var scope = CliSourceSupport.LoadScope(invocation);
         scope.EnsureRootExists();
         var directoryScope = CliSourceSupport.ResolveDirectoryScope(scope, invocation, "source name fix");
-        var projectRoots = CliSourceProjects.FindProjectRoots(directoryScope.FullPath);
-        var plan = CliSourceNames.BuildPlan(scope, directoryScope, projectRoots);
+        var protectedRoots = CliSourceProjects.FindProtectedRoots(directoryScope.FullPath);
+        var plan = CliSourceNames.BuildPlan(scope, directoryScope, protectedRoots);
         if (invocation.Apply)
         {
             CliSourceNames.Apply(plan);
@@ -80,7 +80,7 @@ internal static class SourceNameCommands
             Applied = applied,
             Skipped = skipped,
             Failed = failed,
-            ProtectedProjects = plan.ProtectedProjectCount
+            ProtectedBundles = plan.ProtectedBundleCount
         };
 
         var data = BuildData(scope, directoryScope, plan, summary);
@@ -97,7 +97,7 @@ internal static class SourceNameCommands
         text.AppendLine(
             $"合计 {summary.Total} 项：计划 {summary.Planned}，已处理 {summary.Applied}，"
             + $"跳过 {summary.Skipped}，失败 {summary.Failed}。");
-        AppendProtectedProjects(text, plan.ProtectedProjectCount);
+        AppendProtectedBundles(text, plan.ProtectedBundleCount);
 
         return new CliResult
         {
@@ -162,11 +162,11 @@ internal static class SourceNameCommands
         }
     }
 
-    private static void AppendProtectedProjects(StringBuilder text, int count)
+    private static void AppendProtectedBundles(StringBuilder text, int count)
     {
         if (count > 0)
         {
-            text.AppendLine($"已跳过 {count} 个受保护的源工程目录（不进入其内部改名或去重）。");
+            text.AppendLine($"已跳过 {count} 个受保护的源工程/可运行打包目录（不进入其内部改名或去重）。");
         }
     }
 

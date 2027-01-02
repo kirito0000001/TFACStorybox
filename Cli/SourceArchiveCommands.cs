@@ -18,16 +18,18 @@ internal static class SourceArchiveCommands
         var scan = CliSourceArchives.Scan(
             scope,
             directoryScope.FullPath,
-            CliSourceProjects.FindProjectRoots(directoryScope.FullPath));
+            CliSourceProjects.FindProtectedRoots(directoryScope.FullPath));
 
         var extractable = scan.Items.Count(item => item.Status == "ready");
         var external = scan.Items.Count(item => item.Status == "external_tool_required");
         var invalid = scan.Items.Count(item => item.Status == "invalid_archive");
+        var packagedBuilds = scan.Items.Count(item => item.PackagedBuild == true);
         var summary = new
         {
             Total = scan.Items.Count,
             Extractable = extractable,
             SourceProjects = scan.Items.Count(item => item.SourceProject == true),
+            PackagedBuilds = packagedBuilds,
             ExternalToolRequired = external,
             Invalid = invalid
         };
@@ -54,7 +56,8 @@ internal static class SourceArchiveCommands
 
         text.AppendLine(
             $"合计 {summary.Total} 个：可解压 {summary.Extractable}，需外部工具 {summary.ExternalToolRequired}，"
-            + $"损坏 {summary.Invalid}；其中源工程压缩包 {summary.SourceProjects} 个。");
+            + $"损坏 {summary.Invalid}；其中源工程压缩包 {summary.SourceProjects} 个，"
+            + $"可运行打包 {summary.PackagedBuilds} 个。");
         if (summary.Extractable > 0)
         {
             text.AppendLine("ZIP 可解压到同名目录；运行 source archive extract --apply 才会解压并移走原压缩包。");
@@ -93,6 +96,7 @@ internal static class SourceArchiveCommands
         var invalid = outcome.Items.Count(item => item.Status == "invalid_archive");
         var removalFailed = outcome.Items.Count(item => item.Status == "applied" && item.ArchiveRemoved == false);
         var sourceProjects = outcome.Items.Count(item => item.SourceProject == true);
+        var packagedBuilds = outcome.Items.Count(item => item.PackagedBuild == true);
         var summary = new
         {
             Total = outcome.Items.Count,
@@ -102,6 +106,7 @@ internal static class SourceArchiveCommands
             ExternalToolRequired = external,
             Invalid = invalid,
             SourceProjects = sourceProjects,
+            PackagedBuilds = packagedBuilds,
             ArchiveRemovalFailed = removalFailed,
             Truncated = outcome.Truncated
         };
@@ -134,7 +139,14 @@ internal static class SourceArchiveCommands
             + $"需外部工具 {summary.ExternalToolRequired}，损坏 {summary.Invalid}。");
         if (summary.SourceProjects > 0)
         {
-            text.AppendLine($"其中源工程压缩包 {summary.SourceProjects} 个：整包解压，后续命名和查重不会改动其内部。");
+            text.AppendLine(
+                $"其中源工程压缩包 {summary.SourceProjects} 个：整包解压，后续命名和查重不会改动其内部。");
+        }
+
+        if (summary.PackagedBuilds > 0)
+        {
+            text.AppendLine(
+                $"其中可运行打包 {summary.PackagedBuilds} 个：整包解压，后续命名和查重不会改动其内部。");
         }
 
         if (!invocation.Apply && outcome.Items.Count > 0)
@@ -175,6 +187,11 @@ internal static class SourceArchiveCommands
             flags.Add("源工程");
         }
 
+        if (item.PackagedBuild == true)
+        {
+            flags.Add("可运行打包");
+        }
+
         if (item.Entries is { } entries)
         {
             flags.Add($"{entries} 个文件");
@@ -196,6 +213,11 @@ internal static class SourceArchiveCommands
         if (item.SourceProject == true)
         {
             flags.Add("源工程");
+        }
+
+        if (item.PackagedBuild == true)
+        {
+            flags.Add("可运行打包");
         }
 
         if (item.ArchiveRemoved == true)

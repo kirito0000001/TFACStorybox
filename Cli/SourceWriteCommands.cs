@@ -140,15 +140,25 @@ internal static class SourceWriteCommands
     {
         var scope = CliSourceSupport.LoadScope(invocation);
         scope.EnsureRootExists();
+        var directoryScope = CliSourceSupport.ResolveDirectoryScope(scope, invocation, "source duplicate clean");
+        var scanScope = directoryScope.RelativePath.Length == 0 ? null : directoryScope.FullPath;
         var service = new SourceDuplicateScanService();
         var groups = await service
-            .ScanAsync(scope.Project.RootPath, progress: null, cancellationToken)
+            .ScanAsync(
+                scope.Project.RootPath,
+                progress: null,
+                cancellationToken,
+                sourceScopePath: scanScope)
             .ConfigureAwait(false);
-        var projectRoots = CliSourceProjects.FindProjectRoots(scope.RootPath);
-        var protectedGroups = groups.Count(group =>
-            CliSourceSupport.IsProjectProtectedGroup(group, projectRoots));
-        var actionableGroups = groups
-            .Where(group => !CliSourceSupport.IsProjectProtectedGroup(group, projectRoots))
+        var inScopeGroups = groups
+            .Where(group => CliSourceSupport.IsGroupWithinScope(group, directoryScope.FullPath))
+            .ToList();
+        var boundaryGroups = groups.Count - inScopeGroups.Count;
+        var protectedRoots = CliSourceProjects.FindProtectedRoots(directoryScope.FullPath);
+        var protectedGroups = inScopeGroups.Count(group =>
+            CliSourceSupport.IsProtectedGroup(group, protectedRoots));
+        var actionableGroups = inScopeGroups
+            .Where(group => !CliSourceSupport.IsProtectedGroup(group, protectedRoots))
             .ToList();
         var targets = SourceDuplicateScanService.SelectClearTargets(actionableGroups);
         var items = targets.Select(target => new CliSourceMutationItem
@@ -188,15 +198,35 @@ internal static class SourceWriteCommands
             "source duplicate clean",
             "源文件查重清除",
             items);
+        result.Data["path"] = directoryScope.RelativePath;
+        result.Data["directory"] = directoryScope.FullPath;
         result.Data["scannedGroups"] = groups.Count;
+        result.Data["inScopeGroups"] = inScopeGroups.Count;
+        result.Data["boundaryGroups"] = boundaryGroups;
         result.Data["protectedGroups"] = protectedGroups;
+        var notes = new List<string>();
+        if (directoryScope.RelativePath.Length > 0)
+        {
+            notes.Add($"范围：{directoryScope.RelativePath}");
+        }
+
         if (protectedGroups > 0)
+        {
+            notes.Add($"受保护目录：跳过 {protectedGroups} 组涉及源工程/可运行打包的重复，不改动其内部。");
+        }
+
+        if (boundaryGroups > 0)
+        {
+            notes.Add($"另有 {boundaryGroups} 组源文件跨出当前范围，不在本次清理范围。");
+        }
+
+        if (notes.Count > 0)
         {
             result = new CliResult
             {
                 ExitCode = result.ExitCode,
                 Text = result.Text.TrimEnd() + Environment.NewLine
-                    + $"源工程保护：跳过 {protectedGroups} 组涉及受保护源工程的重复，不改动工程内部。"
+                    + string.Join(Environment.NewLine, notes)
                     + Environment.NewLine,
                 Data = result.Data
             };

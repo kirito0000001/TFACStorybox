@@ -201,13 +201,19 @@ internal static class CliSourceSupport
             ["sourceRoot"] = scope.RootPath
         };
 
-    public static bool IsProjectProtectedGroup(
+    public static bool IsProtectedGroup(
         DuplicateGroup group,
-        IReadOnlyCollection<string> projectRoots)
+        IReadOnlyCollection<string> protectedRoots)
     {
         return group.Files.Any(file =>
-            file.IsSourceSide && CliSourceProjects.IsUnderAny(file.FullPath, projectRoots));
+            file.IsSourceSide && CliSourceProjects.IsUnderAny(file.FullPath, protectedRoots));
     }
+
+    /// <summary>一组重复的源文件侧是否全部位于指定目录范围内。</summary>
+    public static bool IsGroupWithinScope(DuplicateGroup group, string scopeFullPath) =>
+        group.Files
+            .Where(file => file.IsSourceSide)
+            .All(file => SourceFileRules.IsSameOrUnder(file.FullPath, scopeFullPath));
 
     /// <summary>
     /// 解析可选 --path 目录范围（默认源文件根）。归档、源工程和文件路径都会被拒绝。
@@ -237,9 +243,11 @@ internal static class CliSourceSupport
                 $"「{WorkspacePathUtility.SourceArchiveFolderName}」是只读区域：{relativePath}");
         }
 
-        if (CliSourceProjects.IsInsideProject(fullPath, scope.RootPath))
+        if (CliSourceProjects.IsInsideProtectedBundle(fullPath, scope.RootPath))
         {
-            throw new CliException("project_protected", $"源工程目录受保护，不能自动整理：{relativePath}");
+            throw new CliException(
+                "protected_bundle",
+                $"受保护的源工程或可运行打包目录不能自动整理：{relativePath}");
         }
 
         return new CliSourceDirectoryScope(relativePath, fullPath);

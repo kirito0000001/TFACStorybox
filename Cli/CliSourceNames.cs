@@ -12,7 +12,7 @@ internal sealed class CliSourceNamePlan
 {
     public List<CliSourceMutationItem> Items { get; } = new();
 
-    public int ProtectedProjectCount { get; set; }
+    public int ProtectedBundleCount { get; set; }
 }
 
 /// <summary>
@@ -68,7 +68,7 @@ internal static class CliSourceNames
     public static CliSourceNamePlan BuildPlan(
         CliSourceScope scope,
         CliSourceDirectoryScope directoryScope,
-        IReadOnlyCollection<string> projectRoots)
+        IReadOnlyCollection<string> protectedRoots)
     {
         var plan = new CliSourceNamePlan();
         var plannedNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -117,9 +117,9 @@ internal static class CliSourceNames
                 var isDirectory = entry is DirectoryInfo;
                 var relativePath = scope.GetRelativePath(entry.FullName);
 
-                if (isDirectory && projectRoots.Contains(entry.FullName))
+                if (isDirectory && protectedRoots.Contains(entry.FullName))
                 {
-                    plan.ProtectedProjectCount++;
+                    plan.ProtectedBundleCount++;
                     continue;
                 }
 

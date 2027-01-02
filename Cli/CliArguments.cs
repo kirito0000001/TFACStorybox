@@ -46,6 +46,8 @@ internal sealed class CliInvocation
 
     public string? Target { get; init; }
 
+    public string? Depth { get; init; }
+
     public string? Row { get; init; }
 
     public string? Role { get; init; }
@@ -150,6 +152,7 @@ internal sealed class CliInvocation
             Path = Path,
             Name = Name,
             Target = Target,
+            Depth = Depth,
             Row = Row,
             Role = Role,
             Id = Id,
@@ -195,6 +198,7 @@ internal sealed class CliInvocation
             Path = Path,
             Name = Name,
             Target = Target,
+            Depth = Depth,
             Row = Row,
             Role = Role,
             Id = Id,
@@ -236,6 +240,7 @@ internal static class CliArguments
         "path",
         "name",
         "target",
+        "depth",
         "row",
         "role",
         "id",
@@ -422,6 +427,7 @@ internal static class CliArguments
             Path = scalars.GetValueOrDefault("path"),
             Name = scalars.GetValueOrDefault("name"),
             Target = scalars.GetValueOrDefault("target"),
+            Depth = scalars.GetValueOrDefault("depth"),
             Row = scalars.GetValueOrDefault("row"),
             Role = scalars.GetValueOrDefault("role"),
             Id = scalars.GetValueOrDefault("id"),

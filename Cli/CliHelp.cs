@@ -38,6 +38,7 @@ internal static class CliHelp
           voice script cast|appendix  声源授权与读音称谓附录（写入需 --apply）
           source info             查看源文件目录结构与归档状态
           source list             列出源文件目录
+          source tree             查看目录树、大小与扩展名概要
           source duplicate list   检查源文件重复
           source duplicate clean  清除源文件区重复副本（需 --apply）
           source archive list     查看源文件压缩包
@@ -59,6 +60,7 @@ internal static class CliHelp
           --language <语种>        语音语种；语音文件命令和台本命令必填
           --file <路径>            语音：语音文件名；source import：要导入的本地路径，可重复
           --path <相对路径>        source：相对 Assets/源文件 的路径或目录范围
+          --depth <层数>          source tree：显示层数（默认 2，0~16）
           --name <名称>            source rename：新名称
           --target <相对目录>      source move：目标目录
           --row <行键>             voice script show/set/verify：rowId 或 stableRowId
@@ -78,7 +80,7 @@ internal static class CliHelp
           · 不知道项目目录时先 `galex project current --json` 或 `galex project list --json`；不要按默认工作区路径猜。
           · 语音处理范围是 <项目>/Voice/<章节>/<语种> 顶层的语音文件。
           · 源文件路径均相对 <项目>/Assets/源文件；归档目录只读，固定分类层不能改名/移动/删除。
-          · 源工程目录整体保留；source tidy 只整理、不自动分类，且不接受 --path。
+          · 源工程与可运行打包目录整体保留；source 多数命令可用 --path 限定范围，source tidy 也支持局部整理。
           · 配音台本的字段选项、清空方式和核对规则见 `galex voice script --help`。
           · 自动规整只处理 wav；格式检查会列出非 wav，但不会自动改扩展名。
           · 不读取 PATH 里的 ffmpeg；只认 --ffmpeg、整体设置和程序/仓库旁的工具目录。
@@ -205,6 +207,7 @@ internal static class CliHelp
         只读：
           source info              查看源文件目录、分类结构与归档状态
           source list              列出某一层目录内容
+          source tree              递归统计目录树、文件数、大小与扩展名
           source duplicate list    按内容哈希检查重复文件
           source archive list      查看压缩包清单
           source name check        检查需要保守清理的名称
@@ -223,12 +226,12 @@ internal static class CliHelp
           source tidy              ZIP 解压（含嵌套）→ 命名规整 → 去重 → 清理空目录
 
         通用选项：
-          --project <目录>   --path <相对路径>   --name <新名称>
+          --project <目录>   --path <相对路径>   --depth <层数>   --name <新名称>
           --target <目标目录>   --file <本地路径>   --apply   --json
 
         所有路径都相对 <项目>/Assets/源文件。
         归档目录只读；固定第一/二层不能改名、移动或删除。
-        源工程目录整体保留；source archive/name 的 --path 可选目录范围，source tidy 按整个源文件区执行。
+        源工程和可运行打包目录整体保留；source duplicate/tidy 也接受 --path 局部范围。
         RAR/7Z 等非 ZIP 压缩包交给 AI 用本机解压软件处理（见 galex skill）。
         用 `galex source <子命令> --help` 查看具体说明。
         """;
@@ -248,6 +251,14 @@ internal static class CliHelp
         不递归。返回 0（列表本身不算失败）。
         """;
 
+    private const string SourceTree = """
+        galex source tree --project <目录> [--path <相对目录>] [--depth <层数>] [--json]
+
+        递归统计范围内的目录树，默认显示 2 层（--depth 0~16，0 只显示范围本身）。
+        每项给出递归文件数、递归子目录数、递归总大小、直属文件数与直属文件的扩展名统计；
+        data.extensions 是整个范围的递归扩展名汇总。只读，返回 0；允许查看归档/受保护目录内部。
+        """;
+
     private const string SourceDuplicate = """
         source duplicate 子命令：
           source duplicate list   只读检查重复
@@ -255,19 +266,21 @@ internal static class CliHelp
         """;
 
     private const string SourceDuplicateList = """
-        galex source duplicate list --project <目录> [--json]
+        galex source duplicate list --project <目录> [--path <相对目录>] [--json]
 
         按大小分组后比较 SHA-256，列出源文件区内部以及源文件区与素材区的重复组。
-        只报告至少包含一份源文件区文件的组；涉及受保护源工程目录的组标记 isProtected。
+        只报告至少包含一份源文件区文件的组；涉及受保护源工程或可运行打包目录的组标记 isProtected。
+        --path 只显示源文件侧全部位于该目录的组；跨出范围的组计数在 boundaryGroups，不列出。
         不修改任何文件，返回 0。
         """;
 
     private const string SourceDuplicateClean = """
-        galex source duplicate clean --project <目录> [--apply]
+        galex source duplicate clean --project <目录> [--path <相对目录>] [--apply]
 
         跨区组删除源文件区副本；源文件区内部组保留创建时间最早的一份，其余删除。
         只处理仍存在的源文件区副本，素材区一律不动；移入回收站。
-        涉及源工程目录的组整组跳过，不删工程内部文件。
+        只清理源文件侧全部位于 --path 范围的组；涉及源工程或可运行打包目录的组整组跳过。
+        跨出范围的组计数在 boundaryGroups，不删除其中任何源文件。
         不加 --apply 只列出计划；有待处理项时返回 1。
         """;
 
@@ -324,8 +337,8 @@ internal static class CliHelp
         galex source archive list --project <目录> [--path <相对目录>] [--json]
 
         递归列出范围内的压缩包（ZIP/RAR/7Z/TAR/GZ 等），标记格式是否可解、目标目录、
-        是否包含源工程；ZIP 会校验条目路径和重名，损坏时标为 invalid_archive。
-        只读，返回 0。--path 可选目录范围，默认源文件根；源工程和只读归档内部不会列出。
+        是否包含源工程或可运行打包；ZIP 会校验条目路径和重名，损坏时标为 invalid_archive。
+        只读，返回 0。--path 可选目录范围，默认源文件根；源工程、可运行打包和只读归档内部不会列出。
         """;
 
     private const string SourceArchiveExtract = """
@@ -335,7 +348,7 @@ internal static class CliHelp
         条目路径越界、非法文件名、重复文件或目标冲突会整包失败，不覆盖已有文件。
         若压缩包只有一层与压缩包同名的顶层目录，会去掉重复的一层，内容直接进入目标目录。
         成功后原压缩包移入回收站；--apply 时会继续处理解压得到的嵌套 ZIP。
-        源工程压缩包整包解压、内部不拆分；后续命名和查重会跳过该目录。
+        源工程和可运行打包压缩包整包解压、内部不拆分；后续命名和查重会跳过该目录。
         RAR/7Z/TAR 等不内置解压，只登记为 external_tool_required；请按 galex skill 用本机软件处理。
         不加 --apply 只列出计划；有未完成项时返回 1。
         """;
@@ -351,25 +364,26 @@ internal static class CliHelp
 
         递归检查文件/文件夹名：Unicode NFC、去控制与零宽格式字符、合并连续空白、
         非法文件名字符替换为 _、去结尾空格和点；保留中文、大小写、原扩展名。
-        不改名；只读归档、固定分类层和受保护源工程目录不参与；有问题时返回 1。
+        不改名；只读归档、固定分类层和受保护源工程/可运行打包目录不参与；有问题时返回 1。
         """;
 
     private const string SourceNameFix = """
         galex source name fix --project <目录> [--path <相对目录>] [--apply]
 
-        按保守清理规则改名；固定分类层、只读归档、源工程目录不参与。
+        按保守清理规则改名；固定分类层、只读归档、源工程和可运行打包目录不参与。
         重名自动追加 _2、_3（文件加在扩展名前）；规整后为空才列为 skipped。
         不加 --apply 只列出计划；仍有待处理项或跳过项时返回 1。
         """;
 
     private const string SourceTidy = """
-        galex source tidy --project <目录> [--apply]
+        galex source tidy --project <目录> [--path <相对目录>] [--apply]
 
-        组合整理整个源文件区（不接受 --path/--file/--name/--target），顺序：
+        组合整理源文件区；--path 可只处理某个目录，不接受 --file/--name/--target。顺序：
           ZIP 解压（含嵌套）→ 命名保守清理 → 清除可删的重复副本 → 清理空目录。
         不自动分类；要归类先用 source list 查看，再用 source move 移动。
-        源工程目录（.uproject/.sln/project.godot/.git 等标记）整体保留：
-        不拆内部结构、不改内部名称、不删内部重复；源工程压缩包仍会整包解压。
+        源工程目录（.uproject/.sln/project.godot/.git 等）和可运行打包（Engine + exe/Manifest 等）整体保留：
+        不拆内部结构、不改内部名称、不删内部重复；源工程/可运行打包压缩包仍会整包解压。
+        只清理源文件侧全部在范围内的重复组；受保护目录和跨出范围的组跳过。
         RAR/7Z 等外部压缩包不会被解压，请按 galex skill 用本机解压软件处理。
         预览基于当前磁盘状态；解压得到的内容在 --apply 时继续参与后续步骤。
         不加 --apply 只预览；仍有待处理或失败步骤时返回 1。
@@ -757,6 +771,7 @@ internal static class CliHelp
         ["source"] = Source,
         ["source info"] = SourceInfo,
         ["source list"] = SourceList,
+        ["source tree"] = SourceTree,
         ["source duplicate"] = SourceDuplicate,
         ["source duplicate list"] = SourceDuplicateList,
         ["source duplicate clean"] = SourceDuplicateClean,

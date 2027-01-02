@@ -15,25 +15,24 @@ internal static class SourceTidyCommands
         CliInvocation invocation,
         CancellationToken cancellationToken)
     {
-        if (!string.IsNullOrWhiteSpace(invocation.Path) ||
-            invocation.Files.Count > 0 ||
+        if (invocation.Files.Count > 0 ||
             !string.IsNullOrWhiteSpace(invocation.Name) ||
             !string.IsNullOrWhiteSpace(invocation.Target))
         {
             throw new CliUsageException(
-                "`source tidy` 按整个源文件区执行，不接受 --path/--file/--name/--target；"
-                + "局部整理请用 source archive/name/duplicate 原子命令。");
+                "`source tidy` 不接受 --file/--name/--target；局部整理用 --path <相对目录>。");
         }
 
         var scope = CliSourceSupport.LoadScope(invocation);
         scope.EnsureRootExists();
+        var directoryScope = CliSourceSupport.ResolveDirectoryScope(scope, invocation, "source tidy");
         var stepInvocation = invocation.WithApply(invocation.Apply);
         var steps = new List<TidyStep>
         {
             new("source.archive.extract", await SourceArchiveCommands.ExtractAsync(stepInvocation, cancellationToken).ConfigureAwait(false)),
             new("source.name.fix", SourceNameCommands.Fix(stepInvocation)),
             new("source.duplicate.clean", await SourceWriteCommands.DuplicateCleanAsync(stepInvocation, cancellationToken).ConfigureAwait(false)),
-            new("source.empty.clean", EmptyClean(scope, invocation.Apply))
+            new("source.empty.clean", EmptyClean(scope, directoryScope, invocation.Apply))
         };
         var unresolvedSteps = steps.Count(step => step.Result.ExitCode != 0);
         var stepData = steps.Select(step => new Dictionary<string, object?>
@@ -45,6 +44,8 @@ internal static class SourceTidyCommands
         }).ToList();
 
         var data = CliSourceSupport.BaseData(scope);
+        data["path"] = directoryScope.RelativePath;
+        data["directory"] = directoryScope.FullPath;
         data["applied"] = invocation.Apply;
         data["steps"] = stepData;
         data["summary"] = new
@@ -55,13 +56,14 @@ internal static class SourceTidyCommands
         data["classification"] = new
         {
             automatic = false,
-            note = "本命令只做解压、命名保守清理、去重和空目录清理，不自动分类；源工程目录整体保留。"
+            note = "本命令只做解压、命名保守清理、去重和空目录清理，不自动分类；源工程和可运行打包目录整体保留。"
         };
 
         var text = new StringBuilder();
         text.AppendLine("source tidy：整理源文件区");
         text.AppendLine(invocation.Apply ? "模式：应用" : "模式：预览（不改文件；加 --apply 才写入）");
-        text.AppendLine("只做解压、命名规整、去重和空目录清理，不自动分类；源工程目录整体保留。");
+        text.AppendLine($"范围：{(directoryScope.RelativePath.Length == 0 ? "（根目录）" : directoryScope.RelativePath)}");
+        text.AppendLine("只做解压、命名规整、去重和空目录清理，不自动分类；源工程和可运行打包目录整体保留。");
         if (!invocation.Apply)
         {
             text.AppendLine("预览基于当前磁盘状态；解压出的内容在 --apply 时会继续参与后续的命名、查重和空目录清理。");
@@ -84,16 +86,19 @@ internal static class SourceTidyCommands
         };
     }
 
-    private static CliResult EmptyClean(CliSourceScope scope, bool apply)
+    private static CliResult EmptyClean(
+        CliSourceScope scope,
+        CliSourceDirectoryScope directoryScope,
+        bool apply)
     {
-        var projectRoots = CliSourceProjects.FindProjectRoots(scope.RootPath);
+        var protectedRoots = CliSourceProjects.FindProtectedRoots(directoryScope.FullPath);
         var items = new List<CliSourceMutationItem>();
         var options = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false };
 
         bool Visit(string directory)
         {
             var relativePath = scope.GetRelativePath(directory);
-            var canRemoveSelf = !CliSourceProjects.IsUnderAny(directory, projectRoots) &&
+            var canRemoveSelf = !CliSourceProjects.IsUnderAny(directory, protectedRoots) &&
                                !SourceFileRules.IsInsideArchive(relativePath) &&
                                !SourceFileRules.IsLockedFolder(relativePath);
             List<FileSystemInfo> entries;
@@ -135,7 +140,7 @@ internal static class SourceTidyCommands
                 }
 
                 var childRelativePath = scope.GetRelativePath(child.FullName);
-                if (CliSourceProjects.IsUnderAny(child.FullName, projectRoots) ||
+                if (CliSourceProjects.IsUnderAny(child.FullName, protectedRoots) ||
                     SourceFileRules.IsInsideArchive(childRelativePath))
                 {
                     allChildrenRemovable = false;
@@ -166,19 +171,19 @@ internal static class SourceTidyCommands
         List<DirectoryInfo> topDirectories;
         try
         {
-            topDirectories = new DirectoryInfo(scope.RootPath)
+            topDirectories = new DirectoryInfo(directoryScope.FullPath)
                 .EnumerateDirectories("*", options)
                 .OrderBy(directory => directory.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            ToolboxLog.Warn($"清理空目录时无法读取源文件根目录：{scope.RootPath}", error);
+            ToolboxLog.Warn($"清理空目录时无法读取整理范围：{directoryScope.FullPath}", error);
             topDirectories = new List<DirectoryInfo>();
             items.Add(new CliSourceMutationItem
             {
-                Path = string.Empty,
-                FullPath = scope.RootPath,
+                Path = directoryScope.RelativePath,
+                FullPath = directoryScope.FullPath,
                 IsDirectory = true,
                 Status = "skipped",
                 Reason = "read_failed",
@@ -188,7 +193,7 @@ internal static class SourceTidyCommands
 
         foreach (var directory in topDirectories)
         {
-            if (CliSourceProjects.IsUnderAny(directory.FullName, projectRoots) ||
+            if (CliSourceProjects.IsUnderAny(directory.FullName, protectedRoots) ||
                 SourceFileRules.IsInsideArchive(scope.GetRelativePath(directory.FullName)))
             {
                 continue;
@@ -237,6 +242,8 @@ internal static class SourceTidyCommands
         };
 
         var data = CliSourceSupport.BaseData(scope);
+        data["path"] = directoryScope.RelativePath;
+        data["directory"] = directoryScope.FullPath;
         data["applied"] = apply;
         data["items"] = items;
         data["summary"] = summary;
@@ -244,6 +251,10 @@ internal static class SourceTidyCommands
         var text = new StringBuilder();
         text.AppendLine("source empty clean：清理空目录");
         text.AppendLine(apply ? "模式：应用" : "模式：预览（加 --apply 才删除）");
+        if (directoryScope.RelativePath.Length > 0)
+        {
+            text.AppendLine($"范围：{directoryScope.RelativePath}");
+        }
         if (items.Count == 0)
         {
             text.AppendLine("没有空目录需要清理。");

@@ -48,7 +48,8 @@ internal sealed class SourceDuplicateScanService
     public async Task<IReadOnlyList<DuplicateGroup>> ScanAsync(
         string projectPath,
         IProgress<DuplicateScanProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? sourceScopePath = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectPath);
 
@@ -58,6 +59,9 @@ internal sealed class SourceDuplicateScanService
 
             var assetsRoot = Path.Combine(projectPath, WorkspacePathUtility.AssetsFolderNamePublic);
             var sourceRoot = Path.Combine(assetsRoot, SourceFileRules.RootFolderName);
+            var scopeFullPath = string.IsNullOrWhiteSpace(sourceScopePath)
+                ? null
+                : Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourceScopePath));
 
             var sourceFiles = EnumerateFilesSafely(sourceRoot, skipArchiveFolder: true);
             var assetFiles = EnumerateFilesSafely(assetsRoot, skipArchiveFolder: false)
@@ -74,6 +78,9 @@ internal sealed class SourceDuplicateScanService
             // 只比较至少包含一份源文件区文件、且总数至少为 2 的大小分组。
             var bySize = all.GroupBy(candidate => candidate.Size)
                 .Where(group => group.Count(item => item.IsSourceSide) >= 1 && group.Count() >= 2)
+                // 指定范围时只比可能和范围内文件有关的组，范围外无关的大文件不参与哈希。
+                .Where(group => scopeFullPath is null ||
+                                group.Any(item => item.IsSourceSide && IsUnder(item.FullPath, scopeFullPath)))
                 .ToList();
 
             var totalToHash = bySize.Sum(group => group.Count());

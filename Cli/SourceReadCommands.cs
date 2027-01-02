@@ -143,44 +143,63 @@ internal static class SourceReadCommands
         CliSourceSupport.RejectApply(invocation, "source duplicate list");
         var scope = CliSourceSupport.LoadScope(invocation);
         scope.EnsureRootExists();
+        var directoryScope = CliSourceSupport.ResolveDirectoryScope(scope, invocation, "source duplicate list");
+        var scanScope = directoryScope.RelativePath.Length == 0 ? null : directoryScope.FullPath;
         var service = new SourceDuplicateScanService();
         var groups = await service
-            .ScanAsync(scope.Project.RootPath, progress: null, cancellationToken)
+            .ScanAsync(
+                scope.Project.RootPath,
+                progress: null,
+                cancellationToken,
+                sourceScopePath: scanScope)
             .ConfigureAwait(false);
 
-        var projectRoots = CliSourceProjects.FindProjectRoots(scope.RootPath);
-        var protectedGroups = groups
+        var inScopeGroups = groups
+            .Where(group => CliSourceSupport.IsGroupWithinScope(group, directoryScope.FullPath))
+            .ToList();
+        var boundaryGroups = groups.Count - inScopeGroups.Count;
+        var protectedRoots = CliSourceProjects.FindProtectedRoots(directoryScope.FullPath);
+        var reportedGroups = inScopeGroups
             .Select(group => new
             {
                 Group = group,
-                IsProtected = CliSourceSupport.IsProjectProtectedGroup(group, projectRoots)
+                IsProtected = CliSourceSupport.IsProtectedGroup(group, protectedRoots)
             })
             .ToList();
-        var groupReports = protectedGroups
+        var groupReports = reportedGroups
             .Select(entry => ToGroupReport(entry.Group, entry.IsProtected))
             .ToList();
         var summary = new
         {
-            Groups = groups.Count,
-            CrossRegion = groups.Count(group => group.Kind == DuplicateGroupKind.CrossRegion),
-            SourceInternal = groups.Count(group => group.Kind == DuplicateGroupKind.SourceInternal),
-            SourceFiles = groups.Sum(group => group.Files.Count(file => file.IsSourceSide)),
-            AssetFiles = groups.Sum(group => group.Files.Count(file => !file.IsSourceSide)),
-            ProtectedGroups = protectedGroups.Count(entry => entry.IsProtected)
+            Groups = inScopeGroups.Count,
+            ScannedGroups = groups.Count,
+            BoundaryGroups = boundaryGroups,
+            CrossRegion = inScopeGroups.Count(group => group.Kind == DuplicateGroupKind.CrossRegion),
+            SourceInternal = inScopeGroups.Count(group => group.Kind == DuplicateGroupKind.SourceInternal),
+            SourceFiles = inScopeGroups.Sum(group => group.Files.Count(file => file.IsSourceSide)),
+            AssetFiles = inScopeGroups.Sum(group => group.Files.Count(file => !file.IsSourceSide)),
+            ProtectedGroups = reportedGroups.Count(entry => entry.IsProtected)
         };
 
         var data = CliSourceSupport.BaseData(scope);
+        data["path"] = directoryScope.RelativePath;
+        data["directory"] = directoryScope.FullPath;
         data["groups"] = groupReports;
         data["summary"] = summary;
 
         var text = new StringBuilder();
         text.AppendLine("源文件查重（只读）");
-        if (groups.Count == 0)
+        if (directoryScope.RelativePath.Length > 0)
+        {
+            text.AppendLine($"范围：{directoryScope.RelativePath}");
+        }
+
+        if (inScopeGroups.Count == 0)
         {
             text.AppendLine("没有发现重复。");
         }
 
-        foreach (var entry in protectedGroups)
+        foreach (var entry in reportedGroups)
         {
             var group = entry.Group;
             var flags = new List<string>
@@ -189,7 +208,7 @@ internal static class SourceReadCommands
             };
             if (entry.IsProtected)
             {
-                flags.Add("源工程保护");
+                flags.Add("受保护");
             }
 
             text.AppendLine(
@@ -207,7 +226,12 @@ internal static class SourceReadCommands
         if (summary.ProtectedGroups > 0)
         {
             text.AppendLine(
-                $"其中 {summary.ProtectedGroups} 组涉及受保护的源工程目录：整组不参与清理，不会改动工程内部。");
+                $"其中 {summary.ProtectedGroups} 组涉及受保护的源工程/可运行打包目录：整组不参与清理，不会改动内部。");
+        }
+
+        if (boundaryGroups > 0)
+        {
+            text.AppendLine($"另有 {boundaryGroups} 组源文件跨出当前范围：未列出，也不参与清理。");
         }
 
         return new CliResult
