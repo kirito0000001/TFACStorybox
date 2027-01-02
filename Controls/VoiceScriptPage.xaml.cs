@@ -1011,9 +1011,18 @@ public sealed partial class VoiceScriptPage : UserControl
         {
             RowId = row.Id,
             PrimaryText = line.ScriptText,
-            SecondaryText = SpeakerLabel(row.Speaker),
-            TertiaryText = BuildCardStatus(line)
+            // 第二行把说话人并到核对 / 缺译 / 映射状态前面，列表只用两行显示。
+            MetaText = $"{SpeakerLabel(row.Speaker)} · {BuildCardStatus(line)}"
         };
+    }
+
+    private void LinePrimaryTextBlock_Loaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is TextBlock textBlock)
+        {
+            // 与剧情编辑器正文共用同一套字体；字号 / 字重已在 DataTemplate 里对齐。
+            textBlock.FontFamily = StoryTextTypography.ResolveBodyFont().Family;
+        }
     }
 
     private string BuildCardStatus(ScriptLine line)

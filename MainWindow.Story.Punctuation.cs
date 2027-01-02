@@ -12,35 +12,9 @@ public sealed partial class MainWindow
     private List<StoryPunctuationIssue> _storyPunctuationIssues = [];
     private string? _appliedStoryTextFontFamilyName;
 
-    /// <summary>随包的更纱黑体文件。</summary>
-    private const string StoryTextFontUri = "ms-appx:///Assets/Fonts/SarasaGothicSC-Semibold.ttf";
-
     /// <summary>
-    /// 候选家族名：先 typographic family（nameID 16），再 legacy full name（nameID 1）；中英各一套。
-    /// 用测量结果挑真正能解析的那一个，避免再被"名字对不对"卡住。
-    /// </summary>
-    private static readonly string[] StoryTextFontFamilyNames =
-    [
-        "Sarasa Gothic SC",
-        "更纱黑体 SC",
-        "Sarasa Gothic SC Semibold",
-        "更纱黑体 SC Semibold"
-    ];
-
-    private static (Microsoft.UI.Xaml.Media.FontFamily Family, string Name, double Width, double DefaultWidth, bool IsResolved)? _storyTextFontResolution;
-
-    /// <summary>
-    /// 正文用随包的更纱黑体（Assets/Fonts 里的 ttf）。
-    ///
-    /// 为什么写在代码里而不是 XAML 的 FontFamily 属性：
-    /// XAML 里写 ms-appx 字体 URI 会让 XamlCompiler 在编译期解析它，
-    /// 失败时只会报 MSB3073 而没有行号。
-    /// 运行时设置等价，且坏字体顶多退回默认字体，不会让整个工程编译不过。
-    ///
-    /// 家族名不再靠猜：TTF 里 typographic family（nameID 16）是
-    /// <c>Sarasa Gothic SC</c> / <c>更纱黑体 SC</c>，legacy full name（nameID 1）是
-    /// 带 Semibold 的那套。这里逐个候选量样例文字宽度，挑和默认字体不同的那个；
-    /// 同时把 FontWeight 设成 SemiBold（这个字体只有 600 一档字重）。
+    /// 把剧情正文的字体设到正文输入框上；字体解析和测量统一走
+    /// <see cref="StoryTextTypography"/>，配音台本台词列表也用同一套。
     /// </summary>
     private void ApplyStoryTextFontFamily(TextBox textBox)
     {
@@ -49,7 +23,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        var resolution = ResolveStoryTextFont();
+        var resolution = StoryTextTypography.ResolveBodyFont();
         textBox.FontFamily = resolution.Family;
         textBox.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
 
@@ -65,67 +39,6 @@ public sealed partial class MainWindow
                 AppendLog(LogKind.Warning, "正文字体：自定义字体没有解析成功，当前显示的是默认字体。");
             }
         }
-    }
-
-    private static (Microsoft.UI.Xaml.Media.FontFamily Family, string Name, double Width, double DefaultWidth, bool IsResolved) ResolveStoryTextFont()
-    {
-        if (_storyTextFontResolution is { } cached)
-        {
-            return cached;
-        }
-
-        try
-        {
-            var defaultWidth = MeasureStoryTextWidth(null);
-            foreach (var name in StoryTextFontFamilyNames)
-            {
-                var family = new Microsoft.UI.Xaml.Media.FontFamily($"{StoryTextFontUri}#{name}");
-                var width = MeasureStoryTextWidth(family);
-                if (Math.Abs(width - defaultWidth) > 0.5)
-                {
-                    var resolved = (family, name, width, defaultWidth, true);
-                    _storyTextFontResolution = resolved;
-                    return resolved;
-                }
-            }
-
-            var fallback = new Microsoft.UI.Xaml.Media.FontFamily(
-                $"{StoryTextFontUri}#{StoryTextFontFamilyNames[0]}");
-            var result = (fallback, StoryTextFontFamilyNames[0], MeasureStoryTextWidth(fallback), defaultWidth, false);
-            _storyTextFontResolution = result;
-            return result;
-        }
-        catch
-        {
-            // 测量失败也不该影响正文：退回第一个候选，让 TextBox 自己走字体回退。
-            var fallback = new Microsoft.UI.Xaml.Media.FontFamily(
-                $"{StoryTextFontUri}#{StoryTextFontFamilyNames[0]}");
-            var result = (fallback, StoryTextFontFamilyNames[0], 0d, 0d, false);
-            _storyTextFontResolution = result;
-            return result;
-        }
-    }
-
-    /// <summary>
-    /// 量一段样例文字的宽度，用来判断字体是否真的解析成功。
-    /// 自定义字体和默认字体量出来一样宽 = 没有生效（不是靠眼睛猜）。
-    /// </summary>
-    private static double MeasureStoryTextWidth(Microsoft.UI.Xaml.Media.FontFamily? fontFamily)
-    {
-        var probe = new TextBlock
-        {
-            Text = "‘’——Ag17",
-            FontSize = 40,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            TextWrapping = TextWrapping.NoWrap
-        };
-        if (fontFamily is not null)
-        {
-            probe.FontFamily = fontFamily;
-        }
-
-        probe.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-        return probe.DesiredSize.Width;
     }
 
     /// <summary>扫一遍本章台词，只报问题、不改内容。</summary>

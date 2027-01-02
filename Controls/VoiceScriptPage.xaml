@@ -189,30 +189,26 @@
                         </ListView.ItemContainerStyle>
                         <ListView.ItemTemplate>
                             <DataTemplate>
-                                <Grid Padding="8,6" RowSpacing="1">
+                                <Grid Padding="8,6" RowSpacing="2">
                                     <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
                                     <TextBlock
                                         Text="{Binding PrimaryText}"
+                                        FontSize="20"
+                                        FontWeight="SemiBold"
+                                        Loaded="LinePrimaryTextBlock_Loaded"
                                         TextTrimming="CharacterEllipsis"
                                         TextWrapping="NoWrap"
                                         ToolTipService.ToolTip="{Binding PrimaryText}" />
                                     <TextBlock
                                         Grid.Row="1"
-                                        FontSize="12"
-                                        Text="{Binding SecondaryText}"
-                                        TextTrimming="CharacterEllipsis"
-                                        TextWrapping="NoWrap" />
-                                    <TextBlock
-                                        Grid.Row="2"
-                                        Text="{Binding TertiaryText}"
+                                        Text="{Binding MetaText}"
                                         Style="{StaticResource SubtleTextStyle}"
                                         TextTrimming="CharacterEllipsis"
                                         TextWrapping="NoWrap"
-                                        ToolTipService.ToolTip="{Binding TertiaryText}" />
+                                        ToolTipService.ToolTip="{Binding MetaText}" />
                                 </Grid>
                             </DataTemplate>
                         </ListView.ItemTemplate>
