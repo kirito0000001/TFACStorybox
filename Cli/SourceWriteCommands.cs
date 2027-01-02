@@ -144,7 +144,13 @@ internal static class SourceWriteCommands
         var groups = await service
             .ScanAsync(scope.Project.RootPath, progress: null, cancellationToken)
             .ConfigureAwait(false);
-        var targets = SourceDuplicateScanService.SelectClearTargets(groups);
+        var projectRoots = CliSourceProjects.FindProjectRoots(scope.RootPath);
+        var protectedGroups = groups.Count(group =>
+            CliSourceSupport.IsProjectProtectedGroup(group, projectRoots));
+        var actionableGroups = groups
+            .Where(group => !CliSourceSupport.IsProjectProtectedGroup(group, projectRoots))
+            .ToList();
+        var targets = SourceDuplicateScanService.SelectClearTargets(actionableGroups);
         var items = targets.Select(target => new CliSourceMutationItem
         {
             Path = target.RelativePath.Replace('\\', '/'),
@@ -183,6 +189,19 @@ internal static class SourceWriteCommands
             "源文件查重清除",
             items);
         result.Data["scannedGroups"] = groups.Count;
+        result.Data["protectedGroups"] = protectedGroups;
+        if (protectedGroups > 0)
+        {
+            result = new CliResult
+            {
+                ExitCode = result.ExitCode,
+                Text = result.Text.TrimEnd() + Environment.NewLine
+                    + $"源工程保护：跳过 {protectedGroups} 组涉及受保护源工程的重复，不改动工程内部。"
+                    + Environment.NewLine,
+                Data = result.Data
+            };
+        }
+
         return result;
     }
 

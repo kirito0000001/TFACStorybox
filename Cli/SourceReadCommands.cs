@@ -148,14 +148,25 @@ internal static class SourceReadCommands
             .ScanAsync(scope.Project.RootPath, progress: null, cancellationToken)
             .ConfigureAwait(false);
 
-        var groupReports = groups.Select(ToGroupReport).ToList();
+        var projectRoots = CliSourceProjects.FindProjectRoots(scope.RootPath);
+        var protectedGroups = groups
+            .Select(group => new
+            {
+                Group = group,
+                IsProtected = CliSourceSupport.IsProjectProtectedGroup(group, projectRoots)
+            })
+            .ToList();
+        var groupReports = protectedGroups
+            .Select(entry => ToGroupReport(entry.Group, entry.IsProtected))
+            .ToList();
         var summary = new
         {
             Groups = groups.Count,
             CrossRegion = groups.Count(group => group.Kind == DuplicateGroupKind.CrossRegion),
             SourceInternal = groups.Count(group => group.Kind == DuplicateGroupKind.SourceInternal),
             SourceFiles = groups.Sum(group => group.Files.Count(file => file.IsSourceSide)),
-            AssetFiles = groups.Sum(group => group.Files.Count(file => !file.IsSourceSide))
+            AssetFiles = groups.Sum(group => group.Files.Count(file => !file.IsSourceSide)),
+            ProtectedGroups = protectedGroups.Count(entry => entry.IsProtected)
         };
 
         var data = CliSourceSupport.BaseData(scope);
@@ -169,11 +180,20 @@ internal static class SourceReadCommands
             text.AppendLine("没有发现重复。");
         }
 
-        foreach (var group in groups)
+        foreach (var entry in protectedGroups)
         {
+            var group = entry.Group;
+            var flags = new List<string>
+            {
+                group.Kind == DuplicateGroupKind.CrossRegion ? "跨区" : "源文件内部"
+            };
+            if (entry.IsProtected)
+            {
+                flags.Add("源工程保护");
+            }
+
             text.AppendLine(
-                $"[{(group.Kind == DuplicateGroupKind.CrossRegion ? "跨区" : "源文件内部")}] "
-                + $"{FormatSize(group.Size)} · {group.Files.Count} 份");
+                $"[{string.Join("；", flags)}] {FormatSize(group.Size)} · {group.Files.Count} 份");
             foreach (var file in group.Files)
             {
                 text.AppendLine($"  {(file.IsSourceSide ? "源文件" : "素材")}：{NormalizeDisplayPath(file.RelativePath)}");
@@ -184,6 +204,11 @@ internal static class SourceReadCommands
             $"合计 {summary.Groups} 组：跨区 {summary.CrossRegion}，源文件内部 {summary.SourceInternal}；"
             + $"源文件区 {summary.SourceFiles} 份，素材区 {summary.AssetFiles} 份。"
             + "（只读；清理用 source duplicate clean）");
+        if (summary.ProtectedGroups > 0)
+        {
+            text.AppendLine(
+                $"其中 {summary.ProtectedGroups} 组涉及受保护的源工程目录：整组不参与清理，不会改动工程内部。");
+        }
 
         return new CliResult
         {
@@ -236,13 +261,14 @@ internal static class SourceReadCommands
         return entries;
     }
 
-    private static object ToGroupReport(DuplicateGroup group)
+    private static object ToGroupReport(DuplicateGroup group, bool isProtected)
     {
         return new
         {
             hash = group.Hash,
             size = group.Size,
             kind = group.Kind == DuplicateGroupKind.CrossRegion ? "crossRegion" : "sourceInternal",
+            isProtected,
             files = group.Files.Select(file => new
             {
                 path = NormalizeDisplayPath(file.RelativePath),

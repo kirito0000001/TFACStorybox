@@ -109,14 +109,22 @@ internal sealed class CliSourceMutationItem
 
     public string FullPath { get; set; } = string.Empty;
 
+    public string? NewName { get; set; }
+
     public string? TargetPath { get; set; }
 
     public string? TargetFullPath { get; set; }
 
+    public bool? IsDirectory { get; set; }
+
     public string Status { get; set; } = "planned";
+
+    public string? Reason { get; set; }
 
     public string? Error { get; set; }
 }
+
+internal sealed record CliSourceDirectoryScope(string RelativePath, string FullPath);
 
 internal static class CliSourceSupport
 {
@@ -193,4 +201,47 @@ internal static class CliSourceSupport
             ["sourceRoot"] = scope.RootPath
         };
 
+    public static bool IsProjectProtectedGroup(
+        DuplicateGroup group,
+        IReadOnlyCollection<string> projectRoots)
+    {
+        return group.Files.Any(file =>
+            file.IsSourceSide && CliSourceProjects.IsUnderAny(file.FullPath, projectRoots));
+    }
+
+    /// <summary>
+    /// 解析可选 --path 目录范围（默认源文件根）。归档、源工程和文件路径都会被拒绝。
+    /// </summary>
+    public static CliSourceDirectoryScope ResolveDirectoryScope(
+        CliSourceScope scope,
+        CliInvocation invocation,
+        string commandName)
+    {
+        var relativePath = CliSourceScope.NormalizeRelative(invocation.Path);
+        var fullPath = scope.ResolveFullPath(relativePath);
+        if (File.Exists(fullPath))
+        {
+            throw new CliException("not_a_directory", $"{commandName} 的 --path 指向的是文件而不是目录：{relativePath}");
+        }
+
+        if (!Directory.Exists(fullPath))
+        {
+            throw new CliException("path_not_found", $"源文件目录不存在：{relativePath}");
+        }
+
+        relativePath = scope.GetRelativePath(fullPath);
+        if (SourceFileRules.IsInsideArchive(relativePath))
+        {
+            throw new CliException(
+                "archive_readonly",
+                $"「{WorkspacePathUtility.SourceArchiveFolderName}」是只读区域：{relativePath}");
+        }
+
+        if (CliSourceProjects.IsInsideProject(fullPath, scope.RootPath))
+        {
+            throw new CliException("project_protected", $"源工程目录受保护，不能自动整理：{relativePath}");
+        }
+
+        return new CliSourceDirectoryScope(relativePath, fullPath);
+    }
 }

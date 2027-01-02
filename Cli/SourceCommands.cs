@@ -42,6 +42,16 @@ internal static class SourceCommands
                 return SourceWriteCommands.Move(invocation);
             case "delete":
                 return SourceWriteCommands.Delete(invocation);
+            case "archive list":
+                return SourceArchiveCommands.List(invocation);
+            case "archive extract":
+                return await SourceArchiveCommands.ExtractAsync(invocation, cancellationToken).ConfigureAwait(false);
+            case "name check":
+                return SourceNameCommands.Check(invocation);
+            case "name fix":
+                return SourceNameCommands.Fix(invocation);
+            case "tidy":
+                return await SourceTidyCommands.TidyAsync(invocation, cancellationToken).ConfigureAwait(false);
             default:
                 throw new CliUsageException($"不认识的源文件命令：{subcommand}。用 `galex source --help` 查看可用命令。");
         }

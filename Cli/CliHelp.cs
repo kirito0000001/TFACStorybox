@@ -35,6 +35,11 @@ internal static class CliHelp
           source list             列出源文件目录
           source duplicate list   检查源文件重复
           source duplicate clean  清除源文件区重复副本（需 --apply）
+          source archive list     查看源文件压缩包
+          source archive extract  解压 ZIP 到同名目录（需 --apply）
+          source name check       检查需要清理的命名
+          source name fix         保守清理文件名/文件夹名（需 --apply）
+          source tidy             一键整理：解压→命名→去重→清空目录（需 --apply）
           source import           导入外部文件/目录到源文件区（需 --apply）
           source mkdir            新建源文件夹（需 --apply）
           source rename           重命名源文件或文件夹（需 --apply）
@@ -48,7 +53,7 @@ internal static class CliHelp
           --chapter <代号>         章节代号或章节名；语音文件命令必填
           --language <语种>        语音语种；语音文件命令必填
           --file <路径>            语音：语音文件名；source import：要导入的本地路径，可重复
-          --path <相对路径>        source：相对 Assets/源文件 的路径
+          --path <相对路径>        source：相对 Assets/源文件 的路径或目录范围
           --name <名称>            source rename：新名称
           --target <相对目录>      source move：目标目录
           --json                  输出 JSON；无输出时退出码仍有效
@@ -64,6 +69,7 @@ internal static class CliHelp
         说明：
           · 语音处理范围是 <项目>/Voice/<章节>/<语种> 顶层的语音文件。
           · 源文件路径均相对 <项目>/Assets/源文件；归档目录只读，固定分类层不能改名/移动/删除。
+          · 源工程目录整体保留；source tidy 只整理、不自动分类，且不接受 --path。
           · 自动规整只处理 wav；格式检查会列出非 wav，但不会自动改扩展名。
           · 不读取 PATH 里的 ffmpeg；只认 --ffmpeg、整体设置和程序/仓库旁的工具目录。
           · AI 先看 `galex skill` 或 `galex schema`，再决定用哪条命令。
@@ -149,14 +155,21 @@ internal static class CliHelp
           source info              查看源文件目录、分类结构与归档状态
           source list              列出某一层目录内容
           source duplicate list    按内容哈希检查重复文件
+          source archive list      查看压缩包清单
+          source name check        检查需要保守清理的名称
 
         写入（不带 --apply 只预览）：
           source import            把外部文件/目录导入当前源文件目录
           source duplicate clean   清除可删的源文件区重复副本
+          source archive extract   解压 ZIP 到同名目录
+          source name fix          保守清理文件/文件夹名
           source mkdir             新建文件夹
           source rename            重命名文件或文件夹
           source move              移动到另一个目录
           source delete            移入回收站
+
+        组合（需 --apply）：
+          source tidy              ZIP 解压（含嵌套）→ 命名规整 → 去重 → 清理空目录
 
         通用选项：
           --project <目录>   --path <相对路径>   --name <新名称>
@@ -164,6 +177,8 @@ internal static class CliHelp
 
         所有路径都相对 <项目>/Assets/源文件。
         归档目录只读；固定第一/二层不能改名、移动或删除。
+        源工程目录整体保留；source archive/name 的 --path 可选目录范围，source tidy 按整个源文件区执行。
+        RAR/7Z 等非 ZIP 压缩包交给 AI 用本机解压软件处理（见 galex skill）。
         用 `galex source <子命令> --help` 查看具体说明。
         """;
 
@@ -192,7 +207,8 @@ internal static class CliHelp
         galex source duplicate list --project <目录> [--json]
 
         按大小分组后比较 SHA-256，列出源文件区内部以及源文件区与素材区的重复组。
-        只报告至少包含一份源文件区文件的组；不修改任何文件，返回 0。
+        只报告至少包含一份源文件区文件的组；涉及受保护源工程目录的组标记 isProtected。
+        不修改任何文件，返回 0。
         """;
 
     private const string SourceDuplicateClean = """
@@ -200,6 +216,7 @@ internal static class CliHelp
 
         跨区组删除源文件区副本；源文件区内部组保留创建时间最早的一份，其余删除。
         只处理仍存在的源文件区副本，素材区一律不动；移入回收站。
+        涉及源工程目录的组整组跳过，不删工程内部文件。
         不加 --apply 只列出计划；有待处理项时返回 1。
         """;
 
@@ -241,6 +258,70 @@ internal static class CliHelp
 
         把源文件文件或文件夹移入回收站。
         固定第一/二层目录和归档内的项目不能删除；不加 --apply 只列出计划。
+        """;
+
+    private const string SourceArchive = """
+        source archive 子命令：
+          source archive list     只读列出压缩包
+          source archive extract  解压 ZIP 到同名目录（需 --apply）
+
+        内置只支持 ZIP；RAR/7Z/TAR 等交给 AI 用本机解压软件处理。
+        用 `galex source archive <子命令> --help` 查看具体说明。
+        """;
+
+    private const string SourceArchiveList = """
+        galex source archive list --project <目录> [--path <相对目录>] [--json]
+
+        递归列出范围内的压缩包（ZIP/RAR/7Z/TAR/GZ 等），标记格式是否可解、目标目录、
+        是否包含源工程；ZIP 会校验条目路径和重名，损坏时标为 invalid_archive。
+        只读，返回 0。--path 可选目录范围，默认源文件根；源工程和只读归档内部不会列出。
+        """;
+
+    private const string SourceArchiveExtract = """
+        galex source archive extract --project <目录> [--path <相对目录>] [--apply]
+
+        仅用内置能力把 ZIP 解压到同目录下的同名文件夹；同名冲突时追加 _2、_3。
+        条目路径越界、非法文件名、重复文件或目标冲突会整包失败，不覆盖已有文件。
+        若压缩包只有一层与压缩包同名的顶层目录，会去掉重复的一层，内容直接进入目标目录。
+        成功后原压缩包移入回收站；--apply 时会继续处理解压得到的嵌套 ZIP。
+        源工程压缩包整包解压、内部不拆分；后续命名和查重会跳过该目录。
+        RAR/7Z/TAR 等不内置解压，只登记为 external_tool_required；请按 galex skill 用本机软件处理。
+        不加 --apply 只列出计划；有未完成项时返回 1。
+        """;
+
+    private const string SourceName = """
+        source name 子命令：
+          source name check  只读检查需要保守清理的名称
+          source name fix    执行保守清理（需 --apply）
+        """;
+
+    private const string SourceNameCheck = """
+        galex source name check --project <目录> [--path <相对目录>] [--json]
+
+        递归检查文件/文件夹名：Unicode NFC、去控制与零宽格式字符、合并连续空白、
+        非法文件名字符替换为 _、去结尾空格和点；保留中文、大小写、原扩展名。
+        不改名；只读归档、固定分类层和受保护源工程目录不参与；有问题时返回 1。
+        """;
+
+    private const string SourceNameFix = """
+        galex source name fix --project <目录> [--path <相对目录>] [--apply]
+
+        按保守清理规则改名；固定分类层、只读归档、源工程目录不参与。
+        重名自动追加 _2、_3（文件加在扩展名前）；规整后为空才列为 skipped。
+        不加 --apply 只列出计划；仍有待处理项或跳过项时返回 1。
+        """;
+
+    private const string SourceTidy = """
+        galex source tidy --project <目录> [--apply]
+
+        组合整理整个源文件区（不接受 --path/--file/--name/--target），顺序：
+          ZIP 解压（含嵌套）→ 命名保守清理 → 清除可删的重复副本 → 清理空目录。
+        不自动分类；要归类先用 source list 查看，再用 source move 移动。
+        源工程目录（.uproject/.sln/project.godot/.git 等标记）整体保留：
+        不拆内部结构、不改内部名称、不删内部重复；源工程压缩包仍会整包解压。
+        RAR/7Z 等外部压缩包不会被解压，请按 galex skill 用本机解压软件处理。
+        预览基于当前磁盘状态；解压得到的内容在 --apply 时继续参与后续步骤。
+        不加 --apply 只预览；仍有待处理或失败步骤时返回 1。
         """;
 
     private const string Info = """
@@ -451,6 +532,13 @@ internal static class CliHelp
         ["source duplicate"] = SourceDuplicate,
         ["source duplicate list"] = SourceDuplicateList,
         ["source duplicate clean"] = SourceDuplicateClean,
+        ["source archive"] = SourceArchive,
+        ["source archive list"] = SourceArchiveList,
+        ["source archive extract"] = SourceArchiveExtract,
+        ["source name"] = SourceName,
+        ["source name check"] = SourceNameCheck,
+        ["source name fix"] = SourceNameFix,
+        ["source tidy"] = SourceTidy,
         ["source import"] = SourceImport,
         ["source mkdir"] = SourceMkdir,
         ["source rename"] = SourceRename,

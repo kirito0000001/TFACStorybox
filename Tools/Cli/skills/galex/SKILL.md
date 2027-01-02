@@ -1,6 +1,6 @@
 ---
 name: galex
-description: TFAC剧情箱 / GalExcleTools 的命令行（galex）使用指南。用于检查和规整项目语音（WAV / 48 kHz / 16-bit、-18 LUFS ±2、真峰值 ≤ -1 dBTP、UVR 降噪、文件名、文件锁、原始版），以及浏览、导入、整理和查重源文件区（Assets/源文件）；不确定命令时先查 galex schema。
+description: TFAC剧情箱 / GalExcleTools 的命令行（galex）使用指南。用于检查和规整项目语音（WAV / 48 kHz / 16-bit、-18 LUFS ±2、真峰值 ≤ -1 dBTP、UVR 降噪、文件名、文件锁、原始版），以及浏览、导入、解压、命名规整、去重和整理源文件区（Assets/源文件）；不确定命令时先查 galex schema。
 ---
 
 # galex 命令行
@@ -23,6 +23,7 @@ galex --version
 - 写入命令不加 `--apply` 时只出计划或只读取；有待处理项时返回 `1`，这是正常的预览。
 - 用户只是问“看看 / 检查 / 有没有问题”时，不要加 `--apply`。
 - 同一项目可能同时开着 GUI；写入前提醒用户避开或关闭正在编辑的窗口。
+- 破坏性操作（去重、删除、移入回收站、改名）先预览、说明影响，再按用户确认执行；不要用直接文件操作绕过 CLI 的安全限制。
 
 ## 语音
 
@@ -56,27 +57,59 @@ galex --version
 
 ## 源文件
 
-处理范围是 `<项目>/Assets/源文件`；所有 `--path` / `--target` 都是相对这个目录的路径。固定第一/二层和「规整前原件」归档目录受保护；归档只读，固定层不能改名、移动或删除。
+处理范围是 `<项目>/Assets/源文件`；所有 `--path` / `--target` 都是相对这个目录的路径。
 
-只读：
+固定保护：
 
-- 看目录结构与归档：`galex source info --project <P> --json`
-- 列当前层：`galex source list --project <P> [--path <相对目录>] --json`（不递归；`--path` 必须指向目录）
-- 查重：`galex source duplicate list --project <P> --json`（只报告至少含一份源文件区文件的组）
+- 固定第一/二层目录和「规整前原件」（旧名「自动归档」）归档目录：归档只读；固定层不能改名、移动或删除。
+- **源工程目录整体保留**：目录里出现 `.uproject`、`.uprojectdirs`、`.sln`、`.csproj`、`.vcxproj`、`project.godot`、`Cargo.toml`、`go.mod`、`pyproject.toml`、`package.json`、`.git`、`.hg`、`.svn`、`ProjectSettings` 等标记时，该目录算源工程。
+- 解压出的源工程也整包保留：不拆内部结构、不把内部文件分到不同分类、不对内部改名或去重。`source name fix`、`source tidy` 和 `source duplicate clean` 会自动跳过；手工 `source move` / `source rename` / `source delete` 也不要在工程内部使用。要归类或移动，只在用户确认后整体移动工程目录，优先保持原位。
 
-写入（`--apply` 才落盘，不加时只出计划）：
+### 只读
 
-- 导入外部文件或目录到当前源文件目录：`galex source import --project <P> [--path <目标目录>] --file <本地路径> [--file ...] --apply`。保留原名和内容，重名自动 `_2`、`_3`；目录递归复制；不能导入到自身子目录。
-- 清除重复：`galex source duplicate clean --project <P> --apply`。跨区组删源文件区副本，源文件区内部组保留创建时间最早的一份，素材区一律不动；文件移入回收站。
-- 新建文件夹：`galex source mkdir --project <P> --path <新目录相对路径> --apply`。父目录必须存在，最多 5 层（含根）。
-- 重命名：`galex source rename --project <P> --path <相对路径> --name <新名称> --apply`。文件不能改扩展名；目标已存在时报错。
-- 移动：`galex source move --project <P> --path <相对路径> --target <目标目录> --apply`。目标是已存在目录，不能是根目录、固定第一层大类或归档；不能移动到自身子目录；不覆盖同名项。
-- 删除：`galex source delete --project <P> --path <相对路径> --apply`。移入回收站；归档和固定层不可删。
+- 目录结构与归档：`galex source info --project <P> --json`。同时看固定分类名称与子类，分类时以此为准。
+- 列当前层：`galex source list --project <P> [--path <相对目录>] --json`（不递归；`--path` 必须指向目录）。
+- 查重：`galex source duplicate list --project <P> --json`。只报告至少含一份源文件区文件的组；涉及源工程的组带 `isProtected: true`。
+- 压缩包清单：`galex source archive list --project <P> [--path <相对目录>] --json`。列出 ZIP/RAR/7Z/TAR 等，带 `supported`、`targetPath`、`sourceProject`、`status`。
+- 命名检查：`galex source name check --project <P> [--path <相对目录>] --json`。有问题时返回 `1`。
+
+### 写入（`--apply` 才落盘，不加时只出计划）
+
+- 导入外部文件或目录：`galex source import --project <P> [--path <目标目录>] --file <本地路径> [--file ...] --apply`。保留原名和内容，重名自动 `_2`、`_3`；目录递归复制；不能导入到自身子目录。
+- 清除重复：`galex source duplicate clean --project <P> --apply`。跨区组删源文件区副本，源文件区内部组保留创建时间最早的一份，素材区一律不动；文件移入回收站。涉及源工程的组整组跳过，不删内部文件。
+- 解压 ZIP：`galex source archive extract --project <P> [--path <相对目录>] --apply`。只支持 ZIP，解压到同目录下的同名文件夹（重名自动 `_2`、`_3`）；成功后原压缩包移入回收站。损坏、越界路径、非法文件名、重复条目会整包失败；--apply 时会继续处理嵌套 ZIP。
+- 规整命名：`galex source name fix --project <P> [--path <相对目录>] --apply`。保守清理：Unicode NFC、去控制/零宽格式字符、合并连续空白、非法字符替换为 `_`、去掉结尾空格和点；保留中文、大小写、空格和扩展名。归档、固定层和源工程不参与；重名自动追加 `_2`、`_3`（文件加在扩展名前），规整后为空或不合法才列为 `skipped`。
+- 新建/重命名/移动/删除：`source mkdir`、`source rename`、`source move`、`source delete`（均需 `--apply`）。规则见各自 `--help`；移动/改名不能拆开源工程。
+- **一键整理：** `galex source tidy --project <P> --apply`。按固定顺序执行：ZIP 解压（含嵌套）→ 命名保守清理 → 清除可删重复 → 清理空目录。它不接受 `--path` / `--file` / `--name` / `--target`；只整理、不自动分类。执行前先不加 `--apply` 看完整计划。
+
+`source tidy` 的预览基于当前磁盘状态；解压出的内容只会在 `--apply` 时继续参与命名、查重和空目录清理。源工程目录内部的 ZIP 不会被解压；RAR/7Z 等不会由 CLI 解压，会保留并让该步返回 `1`。
+
+### 非 ZIP 压缩包（交给本机解压软件）
+
+`source archive list` 中 `status: external_tool_required` 的压缩包（RAR/7Z/TAR 等）需要 AI 调用本机已安装的解压软件；不要假装 CLI 能解，也不要用脚本库硬解。先看文件是否在只读归档或源工程目录里：是的话不处理。
+
+1. 找本机工具。常见位置（不同机器/版本不一定都有）：
+   - Bandizip：`C:\Program Files\Bandizip\bz.exe`（控制台）或 `Bandizip.exe`
+   - 7-Zip：`C:\Program Files\7-Zip\7z.exe`（或 `Program Files (x86)`）
+   - WinRAR：`C:\Program Files\WinRAR\WinRAR.exe`、`UnRAR.exe`
+   - 也可用 `Get-Command bz,7z,WinRAR,UnRAR -ErrorAction SilentlyContinue` 查 PATH；都没有就问用户用哪个工具，不要自动安装。
+2. 先看该工具自己的帮助再决定参数。Bandizip 的控制台工具 `bz.exe x -y -o:"<父目录>" -target:name "<压缩包>"` 会解压到同名文件夹；7-Zip 通常是 `7z x "<压缩包>" "-o<目标目录>"`。目标要与 `source archive list` 的 `targetPath` 一致或是一个新的同名文件夹；不要覆盖已有目录，若压缩包自带同名顶层目录注意避免多套一层。
+3. 确认解压完整后，用 `galex source delete --project <P> --path <压缩包相对路径> --apply` 把原压缩包移入回收站；不要用 `rm`/直接删除绕过。
+4. 再跑 `galex source tidy --project <P> --apply` 收尾（命名、去重、空目录、剩余 ZIP）。如果外部解压的是源工程包，tidy 会自动跳过工程内部，不要对内部单独运行名称规整或去重。
+
+### 分类（AI 的最后一步）
+
+`source tidy` 不自动分类。整理干净后如果用户要归类：
+
+1. 先 `source list` 看当前文件，必要时 `source info` 看固定分类与二层名称。
+2. 按内容和用途决定归类，不要只看扩展名猜；相关的文件/文件夹尽量整体移动，别拆散。
+3. 新建目标目录用 `source mkdir`，移动用 `source move`；目标不能是根、固定第一层大类或归档，不覆盖同名项，不确定归属就留在原位并向用户说明。
+4. **源工程不要拆开分类**：不把工程内部文件单独移入分类，不对内部改名/去重。整个工程目录如果确实需要移动，先向用户确认，只能整目录移动。
 
 安全规则：
 
-- 先用 `source info` / `source list` 确认路径和结构；写入前确认范围。
-- 归档只读，固定分类层受保护；遇到拒绝时不要绕过权限或直接改磁盘。
-- `source duplicate clean` 按扫描结果重新计算现存文件和保留项，素材区不会被动。
-- CLI 不负责浏览偏好、界面选择状态或素材分类；不要用源文件 CLI 操作 `Assets` 下的其它素材分类。
-- 写入失败必须如实报告；不要用直接文件操作绕过 CLI 的安全限制。
+- 先用 `source info` / `source list` / `name check` / `archive list` / `duplicate list` 确认现状；写入前先预览，确认范围后再 `--apply`。
+- 归档只读，固定分类层和源工程受保护；遇到拒绝或 `skipped`（如规整后为空）时不要绕过权限、不要直接改磁盘。
+- `source duplicate clean` 按扫描结果重新计算现存文件和保留项；素材区不会被动，源工程涉及的组不会删。
+- 每次 `--apply` 后看 `summary`、`steps`、`warnings` 和退出码；仍有未解决项时必须如实报告，不能把部分完成说成全部完成。
+- CLI 不负责浏览偏好、界面选择状态；不要用源文件 CLI 操作 `Assets` 下的其它素材分类。
