@@ -72,14 +72,10 @@ internal sealed class VoiceScriptStore
         }
 
         document.UpdatedAt = now;
-        if (document.SchemaVersion <= 0)
+        Normalize(document);
+        if (document.SchemaVersion < VoiceScriptDocument.CurrentSchemaVersion)
         {
             document.SchemaVersion = VoiceScriptDocument.CurrentSchemaVersion;
-        }
-
-        if (string.IsNullOrWhiteSpace(document.Note))
-        {
-            document.Note = DefaultNote;
         }
 
         var path = GetPath(project);
@@ -132,7 +128,117 @@ internal sealed class VoiceScriptStore
         }
 
         document.Lines = normalized;
+        NormalizeCast(document);
+        NormalizeAppendix(document);
         return document;
+    }
+
+    private static void NormalizeCast(VoiceScriptDocument document)
+    {
+        var normalized = new Dictionary<string, Dictionary<string, VoiceScriptCastEntry>>(
+            StringComparer.OrdinalIgnoreCase);
+        if (document.Cast is not null)
+        {
+            foreach (var (language, byRole) in document.Cast)
+            {
+                var normalizedLanguage = language?.Trim();
+                if (string.IsNullOrEmpty(normalizedLanguage) || byRole is null)
+                {
+                    continue;
+                }
+
+                var normalizedRoles = new Dictionary<string, VoiceScriptCastEntry>(
+                    StringComparer.OrdinalIgnoreCase);
+                foreach (var (roleKey, entry) in byRole)
+                {
+                    var normalizedRoleKey = roleKey?.Trim();
+                    if (string.IsNullOrEmpty(normalizedRoleKey) || entry is null)
+                    {
+                        continue;
+                    }
+
+                    NormalizeCastEntry(entry);
+                    if (!entry.IsEmpty)
+                    {
+                        normalizedRoles[normalizedRoleKey] = entry;
+                    }
+                }
+
+                if (normalizedRoles.Count > 0)
+                {
+                    normalized[normalizedLanguage] = normalizedRoles;
+                }
+            }
+        }
+
+        document.Cast = normalized;
+    }
+
+    private static void NormalizeCastEntry(VoiceScriptCastEntry entry)
+    {
+        entry.SourceType = VoiceScriptSourceTypes.Normalize(entry.SourceType);
+        entry.Performer = (entry.Performer ?? string.Empty).Trim();
+        entry.Provider = (entry.Provider ?? string.Empty).Trim();
+        entry.RecordedOn = (entry.RecordedOn ?? string.Empty).Trim();
+        entry.Authorization = (entry.Authorization ?? string.Empty).Trim();
+        entry.Notes = (entry.Notes ?? string.Empty).Trim();
+    }
+
+    private static void NormalizeAppendix(VoiceScriptDocument document)
+    {
+        var normalized = new Dictionary<string, List<VoiceScriptAppendixEntry>>(
+            StringComparer.OrdinalIgnoreCase);
+        if (document.Appendix is not null)
+        {
+            foreach (var (language, entries) in document.Appendix)
+            {
+                var normalizedLanguage = language?.Trim();
+                if (string.IsNullOrEmpty(normalizedLanguage) || entries is null)
+                {
+                    continue;
+                }
+
+                var normalizedEntries = new List<VoiceScriptAppendixEntry>();
+                var seenIds = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var entry in entries)
+                {
+                    if (entry is null)
+                    {
+                        continue;
+                    }
+
+                    NormalizeAppendixEntry(entry);
+                    if (entry.Term.Length == 0 && entry.Reading.Length == 0 && entry.Note.Length == 0)
+                    {
+                        continue;
+                    }
+
+                    if (entry.Id.Length == 0 || !seenIds.Add(entry.Id))
+                    {
+                        entry.Id = Guid.NewGuid().ToString("N");
+                        seenIds.Add(entry.Id);
+                    }
+
+                    normalizedEntries.Add(entry);
+                }
+
+                if (normalizedEntries.Count > 0)
+                {
+                    normalized[normalizedLanguage] = normalizedEntries;
+                }
+            }
+        }
+
+        document.Appendix = normalized;
+    }
+
+    private static void NormalizeAppendixEntry(VoiceScriptAppendixEntry entry)
+    {
+        entry.Id = (entry.Id ?? string.Empty).Trim();
+        entry.Kind = VoiceScriptAppendixKinds.Normalize(entry.Kind);
+        entry.Term = (entry.Term ?? string.Empty).Trim();
+        entry.Reading = (entry.Reading ?? string.Empty).Trim();
+        entry.Note = (entry.Note ?? string.Empty).Trim();
     }
 
     private static void NormalizeEntry(VoiceScriptEntry entry)
