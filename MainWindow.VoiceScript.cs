@@ -89,6 +89,7 @@ public sealed partial class MainWindow
             _speakerDirectoryCache = null;
             _speakerDirectoryCacheProjectPath = null;
             _speakerBrushCache.Clear();
+            _textTableSpeakerBrushCache.Clear();
             _speakerDirectory = BuildSpeakerDirectory();
 
             _voiceScriptReturnChapter = chapter;
@@ -102,6 +103,7 @@ public sealed partial class MainWindow
                 chapter.Code,
                 ResolveTextTableSpeakerName,
                 ResolveTextTableSpeakerStorageValue,
+                ResolveTextTableSpeakerBrush,
                 voiceMap,
                 lockedVoiceFiles);
 

@@ -202,13 +202,26 @@
                                         TextTrimming="CharacterEllipsis"
                                         TextWrapping="NoWrap"
                                         ToolTipService.ToolTip="{Binding PrimaryText}" />
-                                    <TextBlock
-                                        Grid.Row="1"
-                                        Text="{Binding MetaText}"
-                                        Style="{StaticResource SubtleTextStyle}"
-                                        TextTrimming="CharacterEllipsis"
-                                        TextWrapping="NoWrap"
-                                        ToolTipService.ToolTip="{Binding MetaText}" />
+                                    <Grid Grid.Row="1">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock
+                                            Grid.Column="0"
+                                            Text="{Binding SecondaryText}"
+                                            Foreground="{Binding SpeakerBrush}"
+                                            TextTrimming="CharacterEllipsis"
+                                            TextWrapping="NoWrap"
+                                            ToolTipService.ToolTip="{Binding MetaText}" />
+                                        <TextBlock
+                                            Grid.Column="1"
+                                            Text="{Binding TertiaryText}"
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            TextTrimming="CharacterEllipsis"
+                                            TextWrapping="NoWrap"
+                                            ToolTipService.ToolTip="{Binding MetaText}" />
+                                    </Grid>
                                 </Grid>
                             </DataTemplate>
                         </ListView.ItemTemplate>

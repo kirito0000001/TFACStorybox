@@ -1,3 +1,5 @@
+using Microsoft.UI.Xaml.Media;
+
 namespace GalExcleTools.Controls;
 
 /// <summary>
@@ -15,4 +17,7 @@ public sealed class VoiceScriptCardItem
     public string SecondaryText { get; init; } = string.Empty;
 
     public string TertiaryText { get; init; } = string.Empty;
+
+    /// <summary>说话人名字的代表色；没有说话人时为 null，名字保持普通文字色。</summary>
+    public Brush? SpeakerBrush { get; init; }
 }

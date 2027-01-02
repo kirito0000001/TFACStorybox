@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using GalExcleTools.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 
 namespace GalExcleTools.Controls;
 
@@ -122,6 +123,7 @@ public sealed partial class VoiceScriptPage : UserControl
     private bool _isDirty;
     private Func<string, string?>? _resolveSpeakerDisplayName;
     private Func<string, string?>? _resolveSpeakerKey;
+    private Func<string, Brush?>? _resolveSpeakerBrush;
     private ProjectVoiceMapState _voiceMap = new();
     private HashSet<string> _lockedVoiceFiles = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, TimeSpan?> _audioDurationCache = new(StringComparer.OrdinalIgnoreCase);
@@ -148,6 +150,7 @@ public sealed partial class VoiceScriptPage : UserControl
         string? initialChapterCode,
         Func<string, string?>? resolveSpeakerDisplayName,
         Func<string, string?>? resolveSpeakerKey,
+        Func<string, Brush?>? resolveSpeakerBrush,
         ProjectVoiceMapState voiceMap,
         IReadOnlySet<string>? lockedVoiceFiles)
     {
@@ -169,6 +172,7 @@ public sealed partial class VoiceScriptPage : UserControl
             _settings = settings ?? new VoiceTrackSettings();
             _resolveSpeakerDisplayName = resolveSpeakerDisplayName;
             _resolveSpeakerKey = resolveSpeakerKey;
+            _resolveSpeakerBrush = resolveSpeakerBrush;
             _voiceMap = voiceMap ?? new ProjectVoiceMapState();
             _lockedVoiceFiles = lockedVoiceFiles is null
                 ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -1015,13 +1019,30 @@ public sealed partial class VoiceScriptPage : UserControl
     private VoiceScriptCardItem BuildCard(ScriptLine line)
     {
         var row = line.Row;
+        var hasSpeaker = !string.IsNullOrWhiteSpace(row.Speaker);
+        var speaker = SpeakerLabel(row.Speaker);
+        var status = BuildCardStatus(line);
+        var meta = $"{speaker} · {status}";
         return new VoiceScriptCardItem
         {
             RowId = row.Id,
             PrimaryText = line.ScriptText,
-            // 第二行把说话人并到核对 / 缺译 / 映射状态前面，列表只用两行显示。
-            MetaText = $"{SpeakerLabel(row.Speaker)} · {BuildCardStatus(line)}"
+            MetaText = meta,
+            // 第二行拆成角色名和状态两段：角色名走说话人代表色，状态保持次要文字。
+            SecondaryText = hasSpeaker ? speaker : string.Empty,
+            TertiaryText = hasSpeaker ? $" · {status}" : meta,
+            SpeakerBrush = hasSpeaker ? ResolveSpeakerForeground(row.Speaker) : null
         };
+    }
+
+    private Brush? ResolveSpeakerForeground(string? speaker)
+    {
+        if (string.IsNullOrWhiteSpace(speaker) || _resolveSpeakerBrush is null)
+        {
+            return null;
+        }
+
+        return _resolveSpeakerBrush(speaker.Trim());
     }
 
     private void LinePrimaryTextBlock_Loaded(object sender, RoutedEventArgs e)
@@ -1322,6 +1343,7 @@ public sealed partial class VoiceScriptPage : UserControl
         try
         {
             DetailSpeakerRow.Value = SpeakerLabel(row.Speaker);
+            DetailSpeakerRow.ValueForeground = ResolveSpeakerForeground(row.Speaker);
             // 页面固定章节，按钮里只放行自己的稳定 ID。
             DetailIdRow.Value = string.IsNullOrWhiteSpace(row.StableRowId)
                 ? row.Id
