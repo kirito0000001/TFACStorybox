@@ -12,7 +12,7 @@ using Windows.ApplicationModel.DataTransfer;
 namespace GalExcleTools.Controls;
 
 /// <summary>
-/// 「配音台本」整页：一份主数据，总表 / 角色台本 / 核对 / 缺漏等视图共用。
+/// 「配音台本」整页：一份主数据，总表 / 角色台本 / 核对 / 缺漏 / 声源授权 / 读音称谓 / 香盘表共用。
 ///
 /// <para>
 /// 行与台词正文实时取自剧情和本地化；这里只编辑台本的补充字段，并保存到
@@ -25,6 +25,7 @@ public sealed partial class VoiceScriptPage : UserControl
     private const string UnmarkedSpeakerLabel = "（未标注说话人）";
     private const string EmptyActualText = "（尚未填写实录文本）";
     private const string MissingTranslationLabel = "缺译文";
+    private const string UnmarkedCastRoleKey = "__unmarked__";
 
     private sealed class OptionItem
     {
@@ -67,7 +68,10 @@ public sealed partial class VoiceScriptPage : UserControl
         Total,
         Role,
         Verification,
-        Coverage
+        Coverage,
+        Cast,
+        Appendix,
+        Stats
     }
 
     [Flags]
@@ -191,7 +195,7 @@ public sealed partial class VoiceScriptPage : UserControl
                 (note.EndsWith("。", StringComparison.Ordinal) ? string.Empty : "。") +
                 "未核对项不代表实际录音与台词一致。";
 
-            ViewModeBox.ItemsSource = new[] { "总表", "角色台本", "核对", "缺漏" };
+            ViewModeBox.ItemsSource = new[] { "总表", "角色台本", "核对", "缺漏", "声源授权", "读音称谓", "香盘表" };
             ViewModeBox.SelectedIndex = 0;
 
             LanguageBox.ItemsSource = _languageOptions;
@@ -212,6 +216,9 @@ public sealed partial class VoiceScriptPage : UserControl
 
             SearchBox.Text = string.Empty;
             _viewMode = ScriptViewMode.Total;
+            _selectedCastCard = null;
+            _selectedCastRoleKey = null;
+            _selectedAppendixId = null;
             PageSaveStateText.Text = "已加载";
         }
         finally
@@ -237,12 +244,12 @@ public sealed partial class VoiceScriptPage : UserControl
             return true;
         }
 
-        return TryCommitAndSaveDetail();
+        return TryCommitActiveEdits();
     }
 
     private void BackButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!_isReady || !TryCommitAndSaveDetail())
+        if (!_isReady || !TryCommitActiveEdits())
         {
             return;
         }
@@ -421,6 +428,9 @@ public sealed partial class VoiceScriptPage : UserControl
             1 => ScriptViewMode.Role,
             2 => ScriptViewMode.Verification,
             3 => ScriptViewMode.Coverage,
+            4 => ScriptViewMode.Cast,
+            5 => ScriptViewMode.Appendix,
+            6 => ScriptViewMode.Stats,
             _ => ScriptViewMode.Total
         };
         if (newMode == _viewMode)
@@ -429,7 +439,7 @@ public sealed partial class VoiceScriptPage : UserControl
         }
 
         var preferredRowId = _selectedLine?.RowId;
-        if (!TryCommitAndSaveDetail())
+        if (!TryCommitActiveEdits())
         {
             _isUpdatingUi = true;
             try
@@ -445,8 +455,9 @@ public sealed partial class VoiceScriptPage : UserControl
         }
 
         _viewMode = newMode;
+        _audioPreview.Stop();
 
-        if (_viewMode == ScriptViewMode.Role)
+        if (_viewMode is ScriptViewMode.Role or ScriptViewMode.Stats)
         {
             _isUpdatingUi = true;
             try
@@ -458,7 +469,9 @@ public sealed partial class VoiceScriptPage : UserControl
                     ChapterBox.SelectedItem = allChapters;
                 }
 
-                if (RoleBox.SelectedItem is not OptionItem && _roleOptions.Count > 0)
+                if (_viewMode == ScriptViewMode.Role &&
+                    RoleBox.SelectedItem is not OptionItem &&
+                    _roleOptions.Count > 0)
                 {
                     RoleBox.SelectedItem = _roleOptions[0];
                 }
@@ -470,7 +483,7 @@ public sealed partial class VoiceScriptPage : UserControl
         }
 
         ApplyViewControls();
-        RefreshCards(preferredRowId, selectFirstIfMissing: true);
+        RefreshCurrentView(preferredRowId);
     }
 
     private void LanguageBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -488,7 +501,7 @@ public sealed partial class VoiceScriptPage : UserControl
         }
 
         var preferredRowId = _selectedLine?.RowId;
-        if (!TryCommitAndSaveDetail())
+        if (!TryCommitActiveEdits())
         {
             _isUpdatingUi = true;
             try
@@ -505,7 +518,7 @@ public sealed partial class VoiceScriptPage : UserControl
 
         _language = selectedLanguage;
         BuildLinesForCurrentLanguage();
-        RefreshCards(preferredRowId, selectFirstIfMissing: true);
+        RefreshCurrentView(preferredRowId);
     }
 
     private void ChapterBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -542,12 +555,12 @@ public sealed partial class VoiceScriptPage : UserControl
         }
 
         var preferredRowId = _selectedLine?.RowId;
-        if (!TryCommitAndSaveDetail())
+        if (!TryCommitActiveEdits())
         {
             return;
         }
 
-        RefreshCards(preferredRowId, selectFirstIfMissing: true);
+        RefreshCurrentView(preferredRowId);
     }
 
     private void DetailTextBox_TextChanged(object sender, TextChangedEventArgs e)
@@ -572,13 +585,53 @@ public sealed partial class VoiceScriptPage : UserControl
 
     private void MarkDirtyUnlessLoading()
     {
-        if (_isLoadingDetail || _selectedLine is null)
+        if (!_isReady || _isLoadingDetail)
         {
             return;
         }
 
         _isDirty = true;
         PageSaveStateText.Text = "有未保存修改";
+    }
+
+    private bool TryCommitActiveEdits()
+    {
+        return _viewMode switch
+        {
+            ScriptViewMode.Cast => TryCommitCastAndSave(),
+            ScriptViewMode.Appendix => TryCommitAppendixAndSave(),
+            ScriptViewMode.Stats => true,
+            _ => TryCommitAndSaveDetail()
+        };
+    }
+
+    private bool SaveDocumentWithFeedback()
+    {
+        if (_project is not { } project)
+        {
+            return false;
+        }
+
+        try
+        {
+            _store.Save(project, _document);
+        }
+        catch (Exception error)
+        {
+            ToolboxLog.Warn("[配音台本] 保存失败。", error);
+            TipToast.Show(
+                TipToastSeverity.Error,
+                "保存配音台本失败",
+                error.Message,
+                owner: this);
+            _isDirty = true;
+            PageSaveStateText.Text = "有未保存修改";
+            return false;
+        }
+
+        _isDirty = false;
+        PageSaveStateText.Text = $"已保存 {DateTime.Now:HH:mm:ss}";
+        return true;
     }
 
     private bool TryCommitAndSaveDetail(bool forceReverify = false)
@@ -591,11 +644,6 @@ public sealed partial class VoiceScriptPage : UserControl
         if (!_isDirty && !forceReverify)
         {
             return true;
-        }
-
-        if (_project is not { } project)
-        {
-            return false;
         }
 
         var entry = line.Entry;
@@ -640,26 +688,7 @@ public sealed partial class VoiceScriptPage : UserControl
         }
 
         _document.AttachEntry(line.RowId, line.Language, entry);
-        try
-        {
-            _store.Save(project, _document);
-        }
-        catch (Exception error)
-        {
-            ToolboxLog.Warn("[配音台本] 保存失败。", error);
-            TipToast.Show(
-                TipToastSeverity.Error,
-                "保存配音台本失败",
-                error.Message,
-                owner: this);
-            _isDirty = true;
-            PageSaveStateText.Text = "有未保存修改";
-            return false;
-        }
-
-        _isDirty = false;
-        PageSaveStateText.Text = $"已保存 {DateTime.Now:HH:mm:ss}";
-        return true;
+        return SaveDocumentWithFeedback();
     }
 
     private string ReadVerification() =>
@@ -745,6 +774,32 @@ public sealed partial class VoiceScriptPage : UserControl
         LoadDetailForCard(target);
     }
 
+    private void RefreshCurrentView(string? preferredLineRowId = null)
+    {
+        if (!_isReady)
+        {
+            return;
+        }
+
+        switch (_viewMode)
+        {
+            case ScriptViewMode.Cast:
+                RefreshCastView(_selectedCastRoleKey, selectFirstIfMissing: true);
+                break;
+            case ScriptViewMode.Appendix:
+                RefreshAppendixView(_selectedAppendixId, selectFirstIfMissing: true);
+                break;
+            case ScriptViewMode.Stats:
+                RefreshStatsView();
+                break;
+            default:
+                RefreshCards(
+                    preferredLineRowId ?? _selectedLine?.RowId,
+                    selectFirstIfMissing: true);
+                break;
+        }
+    }
+
     private List<ScriptLine> GetScopeLines()
     {
         if (_viewMode == ScriptViewMode.Coverage)
@@ -752,18 +807,18 @@ public sealed partial class VoiceScriptPage : UserControl
             return GetCoverageLines();
         }
 
-        var chapterCode = (ChapterBox.SelectedItem as OptionItem)?.Value;
-        var hasChapterFilter = !string.IsNullOrWhiteSpace(chapterCode);
-        OptionItem? role = null;
         if (_viewMode == ScriptViewMode.Role)
         {
-            role = RoleBox.SelectedItem as OptionItem;
-            if (role is null)
-            {
-                return [];
-            }
+            return GetRoleLines(RoleBox.SelectedItem as OptionItem);
         }
 
+        return GetChapterLines();
+    }
+
+    private List<ScriptLine> GetChapterLines(bool includedOnly = false)
+    {
+        var chapterCode = (ChapterBox.SelectedItem as OptionItem)?.Value;
+        var hasChapterFilter = !string.IsNullOrWhiteSpace(chapterCode);
         var scope = new List<ScriptLine>();
         foreach (var line in _allLines)
         {
@@ -773,12 +828,9 @@ public sealed partial class VoiceScriptPage : UserControl
                 continue;
             }
 
-            if (_viewMode == ScriptViewMode.Role)
+            if (includedOnly && !line.Entry.IncludeInScript)
             {
-                if (!line.Entry.IncludeInScript || role is null || !MatchesRole(line, role))
-                {
-                    continue;
-                }
+                continue;
             }
 
             scope.Add(line);
@@ -787,27 +839,19 @@ public sealed partial class VoiceScriptPage : UserControl
         return scope;
     }
 
-    private List<ScriptLine> GetCoverageLines()
+    private List<ScriptLine> GetRoleLines(OptionItem? role)
     {
-        var chapterCode = (ChapterBox.SelectedItem as OptionItem)?.Value;
-        var hasChapterFilter = !string.IsNullOrWhiteSpace(chapterCode);
-        var scope = new List<ScriptLine>();
-        foreach (var line in _allLines)
-        {
-            if (hasChapterFilter &&
-                !string.Equals(line.Row.ChapterCode, chapterCode, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (GetCoverageIssue(line) != CoverageIssue.None)
-            {
-                scope.Add(line);
-            }
-        }
-
-        return scope;
+        return role is null
+            ? []
+            : GetChapterLines(includedOnly: true)
+                .Where(line => MatchesRole(line, role))
+                .ToList();
     }
+
+    private List<ScriptLine> GetCoverageLines() =>
+        GetChapterLines(includedOnly: true)
+            .Where(line => GetCoverageIssue(line) != CoverageIssue.None)
+            .ToList();
 
     private static CoverageIssue GetCoverageIssue(ScriptLine line)
     {
@@ -1671,13 +1715,31 @@ public sealed partial class VoiceScriptPage : UserControl
 
     private void ApplyViewControls()
     {
+        var isLineView = _viewMode is ScriptViewMode.Total
+            or ScriptViewMode.Role
+            or ScriptViewMode.Verification
+            or ScriptViewMode.Coverage;
         var isRoleView = _viewMode == ScriptViewMode.Role;
+
+        LineViewsRoot.Visibility = isLineView ? Visibility.Visible : Visibility.Collapsed;
+        CastViewRoot.Visibility = _viewMode == ScriptViewMode.Cast
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        AppendixViewRoot.Visibility = _viewMode == ScriptViewMode.Appendix
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        StatsViewRoot.Visibility = _viewMode == ScriptViewMode.Stats
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        FilterSearchRow.Visibility = isLineView ? Visibility.Visible : Visibility.Collapsed;
         RoleBox.Visibility = isRoleView ? Visibility.Visible : Visibility.Collapsed;
-        StatusFilterBox.Visibility = _viewMode == ScriptViewMode.Coverage
-            ? Visibility.Collapsed
-            : Visibility.Visible;
+        StatusFilterBox.Visibility = _viewMode is ScriptViewMode.Total
+            or ScriptViewMode.Role
+            or ScriptViewMode.Verification
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         RoleExportButton.Visibility = isRoleView ? Visibility.Visible : Visibility.Collapsed;
-        ExportMenuButton.Visibility = isRoleView ? Visibility.Collapsed : Visibility.Visible;
+        ExportMenuButton.Visibility = Visibility.Visible;
         UpdateRoleExportAvailability();
     }
 

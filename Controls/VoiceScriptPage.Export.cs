@@ -19,7 +19,7 @@ public sealed partial class VoiceScriptPage
 
     private async void ExportRoleCsv_Click(object sender, RoutedEventArgs e)
     {
-        if (!_isReady || !TryCommitAndSaveDetail())
+        if (!_isReady || !TryCommitActiveEdits())
         {
             return;
         }
@@ -31,7 +31,7 @@ public sealed partial class VoiceScriptPage
             return;
         }
 
-        var scope = GetScopeLines();
+        var scope = GetRoleLines(role);
         if (scope.Count == 0)
         {
             ShowExportNote(TipToastSeverity.Warning, "没有可导出的台词", "当前角色在当前范围内没有纳入台本的台词。");
@@ -95,12 +95,12 @@ public sealed partial class VoiceScriptPage
         string title,
         Func<IReadOnlyList<ScriptLine>, string> buildCsv)
     {
-        if (!_isReady || !TryCommitAndSaveDetail())
+        if (!_isReady || !TryCommitActiveEdits())
         {
             return;
         }
 
-        var scope = GetScopeLines();
+        var scope = GetChapterLines();
         if (scope.Count == 0)
         {
             ShowExportNote(TipToastSeverity.Warning, "没有可导出的台词", "当前范围内没有台词。");
@@ -132,12 +132,12 @@ public sealed partial class VoiceScriptPage
 
     private async void ExportSnapshotJson_Click(object sender, RoutedEventArgs e)
     {
-        if (!_isReady || !TryCommitAndSaveDetail())
+        if (!_isReady || !TryCommitActiveEdits())
         {
             return;
         }
 
-        var scope = GetScopeLines();
+        var scope = GetChapterLines();
         if (scope.Count == 0)
         {
             ShowExportNote(TipToastSeverity.Warning, "没有可导出的台词", "当前范围内没有台词。");
@@ -173,7 +173,7 @@ public sealed partial class VoiceScriptPage
 
     private async void ExportCoverageCsv_Click(object sender, RoutedEventArgs e)
     {
-        if (!_isReady || !TryCommitAndSaveDetail())
+        if (!_isReady || !TryCommitActiveEdits())
         {
             return;
         }

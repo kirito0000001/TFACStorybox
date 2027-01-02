@@ -5,7 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!--
-        「配音台本」整页：总表 / 角色台本 / 核对 / 缺漏等视图共用一份主数据。
+        「配音台本」整页：总表 / 角色台本 / 核对 / 缺漏 / 声源授权 / 读音称谓 / 香盘表共用一份主数据。
         正文、译文、语音映射仍从原项目文件实时读取；这里只把台本补充字段落
         Tools/story.voice-script.json。
     -->
@@ -85,7 +85,7 @@
 
                     <ComboBox
                         x:Name="ViewModeBox"
-                        Width="112"
+                        Width="136"
                         Header="视图"
                         SelectionChanged="ViewModeBox_SelectionChanged" />
                     <ComboBox
@@ -141,7 +141,10 @@
                     </StackPanel>
                 </Grid>
 
-                <Grid Grid.Row="1" ColumnSpacing="10">
+                <Grid
+                    x:Name="FilterSearchRow"
+                    Grid.Row="1"
+                    ColumnSpacing="10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
@@ -166,8 +169,9 @@
             Style="{StaticResource SubtleTextStyle}"
             TextWrapping="Wrap" />
 
-        <!-- 左：台词列表；右：单句详情 -->
-        <Grid Grid.Row="4" ColumnSpacing="12">
+        <!-- 台词视图：左列表；右单句详情。其他视图叠在同一个内容区域里。 -->
+        <Grid Grid.Row="4">
+            <Grid x:Name="LineViewsRoot" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="390" />
@@ -439,6 +443,381 @@
                     </ScrollViewer>
                 </Grid>
             </Border>
+            </Grid>
+
+            <Grid
+                x:Name="CastViewRoot"
+                ColumnSpacing="12"
+                Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="390" />
+                </Grid.ColumnDefinitions>
+
+                <Border Style="{StaticResource PanelBorderStyle}">
+                    <Grid>
+                        <ListView
+                            x:Name="CastList"
+                            HorizontalContentAlignment="Stretch"
+                            SelectionChanged="CastList_SelectionChanged"
+                            SelectionMode="Single">
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Padding" Value="4" />
+                                    <Setter Property="Margin" Value="0,0,0,2" />
+                                </Style>
+                            </ListView.ItemContainerStyle>
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Padding="8,6" RowSpacing="2">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock
+                                            Text="{Binding MetaText}"
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            TextWrapping="Wrap" />
+                                        <TextBlock
+                                            Grid.Row="1"
+                                            Text="{Binding PrimaryText}"
+                                            TextWrapping="Wrap" />
+                                        <TextBlock
+                                            Grid.Row="2"
+                                            FontSize="12"
+                                            Text="{Binding SecondaryText}"
+                                            TextWrapping="Wrap" />
+                                        <TextBlock
+                                            Grid.Row="3"
+                                            Text="{Binding TertiaryText}"
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            TextWrapping="Wrap" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <TextBlock
+                            x:Name="CastEmptyHintText"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource SubtleTextStyle}"
+                            Text="当前项目还没有可登记的角色。"
+                            TextWrapping="Wrap"
+                            Visibility="Collapsed" />
+                    </Grid>
+                </Border>
+
+                <Border
+                    Grid.Column="1"
+                    Padding="12"
+                    Style="{StaticResource PanelBorderStyle}">
+                    <Grid>
+                        <TextBlock
+                            x:Name="CastDetailPlaceholder"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource SubtleTextStyle}"
+                            Text="在左侧选择一个角色，登记声源与授权。"
+                            TextWrapping="Wrap" />
+                        <ScrollViewer
+                            x:Name="CastScroller"
+                            VerticalScrollBarVisibility="Auto"
+                            Visibility="Collapsed">
+                            <StackPanel Padding="0,0,8,0" Spacing="8">
+                                <Grid ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="2">
+                                        <TextBlock
+                                            x:Name="CastHeadingText"
+                                            FontWeight="SemiBold"
+                                            TextWrapping="Wrap" />
+                                        <TextBlock
+                                            x:Name="CastRoleKeyText"
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <Button
+                                        x:Name="CastSaveButton"
+                                        Grid.Column="1"
+                                        VerticalAlignment="Top"
+                                        Click="CastSaveButton_Click"
+                                        Content="保存本角色"
+                                        IsEnabled="False" />
+                                </Grid>
+                                <TextBlock
+                                    x:Name="CastRegistrationHintText"
+                                    Style="{StaticResource SubtleTextStyle}"
+                                    TextWrapping="Wrap" />
+                                <ComboBox
+                                    x:Name="CastSourceTypeBox"
+                                    Header="来源类型"
+                                    SelectionChanged="CastSourceTypeBox_SelectionChanged">
+                                    <ComboBoxItem Content="未知" />
+                                    <ComboBoxItem Content="真人" />
+                                    <ComboBoxItem Content="AI" />
+                                </ComboBox>
+                                <TextBox
+                                    x:Name="CastPerformerBox"
+                                    Header="演员 / 配音员"
+                                    PlaceholderText="真人填写演员；AI 可留空"
+                                    TextChanged="CastTextBox_TextChanged" />
+                                <TextBox
+                                    x:Name="CastProviderBox"
+                                    Header="工作室 / 供应商"
+                                    PlaceholderText="录音工作室、供应商或生成服务"
+                                    TextChanged="CastTextBox_TextChanged" />
+                                <TextBox
+                                    x:Name="CastRecordedOnBox"
+                                    Header="录制 / 生成日期"
+                                    PlaceholderText="例如 2027-01"
+                                    TextChanged="CastTextBox_TextChanged" />
+                                <TextBox
+                                    x:Name="CastAuthorizationBox"
+                                    Header="授权 / 合同引用"
+                                    PlaceholderText="合同编号或文件名"
+                                    TextChanged="CastTextBox_TextChanged"
+                                    TextWrapping="Wrap" />
+                                <TextBox
+                                    x:Name="CastNotesBox"
+                                    AcceptsReturn="True"
+                                    Header="备注"
+                                    MinHeight="56"
+                                    TextChanged="CastTextBox_TextChanged"
+                                    TextWrapping="Wrap" />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <Grid
+                x:Name="AppendixViewRoot"
+                RowSpacing="8"
+                Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button
+                        x:Name="AppendixAddButton"
+                        Click="AppendixAddButton_Click"
+                        Content="新增条目" />
+                    <TextBlock
+                        Grid.Column="1"
+                        VerticalAlignment="Center"
+                        Style="{StaticResource SubtleTextStyle}"
+                        Text="读音、声调、自称与称谓只写入当前语种。"
+                        TextWrapping="Wrap" />
+                </Grid>
+
+                <Grid
+                    Grid.Row="1"
+                    ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="390" />
+                    </Grid.ColumnDefinitions>
+
+                    <Border Style="{StaticResource PanelBorderStyle}">
+                        <Grid>
+                            <ListView
+                                x:Name="AppendixList"
+                                HorizontalContentAlignment="Stretch"
+                                SelectionChanged="AppendixList_SelectionChanged"
+                                SelectionMode="Single">
+                                <ListView.ItemContainerStyle>
+                                    <Style TargetType="ListViewItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Padding" Value="4" />
+                                        <Setter Property="Margin" Value="0,0,0,2" />
+                                    </Style>
+                                </ListView.ItemContainerStyle>
+                                <ListView.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Padding="8,6" RowSpacing="2">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <TextBlock
+                                                Text="{Binding MetaText}"
+                                                Style="{StaticResource SubtleTextStyle}"
+                                                TextWrapping="Wrap" />
+                                            <TextBlock
+                                                Grid.Row="1"
+                                                Text="{Binding PrimaryText}"
+                                                TextWrapping="Wrap" />
+                                            <TextBlock
+                                                Grid.Row="2"
+                                                FontSize="12"
+                                                Text="{Binding SecondaryText}"
+                                                TextWrapping="Wrap" />
+                                            <TextBlock
+                                                Grid.Row="3"
+                                                Text="{Binding TertiaryText}"
+                                                Style="{StaticResource SubtleTextStyle}"
+                                                TextWrapping="Wrap" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                            <TextBlock
+                                x:Name="AppendixEmptyHintText"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource SubtleTextStyle}"
+                                Text="当前语种还没有读音或称谓附录。"
+                                TextWrapping="Wrap"
+                                Visibility="Collapsed" />
+                        </Grid>
+                    </Border>
+
+                    <Border
+                        Grid.Column="1"
+                        Padding="12"
+                        Style="{StaticResource PanelBorderStyle}">
+                        <Grid>
+                            <TextBlock
+                                x:Name="AppendixDetailPlaceholder"
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource SubtleTextStyle}"
+                                Text="选择左侧的附录条目，或点上方“新增条目”。"
+                                TextWrapping="Wrap" />
+                            <ScrollViewer
+                                x:Name="AppendixScroller"
+                                VerticalScrollBarVisibility="Auto"
+                                Visibility="Collapsed">
+                                <StackPanel Padding="0,0,8,0" Spacing="8">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock
+                                            x:Name="AppendixHeadingText"
+                                            VerticalAlignment="Center"
+                                            FontWeight="SemiBold"
+                                            TextWrapping="Wrap" />
+                                        <StackPanel
+                                            Grid.Column="1"
+                                            Orientation="Horizontal"
+                                            Spacing="6">
+                                            <Button
+                                                x:Name="AppendixSaveButton"
+                                                Click="AppendixSaveButton_Click"
+                                                Content="保存本条目"
+                                                IsEnabled="False" />
+                                            <Button
+                                                x:Name="AppendixDeleteButton"
+                                                Click="AppendixDeleteButton_Click"
+                                                Content="删除"
+                                                IsEnabled="False" />
+                                        </StackPanel>
+                                    </Grid>
+                                    <ComboBox
+                                        x:Name="AppendixKindBox"
+                                        Header="类型"
+                                        SelectionChanged="AppendixKindBox_SelectionChanged">
+                                        <ComboBoxItem Content="读音 / 声调" />
+                                        <ComboBoxItem Content="自称 / 称谓" />
+                                    </ComboBox>
+                                    <TextBox
+                                        x:Name="AppendixTermBox"
+                                        Header="词 / 专名 / 角色"
+                                        TextChanged="AppendixTextBox_TextChanged"
+                                        TextWrapping="Wrap" />
+                                    <TextBox
+                                        x:Name="AppendixReadingBox"
+                                        Header="读音 / 声调 / 称呼写法"
+                                        TextChanged="AppendixTextBox_TextChanged"
+                                        TextWrapping="Wrap" />
+                                    <TextBox
+                                        x:Name="AppendixNoteBox"
+                                        AcceptsReturn="True"
+                                        Header="备注"
+                                        MinHeight="64"
+                                        TextChanged="AppendixTextBox_TextChanged"
+                                        TextWrapping="Wrap" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <Grid
+                x:Name="StatsViewRoot"
+                Visibility="Collapsed">
+                <Border Style="{StaticResource PanelBorderStyle}">
+                    <Grid>
+                        <ListView
+                            x:Name="StatsList"
+                            HorizontalContentAlignment="Stretch"
+                            SelectionMode="None">
+                            <ListView.ItemContainerStyle>
+                                <Style TargetType="ListViewItem">
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                    <Setter Property="Padding" Value="4" />
+                                    <Setter Property="Margin" Value="0,0,0,2" />
+                                </Style>
+                            </ListView.ItemContainerStyle>
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Padding="8,6" RowSpacing="2">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock
+                                            Text="{Binding MetaText}"
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            TextWrapping="Wrap" />
+                                        <TextBlock
+                                            Grid.Row="1"
+                                            Text="{Binding PrimaryText}"
+                                            TextWrapping="Wrap" />
+                                        <TextBlock
+                                            Grid.Row="2"
+                                            FontSize="12"
+                                            Text="{Binding SecondaryText}"
+                                            TextWrapping="Wrap" />
+                                        <TextBlock
+                                            Grid.Row="3"
+                                            Text="{Binding TertiaryText}"
+                                            Style="{StaticResource SubtleTextStyle}"
+                                            TextWrapping="Wrap" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                        <TextBlock
+                            x:Name="StatsEmptyHintText"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource SubtleTextStyle}"
+                            Text="当前范围没有可统计的台词。"
+                            TextWrapping="Wrap"
+                            Visibility="Collapsed" />
+                    </Grid>
+                </Border>
+            </Grid>
         </Grid>
     </Grid>
 </UserControl>
