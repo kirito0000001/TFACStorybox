@@ -60,6 +60,12 @@ namespace GalExcleTools
             _chapterBrowserMode = null;
             _workbenchReturnPage = WorkbenchReturnPage.ChapterBrowser;
 
+            if (mode == ChapterBrowserMode.Voice)
+            {
+                // 台本页是语音分区更深的一层；回到章节详情就说明已经离开台本。
+                UpdateProjectViewState(state => state.VoiceScriptOpen = false);
+            }
+
             ApplyChapterDetailMode(mode);
             ApplyChapterDetailChapter(chapter);
             ShowShellPage(ChapterDetailPage, GetChapterBrowserNavItem(mode));

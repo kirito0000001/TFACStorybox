@@ -97,6 +97,7 @@ public sealed partial class VoiceScriptPage : UserControl
     }
 
     private readonly VoiceScriptStore _store = new();
+    private readonly VoiceTrackSettingsStore _voiceTrackSettingsStore = new();
     private ProjectInfo? _project;
     private IReadOnlyList<ChapterInfo> _chapters = [];
     private IReadOnlyList<ProjectTextRow> _rows = [];
@@ -497,6 +498,13 @@ public sealed partial class VoiceScriptPage : UserControl
         }
 
         _language = selectedLanguage;
+        if (_project is { } project)
+        {
+            // 和语音表共用当前语种：写回 voice.settings.json，下次进台本或语音页沿用。
+            _settings.ActiveLanguage = selectedLanguage;
+            _voiceTrackSettingsStore.Write(project, _settings);
+        }
+
         BuildLinesForCurrentLanguage();
         RefreshCurrentView(preferredRowId);
     }

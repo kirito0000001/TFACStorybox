@@ -208,16 +208,11 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// 左栏「语音 / 本地化」的入口。
+    /// 左栏「语音 / 本地化」的入口：回到这一分区上次停的那一层。
     ///
-    /// 同样三级：上次编辑的那一章 → 直接进；否则进章节卡页。
-    /// 两者共用 <c>ProjectTextToolPage</c>，只是 mode 不同。
-    /// </summary>
-    /// <summary>
-    /// 左栏「语音 / 本地化」的入口：回到**这一分区上次停的那一层**
-    ///（语义同 <see cref="OpenStoryModuleEntry"/>，用户 2026-12-01 明确）。
-    ///
-    /// 记忆仍然包含语种这类附属状态，但它不决定"停在哪一页"。
+    /// 语音分区先看是否停在配音台本页；该页不占左栏，但比语音文本页更深一层。
+    /// 否则记着语音文本页就进文本页，没有就进章节卡页。本地化同样按文本页 / 章节卡页恢复。
+    /// 语种这类附属状态跟着记忆走，但它不决定停在哪一页。
     /// </summary>
     private void OpenProjectTextToolFromNavigation(ProjectTextToolMode mode)
     {
@@ -229,6 +224,15 @@ public sealed partial class MainWindow
 
         var isVoice = mode == ProjectTextToolMode.Voice;
         var state = ReadProjectViewState();
+
+        // 语音分区最后停在配音台本页时先回台本：该页不占左栏，但比语音文本页更深一层。
+        if (isVoice &&
+            state.VoiceScriptOpen &&
+            FindChapterByCode(state.VoiceScriptChapterCode) is { } voiceScriptChapter)
+        {
+            _ = OpenVoiceScriptPageAsync(voiceScriptChapter);
+            return;
+        }
 
         // 本地化还要把上次的语种恢复回来，否则切到本地化会退回默认语言。
         if (!isVoice && !string.IsNullOrWhiteSpace(state.LocalizationLanguage))

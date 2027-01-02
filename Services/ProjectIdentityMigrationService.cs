@@ -988,6 +988,7 @@ internal sealed class ProjectIdentityMigrationService
         var state = _projectViewStateService.Read(project);
         state.StoryChapterCode = RemapChapterCode(state.StoryChapterCode, chapterCodeMap);
         state.VoiceChapterCode = RemapChapterCode(state.VoiceChapterCode, chapterCodeMap);
+        state.VoiceScriptChapterCode = RemapChapterCode(state.VoiceScriptChapterCode, chapterCodeMap);
         state.LocalizationChapterCode = RemapChapterCode(state.LocalizationChapterCode, chapterCodeMap);
         _projectViewStateService.Write(project, state);
     }

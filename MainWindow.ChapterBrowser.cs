@@ -50,6 +50,7 @@ public sealed partial class MainWindow
                     break;
                 case ChapterBrowserMode.Voice:
                     state.VoiceInDetail = false;
+                    state.VoiceScriptOpen = false;
                     break;
                 case ChapterBrowserMode.Localization:
                     state.LocalizationInDetail = false;

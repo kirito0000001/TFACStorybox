@@ -88,6 +88,7 @@ namespace GalExcleTools
                 {
                     state.VoiceChapterCode = chapter.Code;
                     state.VoiceInDetail = true;
+                    state.VoiceScriptOpen = false;
                 }
                 else
                 {
@@ -386,6 +387,7 @@ namespace GalExcleTools
                 {
                     state.VoiceChapterCode = selected.Code;
                     state.VoiceInDetail = true;
+                    state.VoiceScriptOpen = false;
                     state.VoiceFilter = VoiceRowFilter.All.ToString();
                     state.VoiceFilterSpeaker = null;
                     state.VoiceScrollOffset = 0d;

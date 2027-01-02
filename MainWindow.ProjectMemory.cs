@@ -201,6 +201,11 @@ public sealed partial class MainWindow
                     return false;
                 }
 
+                if (TryRestoreVoiceScriptPage())
+                {
+                    return true;
+                }
+
                 ShowChapterBrowser(ChapterBrowserMode.Voice);
                 return true;
 

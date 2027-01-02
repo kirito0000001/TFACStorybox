@@ -62,6 +62,18 @@ internal sealed class ProjectViewState
     /// <summary>语音分区是否停在章节详情（语义同 <see cref="StoryInDetail"/>）。</summary>
     public bool VoiceInDetail { get; set; }
 
+    /// <summary>
+    /// 配音台本页上次是在哪一章打开的。只有 <see cref="VoiceScriptOpen"/> 为 true 时
+    /// 才表示停在台本页；否则只是上次打开过的章节。
+    /// </summary>
+    public string? VoiceScriptChapterCode { get; set; }
+
+    /// <summary>
+    /// 语音分区是否停在配音台本页。该页不占左栏，所以必须单独记一层；
+    /// 它优先于 <see cref="VoiceInDetail"/>（语音文本页），进语音别的页面时要清掉。
+    /// </summary>
+    public bool VoiceScriptOpen { get; set; }
+
     /// <summary>本地化分区是否停在章节详情（语义同 <see cref="StoryInDetail"/>）。</summary>
     public bool LocalizationInDetail { get; set; }
 
@@ -116,6 +128,8 @@ internal sealed class ProjectViewState
             AssetLayers = AssetLayers.Select(layer => layer with { }).ToList(),
             StoryInDetail = StoryInDetail,
             VoiceInDetail = VoiceInDetail,
+            VoiceScriptChapterCode = VoiceScriptChapterCode,
+            VoiceScriptOpen = VoiceScriptOpen,
             LocalizationInDetail = LocalizationInDetail
         };
     }
@@ -139,6 +153,8 @@ internal sealed class ProjectViewState
                LayerListsEqual(AssetLayers, other.AssetLayers) &&
                StoryInDetail == other.StoryInDetail &&
                VoiceInDetail == other.VoiceInDetail &&
+               string.Equals(VoiceScriptChapterCode, other.VoiceScriptChapterCode, StringComparison.Ordinal) &&
+               VoiceScriptOpen == other.VoiceScriptOpen &&
                LocalizationInDetail == other.LocalizationInDetail;
     }
 

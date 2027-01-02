@@ -6,11 +6,34 @@ using Microsoft.UI.Xaml.Controls;
 namespace GalExcleTools;
 
 /// <summary>
-/// 「配音台本」页的宿主接线：从语音分区的章节详情进入，返回时回到同一章详情。
+/// 「配音台本」页的宿主接线：从语音分区的章节详情进入，返回时回到同一章详情；
+/// 停在这一页会写进项目浏览位置，供重启和从别的分区切回语音时恢复。
 /// </summary>
 public sealed partial class MainWindow
 {
     private ChapterInfo? _voiceScriptReturnChapter;
+
+    /// <summary>
+    /// 启动恢复：上次停在配音台本页时，回到那一章继续打开台本。
+    /// 找不到章节就返回 false，交给语音分区原本的入口落到章节卡页。
+    /// </summary>
+    private bool TryRestoreVoiceScriptPage()
+    {
+        if (_currentProject is null)
+        {
+            return false;
+        }
+
+        var state = ReadProjectViewState();
+        if (!state.VoiceScriptOpen ||
+            FindChapterByCode(state.VoiceScriptChapterCode) is not { } chapter)
+        {
+            return false;
+        }
+
+        _ = OpenVoiceScriptPageAsync(chapter);
+        return true;
+    }
 
     private async void ChapterDetailVoiceScriptRow_Click(object sender, RoutedEventArgs e)
     {
@@ -28,6 +51,7 @@ public sealed partial class MainWindow
         }
 
         var pageGeneration = _shellPageGeneration;
+        var navigationRequestId = _shellNavigationRequestId;
         try
         {
             await _storySaveCoordinator.FlushAsync();
@@ -44,6 +68,7 @@ public sealed partial class MainWindow
         }
 
         if (pageGeneration != _shellPageGeneration ||
+            navigationRequestId != _shellNavigationRequestId ||
             _currentProject is not { } currentProject ||
             !string.Equals(currentProject.Path, project.Path, StringComparison.OrdinalIgnoreCase))
         {
@@ -81,6 +106,14 @@ public sealed partial class MainWindow
                 lockedVoiceFiles);
 
             ShowShellPage(VoiceScriptHost, VoiceNavItem);
+            // 和文本工具页一样：进了整页就不算停在章节卡页。
+            _chapterBrowserMode = null;
+            UpdateProjectViewState(state =>
+            {
+                state.VoiceScriptOpen = true;
+                state.VoiceScriptChapterCode = chapter.Code;
+                state.VoiceInDetail = false;
+            });
             PlayPageEntrance(VoiceScriptHost);
             AppendLog(LogKind.User, $"打开配音台本：{chapter.Code}");
         }
