@@ -316,7 +316,7 @@ public sealed partial class VoiceScriptPage : UserControl
         RefreshCards(_selectedLine?.RowId, selectFirstIfMissing: true);
     }
 
-    private async void AudioPreviewButton_Click(object sender, RoutedEventArgs e)
+    private async void AudioMappingRow_Click(object sender, RoutedEventArgs e)
     {
         if (_selectedLine is not { } line ||
             !line.HasAudioMapping ||
@@ -360,7 +360,7 @@ public sealed partial class VoiceScriptPage : UserControl
 
     private void UpdateAudioPreviewState()
     {
-        if (AudioPreviewButton is null)
+        if (AudioMappingRow is null)
         {
             return;
         }
@@ -368,11 +368,46 @@ public sealed partial class VoiceScriptPage : UserControl
         var line = _selectedLine;
         var path = line?.AudioPath;
         var canPlay = line is not null && line.AudioExists && !string.IsNullOrWhiteSpace(path);
-        AudioPreviewButton.IsEnabled = canPlay;
         var isPlaying = canPlay &&
                         _audioPreview.IsPlaying &&
                         string.Equals(_audioPreview.CurrentPath, path, StringComparison.OrdinalIgnoreCase);
-        AudioPreviewButton.Content = isPlaying ? "停止试听" : "试听";
+        AudioMappingRow.IsReadOnly = !canPlay;
+
+        if (line is null)
+        {
+            AudioMappingRow.Value = "—";
+            ToolTipService.SetToolTip(AudioMappingRow, string.Empty);
+        }
+        else if (!line.HasAudioMapping)
+        {
+            AudioMappingRow.Value = "未映射";
+            ToolTipService.SetToolTip(AudioMappingRow, "当前语种还没有映射音频。");
+        }
+        else if (!line.AudioExists)
+        {
+            AudioMappingRow.Value = "文件丢失";
+            ToolTipService.SetToolTip(
+                AudioMappingRow,
+                "映射的音频文件不存在。\n" + AudioPathForDisplay(line.AudioPath));
+        }
+        else
+        {
+            var duration = GetAudioDuration(line.AudioPath);
+            AudioMappingRow.Value = isPlaying
+                ? "停止试听"
+                : duration is { } value
+                    ? $"试听 · {VoiceLoudnessDisplay.FormatDuration(value)}"
+                    : "试听";
+            var tooltip = isPlaying ? "正在试听，点击停止。" : "点击试听。";
+            if (line.AudioLocked)
+            {
+                tooltip += "\n文件已锁定。";
+            }
+
+            ToolTipService.SetToolTip(
+                AudioMappingRow,
+                tooltip + "\n" + AudioPathForDisplay(line.AudioPath));
+        }
     }
 
     internal void StopAudioPreview()
@@ -1160,33 +1195,6 @@ public sealed partial class VoiceScriptPage : UserControl
         }
     }
 
-    private string BuildAudioStatusDetail(ScriptLine line)
-    {
-        if (!line.HasAudioMapping)
-        {
-            return "未映射：当前语种还没有对应的配音文件。";
-        }
-
-        var parts = new List<string>
-        {
-            line.AudioExists ? "文件存在" : "文件丢失"
-        };
-        if (line.AudioLocked)
-        {
-            parts.Add("已锁定");
-        }
-
-        if (line.AudioExists)
-        {
-            var duration = GetAudioDuration(line.AudioPath);
-            parts.Add(duration is { } value
-                ? $"时长 {VoiceLoudnessDisplay.FormatDuration(value)}"
-                : "时长未知");
-        }
-
-        return string.Join(" · ", parts);
-    }
-
     private EffectiveStatus GetEffectiveStatus(ScriptLine line)
     {
         var entry = line.Entry;
@@ -1296,23 +1304,14 @@ public sealed partial class VoiceScriptPage : UserControl
         _isLoadingDetail = true;
         try
         {
-            DetailHeadingText.Text = SpeakerLabel(row.Speaker);
-            DetailScriptText.Text = line.ScriptText;
-
-            var showSource = !string.Equals(line.ScriptText, row.Text, StringComparison.Ordinal);
-            DetailSourceHeader.Visibility = showSource ? Visibility.Visible : Visibility.Collapsed;
-            DetailSourceText.Visibility = showSource ? Visibility.Visible : Visibility.Collapsed;
-            DetailSourceText.Text = showSource ? row.Text : string.Empty;
-
+            DetailSpeakerRow.Value = SpeakerLabel(row.Speaker);
+            // 页面固定章节，按钮里只放行自己的稳定 ID。
+            DetailIdRow.Value = string.IsNullOrWhiteSpace(row.StableRowId)
+                ? row.Id
+                : row.StableRowId;
             DetailTranslationWarning.Visibility = line.IsTranslationMissing
                 ? Visibility.Visible
                 : Visibility.Collapsed;
-
-            AudioStatusText.Text = BuildAudioStatusDetail(line);
-            AudioPathText.Text = line.HasAudioMapping
-                ? AudioPathForDisplay(line.AudioPath)
-                : "尚无映射文件";
-            ToolTipService.SetToolTip(AudioPathText, line.AudioPath ?? string.Empty);
             UpdateAudioPreviewState();
 
             IncludeInScriptCheckBox.IsChecked = entry.IncludeInScript;

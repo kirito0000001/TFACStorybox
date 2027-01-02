@@ -2,7 +2,8 @@
 <UserControl
     x:Class="GalExcleTools.Controls.VoiceScriptPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:GalExcleTools.Controls">
 
     <!--
         「配音台本」整页：总表 / 角色台本 / 核对 / 缺漏 / 声源授权 / 读音称谓 / 香盘表共用一份主数据。
@@ -227,95 +228,67 @@
                 </Grid>
             </Border>
 
-            <Border Grid.Column="1" Padding="12" Style="{StaticResource PanelBorderStyle}">
-                <Grid>
-                    <TextBlock
+            <Grid Grid.Column="1">
+                    <Border
                         x:Name="DetailPlaceholder"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center"
-                        Style="{StaticResource SubtleTextStyle}"
-                        Text="在左侧选择一句台词查看或补写台本。"
-                        TextWrapping="Wrap" />
+                        Padding="12"
+                        Style="{StaticResource PanelBorderStyle}">
+                        <TextBlock
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Style="{StaticResource SubtleTextStyle}"
+                            Text="在左侧选择一句台词查看或补写台本。"
+                            TextWrapping="Wrap" />
+                    </Border>
 
                     <ScrollViewer
                         x:Name="DetailScroller"
                         VerticalScrollBarVisibility="Auto"
                         Visibility="Collapsed">
-                        <StackPanel Spacing="8" Padding="0,0,8,0">
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock
-                                    x:Name="DetailHeadingText"
-                                    VerticalAlignment="Center"
-                                    FontWeight="SemiBold"
-                                    TextWrapping="Wrap" />
-                                <Button
-                                    x:Name="SaveLineButton"
-                                    Grid.Column="1"
-                                    VerticalAlignment="Top"
-                                    Click="SaveLineButton_Click"
-                                    Content="保存本句" />
-                            </Grid>
+                        <StackPanel Spacing="10" Padding="0,0,8,0">
+                            <Border Style="{StaticResource PanelBorderStyle}">
+                                <StackPanel Padding="12" Spacing="8">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            Style="{StaticResource SectionTitleStyle}"
+                                            Text="台词信息" />
+                                        <Button
+                                            x:Name="SaveLineButton"
+                                            Grid.Column="1"
+                                            VerticalAlignment="Center"
+                                            Click="SaveLineButton_Click"
+                                            Content="保存本句" />
+                                    </Grid>
+                                    <controls:SettingRowButton
+                                        x:Name="DetailSpeakerRow"
+                                        Label="说话人"
+                                        IsReadOnly="True" />
+                                    <controls:SettingRowButton
+                                        x:Name="DetailIdRow"
+                                        Label="ID"
+                                        IsReadOnly="True" />
+                                    <controls:SettingRowButton
+                                        x:Name="AudioMappingRow"
+                                        Label="语音映射"
+                                        Click="AudioMappingRow_Click" />
 
-                            <TextBlock Text="台本台词" FontWeight="SemiBold" />
-                            <TextBlock
-                                x:Name="DetailScriptText"
-                                IsTextSelectionEnabled="True"
-                                TextWrapping="Wrap" />
-
-                            <TextBlock
-                                x:Name="DetailSourceHeader"
-                                FontWeight="SemiBold"
-                                Text="源语言台词"
-                                TextWrapping="Wrap" />
-                            <TextBlock
-                                x:Name="DetailSourceText"
-                                IsTextSelectionEnabled="True"
-                                TextWrapping="Wrap" />
-
-                            <TextBlock
-                                x:Name="DetailTranslationWarning"
-                                FontWeight="SemiBold"
-                                Text="缺译文：当前语种没有对应译文，上面显示的是源语言文本。"
-                                TextWrapping="Wrap"
-                                Visibility="Collapsed" />
-
-                            <TextBlock
-                                Margin="0,6,0,0"
-                                Text="配音映射"
-                                FontWeight="SemiBold" />
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Spacing="2">
                                     <TextBlock
-                                        x:Name="AudioStatusText"
-                                        Style="{StaticResource SubtleTextStyle}"
-                                        TextWrapping="Wrap" />
-                                    <TextBlock
-                                        x:Name="AudioPathText"
+                                        x:Name="DetailTranslationWarning"
                                         FontSize="12"
-                                        TextTrimming="CharacterEllipsis"
-                                        TextWrapping="NoWrap" />
+                                        Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                        Text="缺译文：当前语种还没有对应译文。"
+                                        TextWrapping="Wrap"
+                                        Visibility="Collapsed" />
                                 </StackPanel>
-                                <Button
-                                    x:Name="AudioPreviewButton"
-                                    Grid.Column="1"
-                                    VerticalAlignment="Top"
-                                    Click="AudioPreviewButton_Click"
-                                    Content="试听"
-                                    ToolTipService.ToolTip="试听这一行当前语种映射的配音文件。" />
-                            </Grid>
-
-                            <TextBlock
-                                Margin="0,6,0,0"
-                                Text="台本内容"
-                                FontWeight="SemiBold" />
+                            </Border>
+                            <Border Style="{StaticResource PanelBorderStyle}">
+                                <StackPanel Padding="12" Spacing="8">
+                                    <TextBlock Text="台本内容" Style="{StaticResource SectionTitleStyle}" />
                             <CheckBox
                                 x:Name="IncludeInScriptCheckBox"
                                 Click="DetailCheckBox_Click"
@@ -360,10 +333,11 @@
                                 TextChanged="DetailTextBox_TextChanged"
                                 TextWrapping="Wrap" />
 
-                            <TextBlock
-                                Margin="0,6,0,0"
-                                Text="实录核对"
-                                FontWeight="SemiBold" />
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource PanelBorderStyle}">
+                                <StackPanel Padding="12" Spacing="8">
+                                    <TextBlock Text="实录核对" Style="{StaticResource SectionTitleStyle}" />
                             <TextBox
                                 x:Name="AsRecordedBox"
                                 AcceptsReturn="True"
@@ -415,12 +389,13 @@
                             <Button
                                 x:Name="ReverifyButton"
                                 Click="ReverifyButton_Click"
-                                Content="按当前台词重新确认"
-                                Visibility="Collapsed" />
+                                        Content="按当前台词重新确认"
+                                        Visibility="Collapsed" />
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>
-            </Border>
             </Grid>
 
             <Grid
