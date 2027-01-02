@@ -1,11 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    命令行工具（galex）：语音规范与源文件管理。
+    命令行工具（galex）：语音规范、配音台本与源文件管理。
 
     【为什么单独一个控制台工程】
     主工程是 WinUI 3 应用（WinExe），带 Windows App SDK 依赖，不能被控制台程序直接引用。
-    CLI 只复用不依赖 WinUI 的语音与源文件服务（规则、测量、格式判断、导入、查重、锁、缓存、设置），
+    CLI 只复用不依赖 WinUI 的语音、配音台本与源文件服务（规则、测量、格式判断、导入、查重、锁、缓存、设置），
     所以把需要的源文件链接进来。
 
     【边界】
@@ -59,6 +59,10 @@
     <Compile Include="..\Services\RecycleBinUtility.cs" Link="Shared\Services\RecycleBinUtility.cs" />
     <Compile Include="..\Services\Audio\VoiceOriginalArchiveService.cs" Link="Shared\Services\Audio\VoiceOriginalArchiveService.cs" />
     <Compile Include="..\Services\Audio\PymssDenoiseService.cs" Link="Shared\Services\Audio\PymssDenoiseService.cs" />
+
+    <!-- 配音台本：CLI 直接读写台本 JSON；不链接任何 WinUI 页面代码 -->
+    <Compile Include="..\Models\VoiceScriptModels.cs" Link="Shared\Models\VoiceScriptModels.cs" />
+    <Compile Include="..\Services\VoiceScriptStore.cs" Link="Shared\Services\VoiceScriptStore.cs" />
 
     <!-- 源文件分区规则、导入与查重 -->
     <Compile Include="..\Services\SourceFileTaxonomy.cs" Link="Shared\Services\SourceFileTaxonomy.cs" />

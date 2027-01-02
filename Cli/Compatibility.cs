@@ -5,7 +5,7 @@ namespace GalExcleTools
 {
     /// <summary>
     /// CLI 版本的项目身份。字段与桌面端 <c>ProjectInfo</c> 的主构造函数一致，
-    /// 只保留链接进来的语音与源文件服务需要的字段。
+    /// 只保留链接进来的语音、配音台本与源文件服务需要的字段。
     /// </summary>
     internal sealed record ProjectInfo(
         string Name,
@@ -22,7 +22,7 @@ namespace GalExcleTools.Services
 {
     /// <summary>
     /// CLI 需要的路径规则。正式实现是 <c>Services/WorkspacePathUtility.cs</c>；
-    /// 这里只保留 CLI 复用的语音与源文件服务实际调用到的成员，并保持同一套新旧目录判断。
+    /// 这里只保留 CLI 复用的语音、配音台本与源文件服务实际调用到的成员，并保持同一套新旧目录判断。
     /// 改桌面端存储位置时，这里也要同步。
     /// </summary>
     internal static class WorkspacePathUtility

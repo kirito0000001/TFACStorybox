@@ -1,6 +1,6 @@
 ---
 name: galex
-description: TFAC剧情箱 / GalExcleTools 的命令行（galex）使用指南。用于检查和规整项目语音（WAV / 48 kHz / 16-bit、-18 LUFS ±2、真峰值 ≤ -1 dBTP、UVR 降噪、文件名、文件锁、原始版），以及浏览、导入、解压、命名规整、去重和整理源文件区（Assets/源文件）；不确定命令时先查 galex schema。
+description: TFAC剧情箱 / GalExcleTools 的命令行（galex）使用指南。用于检查和规整项目语音（WAV / 48 kHz / 16-bit、-18 LUFS ±2、真峰值 ≤ -1 dBTP、UVR 降噪、文件名、文件锁、原始版）、读写配音台本，以及浏览、导入、解压、命名规整、去重和整理源文件区（Assets/源文件）；不确定命令时先查 galex schema。
 ---
 
 # galex 命令行
@@ -54,6 +54,31 @@ galex --version
 - ffmpeg：按 `--ffmpeg` → 桌面端整体设置 → 命令行/程序旁的随包目录查找；不读取 PATH。
 - UVR：`voice denoise` 是原子命令，不受语音设置里的自动去噪开关限制；默认查找 Pymss Studio，也可用 `--uvr-cli` / `--uvr-model`。`voice normalize` 遵循自动开关，UVR 不可用时会跳过并在步骤结果中说明。
 - 导入、删除、复制其他语种、备注、试听、影视化、语种设置不是语音 CLI 的能力，不要假装能用命令行完成。
+
+## 配音台本
+
+台本数据在 `<项目>/Tools/story.voice-script.json`，行里的说话人、台词和译文分别从剧情、本地化文件实时读取。先用 `voice info` 确认章节和语种；语种必须是项目语音设置里的语种。
+
+读取（只读）：
+
+- 列出台词：`galex voice script list --project <P> --chapter <C> --language <L> --json`。每行给出 `rowId`、`stableRowId`、`speaker`、`speakerName`、`roleKey`、`speakerColor`（角色固定色，JSON 里的十六进制色）、`scriptText`、`includeInScript`、`verification`、`effectiveStatus`、`statusText`、`translationMissing` 与 `audio` 状态。
+- 单句详情：`galex voice script show --project <P> --chapter <C> --language <L> --row <行键> --json`，包含情境、表演、读音、音效环境、时长、备注、实录、核对备注、参考基准与核对时间。`--row` 接受 `rowId` 或 `stableRowId`。
+- 声源授权：`galex voice script cast list --project <P> --language <L> --json`，只列已有登记的角色。
+- 读音 / 称谓附录：`galex voice script appendix list --project <P> --language <L> --json`。
+
+写入（不加 `--apply` 只列计划；有待写入项时退出码 1）：
+
+- 行字段：`voice script set --project <P> --chapter <C> --language <L> --row <行键> [--include true|false] [--context <文本>] [--direction <文本>] [--pronunciation <文本>] [--sound-context <文本>] [--limit-seconds <数字>] [--notes <文本>] --apply`。只改台本补充字段，不改剧情正文、说话人或译文。
+- 核对：`voice script verify --project <P> --chapter <C> --language <L> --row <行键> --state unchecked|match|differs [--as-recorded <文本>] [--verification-note <文本>] --apply`。`match` 时实录固定为当前台词；`match` / `differs` 会按当前台词和说话人刷新核对基准、核对时间和核对人（相当于页面的“按当前台词重新确认”），`unchecked` 会清空核对记录。
+- 声源授权：`voice script cast set --project <P> --language <L> --role <roleKey 或角色名> [--source-type unknown|human|ai] [--performer <文本>] [--provider <文本>] [--recorded-on <文本>] [--authorization <文本>] [--cast-notes <文本>] --apply`；`cast clear --role <roleKey 或角色名> --apply` 删除登记。
+- 附录：`voice script appendix add --project <P> --language <L> [--kind pronunciation|appellation] [--term <文本>] [--reading <文本>] [--note <文本>] --apply`；`appendix set --id <ID> ... --apply`；`appendix remove --id <ID> --apply`。
+
+安全规则：
+
+- 读命令不能加 `--apply`；写命令不加 `--apply` 不会落盘。
+- 文本字段传空值可清空（最稳的是等号后留空，如 `--context=`；PowerShell 也可传一个空格）；`--limit-seconds` 传空值清除上限。
+- 角色键用 list / cast list 输出的 `roleKey`；附录 ID 用 appendix list 输出的 `id`。清空整个声源登记会被拒绝，请显式用 `cast clear`。
+- 改台本前先读一遍；同一项目可能同时开着 GUI，写入前提醒用户避开正在编辑的窗口。
 
 ## 源文件
 

@@ -30,6 +30,11 @@ internal static class VoiceCommands
             throw new CliUsageException("缺少语音子命令。用 `galex voice --help` 查看可用命令。");
         }
 
+        if (subcommand == "script" || subcommand.StartsWith("script ", StringComparison.Ordinal))
+        {
+            return CliVoiceScriptCommands.Execute(invocation);
+        }
+
         switch (subcommand)
         {
             case "info":

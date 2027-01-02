@@ -31,6 +31,9 @@ internal static class CliHelp
           voice original list     查看原始版
           voice original restore  用原始版还原工作文件（需 --apply）
           voice original purge    清理没有工作文件的原始版（需 --apply）
+          voice script list|show  查看配音台本台词与单句字段（只读）
+          voice script set|verify 修改一句台本 / 核对（需 --apply）
+          voice script cast|appendix  声源授权与读音称谓附录（写入需 --apply）
           source info             查看源文件目录结构与归档状态
           source list             列出源文件目录
           source duplicate list   检查源文件重复
@@ -50,14 +53,17 @@ internal static class CliHelp
 
         通用选项：
           --project <目录>         项目根目录（含 Tools/project.meta.json）；必填
-          --chapter <代号>         章节代号或章节名；语音文件命令必填
-          --language <语种>        语音语种；语音文件命令必填
+          --chapter <代号>         章节代号或章节名；语音文件命令和台本台词命令必填
+          --language <语种>        语音语种；语音文件命令和台本命令必填
           --file <路径>            语音：语音文件名；source import：要导入的本地路径，可重复
           --path <相对路径>        source：相对 Assets/源文件 的路径或目录范围
           --name <名称>            source rename：新名称
           --target <相对目录>      source move：目标目录
+          --row <行键>             voice script show/set/verify：rowId 或 stableRowId
+          --role <角色键>          voice script cast：角色分组键或角色名
+          --id <附录 ID>           voice script appendix set/remove：条目 ID
           --json                  输出 JSON；无输出时退出码仍有效
-          --apply                 实际处理音频/文件；不加时只出计划
+          --apply                 实际处理音频/文件/台本；不加时只出计划
           --ffmpeg <路径>          指定 ffmpeg.exe（优先于整体设置里的路径）
           --uvr-cli <路径>         指定 Pymss UVR CLI（voice denoise / normalize）
           --uvr-model <目录>       指定 UVR 模型目录（voice denoise / normalize）
@@ -70,6 +76,7 @@ internal static class CliHelp
           · 语音处理范围是 <项目>/Voice/<章节>/<语种> 顶层的语音文件。
           · 源文件路径均相对 <项目>/Assets/源文件；归档目录只读，固定分类层不能改名/移动/删除。
           · 源工程目录整体保留；source tidy 只整理、不自动分类，且不接受 --path。
+          · 配音台本的字段选项、清空方式和核对规则见 `galex voice script --help`。
           · 自动规整只处理 wav；格式检查会列出非 wav，但不会自动改扩展名。
           · 不读取 PATH 里的 ffmpeg；只认 --ffmpeg、整体设置和程序/仓库旁的工具目录。
           · AI 先看 `galex skill` 或 `galex schema`，再决定用哪条命令。
@@ -108,7 +115,7 @@ internal static class CliHelp
         """;
 
     private const string Voice = """
-        galex voice — 语音检查与规整
+        galex voice — 语音检查、规整与配音台本
 
         用法：
           galex voice <子命令> [选项]
@@ -136,6 +143,18 @@ internal static class CliHelp
           voice lock set / voice lock clear
           voice original restore / voice original purge
           voice denoise
+
+        配音台本（读）：
+          voice script list
+          voice script show
+          voice script cast list
+          voice script appendix list
+
+        配音台本（写，不带 --apply 只预览）：
+          voice script set
+          voice script verify
+          voice script cast set / voice script cast clear
+          voice script appendix add / set / remove
 
         通用选项：
           --project <目录>   --chapter <代号>   --language <语种>
@@ -496,6 +515,166 @@ internal static class CliHelp
         不接受 --file；不加 --apply 只列出计划。
         """;
 
+    private const string VoiceScript = """
+        galex voice script — 配音台本读写
+
+        只读：
+          voice script list --project <目录> --chapter <代号> --language <语种> [--json]
+          voice script show --project <目录> --chapter <代号> --language <语种> --row <行键> [--json]
+          voice script cast list --project <目录> --language <语种> [--json]
+          voice script appendix list --project <目录> --language <语种> [--json]
+
+        写入（不带 --apply 只出计划）：
+          voice script set --row <行键> [台词字段] --apply
+          voice script verify --row <行键> --state <unchecked|match|differs> [...] --apply
+          voice script cast set --role <角色键> [...] --apply
+          voice script cast clear --role <角色键> --apply
+          voice script appendix add [...] --apply
+          voice script appendix set --id <ID> [...] --apply
+          voice script appendix remove --id <ID> --apply
+
+        说明：
+          · 台本行命令的 --chapter / --language 必填；声源授权、附录按项目 + 语种。
+          · 行键用 list 输出的 rowId 或 stableRowId；角色键用 list / cast list 里的 roleKey；
+            附录 ID 用 appendix list 里的 id。
+          · 字段、清空方式和核对规则见对应子命令 --help。
+          · 写入加 --apply 才落盘；不加时列出改动并返回 1（没有变化时返回 0）。
+          · 语种以项目语音设置的语种列表为准，不区分大小写。
+        """;
+
+    private const string VoiceScriptList = """
+        galex voice script list --project <目录> --chapter <代号> --language <语种> [--json]
+
+        只读列出本章、本语种的所有台词行：行键、说话人、角色键 / 角色色、台词、
+        纳入状态、核对状态、缺译文和音频映射状态；JSON 里附带统计。
+        """;
+
+    private const string VoiceScriptShow = """
+        galex voice script show --project <目录> --chapter <代号> --language <语种>
+                               --row <行键> [--json]
+
+        只读查看一句台本的全部字段：台词、说话人与角色色、纳入、核对、实录、参考基准、
+        情境 / 表演 / 读音 / 环境 / 时长 / 备注、音频路径和文件状态。
+        --row 可以是 list 输出里的 rowId 或 stableRowId。
+        """;
+
+    private const string VoiceScriptSet = """
+        galex voice script set --project <目录> --chapter <代号> --language <语种> --row <行键>
+                               [--include <true|false>] [--context <文本>]
+                               [--direction <文本>] [--pronunciation <文本>]
+                               [--sound-context <文本>] [--limit-seconds <数字>]
+                               [--notes <文本>] [--apply]
+
+        修改一句台本的补充字段；不带 --apply 只列出差异。
+        只改台词字段，不改剧情正文、说话人或译文；核对请用 voice script verify。
+        字符串字段传空值可清空（--context= 这种等号后留空的写法最稳）；
+        PowerShell 不保留空字符串时，也可以传一个空格（如 --context " "）来清空。
+        --limit-seconds 传空值可清除时长上限。
+        """;
+
+    private const string VoiceScriptVerify = """
+        galex voice script verify --project <目录> --chapter <代号> --language <语种>
+                                  --row <行键> --state <unchecked|match|differs>
+                                  [--as-recorded <文本>] [--verification-note <文本>] [--apply]
+
+        记录一句台本的核对结果；不带 --apply 只列出差异。
+        state=match 时实录文本固定为当前台词；其它状态默认保留已有实录文本。
+        state 为 match / differs 时，按当前台词和说话人刷新核对基准、核对时间与核对人
+        （等价于页面的“按当前台词重新确认”）；state=unchecked 时清空基准与核对记录。
+        实录文本和核对备注都可以传空值清空（如 --as-recorded=）。
+        """;
+
+    private const string VoiceScriptCast = """
+        galex voice script cast — 声源与授权登记
+
+        按语种、角色登记。角色键用 voice script list / cast list 输出的 roleKey；
+        传角色名时，已有登记优先精确匹配，找不到会归到角色键再匹配或新建。
+        只读：
+          voice script cast list --project <目录> --language <语种> [--json]
+        写入（不带 --apply 只出计划）：
+          voice script cast set --role <角色键> [字段] --apply
+          voice script cast clear --role <角色键> --apply
+
+        字段见 `galex voice script cast set --help`。
+        """;
+
+    private const string VoiceScriptCastList = """
+        galex voice script cast list --project <目录> --language <语种> [--json]
+
+        只读列出该语种已登记的声源与授权条目：角色键、角色名、角色色、来源类型、
+        演员 / 配音员、供应商、录制日期、授权 / 合同和备注。
+        没有登记的角色不在这里；先从 `voice script list` 取到 roleKey，再用 cast set 建立。
+        """;
+
+    private const string VoiceScriptCastSet = """
+        galex voice script cast set --project <目录> --language <语种> --role <角色键>
+                                    [--source-type <unknown|human|ai>]
+                                    [--performer <文本>] [--provider <文本>]
+                                    [--recorded-on <文本>] [--authorization <文本>]
+                                    [--cast-notes <文本>] [--apply]
+
+        新增或修改某个角色的声源与授权登记；不带 --apply 只列出差异。
+        字符串字段传空值可清空；清空后整个登记为空会被拒绝，删除请用 cast clear。
+        --role 可以是角色键或角色名；不清楚时先用 list / cast list 查看。
+        """;
+
+    private const string VoiceScriptCastClear = """
+        galex voice script cast clear --project <目录> --language <语种>
+                                      --role <角色键> [--apply]
+
+        删除某个角色的声源与授权登记；不带 --apply 只出计划。找不到登记时报错。
+        --role 可以是角色键或角色名。
+        """;
+
+    private const string VoiceScriptAppendix = """
+        galex voice script appendix — 读音 / 称谓附录
+
+        按语种保存的读音 / 称谓条目。
+        只读：
+          voice script appendix list --project <目录> --language <语种> [--json]
+        写入（不带 --apply 只出计划）：
+          voice script appendix add [字段] --apply
+          voice script appendix set --id <ID> [字段] --apply
+          voice script appendix remove --id <ID> --apply
+
+        ID 从 appendix list 获取。
+        """;
+
+    private const string VoiceScriptAppendixList = """
+        galex voice script appendix list --project <目录> --language <语种> [--json]
+
+        只读列出该语种的读音 / 称谓附录：ID、类型、词条、读音 / 称谓和备注。
+        """;
+
+    private const string VoiceScriptAppendixAdd = """
+        galex voice script appendix add --project <目录> --language <语种>
+                                        [--kind <pronunciation|appellation>]
+                                        [--term <文本>] [--reading <文本>]
+                                        [--note <文本>] [--apply]
+
+        为语种新增一条附录；不带 --apply 只出计划。
+        --term、--reading、--note 至少给一个非空值；--kind 默认 pronunciation。
+        字段传空值即留空（如 --term=）；生成的 ID 在结果的 item.id 里。
+        """;
+
+    private const string VoiceScriptAppendixSet = """
+        galex voice script appendix set --project <目录> --language <语种> --id <ID>
+                                        [--kind <pronunciation|appellation>]
+                                        [--term <文本>] [--reading <文本>]
+                                        [--note <文本>] [--apply]
+
+        修改一条已有附录；不带 --apply 只列出差异。--id 从 appendix list 获取。
+        至少给一个要改的字段；字段传空值可清空（如 --term=）。
+        改到空条目会被拒绝，删除请用 appendix remove。
+        """;
+
+    private const string VoiceScriptAppendixRemove = """
+        galex voice script appendix remove --project <目录> --language <语种>
+                                           --id <ID> [--apply]
+
+        删除一条附录；不带 --apply 只出计划。
+        """;
+
     private static readonly Dictionary<string, string> Texts = new(StringComparer.OrdinalIgnoreCase)
     {
         [""] = Top,
@@ -526,6 +705,20 @@ internal static class CliHelp
         ["voice original list"] = OriginalList,
         ["voice original restore"] = OriginalRestore,
         ["voice original purge"] = OriginalPurge,
+        ["voice script"] = VoiceScript,
+        ["voice script list"] = VoiceScriptList,
+        ["voice script show"] = VoiceScriptShow,
+        ["voice script set"] = VoiceScriptSet,
+        ["voice script verify"] = VoiceScriptVerify,
+        ["voice script cast"] = VoiceScriptCast,
+        ["voice script cast list"] = VoiceScriptCastList,
+        ["voice script cast set"] = VoiceScriptCastSet,
+        ["voice script cast clear"] = VoiceScriptCastClear,
+        ["voice script appendix"] = VoiceScriptAppendix,
+        ["voice script appendix list"] = VoiceScriptAppendixList,
+        ["voice script appendix add"] = VoiceScriptAppendixAdd,
+        ["voice script appendix set"] = VoiceScriptAppendixSet,
+        ["voice script appendix remove"] = VoiceScriptAppendixRemove,
         ["source"] = Source,
         ["source info"] = SourceInfo,
         ["source list"] = SourceList,

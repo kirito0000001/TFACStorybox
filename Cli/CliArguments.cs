@@ -46,6 +46,52 @@ internal sealed class CliInvocation
 
     public string? Target { get; init; }
 
+    public string? Row { get; init; }
+
+    public string? Role { get; init; }
+
+    public string? Id { get; init; }
+
+    public string? Include { get; init; }
+
+    public string? Context { get; init; }
+
+    public string? Direction { get; init; }
+
+    public string? Pronunciation { get; init; }
+
+    public string? SoundContext { get; init; }
+
+    public string? LimitSeconds { get; init; }
+
+    public string? Notes { get; init; }
+
+    public string? AsRecorded { get; init; }
+
+    public string? VerificationState { get; init; }
+
+    public string? VerificationNote { get; init; }
+
+    public string? SourceType { get; init; }
+
+    public string? Performer { get; init; }
+
+    public string? Provider { get; init; }
+
+    public string? RecordedOn { get; init; }
+
+    public string? Authorization { get; init; }
+
+    public string? CastNotes { get; init; }
+
+    public string? Kind { get; init; }
+
+    public string? Term { get; init; }
+
+    public string? Reading { get; init; }
+
+    public string? Note { get; init; }
+
     public IReadOnlyList<string> Files { get; init; } = [];
 
     public string? FfmpegPath { get; init; }
@@ -103,6 +149,29 @@ internal sealed class CliInvocation
             Path = Path,
             Name = Name,
             Target = Target,
+            Row = Row,
+            Role = Role,
+            Id = Id,
+            Include = Include,
+            Context = Context,
+            Direction = Direction,
+            Pronunciation = Pronunciation,
+            SoundContext = SoundContext,
+            LimitSeconds = LimitSeconds,
+            Notes = Notes,
+            AsRecorded = AsRecorded,
+            VerificationState = VerificationState,
+            VerificationNote = VerificationNote,
+            SourceType = SourceType,
+            Performer = Performer,
+            Provider = Provider,
+            RecordedOn = RecordedOn,
+            Authorization = Authorization,
+            CastNotes = CastNotes,
+            Kind = Kind,
+            Term = Term,
+            Reading = Reading,
+            Note = Note,
             Files = Files,
             FfmpegPath = FfmpegPath,
             UvrCli = UvrCli,
@@ -125,6 +194,29 @@ internal sealed class CliInvocation
             Path = Path,
             Name = Name,
             Target = Target,
+            Row = Row,
+            Role = Role,
+            Id = Id,
+            Include = Include,
+            Context = Context,
+            Direction = Direction,
+            Pronunciation = Pronunciation,
+            SoundContext = SoundContext,
+            LimitSeconds = LimitSeconds,
+            Notes = Notes,
+            AsRecorded = AsRecorded,
+            VerificationState = VerificationState,
+            VerificationNote = VerificationNote,
+            SourceType = SourceType,
+            Performer = Performer,
+            Provider = Provider,
+            RecordedOn = RecordedOn,
+            Authorization = Authorization,
+            CastNotes = CastNotes,
+            Kind = Kind,
+            Term = Term,
+            Reading = Reading,
+            Note = Note,
             Files = Files,
             FfmpegPath = FfmpegPath,
             UvrCli = UvrCli,
@@ -143,11 +235,55 @@ internal static class CliArguments
         "path",
         "name",
         "target",
+        "row",
+        "role",
+        "id",
+        "include",
+        "context",
+        "direction",
+        "pronunciation",
+        "sound-context",
+        "limit-seconds",
+        "notes",
+        "as-recorded",
+        "state",
+        "verification-note",
+        "source-type",
+        "performer",
+        "provider",
+        "recorded-on",
+        "authorization",
+        "cast-notes",
+        "kind",
+        "term",
+        "reading",
+        "note",
         "file",
         "ffmpeg",
         "uvr-cli",
         "uvr-model",
         "dir"
+    };
+
+    /// <summary>台本字段允许传空值来清空；其他选项仍然拒绝空值。</summary>
+    private static readonly HashSet<string> EmptyValueOptions = new(StringComparer.Ordinal)
+    {
+        "context",
+        "direction",
+        "pronunciation",
+        "sound-context",
+        "limit-seconds",
+        "notes",
+        "as-recorded",
+        "verification-note",
+        "performer",
+        "provider",
+        "recorded-on",
+        "authorization",
+        "cast-notes",
+        "term",
+        "reading",
+        "note"
     };
 
     public static CliInvocation Parse(IReadOnlyList<string> args)
@@ -239,7 +375,7 @@ internal static class CliArguments
                     }
                 }
 
-                if (string.IsNullOrWhiteSpace(value))
+                if (string.IsNullOrWhiteSpace(value) && !EmptyValueOptions.Contains(option))
                 {
                     throw new CliUsageException($"--{option} 的值不能为空。");
                 }
@@ -285,6 +421,29 @@ internal static class CliArguments
             Path = scalars.GetValueOrDefault("path"),
             Name = scalars.GetValueOrDefault("name"),
             Target = scalars.GetValueOrDefault("target"),
+            Row = scalars.GetValueOrDefault("row"),
+            Role = scalars.GetValueOrDefault("role"),
+            Id = scalars.GetValueOrDefault("id"),
+            Include = scalars.GetValueOrDefault("include"),
+            Context = scalars.GetValueOrDefault("context"),
+            Direction = scalars.GetValueOrDefault("direction"),
+            Pronunciation = scalars.GetValueOrDefault("pronunciation"),
+            SoundContext = scalars.GetValueOrDefault("sound-context"),
+            LimitSeconds = scalars.GetValueOrDefault("limit-seconds"),
+            Notes = scalars.GetValueOrDefault("notes"),
+            AsRecorded = scalars.GetValueOrDefault("as-recorded"),
+            VerificationState = scalars.GetValueOrDefault("state"),
+            VerificationNote = scalars.GetValueOrDefault("verification-note"),
+            SourceType = scalars.GetValueOrDefault("source-type"),
+            Performer = scalars.GetValueOrDefault("performer"),
+            Provider = scalars.GetValueOrDefault("provider"),
+            RecordedOn = scalars.GetValueOrDefault("recorded-on"),
+            Authorization = scalars.GetValueOrDefault("authorization"),
+            CastNotes = scalars.GetValueOrDefault("cast-notes"),
+            Kind = scalars.GetValueOrDefault("kind"),
+            Term = scalars.GetValueOrDefault("term"),
+            Reading = scalars.GetValueOrDefault("reading"),
+            Note = scalars.GetValueOrDefault("note"),
             Files = files,
             FfmpegPath = scalars.GetValueOrDefault("ffmpeg"),
             UvrCli = scalars.GetValueOrDefault("uvr-cli"),
