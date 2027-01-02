@@ -86,7 +86,7 @@ internal static class SourceArchiveCommands
         scope.EnsureRootExists();
         var directoryScope = CliSourceSupport.ResolveDirectoryScope(scope, invocation, "source archive extract");
         var outcome = await CliSourceArchives
-            .ExtractAsync(scope, directoryScope, invocation.Apply, cancellationToken)
+            .ExtractAsync(scope, directoryScope, invocation.Apply, invocation.Merge, cancellationToken)
             .ConfigureAwait(false);
 
         var planned = outcome.Items.Count(item => item.Status == "planned");
@@ -116,6 +116,7 @@ internal static class SourceArchiveCommands
         data["path"] = directoryScope.RelativePath;
         data["directory"] = directoryScope.FullPath;
         data["applied"] = invocation.Apply;
+        data["merge"] = invocation.Merge;
         data["items"] = outcome.Items;
         data["summary"] = summary;
         data["warnings"] = outcome.Warnings;
@@ -124,6 +125,12 @@ internal static class SourceArchiveCommands
         text.AppendLine("source archive extract：解压源文件压缩包");
         text.AppendLine(invocation.Apply ? "模式：应用" : "模式：预览（加 --apply 才解压）");
         text.AppendLine($"范围：{(directoryScope.RelativePath.Length == 0 ? "（根目录）" : directoryScope.RelativePath)}");
+        if (invocation.Merge)
+        {
+            text.AppendLine(
+                "合并模式：目标同名目录存在时合并；相同内容跳过，不同内容或文件/目录冲突自动追加序号，不覆盖已有文件。");
+        }
+
         if (outcome.Items.Count == 0)
         {
             text.AppendLine("没有发现压缩包。");
@@ -220,6 +227,11 @@ internal static class SourceArchiveCommands
             flags.Add("可运行打包");
         }
 
+        if (item.MergeExisting)
+        {
+            flags.Add("合并到已有目录");
+        }
+
         if (item.ArchiveRemoved == true)
         {
             flags.Add("原压缩包已移入回收站");
@@ -231,6 +243,11 @@ internal static class SourceArchiveCommands
 
         var target = string.IsNullOrEmpty(item.TargetPath) ? string.Empty : $" → {item.TargetPath}";
         var line = $"{CliSourceArchives.StatusText(item.Status)} {item.Path}{target} [{string.Join("；", flags)}]";
+        if (item.AddedFiles is { } addedFiles)
+        {
+            line += $"（新增 {addedFiles}；跳过重复 {item.SkippedDuplicateFiles ?? 0}；重名改序 {item.RenamedConflictFiles ?? 0}）";
+        }
+
         if (!string.IsNullOrEmpty(item.Error))
         {
             line += $"：{item.Error}";

@@ -68,6 +68,7 @@ internal static class CliHelp
           --id <附录 ID>           voice script appendix set/remove：条目 ID
           --json                  输出 JSON；无输出时退出码仍有效
           --apply                 实际处理音频/文件/台本；不加时只出计划
+          --merge                 source archive extract / tidy：合并到已存在的同名目录
           --ffmpeg <路径>          指定 ffmpeg.exe（优先于整体设置里的路径）
           --uvr-cli <路径>         指定 Pymss UVR CLI（voice denoise / normalize）
           --uvr-model <目录>       指定 UVR 模型目录（voice denoise / normalize）
@@ -227,7 +228,7 @@ internal static class CliHelp
 
         通用选项：
           --project <目录>   --path <相对路径>   --depth <层数>   --name <新名称>
-          --target <目标目录>   --file <本地路径>   --apply   --json
+          --target <目标目录>   --file <本地路径>   --apply   --merge   --json
 
         所有路径都相对 <项目>/Assets/源文件。
         归档目录只读；固定第一/二层不能改名、移动或删除。
@@ -345,6 +346,8 @@ internal static class CliHelp
         galex source archive extract --project <目录> [--path <相对目录>] [--apply]
 
         仅用内置能力把 ZIP 解压到同目录下的同名文件夹；同名冲突时追加 _2、_3。
+        读取旧 ZIP 时自动兼容 GBK 文件名，并忽略 __MACOSX、._*、.DS_Store 等 macOS 垃圾条目。
+        --merge：已有同名目录时直接合并；内容相同的文件跳过，同名不同内容或文件/目录冲突追加序号，不覆盖。
         条目路径越界、非法文件名、重复文件或目标冲突会整包失败，不覆盖已有文件。
         若压缩包只有一层与压缩包同名的顶层目录，会去掉重复的一层，内容直接进入目标目录。
         成功后原压缩包移入回收站；--apply 时会继续处理解压得到的嵌套 ZIP。
@@ -376,10 +379,11 @@ internal static class CliHelp
         """;
 
     private const string SourceTidy = """
-        galex source tidy --project <目录> [--path <相对目录>] [--apply]
+        galex source tidy --project <目录> [--path <相对目录>] [--merge] [--apply]
 
         组合整理源文件区；--path 可只处理某个目录，不接受 --file/--name/--target。顺序：
           ZIP 解压（含嵌套）→ 命名保守清理 → 清除可删的重复副本 → 清理空目录。
+        读取旧 ZIP 时自动兼容 GBK 文件名，并跳过 macOS 垃圾条目；--merge 让解压步骤合并到已有同名目录。
         不自动分类；要归类先用 source list 查看，再用 source move 移动。
         源工程目录（.uproject/.sln/project.godot/.git 等）和可运行打包（Engine + exe/Manifest 等）整体保留：
         不拆内部结构、不改内部名称、不删内部重复；源工程/可运行打包压缩包仍会整包解压。

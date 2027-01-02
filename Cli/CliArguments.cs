@@ -34,6 +34,8 @@ internal sealed class CliInvocation
 
     public bool Force { get; init; }
 
+    public bool Merge { get; init; }
+
     public string? Project { get; init; }
 
     public string? Chapter { get; init; }
@@ -144,6 +146,7 @@ internal sealed class CliInvocation
             Help = Help,
             Json = Json,
             Apply = apply,
+            Merge = Merge,
             VersionRequested = VersionRequested,
             Force = Force,
             Project = Project,
@@ -190,6 +193,7 @@ internal sealed class CliInvocation
             Help = Help,
             Json = json,
             Apply = Apply,
+            Merge = Merge,
             VersionRequested = VersionRequested,
             Force = Force,
             Project = Project,
@@ -300,6 +304,7 @@ internal static class CliArguments
         var json = false;
         var apply = false;
         var force = false;
+        var merge = false;
         var versionRequested = false;
         var help = false;
 
@@ -334,7 +339,7 @@ internal static class CliArguments
                     throw new CliUsageException("选项名不能为空。");
                 }
 
-                if (option is "json" or "apply" or "force")
+                if (option is "json" or "apply" or "force" or "merge")
                 {
                     if (inlineValue is not null)
                     {
@@ -348,6 +353,10 @@ internal static class CliArguments
                     else if (option == "apply")
                     {
                         apply = true;
+                    }
+                    else if (option == "merge")
+                    {
+                        merge = true;
                     }
                     else
                     {
@@ -419,6 +428,7 @@ internal static class CliArguments
             Help = help,
             Json = json,
             Apply = apply,
+            Merge = merge,
             VersionRequested = versionRequested,
             Force = force,
             Project = scalars.GetValueOrDefault("project"),

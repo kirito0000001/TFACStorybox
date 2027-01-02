@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -24,6 +25,8 @@ internal sealed class CliSourceArchiveItem
 
     public bool? PackagedBuild { get; set; }
 
+    public bool MergeExisting { get; set; }
+
     public int? Entries { get; set; }
 
     public string? TargetPath { get; set; }
@@ -33,6 +36,12 @@ internal sealed class CliSourceArchiveItem
     public string Status { get; set; } = "planned";
 
     public bool? ArchiveRemoved { get; set; }
+
+    public int? AddedFiles { get; set; }
+
+    public int? SkippedDuplicateFiles { get; set; }
+
+    public int? RenamedConflictFiles { get; set; }
 
     public string? Error { get; set; }
 }
@@ -62,6 +71,11 @@ internal static class CliSourceArchives
 {
     private const int MaxExtractRounds = 64;
 
+    static CliSourceArchives()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+    }
+
     private static readonly Dictionary<string, string> ArchiveFormats = new(StringComparer.OrdinalIgnoreCase)
     {
         [".zip"] = "zip",
@@ -80,7 +94,8 @@ internal static class CliSourceArchives
     public static CliSourceArchiveScan Scan(
         CliSourceScope scope,
         string scanDirectory,
-        IReadOnlyCollection<string> protectedRoots)
+        IReadOnlyCollection<string> protectedRoots,
+        bool mergeExisting = false)
     {
         var scan = new CliSourceArchiveScan();
         var reservedTargets = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
@@ -114,7 +129,7 @@ internal static class CliSourceArchives
                         continue;
                     }
 
-                    scan.Items.Add(CreateItem(scope, file, format, supported, reservedTargets));
+                    scan.Items.Add(CreateItem(scope, file, format, supported, reservedTargets, mergeExisting));
                 }
 
                 for (var index = subdirectories.Count - 1; index >= 0; index--)
@@ -151,12 +166,17 @@ internal static class CliSourceArchives
         CliSourceScope scope,
         CliSourceDirectoryScope directoryScope,
         bool apply,
+        bool mergeExisting,
         CancellationToken cancellationToken)
     {
         var outcome = new CliSourceArchiveOutcome();
         if (!apply)
         {
-            var scan = Scan(scope, directoryScope.FullPath, CliSourceProjects.FindProtectedRoots(directoryScope.FullPath));
+            var scan = Scan(
+                scope,
+                directoryScope.FullPath,
+                CliSourceProjects.FindProtectedRoots(directoryScope.FullPath),
+                mergeExisting);
             outcome.Warnings.AddRange(scan.Warnings);
             foreach (var item in scan.Items)
             {
@@ -177,7 +197,7 @@ internal static class CliSourceArchives
         {
             cancellationToken.ThrowIfCancellationRequested();
             var protectedRoots = CliSourceProjects.FindProtectedRoots(directoryScope.FullPath);
-            var scan = Scan(scope, directoryScope.FullPath, protectedRoots);
+            var scan = Scan(scope, directoryScope.FullPath, protectedRoots, mergeExisting);
             foreach (var warning in scan.Warnings)
             {
                 if (!outcome.Warnings.Contains(warning))
@@ -258,7 +278,8 @@ internal static class CliSourceArchives
         FileInfo file,
         string format,
         bool supported,
-        Dictionary<string, HashSet<string>> reservedTargets)
+        Dictionary<string, HashSet<string>> reservedTargets,
+        bool mergeExisting)
     {
         var relativePath = scope.GetRelativePath(file.FullName);
         var targetBaseName = Path.GetFileNameWithoutExtension(file.Name);
@@ -273,14 +294,27 @@ internal static class CliSourceArchives
             reservedTargets[file.DirectoryName ?? string.Empty] = reserved;
         }
 
+        var parentDirectory = file.DirectoryName ?? string.Empty;
         var targetName = targetBaseName;
-        var targetFullPath = Path.Combine(file.DirectoryName ?? string.Empty, targetName);
-        for (var index = 2;
-             reserved.Contains(targetFullPath) || File.Exists(targetFullPath) || Directory.Exists(targetFullPath);
-             index++)
+        var targetFullPath = Path.Combine(parentDirectory, targetName);
+        var mergeTarget = false;
+        if (mergeExisting &&
+            supported &&
+            Directory.Exists(targetFullPath) &&
+            !reserved.Contains(targetFullPath) &&
+            !CliSourceProjects.IsProtectedDirectory(targetFullPath))
         {
-            targetName = $"{targetBaseName}_{index}";
-            targetFullPath = Path.Combine(file.DirectoryName ?? string.Empty, targetName);
+            mergeTarget = true;
+        }
+        else
+        {
+            for (var index = 2;
+                 reserved.Contains(targetFullPath) || File.Exists(targetFullPath) || Directory.Exists(targetFullPath);
+                 index++)
+            {
+                targetName = $"{targetBaseName}_{index}";
+                targetFullPath = Path.Combine(parentDirectory, targetName);
+            }
         }
 
         reserved.Add(targetFullPath);
@@ -290,6 +324,7 @@ internal static class CliSourceArchives
             FullPath = file.FullName,
             Format = format,
             Supported = supported,
+            MergeExisting = mergeTarget,
             TargetPath = scope.GetRelativePath(targetFullPath),
             TargetFullPath = targetFullPath,
             Status = "external_tool_required"
@@ -302,7 +337,8 @@ internal static class CliSourceArchives
 
         try
         {
-            using var archive = ZipFile.OpenRead(file.FullName);
+            using var lease = OpenZip(file.FullName);
+            var archive = lease.Archive;
             var entries = BuildZipEntries(archive, Path.GetFileNameWithoutExtension(file.Name));
             item.Status = "ready";
             item.SourceProject = CliSourceProjects.LooksLikeProjectEntries(archive.Entries.Select(entry => entry.FullName));
@@ -349,6 +385,12 @@ internal static class CliSourceArchives
             return;
         }
 
+        if (item.MergeExisting)
+        {
+            await MergeZipAsync(item, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         var targetFullPath = item.TargetFullPath;
         if (File.Exists(targetFullPath) || Directory.Exists(targetFullPath))
         {
@@ -361,68 +403,17 @@ internal static class CliSourceArchives
         var created = false;
         try
         {
-            using (var archive = ZipFile.OpenRead(item.FullPath))
+            using (var lease = OpenZip(item.FullPath))
             {
-                var plans = BuildZipEntries(archive, stem);
+                var plans = BuildZipEntries(lease.Archive, stem);
                 Directory.CreateDirectory(targetFullPath);
                 created = true;
-
-                foreach (var plan in plans)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var destination = Path.GetFullPath(Path.Combine(
-                        targetFullPath,
-                        plan.RelativePath.Replace('/', Path.DirectorySeparatorChar)));
-                    if (!SourceFileRules.IsSameOrUnder(destination, targetFullPath))
-                    {
-                        throw new InvalidDataException($"压缩包条目路径越出目标目录：{plan.RelativePath}");
-                    }
-
-                    if (plan.IsDirectory)
-                    {
-                        Directory.CreateDirectory(destination);
-                        continue;
-                    }
-
-                    var parent = Path.GetDirectoryName(destination);
-                    if (!string.IsNullOrEmpty(parent))
-                    {
-                        Directory.CreateDirectory(parent);
-                    }
-
-                    using var input = plan.Entry.Open();
-                    using var output = new FileStream(
-                        destination,
-                        FileMode.CreateNew,
-                        FileAccess.Write,
-                        FileShare.None);
-                    await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
-                    try
-                    {
-                        File.SetLastWriteTimeUtc(destination, plan.Entry.LastWriteTime.UtcDateTime);
-                    }
-                    catch (Exception error) when (error is IOException or ArgumentOutOfRangeException)
-                    {
-                    }
-                }
+                await WriteZipPlansAsync(plans, targetFullPath, cancellationToken).ConfigureAwait(false);
             }
 
             item.Status = "applied";
             ToolboxLog.Info($"解压源文件压缩包：{item.Path} → {item.TargetPath}");
-            try
-            {
-                RecycleBinUtility.DeleteFile(item.FullPath);
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                ToolboxLog.Warn($"解压后移除原压缩包失败：{item.Path}", error);
-            }
-
-            item.ArchiveRemoved = !File.Exists(item.FullPath);
-            if (item.ArchiveRemoved == false)
-            {
-                item.Error = "已解压，但原压缩包未能移入回收站";
-            }
+            TryRemoveArchive(item);
         }
         catch (Exception error) when (
             error is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or ArgumentException)
@@ -446,11 +437,233 @@ internal static class CliSourceArchives
         }
     }
 
+    private static ZipArchiveLease OpenZip(string path)
+    {
+        var stream = File.OpenRead(path);
+        ZipArchive? archive = null;
+        try
+        {
+            archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
+            if (!HasBrokenEntryNames(archive))
+            {
+                return new ZipArchiveLease(stream, archive);
+            }
+
+            archive.Dispose();
+            archive = null;
+            stream.Position = 0;
+            archive = new ZipArchive(
+                stream,
+                ZipArchiveMode.Read,
+                leaveOpen: true,
+                entryNameEncoding: Encoding.GetEncoding(936));
+            return new ZipArchiveLease(stream, archive);
+        }
+        catch
+        {
+            archive?.Dispose();
+            stream.Dispose();
+            throw;
+        }
+    }
+
+    private static bool HasBrokenEntryNames(ZipArchive archive) =>
+        archive.Entries.Any(entry => entry.FullName.IndexOf('\uFFFD') >= 0);
+
+    private static void TryRemoveArchive(CliSourceArchiveItem item)
+    {
+        try
+        {
+            RecycleBinUtility.DeleteFile(item.FullPath);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ToolboxLog.Warn($"解压后移除原压缩包失败：{item.Path}", error);
+        }
+
+        item.ArchiveRemoved = !File.Exists(item.FullPath);
+        if (item.ArchiveRemoved == false)
+        {
+            item.Error = "已解压，但原压缩包未能移入回收站";
+        }
+    }
+
+    private static async Task WriteZipPlansAsync(
+        IReadOnlyList<ZipEntryPlan> plans,
+        string targetDirectory,
+        CancellationToken cancellationToken)
+    {
+        foreach (var plan in plans)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var destination = Path.GetFullPath(Path.Combine(
+                targetDirectory,
+                plan.RelativePath.Replace('/', Path.DirectorySeparatorChar)));
+            if (!SourceFileRules.IsSameOrUnder(destination, targetDirectory))
+            {
+                throw new InvalidDataException($"压缩包条目路径越出目标目录：{plan.RelativePath}");
+            }
+
+            if (plan.IsDirectory)
+            {
+                Directory.CreateDirectory(destination);
+                continue;
+            }
+
+            var parent = Path.GetDirectoryName(destination);
+            if (!string.IsNullOrEmpty(parent))
+            {
+                Directory.CreateDirectory(parent);
+            }
+
+            using var input = plan.Entry.Open();
+            using var output = new FileStream(
+                destination,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None);
+            await input.CopyToAsync(output, cancellationToken).ConfigureAwait(false);
+            try
+            {
+                File.SetLastWriteTimeUtc(destination, plan.Entry.LastWriteTime.UtcDateTime);
+            }
+            catch (Exception error) when (error is IOException or ArgumentOutOfRangeException)
+            {
+            }
+        }
+    }
+
+    private static async Task MergeZipAsync(
+        CliSourceArchiveItem item,
+        CancellationToken cancellationToken)
+    {
+        if (!Directory.Exists(item.TargetFullPath))
+        {
+            item.Status = "failed";
+            item.Error = "合并目标目录已不存在";
+            return;
+        }
+
+        var stagingParent = Path.GetDirectoryName(item.TargetFullPath);
+        if (string.IsNullOrEmpty(stagingParent))
+        {
+            item.Status = "failed";
+            item.Error = "无法取得合并目标的父目录";
+            return;
+        }
+
+        var staging = Path.Combine(stagingParent, $".galex-merge-{Guid.NewGuid():N}");
+        try
+        {
+            Directory.CreateDirectory(staging);
+            using (var lease = OpenZip(item.FullPath))
+            {
+                var plans = BuildZipEntries(
+                    lease.Archive,
+                    Path.GetFileNameWithoutExtension(item.FullPath));
+                await WriteZipPlansAsync(plans, staging, cancellationToken).ConfigureAwait(false);
+            }
+
+            var merged = MergeDirectory(staging, item.TargetFullPath);
+            item.AddedFiles = merged.Added;
+            item.SkippedDuplicateFiles = merged.Skipped;
+            item.RenamedConflictFiles = merged.Renamed;
+            item.Status = "applied";
+            ToolboxLog.Info(
+                $"合并解压源文件压缩包：{item.Path} → {item.TargetPath}"
+                + $"（新增 {merged.Added}，跳过重复 {merged.Skipped}，重名改序 {merged.Renamed}）");
+            TryRemoveArchive(item);
+        }
+        catch (Exception error) when (
+            error is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or ArgumentException)
+        {
+            item.Status = "failed";
+            item.Error = error.Message;
+            ToolboxLog.Warn($"合并解压源文件压缩包失败：{item.Path}", error);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        finally
+        {
+            TryDeleteDirectory(staging);
+        }
+    }
+
+    private static MergeCounts MergeDirectory(string sourceDirectory, string targetDirectory)
+    {
+        var counts = new MergeCounts();
+        var options = new EnumerationOptions { AttributesToSkip = 0 };
+        var source = new DirectoryInfo(sourceDirectory);
+        foreach (var file in source.EnumerateFiles("*", options).OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var destination = Path.Combine(targetDirectory, file.Name);
+            if (File.Exists(destination))
+            {
+                if (FilesAreEqual(file.FullName, destination))
+                {
+                    file.Delete();
+                    counts.Skipped++;
+                    continue;
+                }
+
+                destination = SourceImportService.GetUniquePath(targetDirectory, file.Name);
+                counts.Renamed++;
+            }
+            else if (Directory.Exists(destination))
+            {
+                destination = SourceImportService.GetUniquePath(targetDirectory, file.Name);
+                counts.Renamed++;
+            }
+
+            File.Move(file.FullName, destination);
+            counts.Added++;
+        }
+
+        foreach (var directory in source.EnumerateDirectories("*", options).OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var destination = Path.Combine(targetDirectory, directory.Name);
+            if (File.Exists(destination))
+            {
+                destination = SourceImportService.GetUniquePath(targetDirectory, directory.Name, isDirectory: true);
+                counts.Renamed++;
+            }
+
+            Directory.CreateDirectory(destination);
+            var child = MergeDirectory(directory.FullName, destination);
+            counts.Added += child.Added;
+            counts.Skipped += child.Skipped;
+            counts.Renamed += child.Renamed;
+        }
+
+        return counts;
+    }
+
+    private static bool FilesAreEqual(string leftPath, string rightPath)
+    {
+        var left = new FileInfo(leftPath);
+        var right = new FileInfo(rightPath);
+        if (left.Length != right.Length)
+        {
+            return false;
+        }
+
+        using var leftStream = File.OpenRead(leftPath);
+        using var rightStream = File.OpenRead(rightPath);
+        return SHA256.HashData(leftStream).AsSpan().SequenceEqual(SHA256.HashData(rightStream));
+    }
+
     private static List<ZipEntryPlan> BuildZipEntries(ZipArchive archive, string stem)
     {
         var validated = new List<ValidatedZipEntry>();
         foreach (var entry in archive.Entries)
         {
+            if (IsMacJunkEntry(entry.FullName))
+            {
+                continue;
+            }
+
             var isDirectory = IsDirectoryEntry(entry);
             var segments = NormalizeZipPath(entry.FullName);
             if (segments.Length == 0)
@@ -511,6 +724,17 @@ internal static class CliSourceArchives
     private static bool IsDirectoryEntry(ZipArchiveEntry entry) =>
         entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\');
 
+    private static bool IsMacJunkEntry(string fullName)
+    {
+        var segments = fullName
+            .Replace('\\', '/')
+            .Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments.Any(segment =>
+            string.Equals(segment, "__MACOSX", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(segment, ".DS_Store", StringComparison.OrdinalIgnoreCase) ||
+            segment.StartsWith("._", StringComparison.Ordinal));
+    }
+
     private static string[] NormalizeZipPath(string? fullName)
     {
         var name = (fullName ?? string.Empty).Replace('\\', '/');
@@ -561,4 +785,32 @@ internal static class CliSourceArchives
     private sealed record ValidatedZipEntry(ZipArchiveEntry Entry, string[] Segments, bool IsDirectory);
 
     private sealed record ZipEntryPlan(ZipArchiveEntry Entry, string RelativePath, bool IsDirectory);
+
+    private sealed class MergeCounts
+    {
+        public int Added { get; set; }
+
+        public int Skipped { get; set; }
+
+        public int Renamed { get; set; }
+    }
+
+    private sealed class ZipArchiveLease : IDisposable
+    {
+        private readonly Stream _stream;
+
+        public ZipArchiveLease(Stream stream, ZipArchive archive)
+        {
+            _stream = stream;
+            Archive = archive;
+        }
+
+        public ZipArchive Archive { get; }
+
+        public void Dispose()
+        {
+            Archive.Dispose();
+            _stream.Dispose();
+        }
+    }
 }

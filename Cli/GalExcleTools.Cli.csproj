@@ -72,6 +72,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 老 ZIP 可能用 GBK 保存文件名；读取文件名时注册代码页编码。 -->
+    <PackageReference Include="System.Text.Encoding.CodePages" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- galex skill 直接读 EmbeddedResource；Tools 下的同一份文件随工具箱发布，方便人或其它 AI 查看。 -->
     <EmbeddedResource Include="..\Tools\Cli\skills\galex\SKILL.md" LogicalName="galex.skills.SKILL.md" />
   </ItemGroup>

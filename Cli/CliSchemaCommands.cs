@@ -474,7 +474,7 @@ internal static class CliSchemaCommands
                 RequiresChapter: false,
                 RequiresLanguage: false,
                 UpdatesDerivedCache: false,
-                Notes: "--path 可选目录范围；源工程和可运行打包整包保留；--apply 时递归处理嵌套 ZIP；RAR/7Z 等报告 external_tool_required。"),
+                Notes: "--path 可选目录范围；源工程和可运行打包整包保留；--apply 时递归处理嵌套 ZIP；自动兼容 GBK 文件名并忽略 macOS 垃圾；--merge 合并到已有同名目录（相同内容跳过，冲突改名）；RAR/7Z 等报告 external_tool_required。"),
             new(
                 "source name check",
                 "检查需要保守清理的源文件/文件夹名称。",
@@ -510,7 +510,7 @@ internal static class CliSchemaCommands
                 RequiresChapter: false,
                 RequiresLanguage: false,
                 UpdatesDerivedCache: false,
-                Notes: "--path 可选目录范围；不接受 --file/--name/--target；不自动分类；源工程和可运行打包目录整体保留；RAR/7Z 等不解压。"),
+                Notes: "--path 可选目录范围；--merge 让解压步骤合并到已有同名目录；不接受 --file/--name/--target；不自动分类；源工程和可运行打包目录整体保留；RAR/7Z 等不解压。"),
             new(
                 "source import",
                 "把外部文件或目录复制到源文件区。",
@@ -645,6 +645,7 @@ internal static class CliSchemaCommands
                 new CliOptionSchema("--note", "<文本>", "voice script appendix：备注；传空值清空。"),
                 new CliOptionSchema("--json", null, "以 JSON 输出。"),
                 new CliOptionSchema("--apply", null, "实际处理音频/文件、源文件整理与台本；写入命令不加时只出计划。"),
+                new CliOptionSchema("--merge", null, "source archive extract / tidy：目标同名目录存在时合并；相同内容跳过，冲突自动改序。"),
                 new CliOptionSchema("--ffmpeg", "<路径>", "指定 ffmpeg.exe。"),
                 new CliOptionSchema("--uvr-cli", "<路径>", "指定 Pymss UVR CLI。"),
                 new CliOptionSchema("--uvr-model", "<目录>", "指定 UVR 模型目录。"),
@@ -712,6 +713,9 @@ internal static class CliSchemaCommands
                     "解压 ZIP 并整理",
                     "galex source archive extract --project <目录> [--path <相对目录>] --apply"),
                 new CliWorkflowSchema(
+                    "合并解压到已有目录",
+                    "galex source archive extract --project <目录> --path <相对目录> --merge --apply；整理一部分可用 source tidy --path <相对目录> --merge --apply"),
+                new CliWorkflowSchema(
                     "检查并修正源文件命名",
                     "galex source name check --project <目录> --json；确认后 galex source name fix --project <目录> --apply"),
                 new CliWorkflowSchema(
@@ -768,6 +772,7 @@ internal static class CliSchemaCommands
                 "source duplicate list/clean 可用 --path：只处理源文件侧全部位于该目录的重复组；跨出范围的组计入 boundaryGroups，清理不会触碰。",
                 "source tidy 可用 --path 局部整理；范围外的文件和受保护目录内部不会被改动。source tree 只读，--depth 默认 2（0~16）。",
                 "source archive extract 只内置 ZIP 解压；RAR/7Z 等报告 external_tool_required，由 AI 调用本机解压软件处理。",
+                "ZIP 解压会自动识别 UTF-8/GBK 文件名并跳过 __MACOSX、._*、.DS_Store 等 macOS 垃圾；--merge 合并到已有同名目录（相同内容跳过，冲突追加序号）。",
                 "source tidy 不自动分类；分类由 AI 用 source list 查看后通过 source move/source mkdir 完成。"
             }
         };

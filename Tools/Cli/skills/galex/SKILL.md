@@ -113,10 +113,11 @@ galex --version
 
 - 导入外部文件或目录：`galex source import --project <P> [--path <目标目录>] --file <本地路径> [--file ...] --apply`。保留原名和内容，重名自动 `_2`、`_3`；目录递归复制；不能导入到自身子目录。
 - 清除重复：`galex source duplicate clean --project <P> [--path <相对目录>] --apply`。跨区组删源文件区副本，源文件区内部组保留创建时间最早的一份，素材区一律不动；文件移入回收站。涉及源工程或可运行打包的组整组跳过；指定 `--path` 时只清理源文件侧全部在该目录范围内的组，跨出范围的组不碰。
-- 解压 ZIP：`galex source archive extract --project <P> [--path <相对目录>] --apply`。只支持 ZIP，解压到同目录下的同名文件夹（重名自动 `_2`、`_3`）；成功后原压缩包移入回收站。损坏、越界路径、非法文件名、重复条目会整包失败；--apply 时会继续处理嵌套 ZIP。
+- 解压 ZIP：`galex source archive extract --project <P> [--path <相对目录>] [--merge] --apply`。只支持 ZIP，解压到同目录下的同名文件夹（同名冲突默认自动 `_2`、`_3`）；成功后原压缩包移入回收站。损坏、越界路径、非法文件名、重复条目会整包失败；`--apply` 时会继续处理嵌套 ZIP。旧 ZIP 的 GBK 文件名会自动兼容，`__MACOSX`、`._*`、`.DS_Store` 等 macOS 垃圾条目不会解出。
+- 目标同名目录已存在时：如果内容大多是已解压版本、只想补缺失文件，加 `--merge`：相同内容的文件跳过，同名但内容不同的文件或文件/目录冲突自动追加序号，不覆盖已有文件；结果里有 `addedFiles` / `skippedDuplicateFiles` / `renamedConflictFiles`。
 - 规整命名：`galex source name fix --project <P> [--path <相对目录>] --apply`。保守清理：Unicode NFC、去控制/零宽格式字符、合并连续空白、非法字符替换为 `_`、去掉结尾空格和点；保留中文、大小写、空格和扩展名。归档、固定层、源工程和可运行打包不参与；重名自动追加 `_2`、`_3`（文件加在扩展名前），规整后为空或不合法才列为 `skipped`。
 - 新建/重命名/移动/删除：`source mkdir`、`source rename`、`source move`、`source delete`（均需 `--apply`）。规则见各自 `--help`；移动/改名不能拆开源工程。
-- **一键整理：** `galex source tidy --project <P> [--path <相对目录>] --apply`。按固定顺序执行：ZIP 解压（含嵌套）→ 命名保守清理 → 清除可删重复 → 清理空目录。不接受 `--file` / `--name` / `--target`；只整理、不自动分类。执行前先不加 `--apply` 看完整计划；加 `--path` 只整理该目录，范围外文件和受保护目录内部不会动。
+- **一键整理：** `galex source tidy --project <P> [--path <相对目录>] [--merge] --apply`。按固定顺序执行：ZIP 解压（含嵌套）→ 命名保守清理 → 清除可删重复 → 清理空目录。不接受 `--file` / `--name` / `--target`；只整理、不自动分类。执行前先不加 `--apply` 看完整计划；加 `--path` 只整理该目录，范围外文件和受保护目录内部不会动；`--merge` 会让解压步骤合并到已有同名目录。
 
 `source tidy` 的预览基于当前磁盘状态；解压出的内容只会在 `--apply` 时继续参与命名、查重和空目录清理。源工程/可运行打包目录内部的 ZIP 不会被解压；RAR/7Z 等不会由 CLI 解压，会保留并让该步返回 `1`。
 
