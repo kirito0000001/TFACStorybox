@@ -1021,16 +1021,22 @@ public sealed partial class VoiceScriptPage : UserControl
         var row = line.Row;
         var hasSpeaker = !string.IsNullOrWhiteSpace(row.Speaker);
         var speaker = SpeakerLabel(row.Speaker);
-        var status = BuildCardStatus(line);
-        var meta = $"{speaker} · {status}";
+        var status = BuildCardStatus(
+            line,
+            includeCoverageIssues: _viewMode == ScriptViewMode.Coverage);
+        var secondary = hasSpeaker ? speaker : string.Empty;
+        var tertiary = hasSpeaker
+            ? status.Length == 0 ? string.Empty : $" · {status}"
+            : status.Length == 0 ? "——" : status;
         return new VoiceScriptCardItem
         {
             RowId = row.Id,
             PrimaryText = line.ScriptText,
-            MetaText = meta,
-            // 第二行拆成角色名和状态两段：角色名走说话人代表色，状态保持次要文字。
-            SecondaryText = hasSpeaker ? speaker : string.Empty,
-            TertiaryText = hasSpeaker ? $" · {status}" : meta,
+            MetaText = $"{secondary}{tertiary}",
+            // 第二行只显示有内容的片段：说话人走代表色，状态保持次要文字；
+            // 没有说话人也不放占位文字，整行都空时用 “——”。
+            SecondaryText = secondary,
+            TertiaryText = tertiary,
             SpeakerBrush = hasSpeaker ? ResolveSpeakerForeground(row.Speaker) : null
         };
     }
@@ -1054,24 +1060,33 @@ public sealed partial class VoiceScriptPage : UserControl
         }
     }
 
-    private string BuildCardStatus(ScriptLine line)
+    private string BuildCardStatus(ScriptLine line, bool includeCoverageIssues)
     {
-        var parts = new List<string>
+        var parts = new List<string>();
+        var status = GetEffectiveStatus(line);
+        if (status != EffectiveStatus.Unchecked)
         {
-            StatusLabel(GetEffectiveStatus(line))
-        };
-        if (line.IsTranslationMissing)
+            parts.Add(StatusLabel(status));
+        }
+
+        if (includeCoverageIssues && line.IsTranslationMissing)
         {
             parts.Add(MissingTranslationLabel);
         }
 
         if (!line.HasAudioMapping)
         {
-            parts.Add("未映射");
+            if (includeCoverageIssues)
+            {
+                parts.Add("未映射");
+            }
         }
         else if (!line.AudioExists)
         {
-            parts.Add("音频文件丢失");
+            if (includeCoverageIssues)
+            {
+                parts.Add("音频文件丢失");
+            }
         }
         else if (line.AudioLocked)
         {
