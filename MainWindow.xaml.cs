@@ -634,6 +634,7 @@ namespace GalExcleTools
                 {
                     // 台本详情正在编辑的字段先提交；页面自己会报写入错误。
                     VoiceScriptHost.FlushPendingChanges();
+                    VoiceScriptHost.ShutdownAudioPreview();
 
                     // 合成器滑块是 400ms 防抖保存；关窗时先把还没落盘的最后一次调整刷掉。
                     PersistPendingMixerSettings();

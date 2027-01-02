@@ -171,6 +171,49 @@ public sealed partial class VoiceScriptPage
         }
     }
 
+    private async void ExportCoverageCsv_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_isReady || !TryCommitAndSaveDetail())
+        {
+            return;
+        }
+
+        var scope = GetCoverageLines();
+        if (scope.Count == 0)
+        {
+            ShowExportNote(
+                TipToastSeverity.Warning,
+                "没有可导出的缺漏",
+                "当前语种和章节范围内没有缺漏项。");
+            return;
+        }
+
+        var path = await PickExportPathAsync(
+            BuildExportStem("缺漏清单"),
+            ".csv",
+            "CSV 表格");
+        if (path is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var csv = BuildCoverageCsv(scope);
+            await File.WriteAllTextAsync(path, csv, Utf8WithBom);
+            ShowExportNote(
+                TipToastSeverity.Success,
+                "已导出缺漏清单",
+                $"{scope.Count} 行 → {Path.GetFileName(path)}");
+            ToolboxLog.Info($"[配音台本] 导出缺漏清单：{_language} / {scope.Count} 行 → {path}");
+        }
+        catch (Exception error)
+        {
+            ToolboxLog.Warn("[配音台本] 导出缺漏清单失败。", error);
+            ShowExportNote(TipToastSeverity.Error, "导出失败", error.Message);
+        }
+    }
+
     private async Task<string?> PickExportPathAsync(string suggestedFileName, string extension, string typeLabel)
     {
         try
@@ -253,6 +296,7 @@ public sealed partial class VoiceScriptPage
             "行号",
             "角色",
             "语种",
+            "音频文件",
             "台词",
             "情境/动作",
             "表演提示",
@@ -273,6 +317,7 @@ public sealed partial class VoiceScriptPage
                 row.RowName,
                 SpeakerLabel(row.Speaker),
                 line.Language,
+                AudioFileName(line),
                 line.ScriptText,
                 entry.Context,
                 entry.Direction,
@@ -305,6 +350,11 @@ public sealed partial class VoiceScriptPage
             "音效/环境",
             "时长上限(秒)",
             "备注",
+            "音频文件",
+            "音频状态",
+            "映射音频时长(秒)",
+            "音频锁定",
+            "音频路径",
             "实录文本",
             "核对状态",
             "核对备注",
@@ -334,6 +384,11 @@ public sealed partial class VoiceScriptPage
                 entry.SoundContext,
                 entry.LimitSeconds is { } limit ? FormatSeconds(limit) : string.Empty,
                 entry.Notes,
+                AudioFileName(line),
+                AudioStateLabel(line),
+                FormatAudioSeconds(GetAudioDurationSeconds(line)),
+                AudioLockedLabel(line),
+                AudioPathForCsv(line),
                 entry.AsRecordedText,
                 StatusLabel(GetEffectiveStatus(line)),
                 entry.VerificationNote,
@@ -360,6 +415,11 @@ public sealed partial class VoiceScriptPage
             "台本台词",
             "缺译文",
             "纳入台本",
+            "音频文件",
+            "音频状态",
+            "映射音频时长(秒)",
+            "音频锁定",
+            "音频路径",
             "实录文本",
             "核对状态",
             "核对备注",
@@ -383,6 +443,11 @@ public sealed partial class VoiceScriptPage
                 line.ScriptText,
                 BoolLabel(line.IsTranslationMissing),
                 BoolLabel(entry.IncludeInScript),
+                AudioFileName(line),
+                AudioStateLabel(line),
+                FormatAudioSeconds(GetAudioDurationSeconds(line)),
+                AudioLockedLabel(line),
+                AudioPathForCsv(line),
                 entry.AsRecordedText,
                 StatusLabel(GetEffectiveStatus(line)),
                 entry.VerificationNote,
@@ -390,6 +455,48 @@ public sealed partial class VoiceScriptPage
                 entry.CheckedBy,
                 entry.ReferenceText,
                 ReferenceSpeakerLabel(entry.ReferenceSpeaker));
+        }
+
+        return builder.ToString();
+    }
+
+    private string BuildCoverageCsv(IReadOnlyList<ScriptLine> lines)
+    {
+        var builder = new StringBuilder();
+        AppendCsvRow(
+            builder,
+            "行ID",
+            "章节",
+            "节",
+            "行号",
+            "角色",
+            "语种",
+            "问题",
+            "台词",
+            "音频文件",
+            "音频状态",
+            "映射音频时长(秒)",
+            "音频锁定",
+            "音频路径");
+
+        foreach (var line in lines)
+        {
+            var row = line.Row;
+            AppendCsvRow(
+                builder,
+                row.Id,
+                ChapterLabel(row),
+                StorySectionDisplay.FormatName(row.Section),
+                row.RowName,
+                SpeakerLabel(row.Speaker),
+                line.Language,
+                BuildCoverageLabel(GetCoverageIssue(line)),
+                line.ScriptText,
+                AudioFileName(line),
+                AudioStateLabel(line),
+                FormatAudioSeconds(GetAudioDurationSeconds(line)),
+                AudioLockedLabel(line),
+                AudioPathForCsv(line));
         }
 
         return builder.ToString();
@@ -403,6 +510,9 @@ public sealed partial class VoiceScriptPage
         var differsCount = 0;
         var needsRecheckCount = 0;
         var missingTranslationCount = 0;
+        var mappedAudioCount = 0;
+        var unmappedAudioCount = 0;
+        var missingAudioFileCount = 0;
         var rows = new List<Dictionary<string, object?>>(scope.Count);
 
         foreach (var line in scope)
@@ -416,6 +526,19 @@ public sealed partial class VoiceScriptPage
                 if (line.IsTranslationMissing)
                 {
                     missingTranslationCount++;
+                }
+
+                if (!line.HasAudioMapping)
+                {
+                    unmappedAudioCount++;
+                }
+                else
+                {
+                    mappedAudioCount++;
+                    if (!line.AudioExists)
+                    {
+                        missingAudioFileCount++;
+                    }
                 }
 
                 switch (status)
@@ -456,6 +579,12 @@ public sealed partial class VoiceScriptPage
                 ["soundContext"] = entry.SoundContext,
                 ["limitSeconds"] = entry.LimitSeconds,
                 ["notes"] = entry.Notes,
+                ["audioFile"] = AudioFileName(line),
+                ["audioState"] = AudioStateLabel(line),
+                ["audioPath"] = AudioPathForCsv(line),
+                ["audioExists"] = line.AudioExists,
+                ["audioLocked"] = line.AudioLocked,
+                ["audioDurationSeconds"] = GetAudioDurationSeconds(line),
                 ["asRecordedText"] = entry.AsRecordedText,
                 ["verification"] = entry.Verification,
                 ["verificationStatus"] = StatusLabel(status),
@@ -493,7 +622,10 @@ public sealed partial class VoiceScriptPage
                 ["match"] = matchCount,
                 ["differs"] = differsCount,
                 ["needsRecheck"] = needsRecheckCount,
-                ["missingTranslation"] = missingTranslationCount
+                ["missingTranslation"] = missingTranslationCount,
+                ["mappedAudio"] = mappedAudioCount,
+                ["unmappedAudio"] = unmappedAudioCount,
+                ["missingAudioFile"] = missingAudioFileCount
             },
             ["lines"] = rows
         };
@@ -507,6 +639,11 @@ public sealed partial class VoiceScriptPage
     private static string FormatCheckedAt(DateTimeOffset? value) =>
         value is { } checkedAt
             ? checkedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)
+            : string.Empty;
+
+    private static string FormatAudioSeconds(double? seconds) =>
+        seconds is { } value
+            ? value.ToString("0.###", CultureInfo.InvariantCulture)
             : string.Empty;
 
     private static void AppendCsvRow(StringBuilder builder, params string?[] fields)

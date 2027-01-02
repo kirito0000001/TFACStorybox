@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using GalExcleTools.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -10,7 +12,7 @@ using Windows.ApplicationModel.DataTransfer;
 namespace GalExcleTools.Controls;
 
 /// <summary>
-/// 「配音台本」整页：一份主数据，总表 / 角色台本 / 核对三个视图共用。
+/// 「配音台本」整页：一份主数据，总表 / 角色台本 / 核对 / 缺漏等视图共用。
 ///
 /// <para>
 /// 行与台词正文实时取自剧情和本地化；这里只编辑台本的补充字段，并保存到
@@ -47,6 +49,14 @@ public sealed partial class VoiceScriptPage : UserControl
 
         public bool IsTranslationMissing { get; init; }
 
+        public string? AudioPath { get; init; }
+
+        public bool AudioExists { get; init; }
+
+        public bool AudioLocked { get; init; }
+
+        public bool HasAudioMapping => !string.IsNullOrWhiteSpace(AudioPath);
+
         public VoiceScriptEntry Entry { get; set; } = new();
 
         public string RowId => Row.Id;
@@ -56,7 +66,17 @@ public sealed partial class VoiceScriptPage : UserControl
     {
         Total,
         Role,
-        Verification
+        Verification,
+        Coverage
+    }
+
+    [Flags]
+    private enum CoverageIssue
+    {
+        None = 0,
+        MissingTranslation = 1,
+        UnmappedAudio = 2,
+        AudioFileMissing = 4
     }
 
     private enum EffectiveStatus
@@ -100,10 +120,15 @@ public sealed partial class VoiceScriptPage : UserControl
     private bool _isDirty;
     private Func<string, string?>? _resolveSpeakerDisplayName;
     private Func<string, string?>? _resolveSpeakerKey;
+    private ProjectVoiceMapState _voiceMap = new();
+    private HashSet<string> _lockedVoiceFiles = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, TimeSpan?> _audioDurationCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly StoryAudioPlaybackService _audioPreview = new(looping: false);
 
     public VoiceScriptPage()
     {
         InitializeComponent();
+        _audioPreview.PlaybackStateChanged += AudioPreview_PlaybackStateChanged;
     }
 
     /// <summary>宿主窗口：导出时要用它的句柄打开模态保存框。</summary>
@@ -120,10 +145,13 @@ public sealed partial class VoiceScriptPage : UserControl
         VoiceTrackSettings settings,
         string? initialChapterCode,
         Func<string, string?>? resolveSpeakerDisplayName,
-        Func<string, string?>? resolveSpeakerKey)
+        Func<string, string?>? resolveSpeakerKey,
+        ProjectVoiceMapState voiceMap,
+        IReadOnlySet<string>? lockedVoiceFiles)
     {
         ArgumentNullException.ThrowIfNull(project);
         _isReady = false;
+        _audioPreview.Stop();
 
         // 读文件放在改动 UI 之前；读坏了让宿主报错，不能在界面上一副成功的样子。
         var document = _store.Load(project);
@@ -139,6 +167,11 @@ public sealed partial class VoiceScriptPage : UserControl
             _settings = settings ?? new VoiceTrackSettings();
             _resolveSpeakerDisplayName = resolveSpeakerDisplayName;
             _resolveSpeakerKey = resolveSpeakerKey;
+            _voiceMap = voiceMap ?? new ProjectVoiceMapState();
+            _lockedVoiceFiles = lockedVoiceFiles is null
+                ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                : new HashSet<string>(lockedVoiceFiles, StringComparer.OrdinalIgnoreCase);
+            _audioDurationCache.Clear();
             _document = document;
             _selectedCard = null;
             _selectedLine = null;
@@ -158,7 +191,7 @@ public sealed partial class VoiceScriptPage : UserControl
                 (note.EndsWith("。", StringComparison.Ordinal) ? string.Empty : "。") +
                 "未核对项不代表实际录音与台词一致。";
 
-            ViewModeBox.ItemsSource = new[] { "总表", "角色台本", "核对" };
+            ViewModeBox.ItemsSource = new[] { "总表", "角色台本", "核对", "缺漏" };
             ViewModeBox.SelectedIndex = 0;
 
             LanguageBox.ItemsSource = _languageOptions;
@@ -306,6 +339,76 @@ public sealed partial class VoiceScriptPage : UserControl
         }
     }
 
+    private async void AudioPreviewButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedLine is not { } line ||
+            !line.HasAudioMapping ||
+            !line.AudioExists ||
+            string.IsNullOrWhiteSpace(line.AudioPath))
+        {
+            UpdateAudioPreviewState();
+            return;
+        }
+
+        if (_audioPreview.IsPlaying &&
+            string.Equals(_audioPreview.CurrentPath, line.AudioPath, StringComparison.OrdinalIgnoreCase))
+        {
+            _audioPreview.Stop();
+            UpdateAudioPreviewState();
+            return;
+        }
+
+        try
+        {
+            await _audioPreview.PlayAsync(line.AudioPath, restartCurrent: true);
+        }
+        catch (Exception error)
+        {
+            ToolboxLog.Warn("[配音台本] 试听失败。", error);
+            TipToast.Show(TipToastSeverity.Warning, "试听失败", error.Message, owner: this);
+        }
+
+        UpdateAudioPreviewState();
+    }
+
+    private void AudioPreview_PlaybackStateChanged(object? sender, EventArgs e)
+    {
+        if (DispatcherQueue is null)
+        {
+            return;
+        }
+
+        DispatcherQueue.TryEnqueue(UpdateAudioPreviewState);
+    }
+
+    private void UpdateAudioPreviewState()
+    {
+        if (AudioPreviewButton is null)
+        {
+            return;
+        }
+
+        var line = _selectedLine;
+        var path = line?.AudioPath;
+        var canPlay = line is not null && line.AudioExists && !string.IsNullOrWhiteSpace(path);
+        AudioPreviewButton.IsEnabled = canPlay;
+        var isPlaying = canPlay &&
+                        _audioPreview.IsPlaying &&
+                        string.Equals(_audioPreview.CurrentPath, path, StringComparison.OrdinalIgnoreCase);
+        AudioPreviewButton.Content = isPlaying ? "停止试听" : "试听";
+    }
+
+    internal void StopAudioPreview()
+    {
+        _audioPreview.Stop();
+    }
+
+    internal void ShutdownAudioPreview()
+    {
+        _audioPreview.PlaybackStateChanged -= AudioPreview_PlaybackStateChanged;
+        _audioPreview.Dispose();
+    }
+
     private void ViewModeBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!_isReady || _isUpdatingUi)
@@ -317,6 +420,7 @@ public sealed partial class VoiceScriptPage : UserControl
         {
             1 => ScriptViewMode.Role,
             2 => ScriptViewMode.Verification,
+            3 => ScriptViewMode.Coverage,
             _ => ScriptViewMode.Total
         };
         if (newMode == _viewMode)
@@ -587,16 +691,24 @@ public sealed partial class VoiceScriptPage : UserControl
         }
 
         var scope = GetScopeLines();
-        UpdateSummary(scope);
+        if (_viewMode == ScriptViewMode.Coverage)
+        {
+            UpdateCoverageSummary();
+        }
+        else
+        {
+            UpdateSummary(scope);
+        }
 
         var query = (SearchBox.Text ?? string.Empty).Trim();
         var statusFilter = GetSelectedStatusFilter();
+        var filterByStatus = _viewMode != ScriptViewMode.Coverage;
         var cards = new List<VoiceScriptCardItem>();
         VoiceScriptCardItem? target = null;
 
         foreach (var line in scope)
         {
-            if (!MatchesStatusFilter(GetEffectiveStatus(line), statusFilter) ||
+            if ((filterByStatus && !MatchesStatusFilter(GetEffectiveStatus(line), statusFilter)) ||
                 !MatchesSearch(line, query))
             {
                 continue;
@@ -635,6 +747,11 @@ public sealed partial class VoiceScriptPage : UserControl
 
     private List<ScriptLine> GetScopeLines()
     {
+        if (_viewMode == ScriptViewMode.Coverage)
+        {
+            return GetCoverageLines();
+        }
+
         var chapterCode = (ChapterBox.SelectedItem as OptionItem)?.Value;
         var hasChapterFilter = !string.IsNullOrWhiteSpace(chapterCode);
         OptionItem? role = null;
@@ -668,6 +785,79 @@ public sealed partial class VoiceScriptPage : UserControl
         }
 
         return scope;
+    }
+
+    private List<ScriptLine> GetCoverageLines()
+    {
+        var chapterCode = (ChapterBox.SelectedItem as OptionItem)?.Value;
+        var hasChapterFilter = !string.IsNullOrWhiteSpace(chapterCode);
+        var scope = new List<ScriptLine>();
+        foreach (var line in _allLines)
+        {
+            if (hasChapterFilter &&
+                !string.Equals(line.Row.ChapterCode, chapterCode, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (GetCoverageIssue(line) != CoverageIssue.None)
+            {
+                scope.Add(line);
+            }
+        }
+
+        return scope;
+    }
+
+    private static CoverageIssue GetCoverageIssue(ScriptLine line)
+    {
+        if (!line.Entry.IncludeInScript)
+        {
+            return CoverageIssue.None;
+        }
+
+        var issue = CoverageIssue.None;
+        if (line.IsTranslationMissing)
+        {
+            issue |= CoverageIssue.MissingTranslation;
+        }
+
+        if (!line.HasAudioMapping)
+        {
+            issue |= CoverageIssue.UnmappedAudio;
+        }
+        else if (!line.AudioExists)
+        {
+            issue |= CoverageIssue.AudioFileMissing;
+        }
+
+        return issue;
+    }
+
+    private static string BuildCoverageLabel(CoverageIssue issue)
+    {
+        if (issue == CoverageIssue.None)
+        {
+            return string.Empty;
+        }
+
+        var parts = new List<string>();
+        if (issue.HasFlag(CoverageIssue.MissingTranslation))
+        {
+            parts.Add(MissingTranslationLabel);
+        }
+
+        if (issue.HasFlag(CoverageIssue.UnmappedAudio))
+        {
+            parts.Add("未映射");
+        }
+
+        if (issue.HasFlag(CoverageIssue.AudioFileMissing))
+        {
+            parts.Add("音频文件丢失");
+        }
+
+        return string.Join(" / ", parts);
     }
 
     private bool MatchesRole(ScriptLine line, OptionItem role) =>
@@ -750,6 +940,53 @@ public sealed partial class VoiceScriptPage : UserControl
         SummaryText.Text = string.Join(" · ", parts);
     }
 
+    private void UpdateCoverageSummary()
+    {
+        var chapterCode = (ChapterBox.SelectedItem as OptionItem)?.Value;
+        var hasChapterFilter = !string.IsNullOrWhiteSpace(chapterCode);
+        var included = 0;
+        var missingTranslation = 0;
+        var unmapped = 0;
+        var missingFile = 0;
+        foreach (var line in _allLines)
+        {
+            if (hasChapterFilter &&
+                !string.Equals(line.Row.ChapterCode, chapterCode, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!line.Entry.IncludeInScript)
+            {
+                continue;
+            }
+
+            included++;
+            if (line.IsTranslationMissing)
+            {
+                missingTranslation++;
+            }
+
+            if (!line.HasAudioMapping)
+            {
+                unmapped++;
+            }
+            else if (!line.AudioExists)
+            {
+                missingFile++;
+            }
+        }
+
+        if (included == 0)
+        {
+            SummaryText.Text = "当前范围没有纳入台本的台词。";
+            return;
+        }
+
+        SummaryText.Text =
+            $"当前范围纳入 {included} 句 · 未映射 {unmapped} · 音频文件丢失 {missingFile} · 缺译文 {missingTranslation}";
+    }
+
     private VoiceScriptCardItem BuildCard(ScriptLine line)
     {
         var row = line.Row;
@@ -760,19 +997,54 @@ public sealed partial class VoiceScriptPage : UserControl
             SpeakerLabel(row.Speaker)
         };
 
-        if (_viewMode != ScriptViewMode.Role)
+        if (_viewMode != ScriptViewMode.Role && _viewMode != ScriptViewMode.Coverage)
         {
             metaParts.Add(StatusLabel(GetEffectiveStatus(line)));
         }
 
-        if (line.IsTranslationMissing)
+        if (_viewMode == ScriptViewMode.Coverage)
         {
-            metaParts.Add(MissingTranslationLabel);
+            var issueLabel = BuildCoverageLabel(GetCoverageIssue(line));
+            if (issueLabel.Length > 0)
+            {
+                metaParts.Add(issueLabel);
+            }
+        }
+        else
+        {
+            if (line.IsTranslationMissing)
+            {
+                metaParts.Add(MissingTranslationLabel);
+            }
+
+            if (_viewMode != ScriptViewMode.Role)
+            {
+                if (!line.HasAudioMapping)
+                {
+                    metaParts.Add("未映射");
+                }
+                else if (!line.AudioExists)
+                {
+                    metaParts.Add("音频文件丢失");
+                }
+                else if (line.AudioLocked)
+                {
+                    metaParts.Add("音频已锁定");
+                }
+            }
         }
 
         var primary = line.ScriptText;
         var secondary = string.Empty;
         var tertiary = $"行ID：{row.Id}";
+        if (_viewMode != ScriptViewMode.Role)
+        {
+            var audioName = AudioFileName(line);
+            if (audioName.Length > 0)
+            {
+                tertiary += $" · 音频：{audioName}";
+            }
+        }
 
         if (_viewMode == ScriptViewMode.Role)
         {
@@ -899,6 +1171,140 @@ public sealed partial class VoiceScriptPage : UserControl
     private static string FormatSeconds(double value) =>
         value.ToString("0.###", CultureInfo.InvariantCulture);
 
+    private static string AudioFileName(ScriptLine line)
+    {
+        if (!line.HasAudioMapping)
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            return Path.GetFileName(line.AudioPath) ?? string.Empty;
+        }
+        catch (Exception error) when (
+            error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return string.Empty;
+        }
+    }
+
+    private static string AudioStateLabel(ScriptLine line) =>
+        !line.HasAudioMapping
+            ? "未映射"
+            : line.AudioExists ? "正常" : "文件丢失";
+
+    private static string AudioLockedLabel(ScriptLine line) =>
+        line.HasAudioMapping && line.AudioLocked ? "是" : "否";
+
+    private TimeSpan? GetAudioDuration(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        if (_audioDurationCache.TryGetValue(path, out var cached))
+        {
+            return cached;
+        }
+
+        var duration = File.Exists(path)
+            ? VoiceAudioDuration.TryReadWavDuration(path)
+            : null;
+        _audioDurationCache[path] = duration;
+        return duration;
+    }
+
+    private double? GetAudioDurationSeconds(ScriptLine line)
+    {
+        if (!line.AudioExists)
+        {
+            return null;
+        }
+
+        return GetAudioDuration(line.AudioPath) is { } duration
+            ? duration.TotalSeconds
+            : null;
+    }
+
+    private string AudioPathForDisplay(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return string.Empty;
+        }
+
+        if (_project is not { } project)
+        {
+            return path;
+        }
+
+        try
+        {
+            var root = Path.GetFullPath(project.Path)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) +
+                Path.DirectorySeparatorChar;
+            var full = Path.GetFullPath(path);
+            return full.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+                ? Path.GetRelativePath(project.Path, full)
+                : path;
+        }
+        catch (Exception error) when (
+            error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return path;
+        }
+    }
+
+    private string AudioPathForCsv(ScriptLine line) =>
+        line.HasAudioMapping ? AudioPathForDisplay(line.AudioPath) : string.Empty;
+
+    private bool IsAudioFileLocked(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        try
+        {
+            return _lockedVoiceFiles.Contains(Path.GetFullPath(path));
+        }
+        catch (Exception error) when (
+            error is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
+
+    private string BuildAudioStatusDetail(ScriptLine line)
+    {
+        if (!line.HasAudioMapping)
+        {
+            return "未映射：当前语种还没有对应的配音文件。";
+        }
+
+        var parts = new List<string>
+        {
+            line.AudioExists ? "文件存在" : "文件丢失"
+        };
+        if (line.AudioLocked)
+        {
+            parts.Add("已锁定");
+        }
+
+        if (line.AudioExists)
+        {
+            var duration = GetAudioDuration(line.AudioPath);
+            parts.Add(duration is { } value
+                ? $"时长 {VoiceLoudnessDisplay.FormatDuration(value)}"
+                : "时长未知");
+        }
+
+        return string.Join(" · ", parts);
+    }
+
     private EffectiveStatus GetEffectiveStatus(ScriptLine line)
     {
         var entry = line.Entry;
@@ -980,7 +1386,9 @@ public sealed partial class VoiceScriptPage : UserControl
                Contains(entry.SoundContext, query) ||
                Contains(entry.Notes, query) ||
                Contains(entry.AsRecordedText, query) ||
-               Contains(entry.VerificationNote, query);
+               Contains(entry.VerificationNote, query) ||
+               Contains(AudioFileName(line), query) ||
+               Contains(line.AudioPath, query);
     }
 
     private void LoadDetailForCard(VoiceScriptCardItem? card)
@@ -994,6 +1402,12 @@ public sealed partial class VoiceScriptPage : UserControl
         _selectedCard = card;
         _selectedLine = line;
         _isDirty = false;
+        if (_audioPreview.IsPlaying &&
+            (!line.HasAudioMapping ||
+             !string.Equals(_audioPreview.CurrentPath, line.AudioPath, StringComparison.OrdinalIgnoreCase)))
+        {
+            _audioPreview.Stop();
+        }
 
         var row = line.Row;
         var entry = line.Entry;
@@ -1012,6 +1426,13 @@ public sealed partial class VoiceScriptPage : UserControl
             DetailTranslationWarning.Visibility = line.IsTranslationMissing
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+
+            AudioStatusText.Text = BuildAudioStatusDetail(line);
+            AudioPathText.Text = line.HasAudioMapping
+                ? AudioPathForDisplay(line.AudioPath)
+                : "尚无映射文件";
+            ToolTipService.SetToolTip(AudioPathText, line.AudioPath ?? string.Empty);
+            UpdateAudioPreviewState();
 
             IncludeInScriptCheckBox.IsChecked = entry.IncludeInScript;
             ContextBox.Text = entry.Context ?? string.Empty;
@@ -1046,6 +1467,7 @@ public sealed partial class VoiceScriptPage : UserControl
 
     private void ClearDetail()
     {
+        _audioPreview.Stop();
         _selectedCard = null;
         _selectedLine = null;
         _isDirty = false;
@@ -1053,6 +1475,7 @@ public sealed partial class VoiceScriptPage : UserControl
         ReverifyButton.Visibility = Visibility.Collapsed;
         DetailScroller.Visibility = Visibility.Collapsed;
         DetailPlaceholder.Visibility = Visibility.Visible;
+        UpdateAudioPreviewState();
     }
 
     private static int VerificationIndex(string? verification) =>
@@ -1206,12 +1629,16 @@ public sealed partial class VoiceScriptPage : UserControl
             }
 
             var entry = _document.FindEntry(row.Id, _language) ?? new VoiceScriptEntry();
+            var audioPath = _voiceMap.GetPath(row.Id, _language);
             var line = new ScriptLine
             {
                 Row = row,
                 Language = _language,
                 ScriptText = scriptText,
                 IsTranslationMissing = translationMissing,
+                AudioPath = audioPath,
+                AudioExists = !string.IsNullOrWhiteSpace(audioPath) && File.Exists(audioPath),
+                AudioLocked = IsAudioFileLocked(audioPath),
                 Entry = entry
             };
             lines.Add(line);
@@ -1246,6 +1673,9 @@ public sealed partial class VoiceScriptPage : UserControl
     {
         var isRoleView = _viewMode == ScriptViewMode.Role;
         RoleBox.Visibility = isRoleView ? Visibility.Visible : Visibility.Collapsed;
+        StatusFilterBox.Visibility = _viewMode == ScriptViewMode.Coverage
+            ? Visibility.Collapsed
+            : Visibility.Visible;
         RoleExportButton.Visibility = isRoleView ? Visibility.Visible : Visibility.Collapsed;
         ExportMenuButton.Visibility = isRoleView ? Visibility.Collapsed : Visibility.Visible;
         UpdateRoleExportAvailability();

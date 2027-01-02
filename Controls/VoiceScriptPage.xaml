@@ -5,7 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <!--
-        「配音台本」整页：总表 / 角色台本 / 核对三个视图共用一份主数据。
+        「配音台本」整页：总表 / 角色台本 / 核对 / 缺漏等视图共用一份主数据。
         正文、译文、语音映射仍从原项目文件实时读取；这里只把台本补充字段落
         Tools/story.voice-script.json。
     -->
@@ -134,6 +134,7 @@
                                     <MenuFlyoutItem Text="导出全员总表 CSV" Click="ExportTotalCsv_Click" />
                                     <MenuFlyoutItem Text="导出核对档案 CSV" Click="ExportCheckCsv_Click" />
                                     <MenuFlyoutItem Text="导出核对快照 JSON" Click="ExportSnapshotJson_Click" />
+                                    <MenuFlyoutItem Text="导出缺漏清单 CSV" Click="ExportCoverageCsv_Click" />
                                 </MenuFlyout>
                             </Button.Flyout>
                         </Button>
@@ -148,7 +149,7 @@
 
                     <TextBox
                         x:Name="SearchBox"
-                        PlaceholderText="搜索台词、情境、表演提示、实录……"
+                        PlaceholderText="搜索台词、情境、表演提示、实录、音频……"
                         TextChanged="SearchBox_TextChanged" />
                     <TextBlock
                         x:Name="VisibleCountText"
@@ -299,6 +300,35 @@
                                 Text="缺译文：当前语种没有对应译文，上面显示的是源语言文本。"
                                 TextWrapping="Wrap"
                                 Visibility="Collapsed" />
+
+                            <TextBlock
+                                Margin="0,6,0,0"
+                                Text="配音映射"
+                                FontWeight="SemiBold" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Spacing="2">
+                                    <TextBlock
+                                        x:Name="AudioStatusText"
+                                        Style="{StaticResource SubtleTextStyle}"
+                                        TextWrapping="Wrap" />
+                                    <TextBlock
+                                        x:Name="AudioPathText"
+                                        FontSize="12"
+                                        TextTrimming="CharacterEllipsis"
+                                        TextWrapping="NoWrap" />
+                                </StackPanel>
+                                <Button
+                                    x:Name="AudioPreviewButton"
+                                    Grid.Column="1"
+                                    VerticalAlignment="Top"
+                                    Click="AudioPreviewButton_Click"
+                                    Content="试听"
+                                    ToolTipService.ToolTip="试听这一行当前语种映射的配音文件。" />
+                            </Grid>
 
                             <TextBlock
                                 Margin="0,6,0,0"

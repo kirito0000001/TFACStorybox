@@ -56,6 +56,8 @@ public sealed partial class MainWindow
             var rows = _projectTextDataService.LoadTextRows(project, chapters);
             var localization = _projectTextDataService.ReadLocalization(project);
             var settings = _voiceTrackSettingsStore.Read(project);
+            var voiceMap = _projectTextDataService.ReadVoiceMap(project);
+            var lockedVoiceFiles = _voiceFileLockStore.Read(project);
 
             // 台本要发给对应的人：复用文本分区的角色目录把剧情里的代号显示成角色名。
             // 每次进入都重建一次，角色刚改名或换色时这边不会沿用旧目录。
@@ -74,7 +76,9 @@ public sealed partial class MainWindow
                 settings,
                 chapter.Code,
                 ResolveTextTableSpeakerName,
-                ResolveTextTableSpeakerStorageValue);
+                ResolveTextTableSpeakerStorageValue,
+                voiceMap,
+                lockedVoiceFiles);
 
             ShowShellPage(VoiceScriptHost, VoiceNavItem);
             PlayPageEntrance(VoiceScriptHost);

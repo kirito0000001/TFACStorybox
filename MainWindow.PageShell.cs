@@ -70,6 +70,7 @@ public sealed partial class MainWindow
             VoiceScriptHost.Visibility == Visibility.Visible)
         {
             VoiceScriptHost.FlushPendingChanges();
+            VoiceScriptHost.StopAudioPreview();
         }
 
         _shellPageGeneration++;
