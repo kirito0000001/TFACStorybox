@@ -6,7 +6,7 @@ namespace GalExcleTools.Cli;
 internal static class CliHelp
 {
     private const string Top = """
-        galex — TFAC剧情箱 语音命令行工具
+        galex — TFAC剧情箱 命令行工具
 
         用法：
           galex <命令> [选项]
@@ -31,6 +31,15 @@ internal static class CliHelp
           voice original list     查看原始版
           voice original restore  用原始版还原工作文件（需 --apply）
           voice original purge    清理没有工作文件的原始版（需 --apply）
+          source info             查看源文件目录结构与归档状态
+          source list             列出源文件目录
+          source duplicate list   检查源文件重复
+          source duplicate clean  清除源文件区重复副本（需 --apply）
+          source import           导入外部文件/目录到源文件区（需 --apply）
+          source mkdir            新建源文件夹（需 --apply）
+          source rename           重命名源文件或文件夹（需 --apply）
+          source move             移动源文件或文件夹（需 --apply）
+          source delete           把源文件或文件夹移入回收站（需 --apply）
           schema                  输出机器可读命令清单（JSON）
           skill                   打印内置 AI skill（`skill install` 安装/更新）
 
@@ -38,7 +47,10 @@ internal static class CliHelp
           --project <目录>         项目根目录（含 Tools/project.meta.json）；必填
           --chapter <代号>         章节代号或章节名；语音文件命令必填
           --language <语种>        语音语种；语音文件命令必填
-          --file <文件名>          只处理指定语音文件，可重复；必须是语音目录顶层文件
+          --file <路径>            语音：语音文件名；source import：要导入的本地路径，可重复
+          --path <相对路径>        source：相对 Assets/源文件 的路径
+          --name <名称>            source rename：新名称
+          --target <相对目录>      source move：目标目录
           --json                  输出 JSON；无输出时退出码仍有效
           --apply                 实际处理音频/文件；不加时只出计划
           --ffmpeg <路径>          指定 ffmpeg.exe（优先于整体设置里的路径）
@@ -50,7 +62,8 @@ internal static class CliHelp
           --help, -h              查看帮助
 
         说明：
-          · 处理范围是 <项目>/Voice/<章节>/<语种> 顶层的语音文件。
+          · 语音处理范围是 <项目>/Voice/<章节>/<语种> 顶层的语音文件。
+          · 源文件路径均相对 <项目>/Assets/源文件；归档目录只读，固定分类层不能改名/移动/删除。
           · 自动规整只处理 wav；格式检查会列出非 wav，但不会自动改扩展名。
           · 不读取 PATH 里的 ffmpeg；只认 --ffmpeg、整体设置和程序/仓库旁的工具目录。
           · AI 先看 `galex skill` 或 `galex schema`，再决定用哪条命令。
@@ -124,6 +137,110 @@ internal static class CliHelp
           --uvr-cli <路径>   --uvr-model <目录>
 
         用 `galex voice <子命令> --help` 查看具体说明。
+        """;
+
+    private const string Source = """
+        galex source — 源文件分区浏览、导入、整理与查重
+
+        用法：
+          galex source <子命令> [选项]
+
+        只读：
+          source info              查看源文件目录、分类结构与归档状态
+          source list              列出某一层目录内容
+          source duplicate list    按内容哈希检查重复文件
+
+        写入（不带 --apply 只预览）：
+          source import            把外部文件/目录导入当前源文件目录
+          source duplicate clean   清除可删的源文件区重复副本
+          source mkdir             新建文件夹
+          source rename            重命名文件或文件夹
+          source move              移动到另一个目录
+          source delete            移入回收站
+
+        通用选项：
+          --project <目录>   --path <相对路径>   --name <新名称>
+          --target <目标目录>   --file <本地路径>   --apply   --json
+
+        所有路径都相对 <项目>/Assets/源文件。
+        归档目录只读；固定第一/二层不能改名、移动或删除。
+        用 `galex source <子命令> --help` 查看具体说明。
+        """;
+
+    private const string SourceInfo = """
+        galex source info --project <目录> [--json]
+
+        查看源文件根目录、九大类及固定二层是否存在、归档目录位置与只读状态。
+        不修改项目。
+        """;
+
+    private const string SourceList = """
+        galex source list --project <目录> [--path <相对路径>] [--json]
+
+        列出指定源文件目录的直接子项，默认根目录。
+        --path 必须指向目录；输出每项的 kind、大小、是否固定层、是否位于只读归档。
+        不递归。返回 0（列表本身不算失败）。
+        """;
+
+    private const string SourceDuplicate = """
+        source duplicate 子命令：
+          source duplicate list   只读检查重复
+          source duplicate clean  清除可删的重复副本（需 --apply）
+        """;
+
+    private const string SourceDuplicateList = """
+        galex source duplicate list --project <目录> [--json]
+
+        按大小分组后比较 SHA-256，列出源文件区内部以及源文件区与素材区的重复组。
+        只报告至少包含一份源文件区文件的组；不修改任何文件，返回 0。
+        """;
+
+    private const string SourceDuplicateClean = """
+        galex source duplicate clean --project <目录> [--apply]
+
+        跨区组删除源文件区副本；源文件区内部组保留创建时间最早的一份，其余删除。
+        只处理仍存在的源文件区副本，素材区一律不动；移入回收站。
+        不加 --apply 只列出计划；有待处理项时返回 1。
+        """;
+
+    private const string SourceImport = """
+        galex source import --project <目录> [--path <目标目录>]
+                            --file <本地路径> [--file <本地路径>]... [--apply]
+
+        把外部文件/目录复制到源文件区的目标目录（默认根目录）。
+        保留原文件名和内容；重名自动追加 _2、_3，不覆盖已有文件。目录递归复制。
+        --file 可重复，路径按命令行当前目录解析；目标必须位于源文件区内且不能是只读归档。
+        不能把目录导入到它自己或子目录。不加 --apply 只列出计划。
+        """;
+
+    private const string SourceMkdir = """
+        galex source mkdir --project <目录> --path <相对路径> [--apply]
+
+        在源文件区创建文件夹；父目录必须已存在，深度不超过 5 层（含根目录）。
+        名称不能是固定分类层或只读归档；不加 --apply 只列出计划。
+        """;
+
+    private const string SourceRename = """
+        galex source rename --project <目录> --path <相对路径> --name <新名称> [--apply]
+
+        重命名源文件文件或文件夹（--name 为新名称，文件需保留原扩展名）。
+        固定第一/二层与归档目录不能改名；目标名称已存在时报错，不覆盖。
+        不加 --apply 只列出计划。
+        """;
+
+    private const string SourceMove = """
+        galex source move --project <目录> --path <相对路径> --target <目标目录> [--apply]
+
+        把源文件文件或文件夹移动到已有目录；目标不能是根目录、固定第一层大类或归档。
+        不能移动到自身或子目录；目标中已有同名项时报错，不覆盖。
+        不加 --apply 只列出计划。
+        """;
+
+    private const string SourceDelete = """
+        galex source delete --project <目录> --path <相对路径> [--apply]
+
+        把源文件文件或文件夹移入回收站。
+        固定第一/二层目录和归档内的项目不能删除；不加 --apply 只列出计划。
         """;
 
     private const string Info = """
@@ -328,6 +445,17 @@ internal static class CliHelp
         ["voice original list"] = OriginalList,
         ["voice original restore"] = OriginalRestore,
         ["voice original purge"] = OriginalPurge,
+        ["source"] = Source,
+        ["source info"] = SourceInfo,
+        ["source list"] = SourceList,
+        ["source duplicate"] = SourceDuplicate,
+        ["source duplicate list"] = SourceDuplicateList,
+        ["source duplicate clean"] = SourceDuplicateClean,
+        ["source import"] = SourceImport,
+        ["source mkdir"] = SourceMkdir,
+        ["source rename"] = SourceRename,
+        ["source move"] = SourceMove,
+        ["source delete"] = SourceDelete,
         ["schema"] = Schema,
         ["skill"] = Skill,
         ["skill install"] = SkillInstall

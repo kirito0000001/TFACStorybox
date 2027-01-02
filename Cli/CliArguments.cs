@@ -40,6 +40,12 @@ internal sealed class CliInvocation
 
     public string? Language { get; init; }
 
+    public string? Path { get; init; }
+
+    public string? Name { get; init; }
+
+    public string? Target { get; init; }
+
     public IReadOnlyList<string> Files { get; init; } = [];
 
     public string? FfmpegPath { get; init; }
@@ -94,6 +100,9 @@ internal sealed class CliInvocation
             Project = Project,
             Chapter = Chapter,
             Language = Language,
+            Path = Path,
+            Name = Name,
+            Target = Target,
             Files = Files,
             FfmpegPath = FfmpegPath,
             UvrCli = UvrCli,
@@ -113,6 +122,9 @@ internal sealed class CliInvocation
             Project = Project,
             Chapter = Chapter,
             Language = Language,
+            Path = Path,
+            Name = Name,
+            Target = Target,
             Files = Files,
             FfmpegPath = FfmpegPath,
             UvrCli = UvrCli,
@@ -128,6 +140,9 @@ internal static class CliArguments
         "project",
         "chapter",
         "language",
+        "path",
+        "name",
+        "target",
         "file",
         "ffmpeg",
         "uvr-cli",
@@ -267,6 +282,9 @@ internal static class CliArguments
             Project = scalars.GetValueOrDefault("project"),
             Chapter = scalars.GetValueOrDefault("chapter"),
             Language = scalars.GetValueOrDefault("language"),
+            Path = scalars.GetValueOrDefault("path"),
+            Name = scalars.GetValueOrDefault("name"),
+            Target = scalars.GetValueOrDefault("target"),
             Files = files,
             FfmpegPath = scalars.GetValueOrDefault("ffmpeg"),
             UvrCli = scalars.GetValueOrDefault("uvr-cli"),

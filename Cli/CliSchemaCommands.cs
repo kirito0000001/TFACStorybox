@@ -240,6 +240,111 @@ internal static class CliSchemaCommands
                 RequiresLanguage: true,
                 UpdatesDerivedCache: false),
             new(
+                "source info",
+                "查看源文件目录、分类结构与归档状态。",
+                ReadOnly: true,
+                RequiresApply: false,
+                AcceptsFile: false,
+                RequiresFile: false,
+                RequiresProject: true,
+                RequiresChapter: false,
+                RequiresLanguage: false,
+                UpdatesDerivedCache: false),
+            new(
+                "source list",
+                "列出源文件目录的直接子项。",
+                ReadOnly: true,
+                RequiresApply: false,
+                AcceptsFile: false,
+                RequiresFile: false,
+                RequiresProject: true,
+                RequiresChapter: false,
+                RequiresLanguage: false,
+                UpdatesDerivedCache: false,
+                Notes: "--path 必须指向目录；默认根目录。"),
+            new(
+                "source duplicate list",
+                "按内容哈希检查源文件区内部及与素材区的重复。",
+                ReadOnly: true,
+                RequiresApply: false,
+                AcceptsFile: false,
+                RequiresFile: false,
+                RequiresProject: true,
+                RequiresChapter: false,
+                RequiresLanguage: false,
+                UpdatesDerivedCache: false),
+            new(
+                "source duplicate clean",
+                "清除可删的源文件区重复副本（移入回收站）。",
+                ReadOnly: false,
+                RequiresApply: true,
+                AcceptsFile: false,
+                RequiresFile: false,
+                RequiresProject: true,
+                RequiresChapter: false,
+                RequiresLanguage: false,
+                UpdatesDerivedCache: false,
+                Notes: "素材区不动；内部组保留创建时间最早的一份。"),
+            new(
+                "source import",
+                "把外部文件或目录复制到源文件区。",
+                ReadOnly: false,
+                RequiresApply: true,
+                AcceptsFile: true,
+                RequiresFile: true,
+                RequiresProject: true,
+                RequiresChapter: false,
+                RequiresLanguage: false,
+                UpdatesDerivedCache: false,
+                Notes: "--path 是目标目录（默认根目录）；--file 是本地源路径，可重复；重名追加 _2。"),
+            new(
+                "source mkdir",
+                "在源文件区新建文件夹。",
+                ReadOnly: false,
+                RequiresApply: true,
+                AcceptsFile: false,
+                RequiresFile: false,
+                RequiresProject: true,
+                RequiresChapter: false,
+                RequiresLanguage: false,
+                UpdatesDerivedCache: false,
+                Notes: "--path 是新文件夹的相对路径；父目录必须存在。"),
+            new(
+                "source rename",
+                "重命名源文件文件或文件夹。",
+                ReadOnly: false,
+                RequiresApply: true,
+                AcceptsFile: false,
+                RequiresFile: false,
+                RequiresProject: true,
+                RequiresChapter: false,
+                RequiresLanguage: false,
+                UpdatesDerivedCache: false,
+                Notes: "--path + --name；文件不能改扩展名。"),
+            new(
+                "source move",
+                "移动源文件文件或文件夹。",
+                ReadOnly: false,
+                RequiresApply: true,
+                AcceptsFile: false,
+                RequiresFile: false,
+                RequiresProject: true,
+                RequiresChapter: false,
+                RequiresLanguage: false,
+                UpdatesDerivedCache: false,
+                Notes: "--path + --target；目标不能是根目录、固定第一层大类或归档。"),
+            new(
+                "source delete",
+                "把源文件文件或文件夹移入回收站。",
+                ReadOnly: false,
+                RequiresApply: true,
+                AcceptsFile: false,
+                RequiresFile: false,
+                RequiresProject: true,
+                RequiresChapter: false,
+                RequiresLanguage: false,
+                UpdatesDerivedCache: false),
+            new(
                 "skill",
                 "打印内置 AI skill 的 Markdown 全文。",
                 ReadOnly: true,
@@ -277,14 +382,17 @@ internal static class CliSchemaCommands
 
         var data = new Dictionary<string, object?>
         {
-            ["description"] = "TFAC剧情箱 / GalExcleTools 的语音命令行（galex）。",
+            ["description"] = "TFAC剧情箱 / GalExcleTools 的命令行（galex）：语音规范与源文件管理。",
             ["commands"] = commands,
             ["globalOptions"] = new[]
             {
                 new CliOptionSchema("--project", "<目录>", "项目根目录（含 Tools/project.meta.json）；必填。"),
                 new CliOptionSchema("--chapter", "<代号>", "章节代号或章节名；语音文件命令必填。"),
                 new CliOptionSchema("--language", "<语种>", "语音语种；语音文件命令必填。"),
-                new CliOptionSchema("--file", "<文件名>", "只处理指定语音文件，可重复；必须是语音目录顶层文件。"),
+                new CliOptionSchema("--file", "<路径>", "语音命令：指定语音文件（可重复，必须位于语音目录顶层）；source import：指定要导入的本地文件或目录（可重复）。"),
+                new CliOptionSchema("--path", "<相对路径>", "源文件命令：相对 Assets/源文件 的路径；list 可为目录，其余见命令说明。"),
+                new CliOptionSchema("--name", "<名称>", "source rename：新名称。"),
+                new CliOptionSchema("--target", "<相对目录>", "source move：目标目录，相对 Assets/源文件。"),
                 new CliOptionSchema("--json", null, "以 JSON 输出。"),
                 new CliOptionSchema("--apply", null, "实际处理音频/文件；语音写入命令不加时只出计划。"),
                 new CliOptionSchema("--ffmpeg", "<路径>", "指定 ffmpeg.exe。"),
@@ -319,7 +427,19 @@ internal static class CliSchemaCommands
                     "galex voice fix --project <目录> --chapter <代号> --language <语种> [--file <文件名>] --apply"),
                 new CliWorkflowSchema(
                     "整章一键规整",
-                    "galex voice normalize --project <目录> --chapter <代号> --language <语种> --apply")
+                    "galex voice normalize --project <目录> --chapter <代号> --language <语种> --apply"),
+                new CliWorkflowSchema(
+                    "查看源文件结构",
+                    "galex source info --project <目录> --json"),
+                new CliWorkflowSchema(
+                    "列出源文件目录",
+                    "galex source list --project <目录> [--path <相对路径>] --json"),
+                new CliWorkflowSchema(
+                    "检查并清理源文件重复",
+                    "galex source duplicate list --project <目录> --json；确认后 galex source duplicate clean --project <目录> --apply"),
+                new CliWorkflowSchema(
+                    "导入外部资料到源文件区",
+                    "galex source import --project <目录> --path <目标目录> --file <本地路径> [--file ...] --apply")
             },
             ["skill"] = new
             {
@@ -357,7 +477,9 @@ internal static class CliSchemaCommands
                 "语音写入命令不加 --apply 时只出计划；有待办项时返回退出码 1。",
                 "skill install 是显式安装命令，直接写技能目录，不使用 --apply。",
                 "格式、响度与去噪只自动处理 WAV；格式检查会报告非 WAV，但不会自动改扩展名。",
-                "文件锁会被规整与写入类命令跳过；不要用本 CLI 绕过锁。"
+                "文件锁会被规整与写入类命令跳过；不要用本 CLI 绕过锁。",
+                "源文件路径均相对 Assets/源文件；规整前原件目录只读，固定第一/二层不能改名、移动或删除。",
+                "source 写入命令不加 --apply 只列出计划；source list/info/duplicate list 是只读命令。"
             }
         };
 

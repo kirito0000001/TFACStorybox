@@ -5,7 +5,7 @@ namespace GalExcleTools
 {
     /// <summary>
     /// CLI 版本的项目身份。字段与桌面端 <c>ProjectInfo</c> 的主构造函数一致，
-    /// 因为链接进来的语音服务只读 <see cref="Path"/>，这里不复制桌面端的展示/完成度字段。
+    /// 只保留链接进来的语音与源文件服务需要的字段。
     /// </summary>
     internal sealed record ProjectInfo(
         string Name,
@@ -21,17 +21,19 @@ namespace GalExcleTools
 namespace GalExcleTools.Services
 {
     /// <summary>
-    /// 语音 CLI 需要的路径规则。正式实现是 <c>Services/WorkspacePathUtility.cs</c>；
-    /// 这里只保留 CLI 复用的语音服务实际调用到的函数，并保持同一套新旧目录判断。
-    /// 改桌面端语音存储位置时，这里也要同步。
+    /// CLI 需要的路径规则。正式实现是 <c>Services/WorkspacePathUtility.cs</c>；
+    /// 这里只保留 CLI 复用的语音与源文件服务实际调用到的成员，并保持同一套新旧目录判断。
+    /// 改桌面端存储位置时，这里也要同步。
     /// </summary>
     internal static class WorkspacePathUtility
     {
         public const string ToolsFolderName = "Tools";
 
         private const string AssetsFolderName = "Assets";
-        private const string SourceFileFolderName = "源文件";
-        private const string SourceArchiveFolderName = "规整前原件";
+        public const string AssetsFolderNamePublic = AssetsFolderName;
+        public const string SourceFileFolderName = "源文件";
+        public const string SourceArchiveFolderName = "规整前原件";
+        public const string LegacySourceArchiveFolderName = "自动归档";
         private const string VoiceArchiveCategoryName = "语音";
         private const string DerivedFolderName = "Derived";
         private const string DerivedLoudnessFolderName = "Loudness";
@@ -42,6 +44,9 @@ namespace GalExcleTools.Services
 
         public static string GetProjectVoiceFolderPath(ProjectInfo project) =>
             Path.Combine(project.Path, "Voice");
+
+        public static string GetProjectSourceFileFolderPath(ProjectInfo project) =>
+            Path.Combine(project.Path, AssetsFolderName, SourceFileFolderName);
 
         public static string GetProjectChapterVoiceFolderPath(ProjectInfo project, string chapterCode, string language) =>
             Path.Combine(

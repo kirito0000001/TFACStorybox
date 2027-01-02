@@ -35,6 +35,22 @@ internal static class SourceFileRules
     /// <summary>相对路径是否是固定分类骨架（第一/二层），不能改名、移动或删除。</summary>
     public static bool IsLockedFolder(string relativePath) => SourceFileTaxonomy.IsLockedFolder(relativePath);
 
+    /// <summary>是否是合法的文件或文件夹单层名称。</summary>
+    public static bool IsValidName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name is "." or "..")
+        {
+            return false;
+        }
+
+        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        {
+            return false;
+        }
+
+        return name[^1] is not '.' and not ' ';
+    }
+
     /// <summary>绝对路径转成相对 <paramref name="root"/> 的 <c>/</c> 分隔路径；根目录本身返回空串。</summary>
     public static string GetRelativePath(string root, string fullPath)
     {

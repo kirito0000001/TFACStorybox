@@ -1,16 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    语音命令行工具（galex）。
+    命令行工具（galex）：语音规范与源文件管理。
 
     【为什么单独一个控制台工程】
-    主工程是 WinUI 3 应用（WinExe），带 Windows App SDK 依赖，不能直接被控制台程序引用。
-    CLI 只复用不依赖 WinUI 的语音核心（测量、格式判断、锁、缓存、设置、ffmpeg 定位），
-    所以像 Tools/MigrateRunner 与 Tests/LogicSelfTest 那样，把需要的源文件链接进来。
+    主工程是 WinUI 3 应用（WinExe），带 Windows App SDK 依赖，不能被控制台程序直接引用。
+    CLI 只复用不依赖 WinUI 的语音与源文件服务（规则、测量、格式判断、导入、查重、锁、缓存、设置），
+    所以把需要的源文件链接进来。
 
     【边界】
     `Cli/Compatibility.cs` 只补齐 `ProjectInfo` 与 `WorkspacePathUtility` 这两个桌面端类型里
-    CLI 需要的最小面；不链接任何 MainWindow / XAML 代码。命令与组合逻辑全部在 Cli/ 里。
+    CLI 需要的最小面；不链接任何 MainWindow / XAML 代码。命令逻辑全部在 Cli/ 里。
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -59,6 +59,12 @@
     <Compile Include="..\Services\RecycleBinUtility.cs" Link="Shared\Services\RecycleBinUtility.cs" />
     <Compile Include="..\Services\Audio\VoiceOriginalArchiveService.cs" Link="Shared\Services\Audio\VoiceOriginalArchiveService.cs" />
     <Compile Include="..\Services\Audio\PymssDenoiseService.cs" Link="Shared\Services\Audio\PymssDenoiseService.cs" />
+
+    <!-- 源文件分区规则、导入与查重 -->
+    <Compile Include="..\Services\SourceFileTaxonomy.cs" Link="Shared\Services\SourceFileTaxonomy.cs" />
+    <Compile Include="..\Services\SourceFileRules.cs" Link="Shared\Services\SourceFileRules.cs" />
+    <Compile Include="..\Services\SourceImportService.cs" Link="Shared\Services\SourceImportService.cs" />
+    <Compile Include="..\Services\SourceDuplicateScanService.cs" Link="Shared\Services\SourceDuplicateScanService.cs" />
   </ItemGroup>
 
   <ItemGroup>

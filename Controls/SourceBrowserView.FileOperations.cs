@@ -193,21 +193,7 @@ public sealed partial class SourceBrowserView : UserControl
         }
     }
 
-    /// <summary>Windows 不允许的字符 + 结尾的点和空格。</summary>
-    private static bool IsValidName(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            return false;
-        }
-
-        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-        {
-            return false;
-        }
-
-        return name.Trim().Length > 0 && name[^1] is not '.' and not ' ';
-    }
+    private static bool IsValidName(string name) => SourceFileRules.IsValidName(name);
 
     /// <summary>输入的名字不合法时给一句原因；不然弹窗关掉后什么都没发生。</summary>
     private void ShowInvalidNameTip()
