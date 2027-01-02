@@ -46,9 +46,15 @@ public sealed partial class VoiceScriptPage
             return null;
         }
 
-        if (_roleOptions.Count == 0)
+        var availableRoles = _chapterRoleOptions
+            .Where(role => GetRoleLines(role).Count > 0)
+            .ToList();
+        if (availableRoles.Count == 0)
         {
-            ShowExportNote(TipToastSeverity.Warning, "还没有角色", "当前项目还没有可导出的角色。");
+            ShowExportNote(
+                TipToastSeverity.Warning,
+                "还没有可导出的角色",
+                "当前章节和语种下还没有纳入台本的角色台词。");
             return null;
         }
 
@@ -76,15 +82,15 @@ public sealed partial class VoiceScriptPage
         var grid = new Grid { ColumnSpacing = 12, RowSpacing = 2, MinWidth = 360 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var rowCount = (_roleOptions.Count + 1) / 2;
+        var rowCount = (availableRoles.Count + 1) / 2;
         for (var index = 0; index < rowCount; index++)
         {
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         }
 
-        for (var index = 0; index < _roleOptions.Count; index++)
+        for (var index = 0; index < availableRoles.Count; index++)
         {
-            var role = _roleOptions[index];
+            var role = availableRoles[index];
             var checkBox = new CheckBox
             {
                 Content = string.IsNullOrWhiteSpace(role.Label) ? "（未命名角色）" : role.Label,
@@ -205,13 +211,8 @@ public sealed partial class VoiceScriptPage
         return false;
     }
 
-    private string SelectedChapterDisplayLabel()
-    {
-        var option = ChapterBox.SelectedItem as OptionItem;
-        return option is null || option.IsAll || string.IsNullOrWhiteSpace(option.Value)
-            ? "全书"
-            : option.Label;
-    }
+    private string SelectedChapterDisplayLabel() =>
+        string.IsNullOrWhiteSpace(_chapterDisplayName) ? _chapterCode : _chapterDisplayName;
 
     private List<CastRegistryRow> GetCastRegistryRows()
     {
@@ -706,7 +707,7 @@ public sealed partial class VoiceScriptPage
             return;
         }
 
-        await ExportRoleWorkbookAsync(_roleOptions.ToList(), allRoles: true);
+        await ExportRoleWorkbookAsync(_chapterRoleOptions, allRoles: true);
     }
 
     private async Task ExportRoleWorkbookAsync(IReadOnlyList<OptionItem> roles, bool allRoles)

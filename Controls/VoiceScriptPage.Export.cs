@@ -256,13 +256,7 @@ public sealed partial class VoiceScriptPage
         return stem.Length > 120 ? stem[..120] : stem;
     }
 
-    private string SelectedChapterScopeLabel()
-    {
-        var option = ChapterBox.SelectedItem as OptionItem;
-        return option is null || option.IsAll || string.IsNullOrWhiteSpace(option.Value)
-            ? "全书"
-            : SanitizeFileName(option.Value);
-    }
+    private string SelectedChapterScopeLabel() => SanitizeFileName(_chapterCode);
 
     private static string SanitizeFileName(string? value)
     {

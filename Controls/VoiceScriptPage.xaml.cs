@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using GalExcleTools.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Windows.ApplicationModel.DataTransfer;
 
 namespace GalExcleTools.Controls;
 
@@ -21,9 +20,7 @@ namespace GalExcleTools.Controls;
 /// </summary>
 public sealed partial class VoiceScriptPage : UserControl
 {
-    private const string AllChaptersLabel = "全部章节";
     private const string UnmarkedSpeakerLabel = "（未标注说话人）";
-    private const string EmptyActualText = "（尚未填写实录文本）";
     private const string MissingTranslationLabel = "缺译文";
     private const string UnmarkedCastRoleKey = "__unmarked__";
 
@@ -32,8 +29,6 @@ public sealed partial class VoiceScriptPage : UserControl
         public string Label { get; init; } = string.Empty;
 
         public string? Value { get; init; }
-
-        public bool IsAll { get; init; }
 
         public bool IsUnmarkedSpeaker { get; init; }
 
@@ -111,8 +106,10 @@ public sealed partial class VoiceScriptPage : UserControl
     private List<string> _languageOptions = [];
     private string _sourceLanguage = VoiceTrackSettings.DefaultLanguage;
     private string _language = VoiceTrackSettings.DefaultLanguage;
-    private List<OptionItem> _chapterOptions = [];
+    private string _chapterCode = string.Empty;
+    private string _chapterDisplayName = string.Empty;
     private List<OptionItem> _roleOptions = [];
+    private List<OptionItem> _chapterRoleOptions = [];
     private ScriptViewMode _viewMode = ScriptViewMode.Total;
     private List<ScriptLine> _allLines = [];
     private Dictionary<string, ScriptLine> _lineByRowId = new(StringComparer.OrdinalIgnoreCase);
@@ -180,20 +177,21 @@ public sealed partial class VoiceScriptPage : UserControl
             _selectedCard = null;
             _selectedLine = null;
             _isDirty = false;
+            _chapterCode = initialChapterCode?.Trim() ?? string.Empty;
+            var chapter = _chapters.FirstOrDefault(item =>
+                string.Equals(item.Code, _chapterCode, StringComparison.OrdinalIgnoreCase));
+            _chapterDisplayName = chapter is not null && !string.IsNullOrWhiteSpace(chapter.Name)
+                ? chapter.Name
+                : _chapterCode;
 
             _languageOptions = BuildLanguageOptions();
             _sourceLanguage = _languageOptions[0];
             _language = ResolveInitialLanguage();
             _roleOptions = BuildRoleOptions();
-            _chapterOptions = BuildChapterOptions();
+            _chapterRoleOptions = BuildRoleOptions(
+                _rows.Where(row => IsCurrentChapter(row.ChapterCode)));
 
             ProjectNameText.Text = $"· {project.Name}";
-            var note = string.IsNullOrWhiteSpace(document.Note)
-                ? VoiceScriptStore.DefaultNote
-                : document.Note.Trim();
-            ReconstructionInfoBar.Message = note +
-                (note.EndsWith("。", StringComparison.Ordinal) ? string.Empty : "。") +
-                "未核对项不代表实际录音与台词一致。";
 
             ViewModeBox.ItemsSource = new[] { "总表", "角色台本", "核对", "缺漏", "声源授权", "读音称谓", "香盘表" };
             ViewModeBox.SelectedIndex = 0;
@@ -201,15 +199,9 @@ public sealed partial class VoiceScriptPage : UserControl
             LanguageBox.ItemsSource = _languageOptions;
             LanguageBox.SelectedItem = _language;
 
-            ChapterBox.ItemsSource = _chapterOptions;
-            ChapterBox.SelectedItem = _chapterOptions.FirstOrDefault(option =>
-                !option.IsAll &&
-                string.Equals(option.Value, initialChapterCode, StringComparison.OrdinalIgnoreCase))
-                ?? _chapterOptions[0];
-
-            RoleBox.ItemsSource = _roleOptions;
-            RoleBox.SelectedItem = _roleOptions.FirstOrDefault(option => !option.IsUnmarkedSpeaker)
-                ?? _roleOptions.FirstOrDefault();
+            RoleBox.ItemsSource = _chapterRoleOptions;
+            RoleBox.SelectedItem = _chapterRoleOptions.FirstOrDefault(option => !option.IsUnmarkedSpeaker)
+                ?? _chapterRoleOptions.FirstOrDefault();
 
             StatusFilterBox.ItemsSource = new[] { "全部状态", "未核对", "一致", "有差异", "需重新核对" };
             StatusFilterBox.SelectedIndex = 0;
@@ -324,28 +316,6 @@ public sealed partial class VoiceScriptPage : UserControl
         RefreshCards(_selectedLine?.RowId, selectFirstIfMissing: true);
     }
 
-    private void CopyLineIdButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (_selectedLine is not { } line)
-        {
-            return;
-        }
-
-        try
-        {
-            var package = new DataPackage();
-            package.SetText(line.RowId);
-            Clipboard.SetContent(package);
-            Clipboard.Flush();
-            TipToast.Show(TipToastSeverity.Success, "已复制行 ID", line.RowId, owner: this);
-        }
-        catch (Exception error)
-        {
-            ToolboxLog.Warn("[配音台本] 复制行 ID 失败。", error);
-            TipToast.Show(TipToastSeverity.Error, "复制失败", error.Message, owner: this);
-        }
-    }
-
     private async void AudioPreviewButton_Click(object sender, RoutedEventArgs e)
     {
         if (_selectedLine is not { } line ||
@@ -457,31 +427,6 @@ public sealed partial class VoiceScriptPage : UserControl
         _viewMode = newMode;
         _audioPreview.Stop();
 
-        if (_viewMode is ScriptViewMode.Role or ScriptViewMode.Stats)
-        {
-            _isUpdatingUi = true;
-            try
-            {
-                // 角色台本是给某个人整份用的，进入时默认覆盖全书。
-                var allChapters = _chapterOptions.FirstOrDefault(option => option.IsAll);
-                if (allChapters is not null)
-                {
-                    ChapterBox.SelectedItem = allChapters;
-                }
-
-                if (_viewMode == ScriptViewMode.Role &&
-                    RoleBox.SelectedItem is not OptionItem &&
-                    _roleOptions.Count > 0)
-                {
-                    RoleBox.SelectedItem = _roleOptions[0];
-                }
-            }
-            finally
-            {
-                _isUpdatingUi = false;
-            }
-        }
-
         ApplyViewControls();
         RefreshCurrentView(preferredRowId);
     }
@@ -519,11 +464,6 @@ public sealed partial class VoiceScriptPage : UserControl
         _language = selectedLanguage;
         BuildLinesForCurrentLanguage();
         RefreshCurrentView(preferredRowId);
-    }
-
-    private void ChapterBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        HandleFilterChanged();
     }
 
     private void RoleBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -817,13 +757,10 @@ public sealed partial class VoiceScriptPage : UserControl
 
     private List<ScriptLine> GetChapterLines(bool includedOnly = false)
     {
-        var chapterCode = (ChapterBox.SelectedItem as OptionItem)?.Value;
-        var hasChapterFilter = !string.IsNullOrWhiteSpace(chapterCode);
         var scope = new List<ScriptLine>();
         foreach (var line in _allLines)
         {
-            if (hasChapterFilter &&
-                !string.Equals(line.Row.ChapterCode, chapterCode, StringComparison.OrdinalIgnoreCase))
+            if (!IsCurrentChapter(line.Row.ChapterCode))
             {
                 continue;
             }
@@ -838,6 +775,10 @@ public sealed partial class VoiceScriptPage : UserControl
 
         return scope;
     }
+
+    private bool IsCurrentChapter(string? chapterCode) =>
+        !string.IsNullOrWhiteSpace(_chapterCode) &&
+        string.Equals(chapterCode, _chapterCode, StringComparison.OrdinalIgnoreCase);
 
     private List<ScriptLine> GetRoleLines(OptionItem? role)
     {
@@ -986,16 +927,13 @@ public sealed partial class VoiceScriptPage : UserControl
 
     private void UpdateCoverageSummary()
     {
-        var chapterCode = (ChapterBox.SelectedItem as OptionItem)?.Value;
-        var hasChapterFilter = !string.IsNullOrWhiteSpace(chapterCode);
         var included = 0;
         var missingTranslation = 0;
         var unmapped = 0;
         var missingFile = 0;
         foreach (var line in _allLines)
         {
-            if (hasChapterFilter &&
-                !string.Equals(line.Row.ChapterCode, chapterCode, StringComparison.OrdinalIgnoreCase))
+            if (!IsCurrentChapter(line.Row.ChapterCode))
             {
                 continue;
             }
@@ -1034,122 +972,40 @@ public sealed partial class VoiceScriptPage : UserControl
     private VoiceScriptCardItem BuildCard(ScriptLine line)
     {
         var row = line.Row;
-        var entry = line.Entry;
-        var metaParts = new List<string>
-        {
-            LocationText(row),
-            SpeakerLabel(row.Speaker)
-        };
-
-        if (_viewMode != ScriptViewMode.Role && _viewMode != ScriptViewMode.Coverage)
-        {
-            metaParts.Add(StatusLabel(GetEffectiveStatus(line)));
-        }
-
-        if (_viewMode == ScriptViewMode.Coverage)
-        {
-            var issueLabel = BuildCoverageLabel(GetCoverageIssue(line));
-            if (issueLabel.Length > 0)
-            {
-                metaParts.Add(issueLabel);
-            }
-        }
-        else
-        {
-            if (line.IsTranslationMissing)
-            {
-                metaParts.Add(MissingTranslationLabel);
-            }
-
-            if (_viewMode != ScriptViewMode.Role)
-            {
-                if (!line.HasAudioMapping)
-                {
-                    metaParts.Add("未映射");
-                }
-                else if (!line.AudioExists)
-                {
-                    metaParts.Add("音频文件丢失");
-                }
-                else if (line.AudioLocked)
-                {
-                    metaParts.Add("音频已锁定");
-                }
-            }
-        }
-
-        var primary = line.ScriptText;
-        var secondary = string.Empty;
-        var tertiary = $"行ID：{row.Id}";
-        if (_viewMode != ScriptViewMode.Role)
-        {
-            var audioName = AudioFileName(line);
-            if (audioName.Length > 0)
-            {
-                tertiary += $" · 音频：{audioName}";
-            }
-        }
-
-        if (_viewMode == ScriptViewMode.Role)
-        {
-            secondary = BuildPerformanceText(line);
-        }
-        else if (_viewMode == ScriptViewMode.Verification)
-        {
-            var status = GetEffectiveStatus(line);
-            primary = string.IsNullOrWhiteSpace(entry.AsRecordedText)
-                ? EmptyActualText
-                : entry.AsRecordedText;
-
-            var detailParts = new List<string> { $"当前台词：{line.ScriptText}" };
-            if (status == EffectiveStatus.NeedsRecheck &&
-                !string.IsNullOrWhiteSpace(entry.ReferenceText))
-            {
-                detailParts.Add($"上次核对时的台词：{entry.ReferenceText}");
-            }
-
-            var note = entry.VerificationNote?.Trim();
-            if (!string.IsNullOrWhiteSpace(note))
-            {
-                detailParts.Add($"核对备注：{note}");
-            }
-
-            secondary = string.Join(" ｜ ", detailParts);
-            if (entry.CheckedAt is { } checkedAt)
-            {
-                tertiary += $" · 上次核对：{checkedAt.ToLocalTime():yyyy-MM-dd HH:mm}";
-            }
-        }
-        else
-        {
-            secondary = BuildPerformanceText(line);
-        }
-
         return new VoiceScriptCardItem
         {
             RowId = row.Id,
-            MetaText = string.Join(" · ", metaParts),
-            PrimaryText = primary,
-            SecondaryText = secondary,
-            TertiaryText = tertiary
+            PrimaryText = line.ScriptText,
+            SecondaryText = SpeakerLabel(row.Speaker),
+            TertiaryText = BuildCardStatus(line)
         };
     }
 
-    private static string BuildPerformanceText(ScriptLine line)
+    private string BuildCardStatus(ScriptLine line)
     {
-        var entry = line.Entry;
-        var parts = new List<string>();
-        AddField(parts, "情境", entry.Context);
-        AddField(parts, "表演", entry.Direction);
-        AddField(parts, "读音", entry.Pronunciation);
-        AddField(parts, "音效/环境", entry.SoundContext);
-        if (entry.LimitSeconds is { } limit)
+        var parts = new List<string>
         {
-            parts.Add($"时长上限：{FormatSeconds(limit)} 秒");
+            StatusLabel(GetEffectiveStatus(line))
+        };
+        if (line.IsTranslationMissing)
+        {
+            parts.Add(MissingTranslationLabel);
         }
 
-        AddField(parts, "备注", entry.Notes);
-        return string.Join(" ｜ ", parts);
+        if (!line.HasAudioMapping)
+        {
+            parts.Add("未映射");
+        }
+        else if (!line.AudioExists)
+        {
+            parts.Add("音频文件丢失");
+        }
+        else if (line.AudioLocked)
+        {
+            parts.Add("音频已锁定");
+        }
+
+        return string.Join(" · ", parts);
     }
 
     private static void AddField(List<string> parts, string label, string? value)
@@ -1158,24 +1014,6 @@ public sealed partial class VoiceScriptPage : UserControl
         {
             parts.Add($"{label}：{value.Trim()}");
         }
-    }
-
-    private static string LocationText(ProjectTextRow row)
-    {
-        var parts = new List<string>();
-        var chapter = string.IsNullOrWhiteSpace(row.ChapterName) ? row.ChapterCode : row.ChapterName;
-        if (!string.IsNullOrWhiteSpace(chapter))
-        {
-            parts.Add(chapter.Trim());
-        }
-
-        parts.Add(StorySectionDisplay.FormatName(row.Section));
-        if (!string.IsNullOrWhiteSpace(row.RowName))
-        {
-            parts.Add($"行 {row.RowName.Trim()}");
-        }
-
-        return string.Join(" · ", parts);
     }
 
     private string SpeakerLabel(string? speaker)
@@ -1458,8 +1296,7 @@ public sealed partial class VoiceScriptPage : UserControl
         _isLoadingDetail = true;
         try
         {
-            DetailHeadingText.Text = $"{SpeakerLabel(row.Speaker)} · {LocationText(row)}";
-            DetailLineIdText.Text = $"稳定行 ID：{row.Id}";
+            DetailHeadingText.Text = SpeakerLabel(row.Speaker);
             DetailScriptText.Text = line.ScriptText;
 
             var showSource = !string.Equals(line.ScriptText, row.Text, StringComparison.Ordinal);
@@ -1576,38 +1413,13 @@ public sealed partial class VoiceScriptPage : UserControl
                ?? _languageOptions[0];
     }
 
-    private List<OptionItem> BuildChapterOptions()
-    {
-        var result = new List<OptionItem>
-        {
-            new() { Label = AllChaptersLabel, IsAll = true }
-        };
-
-        foreach (var chapter in _chapters)
-        {
-            if (string.IsNullOrWhiteSpace(chapter.Code))
-            {
-                continue;
-            }
-
-            var label = string.IsNullOrWhiteSpace(chapter.Name) ? chapter.Code : chapter.Name;
-            result.Add(new OptionItem
-            {
-                Label = label,
-                Value = chapter.Code
-            });
-        }
-
-        return result;
-    }
-
-    private List<OptionItem> BuildRoleOptions()
+    private List<OptionItem> BuildRoleOptions(IEnumerable<ProjectTextRow>? rows = null)
     {
         var result = new List<OptionItem>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var hasUnmarked = false;
 
-        foreach (var row in _rows)
+        foreach (var row in rows ?? _rows)
         {
             if (string.IsNullOrWhiteSpace(row.Speaker))
             {
@@ -1656,6 +1468,11 @@ public sealed partial class VoiceScriptPage : UserControl
 
         foreach (var row in _rows)
         {
+            if (!IsCurrentChapter(row.ChapterCode))
+            {
+                continue;
+            }
+
             var scriptText = row.Text ?? string.Empty;
             var translationMissing = false;
             if (!isSourceLanguage)

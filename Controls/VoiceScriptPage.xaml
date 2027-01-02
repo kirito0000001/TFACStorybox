@@ -14,7 +14,6 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -55,17 +54,8 @@
                 Text="已加载" />
         </Grid>
 
-        <InfoBar
-            x:Name="ReconstructionInfoBar"
-            Grid.Row="1"
-            Title="录制后补建"
-            IsClosable="False"
-            IsOpen="True"
-            Message="录制时未提供台本；本表为录制后补建。未核对项不代表实际录音与台词一致。"
-            Severity="Informational" />
-
-        <!-- 视图、语种、章节、角色、状态筛选与导出 -->
-        <Border Grid.Row="2" Padding="10,8" Style="{StaticResource PanelBorderStyle}">
+        <!-- 视图、语种、角色、状态筛选与导出 -->
+        <Border Grid.Row="1" Padding="10,8" Style="{StaticResource PanelBorderStyle}">
             <Grid RowSpacing="8">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -74,7 +64,6 @@
 
                 <Grid Grid.Row="0" ColumnSpacing="10">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
@@ -95,27 +84,21 @@
                         Header="语种"
                         SelectionChanged="LanguageBox_SelectionChanged" />
                     <ComboBox
-                        x:Name="ChapterBox"
-                        Grid.Column="2"
-                        Width="190"
-                        Header="章节"
-                        SelectionChanged="ChapterBox_SelectionChanged" />
-                    <ComboBox
                         x:Name="RoleBox"
-                        Grid.Column="3"
+                        Grid.Column="2"
                         Width="150"
                         Header="角色"
                         Visibility="Collapsed"
                         SelectionChanged="RoleBox_SelectionChanged" />
                     <ComboBox
                         x:Name="StatusFilterBox"
-                        Grid.Column="4"
+                        Grid.Column="3"
                         Width="120"
                         Header="核对状态"
                         SelectionChanged="StatusFilterBox_SelectionChanged" />
 
                     <StackPanel
-                        Grid.Column="6"
+                        Grid.Column="5"
                         VerticalAlignment="Bottom"
                         Orientation="Horizontal"
                         Spacing="8">
@@ -123,12 +106,12 @@
                             x:Name="RoleExportButton"
                             Content="导出角色台词表"
                             Click="ExportRoleCsv_Click"
-                            ToolTipService.ToolTip="按当前语种、当前章节范围导出所选角色的全部纳入台词。"
+                            ToolTipService.ToolTip="导出所选角色在当前章节、当前语种下纳入台本的台词。"
                             Visibility="Collapsed" />
                         <Button
                             x:Name="ExportMenuButton"
                             Content="导出"
-                            ToolTipService.ToolTip="按当前语种导出；总表、核对、缺漏、香盘表和角色台本按当前章节范围。搜索与状态筛选不会缩小导出范围。">
+                            ToolTipService.ToolTip="导出当前章节、当前语种下的台本与整理结果；搜索与状态筛选不会缩小导出范围。">
                             <Button.Flyout>
                                 <MenuFlyout>
                                     <MenuFlyoutItem Text="导出全员总表 CSV" Click="ExportTotalCsv_Click" />
@@ -177,12 +160,12 @@
 
         <TextBlock
             x:Name="SummaryText"
-            Grid.Row="3"
+            Grid.Row="2"
             Style="{StaticResource SubtleTextStyle}"
             TextWrapping="Wrap" />
 
         <!-- 台词视图：左列表；右单句详情。其他视图叠在同一个内容区域里。 -->
-        <Grid Grid.Row="4">
+        <Grid Grid.Row="3">
             <Grid x:Name="LineViewsRoot" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -205,31 +188,30 @@
                         </ListView.ItemContainerStyle>
                         <ListView.ItemTemplate>
                             <DataTemplate>
-                                <Grid Padding="8,6" RowSpacing="2">
+                                <Grid Padding="8,6" RowSpacing="1">
                                     <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
                                     <TextBlock
-                                        Text="{Binding MetaText}"
-                                        Style="{StaticResource SubtleTextStyle}"
-                                        TextWrapping="Wrap" />
+                                        Text="{Binding PrimaryText}"
+                                        TextTrimming="CharacterEllipsis"
+                                        TextWrapping="NoWrap"
+                                        ToolTipService.ToolTip="{Binding PrimaryText}" />
                                     <TextBlock
                                         Grid.Row="1"
-                                        Text="{Binding PrimaryText}"
-                                        TextWrapping="Wrap" />
-                                    <TextBlock
-                                        Grid.Row="2"
                                         FontSize="12"
                                         Text="{Binding SecondaryText}"
-                                        TextWrapping="Wrap" />
+                                        TextTrimming="CharacterEllipsis"
+                                        TextWrapping="NoWrap" />
                                     <TextBlock
-                                        Grid.Row="3"
+                                        Grid.Row="2"
                                         Text="{Binding TertiaryText}"
                                         Style="{StaticResource SubtleTextStyle}"
-                                        TextWrapping="Wrap" />
+                                        TextTrimming="CharacterEllipsis"
+                                        TextWrapping="NoWrap"
+                                        ToolTipService.ToolTip="{Binding TertiaryText}" />
                                 </Grid>
                             </DataTemplate>
                         </ListView.ItemTemplate>
@@ -265,33 +247,17 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Spacing="2">
-                                    <TextBlock
-                                        x:Name="DetailHeadingText"
-                                        FontWeight="SemiBold"
-                                        TextWrapping="Wrap" />
-                                    <TextBlock
-                                        x:Name="DetailLineIdText"
-                                        IsTextSelectionEnabled="True"
-                                        Style="{StaticResource SubtleTextStyle}"
-                                        TextWrapping="Wrap" />
-                                </StackPanel>
-                                <StackPanel
+                                <TextBlock
+                                    x:Name="DetailHeadingText"
+                                    VerticalAlignment="Center"
+                                    FontWeight="SemiBold"
+                                    TextWrapping="Wrap" />
+                                <Button
+                                    x:Name="SaveLineButton"
                                     Grid.Column="1"
                                     VerticalAlignment="Top"
-                                    Spacing="6">
-                                    <Button
-                                        x:Name="SaveLineButton"
-                                        HorizontalAlignment="Stretch"
-                                        Click="SaveLineButton_Click"
-                                        Content="保存本句" />
-                                    <Button
-                                        x:Name="CopyLineIdButton"
-                                        HorizontalAlignment="Stretch"
-                                        Click="CopyLineIdButton_Click"
-                                        Content="复制行 ID"
-                                        ToolTipService.ToolTip="复制这一句的稳定行 ID。" />
-                                </StackPanel>
+                                    Click="SaveLineButton_Click"
+                                    Content="保存本句" />
                             </Grid>
 
                             <TextBlock Text="台本台词" FontWeight="SemiBold" />
