@@ -108,7 +108,8 @@ internal sealed class CliInvocation
     {
         if (string.IsNullOrWhiteSpace(Project))
         {
-            throw new CliUsageException("缺少 --project <项目目录>。");
+            throw new CliUsageException(
+                "缺少 --project <项目目录>；可用 `galex project current --json` 查找当前项目。");
         }
 
         return Project;

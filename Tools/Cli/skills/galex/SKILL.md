@@ -25,6 +25,15 @@ galex --version
 - 同一项目可能同时开着 GUI；写入前提醒用户避开或关闭正在编辑的窗口。
 - 破坏性操作（去重、删除、移入回收站、改名）先预览、说明影响，再按用户确认执行；不要用直接文件操作绕过 CLI 的安全限制。
 
+## 找项目
+
+用户没有给出项目目录时：
+
+1. 先跑 `galex project current --json`，取返回的 `project` 字段；它是桌面端设置里上次打开的项目。
+2. 需要换项目时跑 `galex project list --json`，从 `items` 里选；当前项目带 `isCurrent: true`。然后把项目目录传给其它命令的 `--project`。
+3. 两个命令读取 `%APPDATA%\GalExcleTools\settings.json`。不要按 README 默认的 `D:\GalExcelProject` 猜，也不要扫描磁盘；工作区可以被用户改到别的盘。
+4. 如果设置缺失或上次项目无效，请用户给出项目目录，或让用户先打开一次桌面端；不要自动创建项目。
+
 ## 语音
 
 1. 先跑 `galex voice info --project "<项目目录>" --json`，从 `chapters` 和 `languages` 里取章节与语种。`--chapter` 可以填章节代号或章节名，`--language` 填语种原名。

@@ -18,6 +18,30 @@ internal static class CliSchemaCommands
         var commands = new List<CliCommandSchema>
         {
             new(
+                "project current",
+                "读取桌面端设置里的当前项目。",
+                ReadOnly: true,
+                RequiresApply: false,
+                AcceptsFile: false,
+                RequiresFile: false,
+                RequiresProject: false,
+                RequiresChapter: false,
+                RequiresLanguage: false,
+                UpdatesDerivedCache: false,
+                Notes: "不需要 --project；项目目录在 project 字段。"),
+            new(
+                "project list",
+                "列出桌面端工作区里的项目。",
+                ReadOnly: true,
+                RequiresApply: false,
+                AcceptsFile: false,
+                RequiresFile: false,
+                RequiresProject: false,
+                RequiresChapter: false,
+                RequiresLanguage: false,
+                UpdatesDerivedCache: false,
+                Notes: "工作区以桌面端 settings.json 的 ProjectRootPath 为准；不需要 --project。"),
+            new(
                 "voice info",
                 "查看项目、章节、语种、语音设置与映射位置。",
                 ReadOnly: true,
@@ -572,11 +596,11 @@ internal static class CliSchemaCommands
 
         var data = new Dictionary<string, object?>
         {
-            ["description"] = "TFAC剧情箱 / GalExcleTools 的命令行（galex）：语音规范、配音台本与源文件管理。",
+            ["description"] = "TFAC剧情箱 / GalExcleTools 的命令行（galex）：项目查找、语音规范、配音台本与源文件管理。",
             ["commands"] = commands,
             ["globalOptions"] = new[]
             {
-                new CliOptionSchema("--project", "<目录>", "项目根目录（含 Tools/project.meta.json）；必填。"),
+                new CliOptionSchema("--project", "<目录>", "项目根目录（含 Tools/project.meta.json）；除 project 命令外必填。"),
                 new CliOptionSchema("--chapter", "<代号>", "章节代号或章节名；语音文件命令和台本台词命令必填。"),
                 new CliOptionSchema("--language", "<语种>", "语音语种；语音文件命令和台本命令必填。"),
                 new CliOptionSchema("--file", "<路径>", "语音命令：指定语音文件（可重复，必须位于语音目录顶层）；source import：指定要导入的本地文件或目录（可重复）。"),
@@ -632,6 +656,12 @@ internal static class CliSchemaCommands
             },
             ["recommendedWorkflows"] = new[]
             {
+                new CliWorkflowSchema(
+                    "查找当前项目",
+                    "galex project current --json"),
+                new CliWorkflowSchema(
+                    "列出工作区项目",
+                    "galex project list --json"),
                 new CliWorkflowSchema(
                     "检查单个文件或整章",
                     "galex voice check --project <目录> --chapter <代号> --language <语种> [--file <文件名>] --json"),
@@ -707,6 +737,7 @@ internal static class CliSchemaCommands
             },
             ["notes"] = new[]
             {
+                "不知道项目目录时先跑 `galex project current --json` 或 `galex project list --json`；它们读取桌面端 settings.json，工作区可能不在默认路径。",
                 "readOnly=true 仍可能写回派生响度缓存（见 updatesDerivedCache）。",
                 "语音写入命令不加 --apply 时只出计划；有待办项时返回退出码 1。",
                 "skill install 是显式安装命令，直接写技能目录，不使用 --apply。",

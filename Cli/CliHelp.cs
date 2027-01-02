@@ -12,6 +12,8 @@ internal static class CliHelp
           galex <命令> [选项]
 
         当前命令：
+          project current         查看桌面端设置里的当前项目
+          project list            列出工作区里的项目
           voice info              查看项目、章节、语种与语音设置
           voice list              列出语音文件、格式、锁与映射状态
           voice check             检查规范：格式 + 响度/峰值
@@ -52,7 +54,7 @@ internal static class CliHelp
           skill                   打印内置 AI skill（`skill install` 安装/更新）
 
         通用选项：
-          --project <目录>         项目根目录（含 Tools/project.meta.json）；必填
+          --project <目录>         项目根目录（含 Tools/project.meta.json）；除 project 命令外必填
           --chapter <代号>         章节代号或章节名；语音文件命令和台本台词命令必填
           --language <语种>        语音语种；语音文件命令和台本命令必填
           --file <路径>            语音：语音文件名；source import：要导入的本地路径，可重复
@@ -73,6 +75,7 @@ internal static class CliHelp
           --help, -h              查看帮助
 
         说明：
+          · 不知道项目目录时先 `galex project current --json` 或 `galex project list --json`；不要按默认工作区路径猜。
           · 语音处理范围是 <项目>/Voice/<章节>/<语种> 顶层的语音文件。
           · 源文件路径均相对 <项目>/Assets/源文件；归档目录只读，固定分类层不能改名/移动/删除。
           · 源工程目录整体保留；source tidy 只整理、不自动分类，且不接受 --path。
@@ -112,6 +115,35 @@ internal static class CliHelp
         目标文件：<skills 根目录>/galex/SKILL.md。
         已存在且内容不同时需 --force；内容相同则不重写。
         这是显式的安装命令，不使用 --apply。
+        """;
+
+    private const string Project = """
+        galex project — 查找桌面端工作区与项目
+
+        用法：
+          galex project current [--json]   读取桌面端设置里的当前项目
+          galex project list [--json]      列出工作区里的项目
+
+        读取 %APPDATA%\GalExcleTools\settings.json 里的 ProjectRootPath 与 LastProjectPath。
+        不需要 --project；只读，不接受 --apply。
+        不知道项目目录时先用这两个命令，再把得到的项目目录传给其它命令的 --project。
+        """;
+
+    private const string ProjectCurrent = """
+        galex project current [--json]
+
+        读取桌面端界面记住的上次打开项目（settings.json 的 LastProjectPath），
+        校验它是项目根目录后，输出项目名、代号、目录、工作区和源文件目录。
+        项目目录放在 JSON 的 project 字段。
+        如果没打开过桌面端、设置缺失或上次项目已不可用，会明确报错；此时用 project list 或直接给 --project。
+        """;
+
+    private const string ProjectList = """
+        galex project list [--json]
+
+        列出桌面端设置的工作区（ProjectRootPath）下所有含 Tools/project.meta.json 的项目，
+        标记当前项目（isCurrent），并给出项目名、代号、目录与源文件目录。
+        只读；工作区路径以桌面端设置为准，不按程序默认路径猜。
         """;
 
     private const string Voice = """
@@ -678,6 +710,9 @@ internal static class CliHelp
     private static readonly Dictionary<string, string> Texts = new(StringComparer.OrdinalIgnoreCase)
     {
         [""] = Top,
+        ["project"] = Project,
+        ["project current"] = ProjectCurrent,
+        ["project list"] = ProjectList,
         ["voice"] = Voice,
         ["voice info"] = Info,
         ["voice list"] = List,
