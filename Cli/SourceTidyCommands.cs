@@ -30,9 +30,10 @@ internal static class SourceTidyCommands
         var steps = new List<TidyStep>
         {
             new("source.archive.extract", await SourceArchiveCommands.ExtractAsync(stepInvocation, cancellationToken).ConfigureAwait(false)),
+            new("source.junk.clean", SourceCleanupCommands.JunkClean(scope, directoryScope, invocation.Apply)),
             new("source.name.fix", SourceNameCommands.Fix(stepInvocation)),
             new("source.duplicate.clean", await SourceWriteCommands.DuplicateCleanAsync(stepInvocation, cancellationToken).ConfigureAwait(false)),
-            new("source.empty.clean", EmptyClean(scope, directoryScope, invocation.Apply))
+            new("source.empty.clean", EmptyClean(scope, directoryScope, invocation.Apply, invocation.KeepEmpty))
         };
         var unresolvedSteps = steps.Count(step => step.Result.ExitCode != 0);
         var stepData = steps.Select(step => new Dictionary<string, object?>
@@ -86,11 +87,38 @@ internal static class SourceTidyCommands
         };
     }
 
-    private static CliResult EmptyClean(
+    internal static CliResult EmptyClean(
         CliSourceScope scope,
         CliSourceDirectoryScope directoryScope,
-        bool apply)
+        bool apply,
+        bool keepEmpty = false)
     {
+        if (keepEmpty)
+        {
+            var skipData = CliSourceSupport.BaseData(scope);
+            skipData["path"] = directoryScope.RelativePath;
+            skipData["directory"] = directoryScope.FullPath;
+            skipData["applied"] = apply;
+            skipData["items"] = Array.Empty<CliSourceMutationItem>();
+            skipData["summary"] = new
+            {
+                Total = 0,
+                Planned = 0,
+                Applied = 0,
+                Skipped = 0,
+                Failed = 0
+            };
+            var skipText = new StringBuilder();
+            skipText.AppendLine("source empty clean：已跳过（--keep-empty）");
+            skipText.AppendLine(apply ? "模式：应用" : "模式：预览（加 --apply 才删除）");
+            return new CliResult
+            {
+                ExitCode = 0,
+                Text = skipText.ToString(),
+                Data = skipData
+            };
+        }
+
         var protectedRoots = CliSourceProjects.FindProtectedRoots(directoryScope.FullPath);
         var items = new List<CliSourceMutationItem>();
         var options = new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false };

@@ -428,6 +428,30 @@ internal static class CliSchemaCommands
                 UpdatesDerivedCache: false,
                 Notes: "--path 可选目录范围；--depth 默认 2（0~16）；纯只读，允许查看受保护目录和归档内部。"),
             new(
+                "source empty clean",
+                "清理范围内的空目录（移入回收站/直接删除空目录）。",
+                ReadOnly: false,
+                RequiresApply: true,
+                AcceptsFile: false,
+                RequiresFile: false,
+                RequiresProject: true,
+                RequiresChapter: false,
+                RequiresLanguage: false,
+                UpdatesDerivedCache: false,
+                Notes: "--path 可选目录范围；跳过受保护目录、固定分类层和只读归档；不加 --apply 只预览。"),
+            new(
+                "source junk clean",
+                "清理已有的 __MACOSX 目录、.DS_Store 和 ._* 文件。",
+                ReadOnly: false,
+                RequiresApply: true,
+                AcceptsFile: false,
+                RequiresFile: false,
+                RequiresProject: true,
+                RequiresChapter: false,
+                RequiresLanguage: false,
+                UpdatesDerivedCache: false,
+                Notes: "--path 可选目录范围；跳过受保护目录和只读归档；移入回收站；不加 --apply 只预览。"),
+            new(
                 "source duplicate list",
                 "按内容哈希检查源文件区内部及与素材区的重复。",
                 ReadOnly: true,
@@ -465,7 +489,7 @@ internal static class CliSchemaCommands
                 Notes: "--path 可选目录范围，默认根目录；只读，返回 0；sourceProject 表示源工程，packagedBuild 表示可运行打包。"),
             new(
                 "source archive extract",
-                "解压 ZIP 到同目录下的同名文件夹，成功后把原压缩包移入回收站。",
+                "解压 ZIP 到同名目录或指定目标，成功后把原压缩包移入回收站。",
                 ReadOnly: false,
                 RequiresApply: true,
                 AcceptsFile: false,
@@ -474,7 +498,19 @@ internal static class CliSchemaCommands
                 RequiresChapter: false,
                 RequiresLanguage: false,
                 UpdatesDerivedCache: false,
-                Notes: "--path 可选目录范围；源工程和可运行打包整包保留；--apply 时递归处理嵌套 ZIP；自动兼容 GBK 文件名并忽略 macOS 垃圾；--merge 合并到已有同名目录（相同内容跳过，冲突改名）；RAR/7Z 等报告 external_tool_required。"),
+                Notes: "--path 可为目录范围或单个压缩包；单包可用 --target 指定目标（已存在需 --merge，父目录须存在，不能是根/固定第一层大类/归档/受保护目录）；目录模式递归处理嵌套 ZIP，单包模式不递归；自动兼容 GBK 文件名并忽略 macOS 垃圾；RAR/7Z 等报告 external_tool_required。"),
+            new(
+                "source archive inspect",
+                "只读检查单个 ZIP 的条目、扩展名和大小，并可与目标目录对比。",
+                ReadOnly: true,
+                RequiresApply: false,
+                AcceptsFile: false,
+                RequiresFile: false,
+                RequiresProject: true,
+                RequiresChapter: false,
+                RequiresLanguage: false,
+                UpdatesDerivedCache: false,
+                Notes: "--path 必须指向单个压缩包；--target 可选对比目录；对比只按相对路径和大小，不校验内容；RAR/7Z 等只报告需外部工具。"),
             new(
                 "source name check",
                 "检查需要保守清理的源文件/文件夹名称。",
@@ -501,7 +537,7 @@ internal static class CliSchemaCommands
                 Notes: "--path 可选目录范围；归档、固定分类层、源工程和可运行打包不参与；重名自动追加 _2、_3，规整后为空列为 skipped。"),
             new(
                 "source tidy",
-                "组合整理源文件区：解压 ZIP（含嵌套）→ 命名保守清理 → 去重 → 清理空目录。",
+                "组合整理源文件区：解压 ZIP（含嵌套）→ 清 macOS 垃圾 → 命名保守清理 → 去重 → 清理空目录。",
                 ReadOnly: false,
                 RequiresApply: true,
                 AcceptsFile: false,
@@ -510,7 +546,7 @@ internal static class CliSchemaCommands
                 RequiresChapter: false,
                 RequiresLanguage: false,
                 UpdatesDerivedCache: false,
-                Notes: "--path 可选目录范围；--merge 让解压步骤合并到已有同名目录；不接受 --file/--name/--target；不自动分类；源工程和可运行打包目录整体保留；RAR/7Z 等不解压。"),
+                Notes: "--path 可选目录范围；--merge 让解压步骤合并到已有同名目录；--keep-empty 跳过空目录清理；不接受 --file/--name/--target；不自动分类；源工程和可运行打包目录整体保留；RAR/7Z 等不解压。"),
             new(
                 "source import",
                 "把外部文件或目录复制到源文件区。",
@@ -616,10 +652,10 @@ internal static class CliSchemaCommands
                 new CliOptionSchema("--chapter", "<代号>", "章节代号或章节名；语音文件命令和台本台词命令必填。"),
                 new CliOptionSchema("--language", "<语种>", "语音语种；语音文件命令和台本命令必填。"),
                 new CliOptionSchema("--file", "<路径>", "语音命令：指定语音文件（可重复，必须位于语音目录顶层）；source import：指定要导入的本地文件或目录（可重复）。"),
-                new CliOptionSchema("--path", "<相对路径>", "源文件命令：相对 Assets/源文件 的路径；list/archive/name/duplicate/tree/tidy 可用目录范围，import/mkdir/rename/move/delete 的路径含义见命令说明。"),
+                new CliOptionSchema("--path", "<相对路径>", "源文件命令：相对 Assets/源文件 的路径；list/archive/name/duplicate/tree/tidy/empty/junk 可用目录范围；archive extract 可为单个压缩包，archive inspect 必须指向单个压缩包。"),
                 new CliOptionSchema("--depth", "<层数>", "source tree：显示层数，默认 2，范围 0~16。"),
                 new CliOptionSchema("--name", "<名称>", "source rename：新名称。"),
-                new CliOptionSchema("--target", "<相对目录>", "source move：目标目录，相对 Assets/源文件。"),
+                new CliOptionSchema("--target", "<相对目录>", "source move：目标目录；source archive extract：单包解压目标；source archive inspect：对比目录；都相对 Assets/源文件。"),
                 new CliOptionSchema("--row", "<行键>", "voice script show/set/verify：rowId 或 stableRowId。"),
                 new CliOptionSchema("--role", "<角色键>", "voice script cast set/clear：角色分组键 roleKey 或角色名。"),
                 new CliOptionSchema("--id", "<附录 ID>", "voice script appendix set/remove：附录条目 id。"),
@@ -646,6 +682,7 @@ internal static class CliSchemaCommands
                 new CliOptionSchema("--json", null, "以 JSON 输出。"),
                 new CliOptionSchema("--apply", null, "实际处理音频/文件、源文件整理与台本；写入命令不加时只出计划。"),
                 new CliOptionSchema("--merge", null, "source archive extract / tidy：目标同名目录存在时合并；相同内容跳过，冲突自动改序。"),
+                new CliOptionSchema("--keep-empty", null, "source tidy：跳过空目录清理，保留有含义的空目录。"),
                 new CliOptionSchema("--ffmpeg", "<路径>", "指定 ffmpeg.exe。"),
                 new CliOptionSchema("--uvr-cli", "<路径>", "指定 Pymss UVR CLI。"),
                 new CliOptionSchema("--uvr-model", "<目录>", "指定 UVR 模型目录。"),
@@ -710,17 +747,26 @@ internal static class CliSchemaCommands
                     "查看源文件压缩包",
                     "galex source archive list --project <目录> [--path <相对目录>] --json"),
                 new CliWorkflowSchema(
+                    "检查单个压缩包与已有目录",
+                    "galex source archive inspect --project <目录> --path <压缩包> [--target <已有目录>] --json"),
+                new CliWorkflowSchema(
                     "解压 ZIP 并整理",
                     "galex source archive extract --project <目录> [--path <相对目录>] --apply"),
                 new CliWorkflowSchema(
                     "合并解压到已有目录",
-                    "galex source archive extract --project <目录> --path <相对目录> --merge --apply；整理一部分可用 source tidy --path <相对目录> --merge --apply"),
+                    "galex source archive extract --project <目录> --path <压缩包> --target <已有目录> --merge --apply；整理一部分可用 source tidy --path <相对目录> --merge --apply"),
                 new CliWorkflowSchema(
                     "检查并修正源文件命名",
                     "galex source name check --project <目录> --json；确认后 galex source name fix --project <目录> --apply"),
                 new CliWorkflowSchema(
                     "一键整理源文件区",
                     "galex source tidy --project <目录> [--path <相对目录>] --json；确认后 galex source tidy --project <目录> [--path <相对目录>] --apply"),
+                new CliWorkflowSchema(
+                    "清理指定范围空目录",
+                    "galex source empty clean --project <目录> --path <相对目录> --json；确认后加 --apply"),
+                new CliWorkflowSchema(
+                    "清理已有 macOS 垃圾",
+                    "galex source junk clean --project <目录> [--path <相对目录>] --json；确认后加 --apply"),
                 new CliWorkflowSchema(
                     "导入外部资料到源文件区",
                     "galex source import --project <目录> --path <目标目录> --file <本地路径> [--file ...] --apply")
@@ -767,12 +813,14 @@ internal static class CliSchemaCommands
                 "台本文本字段传空值可清空（--context= 或 PowerShell 传一个空格）；verify 的 match 会把实录文本固定为当前台词。",
                 "配音台本库按项目语音设置的语种列表校验 --language；cast 与 appendix 只按项目 + 语种定位，不需要 --chapter。",
                 "源文件路径均相对 Assets/源文件；规整前原件目录只读，固定第一/二层不能改名、移动或删除。",
-                "source 写入命令不加 --apply 只列出计划；source list/info/tree/duplicate list/archive list/name check 是只读命令。",
+                "source 写入命令不加 --apply 只列出计划；source list/info/tree/duplicate list/archive list/archive inspect/name check 是只读命令。",
                 "源工程目录（.uproject、.sln、project.godot、.git、ProjectSettings 等标记）和可运行打包目录（Engine + 项目 exe/Manifest、Unity *_Data、Godot .pck 等）整体保留，不做内部改名、去重或拆分；压缩包仍整包解压。",
                 "source duplicate list/clean 可用 --path：只处理源文件侧全部位于该目录的重复组；跨出范围的组计入 boundaryGroups，清理不会触碰。",
                 "source tidy 可用 --path 局部整理；范围外的文件和受保护目录内部不会被改动。source tree 只读，--depth 默认 2（0~16）。",
-                "source archive extract 只内置 ZIP 解压；RAR/7Z 等报告 external_tool_required，由 AI 调用本机解压软件处理。",
+                "source archive extract 只内置 ZIP 解压；--path 可为目录范围或单个压缩包；单包模式可用 --target 指定目标（已存在需 --merge，父目录须存在），不递归处理嵌套 ZIP；目录模式递归。RAR/7Z 等报告 external_tool_required，由 AI 调用本机解压软件处理。",
+                "source archive inspect 只读，检查单个 ZIP 的顶层分布、扩展名和样例；--target 对比只按相对路径与大小，不校验内容。",
                 "ZIP 解压会自动识别 UTF-8/GBK 文件名并跳过 __MACOSX、._*、.DS_Store 等 macOS 垃圾；--merge 合并到已有同名目录（相同内容跳过，冲突追加序号）。",
+                "source empty clean / source junk clean 支持 --path；source tidy 的 --keep-empty 跳过空目录清理；tidy 顺序为 ZIP 解压 → 清理 macOS 垃圾 → 命名 → 去重 → 清空目录。",
                 "source tidy 不自动分类；分类由 AI 用 source list 查看后通过 source move/source mkdir 完成。"
             }
         };

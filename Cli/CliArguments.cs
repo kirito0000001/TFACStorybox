@@ -36,6 +36,8 @@ internal sealed class CliInvocation
 
     public bool Merge { get; init; }
 
+    public bool KeepEmpty { get; init; }
+
     public string? Project { get; init; }
 
     public string? Chapter { get; init; }
@@ -147,6 +149,7 @@ internal sealed class CliInvocation
             Json = Json,
             Apply = apply,
             Merge = Merge,
+            KeepEmpty = KeepEmpty,
             VersionRequested = VersionRequested,
             Force = Force,
             Project = Project,
@@ -194,6 +197,7 @@ internal sealed class CliInvocation
             Json = json,
             Apply = Apply,
             Merge = Merge,
+            KeepEmpty = KeepEmpty,
             VersionRequested = VersionRequested,
             Force = Force,
             Project = Project,
@@ -305,6 +309,7 @@ internal static class CliArguments
         var apply = false;
         var force = false;
         var merge = false;
+        var keepEmpty = false;
         var versionRequested = false;
         var help = false;
 
@@ -339,7 +344,7 @@ internal static class CliArguments
                     throw new CliUsageException("选项名不能为空。");
                 }
 
-                if (option is "json" or "apply" or "force" or "merge")
+                if (option is "json" or "apply" or "force" or "merge" or "keep-empty")
                 {
                     if (inlineValue is not null)
                     {
@@ -357,6 +362,10 @@ internal static class CliArguments
                     else if (option == "merge")
                     {
                         merge = true;
+                    }
+                    else if (option == "keep-empty")
+                    {
+                        keepEmpty = true;
                     }
                     else
                     {
@@ -429,6 +438,7 @@ internal static class CliArguments
             Json = json,
             Apply = apply,
             Merge = merge,
+            KeepEmpty = keepEmpty,
             VersionRequested = versionRequested,
             Force = force,
             Project = scalars.GetValueOrDefault("project"),

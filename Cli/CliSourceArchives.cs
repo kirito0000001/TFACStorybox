@@ -64,6 +64,31 @@ internal sealed class CliSourceArchiveOutcome
     public bool Truncated { get; set; }
 }
 
+internal sealed record CliSourceArchiveEntryInfo(string Path, long Size, bool IsDirectory);
+
+internal sealed class CliSourceArchiveInspection
+{
+    public string Format { get; set; } = string.Empty;
+
+    public bool Supported { get; set; }
+
+    public string Status { get; set; } = "external_tool_required";
+
+    public bool? SourceProject { get; set; }
+
+    public bool? PackagedBuild { get; set; }
+
+    public int? FileCount { get; set; }
+
+    public long? TotalBytes { get; set; }
+
+    public int JunkEntries { get; set; }
+
+    public IReadOnlyList<CliSourceArchiveEntryInfo> Entries { get; set; } = [];
+
+    public string? Error { get; set; }
+}
+
 /// <summary>
 /// 压缩包扫描与解压。zip 使用 .NET 自带能力；其他格式只登记，交给 AI 调用本机解压软件。
 /// </summary>
@@ -244,6 +269,101 @@ internal static class CliSourceArchives
         return outcome;
     }
 
+    public static async Task<CliSourceArchiveOutcome> ExtractSelectedAsync(
+        CliSourceScope scope,
+        string archiveFullPath,
+        string? targetFullPathOverride,
+        bool mergeExisting,
+        bool apply,
+        CancellationToken cancellationToken)
+    {
+        if (!File.Exists(archiveFullPath))
+        {
+            throw new CliException("file_not_found", $"压缩包不存在：{scope.GetRelativePath(archiveFullPath)}");
+        }
+
+        var relativePath = scope.GetRelativePath(archiveFullPath);
+        if (!TryGetFormat(Path.GetFileName(archiveFullPath), out var format, out var supported))
+        {
+            throw new CliException("not_archive", $"不是可识别的压缩包：{relativePath}");
+        }
+
+        var item = CreateItem(
+            scope,
+            new FileInfo(archiveFullPath),
+            format,
+            supported,
+            new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase),
+            mergeExisting,
+            targetFullPathOverride);
+        if (item.Status == "ready")
+        {
+            item.Status = "planned";
+        }
+
+        var outcome = new CliSourceArchiveOutcome();
+        outcome.Items.Add(item);
+        if (apply && item.Status == "planned")
+        {
+            await ExtractZipAsync(item, cancellationToken).ConfigureAwait(false);
+        }
+
+        return outcome;
+    }
+
+    public static CliSourceArchiveInspection Inspect(string archiveFullPath, string? targetFolderName = null)
+    {
+        if (!TryGetFormat(Path.GetFileName(archiveFullPath), out var format, out var supported))
+        {
+            throw new CliException("not_archive", $"不是可识别的压缩包：{archiveFullPath}");
+        }
+
+        var inspection = new CliSourceArchiveInspection
+        {
+            Format = format,
+            Supported = supported,
+            Status = supported ? "invalid_archive" : "external_tool_required"
+        };
+        if (!supported)
+        {
+            return inspection;
+        }
+
+        try
+        {
+            using var lease = OpenZip(archiveFullPath);
+            var archive = lease.Archive;
+            inspection.JunkEntries = archive.Entries.Count(entry => IsMacJunkEntry(entry.FullName));
+            var plans = BuildZipEntries(
+                archive,
+                Path.GetFileNameWithoutExtension(archiveFullPath),
+                targetFolderName);
+            inspection.Entries = plans
+                .Select(plan => new CliSourceArchiveEntryInfo(
+                    plan.RelativePath,
+                    plan.IsDirectory ? 0 : plan.Entry.Length,
+                    plan.IsDirectory))
+                .ToList();
+            inspection.FileCount = inspection.Entries.Count(entry => !entry.IsDirectory);
+            inspection.TotalBytes = inspection.Entries
+                .Where(entry => !entry.IsDirectory)
+                .Sum(entry => entry.Size);
+            inspection.SourceProject = CliSourceProjects.LooksLikeProjectEntries(
+                archive.Entries.Select(entry => entry.FullName));
+            inspection.PackagedBuild = CliSourceProjects.LooksLikePackagedBuildEntries(
+                archive.Entries.Select(entry => entry.FullName));
+            inspection.Status = "ready";
+        }
+        catch (Exception error) when (
+            error is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException)
+        {
+            inspection.Status = "invalid_archive";
+            inspection.Error = error.Message;
+        }
+
+        return inspection;
+    }
+
     public static string StatusText(string status) =>
         status switch
         {
@@ -279,7 +399,8 @@ internal static class CliSourceArchives
         string format,
         bool supported,
         Dictionary<string, HashSet<string>> reservedTargets,
-        bool mergeExisting)
+        bool mergeExisting,
+        string? targetFullPathOverride = null)
     {
         var relativePath = scope.GetRelativePath(file.FullName);
         var targetBaseName = Path.GetFileNameWithoutExtension(file.Name);
@@ -298,7 +419,13 @@ internal static class CliSourceArchives
         var targetName = targetBaseName;
         var targetFullPath = Path.Combine(parentDirectory, targetName);
         var mergeTarget = false;
-        if (mergeExisting &&
+        if (targetFullPathOverride is not null)
+        {
+            targetFullPath = targetFullPathOverride;
+            targetName = Path.GetFileName(targetFullPath);
+            mergeTarget = mergeExisting && supported && Directory.Exists(targetFullPath);
+        }
+        else if (mergeExisting &&
             supported &&
             Directory.Exists(targetFullPath) &&
             !reserved.Contains(targetFullPath) &&
@@ -339,7 +466,10 @@ internal static class CliSourceArchives
         {
             using var lease = OpenZip(file.FullName);
             var archive = lease.Archive;
-            var entries = BuildZipEntries(archive, Path.GetFileNameWithoutExtension(file.Name));
+            var entries = BuildZipEntries(
+                archive,
+                Path.GetFileNameWithoutExtension(file.Name),
+                Path.GetFileName(targetFullPath));
             item.Status = "ready";
             item.SourceProject = CliSourceProjects.LooksLikeProjectEntries(archive.Entries.Select(entry => entry.FullName));
             item.PackagedBuild = CliSourceProjects.LooksLikePackagedBuildEntries(archive.Entries.Select(entry => entry.FullName));
@@ -405,7 +535,7 @@ internal static class CliSourceArchives
         {
             using (var lease = OpenZip(item.FullPath))
             {
-                var plans = BuildZipEntries(lease.Archive, stem);
+                var plans = BuildZipEntries(lease.Archive, stem, Path.GetFileName(targetFullPath));
                 Directory.CreateDirectory(targetFullPath);
                 created = true;
                 await WriteZipPlansAsync(plans, targetFullPath, cancellationToken).ConfigureAwait(false);
@@ -560,7 +690,8 @@ internal static class CliSourceArchives
             {
                 var plans = BuildZipEntries(
                     lease.Archive,
-                    Path.GetFileNameWithoutExtension(item.FullPath));
+                    Path.GetFileNameWithoutExtension(item.FullPath),
+                    Path.GetFileName(item.TargetFullPath));
                 await WriteZipPlansAsync(plans, staging, cancellationToken).ConfigureAwait(false);
             }
 
@@ -654,7 +785,10 @@ internal static class CliSourceArchives
         return SHA256.HashData(leftStream).AsSpan().SequenceEqual(SHA256.HashData(rightStream));
     }
 
-    private static List<ZipEntryPlan> BuildZipEntries(ZipArchive archive, string stem)
+    private static List<ZipEntryPlan> BuildZipEntries(
+        ZipArchive archive,
+        string stem,
+        string? targetFolderName = null)
     {
         var validated = new List<ValidatedZipEntry>();
         foreach (var entry in archive.Entries)
@@ -678,9 +812,12 @@ internal static class CliSourceArchives
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         var hasRootFile = validated.Any(item => !item.IsDirectory && item.Segments.Length == 1);
-        var stripRoot = topSegments.Count == 1 &&
+        var rootName = topSegments.Count == 1 ? topSegments[0] : null;
+        var stripRoot = rootName is not null &&
                         !hasRootFile &&
-                        string.Equals(topSegments[0], stem, StringComparison.OrdinalIgnoreCase);
+                        (string.Equals(rootName, stem, StringComparison.OrdinalIgnoreCase) ||
+                         (targetFolderName is not null &&
+                          string.Equals(rootName, targetFolderName, StringComparison.OrdinalIgnoreCase)));
 
         var plans = new List<ZipEntryPlan>();
         var filePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

@@ -46,12 +46,18 @@ internal static class SourceCommands
                 return SourceArchiveCommands.List(invocation);
             case "archive extract":
                 return await SourceArchiveCommands.ExtractAsync(invocation, cancellationToken).ConfigureAwait(false);
+            case "archive inspect":
+                return SourceArchiveCommands.Inspect(invocation);
             case "name check":
                 return SourceNameCommands.Check(invocation);
             case "name fix":
                 return SourceNameCommands.Fix(invocation);
             case "tree":
                 return SourceTreeCommands.Execute(invocation);
+            case "empty clean":
+                return SourceCleanupCommands.EmptyClean(invocation);
+            case "junk clean":
+                return SourceCleanupCommands.JunkClean(invocation);
             case "tidy":
                 return await SourceTidyCommands.TidyAsync(invocation, cancellationToken).ConfigureAwait(false);
             default:

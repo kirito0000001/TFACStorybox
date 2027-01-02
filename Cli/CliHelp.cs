@@ -43,9 +43,12 @@ internal static class CliHelp
           source duplicate clean  清除源文件区重复副本（需 --apply）
           source archive list     查看源文件压缩包
           source archive extract  解压 ZIP 到同名目录（需 --apply）
+          source archive inspect  检查单个 ZIP 的内容并与已有目录对比
           source name check       检查需要清理的命名
           source name fix         保守清理文件名/文件夹名（需 --apply）
-          source tidy             一键整理：解压→命名→去重→清空目录（需 --apply）
+          source tidy             一键整理：解压→清垃圾→命名→去重→清空目录（需 --apply）
+          source empty clean      清理空目录（需 --apply）
+          source junk clean       清理 macOS 垃圾（需 --apply）
           source import           导入外部文件/目录到源文件区（需 --apply）
           source mkdir            新建源文件夹（需 --apply）
           source rename           重命名源文件或文件夹（需 --apply）
@@ -62,7 +65,8 @@ internal static class CliHelp
           --path <相对路径>        source：相对 Assets/源文件 的路径或目录范围
           --depth <层数>          source tree：显示层数（默认 2，0~16）
           --name <名称>            source rename：新名称
-          --target <相对目录>      source move：目标目录
+          --target <相对目录>      source move：目标目录；archive extract：单包解压目标；inspect：对比目录
+          --keep-empty            source tidy：跳过空目录清理
           --row <行键>             voice script show/set/verify：rowId 或 stableRowId
           --role <角色键>          voice script cast：角色分组键或角色名
           --id <附录 ID>           voice script appendix set/remove：条目 ID
@@ -211,6 +215,7 @@ internal static class CliHelp
           source tree              递归统计目录树、文件数、大小与扩展名
           source duplicate list    按内容哈希检查重复文件
           source archive list      查看压缩包清单
+          source archive inspect   检查单个 ZIP 的内容并与已有目录对比
           source name check        检查需要保守清理的名称
 
         写入（不带 --apply 只预览）：
@@ -218,21 +223,23 @@ internal static class CliHelp
           source duplicate clean   清除可删的源文件区重复副本
           source archive extract   解压 ZIP 到同名目录
           source name fix          保守清理文件/文件夹名
+          source empty clean       清理空目录
+          source junk clean        清理 macOS 垃圾
           source mkdir             新建文件夹
           source rename            重命名文件或文件夹
           source move              移动到另一个目录
           source delete            移入回收站
 
         组合（需 --apply）：
-          source tidy              ZIP 解压（含嵌套）→ 命名规整 → 去重 → 清理空目录
+          source tidy              ZIP 解压（含嵌套）→ 清 macOS 垃圾 → 命名 → 去重 → 清空目录
 
         通用选项：
           --project <目录>   --path <相对路径>   --depth <层数>   --name <新名称>
-          --target <目标目录>   --file <本地路径>   --apply   --merge   --json
+          --target <目标目录>   --file <本地路径>   --apply   --merge   --keep-empty   --json
 
         所有路径都相对 <项目>/Assets/源文件。
         归档目录只读；固定第一/二层不能改名、移动或删除。
-        源工程和可运行打包目录整体保留；source duplicate/tidy 也接受 --path 局部范围。
+        源工程和可运行打包目录整体保留；source duplicate/tidy/empty/junk 也接受 --path 局部范围。
         RAR/7Z 等非 ZIP 压缩包交给 AI 用本机解压软件处理（见 galex skill）。
         用 `galex source <子命令> --help` 查看具体说明。
         """;
@@ -329,6 +336,7 @@ internal static class CliHelp
         source archive 子命令：
           source archive list     只读列出压缩包
           source archive extract  解压 ZIP 到同名目录（需 --apply）
+          source archive inspect  只读查看单个 ZIP 内容并与目标目录对比
 
         内置只支持 ZIP；RAR/7Z/TAR 等交给 AI 用本机解压软件处理。
         用 `galex source archive <子命令> --help` 查看具体说明。
@@ -343,17 +351,32 @@ internal static class CliHelp
         """;
 
     private const string SourceArchiveExtract = """
-        galex source archive extract --project <目录> [--path <相对目录>] [--apply]
+        galex source archive extract --project <目录> --path <相对目录或单个压缩包>
+                                     [--target <目标目录>] [--merge] [--apply]
 
         仅用内置能力把 ZIP 解压到同目录下的同名文件夹；同名冲突时追加 _2、_3。
+        --path 默认源文件根；指向目录时递归处理其中的 ZIP；指向单个压缩包时只处理该包。
+        --target 只在单包模式有效：相对源文件根的目录；父目录必须存在；目录已存在时必须加 --merge；
+        不能是源文件根、固定第一层大类、只读归档或受保护目录。
         读取旧 ZIP 时自动兼容 GBK 文件名，并忽略 __MACOSX、._*、.DS_Store 等 macOS 垃圾条目。
         --merge：已有同名目录时直接合并；内容相同的文件跳过，同名不同内容或文件/目录冲突追加序号，不覆盖。
         条目路径越界、非法文件名、重复文件或目标冲突会整包失败，不覆盖已有文件。
-        若压缩包只有一层与压缩包同名的顶层目录，会去掉重复的一层，内容直接进入目标目录。
-        成功后原压缩包移入回收站；--apply 时会继续处理解压得到的嵌套 ZIP。
+        若压缩包只有一层顶层目录，且名称等于压缩包名或 --target 的目录名，会去掉重复的一层，内容直接进入目标目录。
+        成功后原压缩包移入回收站；目录模式下 --apply 会继续处理解压得到的嵌套 ZIP；单包模式不递归。
         源工程和可运行打包压缩包整包解压、内部不拆分；后续命名和查重会跳过该目录。
         RAR/7Z/TAR 等不内置解压，只登记为 external_tool_required；请按 galex skill 用本机软件处理。
         不加 --apply 只列出计划；有未完成项时返回 1。
+        """;
+
+    private const string SourceArchiveInspect = """
+        galex source archive inspect --project <目录> --path <压缩包相对路径>
+                                     [--target <相对目录>] [--json]
+
+        只读检查单个压缩包：格式、是否可读、文件数、忽略的 macOS 垃圾数、解压后大小、
+        顶层目录分布、扩展名汇总和文件样例。
+        --target 可选已有或未来的目录：按相对路径和文件大小比较，给出新增、同名同大小、
+        同名不同大小、路径冲突和目标额外文件数量及样例；不校验文件内容。
+        --merge 解压时才会用哈希确认同名文件是否真正相同。RAR/7Z 等只报告需外部工具。
         """;
 
     private const string SourceName = """
@@ -379,11 +402,12 @@ internal static class CliHelp
         """;
 
     private const string SourceTidy = """
-        galex source tidy --project <目录> [--path <相对目录>] [--merge] [--apply]
+        galex source tidy --project <目录> [--path <相对目录>] [--merge] [--keep-empty] [--apply]
 
         组合整理源文件区；--path 可只处理某个目录，不接受 --file/--name/--target。顺序：
-          ZIP 解压（含嵌套）→ 命名保守清理 → 清除可删的重复副本 → 清理空目录。
+          ZIP 解压（含嵌套）→ 清理 macOS 垃圾 → 命名保守清理 → 清除可删的重复副本 → 清理空目录。
         读取旧 ZIP 时自动兼容 GBK 文件名，并跳过 macOS 垃圾条目；--merge 让解压步骤合并到已有同名目录。
+        --keep-empty 跳过空目录清理，用来保留有含义的空目录（如待填写的反馈目录）。
         不自动分类；要归类先用 source list 查看，再用 source move 移动。
         源工程目录（.uproject/.sln/project.godot/.git 等）和可运行打包（Engine + exe/Manifest 等）整体保留：
         不拆内部结构、不改内部名称、不删内部重复；源工程/可运行打包压缩包仍会整包解压。
@@ -391,6 +415,32 @@ internal static class CliHelp
         RAR/7Z 等外部压缩包不会被解压，请按 galex skill 用本机解压软件处理。
         预览基于当前磁盘状态；解压得到的内容在 --apply 时继续参与后续步骤。
         不加 --apply 只预览；仍有待处理或失败步骤时返回 1。
+        """;
+
+    private const string SourceEmptyClean = """
+        galex source empty clean --project <目录> [--path <相对目录>] [--apply]
+
+        清理范围内的空目录：从最深层向上删除；受保护目录、固定分类层、只读归档不删除。
+        --path 可选目录范围，默认源文件根；不加 --apply 只列出计划。适合只清理某些子目录，
+        避免误删想保留的空目录。有待处理项时返回 1。
+        """;
+
+    private const string SourceJunkClean = """
+        galex source junk clean --project <目录> [--path <相对目录>] [--apply]
+
+        清理已有的 macOS 垃圾：名为 __MACOSX 的目录，以及 .DS_Store、._* 文件。
+        受保护目录和只读归档内部不处理；移入回收站。不加 --apply 只列出计划。
+        ZIP 解压本身已自动忽略这些条目；本命令用于清理以前手动解压留下的垃圾。
+        """;
+
+    private const string SourceEmpty = """
+        source empty 子命令：
+          source empty clean  清理范围内的空目录（需 --apply）
+        """;
+
+    private const string SourceJunk = """
+        source junk 子命令：
+          source junk clean   清理已有的 __MACOSX、.DS_Store、._*（需 --apply）
         """;
 
     private const string Info = """
@@ -782,10 +832,15 @@ internal static class CliHelp
         ["source archive"] = SourceArchive,
         ["source archive list"] = SourceArchiveList,
         ["source archive extract"] = SourceArchiveExtract,
+        ["source archive inspect"] = SourceArchiveInspect,
         ["source name"] = SourceName,
         ["source name check"] = SourceNameCheck,
         ["source name fix"] = SourceNameFix,
         ["source tidy"] = SourceTidy,
+        ["source empty"] = SourceEmpty,
+        ["source empty clean"] = SourceEmptyClean,
+        ["source junk"] = SourceJunk,
+        ["source junk clean"] = SourceJunkClean,
         ["source import"] = SourceImport,
         ["source mkdir"] = SourceMkdir,
         ["source rename"] = SourceRename,
